@@ -15,4 +15,12 @@
 
 **区分状态。** 编辑器可以试玩本地工程。Steam 订阅、下载完成和游戏开关分别有自己的状态。`install_mod` 在绑定目录内的 `.delivery/` 生成独立工程，每次交付保留上一份。试玩最新改动时选工具这次返回的路径。随包作品的 `Uploader` 含作者上传信息，不能当作新模组的元数据。
 
-开发组提供分步骤示例。[创建工程](https://meownaturn.yuque.com/cgigk7/depersonal/hi41po6gl148glp0) · [配置剧情事件](https://meownaturn.yuque.com/cgigk7/depersonal/is87t97y7nwe1d4c) · [NPC 对话](https://meownaturn.yuque.com/cgigk7/depersonal/wlgbvavri3yyf8yb) · [GM 测试工具](https://meownaturn.yuque.com/cgigk7/depersonal/xd3v41t72o1omg72)
+## 按制作问题查原件
+
+| 要确认什么 | 读取入口 | 当前构建可核对的结果 |
+|---|---|---|
+| 玩家创建调查员时，形象从哪里取？ | 调用 `inspect_game_data`，参数为 `{"action":"record","table":"CharacterCreation","id":"1"}`。 | 原版记录的 `RoleModelReference.Key` 是 `Model_Custom_000`。头像字段拼作 `HeadIconReferenece`。 |
+| 《诡舰迷踪》的剧情放在哪个工程？ | 调用 `inspect_game_data`，参数为 `{"action":"samples","query":"GUIJIANMIZONG"}`。以返回的 `ModuleForm.txt` 为起点，读取同级 `Room/` 中对应的 ES3 文件。 | 样本位于 `ExtraUGCProject/3149119351`。查角色条目时，从该工程的 `Assets/Resources/Config/Game/Charator/218501.txt` 读 `CharacterId`。 |
+| 房间中的哪个动作推进了一条任务？ | 在原版 `GameModules/KASENDELADEHEISEJIANIANHUA/Room/BENZHAIDIWAIJING.txt` 搜 `GamePlayEvent.Record.SaveTaskChainOption`。读取动作的 `taskList`，再到同模块的 `ModuleForm.txt` 查 `TaskChainConfigs`。 | 房间文件第 911 行起的一项动作引用 `ChainKey`「寻找突破口」和 `NodeKey`「货运清单(塔林)」。用这两个值追踪配置两端，避免把对白中提到任务的文字当成任务动作。 |
+
+这些原件可以作为修改已有工程的依据。从空目录新建原创可试玩工程所需的最小文件集仍待验证。

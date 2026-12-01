@@ -1,0 +1,100 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { join } from "node:path";
+import { GAME_SENTINEL } from "../lib/game-paths";
+import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
+import { probeUpToDate } from "../lib/probe";
+import { runAsync, serialize } from "../lib/proc";
+import { boundedText } from "../lib/tool-output";
+
+const DEFAULT_DLL = GAME_SENTINEL.replace(/\.dll$/, "");
+const DOTNET = "dotnet";
+
+function diagnostic(error: unknown): string {
+  const result = error as { stderr?: string; stdout?: string; message?: string };
+  return (result.stderr?.trim() || result.stdout?.trim() || result.message || String(error)).slice(0, 1000);
+}
+
+function fail(reason: string, text: string, next: string) {
+  return {
+    content: [{ type: "text" as const, text: boundedText("FAIL: " + text, "NEXT: " + next) }],
+    details: { ok: false, reason },
+  };
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "inspect_game_api",
+    label: "Inspect Game API",
+    description: "Read Depersonalization's Mono assemblies for types, members, C# or IL, and string literals. The vendored probe may build under tools/api-probe. It reads assembly files without executing the inspected code.",
+    promptSnippet: "Inspect managed game types and code with the read-only Mono probe",
+    promptGuidelines: [
+      "Use inspect_game_api to check game code when inspect_game_data does not answer the question.",
+      "Use inspect_game_api action=search to find a type name, then members, decompile, or il to inspect it.",
+    ],
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("search"), Type.Literal("members"), Type.Literal("decompile"), Type.Literal("il"), Type.Literal("strings")]),
+      target: Type.Optional(Type.String({ description: "Type name for members, decompile, or il. Substring for search or strings." })),
+      member: Type.Optional(Type.String({ description: "Method or field name for decompile or il." })),
+      dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. Defaults to Assembly-CSharp." })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000, description: "Maximum probe output lines (default 2000)." })),
+      offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 2147483647, description: "Number of search or strings matches to skip." })),
+    }),
+    async execute(_id, params, signal, _update, ctx) {
+      const { action, target, member, dll = DEFAULT_DLL, limit = 2000, offset } = params;
+      if (["members", "decompile", "il"].includes(action) && !target?.trim()) {
+        throw new Error("MISSING_API_TARGET: Pass a game type name, or find it with action=search.");
+      }
+      if ([target, member, dll].some((value) => value !== undefined && (!value.trim() || value.startsWith("--") || value.includes("\0")))) {
+        throw new Error("INVALID_API_PARAMETER: Pass a non-empty type, member, or DLL value.");
+      }
+      const game = recordedGame(ctx.cwd);
+      if (!game.ok) return fail("GAME_DIRECTORY_NOT_FOUND", game.reason, GAME_PATH_NEXT);
+
+      const probeDir = join(ctx.cwd, "tools", "api-probe");
+      let sdkMajor: number;
+      try {
+        const { stdout } = await runAsync(DOTNET, ["--version"], { cwd: ctx.cwd, signal, timeoutMs: 10000 });
+        sdkMajor = Number(stdout.match(/^\s*(\d+)\./m)?.[1]);
+      } catch {
+        if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
+        return fail("PROBE_SDK_MISSING", ".NET SDK is unavailable for the Mono inspection probe.", "install .NET SDK 8 or later for inspect_game_api and retry.");
+      }
+      if (!Number.isSafeInteger(sdkMajor) || sdkMajor < 8) {
+        return fail("PROBE_SDK_MISSING", ".NET SDK 8 or later is required for the Mono inspection probe.", "install a supported .NET SDK, verify dotnet --version, then retry inspect_game_api.");
+      }
+      const framework = "net" + sdkMajor + ".0";
+      const probeDll = join(probeDir, "bin", "Release", framework, "api-probe.dll");
+      try {
+        await serialize(probeDir, async () => {
+          if (probeUpToDate(probeDir, probeDll)) return;
+          await runAsync(DOTNET, [
+            "build", probeDir, "-c", "Release", "-v", "q", "-nologo",
+            "-p:ApiProbeTargetFramework=" + framework, "-p:RestoreSources=" + join(probeDir, "lib"),
+          ], { cwd: ctx.cwd, signal });
+        });
+      } catch (error) {
+        if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
+        return fail("PROBE_BUILD_FAILED", "could not build the inspection probe: " + diagnostic(error), "check the SDK and the tools/api-probe files, then retry inspect_game_api.");
+      }
+
+      const args = [probeDll, "--managed", game.managedDir, "--action", action, "--dll", dll, "--limit", String(limit)];
+      if (target) args.push("--target", target);
+      if (member) args.push("--member", member);
+      if (offset !== undefined) args.push("--offset", String(offset));
+      try {
+        const { stderr, stdout } = await runAsync(DOTNET, args, { cwd: ctx.cwd, signal });
+        const text = ["PASS: inspected " + dll + " (" + action + ")."];
+        if (stderr.trim()) text.push("WARN: " + stderr.trim());
+        if (stdout.trim()) text.push(stdout.trimEnd());
+        return {
+          content: [{ type: "text" as const, text: boundedText(text.join("\n")) }],
+          details: { ok: true, action, dll, managedDir: game.managedDir },
+        };
+      } catch (error) {
+        if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
+        return fail("PROBE_FAILED", "api-probe could not inspect " + dll + ": " + diagnostic(error), "verify the DLL name or run inspect_game_api action=search with a shorter type name.");
+      }
+    },
+  });
+}

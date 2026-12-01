@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApiProbeTargetFramework Condition="'$(ApiProbeTargetFramework)' == ''">net8.0</ApiProbeTargetFramework>
+    <TargetFramework>$(ApiProbeTargetFramework)</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>api-probe</AssemblyName>
+    <NoWarn>MSB3277</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ICSharpCode.Decompiler"><HintPath>lib/ICSharpCode.Decompiler.dll</HintPath></Reference>
+    <Reference Include="System.Reflection.Metadata"><HintPath>lib/System.Reflection.Metadata.dll</HintPath></Reference>
+    <Reference Include="System.Collections.Immutable"><HintPath>lib/System.Collections.Immutable.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

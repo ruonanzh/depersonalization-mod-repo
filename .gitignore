@@ -1,1 +1,8 @@
 decompiled/
+.gamer-agent.local.json
+.gamer-agent.local.json.tmp-*
+your_mods/
+tools/api-probe/bin/
+tools/api-probe/obj/
+node_modules/
+.DS_Store

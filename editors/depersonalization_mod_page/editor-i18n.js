@@ -1,0 +1,65 @@
+const locales = ["zh-CN", "en-US", "zh-TW"];
+
+const messages = {
+  title: ["mod 页面", "Mod page", "模組頁面"],
+  loading: ["正在加载页面…", "Loading page…", "正在載入頁面…"],
+  reload: ["刷新", "Reload", "重新載入"],
+  remove: ["移除这条批注", "Remove this annotation", "移除這則註解"],
+  save: ["发送给 Agent", "Send to Agent", "傳送給 Agent"],
+  comment: ["批注", "Comment", "註解"],
+  delete: ["删除", "Delete", "刪除"],
+  replace: ["替换", "Replace", "取代"],
+  commentText: ["批注内容", "Comment text", "註解內容"],
+  replacementText: ["替换为", "Replace with", "取代為"],
+  add: ["添加批注", "Add annotation", "新增註解"],
+  cancel: ["取消", "Cancel", "取消"],
+  annotations: ["{count} 条批注", "{count} annotations", "{count} 則註解"],
+  annotation: ["{count} 条批注", "{count} annotation", "{count} 則註解"],
+  selected: ["{kind}：{text}", "{kind}: {text}", "{kind}：{text}"],
+  added: ["已添加。最后点『发送给 Agent』。", "Annotation added. Select “Send to Agent” when ready.", "已新增註解。完成後請選取「傳送給 Agent」。"],
+  changedControl: ["选项已改。点『发送给 Agent』就行。", "Options updated. Select “Send to Agent” when ready.", "已更新選項。完成後請選取「傳送給 Agent」。"],
+  removed: ["已移除。", "Annotation removed.", "已移除註解。"],
+  empty: ["没有可发送的内容：先加批注，或改一下页面上的选项。", "Add an annotation or change a page option before sending.", "請先新增註解或變更頁面選項，再傳送。"],
+  sending: ["正在发送…", "Sending…", "正在傳送…"],
+  notifying: ["已写入页面。正在通知 agent…", "Feedback saved. Notifying the agent…", "已將回饋寫入頁面。正在通知 Agent…"],
+  sent: ["已发送给 agent。它会读取反馈，再决定修改什么。", "Sent to the agent. It will review your feedback and decide what to change.", "已傳送給 Agent。它會閱讀回饋，再決定要修改哪些內容。"],
+  sendBusy: ["已写入页面。agent 正在运行，稍等一下再点『发送给 Agent』。", "Feedback saved. The agent is busy. Try “Send to Agent” again in a moment.", "已將回饋寫入頁面。Agent 正在執行，請稍後再選取「傳送給 Agent」。"],
+  sendNoSession: ["已写入页面。这个面板没挂到会话上：到对话里发送 /page-annotated。", "Feedback saved. This panel has no linked chat. Send /page-annotated in the chat.", "已將回饋寫入頁面。此面板未連結對話，請在對話中傳送 /page-annotated。"],
+  sendNotAllowed: ["已写入页面。这个面板不能通知 agent：到对话里发送 /page-annotated。", "Feedback saved. This panel cannot notify the agent. Send /page-annotated in the chat.", "已將回饋寫入頁面。此面板無法通知 Agent，請在對話中傳送 /page-annotated。"],
+  sendFailed: ["已写入页面。消息没发出去：到对话里发送 /page-annotated。", "Feedback saved, but the notification failed. Send /page-annotated in the chat.", "已將回饋寫入頁面。未能傳送通知，請在對話中傳送 /page-annotated。"],
+  sendUnknown: ["已写入页面。发送失败（{code}）：到对话里发送 /page-annotated。", "Feedback saved, but the notification failed ({code}). Send /page-annotated in the chat.", "已將回饋寫入頁面。傳送失敗（{code}），請在對話中傳送 /page-annotated。"],
+  readOnly: ["这个文件在 mod 之外，不能写入。", "This file is outside the mod and cannot be edited.", "此檔案位於模組以外，無法寫入。"],
+  writeDenied: ["只能写 your_mods/ 里的文件。", "Only files in your_mods/ can be edited.", "只能寫入 your_mods/ 內的檔案。"],
+  conflict: ["页面已被改动。关掉再打开这一页，重新标。", "The page has changed. Close and reopen it to annotate the latest version.", "頁面已變更。請關閉再重新開啟，然後在最新版本上新增註解。"],
+  tooLargeToSave: ["页面文件太大，写不下。", "The page is too large to save.", "頁面檔案太大，無法儲存。"],
+  saveUnknown: ["发送失败：{code}", "Could not save feedback: {code}", "無法儲存回饋：{code}"],
+  readDenied: ["这个文件不在编辑器的读取范围内。", "This file is outside the editor’s read scope.", "此檔案不在編輯器的讀取範圍內。"],
+  readFailed: ["无法读取这个页面。", "Could not read this page.", "無法讀取此頁面。"],
+  tooLargeToRead: ["页面文件太大，无法打开。", "The page is too large to open.", "頁面檔案太大，無法開啟。"],
+  readUnknown: ["无法打开页面：{code}", "Could not open the page: {code}", "無法開啟頁面：{code}"],
+  rewritten: ["页面已被重写：已是最新版。", "Page rewritten. The latest version is open.", "頁面已重寫，目前顯示最新版本。"],
+  rewrittenDropped: ["页面已被重写：未发出的批注已作废。", "Page rewritten. Unsent annotations were discarded.", "頁面已重寫，未傳送的註解已捨棄。"],
+  reloaded: ["已重新载入：已是最新版。", "Page reloaded. The latest version is open.", "頁面已重新載入，目前顯示最新版本。"],
+  reloadedDropped: ["已重新载入：未发出的批注已作废。", "Page reloaded. Unsent annotations were discarded.", "頁面已重新載入，未傳送的註解已捨棄。"],
+  previous: ["上一轮的批注已显示。", "Previous annotations are visible.", "已顯示上一輪的註解。"],
+  ready: ["选中文字后可以标批注。", "Select text to annotate it.", "選取文字後即可新增註解。"],
+};
+
+let localeIndex = 0;
+
+function t(key, values = {}) {
+  return messages[key][localeIndex].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+}
+
+function setEditorLanguage(language) {
+  const index = locales.indexOf(language);
+  if (index === -1 || index === localeIndex) return false;
+  localeIndex = index;
+  document.documentElement.lang = language;
+  document.title = t("title");
+  document.querySelectorAll("[data-text]").forEach((element) => {
+    // The page may contain its own data-text attributes.
+    if (!element.closest("#page")) element.textContent = t(element.dataset.text);
+  });
+  return true;
+}

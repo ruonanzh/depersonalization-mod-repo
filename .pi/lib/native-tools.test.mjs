@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+
+const root = resolve(import.meta.dirname, "../..");
+const require = createRequire(join(process.env.PI_DESKTOP_DIR ?? resolve(root, "../pi-desktop"), "package.json"));
+const jiti = require("jiti").createJiti(import.meta.url, {
+  moduleCache: false,
+  fsCache: false,
+  alias: { typebox: require.resolve("typebox") },
+});
+
+const files = [
+  "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
+  "runtime-install", "inspect-game-data", "inspect-game-api",
+];
+
+async function loadTool(file) {
+  let tool;
+  const module = await jiti.import(join(root, ".pi", "extensions", file + ".ts"));
+  module.default({ registerTool: (definition) => { tool = definition; } });
+  return tool;
+}
+
+function fixture(t, install = true, platform = process.platform === "darwin" ? "mac" : "windows") {
+  const cwd = mkdtempSync(join(tmpdir(), "depersonal-native-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const steamapps = join(cwd, "steamapps");
+  const gameDir = join(steamapps, "common", "Depersonalization");
+  const dataDir = platform === "mac"
+    ? join(gameDir, "Depersonalization.app", "Contents", "Resources", "Data")
+    : join(gameDir, "Depersonalization-Release_Data");
+  const assets = join(dataDir, "StreamingAssets");
+  const marker = join(dataDir, "Managed", "Assembly-CSharp.dll");
+  const workshopDir = join(steamapps, "workshop", "content", "1477070");
+  const workshopManifest = join(steamapps, "workshop", "appworkshop_1477070.acf");
+  const stateFile = join(cwd, ".gamer-agent.local.json");
+  const put = (file, value = "") => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, value);
+  };
+  const config = {
+    game: { name: "Depersonalization", steamAppId: "1477070", installDirHint: { windows: gameDir, mac: gameDir } },
+    compile: null,
+    modInstall: null,
+    workshop: { supported: true },
+  };
+  put(join(cwd, "mod-repo.json"), JSON.stringify(config));
+  if (install) {
+    put(marker);
+    put(join(gameDir, platform === "mac" ? "Depersonalization.app/Contents/Info.plist" : "Depersonalization-Release.exe"));
+    put(join(assets, "Game", "Charator", "1.txt"), '{"Data":{"value":{"CharacterId":1,"Name":"原版角色","HeadIconReferenece":{"Key":"sample_head"}}}}');
+    put(join(assets, "Game", "Charator", "2.txt"), '{"Data":{"value":{"CharacterId":2,"Name":"无效转义\\“对白"}}}');
+    put(join(assets, "InternalConfigure.txt"), '{"ResourceReferenceConfigure":{"value":{"HeadIconResUnitDatas":[{"Key":"sample_head"}]}}}');
+    put(join(assets, "GameModules", "SAMPLE", "ModuleForm.txt"), '{"ModuleRecord":{}}');
+    put(join(assets, "ExtraUGCProject", "200", "Project_Depersonal", "Assets", "Resources", "Config", "GameModules", "SAMPLE", "ModuleForm.txt"), '{"ModuleRecord":{}}');
+    put(join(steamapps, "appmanifest_1477070.acf"), '"AppState" { "appid" "1477070" "installdir" "Depersonalization" "buildid" "21475384" }');
+  }
+  return { cwd, gameDir, assets, marker, put, config, stateFile, workshopDir, workshopManifest };
+}
+
+async function call(file, f, args = {}) {
+  const tool = await loadTool(file);
+  return tool.execute("test", args, undefined, undefined, { cwd: f.cwd });
+}
+
+test("registers every A1 tool and keeps the base path parameter names", async () => {
+  const tools = await Promise.all(files.map(loadTool));
+  assert.deepEqual(tools.map(({ name }) => name), [
+    "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
+    "install_runtime", "inspect_game_data", "inspect_game_api",
+  ]);
+  assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
+  assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
+});
+
+test("path state is idempotent and read-only checks see a removed and restored marker", async (t) => {
+  const f = fixture(t);
+  assert.match((await call("try-set-game-dir", f)).content[0].text, /^PASS:.*discovered and recorded/);
+  const before = readFileSync(f.stateFile);
+  assert.equal((await call("try-set-game-dir", f)).details.wroteState, false);
+  const check = () => call("check-game-paths", f);
+  assert.equal((await check()).details.ok, true);
+  renameSync(f.marker, f.marker + ".bak");
+  const missing = await check();
+  assert.match(missing.content[0].text, /FAIL:.*Assembly-CSharp.dll/s);
+  assert.match(missing.content[0].text, /NEXT:.*try_set_game_dir/s);
+  renameSync(f.marker + ".bak", f.marker);
+  assert.equal((await check()).details.ok, true);
+  assert.deepEqual(readFileSync(f.stateFile), before);
+  const fallback = await call("set-game-dir", f, { path: "./incorrect" });
+  assert.match(fallback.content[0].text, /^WARN:/);
+  assert.equal(fallback.details.gameDir, f.gameDir);
+});
+
+test("both runtime tools agree and never install native prerequisites", async (t) => {
+  const f = fixture(t);
+  for (const name of ["runtime-check", "runtime-install", "inspect-game-data", "inspect-game-api"]) {
+    const result = await call(name, f, { action: name === "inspect-game-api" ? "search" : "tables" });
+    assert.match(result.content[0].text, /^FAIL:.*\nNEXT:.*try_set_game_dir/);
+    assert.equal(result.details.ok, false);
+  }
+  assert.equal(existsSync(f.stateFile), false);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const before = readFileSync(f.stateFile);
+  for (const name of ["runtime-check", "runtime-install"]) {
+    const result = await call(name, f);
+    assert.match(result.content[0].text, /^PASS:/);
+    assert.equal(result.details.ok, true);
+  }
+  assert.deepEqual(readFileSync(f.stateFile), before);
+});
+
+test("Workshop tracks subscription and confirmed install independently", async (t) => {
+  const f = fixture(t);
+  const check = (itemId) => call("check-game-paths", f, { gameDir: f.gameDir, workshopItemId: itemId });
+  let result = await check("100");
+  assert.deepEqual([result.details.workshop.subscription, result.details.workshop.installation], ["unknown", "unknown"]);
+  f.put(f.workshopManifest, '"AppWorkshop" { "appid" "1477070" "WorkshopItemsInstalled" { } "WorkshopItemDetails" { "100" { "subscribedby" "7" } } }');
+  f.put(join(dirname(dirname(f.workshopDir)), "downloads", "1477070", "100", "asset"));
+  result = await check("100");
+  assert.deepEqual([result.details.workshop.subscription, result.details.workshop.installation], ["subscribed", "not-installed"]);
+  f.put(f.workshopManifest, '"AppWorkshop" { "appid" "1477070" "WorkshopItemsInstalled" { "100" { "manifest" "18446744073709551615" } } "WorkshopItemDetails" { "100" { "subscribedby" "7" } } }');
+  result = await check("100");
+  assert.equal(result.details.workshop.installation, "unknown");
+  f.put(join(f.workshopDir, "100", "asset"));
+  result = await check("100");
+  assert.deepEqual([result.details.workshop.subscription, result.details.workshop.installation], ["subscribed", "installed"]);
+  assert.equal(result.details.workshop.manifest, "18446744073709551615");
+  assert.equal(existsSync(f.stateFile), false);
+  await assert.rejects(check("../100"), /INVALID_WORKSHOP_ITEM_ID:/);
+});
+
+test("read-only data index finds tables, raw records, resource keys, and sample paths", async (t) => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const get = (action, args) => call("inspect-game-data", f, { action, ...args });
+  const singleton = "MOD_GlobalData.txt";
+  f.put(join(f.assets, "Game", singleton), '{"value": "fixture"}');
+  const listed = await get("ids", { table: singleton });
+  assert.deepEqual([...listed.details.entries], [singleton]);
+  for (const id of [undefined, listed.details.entries[0], "MOD_GlobalData"]) {
+    assert.equal((await get("record", { table: singleton, id })).details.ok, true);
+  }
+  assert.equal((await get("record", { table: singleton, id: "other" })).details.ok, false);
+  assert.match((await get("tables")).content[0].text, /Charator/);
+  assert.match((await get("ids", { table: "Charator" })).content[0].text, /1\.txt/);
+  assert.match((await get("record", { table: "Charator", id: "1" })).content[0].text, /原版角色/);
+  assert.match((await get("record", { table: "Charator", id: "2" })).content[0].text, /无效转义/);
+  assert.match((await get("resources", { table: "Charator", id: "1" })).content[0].text, /sample_head/);
+  assert.match((await get("resources", { query: "sample_head" })).content[0].text, /sample_head/);
+  assert.match((await get("samples")).content[0].text, /ExtraUGCProject.*200.*ModuleForm\.txt/);
+  await assert.rejects(get("record", { table: "..", id: "1" }), /INVALID_DATA_KEY:/);
+  assert.match((await get("record", { table: "Charator", id: "99" })).content[0].text, /^FAIL:.*\nNEXT:/);
+});
+
+test("macOS bundle layout and Steam manifest discovery use local evidence", async (t) => {
+  const f = fixture(t, true, "mac");
+  const paths = await jiti.import(join(root, ".pi/lib/game-paths.ts"));
+  assert.equal(paths.checkGameDir(f.gameDir, f.config, "mac").ok, true);
+  assert.equal(paths.checkGameDir(f.gameDir, f.config, "windows").ok, false);
+  const steamapps = dirname(dirname(f.gameDir));
+  assert.equal(paths.steamManifest(steamapps, "1477070").buildId, "21475384");
+  assert.equal(paths.steamManifest(steamapps, "100"), null);
+});
+
+test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL_LIVE !== "1" }, async (t) => {
+  const f = fixture(t, false);
+  f.put(join(f.cwd, "mod-repo.json"), readFileSync(join(root, "mod-repo.json")));
+  const found = await call("try-set-game-dir", f);
+  assert.equal(found.details.ok, true, found.content[0].text);
+  const paths = await call("check-game-paths", f, { workshopItemId: "3098816861" });
+  assert.match(paths.content[0].text, /Steam build \d+/);
+  assert.equal(paths.details.workshop.id, "3098816861");
+  for (const line of paths.content[0].text.split("\n")) t.diagnostic(line);
+  const data = await call("inspect-game-data", f, { action: "record", table: "CharacterCreation", id: "1" });
+  assert.match(data.content[0].text, /Model_Custom_000/);
+  t.diagnostic("Verified Model_Custom_000 in " + data.details.file);
+  cpSync(join(root, "tools", "api-probe"), join(f.cwd, "tools", "api-probe"), { recursive: true, filter: (path) => !/[\\/](?:bin|obj)$/.test(path) });
+  const tool = await loadTool("inspect-game-api");
+  const probe = await tool.execute("test", { action: "members", target: "CreatorProjectManager", limit: 30 }, undefined, undefined, { cwd: f.cwd });
+  assert.equal(probe.details.ok, true, probe.content[0].text);
+  assert.match(probe.content[0].text, /CreatorProjectManager/);
+  const method = await tool.execute("test", { action: "decompile", target: "CreatorProjectManager", member: "OpenProject", limit: 50 }, undefined, undefined, { cwd: f.cwd });
+  assert.equal(method.details.ok, true, method.content[0].text);
+  assert.match(method.content[0].text, /OpenProject/);
+  t.diagnostic("Verified members of CreatorProjectManager and decompiled OpenProject.");
+});

@@ -1,0 +1,554 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection.Metadata;
+using System.Text;
+using System.Threading;
+using ICSharpCode.Decompiler;
+using ICSharpCode.Decompiler.CSharp;
+using ICSharpCode.Decompiler.Disassembler;
+using ICSharpCode.Decompiler.Metadata;
+using ICSharpCode.Decompiler.TypeSystem;
+
+static class ApiProbe
+{
+    // `--dll *` = `--managed` 下**非框架**的 DLL：排除引擎/.NET 框架（它们占 Managed 的大多数），
+    // 而不是把几百个 DLL 全扫一遍。这里**不得**写任何具体游戏的程序集名：
+    // 本工具会被复制到别的游戏仓，游戏名只允许出现在调用方（扩展 / 手跑命令）里。
+    static readonly string[] FrameworkDllPrefixes =
+    {
+        "UnityEngine", "Unity.", "UnityEditor", "System", "mscorlib", "netstandard",
+        "Microsoft.", "Mono.", "nunit", "JetBrains", "Bee.", "PlayerConnection",
+        "Newtonsoft", "com.unity",
+    };
+    static bool IsFrameworkDll(string file) =>
+        FrameworkDllPrefixes.Any(p => Path.GetFileName(file).StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
+    static int Main(string[] args)
+    {
+        // Windows：.NET 默认按控制台代码页（GBK/CP437）写 stdout，而调用方按 UTF-8 解码 → 非 ASCII 会乱码。
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
+        var opt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new List<string>();
+        // 有值的 flag（其余视为开关：目前没有）；与 S6 一致：末尾缺值不再默默当 "true"。
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!args[i].StartsWith("--")) continue;
+            var key = args[i].Substring(2);
+            if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) { opt[key] = args[++i]; continue; }
+            opt[key] = "true";
+            missing.Add(key);
+        }
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget" };
+        var unknown = opt.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        if (unknown.Count > 0 || missing.Count > 0)
+        {
+            foreach (var k in unknown)
+                Console.Error.WriteLine($"api-probe: unknown option --{k} (known: {string.Join(" ", known.OrderBy(x => x, StringComparer.Ordinal))})");
+            foreach (var k in missing)
+                Console.Error.WriteLine($"api-probe: option --{k} needs a value");
+            return 2;
+        }
+        var managed = Get(opt, "managed");
+        var action = Get(opt, "action");
+        var dllArg = Get(opt, "dll");
+        if (dllArg == null)
+        {
+            Console.Error.WriteLine("api-probe: --dll is required (a DLL name without .dll, a comma list, an absolute path, or '*' for every non-framework DLL under --managed)");
+            return 2;
+        }
+        var target = Get(opt, "target");
+        var member = Get(opt, "member");
+        int limit = int.TryParse(Get(opt, "limit"), out var ln) ? ln : 2000;
+        int offset = int.TryParse(Get(opt, "offset"), out var ofs) ? Math.Max(0, ofs) : 0;
+        if (managed == null || action == null)
+        {
+            Console.Error.WriteLine("usage: api-probe --managed <dir> --dll <name[,name]|path|*> --action <search|members|decompile|il|strings|dump> [--target <t>] [--member <m>] [--limit N] [--offset N] [--out <dir> --budget <bytes>]");
+            return 2;
+        }
+        if (action is not ("search" or "members" or "decompile" or "il" or "strings" or "dump"))
+        {
+            Console.Error.WriteLine($"api-probe: unknown action '{action}' (known: search members decompile il strings dump)");
+            return 2;
+        }
+        // `dump` writes a tree instead of answering about one type.
+        var outDir = Get(opt, "out");
+        long budget = long.TryParse(Get(opt, "budget"), out var bg) ? bg : 0;
+        if (action == "dump")
+        {
+            if (string.IsNullOrWhiteSpace(outDir))
+            { Console.Error.WriteLine("api-probe: action 'dump' needs --out <dir>"); return 2; }
+        }
+        else if (outDir != null)
+        {
+            Console.Error.WriteLine($"api-probe: --out is only used by action 'dump' (action is '{action}')");
+            return 2;
+        }
+        // A2：需要类型名的 action 没给 --target → 这是调用方式错，不是「没找到」。
+        if (action is "members" or "decompile" or "il" && string.IsNullOrWhiteSpace(target))
+        {
+            Console.Error.WriteLine($"api-probe: action '{action}' needs --target <TypeName>");
+            return 2;
+        }
+        foreach (var k in new[] { "limit", "offset" })
+        {
+            var v = Get(opt, k);
+            if (v != null && !int.TryParse(v, out _))
+            { Console.Error.WriteLine($"api-probe: --{k} needs an integer, got '{v}'"); return 2; }
+        }
+        var dlls = ResolveDlls(managed, dllArg);
+        if (dlls.Count == 0) { Console.Error.WriteLine($"api-probe: no DLL matched '{dllArg}' under {managed}"); return 1; }
+        if (dllArg != "*" && !dllArg.Contains('*'))
+        {
+            // 只有**精确名**才做「有没有匹配到」的告警：通配（`Unity*.dll`）本来就可能匹配到好几个，
+            // 用字面量去比会误报「matched nothing」。
+            // DLL 名本身可以带点。只去掉末尾的 .dll。
+            var got = new HashSet<string>(dlls.Select(DllStem), StringComparer.OrdinalIgnoreCase);
+            var absent = dllArg.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)
+                .Where(w => !got.Contains(DllStem(w))).ToList();
+            if (absent.Count > 0)
+                Console.Error.WriteLine($"api-probe: --dll matched nothing for: {string.Join(", ", absent)} (searched under {managed})");
+        }
+
+        var outLines = new List<string>();
+        int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
+        if (action == "dump")
+            return DumpAll(dlls, managed, outDir!, budget);
+        foreach (var dll in dlls)
+        {
+            try
+            {
+                var lines = RunOne(dll, managed, action, target, member, offset);
+                outLines.AddRange(lines);
+            }
+            catch (Exception ex)
+            {
+                failedDlls++;
+                outLines.Add($"## {Path.GetFileName(dll)}\n# ERROR: {ex.Message}");
+            }
+        }
+        bool legalEmpty = false;
+        if (outLines.Count == 0 && action is "search" or "strings")
+        {
+            legalEmpty = true;
+            outLines.Add($"# {action}: 0 match(es) for '{target}' in {dlls.Count} DLL(s) - this is a legal empty result");
+        }
+        if (outLines.Count == 0)
+        {
+            // A1/A3：不再只是一句 "no result" —— 告诉它搜过哪些 DLL、类型可能在哪、能不能换个 --dll。
+            outLines.Add($"# ERROR: no result for target='{target}' member='{member}' in {dlls.Count} DLL(s)");
+            outLines.Add($"#   searched: {string.Join(", ", dlls.Select(Path.GetFileName))}");
+            var all = ResolveDlls(managed, "*");
+            if (all.Count > dlls.Count)
+            {
+                var others = all.Select(DllStem).Where(n => !dlls.Select(DllStem).Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+                outLines.Add($"#   the type may live in another DLL - pass --dll <name> or --dll '*' (other non-framework DLLs: {string.Join(", ", others.Take(8))}{(others.Count > 8 ? ", ..." : "")})");
+            }
+            else outLines.Add("#   --dll '*' already scanned every non-framework DLL under --managed; check the type name (search with a shorter substring)");
+            var sug = SuggestTypes(dlls, managed, target);
+            if (sug.Count > 0) outLines.Add($"#   did you mean: {string.Join(", ", sug)}?");
+        }
+
+        var text = string.Join("\n", outLines);
+        var lines2 = text.Split('\n');
+        if (lines2.Length > limit) text = string.Join("\n", lines2.Take(limit)) + $"\n... ({lines2.Length - limit} more lines truncated)";
+        Console.Write(text);
+        if (!text.EndsWith("\n")) Console.WriteLine();
+        // exit 1 = 参数合法但目标不存在 / 有 DLL 解析失败；0 = 成功（含「合法空结果」，那也有 # WARNING）
+        if (failedDlls > 0) return 1;
+        if (legalEmpty) return 0;
+        return outLines.Count > 0 && outLines[0].StartsWith("# ERROR:") ? 1 : 0;
+    }
+
+    /// 只在「什么都没找到」时算一次：给出拼写最接近的类型名（避免 agent 以为游戏里没有）
+    static List<string> SuggestTypes(List<string> dlls, string managed, string target, int max = 3)
+    {
+        var w = (target ?? "").Trim();
+        var res = new List<string>();
+        if (w.Length == 0) return res;
+        foreach (var dll in dlls)
+        {
+            if (res.Count >= max) break;
+            try
+            {
+                var pe = new PEFile(dll);
+                var resolver = new UniversalAssemblyResolver(dll, false, pe.Metadata.DetectTargetFrameworkId());
+                resolver.AddSearchDirectory(managed);
+                var dc = new CSharpDecompiler(pe, resolver, new DecompilerSettings());
+                foreach (var t in dc.TypeSystem.MainModule.TypeDefinitions)
+                {
+                    if (res.Count >= max) break;
+                    var n = t.Name;
+                    if (n.Equals(w, StringComparison.Ordinal)) continue;
+                    if (n.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 || w.IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0
+                        || Levenshtein(n.ToLowerInvariant(), w.ToLowerInvariant()) <= 2)
+                        res.Add(t.FullName);
+                }
+            }
+            catch { }
+        }
+        return res;
+    }
+
+    static int Levenshtein(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+            for (int j = 1; j <= b.Length; j++)
+            {
+                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+            }
+        return d[a.Length, b.Length];
+    }
+
+    static string Get(Dictionary<string, string> o, string k) => o.TryGetValue(k, out var v) ? v : null;
+
+    /// 只去掉末尾的 `.dll`，保留程序集名称本身的点。
+    static string DllStem(string x)
+    {
+        var n = Path.GetFileName(x);
+        return n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n.Substring(0, n.Length - 4) : n;
+    }
+
+    static List<string> ResolveDlls(string managed, string dllArg)
+    {
+        if (dllArg == "*")
+        {
+            try
+            {
+                return Directory.GetFiles(managed, "*.dll")
+                    .Where(p => !IsFrameworkDll(p))
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"api-probe: cannot list '*.dll' under '{managed}': {e.Message}");
+                return new List<string>();
+            }
+        }
+        var list = new List<string>();
+        var all = (Func<List<string>>)(() =>
+        {
+            try { return Directory.GetFiles(managed, "*.dll").ToList(); }
+            catch { return new List<string>(); }
+        });
+        foreach (var raw in dllArg.Split(','))
+        {
+            var n = raw.Trim();
+            if (n.Length == 0) continue;
+            if (n.Contains('*'))
+            {
+                // 通配（例如 `Unity*.dll`）：按 managed 下的文件名匹配。
+                // 这条路让「游戏自有 DLL 有哪些」由调用方/仓库配置决定，探针里不再写死游戏名。
+                var rx = "^" + System.Text.RegularExpressions.Regex.Escape(
+                    n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n : n + ".dll")
+                    .Replace(@"\*", ".*") + "$";
+                var re = new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                foreach (var f in all().OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    if (re.IsMatch(Path.GetFileName(f))) list.Add(f);
+                continue;
+            }
+            var p = Path.Combine(managed, n.EndsWith(".dll") ? n : n + ".dll");
+            if (File.Exists(p)) list.Add(p);
+        }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// `dump`：每个 DLL 一份可 grep 的树，一个顶层类型一个文件。
+    /// 与 sts2 那份独立转储脚本相同的两条取舍：跳过嵌套类型（单独反编译会输出父类型整份副本）
+    /// 与名字含 `<>` 的编译器生成类型（lambda 已内联在父类型里）。
+    static int DumpAll(List<string> dlls, string managed, string outRoot, long budget)
+    {
+        long totalBytes = 0;
+        int totalFiles = 0;
+        var summaries = new List<string>();
+        // What produced this tree. The caller records it in its MANIFEST; an
+        // empty version field would look like a defect rather than "unknown".
+        var decompiler = typeof(CSharpDecompiler).Assembly.GetName();
+        Console.WriteLine($"# tool {decompiler.Name} {decompiler.Version}");
+        foreach (var dll in dlls)
+        {
+            var asm = DllStem(dll);
+            var asmOut = Path.Combine(outRoot, asm);
+            int ok = 0, skipped = 0, failed = 0;
+            long bytes = 0;
+            try
+            {
+                var pe = new PEFile(dll);
+                var resolver = new UniversalAssemblyResolver(dll, false, pe.Metadata.DetectTargetFrameworkId());
+                resolver.AddSearchDirectory(managed);
+                var settings = new DecompilerSettings { ThrowOnAssemblyResolveErrors = false };
+                var dc = new CSharpDecompiler(pe, resolver, settings);
+                foreach (var t in dc.TypeSystem.MainModule.TypeDefinitions)
+                {
+                    var full = t.FullName;
+                    if (full.Contains("<>") || full.StartsWith("<")) { skipped++; continue; }
+                    if (t.DeclaringType != null) { skipped++; continue; }
+                    var safe = System.Text.RegularExpressions.Regex.Replace(full, @"[^A-Za-z0-9_.\-]", "_");
+                    var parts = safe.Split('.');
+                    var file = parts.Length > 1
+                        ? Path.Combine(asmOut, Path.Combine(parts[..^1]), parts[^1] + ".cs")
+                        : Path.Combine(asmOut, safe + ".cs");
+                    try
+                    {
+                        var code = dc.DecompileTypeAsString(t.FullTypeName);
+                        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                        File.WriteAllText(file, code);
+                        ok++;
+                        bytes += System.Text.Encoding.UTF8.GetByteCount(code);
+                    }
+                    catch (Exception e)
+                    {
+                        failed++;
+                        if (failed <= 5) Console.WriteLine($"# FAIL {full}: {e.GetType().Name}: {e.Message}");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"api-probe: cannot read {dll}: {e.Message}");
+                return 1;
+            }
+            totalFiles += ok;
+            totalBytes += bytes;
+            Console.WriteLine($"# {asm}: {ok} files, {bytes / 1024} KB, skipped {skipped}, failed {failed}");
+            summaries.Add(
+                $"{{\"assembly\":\"{asm}\",\"files\":{ok},\"bytes\":{bytes},\"skipped\":{skipped},\"failed\":{failed},\"sha256\":\"{Sha256File(dll)}\"}}");
+            if (budget > 0 && totalBytes > budget)
+            {
+                Console.Error.WriteLine($"api-probe: dump is already {totalBytes} bytes and --budget is {budget}");
+                return 1;
+            }
+        }
+        Console.WriteLine($"# summary {string.Join(" ", summaries)}");
+        Console.WriteLine($"# total {totalFiles} files, {totalBytes / 1048576} MB");
+        return 0;
+    }
+
+    static string Sha256File(string path)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
+    }
+
+    static List<string> RunOne(string dll, string managed, string action, string target, string member, int offset)
+    {
+        var pe = new PEFile(dll);
+        var resolver = new UniversalAssemblyResolver(dll, false, pe.Metadata.DetectTargetFrameworkId());
+        resolver.AddSearchDirectory(managed);
+        var dc = new CSharpDecompiler(pe, resolver, new DecompilerSettings());
+        return action switch
+        {
+            "search" => Search(dll, dc, target, offset),
+            "members" => Members(dll, dc, target),
+            "decompile" => Decompile(dll, dc, target, member),
+            "il" => Il(dll, pe, dc, target, member),
+            "strings" => Strings(dll, target, offset),
+            _ => new List<string> { $"// unknown action '{action}'" },
+        };
+    }
+
+    static ITypeDefinition FindType(CSharpDecompiler dc, string name)
+    {
+        if (name == null) return null;
+        var types = dc.TypeSystem.MainModule.TypeDefinitions.ToList();
+        return types.FirstOrDefault(t => t.FullName == name)
+            ?? types.FirstOrDefault(t => t.Name == name)
+            ?? types.FirstOrDefault(t => t.FullName.EndsWith("." + name));
+    }
+
+    static string KindName(SymbolKind k) => k switch
+    {
+        SymbolKind.Field => "field",
+        SymbolKind.Method => "method",
+        SymbolKind.Property => "property",
+        SymbolKind.Event => "event",
+        SymbolKind.Constructor => "ctor",
+        _ => k.ToString().ToLowerInvariant()
+    };
+
+    static string Sig(IMember m)
+    {
+        if (m is IMethod meth)
+        {
+            var ps = string.Join(", ", meth.Parameters.Select(p => p.Type.FullName + " " + p.Name));
+            return $"{KindName(m.SymbolKind)} {meth.ReturnType.FullName} {meth.Name}({ps})";
+        }
+        return $"{KindName(m.SymbolKind)} {m.ReturnType.FullName} {m.Name}";
+    }
+
+    // 成员解析：先按名字直接找；找不到时把 get_X/set_X（属性）与 add_X/remove_X（事件）映射回去
+    // （IProperty/IEvent 是成员，但访问器方法不在 ITypeDefinition.Methods 里，模型常直接写 get_X）。
+    static List<IMember> ResolveMembers(ITypeDefinition type, string name)
+    {
+        var direct = type.Members.Where(m => m.Name == name).Cast<IMember>().ToList();
+        if (direct.Count > 0) return direct;
+        if (name != null && (name.StartsWith("get_") || name.StartsWith("set_")))
+        {
+            var prop = name.Substring(4);
+            var props = type.Properties.Where(p => p.Name == prop).Cast<IMember>().ToList();
+            if (props.Count > 0) return props;
+        }
+        if (name != null && (name.StartsWith("add_") || name.StartsWith("remove_")))
+        {
+            var ev = name.Substring(name.StartsWith("add_") ? 4 : 7);
+            var evs = type.Events.Where(e => e.Name == ev).Cast<IMember>().ToList();
+            if (evs.Count > 0) return evs;
+        }
+        return new List<IMember>();
+    }
+
+    // IL 需要方法句柄：属性/事件的访问器从 getter/setter 拿。
+    static List<IMethod> ResolveMethods(ITypeDefinition type, string name)
+    {
+        var direct = type.Methods.Where(m => m.Name == name).ToList();
+        if (direct.Count > 0) return direct;
+        if (name != null && (name.StartsWith("get_") || name.StartsWith("set_")))
+        {
+            var prop = name.Substring(4);
+            foreach (var p in type.Properties.Where(p => p.Name == prop))
+            {
+                var acc = name.StartsWith("get_") ? p.Getter : p.Setter;
+                if (acc != null) direct.Add(acc);
+            }
+        }
+        return direct;
+    }
+
+    static List<string> Search(string dll, CSharpDecompiler dc, string target, int offset)
+    {
+        var t = target ?? "";
+        var hits = new List<string>();
+        foreach (var type in dc.TypeSystem.MainModule.TypeDefinitions)
+        {
+            if (type.FullName.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) hits.Add($"TYPE  {type.FullName}");
+            foreach (var m in type.Members)
+                if (m.Name.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0)
+                    hits.Add($"  {KindName(m.SymbolKind)} {type.FullName}.{m.Name}");
+        }
+        if (hits.Count == 0) return new List<string>();
+        const int cap = 500;
+        var page = hits.Skip(offset).Take(cap).ToList();
+        var outp = new List<string> { $"## {Path.GetFileName(dll)} - search '{target}'  ({hits.Count} match(es))" };
+        outp.AddRange(page);
+        int last = offset + page.Count;
+        if (last < hits.Count)
+            outp.Add($"... (showing {offset + 1}-{last} of {hits.Count}; refine --target, or use --offset {last} for the next page)");
+        return outp;
+    }
+
+    static List<string> Members(string dll, CSharpDecompiler dc, string target)
+    {
+        var type = FindType(dc, target);
+        if (type == null) return new List<string>();
+        var outp = new List<string> { $"## {Path.GetFileName(dll)} - members of {type.FullName}" };
+        var bases = type.DirectBaseTypes.Where(b => b.Kind != TypeKind.Unknown).Select(b => b.FullName);
+        outp.Add($"  base: {string.Join(", ", bases)}");
+        outp.AddRange(type.Members.Select(Sig).Select(s => "  " + s));
+        return outp;
+    }
+
+    static List<string> Decompile(string dll, CSharpDecompiler dc, string target, string member)
+    {
+        var type = FindType(dc, target);
+        if (type == null) return new List<string>();
+        var outp = new List<string> { $"## {Path.GetFileName(dll)} - decompile {type.FullName}{(member != null ? "." + member : "")}" };
+        if (member != null)
+        {
+            var ms = ResolveMembers(type, member);
+            if (ms.Count == 0) return new List<string>();
+            outp.AddRange(ms.Select(m => dc.DecompileAsString(m.MetadataToken)));
+        }
+        else outp.Add(dc.DecompileTypeAsString(type.FullTypeName));
+        return outp;
+    }
+
+    static List<string> Il(string dll, PEFile pe, CSharpDecompiler dc, string target, string member)
+    {
+        var type = FindType(dc, target);
+        if (type == null) return new List<string>();
+        var sw = new StringWriter();
+        var dis = new ReflectionDisassembler(new PlainTextOutput(sw), CancellationToken.None);
+        if (member != null)
+        {
+            var ms = ResolveMethods(type, member);
+            if (ms.Count == 0) return new List<string>();
+            foreach (var m in ms) dis.DisassembleMethod(pe, (MethodDefinitionHandle)m.MetadataToken);
+        }
+        else dis.DisassembleType(pe, (TypeDefinitionHandle)type.MetadataToken);
+        var outp = new List<string> { $"## {Path.GetFileName(dll)} - IL {type.FullName}{(member != null ? "." + member : "")}" };
+        outp.AddRange(sw.ToString().Split('\n'));
+        return outp;
+    }
+
+    static List<string> Strings(string dll, string target, int offset)
+    {
+        var bytes = File.ReadAllBytes(dll);
+        var hits = new List<string>();
+        var cur = new StringBuilder();
+        var flush = new Action(() =>
+        {
+            if (cur.Length >= 4)
+            {
+                var s = cur.ToString();
+                if (target == null || s.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0) hits.Add(s);
+            }
+            cur.Clear();
+        });
+        foreach (var b in bytes)
+        {
+            if (b >= 32 && b < 127) cur.Append((char)b);
+            else flush();
+        }
+        flush();
+
+        // 第二遍：UTF-16LE。
+        // 第一遍只认 ASCII，于是**用户字符串堆（#US）里的字面量一个也搜不到** ——
+        // C# 的字符串字面量以 UTF-16 存，ASCII 扫描会把它们看成「字符 + 0x00」交替，长度不足被丢掉。
+        // 症状是 `--action strings --target DUPLICATE_ID` 返回空，而这个名字明明在 dll 里。
+        // 元数据名字（get_PortraitPath、has_pck）是 UTF-8，第一遍能搜到 —— 所以那个空结果
+        // 看起来像「这个字面量不存在」，实际是编码没覆盖。
+        cur.Clear();
+        var seen = new HashSet<string>(hits, StringComparer.Ordinal);
+        for (var i = 0; i + 1 < bytes.Length; i += 2)
+        {
+            var lo = bytes[i];
+            var hi = bytes[i + 1];
+            if (hi == 0 && lo >= 32 && lo < 127) cur.Append((char)lo);
+            else
+            {
+                if (cur.Length >= 4)
+                {
+                    var s = cur.ToString();
+                    if ((target == null || s.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0) && seen.Add(s))
+                        hits.Add(s);
+                }
+                cur.Clear();
+                i--; // 这一步没对上，从下一个字节重新找对齐
+            }
+        }
+        if (cur.Length >= 4)
+        {
+            var tail = cur.ToString();
+            if ((target == null || tail.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0) && seen.Add(tail))
+                hits.Add(tail);
+        }
+
+        if (hits.Count == 0) return new List<string>();
+        const int cap = 500;
+        var page = hits.Skip(offset).Take(cap).ToList();
+        var outp = new List<string> { $"## {Path.GetFileName(dll)} - strings '{target}'  ({hits.Count} string(s))" };
+        outp.AddRange(page);
+        int last = offset + page.Count;
+        if (last < hits.Count)
+            outp.Add($"... (showing {offset + 1}-{last} of {hits.Count}; refine --target, or use --offset {last} for the next page)");
+        return outp;
+    }
+}

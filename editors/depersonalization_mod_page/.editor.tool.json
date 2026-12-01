@@ -1,0 +1,9 @@
+{
+  "apiVersion": 1,
+  "id": "depersonalization_mod_page",
+  "name": "人格解体模组方案页",
+  "match": ["your_mods/*/.preview/*.modpage.html"],
+  "entry": "index.html",
+  "mode": "edit",
+  "description": "查看方案、批注对白和玩法，并把选择发回当前模组会话。"
+}

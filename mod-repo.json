@@ -1,0 +1,16 @@
+{
+  "version": "0.1.0",
+  "modType": "json",
+  "game": {
+    "name": "Depersonalization",
+    "steamAppId": "1477070",
+    "platforms": ["windows", "mac"],
+    "installDirHint": {
+      "windows": "C:/Program Files (x86)/Steam/steamapps/common/Depersonalization",
+      "mac": "~/Library/Application Support/Steam/steamapps/common/Depersonalization"
+    }
+  },
+  "modInstall": null,
+  "compile": null,
+  "workshop": { "supported": true }
+}

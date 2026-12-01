@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+// Exercise the sync and session reload called by desktop:games:update with a local Git origin.
+const repo = resolve(import.meta.dirname, "..");
+const product = process.env.PI_DESKTOP_DIR ?? resolve(repo, "../pi-desktop");
+const { importTestBundle } = await import(pathToFileURL(join(product, "scripts/test-bundle.mjs")));
+const temporary = mkdtempSync(join(tmpdir(), "depersonal-product-reload-"));
+process.env.PI_CODING_AGENT_DIR = join(temporary, "agent");
+process.env.PI_DESKTOP_USER_DATA = join(temporary, "user-data");
+test.after(() => rmSync(temporary, { recursive: true, force: true }));
+
+const { startRpcSession, reloadExtensionsForWorkspace, syncWorkspaceFromRepo } = await importTestBundle("depersonal-native-reload", {
+  packages: "external",
+  stdin: {
+    contents: 'export { startRpcSession, reloadExtensionsForWorkspace } from "./agent-host/rpc-manager.ts"; export { syncWorkspaceFromRepo } from "./main/workspace-sync.ts";',
+    resolveDir: join(product, "src"), loader: "ts",
+  },
+  plugins: [{
+    name: "isolated-toolchain",
+    setup(build) {
+      build.onResolve({ filter: /parent-rpc/ }, () => ({ path: "parent", namespace: "fixture" }));
+      build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+        loader: "js",
+        contents: `export class MainProcessRpcError extends Error {}
+          export async function callMain(method) {
+            if (method === "toolchain.getSnapshot") return { revision: 1, generatedAt: "fixture", platform: process.platform,
+              arch: process.arch, candidates: [], defaults: {}, publicState: { platform: process.platform, arch: process.arch, capabilities: {}, components: {}, operations: [] } };
+            if (method === "toolchain.resolve") return { id:"fixture", inventoryRevision:1, workspaceKey:"fixture", requirementsHash:"fixture", commands:{}, summary:[], operations:[] };
+            throw new Error("Unrecognized toolchain request: " + method);
+          }`,
+      }));
+    },
+  }],
+});
+
+test("updating a shared TypeScript dependency twice changes the running workspace tool", async (t) => {
+  const origin = join(temporary, "origin");
+  const workspace = join(temporary, "test clone");
+  const git = (args, cwd) => execFileSync("git", args, {
+    cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+  });
+  mkdirSync(origin);
+  cpSync(join(repo, ".pi"), join(origin, ".pi"), { recursive: true });
+  copyFileSync(join(repo, "mod-repo.json"), join(origin, "mod-repo.json"));
+  git(["init", "-b", "main"], origin);
+  function commit(message) {
+    git(["add", "."], origin);
+    git(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", message], origin);
+  }
+  commit("initial");
+  git(["clone", "--quiet", origin, workspace], temporary);
+  const { session } = await startRpcSession("native-reload-fixture", "", workspace);
+  t.after(() => session.dispose());
+  const game = join(temporary, "fixture game");
+  const data = process.platform === "darwin"
+    ? join(game, "Depersonalization.app", "Contents", "Resources", "Data")
+    : join(game, "Depersonalization-Release_Data");
+  const marker = join(data, "Managed", "Assembly-CSharp.dll");
+  mkdirSync(dirname(marker), { recursive: true });
+  mkdirSync(join(data, "StreamingAssets", "Game"), { recursive: true });
+  writeFileSync(marker, "");
+  writeFileSync(process.platform === "darwin"
+    ? join(game, "Depersonalization.app", "Contents", "Info.plist")
+    : join(game, "Depersonalization-Release.exe"), "");
+  const check = async () => {
+    const { extensions, errors } = session.inner.resourceLoader.getExtensions();
+    assert.deepEqual(errors, []);
+    const tool = extensions.map((extension) => extension.tools.get("check_game_paths")).find(Boolean);
+    assert.ok(tool, "check_game_paths registered");
+    const result = await tool.definition.execute("reload-check", {gameDir: game}, undefined, undefined, {cwd: workspace});
+    return result.details.checked.gameDir.ok;
+  };
+  assert.equal(await check(), true);
+  const dependency = join(origin, ".pi", "lib", "game-paths.ts");
+  const original = readFileSync(dependency, "utf8");
+  const changed = original.replace('"Assembly-CSharp.dll"', '"Fixture-Missing.dll"');
+  assert.notEqual(original, changed);
+  for (const [source, expected] of [[changed, false], [original, true]]) {
+    writeFileSync(dependency, source);
+    commit("sentinel " + expected);
+    const result = await syncWorkspaceFromRepo(workspace, async (args, cwd) => git(args, cwd), {});
+    assert.deepEqual(result.changed, [".pi/lib/game-paths.ts"]);
+    assert.deepEqual(await reloadExtensionsForWorkspace(workspace), {reloaded: 1, failed: 0});
+    assert.equal(await check(), expected);
+  }
+});

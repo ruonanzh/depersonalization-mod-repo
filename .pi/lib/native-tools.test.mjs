@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
+const repoConfig = JSON.parse(readFileSync(join(root, "mod-repo.json"), "utf8"));
 const require = createRequire(join(process.env.PI_DESKTOP_DIR ?? resolve(root, "../pi-desktop"), "package.json"));
 const jiti = require("jiti").createJiti(import.meta.url, {
   moduleCache: false,
@@ -34,6 +35,7 @@ function fixture(t, install = true, platform = process.platform === "darwin" ? "
     ? join(gameDir, "Depersonalization.app", "Contents", "Resources", "Data")
     : join(gameDir, "Depersonalization-Release_Data");
   const assets = join(dataDir, "StreamingAssets");
+  const modInstallDir = join(assets, "ExtraUGCProject");
   const marker = join(dataDir, "Managed", "Assembly-CSharp.dll");
   const workshopDir = join(steamapps, "workshop", "content", "1477070");
   const workshopManifest = join(steamapps, "workshop", "appworkshop_1477070.acf");
@@ -43,10 +45,8 @@ function fixture(t, install = true, platform = process.platform === "darwin" ? "
     writeFileSync(file, value);
   };
   const config = {
-    game: { name: "Depersonalization", steamAppId: "1477070", installDirHint: { windows: gameDir, mac: gameDir } },
-    compile: null,
-    modInstall: null,
-    workshop: { supported: true },
+    ...repoConfig,
+    game: { ...repoConfig.game, installDirHint: { windows: gameDir, mac: gameDir } },
   };
   put(join(cwd, "mod-repo.json"), JSON.stringify(config));
   if (install) {
@@ -56,10 +56,10 @@ function fixture(t, install = true, platform = process.platform === "darwin" ? "
     put(join(assets, "Game", "Charator", "2.txt"), '{"Data":{"value":{"CharacterId":2,"Name":"无效转义\\“对白"}}}');
     put(join(assets, "InternalConfigure.txt"), '{"ResourceReferenceConfigure":{"value":{"HeadIconResUnitDatas":[{"Key":"sample_head"}]}}}');
     put(join(assets, "GameModules", "SAMPLE", "ModuleForm.txt"), '{"ModuleRecord":{}}');
-    put(join(assets, "ExtraUGCProject", "200", "Project_Depersonal", "Assets", "Resources", "Config", "GameModules", "SAMPLE", "ModuleForm.txt"), '{"ModuleRecord":{}}');
+    put(join(modInstallDir, "200", "Project_Depersonal", "Assets", "Resources", "Config", "GameModules", "SAMPLE", "ModuleForm.txt"), '{"ModuleRecord":{}}');
     put(join(steamapps, "appmanifest_1477070.acf"), '"AppState" { "appid" "1477070" "installdir" "Depersonalization" "buildid" "21475384" }');
   }
-  return { cwd, gameDir, assets, marker, put, config, stateFile, workshopDir, workshopManifest };
+  return { cwd, gameDir, assets, marker, put, config, stateFile, modInstallDir, workshopDir, workshopManifest };
 }
 
 async function call(file, f, args = {}) {
@@ -79,11 +79,22 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
 
 test("path state is idempotent and read-only checks see a removed and restored marker", async (t) => {
   const f = fixture(t);
-  assert.match((await call("try-set-game-dir", f)).content[0].text, /^PASS:.*discovered and recorded/);
+  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir, modInstallDir: f.workshopDir, runtime: { saved: true } }));
+  const setup = await call("try-set-game-dir", f);
+  assert.match(setup.content[0].text, /^PASS:.*discovered and recorded/);
+  assert.ok(setup.content[0].text.includes("modInstallDir: " + f.modInstallDir));
+  assert.equal(setup.details.modInstallDir, f.modInstallDir);
   const before = readFileSync(f.stateFile);
+  const state = JSON.parse(before);
+  assert.equal(state.modInstallDir, f.modInstallDir);
+  assert.deepEqual(state.runtime, { saved: true });
+  assert.equal(state.workshopDir, undefined);
   assert.equal((await call("try-set-game-dir", f)).details.wroteState, false);
   const check = () => call("check-game-paths", f);
-  assert.equal((await check()).details.ok, true);
+  const checked = await check();
+  assert.equal(checked.details.ok, true);
+  assert.equal(checked.details.modInstallDir, f.modInstallDir);
+  assert.ok(checked.content[0].text.includes("modInstallDir: " + f.modInstallDir));
   renameSync(f.marker, f.marker + ".bak");
   const missing = await check();
   assert.match(missing.content[0].text, /FAIL:.*Assembly-CSharp.dll/s);
@@ -93,7 +104,9 @@ test("path state is idempotent and read-only checks see a removed and restored m
   assert.deepEqual(readFileSync(f.stateFile), before);
   const fallback = await call("set-game-dir", f, { path: "./incorrect" });
   assert.match(fallback.content[0].text, /^WARN:/);
-  assert.equal(fallback.details.gameDir, f.gameDir);
+  assert.equal(fallback.details.gameDir, state.gameDir);
+  assert.equal(fallback.details.modInstallDir, f.modInstallDir);
+  assert.ok(fallback.content[0].text.includes("modInstallDir: " + f.modInstallDir));
 });
 
 test("both runtime tools agree and never install native prerequisites", async (t) => {
@@ -160,11 +173,30 @@ test("read-only data index finds tables, raw records, resource keys, and sample 
 test("macOS bundle layout and Steam manifest discovery use local evidence", async (t) => {
   const f = fixture(t, true, "mac");
   const paths = await jiti.import(join(root, ".pi/lib/game-paths.ts"));
-  assert.equal(paths.checkGameDir(f.gameDir, f.config, "mac").ok, true);
+  const bundle = join(f.gameDir, "Fixture Build.app");
+  renameSync(join(f.gameDir, "Depersonalization.app"), bundle);
+  f.put(join(f.gameDir, "Decoy.app", "Contents", "Info.plist"));
+  const modInstallDir = join(bundle, "Contents", "Resources", "Data", "StreamingAssets", "ExtraUGCProject");
+  const game = paths.checkGameDir(f.gameDir, f.config, "mac");
+  assert.equal(game.ok, true);
+  assert.equal(game.gameDir, bundle);
+  assert.equal(game.modInstallDir, modInstallDir);
+  assert.deepEqual(paths.checkGameDir(bundle, f.config, "mac"), game);
   assert.equal(paths.checkGameDir(f.gameDir, f.config, "windows").ok, false);
   const steamapps = dirname(dirname(f.gameDir));
   assert.equal(paths.steamManifest(steamapps, "1477070").buildId, "21475384");
+  assert.equal(paths.manifestForGame(bundle, "1477070").buildId, "21475384");
   assert.equal(paths.steamManifest(steamapps, "100"), null);
+  f.put(join(f.workshopDir, "100", "asset"));
+  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir, workshopDir: f.workshopDir }));
+  const migrated = paths.ensureGameDir(f.cwd, f.config, undefined, "mac");
+  assert.equal(migrated.wroteState, true);
+  assert.equal(migrated.workshopDir, f.workshopDir);
+  assert.equal(JSON.parse(readFileSync(f.stateFile)).gameDir, bundle);
+  assert.equal(JSON.parse(readFileSync(f.stateFile)).modInstallDir, modInstallDir);
+  assert.equal(paths.ensureGameDir(f.cwd, f.config, undefined, "mac").wroteState, false);
+  renameSync(join(steamapps, "appmanifest_1477070.acf"), join(steamapps, "appmanifest_1477070.acf.bak"));
+  assert.equal(paths.checkGameDir(f.gameDir, f.config, "mac").ok, false);
 });
 
 test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL_LIVE !== "1" }, async (t) => {
@@ -172,6 +204,7 @@ test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL
   f.put(join(f.cwd, "mod-repo.json"), readFileSync(join(root, "mod-repo.json")));
   const found = await call("try-set-game-dir", f);
   assert.equal(found.details.ok, true, found.content[0].text);
+  assert.equal(existsSync(found.details.modInstallDir), true);
   const paths = await call("check-game-paths", f, { workshopItemId: "3098816861" });
   assert.match(paths.content[0].text, /Steam build \d+/);
   assert.equal(paths.details.workshop.id, "3098816861");

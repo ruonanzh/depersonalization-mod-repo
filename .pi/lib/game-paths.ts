@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { readVdf, type Vdf } from "./steam-vdf";
 
@@ -10,6 +10,7 @@ const WINDOWS_EXE = "Depersonalization-Release.exe";
 
 export interface ModRepoConfig {
   game?: { name?: string; steamAppId?: string | number; installDirHint?: Record<string, string> };
+  modInstall?: { relativeTo: string; path: string | Record<string, string> } | null;
   workshop?: { supported?: boolean };
 }
 
@@ -25,6 +26,7 @@ export interface GamePaths {
   gameDir: string;
   managedDir: string;
   streamingAssets: string;
+  modInstallDir: string;
 }
 
 export type PathVerdict = { ok: true; path: string } | { ok: false; path: string | null; reason: string };
@@ -85,7 +87,7 @@ export function checkGameDir(dir: string | null | undefined, cfg: ModRepoConfig,
   if (!dir?.trim()) return { ok: false, path: null, reason: "no game directory is recorded" };
   const path = resolve(expandHome(dir));
   if (platform === "windows") {
-    const result = checkData(path, join(path, WINDOWS_DATA));
+    const result = checkData(path, join(path, WINDOWS_DATA), cfg, platform);
     if (!result.ok) return result;
     const exe = join(path, WINDOWS_EXE);
     return isFile(exe) ? result : { ok: false, path, reason: "missing " + exe };
@@ -97,9 +99,9 @@ export function checkGameDir(dir: string | null | undefined, cfg: ModRepoConfig,
     for (const bundle of bundles) {
       const contents = join(bundle, "Contents");
       if (!isFile(join(contents, "Info.plist"))) continue;
-      const result = checkData(path, join(contents, "Resources", "Data"));
-      if (!result.ok) continue;
-      if (manifestForGame(path, appIdFor(cfg)) || /^Depersonalization(?:-Release)?\.app$/i.test(basename(bundle))) return result;
+      if (!manifestForGame(bundle, appIdFor(cfg)) && !/^Depersonalization(?:-Release)?\.app$/i.test(basename(bundle))) continue;
+      const result = checkData(bundle, join(contents, "Resources", "Data"), cfg, platform);
+      if (result.ok) return result;
     }
     return { ok: false, path, reason: "could not find the game's app bundle with Contents/Resources/Data/Managed/" + GAME_SENTINEL + " and StreamingAssets/Game under " + path };
   }
@@ -107,14 +109,20 @@ export function checkGameDir(dir: string | null | undefined, cfg: ModRepoConfig,
   return { ok: false, path, reason };
 }
 
-function checkData(gameDir: string, dataDir: string): GameVerdict {
+function checkData(gameDir: string, dataDir: string, cfg: ModRepoConfig, platform: string): GameVerdict {
   const managedDir = join(dataDir, "Managed");
   const streamingAssets = join(dataDir, "StreamingAssets");
   const marker = join(managedDir, GAME_SENTINEL);
   if (!isFile(marker)) return { ok: false, path: gameDir, reason: "missing " + marker };
   const tables = join(streamingAssets, "Game");
   if (!isDirectory(tables)) return { ok: false, path: gameDir, reason: "missing " + tables };
-  return { ok: true, path: gameDir, gameDir, managedDir, streamingAssets };
+  const target = cfg.modInstall;
+  const relative = typeof target?.path === "string" ? target.path : target?.path?.[platform];
+  const modInstallDir = join(streamingAssets, "ExtraUGCProject");
+  if (target?.relativeTo !== "gameDir" || typeof relative !== "string" || isAbsolute(relative) || resolve(gameDir, relative) !== modInstallDir) {
+    throw new Error("INVALID_WORKSPACE_CONFIG: modInstall must resolve to StreamingAssets/ExtraUGCProject. Update the game workspace.");
+  }
+  return { ok: true, path: gameDir, gameDir, managedDir, streamingAssets, modInstallDir };
 }
 
 function installRootFor(gameDir: string): string {
@@ -179,8 +187,7 @@ function steamLibraryRoots(platform: string): string[] {
   return [...all];
 }
 
-export function discoverGameDir(cfg: ModRepoConfig, state: RuntimeState): GameVerdict {
-  const platform = platformKey();
+export function discoverGameDir(cfg: ModRepoConfig, state: RuntimeState, platform = platformKey()): GameVerdict {
   const hint = cfg.game?.installDirHint?.[platform];
   const tried = new Set<string>();
   const verdicts: GameVerdict[] = [];
@@ -226,24 +233,29 @@ export function checkWorkshopDir(path: string, appId: string): PathVerdict {
   return isDirectory(path) ? { ok: true, path } : { ok: false, path, reason: "directory is absent" };
 }
 
-export function ensureGameDir(cwd: string, cfg: ModRepoConfig, explicit?: string) {
+export function ensureGameDir(cwd: string, cfg: ModRepoConfig, explicit?: string, platform = platformKey()) {
   const state = readState(cwd);
-  const input = explicit === undefined ? null : checkGameDir(explicit, cfg);
-  const found = input?.ok ? input : discoverGameDir(cfg, state);
+  const input = explicit === undefined ? null : checkGameDir(explicit, cfg, platform);
+  const found = input?.ok ? input : discoverGameDir(cfg, state, platform);
   if (!found.ok) return { ok: false as const, reason: input && !input.ok ? input.reason + "; " + found.reason : found.reason };
+  return { ...found, ...recordVerifiedGame(cwd, found, cfg), rejectedPath: input && !input.ok ? input.reason : null };
+}
+
+export function recordVerifiedGame(cwd: string, found: GamePaths, cfg = readModRepoConfig(cwd)) {
+  const state = readState(cwd);
   const candidate = workshopSupported(cfg) ? workshopPath(found.gameDir, appIdFor(cfg)) : null;
-  const remembered = workshopSupported(cfg) && state.gameDir === found.gameDir && state.workshopDir
+  const sameInstallation = state.gameDir === found.gameDir || state.gameDir === installRootFor(found.gameDir);
+  const remembered = workshopSupported(cfg) && sameInstallation && state.workshopDir
     ? checkWorkshopDir(state.workshopDir, appIdFor(cfg))
     : null;
   const workshopDir = candidate && isDirectory(candidate) ? candidate : remembered?.ok ? remembered.path : null;
   const wroteState = state.gameDir !== found.gameDir || state.managedDir !== found.managedDir
-    || (state.workshopDir ?? null) !== workshopDir || state.modInstallDir != null;
+    || (state.workshopDir ?? null) !== workshopDir || state.modInstallDir !== found.modInstallDir;
   if (wroteState) {
-    const next = { ...state, gameDir: found.gameDir, managedDir: found.managedDir };
-    delete next.modInstallDir;
+    const next = { ...state, gameDir: found.gameDir, managedDir: found.managedDir, modInstallDir: found.modInstallDir };
     if (workshopDir) next.workshopDir = workshopDir;
     else delete next.workshopDir;
     writeState(cwd, next);
   }
-  return { ...found, workshopDir, wroteState, rejectedPath: input && !input.ok ? input.reason : null };
+  return { workshopDir, wroteState };
 }

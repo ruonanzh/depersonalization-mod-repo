@@ -15,10 +15,10 @@ process.env.PI_CODING_AGENT_DIR = join(temporary, "agent");
 process.env.PI_DESKTOP_USER_DATA = join(temporary, "user-data");
 test.after(() => rmSync(temporary, { recursive: true, force: true }));
 
-const { startRpcSession, reloadExtensionsForWorkspace, syncWorkspaceFromRepo } = await importTestBundle("depersonal-native-reload", {
+const { startRpcSession, reloadExtensionsForWorkspace, syncWorkspaceFromRepo, readWorkspaceStatus, writeWorkspacePath } = await importTestBundle("depersonal-native-reload", {
   packages: "external",
   stdin: {
-    contents: 'export { startRpcSession, reloadExtensionsForWorkspace } from "./agent-host/rpc-manager.ts"; export { syncWorkspaceFromRepo } from "./main/workspace-sync.ts";',
+    contents: 'export { startRpcSession, reloadExtensionsForWorkspace } from "./agent-host/rpc-manager.ts"; export { syncWorkspaceFromRepo } from "./main/workspace-sync.ts"; export { readWorkspaceStatus, writeWorkspacePath } from "./main/workspace-status.ts";',
     resolveDir: join(product, "src"), loader: "ts",
   },
   plugins: [{
@@ -89,4 +89,24 @@ test("updating a shared TypeScript dependency twice changes the running workspac
     assert.deepEqual(await reloadExtensionsForWorkspace(workspace), {reloaded: 1, failed: 0});
     assert.equal(await check(), expected);
   }
+
+  // The desktop folder picker records gameDir alone. The registered installer
+  // must leave the same installed location that the workspace panel reports.
+  writeWorkspacePath(workspace, "gameDir", game);
+  const modName = "night_train";
+  const parent = join(workspace, "your_mods", modName);
+  const asset = join("Project_Depersonal", "Assets", "Resources", "Config", "Game", "Charator", "888001.txt");
+  mkdirSync(dirname(join(parent, asset)), { recursive: true });
+  writeFileSync(join(parent, asset), '{"CharacterId":888001}');
+  session.inner.sessionManager.appendCustomEntry("mod", { modPath: parent });
+  const { extensions } = session.inner.resourceLoader.getExtensions();
+  const install = extensions.map((extension) => extension.tools.get("install_mod")).find(Boolean);
+  assert.ok(install, "install_mod registered after reload");
+  const result = await install.definition.execute("install-check", { modDir: parent }, undefined, undefined, {
+    cwd: workspace, sessionManager: session.inner.sessionManager,
+  });
+  assert.equal(result.details.ok, true, result.content[0].text);
+  assert.equal(result.details.targetDir, join(data, "StreamingAssets", "ExtraUGCProject", modName));
+  assert.equal(readFileSync(join(result.details.targetDir, asset), "utf8"), readFileSync(join(parent, asset), "utf8"));
+  assert.deepEqual(readWorkspaceStatus(workspace).mods, [{ name: modName, installed: true }]);
 });

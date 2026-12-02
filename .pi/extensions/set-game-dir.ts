@@ -26,8 +26,8 @@ export default function (pi: ExtensionAPI) {
         ? "WARN: supplied game directory failed validation (" + result.rejectedPath + "). Using " + result.gameDir
         : "PASS: gameDir " + (result.wroteState ? "recorded" : "already correct") + " (" + result.gameDir + ")";
       return {
-        content: [{ type: "text", text: boundedText(note) }],
-        details: { ok: true, gameDir: result.gameDir, recorded: result.gameDir, wroteState: result.wroteState },
+        content: [{ type: "text", text: boundedText(note + "\nmodInstallDir: " + result.modInstallDir) }],
+        details: { ok: true, gameDir: result.gameDir, recorded: result.gameDir, modInstallDir: result.modInstallDir, wroteState: result.wroteState },
       };
     },
   });

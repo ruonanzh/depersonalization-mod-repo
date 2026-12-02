@@ -10,7 +10,13 @@
       "mac": "~/Library/Application Support/Steam/steamapps/common/Depersonalization"
     }
   },
-  "modInstall": null,
+  "modInstall": {
+    "relativeTo": "gameDir",
+    "path": {
+      "windows": "Depersonalization-Release_Data/StreamingAssets/ExtraUGCProject",
+      "mac": "Contents/Resources/Data/StreamingAssets/ExtraUGCProject"
+    }
+  },
   "compile": null,
   "workshop": { "supported": true }
 }

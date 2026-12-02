@@ -13,7 +13,7 @@
 
 **读取对白。** 房间保存为 Easy Save 3（ES3）文本。随包《诡舰迷踪》的 `Room/CHUANSUOJICANGNEI.txt` 含带反斜杠的中文引号。查看或修改对白时，保留未知字段、类型信息和已有转义。严格 JSON 解析器报错时用游戏读取结果核对。
 
-**本地试玩。** 在内置编辑器打开本会话的工程父目录。改完后重新打开同一目录即可试玩。需要查工程位置时，`install_mod` 只读校验并返回该目录。Steam 订阅、下载完成和游戏开关分别有自己的状态。随包作品的 `Uploader` 含作者上传信息。
+**本地安装。** `install_mod` 把绑定工程中的 `Project_Depersonal/` 安装到 `ExtraUGCProject/<目录名>/`。游戏启动时，`ModuleManager.FreshExtraUGCPackages` 从各工程读取剧情。Windows 玩家在模组选择界面打开了《最后一盏灯》，进入「值夜室」并核对了守夜人的对白。Steam 工坊有独立的订阅和安装记录。
 
 ## 按制作问题查原件
 

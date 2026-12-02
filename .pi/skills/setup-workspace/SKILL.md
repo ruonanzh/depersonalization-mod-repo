@@ -17,8 +17,9 @@ description: 《人格解体》的环境与路径准备。定位游戏目录与 
 | `gameDir` | 游戏目录（例如 Steam 库里的 `steamapps/common/Depersonalization`）| 玩家给的，或 `try_set_game_dir` 自动发现 | 核对原生工程运行环境、查询原版资料 |
 | `workshopDir` | Steam 创意工坊内容目录（`steamapps/workshop/content/1477070`）| **由 `gameDir` 自动派生**，同一安装路径已有有效工坊目录时也可沿用（可以省略）| **只读参考**，用于核对 Steam 工坊内容 |
 | `managedDir` | 游戏的托管程序集目录 | 核对 `gameDir` 时算出并记录 | 路径检查、查询原版 API |
+| `modInstallDir` | 本地模组安装根目录 | 在查到的 `StreamingAssets` 下取 `ExtraUGCProject` | `install_mod` 安装当前模组 |
 
-**派生路径可以不管**。把 `gameDir` 弄对（`try_set_game_dir` 或 `set_game_dir`），工具会算出并记录 `managedDir`。有可用的 `workshopDir` 时也会记录。
+用 `try_set_game_dir` 或 `set_game_dir` 记录游戏路径时，工具会算出并记录 `managedDir` 和 `modInstallDir`。有可用的 `workshopDir` 时也会记录。
 
 **必填与附加**。核对 `gameDir` 时，路径缺失或不正确就返回 `FAIL`。
 `workshopDir` 只是**只读参考**，**永不产 FAIL**（最多 `WARN`）。
@@ -53,4 +54,4 @@ description: 《人格解体》的环境与路径准备。定位游戏目录与 
 ## 相关技能
 
 - 做模组本身（原生工程格式、静态校验）时，用 `mod-creator`。
-- 交付工程供编辑器试玩时，用 `mod-installer`。
+- 安装 mod 时，用 `mod-installer`。

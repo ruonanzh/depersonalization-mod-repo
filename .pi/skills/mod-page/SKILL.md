@@ -34,7 +34,7 @@ description: '玩家需要选择模组设计、比较不同方案、理解玩法
 
 机制参考页用 `ref-<topic>.modpage.html`。
 
-把 `.preview/` 留在 `Project_Depersonal` 外。`install_mod` 只确认供游戏内置编辑器打开的源工程父目录。玩家在内置编辑器中选择包含 `Project_Depersonal` 的文件夹。
+把 `.preview/` 留在 `Project_Depersonal` 外。安装模组和说明游戏内入口时，按 `mod-installer` 执行。
 
 安装会话没有可写的绑定目录时，用聊天文字给出小结。
 

@@ -22,11 +22,12 @@ export default function (pi: ExtensionAPI) {
       const lines = [
         "PASS: gameDir " + (result.wroteState ? "discovered and recorded" : "already correct") + " (" + result.gameDir + ")",
         "StreamingAssets: " + result.streamingAssets,
+        "modInstallDir: " + result.modInstallDir,
         result.workshopDir ? "Workshop content: " + result.workshopDir : "WARN: no Workshop content directory was found.",
       ];
       return {
         content: [{ type: "text", text: boundedText(lines.join("\n")) }],
-        details: { ok: true, gameDir: result.gameDir, workshopDir: result.workshopDir, wroteState: result.wroteState },
+        details: { ok: true, gameDir: result.gameDir, workshopDir: result.workshopDir, modInstallDir: result.modInstallDir, wroteState: result.wroteState },
       };
     },
   });

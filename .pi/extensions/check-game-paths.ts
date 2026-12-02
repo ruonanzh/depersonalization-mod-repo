@@ -38,6 +38,7 @@ export default function (pi: ExtensionAPI) {
         lines.push("PASS: gameDir " + game.path + (build ? " (Steam build " + build + ")" : ""));
         lines.push("StreamingAssets: " + game.streamingAssets);
         lines.push("Managed: " + game.managedDir);
+        lines.push("modInstallDir: " + game.modInstallDir);
       } else if (game) {
         lines.push("FAIL: gameDir - " + game.reason);
         next = "NEXT: run try_set_game_dir to locate the game, or use set_game_dir with its installation path.";
@@ -59,7 +60,7 @@ export default function (pi: ExtensionAPI) {
       }
       return {
         content: [{ type: "text", text: boundedText(lines.join("\n"), next) }],
-        details: { ok: !next, checked: { gameDir: game, workshopDir: dir }, workshop, wroteState: false },
+        details: { ok: !next, checked: { gameDir: game, workshopDir: dir }, modInstallDir: game?.ok ? game.modInstallDir : null, workshop, wroteState: false },
       };
     },
   });

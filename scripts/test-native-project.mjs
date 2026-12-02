@@ -172,6 +172,7 @@ test("opaque ES3 syntax yields PARTIAL and a byte-exact editor delivery", async 
   const delivery = await run("install_mod", cwd, parent, parent);
   assert.equal(delivery.details.reason, "UNCHECKED_PROJECT", output(delivery));
   assert.match(output(delivery), /^PARTIAL: Prepared an editor project/m);
+  assert.match(output(delivery), /Steam publication history, item visibility, and subscription status were not checked/);
   assert.match(output(delivery), /^NEXT:/m);
   assert.equal(readFileSync(join(delivery.details.targetDir, room), "utf8"), "unrecognized ES3 test bytes");
 });
@@ -213,7 +214,7 @@ test("install_mod stages a distinct editor project and retains the previous copy
   assert.equal(first.details.ok, true, output(first));
   assert.match(output(first), /^PASS:.*editor project/m);
   assert.match(output(first), /playtest/i);
-  assert.match(output(first), /Steam/);
+  assert.match(output(first), /Steam publication history, item visibility, and subscription status were not checked/);
   assert.doesNotMatch(output(first), /^NEXT:/m);
   const target = first.details.targetDir;
   assert.ok(target.startsWith(join(parent, ".delivery") + sep), target);

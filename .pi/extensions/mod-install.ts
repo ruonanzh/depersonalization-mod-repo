@@ -87,6 +87,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Prepare a separate native project for editor playtesting",
     promptGuidelines: [
       "Use install_mod to hand off a validated editor project from the bound mod directory. Report playtesting or a Steam installation only after observing that event.",
+      "For follow-up questions about a delivered copy, carry forward its reported validation status (PASS or PARTIAL). A Workshop status inquiry uses read-only evidence. steam_workshop_prepare creates publishing directories and requires a request to prepare publication.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
@@ -123,7 +124,7 @@ export default function (pi: ExtensionAPI) {
           "NOTE: The copy contains Project_Depersonal with uploader metadata and reserved private paths excluded.",
           `NOTE: In the built-in editor, select the folder containing ${PROJECT_NAME}.`,
           "NOTE: For a playable module, select the module and room before the playtest. For table changes, check the edited entry through its game feature.",
-          "NOTE: Editor playtest pending. Steam publishing and installation pending.",
+          "NOTE: This call created a local editor copy. In-game playtesting, Steam publication history, item visibility, and subscription status were not checked. The author can verify a Workshop item in their published files.",
         ];
         const text = reportText(
           report,

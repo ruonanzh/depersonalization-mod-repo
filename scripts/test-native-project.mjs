@@ -181,14 +181,14 @@ test("validate_mod checks an existing project without rewriting ES3 or requiring
   assert.deepEqual(readFileSync(join(parent, room)), bytes);
 });
 
-test("validate_mod distinguishes an invalid path and a directory awaiting editor creation", async (t) => {
+test("validate_mod distinguishes an invalid path and a directory missing Project_Depersonal", async (t) => {
   const { cwd, parent } = fixture(t, { populate: false });
   await assert.rejects(() => run("validate_mod", cwd, ""), /INVALID_MOD_DIR:/);
   await assert.rejects(() => run("validate_mod", cwd, "missing"), /INVALID_MOD_DIR:/);
   const result = await run("validate_mod", cwd, parent);
   assert.equal(result.details.ok, false);
   assert.match(output(result), /^FAIL:.*Project_Depersonal/m);
-  assert.match(output(result), /^NEXT:/m);
+  assert.match(output(result), /^NEXT:.*modDir contains Project_Depersonal/m);
   assert.deepEqual(readdirSync(parent), []);
 });
 
@@ -229,7 +229,7 @@ test("opaque ES3 syntax yields PARTIAL during validation", async (t) => {
   const result = await run("validate_mod", cwd, parent);
   assert.equal(result.details.ok, false, output(result));
   assert.match(output(result), /^PARTIAL:/m);
-  assert.match(output(result), /^NEXT:/m);
+  assert.match(output(result), /^NEXT:.*test the installed mod in game/m);
   assert.doesNotMatch(output(result), /^FAIL:.*WaitingRoom/m);
 });
 

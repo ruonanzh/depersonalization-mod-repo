@@ -17,7 +17,7 @@ export default function (pi: ExtensionAPI) {
       "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only.",
     promptSnippet: "Check a native Depersonalization project and its room references",
     promptGuidelines: [
-      "Use validate_mod for an editor project after changing its files. Report runtime behavior after observing it in the editor playtest.",
+      "Use validate_mod after changing the native project. Report gameplay as verified only after the player or a tester observes it in game.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
@@ -31,13 +31,13 @@ export default function (pi: ExtensionAPI) {
         const ending = report.errors.length
           ? "NEXT: Correct the reported project paths or keys, then run validate_mod again."
           : report.partial
-            ? "PARTIAL: Some ES3 keys could not be checked.\nNEXT: Inspect the reported files in the built-in editor, then run validate_mod again."
+            ? "PARTIAL: Some ES3 keys could not be checked.\nNEXT: Review the reported files. To verify their effect, test the installed mod in game."
             : `PASS: Static project checks passed for ${parent}.`;
         const text = reportText(report, ending);
         return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings } };
       } catch (error) {
         if (error instanceof InvalidProject) {
-          const text = `FAIL: ${error.message}\nNEXT: Select the project parent in the built-in editor, or fix the reported path, then run validate_mod again.`;
+          const text = `FAIL: ${error.message}\nNEXT: Check that modDir contains Project_Depersonal. Correct the reported path, then run validate_mod again.`;
           return {
             content: [{ type: "text", text }],
             details: { ok: false, errors: [error.message], warnings: [] },

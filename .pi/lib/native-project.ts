@@ -3,7 +3,6 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 
 export const PROJECT_NAME = "Project_Depersonal";
-export const DELIVERY_DIR = ".delivery";
 export const MOD_DIR_PARAMETER =
   "Existing project parent containing Project_Depersonal. Absolute or relative to the workspace root, for example your_mods/night_train.";
 
@@ -11,31 +10,6 @@ const configDir = "Assets/Resources/Config";
 const modulesDir = `${configDir}/GameModules`;
 const moduleFile = "ModuleForm.txt";
 const winDevices = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
-const privateNames = new Set([
-  ".git",
-  ".gitattributes",
-  ".gitignore",
-  ".gitmodules",
-  ".hg",
-  ".svn",
-  ".vscode",
-  ".idea",
-  ".preview",
-  DELIVERY_DIR,
-  ".private",
-  "private",
-  "author-private",
-  "author-notes.txt",
-  "private-notes.txt",
-  ".ds_store",
-  "__macosx",
-  "thumbs.db",
-  "id_rsa",
-  "id_dsa",
-  "id_ecdsa",
-  "id_ed25519",
-]);
-const uploaderFiles = /^(?:uploader|fileid)(?:\.(?:rtmeta|rtview|json))?$/i;
 
 export class InvalidProject extends Error {}
 
@@ -50,7 +24,7 @@ interface Report {
   partial: boolean;
 }
 
-export async function statIfPresent(path: string) {
+async function statIfPresent(path: string) {
   try {
     return await lstat(path);
   } catch (error) {
@@ -70,7 +44,7 @@ export async function projectParent(workspace: string, input: string): Promise<s
   return parent;
 }
 
-export async function projectForDelivery(
+export async function boundProjectParent(
   workspace: string,
   parent: string,
   entries: readonly unknown[],
@@ -90,7 +64,7 @@ export async function projectForDelivery(
     );
   }) as { data: { modPath: string } } | undefined;
   if (!binding) {
-    throw new Error("MOD_DIRECTORY_REQUIRED: Call create_mod_folder before preparing a delivery project.");
+    throw new Error("MOD_DIRECTORY_REQUIRED: Open the mod-development session bound to this project.");
   }
   if (relative(parent, resolve(workspace, binding.data.modPath)) !== "") {
     throw new Error("MOD_WRITE_DENIED: Provide the mod directory bound to this session.");
@@ -111,13 +85,6 @@ function isSafeSegment(name: string): boolean {
   return Boolean(name && !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(name) && !winDevices.test(name));
 }
 
-function privateEntry(name: string): boolean {
-  // Reserve only explicit names. In particular, Battlehub's unnamed room has
-  // dot-prefixed file names and all unknown editor files must remain intact.
-  const lower = name.toLowerCase();
-  return privateNames.has(lower) || lower === ".env" || lower.startsWith(".env.") || uploaderFiles.test(name);
-}
-
 export async function projectTree(parent: string, signal?: AbortSignal): Promise<ProjectEntry[]> {
   const root = join(parent, PROJECT_NAME);
   if (!(await statIfPresent(root))?.isDirectory()) {
@@ -128,7 +95,6 @@ export async function projectTree(parent: string, signal?: AbortSignal): Promise
     for (const name of await readdir(path)) {
       signal?.throwIfAborted();
       const relativePath = prefix ? `${prefix}/${name}` : name;
-      if (privateEntry(name)) continue;
       if (!isSafeSegment(name)) {
         throw new InvalidProject(`Unsupported path segment: ${JSON.stringify(relativePath)}.`);
       }
@@ -171,7 +137,7 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
 }
 
 // ES3 in build 21475384 accepts additional string escapes and literal control
-// characters. Decode a temporary string for inspection. Copy always uses the file bytes.
+// characters. Decode a temporary string for inspection.
 function parseEs3(text: string): Es3Object | undefined {
   const json = text.replace(/^\uFEFF/, "");
   try {

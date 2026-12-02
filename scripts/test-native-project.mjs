@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,7 +14,7 @@ import {
 } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -161,7 +162,7 @@ test("a room with a readable ES3 object requires Room and Design payloads", asyn
   assert.match(output(result), /^FAIL:.*Design/m);
 });
 
-test("opaque ES3 syntax yields PARTIAL and a byte-exact editor delivery", async (t) => {
+test("opaque ES3 syntax yields PARTIAL and returns the source project", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, "unrecognized ES3 test bytes");
   const result = await run("validate_mod", cwd, parent);
@@ -169,12 +170,15 @@ test("opaque ES3 syntax yields PARTIAL and a byte-exact editor delivery", async 
   assert.match(output(result), /^PARTIAL:/m);
   assert.match(output(result), /^NEXT:/m);
   assert.doesNotMatch(output(result), /^FAIL:.*WaitingRoom/m);
-  const delivery = await run("install_mod", cwd, parent, parent);
-  assert.equal(delivery.details.reason, "UNCHECKED_PROJECT", output(delivery));
-  assert.match(output(delivery), /^PARTIAL: Prepared an editor project/m);
-  assert.match(output(delivery), /Steam publication history, item visibility, and subscription status were not checked/);
-  assert.match(output(delivery), /^NEXT:/m);
-  assert.equal(readFileSync(join(delivery.details.targetDir, room), "utf8"), "unrecognized ES3 test bytes");
+  const handoff = await run("install_mod", cwd, parent, parent);
+  assert.equal(handoff.details.ok, false);
+  assert.equal(handoff.details.reason, "UNCHECKED_PROJECT", output(handoff));
+  assert.equal(handoff.details.targetDir, parent);
+  assert.match(output(handoff), /^PARTIAL: Editor project at /m);
+  assert.match(output(handoff), /Steam publication history, item visibility, and subscription status were not checked/);
+  assert.match(output(handoff), /^NEXT:/m);
+  assert.equal(readFileSync(join(parent, room), "utf8"), "unrecognized ES3 test bytes");
+  assert.deepEqual(readdirSync(parent), [project]);
 });
 
 test("a table-only project can be prepared without inventing a playable module", async (t) => {
@@ -184,14 +188,15 @@ test("a table-only project can be prepared without inventing a playable module",
   const validated = await run("validate_mod", cwd, parent);
   assert.equal(validated.details.ok, true, output(validated));
   assert.match(output(validated), /^WARN: No playable module/m);
-  const delivery = await run("install_mod", cwd, parent, parent);
-  assert.equal(delivery.details.ok, true, output(delivery));
-  assert.ok(existsSync(join(delivery.details.targetDir, table)));
+  const handoff = await run("install_mod", cwd, parent, parent);
+  assert.equal(handoff.details.ok, true, output(handoff));
+  assert.equal(handoff.details.targetDir, parent);
+  assert.ok(existsSync(join(handoff.details.targetDir, table)));
 });
 
-test("install_mod stages a distinct editor project and retains the previous copy on retry", async (t) => {
+test("install_mod returns the bound parent and keeps the full source and previous copies intact", async (t) => {
   const { cwd, parent } = fixture(t);
-  const excluded = [
+  const sourceFiles = [
     "Uploader",
     "private-notes.txt",
     join(".preview", "mod_page.html"),
@@ -203,51 +208,72 @@ test("install_mod stages a distinct editor project and retains the previous copy
     join(project, "Uploader.json"),
     join(project, "Assets", "FileId"),
   ];
-  for (const path of excluded) write(parent, path, "private author data or FileId");
+  for (const path of sourceFiles) write(parent, path, "author data or FileId");
   const futureRootEntry = join(project, "future-layout.db");
   const futureAssetsEntry = join(project, "Assets", "private_hall.rtscene");
   const hiddenAssetsEntry = join(project, "Assets", ".shader-settings");
   for (const path of [futureRootEntry, futureAssetsEntry, hiddenAssetsEntry]) {
     write(parent, path, Buffer.from([0, 4, 25]));
   }
+  const previousRoom = join(".delivery", "project-previous", room);
+  write(parent, previousRoom, "previous copy");
+  const originalTree = readdirSync(parent, { recursive: true }).sort();
+  const originalFiles = originalTree
+    .filter((path) => lstatSync(join(parent, path)).isFile())
+    .map((path) => [path, readFileSync(join(parent, path)), lstatSync(join(parent, path)).mtimeMs]);
+
   const first = await run("install_mod", cwd, parent, parent);
   assert.equal(first.details.ok, true, output(first));
-  assert.match(output(first), /^PASS:.*editor project/m);
+  assert.match(output(first), /^PASS: Editor project is ready to open at /m);
+  assert.ok(output(first).includes(parent), output(first));
   assert.match(output(first), /playtest/i);
   assert.match(output(first), /Steam publication history, item visibility, and subscription status were not checked/);
   assert.doesNotMatch(output(first), /^NEXT:/m);
-  const target = first.details.targetDir;
-  assert.ok(target.startsWith(join(parent, ".delivery") + sep), target);
-  assert.deepEqual(readdirSync(target), [project]);
-  for (const path of excluded) assert.equal(existsSync(join(target, path)), false, path);
-  const opaqueFiles = [
-    room,
-    join(dirname(room), ".txt"),
-    join(dirname(room), ".txt.rtmeta"),
-    join(project, "Project.rtmeta"),
-    join(project, "Assets", "Scene.rtscene"),
-    futureRootEntry,
-    futureAssetsEntry,
-    hiddenAssetsEntry,
-  ];
-  for (const path of opaqueFiles) {
-    assert.deepEqual(readFileSync(join(target, path)), readFileSync(join(parent, path)), path);
+  assert.equal(first.details.targetDir, parent);
+  assert.deepEqual(readdirSync(parent, { recursive: true }).sort(), originalTree);
+  for (const [path, bytes, mtime] of originalFiles) {
+    assert.deepEqual(readFileSync(join(first.details.targetDir, path)), bytes, path);
+    assert.equal(lstatSync(join(first.details.targetDir, path)).mtimeMs, mtime, path);
   }
-  assert.ok(existsSync(join(target, project, "Values")));
-  assert.equal((await run("validate_mod", cwd, target)).details.ok, true);
+  assert.ok(existsSync(join(first.details.targetDir, project, "Values")));
+  assert.equal((await run("validate_mod", cwd, first.details.targetDir)).details.ok, true);
 
   write(parent, room, roomText.replace("下一班", "第一班"));
   const second = await run("install_mod", cwd, "your_mods/night_train", parent);
   assert.equal(second.details.ok, true, output(second));
-  assert.notEqual(second.details.targetDir, target);
-  assert.match(readFileSync(join(target, room), "utf8"), /下一班/);
+  assert.equal(second.details.targetDir, first.details.targetDir);
   assert.match(readFileSync(join(second.details.targetDir, room), "utf8"), /第一班/);
+  write(parent, room, roomText.replace("下一班", "末班"));
+  const third = await run("install_mod", cwd, parent, parent);
+  assert.equal(third.details.ok, true, output(third));
+  assert.equal(third.details.targetDir, first.details.targetDir);
+  assert.match(readFileSync(join(third.details.targetDir, room), "utf8"), /末班/);
 
   form(parent, "MissingRoom");
   const failure = await run("install_mod", cwd, parent, parent);
   assert.equal(failure.details.ok, false);
+  assert.equal(failure.details.reason, "INVALID_PROJECT");
+  assert.equal(failure.details.targetDir, undefined);
+  assert.match(output(failure), /^FAIL:.*MissingRoom/m);
   assert.match(output(failure), /^NEXT:.*validate_mod/m);
-  assert.equal(readdirSync(join(parent, ".delivery")).length, 2);
+  assert.deepEqual(readdirSync(parent, { recursive: true }).sort(), originalTree);
+  assert.equal(readFileSync(join(parent, previousRoom), "utf8"), "previous copy");
+});
+
+test("install_mod requires a real Project_Depersonal directory in the bound parent", async (t) => {
+  const { cwd, parent } = fixture(t, { populate: false });
+  const missing = await run("install_mod", cwd, parent, parent);
+  assert.equal(missing.details.reason, "INVALID_PROJECT", output(missing));
+  assert.match(output(missing), /^FAIL:.*Project_Depersonal/m);
+  assert.deepEqual(readdirSync(parent), []);
+
+  write(parent, project, "ordinary file");
+  const file = await run("install_mod", cwd, parent, parent);
+  assert.equal(file.details.reason, "INVALID_PROJECT", output(file));
+  assert.match(output(file), /^FAIL:.*Project_Depersonal/m);
+  assert.equal(file.details.targetDir, undefined);
+  assert.deepEqual(readdirSync(parent), [project]);
+  assert.equal(readFileSync(join(parent, project), "utf8"), "ordinary file");
 });
 
 test("installation requires the exact workspace session binding and refuses path traversal", async (t) => {
@@ -266,24 +292,24 @@ test("installation requires the exact workspace session binding and refuses path
   assert.deepEqual(readdirSync(external), []);
 });
 
-test("concurrent deliveries publish separate complete projects", async (t) => {
+test("concurrent calls check and return the same bound project", async (t) => {
   const { cwd, parent } = fixture(t);
   const results = await Promise.all([run("install_mod", cwd, parent, parent), run("install_mod", cwd, parent, parent)]);
-  assert.notEqual(results[0].details.targetDir, results[1].details.targetDir);
   for (const result of results) {
     assert.equal(result.details.ok, true, output(result));
-    assert.deepEqual(readFileSync(join(result.details.targetDir, room)), readFileSync(join(parent, room)));
+    assert.equal(result.details.targetDir, parent);
+    assert.equal(readFileSync(join(result.details.targetDir, room), "utf8"), roomText);
   }
-  assert.equal(readdirSync(join(parent, ".delivery")).length, 2);
+  assert.deepEqual(readdirSync(parent), [project]);
 });
 
-test("installation refuses a linked source, project asset, or delivery directory", async (t) => {
+test("installation refuses a linked source or project asset and leaves an old delivery link alone", async (t) => {
   const { cwd, parent } = fixture(t);
   const outside = join(cwd, "outside");
   mkdirSync(outside);
   write(outside, "sentinel.txt", "outside project");
   const alias = join(cwd, "your_mods", "alias");
-  const assetLink = join(parent, project, "Assets", "linked");
+  const assetLink = join(parent, project, "Assets", ".preview");
   const deliveryLink = join(parent, ".delivery");
   const dirLink = process.platform === "win32" ? "junction" : "dir";
   symlinkSync(parent, alias, dirLink);
@@ -291,15 +317,19 @@ test("installation refuses a linked source, project asset, or delivery directory
   symlinkSync(outside, assetLink, dirLink);
   const result = await run("install_mod", cwd, parent, parent);
   assert.equal(result.details.ok, false);
-  assert.match(output(result), /link/i);
+  assert.match(output(result), /^FAIL:.*link.*Assets\/\.preview/im);
   rmSync(assetLink);
   assert.equal(existsSync(join(parent, ".delivery")), false);
   symlinkSync(outside, deliveryLink, dirLink);
-  await assert.rejects(() => run("install_mod", cwd, parent, parent), /INVALID_DELIVERY_DIR:/);
+  const handoff = await run("install_mod", cwd, parent, parent);
+  assert.equal(handoff.details.ok, true, output(handoff));
+  assert.equal(handoff.details.targetDir, parent);
+  assert.equal(lstatSync(deliveryLink).isSymbolicLink(), true);
   assert.deepEqual(readdirSync(outside), ["sentinel.txt"]);
+  assert.equal(readFileSync(join(outside, "sentinel.txt"), "utf8"), "outside project");
 });
 
-test("a linked your_mods parent cannot redirect delivery to a different tree", async (t) => {
+test("a linked your_mods parent cannot redirect project lookup to a different tree", async (t) => {
   const { cwd, parent } = fixture(t);
   const current = dirname(parent);
   const moved = join(cwd, "other_tree");

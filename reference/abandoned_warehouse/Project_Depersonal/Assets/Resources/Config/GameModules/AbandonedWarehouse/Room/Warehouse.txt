@@ -1,0 +1,4669 @@
+{
+	"Room": {
+		"__type": "BaseRoomConfig,Assembly-CSharp",
+		"value": {
+			"__type": "ExploreRoomConfig,Assembly-CSharp",
+			"CameraSizeType": 0,
+			"CameraSize_PC": 2.7,
+			"CameraSize_Phone": 2.7,
+			"BattleConfig": {
+				"IsNoise": false,
+				"CameraSize": 2.8,
+				"CameraOffset": {
+					"x": 0,
+					"y": 0
+				},
+				"Auido": {
+					"DefaultAudio": {
+						"AudioRes": null,
+						"AudioReference": {
+							"ReferenceType": 1,
+							"Key": null
+						},
+						"Volume": 1,
+						"FadeTime": 1
+					},
+					"AudioTriggers": []
+				},
+				"SceneType": 0
+			},
+			"ArtBranchConfig": [
+				{
+					"BranchId": 0,
+					"BranchSceneKey": "餐厅储藏间"
+				}
+			],
+			"ModuleKey": "AbandonedWarehouse",
+			"RoomKey": "Warehouse",
+			"Localization_RoomName": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "废弃仓库",
+				"Characteristic": null
+			},
+			"Auido": {
+				"DefaultAudio": {
+					"AudioRes": null,
+					"AudioReference": {
+						"ReferenceType": 1,
+						"Key": "Down to the Fields"
+					},
+					"Volume": 1,
+					"FadeTime": 1
+				},
+				"AudioTriggers": []
+			},
+			"Battlefield": {
+				"DefaultBattleScene": "古宅",
+				"OverrideBattleScenes": []
+			},
+			"IsActiveTransferMap": false,
+			"NodeKeys": [
+				"SpawnPoint",
+				"TalkToWarehouseGuard",
+				"LeaveWarehouse"
+			],
+			"NpcKeys": [
+				"WarehouseGuard"
+			],
+			"DoorKeys": [],
+			"WayKeys": [],
+			"PerformaceStatusKeys": [
+				"薇尔莉特——餐厅储藏间站位",
+				"薇尔莉特——餐厅储藏间站位2",
+				"老托尔——餐厅储藏间站位",
+				"主人公-储藏室"
+			],
+			"DefaultBattleScene": "古宅",
+			"OverrideBattleScenes": []
+		}
+	},
+	"Design": {
+		"__type": "GameObject",
+		"value": {
+			"_ES3Ref": "3078919488946172824",
+			"transformID": "3593541078673845016",
+			"layer": 0,
+			"tag": "Untagged",
+			"name": "DesignRoot",
+			"hideFlags": 0,
+			"active": true,
+			"children": [
+				{
+					"_ES3Ref": "6995571761824781257",
+					"transformID": "1569696539645969779",
+					"layer": 0,
+					"tag": "Untagged",
+					"name": "Common",
+					"hideFlags": 0,
+					"active": true,
+					"children": [
+						{
+							"_ES3Ref": "8800000000000000003",
+							"transformID": 8800000000000000103,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "SpawnPoint",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "8800000000000000103",
+									"goID": "8800000000000000003",
+									"parent": {
+										"_ES3Ref": "1569696539645969779"
+									},
+									"localPosition": {
+										"x": -2.88,
+										"y": -1.99,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "8800000000000000203",
+									"goID": "8800000000000000003",
+									"BindNpc": null,
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": true,
+									"Key": "SpawnPoint",
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "出生点",
+										"Characteristic": null
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"SeekerLayer": 1,
+									"InteractiveTip": null,
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								}
+							]
+						},
+						{
+							"_ES3Ref": "2153170433427115208",
+							"transformID": "245108720406678592",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "TalkToWarehouseGuard",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "8461470137822513240",
+									"transformID": "3664773457158568169",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "3664773457158568169",
+											"goID": "8461470137822513240",
+											"parent": {
+												"_ES3Ref": "245108720406678592"
+											},
+											"localPosition": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "245108720406678592",
+									"goID": "2153170433427115208",
+									"parent": {
+										"_ES3Ref": "1569696539645969779"
+									},
+									"localPosition": {
+										"x": 0.32,
+										"y": -0.57,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 2
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "6402814964668978698",
+									"goID": "2153170433427115208",
+									"BindNpc": "WarehouseGuard",
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": "TalkToWarehouseGuard",
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "与守卫交谈",
+										"Characteristic": null
+									},
+									"PosData": null,
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "8461470137822513240"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [
+												{
+													"TipTitle": "与守卫交谈",
+													"Tag": 14,
+													"Config": {
+														"__type": "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+														"Opts": [
+															{
+																"__type": "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																"IgnoreTextModuleLimit": false,
+																"Dialogs": [
+																	{
+																		"Data": {
+																			"IsNarrator": true,
+																			"Target_Role": {
+																				"IsHero": false,
+																				"IsUseTriggerElement": false,
+																				"TargetNodeKey": null,
+																				"TargetNpcKey": null,
+																				"ShowType": 2
+																			},
+																			"ShowType": 0,
+																			"ExpressionBox": 0,
+																			"Dir": 0,
+																			"CloseupReference": {
+																				"ReferenceType": 1003,
+																				"Key": null
+																			},
+																			"Expression": 0,
+																			"HeadIconStr": "",
+																			"Type": 0,
+																			"Localization_DesKey": {
+																				"TarKey": "",
+																				"SheetKey": "",
+																				"InputText": "仓库里堆着蒙尘的货箱，只有尽头挂着一盏快没油的灯。",
+																				"Characteristic": null
+																			},
+																			"Time": 0,
+																			"Override_Localization_Name": null,
+																			"OverrideHead": null,
+																			"IsCloseHead": false,
+																			"OverHeadReferenece": {
+																				"ReferenceType": 1001,
+																				"Key": null
+																			},
+																			"IsCloseVoice": false,
+																			"OverrideSpeaker": null
+																		},
+																		"Opts": [],
+																		"CloseupSprite": null
+																	},
+																	{
+																		"Data": {
+																			"IsNarrator": false,
+																			"Target_Role": {
+																				"IsHero": false,
+																				"IsUseTriggerElement": false,
+																				"TargetNodeKey": null,
+																				"TargetNpcKey": "WarehouseGuard",
+																				"ShowType": 2
+																			},
+																			"ShowType": 0,
+																			"ExpressionBox": 0,
+																			"Dir": 0,
+																			"CloseupReference": {
+																				"ReferenceType": 1003,
+																				"Key": null
+																			},
+																			"Expression": 0,
+																			"HeadIconStr": "",
+																			"Type": 0,
+																			"Localization_DesKey": {
+																				"TarKey": "",
+																				"SheetKey": "",
+																				"InputText": "站住。这里不让进。",
+																				"Characteristic": null
+																			},
+																			"Time": 0,
+																			"Override_Localization_Name": null,
+																			"OverrideHead": null,
+																			"IsCloseHead": false,
+																			"OverHeadReferenece": {
+																				"ReferenceType": 1001,
+																				"Key": null
+																			},
+																			"IsCloseVoice": false,
+																			"OverrideSpeaker": null
+																		},
+																		"Opts": [],
+																		"CloseupSprite": null
+																	},
+																	{
+																		"Data": {
+																			"IsNarrator": false,
+																			"Target_Role": {
+																				"IsHero": true,
+																				"IsUseTriggerElement": false,
+																				"TargetNodeKey": null,
+																				"TargetNpcKey": null,
+																				"ShowType": 2
+																			},
+																			"ShowType": 0,
+																			"ExpressionBox": 0,
+																			"Dir": 0,
+																			"CloseupReference": {
+																				"ReferenceType": 1003,
+																				"Key": null
+																			},
+																			"Expression": 0,
+																			"HeadIconStr": "",
+																			"Type": 1,
+																			"Localization_DesKey": {
+																				"TarKey": "",
+																				"SheetKey": "",
+																				"InputText": "我得从这儿过去。",
+																				"Characteristic": null
+																			},
+																			"Time": 0,
+																			"Override_Localization_Name": null,
+																			"OverrideHead": null,
+																			"IsCloseHead": false,
+																			"OverHeadReferenece": {
+																				"ReferenceType": 1001,
+																				"Key": null
+																			},
+																			"IsCloseVoice": false,
+																			"OverrideSpeaker": null
+																		},
+																		"Opts": [],
+																		"CloseupSprite": null
+																	},
+																	{
+																		"Data": {
+																			"IsNarrator": false,
+																			"Target_Role": {
+																				"IsHero": false,
+																				"IsUseTriggerElement": false,
+																				"TargetNodeKey": null,
+																				"TargetNpcKey": "WarehouseGuard",
+																				"ShowType": 2
+																			},
+																			"ShowType": 0,
+																			"ExpressionBox": 0,
+																			"Dir": 0,
+																			"CloseupReference": {
+																				"ReferenceType": 1003,
+																				"Key": null
+																			},
+																			"Expression": 0,
+																			"HeadIconStr": "",
+																			"Type": 0,
+																			"Localization_DesKey": {
+																				"TarKey": "",
+																				"SheetKey": "",
+																				"InputText": "那就看你能不能自己走过来。",
+																				"Characteristic": null
+																			},
+																			"Time": 0,
+																			"Override_Localization_Name": null,
+																			"OverrideHead": null,
+																			"IsCloseHead": false,
+																			"OverHeadReferenece": {
+																				"ReferenceType": 1001,
+																				"Key": null
+																			},
+																			"IsCloseVoice": false,
+																			"OverrideSpeaker": null
+																		},
+																		"Opts": [
+																			{
+																				"__type": "GamePlayEvent.NPC.EnterFightOption,Assembly-CSharp",
+																				"CustomBattleCotent": true,
+																				"MonsterCfgIds": [
+																					900101
+																				],
+																				"Target_EnemyKeys": [],
+																				"CustomEnemyWave": false,
+																				"CustomWaveMonsters": [],
+																				"BattleTriggerKeys": [],
+																				"IsCustomPlayContent": false,
+																				"Target_PlayKeys": [],
+																				"IgnoreHeroRole": false,
+																				"CanEscape": false,
+																				"DisableEscapeEnemy": false,
+																				"EnableObserver": false,
+																				"ObserverDatas": [],
+																				"CustomCheckData": false,
+																				"CheckData": {
+																					"VictoryCheckType": 2,
+																					"FailCheckType": 2,
+																					"VictoryParam": null,
+																					"FailParam": null
+																				},
+																				"BattleSceneKey": null,
+																				"BGM": {
+																					"AudioRes": null,
+																					"AudioReference": {
+																						"ReferenceType": 1,
+																						"Key": null
+																					},
+																					"Volume": 1,
+																					"FadeTime": 1
+																				},
+																				"KeepCurBgmOnExitBattle": false,
+																				"ConfigBeforeBattleOpts": [],
+																				"ConfigBeforeBattleStartOpts": [],
+																				"ConfigAfterBattleOpts": [],
+																				"ConfigSuc_Opt": [
+																					{
+																						"__type": "GamePlayEvent.TimeLine.HideNodeOption,Assembly-CSharp",
+																						"Target_Node": {
+																							"IsHero": false,
+																							"IsUseTriggerElement": false,
+																							"TargetNodeKey": null,
+																							"TargetNpcKey": "WarehouseGuard",
+																							"ShowType": 2
+																						},
+																						"IsHide": true,
+																						"_baseKey": null
+																					},
+																					{
+																						"__type": "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
+																						"ElementKey": null,
+																						"WorldKey": null,
+																						"UseCustomWorldKey": true,
+																						"CustomWorldKey": "仓库守卫已击倒",
+																						"Result": 1,
+																						"RecordType": 1,
+																						"RandomList": [],
+																						"Value": 1,
+																						"RecordCount": 0,
+																						"FinalFixedValue": 0,
+																						"_baseKey": null
+																					},
+																					{
+																						"__type": "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																						"IgnoreTextModuleLimit": false,
+																						"Dialogs": [
+																							{
+																								"Data": {
+																									"IsNarrator": true,
+																									"Target_Role": {
+																										"IsHero": false,
+																										"IsUseTriggerElement": false,
+																										"TargetNodeKey": null,
+																										"TargetNpcKey": null,
+																										"ShowType": 2
+																									},
+																									"ShowType": 0,
+																									"ExpressionBox": 0,
+																									"Dir": 0,
+																									"CloseupReference": {
+																										"ReferenceType": 1003,
+																										"Key": null
+																									},
+																									"Expression": 0,
+																									"HeadIconStr": "",
+																									"Type": 0,
+																									"Localization_DesKey": {
+																										"TarKey": "",
+																										"SheetKey": "",
+																										"InputText": "守卫倒下了，仓库安静下来。身后门口透进一点光。",
+																										"Characteristic": null
+																									},
+																									"Time": 0,
+																									"Override_Localization_Name": null,
+																									"OverrideHead": null,
+																									"IsCloseHead": false,
+																									"OverHeadReferenece": {
+																										"ReferenceType": 1001,
+																										"Key": null
+																									},
+																									"IsCloseVoice": false,
+																									"OverrideSpeaker": null
+																								},
+																								"Opts": [],
+																								"CloseupSprite": null
+																							}
+																						],
+																						"_baseKey": null,
+																						"Opts": []
+																					}
+																				],
+																				"ConfigFail_Opt": [],
+																				"ConfigEscape_Opt": [],
+																				"_baseKey": null
+																			}
+																		],
+																		"CloseupSprite": null
+																	}
+																],
+																"_baseKey": null,
+																"Opts": []
+															}
+														],
+														"_baseKey": "1395046952",
+														"IsCloseEnter": false,
+														"TagChecks": [
+															{
+																"__type": "RecordCheck,Assembly-CSharp",
+																"ElementKey": null,
+																"WorldKey": null,
+																"UseCustomWorldKey": true,
+																"CustomWorldKey": "仓库守卫已击倒",
+																"Type": 1,
+																"State": 1,
+																"Value": 0,
+																"UseNoExitCheck": false,
+																"_key": null
+															}
+														],
+														"ClueKey": null,
+														"TaskChainCheck": null,
+														"NeedItems": {
+															"Type": 7,
+															"Ids": []
+														},
+														"Localization_ButtonDes": {
+															"TarKey": "",
+															"SheetKey": "",
+															"InputText": null
+														},
+														"IsNoAwakeOpen": false,
+														"IsNoTitleShow": false,
+														"UseNormalLocOnLocked": false,
+														"IsDouble": true,
+														"IsStageRest": false,
+														"Localization_ButtonName": {
+															"TarKey": "",
+															"SheetKey": "",
+															"InputText": "与守卫交谈"
+														},
+														"Button_IconTip": {
+															"ReferenceType": 1016,
+															"Key": null
+														},
+														"ActionCostLimit": null
+													}
+												}
+											],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "4025927116403398941",
+									"goID": "2153170433427115208",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1.4,
+										"y": 1.4,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "8115295422632403947",
+							"transformID": "8221679071912905589",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "WarehouseGuard",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "4165393018121243125",
+									"transformID": "771033328208655807",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "771033328208655807",
+											"goID": "4165393018121243125",
+											"parent": {
+												"_ES3Ref": "8221679071912905589"
+											},
+											"localPosition": {
+												"x": 0,
+												"y": 0.8,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								},
+								{
+									"_ES3Ref": "7817832935946224583",
+									"transformID": "8877167825514488689",
+									"layer": 10,
+									"tag": "Untagged",
+									"name": "Model_NPC_121",
+									"hideFlags": 0,
+									"active": true,
+									"children": [
+										{
+											"_ES3Ref": "6830688134379835776",
+											"transformID": "5311302475367748721",
+											"layer": 10,
+											"tag": "Untagged",
+											"name": "Scale",
+											"hideFlags": 0,
+											"active": true,
+											"children": [
+												{
+													"_ES3Ref": "8796812863323876223",
+													"transformID": "5355750569169219528",
+													"layer": 10,
+													"tag": "Untagged",
+													"name": "Sprite_Render",
+													"hideFlags": 0,
+													"active": true,
+													"children": [],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "5355750569169219528",
+															"goID": "8796812863323876223",
+															"parent": {
+																"_ES3Ref": "5311302475367748721"
+															},
+															"localPosition": {
+																"x": 0,
+																"y": 0,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 1,
+																"y": 1,
+																"z": 1
+															},
+															"siblingIndex": 0
+														},
+														{
+															"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+															"_ES3Ref": "5503333951467774210",
+															"goID": "8796812863323876223",
+															"sprite": {
+																"_ES3Ref": "1724458464646429849"
+															},
+															"size": {
+																"x": 0.390625,
+																"y": 0.828125
+															},
+															"adaptiveModeThreshold": 0.5,
+															"color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"maskInteraction": 0,
+															"flipX": false,
+															"flipY": false,
+															"spriteSortPoint": 1,
+															"enabled": true,
+															"shadowCastingMode": 0,
+															"receiveShadows": false,
+															"forceRenderingOff": false,
+															"staticShadowCaster": false,
+															"motionVectorGenerationMode": 1,
+															"lightProbeUsage": 1,
+															"reflectionProbeUsage": 1,
+															"renderingLayerMask": 1,
+															"rendererPriority": 0,
+															"rayTracingMode": 0,
+															"sortingLayerName": "Chara",
+															"sortingLayerID": -311234991,
+															"sortingOrder": 0,
+															"lightProbeProxyVolumeOverride": null,
+															"probeAnchor": null,
+															"lightmapIndex": -1,
+															"realtimeLightmapIndex": -1,
+															"lightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"realtimeLightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"sharedMaterial": {
+																"_ES3Ref": "3041588183780024724"
+															},
+															"sharedMaterials": [
+																{
+																	"_ES3Ref": "3041588183780024724",
+																	"name": "Sprite_Lit_Outline",
+																	"shader": {
+																		"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																		"maximumLOD": -1
+																	},
+																	"renderQueue": 3000,
+																	"shaderKeywords": [],
+																	"globalIlluminationFlags": 4,
+																	"_MainTex": null,
+																	"_MainTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MainTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_MaskTex": null,
+																	"_MaskTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MaskTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_NormalMap": null,
+																	"_NormalMap_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_NormalMap_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_ZWrite": 0,
+																	"_Color": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_RendererColor": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_AlphaTex": null,
+																	"_AlphaTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_AlphaTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_EnableExternalAlpha": 0
+																}
+															]
+														},
+														{
+															"__type": "PlaySpriteAnimation,Assembly-CSharp",
+															"_ES3Ref": "1659713270061003336",
+															"goID": "8796812863323876223",
+															"AnimationList": [
+																{
+																	"Key": "idle",
+																	"IsLoop": true,
+																	"SpriteDatas": [
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7806508760619173938"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_1_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1398590619195781299"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_2_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6648178743891990299"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_3_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4056646970988972255"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_4_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "918176038950981775"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_5_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "9087977779511924744"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_6_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2260870794461207556"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_7_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3577359755103219452"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_8_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2257020009591248124"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_9_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2718020917774518742"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_10_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3946676074458811033"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_11_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6751633267714748111"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_12_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "8773446763730019645"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_13_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6088973134194226678"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_14_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2301339842740199874"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_15_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7722648595852548455"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_16_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4066999721133304782"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_17_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "994074423994788438"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_18_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3388339643826777544"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_19_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7396605401399677842"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_20_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2938302751710403026"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_21_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1206818338275967910"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_22_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "189048899014425690"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_23_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6603655890788782950"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_24_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3079092806180345519"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_25_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1724458464646429849"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_26_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3431887006155597804"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_27_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "8294575606105324985"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_28_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "8972910281130067608"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_29_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1740386386354169672"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_30_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3580628098492041086"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_31_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2757346829843036488"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_32_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4788490469365489306"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_33_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "3287298884012952992"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_34_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "8449605408574496667"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_35_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6330271245570185482"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_36_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6584555368325691180"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_37_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2070068331465137388"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_38_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7962130347695900055"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_39_500"
+																			},
+																			"ShowCount": 5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "425072238487442853"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_40_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "8073535889837340299"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_41_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7323778551869796863"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_42_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6248057746398327124"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_43_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4345203947061534776"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_44_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "6845490958667497738"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_45_150"
+																			},
+																			"ShowCount": 1.5,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1208734925420472966"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_46_300"
+																			},
+																			"ShowCount": 3,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1904904286554640696"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Idle_47_200"
+																			},
+																			"ShowCount": 2,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		}
+																	],
+																	"IsUseOldMode": false,
+																	"IntervalTime": 0.1,
+																	"Sprites": []
+																},
+																{
+																	"Key": "death",
+																	"IsLoop": true,
+																	"SpriteDatas": [
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "7213460450981496805"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Death_1_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		}
+																	],
+																	"IsUseOldMode": false,
+																	"IntervalTime": 0.1,
+																	"Sprites": []
+																},
+																{
+																	"Key": "move",
+																	"IsLoop": true,
+																	"SpriteDatas": [
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "61925258109877981"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_1_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4604296173478481096"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_2_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1442592336899183209"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_3_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "1666941448663930303"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_4_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "2753398681465112489"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_5_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "4758242365976052797"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_6_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "278868363224274212"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_7_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		},
+																		{
+																			"Sprite": {
+																				"_ES3Ref": "979092025996760963"
+																			},
+																			"AnimSprite": {
+																				"ReferenceType": 1018,
+																				"Key": "Wensente_Move_8_100"
+																			},
+																			"ShowCount": 1,
+																			"ActiveChild": false,
+																			"ChildSprites": []
+																		}
+																	],
+																	"IsUseOldMode": false,
+																	"IntervalTime": 0.1,
+																	"Sprites": []
+																}
+															],
+															"CurrentPlayAnimKey": "idle",
+															"DefaultName": "idle",
+															"IsAwakePlay": false,
+															"IsRandomNoise": false,
+															"AnimSpeed": 1,
+															"CurDuration": 0.2,
+															"OpenImportSet": false,
+															"FolderPath": ""
+														},
+														{
+															"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+															"_ES3Ref": "2107325055644500197",
+															"goID": "8796812863323876223",
+															"center": {
+																"x": 0,
+																"y": 0.4140625,
+																"z": 0
+															},
+															"size": {
+																"x": 0.390625,
+																"y": 0.828125,
+																"z": 0.2
+															},
+															"enabled": true,
+															"isTrigger": false,
+															"contactOffset": 0.01,
+															"material": null
+														}
+													]
+												},
+												{
+													"_ES3Ref": "1093605101863569581",
+													"transformID": "2007744069094823514",
+													"layer": 10,
+													"tag": "Untagged",
+													"name": "Sprite_Shadow",
+													"hideFlags": 0,
+													"active": true,
+													"children": [],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "2007744069094823514",
+															"goID": "1093605101863569581",
+															"parent": {
+																"_ES3Ref": "5311302475367748721"
+															},
+															"localPosition": {
+																"x": -0.028,
+																"y": 0.022,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 0.8451128,
+																"y": 0.421118736,
+																"z": 0
+															},
+															"siblingIndex": 1
+														},
+														{
+															"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+															"_ES3Ref": "4956620459451335192",
+															"goID": "1093605101863569581",
+															"sprite": {
+																"_ES3Ref": "2455529506310804554"
+															},
+															"size": {
+																"x": 3.89079332,
+																"y": 3.82999969
+															},
+															"adaptiveModeThreshold": 0.5,
+															"color": {
+																"r": 0,
+																"g": 0,
+																"b": 0,
+																"a": 1
+															},
+															"maskInteraction": 0,
+															"flipX": false,
+															"flipY": false,
+															"spriteSortPoint": 0,
+															"enabled": true,
+															"shadowCastingMode": 0,
+															"receiveShadows": false,
+															"forceRenderingOff": false,
+															"staticShadowCaster": false,
+															"motionVectorGenerationMode": 1,
+															"lightProbeUsage": 1,
+															"reflectionProbeUsage": 1,
+															"renderingLayerMask": 1,
+															"rendererPriority": 0,
+															"rayTracingMode": 0,
+															"sortingLayerName": "Chara",
+															"sortingLayerID": -311234991,
+															"sortingOrder": -1,
+															"lightProbeProxyVolumeOverride": null,
+															"probeAnchor": null,
+															"lightmapIndex": -1,
+															"realtimeLightmapIndex": -1,
+															"lightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"realtimeLightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"sharedMaterial": {
+																"_ES3Ref": "6943127895583701005"
+															},
+															"sharedMaterials": [
+																{
+																	"_ES3Ref": "6943127895583701005",
+																	"name": "Sprite-Lit-Default",
+																	"shader": {
+																		"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																		"maximumLOD": -1
+																	},
+																	"renderQueue": 3000,
+																	"shaderKeywords": [
+																		"ETC1_EXTERNAL_ALPHA"
+																	],
+																	"globalIlluminationFlags": 4,
+																	"_MainTex": null,
+																	"_MainTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MainTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_MaskTex": null,
+																	"_MaskTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MaskTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_NormalMap": null,
+																	"_NormalMap_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_NormalMap_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_ZWrite": 0,
+																	"_Color": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_RendererColor": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_AlphaTex": null,
+																	"_AlphaTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_AlphaTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_EnableExternalAlpha": 0
+																}
+															]
+														},
+														{
+															"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+															"_ES3Ref": "3645641498951035020",
+															"goID": "1093605101863569581",
+															"center": {
+																"x": -2.98023224e-08,
+																"y": 1.1920929e-07,
+																"z": 0
+															},
+															"size": {
+																"x": 0.421875,
+																"y": 0.21875,
+																"z": 0.2
+															},
+															"enabled": true,
+															"isTrigger": false,
+															"contactOffset": 0.01,
+															"material": null
+														}
+													]
+												}
+											],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "5311302475367748721",
+													"goID": "6830688134379835776",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 0
+												}
+											]
+										},
+										{
+											"_ES3Ref": "5335959142870437387",
+											"transformID": "4780036185679582568",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_Back",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "4780036185679582568",
+													"goID": "5335959142870437387",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.25,
+														"y": 0.4,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 1
+												}
+											]
+										},
+										{
+											"_ES3Ref": "6276816043855608268",
+											"transformID": "2446550309689171690",
+											"layer": 16,
+											"tag": "Untagged",
+											"name": "Trans_Base",
+											"hideFlags": 0,
+											"active": true,
+											"children": [
+												{
+													"_ES3Ref": "3989929719157987374",
+													"transformID": "106378854825852855",
+													"layer": 16,
+													"tag": "Untagged",
+													"name": "Trans_PreCircle",
+													"hideFlags": 0,
+													"active": false,
+													"children": [],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "106378854825852855",
+															"goID": "3989929719157987374",
+															"parent": {
+																"_ES3Ref": "2446550309689171690"
+															},
+															"localPosition": {
+																"x": 0,
+																"y": 0,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 0.73,
+																"y": 0.73,
+																"z": 1
+															},
+															"siblingIndex": 0
+														},
+														{
+															"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+															"_ES3Ref": "5788590034439488877",
+															"goID": "3989929719157987374",
+															"sprite": {
+																"_ES3Ref": "166698904723401673"
+															},
+															"size": {
+																"x": 1,
+																"y": 1
+															},
+															"adaptiveModeThreshold": 0.5,
+															"color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"maskInteraction": 0,
+															"flipX": false,
+															"flipY": false,
+															"spriteSortPoint": 0,
+															"enabled": true,
+															"shadowCastingMode": 0,
+															"receiveShadows": false,
+															"forceRenderingOff": false,
+															"staticShadowCaster": false,
+															"motionVectorGenerationMode": 1,
+															"lightProbeUsage": 1,
+															"reflectionProbeUsage": 1,
+															"renderingLayerMask": 1,
+															"rendererPriority": 0,
+															"rayTracingMode": 0,
+															"sortingLayerName": "Chara",
+															"sortingLayerID": -311234991,
+															"sortingOrder": 100,
+															"lightProbeProxyVolumeOverride": null,
+															"probeAnchor": null,
+															"lightmapIndex": -1,
+															"realtimeLightmapIndex": -1,
+															"lightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"realtimeLightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"sharedMaterial": {
+																"_ES3Ref": "6943127895583701005"
+															},
+															"sharedMaterials": [
+																{
+																	"_ES3Ref": "6943127895583701005",
+																	"name": "Sprite-Lit-Default",
+																	"shader": {
+																		"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																		"maximumLOD": -1
+																	},
+																	"renderQueue": 3000,
+																	"shaderKeywords": [
+																		"ETC1_EXTERNAL_ALPHA"
+																	],
+																	"globalIlluminationFlags": 4,
+																	"_MainTex": null,
+																	"_MainTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MainTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_MaskTex": null,
+																	"_MaskTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_MaskTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_NormalMap": null,
+																	"_NormalMap_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_NormalMap_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_ZWrite": 0,
+																	"_Color": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_RendererColor": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_AlphaTex": null,
+																	"_AlphaTex_TextureOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"_AlphaTex_TextureScale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_EnableExternalAlpha": 0
+																}
+															]
+														}
+													]
+												}
+											],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "2446550309689171690",
+													"goID": "6276816043855608268",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 2
+												}
+											]
+										},
+										{
+											"_ES3Ref": "5464383981953250100",
+											"transformID": "5237210368348122166",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_Center",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "5237210368348122166",
+													"goID": "5464383981953250100",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0.4,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 3
+												}
+											]
+										},
+										{
+											"_ES3Ref": "385155882076226843",
+											"transformID": "367471106778604452",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_Front",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "367471106778604452",
+													"goID": "385155882076226843",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0.25,
+														"y": 0.4,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 4
+												}
+											]
+										},
+										{
+											"_ES3Ref": "1950147241722061244",
+											"transformID": "4966193366699527637",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_Head",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "4966193366699527637",
+													"goID": "1950147241722061244",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0.8,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													},
+													"siblingIndex": 5
+												}
+											]
+										},
+										{
+											"_ES3Ref": "2732444841962673804",
+											"transformID": "5643615229500039963",
+											"layer": 10,
+											"tag": "Untagged",
+											"name": "Trans_PreBoxFrame",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "5643615229500039963",
+													"goID": "2732444841962673804",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.73,
+														"y": 0.73,
+														"z": 1
+													},
+													"siblingIndex": 6
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "7731786923726447662",
+													"goID": "2732444841962673804",
+													"sprite": {
+														"_ES3Ref": "3345183661155700274"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 1,
+														"g": 1,
+														"b": 1,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 100,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										},
+										{
+											"_ES3Ref": "3344929463509751466",
+											"transformID": "2588106320473521464",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_BackPre",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "2588106320473521464",
+													"goID": "3344929463509751466",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.621,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.1,
+														"y": 0.1,
+														"z": 1
+													},
+													"siblingIndex": 7
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "269515978627520715",
+													"goID": "3344929463509751466",
+													"sprite": {
+														"_ES3Ref": "6090002388214138873"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 0.09390473,
+														"g": 1,
+														"b": 0,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 110,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										},
+										{
+											"_ES3Ref": "6954391461492315423",
+											"transformID": "5946707936693974242",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_BasePre",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "5946707936693974242",
+													"goID": "6954391461492315423",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.621,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.1,
+														"y": 0.1,
+														"z": 1
+													},
+													"siblingIndex": 8
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "483359692653559025",
+													"goID": "6954391461492315423",
+													"sprite": {
+														"_ES3Ref": "6090002388214138873"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 0.09390473,
+														"g": 1,
+														"b": 0,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 110,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										},
+										{
+											"_ES3Ref": "3309718627501875825",
+											"transformID": "4755300174053982291",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_CenterPre",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "4755300174053982291",
+													"goID": "3309718627501875825",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.621,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.1,
+														"y": 0.1,
+														"z": 1
+													},
+													"siblingIndex": 9
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "4811925949468468474",
+													"goID": "3309718627501875825",
+													"sprite": {
+														"_ES3Ref": "6090002388214138873"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 0.09390473,
+														"g": 1,
+														"b": 0,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 110,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										},
+										{
+											"_ES3Ref": "2168511669749789727",
+											"transformID": "7480804672958184352",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_FrontPre",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "7480804672958184352",
+													"goID": "2168511669749789727",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.621,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.1,
+														"y": 0.1,
+														"z": 1
+													},
+													"siblingIndex": 10
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "5115742714093013755",
+													"goID": "2168511669749789727",
+													"sprite": {
+														"_ES3Ref": "6090002388214138873"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 0.09390473,
+														"g": 1,
+														"b": 0,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 110,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										},
+										{
+											"_ES3Ref": "927088072693127806",
+											"transformID": "7858153753092389978",
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Trans_HeadPre",
+											"hideFlags": 0,
+											"active": false,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "7858153753092389978",
+													"goID": "927088072693127806",
+													"parent": {
+														"_ES3Ref": "8877167825514488689"
+													},
+													"localPosition": {
+														"x": -0.621,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 0.1,
+														"y": 0.1,
+														"z": 1
+													},
+													"siblingIndex": 11
+												},
+												{
+													"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+													"_ES3Ref": "3311851660993956263",
+													"goID": "927088072693127806",
+													"sprite": {
+														"_ES3Ref": "6090002388214138873"
+													},
+													"size": {
+														"x": 1,
+														"y": 1
+													},
+													"adaptiveModeThreshold": 0.5,
+													"color": {
+														"r": 0.09390473,
+														"g": 1,
+														"b": 0,
+														"a": 1
+													},
+													"maskInteraction": 0,
+													"flipX": false,
+													"flipY": false,
+													"spriteSortPoint": 0,
+													"enabled": true,
+													"shadowCastingMode": 0,
+													"receiveShadows": false,
+													"forceRenderingOff": false,
+													"staticShadowCaster": false,
+													"motionVectorGenerationMode": 1,
+													"lightProbeUsage": 1,
+													"reflectionProbeUsage": 1,
+													"renderingLayerMask": 1,
+													"rendererPriority": 0,
+													"rayTracingMode": 0,
+													"sortingLayerName": "Chara",
+													"sortingLayerID": -311234991,
+													"sortingOrder": 110,
+													"lightProbeProxyVolumeOverride": null,
+													"probeAnchor": null,
+													"lightmapIndex": -1,
+													"realtimeLightmapIndex": -1,
+													"lightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"realtimeLightmapScaleOffset": {
+														"x": 1,
+														"y": 1,
+														"z": 0,
+														"w": 0
+													},
+													"sharedMaterial": {
+														"_ES3Ref": "6943127895583701005"
+													},
+													"sharedMaterials": [
+														{
+															"_ES3Ref": "6943127895583701005",
+															"name": "Sprite-Lit-Default",
+															"shader": {
+																"name": "Universal Render Pipeline/2D/Sprite-Lit-Default",
+																"maximumLOD": -1
+															},
+															"renderQueue": 3000,
+															"shaderKeywords": [
+																"ETC1_EXTERNAL_ALPHA"
+															],
+															"globalIlluminationFlags": 4,
+															"_MainTex": null,
+															"_MainTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MainTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_MaskTex": null,
+															"_MaskTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_MaskTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_NormalMap": null,
+															"_NormalMap_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_NormalMap_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_ZWrite": 0,
+															"_Color": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_RendererColor": {
+																"r": 1,
+																"g": 1,
+																"b": 1,
+																"a": 1
+															},
+															"_AlphaTex": null,
+															"_AlphaTex_TextureOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"_AlphaTex_TextureScale": {
+																"x": 1,
+																"y": 1
+															},
+															"_EnableExternalAlpha": 0
+														}
+													]
+												}
+											]
+										}
+									],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "8877167825514488689",
+											"goID": "7817832935946224583",
+											"parent": {
+												"_ES3Ref": "8221679071912905589"
+											},
+											"localPosition": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 1
+										},
+										{
+											"__type": "RoleModel,Assembly-CSharp",
+											"_ES3Ref": "6546356769801493102",
+											"goID": "7817832935946224583",
+											"MoveStates": [
+												{
+													"MoveType": 1,
+													"Anim": null,
+													"MoveSound": {
+														"IntervalTime": 0.6,
+														"AudioData": {
+															"AudioRes": "Sound/Audio/FX/Footsteps/FOOTSTEP_Trainers_Wood_Boards_Walk_RR1_mono",
+															"AudioReference": {
+																"ReferenceType": 2,
+																"Key": "FOOTSTEP_Trainers_Wood_Boards_Walk_RR1_mono"
+															},
+															"Volume": 1,
+															"FadeTime": 0
+														}
+													}
+												},
+												{
+													"MoveType": 2,
+													"Anim": null,
+													"MoveSound": {
+														"IntervalTime": 0.4,
+														"AudioData": {
+															"AudioRes": "Sound/Audio/FX/Footsteps/FOOTSTEP_Trainers_Wood_Boards_Walk_RR6_mono",
+															"AudioReference": {
+																"ReferenceType": 2,
+																"Key": "FOOTSTEP_Trainers_Wood_Boards_Walk_RR6_mono"
+															},
+															"Volume": 1,
+															"FadeTime": 0
+														}
+													}
+												}
+											],
+											"Speaker": "文森特",
+											"PointPosDatas": [
+												{
+													"AnimKeys": [
+														"idle",
+														"move",
+														"sp_move",
+														"walk",
+														"stealth",
+														"battle_idle",
+														"shoot",
+														"vertigo",
+														"defense",
+														"sp_idle",
+														"sleep",
+														"coma",
+														"anim_1",
+														"anim_2"
+													],
+													"HeadPos": {
+														"x": 0.029,
+														"y": 0.863,
+														"z": 0
+													},
+													"CenterPos": {
+														"x": 0.017,
+														"y": 0.524,
+														"z": 0
+													},
+													"BasePos": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"Col_Center": {
+														"x": 0,
+														"y": 0.4,
+														"z": 0
+													},
+													"Col_Size": {
+														"x": 0.5,
+														"y": 0.8,
+														"z": 0
+													},
+													"Shadow_Pos": {
+														"x": -0.028,
+														"y": 0.022,
+														"z": 0
+													},
+													"Shadow_Size": {
+														"x": 0.8451128,
+														"y": 0.421118736,
+														"z": 1
+													},
+													"ExtendPointActive": false
+												},
+												{
+													"AnimKeys": [
+														"death"
+													],
+													"HeadPos": {
+														"x": 0.191,
+														"y": 0.481,
+														"z": 0
+													},
+													"CenterPos": {
+														"x": 0.091,
+														"y": 0.235,
+														"z": 0
+													},
+													"BasePos": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"Col_Center": {
+														"x": 0,
+														"y": 0.4,
+														"z": 0
+													},
+													"Col_Size": {
+														"x": 0.5,
+														"y": 0.8,
+														"z": 0
+													},
+													"Shadow_Pos": {
+														"x": -0.053,
+														"y": 0.022,
+														"z": 0
+													},
+													"Shadow_Size": {
+														"x": 1.18315792,
+														"y": 0.421118736,
+														"z": 1
+													},
+													"ExtendPointActive": false
+												}
+											],
+											"HeadIcons": [
+												{
+													"MatchParames": [],
+													"Type": 0,
+													"Offset": {
+														"x": 0,
+														"y": 0
+													},
+													"Icon": null,
+													"IconResference": {
+														"ReferenceType": 1001,
+														"Key": "icon_head_wensente_diff_01"
+													}
+												},
+												{
+													"MatchParames": [
+														"惊讶",
+														"震惊"
+													],
+													"Type": 1,
+													"Offset": {
+														"x": 0,
+														"y": 0
+													},
+													"Icon": null,
+													"IconResference": {
+														"ReferenceType": 1001,
+														"Key": "icon_head_wensente_diff_02"
+													}
+												}
+											],
+											"DeathOpts": [],
+											"Collider": null,
+											"SpriteRender": {
+												"_ES3Ref": "5503333951467774210"
+											},
+											"ShadowSprite": {
+												"_ES3Ref": "4956620459451335192"
+											},
+											"ExtendPoint": null,
+											"Scale": {
+												"_ES3Ref": "5311302475367748721"
+											},
+											"SpriteAnim": {
+												"_ES3Ref": "1659713270061003336"
+											},
+											"Anim": null,
+											"Trans_Head": {
+												"_ES3Ref": "4966193366699527637"
+											},
+											"Trans_Center": {
+												"_ES3Ref": "5237210368348122166"
+											},
+											"Trans_Base": {
+												"_ES3Ref": "2446550309689171690"
+											},
+											"Trans_Front": {
+												"_ES3Ref": "367471106778604452"
+											},
+											"Trans_Back": {
+												"_ES3Ref": "4780036185679582568"
+											},
+											"FxList": []
+										},
+										{
+											"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+											"_ES3Ref": "994954097701712566",
+											"goID": "7817832935946224583",
+											"center": {
+												"x": 0,
+												"y": 0.4,
+												"z": 0
+											},
+											"size": {
+												"x": 0.5,
+												"y": 0.8,
+												"z": 0
+											},
+											"enabled": true,
+											"isTrigger": false,
+											"contactOffset": 0.01,
+											"material": null
+										},
+										{
+											"__type": "UnityEngine.Animator,UnityEngine.AnimationModule",
+											"_ES3Ref": "4626197028147475805",
+											"goID": "7817832935946224583",
+											"rootPosition": {
+												"x": 0.318364143,
+												"y": -0.571375847,
+												"z": 0
+											},
+											"rootRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"applyRootMotion": false,
+											"updateMode": 0,
+											"bodyPosition": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"bodyPositionInternal": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"bodyRotation": {
+												"x": 9.512571e+24,
+												"y": 2.115961e-43,
+												"z": 9.332651e+37,
+												"w": 7.09057e-43
+											},
+											"bodyRotationInternal": {
+												"x": 6.338354e-33,
+												"y": 7.09057e-43,
+												"z": -9.99284e-12,
+												"w": 7.062544e-43
+											},
+											"speed": 1,
+											"cullingMode": 0
+										},
+										{
+											"__type": "EasySave_Animator,Assembly-CSharp",
+											"_ES3Ref": "7481658578308010254",
+											"goID": "7817832935946224583",
+											"RefId": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "8221679071912905589",
+									"goID": "8115295422632403947",
+									"parent": {
+										"_ES3Ref": "1569696539645969779"
+									},
+									"localPosition": {
+										"x": 0.32,
+										"y": -0.57,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 0
+								},
+								{
+									"__type": "MOD_Data_Npc,Assembly-CSharp",
+									"_ES3Ref": "8267786957262503065",
+									"goID": "8115295422632403947",
+									"Priority": 0,
+									"PriorityInt": 0,
+									"RoleKey": "WarehouseGuard",
+									"RoleConfigId": 900101,
+									"Type": 1,
+									"OriginDir": 1,
+									"InitAnim": null,
+									"Items": [],
+									"IsNoLocalData": false,
+									"IsDialogNoLookHero": false,
+									"IsHideCreate": false,
+									"IsNoVisibleName": false,
+									"IsNoVisibleInRuleModule": false,
+									"Localization_OverrideName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "仓库守卫",
+										"Characteristic": null
+									},
+									"ModelRes": {
+										"ReferenceType": 10002,
+										"Key": "Model_NPC_121"
+									},
+									"OverrideModelName": null,
+									"AlertChecks": [],
+									"PatrolType": 0,
+									"PatrolPoints": [],
+									"PatrolPoint": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"PatrolRadius": 0,
+									"OverrideFight": {
+										"CustomBattleCotent": false,
+										"MonsterCfgIds": [],
+										"Target_EnemyKeys": [],
+										"CustomEnemyWave": false,
+										"CustomWaveMonsters": [],
+										"BattleTriggerKeys": [],
+										"IsCustomPlayContent": false,
+										"Target_PlayKeys": [],
+										"IgnoreHeroRole": false,
+										"CanEscape": false,
+										"DisableEscapeEnemy": false,
+										"EnableObserver": false,
+										"ObserverDatas": [],
+										"CustomCheckData": false,
+										"CheckData": {
+											"VictoryCheckType": 2,
+											"FailCheckType": 2,
+											"VictoryParam": null,
+											"FailParam": null
+										},
+										"BattleSceneKey": null,
+										"BGM": {
+											"AudioRes": null,
+											"AudioReference": {
+												"ReferenceType": 1,
+												"Key": null
+											},
+											"Volume": 1,
+											"FadeTime": 1
+										},
+										"KeepCurBgmOnExitBattle": false,
+										"ConfigBeforeBattleOpts": [],
+										"ConfigBeforeBattleStartOpts": [],
+										"ConfigAfterBattleOpts": [],
+										"ConfigSuc_Opt": [],
+										"ConfigFail_Opt": [],
+										"ConfigEscape_Opt": [],
+										"_baseKey": null
+									},
+									"Relation": {
+										"RelationPool": [
+											2,
+											3,
+											0,
+											-1
+										],
+										"OriginState": 0,
+										"FailState": 0,
+										"RecordData": {
+											"Steal": 0,
+											"Trade": 0,
+											"Team": 0,
+											"Rescue": 0,
+											"Attack": 0,
+											"Appease": 0,
+											"Bribe": 0,
+											"Please": 0,
+											"SeekHelp": 0,
+											"Magic": 0,
+											"Relations": [],
+											"BribedPrice": 0,
+											"IsNotTriggerTrustSkill": false,
+											"TrustSkills": [],
+											"TarSkill": 0,
+											"SkillGrowUp": 0
+										},
+										"IsUseKeyShop": false,
+										"ShopMul": 1,
+										"ShoppingKey": null,
+										"ShopOffest": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"IsHeroNpc": false,
+									"LibraryRoleKey": null,
+									"IsPartner": false,
+									"Model": null,
+									"IsBornNode": false,
+									"Key": null,
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": null,
+										"Characteristic": null
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"InteractivePosDatas": [
+										{
+											"IsWorld": false,
+											"Pos": {
+												"x": -0.5,
+												"y": 0,
+												"z": 0
+											}
+										},
+										{
+											"IsWorld": false,
+											"Pos": {
+												"x": 0.5,
+												"y": 0,
+												"z": 0
+											}
+										}
+									],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "4165393018121243125"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "5775820705369321968",
+									"goID": "8115295422632403947",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "8800000000900000001",
+							"transformID": "8800000000900000002",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "LeaveWarehouse",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "8800000000900000003",
+									"transformID": "8800000000900000004",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "8800000000900000004",
+											"goID": "8800000000900000003",
+											"parent": {
+												"_ES3Ref": "8800000000900000002"
+											},
+											"localPosition": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "8800000000900000002",
+									"goID": "8800000000900000001",
+									"parent": {
+										"_ES3Ref": "1569696539645969779"
+									},
+									"localPosition": {
+										"x": -2.88,
+										"y": -1.99,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 2
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "8800000000900000009",
+									"goID": "8800000000900000001",
+									"BindNpc": null,
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": "LeaveWarehouse",
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "离开仓库",
+										"Characteristic": null
+									},
+									"PosData": null,
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "8800000000900000003"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [
+												{
+													"TipTitle": "离开仓库",
+													"Tag": 14,
+													"Config": {
+														"__type": "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+														"Opts": [
+															{
+																"__type": "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																"IgnoreTextModuleLimit": false,
+																"Dialogs": [
+																	{
+																		"Data": {
+																			"IsNarrator": true,
+																			"Target_Role": {
+																				"IsHero": false,
+																				"IsUseTriggerElement": false,
+																				"TargetNodeKey": null,
+																				"TargetNpcKey": null,
+																				"ShowType": 2
+																			},
+																			"ShowType": 0,
+																			"ExpressionBox": 0,
+																			"Dir": 0,
+																			"CloseupReference": {
+																				"ReferenceType": 1003,
+																				"Key": null
+																			},
+																			"Expression": 0,
+																			"HeadIconStr": "",
+																			"Type": 0,
+																			"Localization_DesKey": {
+																				"TarKey": "",
+																				"SheetKey": "",
+																				"InputText": "门轴响得刺耳。你侧身出去，没有回头。",
+																				"Characteristic": null
+																			},
+																			"Time": 0,
+																			"Override_Localization_Name": null,
+																			"OverrideHead": null,
+																			"IsCloseHead": false,
+																			"OverHeadReferenece": {
+																				"ReferenceType": 1001,
+																				"Key": null
+																			},
+																			"IsCloseVoice": false,
+																			"OverrideSpeaker": null
+																		},
+																		"Opts": [],
+																		"CloseupSprite": null
+																	}
+																],
+																"_baseKey": null,
+																"Opts": []
+															},
+															{
+																"__type": "GamePlayEvent.ModuleClearOption,Assembly-CSharp",
+																"EndingKey": "",
+																"Localization_Name": {
+																	"TarKey": "",
+																	"SheetKey": "",
+																	"InputText": "废弃仓库",
+																	"Characteristic": null
+																},
+																"Localization_Des": {
+																	"TarKey": "",
+																	"SheetKey": null,
+																	"InputText": "",
+																	"Characteristic": null
+																},
+																"ClearText": {
+																	"Datas": [
+																		{
+																			"TarKey": "",
+																			"SheetKey": "",
+																			"InputText": "你从守卫身边绕过去，推开了仓库的门。外头的风灌进来，吹散了积了不知道多少年的灰。",
+																			"Characteristic": null
+																		},
+																		{
+																			"TarKey": "",
+																			"SheetKey": "",
+																			"InputText": "货箱后面没有再藏着什么。这间仓库，连同守在这里的人，都留在了身后。",
+																			"Characteristic": null
+																		}
+																	]
+																},
+																"ClearMode": 1,
+																"Opts": [],
+																"_baseKey": null
+															}
+														],
+														"_baseKey": "1395046952",
+														"IsCloseEnter": false,
+														"TagChecks": [
+															{
+																"__type": "RecordCheck,Assembly-CSharp",
+																"ElementKey": null,
+																"WorldKey": null,
+																"UseCustomWorldKey": true,
+																"CustomWorldKey": "仓库守卫已击倒",
+																"Type": 1,
+																"State": 0,
+																"Value": 0,
+																"UseNoExitCheck": false,
+																"_key": null
+															}
+														],
+														"ClueKey": null,
+														"TaskChainCheck": null,
+														"NeedItems": {
+															"Type": 7,
+															"Ids": []
+														},
+														"Localization_ButtonDes": {
+															"TarKey": "",
+															"SheetKey": "",
+															"InputText": null
+														},
+														"IsNoAwakeOpen": false,
+														"IsNoTitleShow": false,
+														"UseNormalLocOnLocked": false,
+														"IsDouble": true,
+														"IsStageRest": false,
+														"Localization_ButtonName": {
+															"TarKey": "",
+															"SheetKey": "",
+															"InputText": "离开仓库"
+														},
+														"Button_IconTip": {
+															"ReferenceType": 1016,
+															"Key": null
+														},
+														"ActionCostLimit": null
+													}
+												}
+											],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "8800000000900000011",
+									"goID": "8800000000900000001",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1.4,
+										"y": 1.4,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						}
+					],
+					"components": [
+						{
+							"__type": "Transform",
+							"_ES3Ref": "1569696539645969779",
+							"goID": "6995571761824781257",
+							"parent": {
+								"_ES3Ref": "3593541078673845016"
+							},
+							"localPosition": {
+								"x": 0,
+								"y": 0,
+								"z": 0
+							},
+							"localRotation": {
+								"x": 0,
+								"y": 0,
+								"z": 0,
+								"w": 1
+							},
+							"localScale": {
+								"x": 1,
+								"y": 1,
+								"z": 1
+							},
+							"siblingIndex": 0
+						}
+					]
+				},
+				{
+					"_ES3Ref": "7057017720231727598",
+					"transformID": "670529663292684386",
+					"layer": 0,
+					"tag": "Untagged",
+					"name": "0",
+					"hideFlags": 0,
+					"active": true,
+					"children": [
+						{
+							"_ES3Ref": "7383855665534205965",
+							"transformID": "2679293034361163727",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "货箱",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "3056371710588648500",
+									"transformID": "3415796220168231022",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "3415796220168231022",
+											"goID": "3056371710588648500",
+											"parent": {
+												"_ES3Ref": "2679293034361163727"
+											},
+											"localPosition": {
+												"x": -0.144179344,
+												"y": 0.5806885,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "2679293034361163727",
+									"goID": "7383855665534205965",
+									"parent": {
+										"_ES3Ref": "670529663292684386"
+									},
+									"localPosition": {
+										"x": 2.36163044,
+										"y": -0.150347233,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 0
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "5434186677044770831",
+									"goID": "7383855665534205965",
+									"BindNpc": null,
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": null,
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": null,
+										"Characteristic": null
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "3056371710588648500"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "5377912378708497794",
+									"goID": "7383855665534205965",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "4483635493782221376",
+							"transformID": "8352168178243099467",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "货箱2",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "7969778903614991197",
+									"transformID": "5729027038021338554",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "5729027038021338554",
+											"goID": "7969778903614991197",
+											"parent": {
+												"_ES3Ref": "8352168178243099467"
+											},
+											"localPosition": {
+												"x": 0.696120262,
+												"y": 0.284419537,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "8352168178243099467",
+									"goID": "4483635493782221376",
+									"parent": {
+										"_ES3Ref": "670529663292684386"
+									},
+									"localPosition": {
+										"x": -0.272503853,
+										"y": -1.21168661,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 1
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "7255760481332243361",
+									"goID": "4483635493782221376",
+									"BindNpc": null,
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": null,
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": null,
+										"Characteristic": null
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "7969778903614991197"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "9037355854166736882",
+									"goID": "4483635493782221376",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "7211184989690437923",
+							"transformID": "4233658191951799080",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "货箱1",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "7741941740345672934",
+									"transformID": "7214637813651131674",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "7214637813651131674",
+											"goID": "7741941740345672934",
+											"parent": {
+												"_ES3Ref": "4233658191951799080"
+											},
+											"localPosition": {
+												"x": -0.1650939,
+												"y": 0.9173589,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "4233658191951799080",
+									"goID": "7211184989690437923",
+									"parent": {
+										"_ES3Ref": "670529663292684386"
+									},
+									"localPosition": {
+										"x": -1.46252155,
+										"y": -0.612589836,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 2
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "2154709618246775868",
+									"goID": "7211184989690437923",
+									"BindNpc": "",
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": "",
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "",
+										"Characteristic": ""
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "7741941740345672934"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "2917577771823686491",
+									"goID": "7211184989690437923",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "1658008574842174480",
+							"transformID": "1506867107944889281",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "烤箱",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "3388832947195442833",
+									"transformID": "1059213363741036134",
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "交互提示",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "1059213363741036134",
+											"goID": "3388832947195442833",
+											"parent": {
+												"_ES3Ref": "1506867107944889281"
+											},
+											"localPosition": {
+												"x": 0.06547737,
+												"y": 0.8500428,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											},
+											"siblingIndex": 0
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "1506867107944889281",
+									"goID": "1658008574842174480",
+									"parent": {
+										"_ES3Ref": "670529663292684386"
+									},
+									"localPosition": {
+										"x": 0.71037674,
+										"y": -0.425871849,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 3
+								},
+								{
+									"__type": "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref": "3710369690317971072",
+									"goID": "1658008574842174480",
+									"BindNpc": "",
+									"IsDialogNoLookHero": false,
+									"SceneItems": [],
+									"IsBornNode": false,
+									"Key": "",
+									"NodeName": {
+										"TarKey": "",
+										"SheetKey": "",
+										"InputText": "",
+										"Characteristic": ""
+									},
+									"PosData": {
+										"IsWorld": false,
+										"Pos": {
+											"x": 0,
+											"y": 0,
+											"z": 0
+										}
+									},
+									"InteractivePosDatas": [],
+									"SeekerLayer": 1,
+									"InteractiveTip": {
+										"_ES3Ref": "3388832947195442833"
+									},
+									"Trans_Nodes": [],
+									"EventData": {
+										"Scenario": {
+											"IsRoomScenario": true,
+											"Data": {
+												"ScenarioTitle": {
+													"TarKey": "",
+													"SheetKey": "",
+													"InputText": null,
+													"Characteristic": null
+												},
+												"ScenarioDescriptions": []
+											}
+										},
+										"Search": {
+											"SearchTags": []
+										},
+										"RelationEvent": {
+											"RelationNodes": [],
+											"RelationTransitions": [],
+											"SkillOverrideNodes": [],
+											"CommonSkillOverrideNodes": [],
+											"Opts": []
+										},
+										"Triggers": [],
+										"Tags": {
+											"Tags": [],
+											"BaseContent": null
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "8785003794288361098",
+									"goID": "1658008574842174480",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						}
+					],
+					"components": [
+						{
+							"__type": "Transform",
+							"_ES3Ref": "670529663292684386",
+							"goID": "7057017720231727598",
+							"parent": {
+								"_ES3Ref": "3593541078673845016"
+							},
+							"localPosition": {
+								"x": 0,
+								"y": 0,
+								"z": 0
+							},
+							"localRotation": {
+								"x": 0,
+								"y": 0,
+								"z": 0,
+								"w": 1
+							},
+							"localScale": {
+								"x": 1,
+								"y": 1,
+								"z": 1
+							},
+							"siblingIndex": 1
+						}
+					]
+				}
+			],
+			"components": [
+				{
+					"__type": "Transform",
+					"_ES3Ref": "3593541078673845016",
+					"goID": "3078919488946172824",
+					"parent": {
+						"_ES3Ref": "6166141635307367718"
+					},
+					"localPosition": {
+						"x": 0,
+						"y": 0,
+						"z": 0
+					},
+					"localRotation": {
+						"x": 0,
+						"y": 0,
+						"z": 0,
+						"w": 1
+					},
+					"localScale": {
+						"x": 1,
+						"y": 1,
+						"z": 1
+					},
+					"siblingIndex": 0
+				},
+				{
+					"__type": "MapRoomDesignRoot,Assembly-CSharp",
+					"_ES3Ref": "7600405746314578697",
+					"goID": "3078919488946172824",
+					"Common": {
+						"_ES3Ref": "1569696539645969779"
+					},
+					"Branchs": [],
+					"BranchDatas": [
+						{
+							"Index": 0,
+							"CanLoopActive": false,
+							"IsJoinCheck": false,
+							"Checks": [],
+							"Node": {
+								"_ES3Ref": "670529663292684386"
+							}
+						}
+					]
+				}
+			]
+		}
+	}
+}

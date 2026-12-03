@@ -1,0 +1,47 @@
+{
+	"ResourceReferenceConfigure": {
+		"__type": "ResourceReferenceConfigure,Assembly-CSharp",
+		"value": {
+			"BgmResUnitDatas": [],
+			"SoundResUnitDatas": [],
+			"VoiceResUnitDatas": [],
+			"HeadIconResUnitDatas": [],
+			"CGResUnitDatas": [],
+			"CloseUpResUnitDatas": [],
+			"ItemIconResUnitDaras": [],
+			"MythologicalResUnitDatas": [],
+			"SkillIconResUnitDatas": [],
+			"BuffIconResUnitDatas": [],
+			"MagicIconResUnitDatas": [],
+			"ModuleCoverResUnitDatas": [],
+			"RelationSkillIconDatas": [],
+			"CharaSprUnitDatas": [],
+			"EffectResUnitDatas": [],
+			"RoleModelUnitDatas": [],
+			"SpecUnitDatas": [],
+			"MeshMapNodeIconResUnitDatas": [],
+			"TextModSceneDatas": [],
+			"ExploreSkillDatas": [],
+			"LogoDatas": [],
+			"OptionTipDatas": [],
+			"GameAchievementDatas": [],
+			"RoleModelAnimDatas": [],
+			"ShopRoleTextureDatas": [],
+			"MapBgDatas": [],
+			"SceneTextureDatas": [
+				{
+					"Key": "后厨-bg",
+					"Path": "Resources/Texture/SceneTexture/后厨-bg",
+					"Ext": ".png"
+				},
+				{
+					"Key": "后厨-frame",
+					"Path": "Resources/Texture/SceneTexture/后厨-frame",
+					"Ext": ".png"
+				}
+			],
+			"ScenePreviewDatas": [],
+			"ExtraAndEffectDatas": []
+		}
+	}
+}

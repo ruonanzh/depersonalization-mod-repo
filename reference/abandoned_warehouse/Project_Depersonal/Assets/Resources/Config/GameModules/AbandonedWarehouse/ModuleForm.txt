@@ -1,0 +1,82 @@
+{
+	"Module": {
+		"__type": "BaseSheetData,Assembly-CSharp",
+		"value": {
+			"__type": "ModuleConfig,Assembly-CSharp",
+			"PersonDialog": {
+				"PersonDialogs": []
+			},
+			"EditionKey": 0,
+			"ShowOrder": 0,
+			"IsLock": false,
+			"IsGuide": false,
+			"IsTutorial": false,
+			"TeamLimit": 1,
+			"ModuleKey": "AbandonedWarehouse",
+			"Type": 0,
+			"IntroduceConfig": {
+				"Localization_Name": {
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "废弃仓库"
+				},
+				"Localization_Des": {
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "一座废弃的仓库，货箱堆到天花板，只有尽头还亮着一盏灯。\r\n仓库守卫守在唯一的通道上，他不打算让你过去。"
+				},
+				"ModuleCover": null,
+				"ModuleCoverReference": {
+					"ReferenceType": 1009,
+					"Key": null
+				},
+				"Audio": {
+					"AudioRes": null,
+					"AudioReference": {
+						"ReferenceType": 1,
+						"Key": null
+					},
+					"Volume": 1,
+					"FadeTime": 1
+				},
+				"Year": 2,
+				"Freedom": 0,
+				"Duration": 1,
+				"Recommends": [],
+				"PrefabRoleId": 0,
+				"ItemList": {
+					"Type": 7,
+					"Ids": []
+				},
+				"BeforeStartConfig": {
+					"ConfigOpts": [],
+					"ConfigAfterOpts": []
+				}
+			},
+			"Stages": [
+				{
+					"Name": null,
+					"Rooms": [
+						{
+							"IsBornRoom": true,
+							"ModuleKey": "AbandonedWarehouse",
+							"DataKey": "Warehouse",
+							"ActiveBranchId": 0
+						}
+					]
+				}
+			],
+			"Map": {
+				"MovePower": 5,
+				"BigMapKey": null,
+				"MapKeys": []
+			},
+			"MeshMap": {
+				"ActionCostTriggerEvents": [],
+				"RuleModuleStageTriggers": []
+			},
+			"Shop": [],
+			"EditorSheetKey": null
+		}
+	}
+}

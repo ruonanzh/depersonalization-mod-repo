@@ -1,0 +1,227 @@
+{
+	"Data": {
+		"__type": "BaseSheetData,Assembly-CSharp",
+		"value": {
+			"__type": "MOD.CharacterData,Assembly-CSharp",
+			"CharacterId": 900101,
+			"UseNamePool": false,
+			"CharacterName": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "仓库守卫",
+				"Characteristic": null
+			},
+			"CharacterNamePool": [],
+			"CharacterDes": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "看管废弃仓库的守卫，脾气不太好，动起手来不含糊。",
+				"Characteristic": null
+			},
+			"CharacterIconReference": {
+				"ReferenceType": 0,
+				"Key": null
+			},
+			"ModelPathReference": {
+				"ReferenceType": 10002,
+				"Key": "Model_NPC_121"
+			},
+			"RoleModeName": "Model_NPC_121",
+			"BattleTips": [
+				{
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "他堵在通道上，没有让路的意思。",
+					"Characteristic": null
+				}
+			],
+			"Strength": 65,
+			"Dexterity": 55,
+			"Intelligence": 40,
+			"WillPower": 60,
+			"Constitution": 70,
+			"HP_Extra": 0,
+			"MP_Extra": 0,
+			"DB_Extra": null,
+			"WalkSpeed": 1,
+			"Dodge_Extra": 0,
+			"Speed_Extra": 0,
+			"Gold": 0,
+			"Bullets": 0,
+			"MoonLightStone": 0,
+			"Components": 0,
+			"Luck": 50,
+			"Armor": 0,
+			"AutoRecoverHp": 0,
+			"AutoRecoverMp": 0,
+			"SkillSets": [
+				{
+					"Id": 101,
+					"Value": 75
+				},
+				{
+					"Id": 102,
+					"Value": 70
+				},
+				{
+					"Id": 201,
+					"Value": 50
+				},
+				{
+					"Id": 203,
+					"Value": 50
+				},
+				{
+					"Id": 301,
+					"Value": 40
+				},
+				{
+					"Id": 302,
+					"Value": 60
+				},
+				{
+					"Id": 403,
+					"Value": 50
+				},
+				{
+					"Id": 405,
+					"Value": 50
+				},
+				{
+					"Id": 501,
+					"Value": 20
+				},
+				{
+					"Id": 502,
+					"Value": 20
+				},
+				{
+					"Id": 601,
+					"Value": 30
+				},
+				{
+					"Id": 603,
+					"Value": 30
+				}
+			],
+			"ItemBagList": {
+				"Type": 7,
+				"Ids": []
+			},
+			"ItemEquipmentList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemWeaponList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemBagBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemEquipmentBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemWeaponBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"BaseWeapon": 100,
+			"ItemPoolList": {
+				"Type": 7,
+				"Ids": [
+					10605,
+					2004,
+					10631,
+					1013,
+					30038,
+					1023
+				]
+			},
+			"MinItemCount": 1,
+			"MaxItemCount": 2,
+			"Magiclist": {
+				"Type": 0,
+				"Ids": []
+			},
+			"Bufflist": {
+				"Type": 5,
+				"Ids": [
+					806
+				]
+			},
+			"Specialist": {
+				"Type": 0,
+				"Ids": []
+			},
+			"CharacterSkillList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"MonsterSkillList": {
+				"Type": 9,
+				"Ids": [
+					73,
+					74
+				]
+			},
+			"Career": {
+				"Type": 0,
+				"Id": 0
+			},
+			"AlarmDistance": 3,
+			"CharacterType": 0,
+			"CharacterTags": [],
+			"CustomTags": [],
+			"BattleClueOption": null,
+			"CanControlInBattle": false,
+			"AI": {
+				"CommonActions": [
+					{
+						"IsMonster": true,
+						"IsMagic": false,
+						"IsItemUsage": false,
+						"IsThrowItem": false,
+						"Name": "准备动手",
+						"Id": 73,
+						"RandomUseItem": false,
+						"ItemId": 0,
+						"ItemConfigIndex": -1,
+						"PreferData": {
+							"Type": 3,
+							"Ids": [],
+							"BuffId": 0,
+							"BuffType": 0,
+							"Priority": 15
+						}
+					},
+					{
+						"IsMonster": true,
+						"IsMagic": false,
+						"IsItemUsage": false,
+						"IsThrowItem": false,
+						"Name": "速战速决",
+						"Id": 74,
+						"RandomUseItem": false,
+						"ItemId": 0,
+						"ItemConfigIndex": -1,
+						"PreferData": {
+							"Type": 3,
+							"Ids": [],
+							"BuffId": 0,
+							"BuffType": 0,
+							"Priority": 15
+						}
+					}
+				],
+				"FixedOrderAction": false,
+				"RandomAction": false,
+				"ReserveAfterSelect": false,
+				"Strategys": []
+			},
+			"EditorSheetKey": null
+		}
+	}
+}

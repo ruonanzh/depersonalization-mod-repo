@@ -23,4 +23,14 @@
 | 《诡舰迷踪》的剧情放在哪个工程？ | 调用 `inspect_game_data`，参数为 `{"action":"samples","query":"GUIJIANMIZONG"}`。以返回的 `ModuleForm.txt` 为起点，读取同级 `Room/` 中对应的 ES3 文件。 | 样本位于 `ExtraUGCProject/3149119351`。查角色条目时，从该工程的 `Assets/Resources/Config/Game/Charator/218501.txt` 读 `CharacterId`。 |
 | 房间中的哪个动作推进了一条任务？ | 在原版 `GameModules/KASENDELADEHEISEJIANIANHUA/Room/BENZHAIDIWAIJING.txt` 搜 `GamePlayEvent.Record.SaveTaskChainOption`。读取动作的 `taskList`，再到同模块的 `ModuleForm.txt` 查 `TaskChainConfigs`。 | 房间文件第 911 行起的一项动作引用 `ChainKey`「寻找突破口」和 `NodeKey`「货运清单(塔林)」。用这两个值追踪配置两端，避免把对白中提到任务的文字当成任务动作。 |
 
-这些原件可以作为修改已有工程的依据。从空目录新建原创可试玩工程所需的最小文件集仍待验证。
+这些原件可以作为修改已有工程的依据。
+
+## 《最后一盏灯》的实机验证
+
+《最后一盏灯》从空工程制作，安装时只包含以下三份配置。路径相对于该工程的 `Project_Depersonal/Assets/Resources/Config/`。
+
+- 模组配置 `GameModules/LastLight/ModuleForm.txt`
+- 房间配置 `GameModules/LastLight/Room/WatchRoom.txt`
+- 守夜人角色配置 `Game/Charator/888001.txt`
+
+在 Windows 实机上，从「收录模组」打开《最后一盏灯》后，可以进入「值夜室」，连续两次选择「与守夜人交谈」并读到「灯还亮着，我就守到天亮。」`Project.rtmeta` 是内置编辑器的工程元数据，游戏加载这个示范时无需该文件。

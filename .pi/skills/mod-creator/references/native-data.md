@@ -1,6 +1,6 @@
 # 原生内容表及加载范围
 
-Windows Steam 构建 `21475384` 的 `Assembly-CSharp.dll` 中，`ResourceConfigurationData.LoadAllFactoryData` 注册了 35 项加载配置。下表的 25 项允许从模组加载。具体作品的效果用游戏试玩核对。房间、任务、结局和工程资源有各自的加载入口，定位方法见[制作原生模组](../SKILL.md)第 2 节。
+Windows Steam 构建 `21475384` 的 `Assembly-CSharp.dll` 中，`ResourceConfigurationData.LoadAllFactoryData` 注册了 35 项加载配置。下表的 25 项允许从模组加载。具体作品的效果用游戏试玩核对。房间、任务、结局和工程资源有各自的加载入口，定位方法见[查资料](../SKILL.md#查资料)。
 
 表名相对于原版的 `StreamingAssets/Game/`，对应到模组工程是 `Project_Depersonal/Assets/Resources/Config/Game/`。部分注册项在原版目录里没有单独样本，例如此构建的 `CommonShop`。这时可查随包工程或对应类型的读取方法。
 

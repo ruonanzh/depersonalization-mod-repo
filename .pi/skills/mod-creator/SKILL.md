@@ -34,7 +34,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|
-| 新建探索团，让玩家在房间里走动 | 从随包工程 `DLCUGCProject/MDJX` 选底稿。在 `ModuleForm.txt` 中找 `Type = 0` 的模块，沿阶段中的房间键打开 `Room/<房间键>.txt`。确认房间配置是 `ExploreRoomConfig`。在 `Design` 中查出生点、场内 NPC 和交互事件。写完后重读成品，核对模块类型、房间类型、出生点和 NPC 的场内位置。 |
+| 新建探索团，让玩家在房间里走动 | 先读[已试玩的探索团《废弃仓库》](../../../reference/abandoned_warehouse/Project_Depersonal/Assets/Resources/Config/GameModules/AbandonedWarehouse/)中的 `ModuleForm.txt` 和 `Room/Warehouse.txt`，查出生点、守卫交谈、战斗和离场结局。需要其他房间布局时，再从随包工程 `DLCUGCProject/MDJX` 选底稿。在 `ModuleForm.txt` 中找 `Type = 0` 的模块，沿阶段中的房间键打开 `Room/<房间键>.txt`。确认房间配置是 `ExploreRoomConfig`。在 `Design` 中查出生点、场内 NPC 和交互事件。写完后重读成品，核对模块类型、房间类型、出生点和 NPC 的场内位置。 |
 | 让一个 NPC 在房间里说话 | 从房间实例 `MOD_Data_Npc.RoleConfigId` 追到 `Game/Charator` 的角色条目。改台词时定位交互触发器和对白动作。改外观时核对实例的外观覆盖和角色条目的模型引用。 |
 | 加一条玩家可以接取并完成的支线任务 | 从 `ModuleRecord.TaskChainConfigs` 查任务链和节点，从房间事件查条件与动作。核对两端的 `ChainKey`、`NodeKey`。任务要求玩家交出物品时，查 `Game/Item` 中对应的条目。 |
 | 让玩家获得一条线索 | 背包里出现的物品查 `Game/Item`；调查记录里出现的线索查 `ModuleRecord` 的线索配置；任务追踪里显示的进度查任务节点。按玩家要看到的结果核对相应引用。 |

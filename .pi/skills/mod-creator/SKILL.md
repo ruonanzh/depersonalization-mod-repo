@@ -25,7 +25,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 从 `docs/INDEX.md` 查已有制作说明。按当前问题选择资料。以下四个数据目录均相对于本机游戏的 `StreamingAssets`。
 
-新建可游玩的剧情模组时，默认制作探索团。先从探索团样例查起始房间、玩家出生点和场内交互。按玩家需求查对白、任务或战斗。玩家指定文字团，或明确要求全程用文字选项推进时，参考文字团样例《最后一盏灯》。修改已有模组时，沿用原有类型。只新增职业或物品时，按需求修改对应数据。
+新建可游玩的剧情模组时，默认制作探索团。按下表选择房间底稿。按玩家需求查对白、任务或战斗。修改已有模组时，沿用原有类型。只新增职业或物品时，按需求修改对应数据。
 
 - 查完整作品的做法时，用 `inspect_game_data(action=samples)` 从 `DLCUGCProject` 或 `ExtraUGCProject` 查找工程。读样例的 `ModuleForm.txt`，按模组类型选参考工程。找到相关房间和事件，再沿引用查角色、物品或资源。
 - 查游戏本体剧情时，用 `inspect_game_data(action=samples)` 找到 `GameModules/` 下的模块。返回结果中的 `Source` 是路径起点。用 `grep` 搜索房间键、对白或任务节点键。用 `read` 读取命中位置附近的房间动作。再查该动作引用的配置。
@@ -34,11 +34,11 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|
-| 新建作品，让玩家进入一个房间 | 在同类作品的 `ModuleForm.txt` 查 `Module` 的类型、阶段和房间键，再读对应的 `Room/<房间键>.txt`。房间文件的 `Room` 保存房间配置，`Design` 保存场内对象。 |
+| 新建探索团，让玩家在房间里走动 | 从随包工程 `DLCUGCProject/MDJX` 选底稿。在 `ModuleForm.txt` 中找 `Type = 0` 的模块，沿阶段中的房间键打开 `Room/<房间键>.txt`。确认房间配置是 `ExploreRoomConfig`。在 `Design` 中查出生点、场内 NPC 和交互事件。写完后重读成品，核对模块类型、房间类型、出生点和 NPC 的场内位置。 |
 | 让一个 NPC 在房间里说话 | 从房间实例 `MOD_Data_Npc.RoleConfigId` 追到 `Game/Charator` 的角色条目。改台词时定位交互触发器和对白动作。改外观时核对实例的外观覆盖和角色条目的模型引用。 |
 | 加一条玩家可以接取并完成的支线任务 | 从 `ModuleRecord.TaskChainConfigs` 查任务链和节点，从房间事件查条件与动作。核对两端的 `ChainKey`、`NodeKey`。任务要求玩家交出物品时，查 `Game/Item` 中对应的条目。 |
 | 让玩家获得一条线索 | 背包里出现的物品查 `Game/Item`；调查记录里出现的线索查 `ModuleRecord` 的线索配置；任务追踪里显示的进度查任务节点。按玩家要看到的结果核对相应引用。 |
-| 做文字团或幕间故事 | 从模组选择界面进入的文字团，查 `GameModules` 里类型为 `Text` 的模块。从幕间进入的故事，查 `Game/TextModule` 中的 `MOD.InterludeData`。 |
+| 玩家明确要求文字团、全程用文字选项推进，或制作幕间故事 | 做文字团时，参考《最后一盏灯》。从模组选择界面进入的文字团，查 `GameModules` 里类型为 `Text` 的模块。从幕间进入的故事，查 `Game/TextModule` 中的 `MOD.InterludeData`。 |
 | 换头像、人物动画或声音 | 从实际使用资源的角色、房间或事件找到资源键。复用原版资源时核对现有键；使用自制资源时，再读相似工程的 `Config/InternalConfigure.txt` 和它引用的资源文件。 |
 
 原版查询返回 `GAME_DIRECTORY_NOT_FOUND` 时，按 `setup-workspace` 恢复游戏路径。恢复后，用原参数重试查询。仍无法读取时，向玩家说明缺哪份原件。

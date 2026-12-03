@@ -7,6 +7,7 @@
 | 用词 | 什么时候用 | 核对位置 |
 |---|---|---|
 | 模组、工程、工程父目录 | 说玩家制作的作品时用「模组」。说编辑器读写的文件时用「工程」。让玩家选择目录时写「选择包含 `Project_Depersonal` 的文件夹」。 | 随包工程 `StreamingAssets/ExtraUGCProject/3149119351/Project_Depersonal`，`CreatorProjectManager.OpenProject` |
+| 模组目录 | 模组目录指当前制作会话绑定的文件夹。路径示例用 `<目录名>` 表示该文件夹的名称，如 `your_mods/<目录名>/`。 | `mod-page`、`mod-installer` |
 | 调查员、NPC、伙伴 | 说可创建的玩家角色时用「调查员」。说放在房间里供交互的角色时用「NPC」。说可招募入队的角色时用「伙伴」。玩家只说「加一个角色」时，先弄清角色会在哪里出现。 | `Game/CharacterCreation`、`Game/Charator`、`Game/PartnerData` |
 | 房间、对白 | 指游戏场景中的一个房间时用「房间」。指玩家在房间里读到的角色台词时用「对白」。引用具体台词时保留原文。 | 随包《诡舰迷踪》的 `GameModules/GUIJIANMIZONG/Room` |
 | 任务链、任务节点 | 说明任务追踪的配置时用「任务链」和「任务节点」。玩家只关心玩法时，说「接取任务」「把线索物品交给 NPC」或「完成任务」。 | 原版 `GameModules/KASENDELADEHEISEJIANIANHUA/ModuleForm.txt` 的 `TaskChainConfigs`；同一模组的 `Room/BENZHAIDIWAIJING.txt` |

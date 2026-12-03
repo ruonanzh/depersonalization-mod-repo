@@ -5,7 +5,7 @@
 | 要查的内容 | 在哪核对 |
 |---|---|
 | 可选调查员的形象 | `Game/CharacterCreation/1.txt` 的 `RoleModelReference` 和 `HeadIconReferenece` |
-| 放在房间的 NPC | 随包《诡舰迷踪》的 `Project_Depersonal/Assets/Resources/Config/Game/Charator/218501.txt` |
+| NPC 的角色定义 | 随包《诡舰迷踪》的 `Project_Depersonal/Assets/Resources/Config/Game/Charator/218501.txt` |
 | 任务链与房间事件 | 原版 `GameModules/KASENDELADEHEISEJIANIANHUA/ModuleForm.txt` 的 `TaskChainConfigs`；同一模组的 `Room/BENZHAIDIWAIJING.txt` 以 `ChainKey`、`NodeKey` 引用任务节点 |
 | 参考工程 | `ExtraUGCProject/3149119351`（《诡舰迷踪》）和 `ExtraUGCProject/3098816861`（《天空尽头的来客》） |
 

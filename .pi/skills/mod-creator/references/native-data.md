@@ -14,10 +14,10 @@ Windows Steam 构建 `21475384` 的 `Assembly-CSharp.dll` 中，`ResourceConfigu
 | `ExtraAnim` | 加一段可引用的精灵动画 | 核对动画的效果名和使用该动画的位置。 |
 | `Career` | 定义职业、职业技能和初始物品 | 起始物品清单引用 `Item` 中的物品。 |
 | `Trait` | 增加特质及其触发效果 | 核对能否在创建调查员时获得、能否重复，以及效果触发时机。 |
-| `Item` | 定义道具或装备 | 核对物品 ID、类型、图标和使用效果。剧情中的获得或交付动作要引用同一物品。 |
+| `Item` | 定义道具或装备 | 核对物品 ID、类型、图标和使用效果。核对玩家获得的是哪件物品。任务要求交出这件物品时，核对两个动作引用的物品 ID。 |
 | `ItemProcess` | 配置加工或合成 | 核对加工方案、成功和失败的产物，以及方案引用的物品、法术或线索。 |
 | `MythicalItem` | 定义神话物品 | 核对关联物品 ID、解锁和触发事件。 |
-| `CommonShop` | 定义可按键查找的商店 | `RTECommonShopConfig` 用 `ShopKey` 标识商店，并配置店主、资金和商品。 |
+| `CommonShop` | 定义商店 | 游戏用 `ShopKey` 查找这家商店。`RTECommonShopConfig` 配置店主、资金和商品。 |
 | `BattleSkill` | 定义角色的战斗技能 | 与怪物技能共用 `MOD.BattleSkillTableData` 类型，加载时分别指定目录。 |
 | `MonsterBattleSkill` | 定义怪物的战斗技能 | 查怪物实际引用的技能和本目录的记录。 |
 | `Magic` | 定义法术 | 核对目标、条件、消耗及相关状态。原版法术解锁池另有公共配置。 |

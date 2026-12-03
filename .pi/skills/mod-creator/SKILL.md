@@ -25,7 +25,9 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 从 `docs/INDEX.md` 查已有制作说明。按当前问题选择资料。以下四个数据目录均相对于本机游戏的 `StreamingAssets`。
 
-- 查完整作品的做法时，用 `inspect_game_data(action=samples)` 从 `DLCUGCProject` 或 `ExtraUGCProject` 选一个相似工程。结果列出模块入口的相对路径。读该工程的 `ModuleForm.txt`，找到相关房间和事件，再沿引用查角色、物品或资源。
+新建可游玩的剧情模组时，默认制作探索团。先从探索团样例查起始房间、玩家出生点和场内交互。按玩家需求查对白、任务或战斗。玩家指定文字团，或明确要求全程用文字选项推进时，参考文字团样例《最后一盏灯》。修改已有模组时，沿用原有类型。只新增职业或物品时，按需求修改对应数据。
+
+- 查完整作品的做法时，用 `inspect_game_data(action=samples)` 从 `DLCUGCProject` 或 `ExtraUGCProject` 查找工程。读样例的 `ModuleForm.txt`，按模组类型选参考工程。找到相关房间和事件，再沿引用查角色、物品或资源。
 - 查游戏本体剧情时，用 `inspect_game_data(action=samples)` 找到 `GameModules/` 下的模块。返回结果中的 `Source` 是路径起点。用 `grep` 搜索房间键、对白或任务节点键。用 `read` 读取命中位置附近的房间动作。再查该动作引用的配置。
 - 查同类条目的写法或可复用的原版对象时，用 `inspect_game_data` 的 `tables`、`ids`、`record` 查 `Game`，核对字段、ID 和资源键。按玩家意图选表时，见[原生内容表及加载范围](references/native-data.md)。
 - 确认字段怎样生效、某类数据能否从模组加载，或样例写法不一致时，用 `inspect_game_api` 查游戏的 `Managed/Assembly-CSharp.dll`。从原件中的类型名入手，用 `members` 找方法，再用 `decompile` 读实际加载数据或执行动作的方法。

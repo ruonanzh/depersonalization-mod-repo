@@ -6,7 +6,7 @@ export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
   "Existing project parent containing Project_Depersonal. Absolute or relative to the workspace root, for example your_mods/night_train.";
 
-const configDir = "Assets/Resources/Config";
+export const configDir = "Assets/Resources/Config";
 const modulesDir = `${configDir}/GameModules`;
 const moduleFile = "ModuleForm.txt";
 const winDevices = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;

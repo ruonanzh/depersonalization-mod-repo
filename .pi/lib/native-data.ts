@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDirectory, isFile } from "./game-paths";
+import { configDir, PROJECT_NAME } from "./native-project";
 
 function list(dir: string, kind: "file" | "dir"): string[] {
   if (!isDirectory(dir)) return [];
@@ -50,7 +51,7 @@ export function samplePaths(assets: string): string[] {
   for (const group of ["ExtraUGCProject", "DLCUGCProject"]) {
     const dir = join(assets, group);
     for (const name of list(dir, "dir")) {
-      const config = join(dir, name, "Project_Depersonal", "Assets", "Resources", "Config");
+      const config = join(dir, name, PROJECT_NAME, configDir);
       if (isDirectory(config)) roots.push(join(config, "GameModules"));
     }
   }

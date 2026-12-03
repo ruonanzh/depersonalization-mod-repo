@@ -39,14 +39,28 @@ export const statePath = (cwd: string): string => join(cwd, ".gamer-agent.local.
 export const appIdFor = (cfg: ModRepoConfig): string => String(cfg.game?.steamAppId ?? "");
 export const workshopSupported = (cfg: ModRepoConfig): boolean => cfg.workshop?.supported === true;
 
+function hasInstallPath(path: unknown): boolean {
+  if (typeof path === "string") return path.trim().length > 0;
+  if (!path || typeof path !== "object" || Array.isArray(path)) return false;
+
+  const platform = platformKey();
+  if ((platform === "windows" || platform === "mac") && !Object.hasOwn(path, platform)) return false;
+  const declaredPaths = Object.values(path);
+  return declaredPaths.length > 0 && declaredPaths.every((value) => typeof value === "string" && value.trim().length > 0);
+}
+
 export function readModRepoConfig(cwd: string): ModRepoConfig {
+  let cfg: ModRepoConfig;
   try {
-    const cfg = JSON.parse(readFileSync(join(cwd, "mod-repo.json"), "utf8"));
+    cfg = JSON.parse(readFileSync(join(cwd, "mod-repo.json"), "utf8"));
     if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error();
-    return cfg as ModRepoConfig;
   } catch {
     throw new Error("INVALID_WORKSPACE_CONFIG: Cannot read mod-repo.json. Reopen or update the game workspace.");
   }
+  if (cfg.modInstall?.relativeTo !== "gameDir" || !hasInstallPath(cfg.modInstall.path)) {
+    throw new Error("INVALID_WORKSPACE_CONFIG: modInstall requires relativeTo 'gameDir' and a non-empty path for this platform. Update the game workspace.");
+  }
+  return cfg;
 }
 
 export const expandHome = (value: string): string => {

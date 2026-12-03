@@ -109,6 +109,39 @@ test("path state is idempotent and read-only checks see a removed and restored m
   assert.ok(fallback.content[0].text.includes("modInstallDir: " + f.modInstallDir));
 });
 
+test("invalid modInstall is reported before game and Workshop path checks", async (t) => {
+  const f = fixture(t, false);
+  mkdirSync(f.workshopDir, { recursive: true });
+  const configFile = join(f.cwd, "mod-repo.json");
+  const runtime = await loadTool("runtime-check");
+  const check = await loadTool("check-game-paths");
+  const ctx = { cwd: f.cwd };
+  for (const modInstall of [
+    undefined, null, {}, { path: "mods" },
+    { relativeTo: "gameDir", path: "" }, { relativeTo: "gameDir", path: [] },
+    { relativeTo: "gameDir", path: {} }, { relativeTo: "gameDir", path: { windows: 1, mac: " " } },
+  ]) {
+    f.put(configFile, JSON.stringify({ ...f.config, modInstall }));
+    await assert.rejects(runtime.execute("test", {}, undefined, undefined, ctx), /INVALID_WORKSPACE_CONFIG:.*modInstall/);
+    await assert.rejects(check.execute("test", { workshopDir: f.workshopDir }, undefined, undefined, ctx), /INVALID_WORKSPACE_CONFIG:.*modInstall/);
+  }
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+test("a well-formed install path is checked against the actual game directory", async (t) => {
+  const f = fixture(t);
+  const configFile = join(f.cwd, "mod-repo.json");
+  const setPath = (path) => f.put(configFile, JSON.stringify({ ...f.config, modInstall: { relativeTo: "gameDir", path } }));
+  setPath("WrongDirectory");
+  const unrecorded = await call("runtime-check", f);
+  assert.equal(unrecorded.details.reason, "GAME_DIRECTORY_NOT_FOUND");
+  await assert.rejects(call("set-game-dir", f, { path: f.gameDir }), /INVALID_WORKSPACE_CONFIG:.*ExtraUGCProject/);
+  assert.equal(existsSync(f.stateFile), false);
+  const platform = process.platform === "darwin" ? "mac" : "windows";
+  setPath(f.config.modInstall.path[platform]);
+  assert.equal((await call("set-game-dir", f, { path: f.gameDir })).details.modInstallDir, f.modInstallDir);
+});
+
 test("both runtime tools agree and never install native prerequisites", async (t) => {
   const f = fixture(t);
   for (const name of ["runtime-check", "runtime-install", "inspect-game-data", "inspect-game-api"]) {

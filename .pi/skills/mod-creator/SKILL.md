@@ -21,6 +21,8 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 ### 查资料
 
+查资料时，优先使用 `codemode`。把多项查询放在一次调用中，减少工具调用的往返次数。互不依赖的查询可以并行执行。后一步需要前一步的结果时，按顺序执行。
+
 从 `docs/INDEX.md` 查已有制作说明。按当前问题选择资料。以下四个数据目录均相对于本机游戏的 `StreamingAssets`。
 
 - 查完整作品的做法时，用 `inspect_game_data(action=samples)` 从 `DLCUGCProject` 或 `ExtraUGCProject` 选一个相似工程。结果列出模块入口的相对路径。读该工程的 `ModuleForm.txt`，找到相关房间和事件，再沿引用查角色、物品或资源。

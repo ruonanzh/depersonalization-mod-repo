@@ -236,6 +236,49 @@ installTest("room definition and ownership conflicts block installation until re
   assert.equal((await run("install_mod", cwd, parent, parent)).details.ok, true);
 });
 
+test("validate_mod checks signed Int64 limits on quoted and bare IDs throughout Design", async (t) => {
+  const { cwd, parent } = fixture(t);
+  // Keep raw numeric tokens intact. JSON.stringify on a Number would round the limits.
+  const source = (ref, owner, transform) => `{
+    "Room":{"value":{"RoomKey":"WaitingRoom"}},
+    "Design":{"value":{"name":"Root","children":[{"name":"Counter","transformID":${transform},
+      "components":[{"bindings":[{"_ES3Ref":${ref}}],"goID":${owner}}]}],
+      "Dialogue":"The old ID was 9500000000000000001.","other":9500000000000000001}}
+  }`;
+  for (const [ref, owner, transform] of [
+    ['"9223372036854775807"', "-9223372036854775808", "9007199254740993"],
+    ["-9223372036854775808", '"9223372036854775807"', "0"],
+  ]) {
+    write(parent, room, source(ref, owner, transform));
+    const valid = await run("validate_mod", cwd, parent);
+    assert.equal(valid.details.ok, true, output(valid));
+  }
+
+  write(parent, room, source('"9500000000000000001"', "-9223372036854775809", "9223372036854775808"));
+  const invalid = await run("validate_mod", cwd, parent);
+  assert.equal(invalid.details.ok, false, output(invalid));
+  assert.equal(invalid.details.errors.length, 3);
+  for (const [field, value] of [
+    ["components[0].bindings[0]._ES3Ref", "9500000000000000001"],
+    ["components[0].goID", "-9223372036854775809"],
+    ["transformID", "9223372036854775808"],
+  ]) {
+    assert.ok(invalid.details.errors.some(error => error.includes("WaitingRoom.txt:") &&
+      error.includes("Design.value.children[0]." + field) && error.includes(value) && error.includes("Int64")));
+  }
+});
+
+installTest("reinstall preserves the installed room when its replacement contains an overflowing ID", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.ok, true, output(installed));
+  const before = treeSnapshot(targetDir);
+  write(parent, room, roomText.replace('"name": "DesignRoot"', '"name": "DesignRoot", "_ES3Ref": "9500000000000000001"'));
+  const rejected = await run("install_mod", cwd, parent, parent);
+  assert.equal(rejected.details.reason, "INVALID_PROJECT");
+  assert.deepEqual(treeSnapshot(targetDir), before);
+});
+
 test("stage and transfer-map references must resolve to rooms in the project", async (t) => {
   const { cwd, parent } = fixture(t);
   form(parent, "MissingRoom");

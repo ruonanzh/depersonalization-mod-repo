@@ -37,6 +37,26 @@ export function parseEs3(text: string): Es3Object | undefined {
 export function roomDesignErrors(design: Es3Object): string[] {
   const errors: string[] = [];
   const definitions = new Map<string, string>();
+  // ES3JSONReader.Read_ref uses Int64.Parse, including for nested reference-only objects.
+  function checkIdRange(value: unknown, path: string) {
+    if (Array.isArray(value)) {
+      value.forEach((entry, index) => checkIdRange(entry, path + "[" + index + "]"));
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry && typeof entry === "object") {
+        checkIdRange(entry, path + "." + key);
+      } else if (key === "_ES3Ref" || key === "goID" || key === "transformID") {
+        // parseEs3 preserves quoted and bare decimal IDs as strings.
+        if (typeof entry !== "string" || !/^[+-]?\d+$/.test(entry.trim())) continue;
+        const number = BigInt(entry);
+        if (number < -9223372036854775808n || number > 9223372036854775807n) {
+          errors.push(path + "." + key + " = " + entry + " is outside the signed Int64 range.");
+        }
+      }
+    }
+  }
   function id(value: unknown) {
     if (typeof value !== "string" || !/^-?\d+$/.test(value)) return undefined;
     const normalized = BigInt(value).toString();
@@ -75,6 +95,7 @@ export function roomDesignErrors(design: Es3Object): string[] {
       if (child) visit(child, location + ".children[" + index + "]", node);
     }
   }
+  checkIdRange(design, "Design.value");
   visit(design, "Design.value");
   return errors;
 }

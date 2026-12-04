@@ -2,7 +2,7 @@
 // Read-only corpus experiment. Paths describe serialized branches, not walkable routes.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
-import { parseEs3, roomDesignErrors } from "../.pi/lib/room-design.ts";
+import { parseEs3, referenceRangeErrors, roomReferenceErrors } from "../.pi/lib/room-design.ts";
 import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.mjs";
 import { describeWorldGate, indexAction, indexOwner, indexTag, interactionIndex } from "./module-audit-interactions.mjs";
 
@@ -112,9 +112,11 @@ for (const relative of files) {
   }
   group.counts.parsed++;
   if (room) {
-    const errors = data.Design?.value ? roomDesignErrors(data.Design.value) : ["Missing Design.value"];
+    const errors = roomReferenceErrors(data);
     group.counts.roomReferenceErrors += errors.length;
     for (const error of errors) issues.push({ file, error });
+  } else if (parts[1] === "BigMap") {
+    for (const error of referenceRangeErrors(data, ["BigMap"])) issues.push({ file, error });
   }
   const before = group.endings.length;
   inspectFile(data, file, group);

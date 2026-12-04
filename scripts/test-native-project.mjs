@@ -279,6 +279,39 @@ installTest("reinstall preserves the installed room when its replacement contain
   assert.deepEqual(treeSnapshot(targetDir), before);
 });
 
+test("validate_mod checks room layers, maps, scene templates and role model references", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const map = join(config, "GameModules", "Station", "BigMap", "Town.txt");
+  const scene = join(config, "Game", "SceneTemplate", "Shop_txt");
+  const model = join(config, "Game", "RoleModel", "Tailor.txt");
+  const layers = ["Art", "BattleRoot", "Light", "PathFind", "BattleLight"];
+  const block = (key, id) => `"${key}":{"value":{"children":[{"Sprite":{"_ES3Ref":${id}}}]}}`;
+  const writeFiles = (id) => {
+    write(parent, room, `{"Room":{"value":{"RoomKey":"WaitingRoom"}},"Design":{"value":{"name":"Root"}},
+      ${layers.map(layer => block(layer, id)).join(",")}}`);
+    write(parent, map, `{${block("BigMap", id)}}`);
+    // SHIPMAP.txt contains inline ES3 enum values in its SceneTemplate block.
+    write(parent, scene, `{"SceneTemplate":{"value":{"RenderDrawMode":{"__type":"UnityEngine.SpriteDrawMode,UnityEngine.CoreModule"0},"goID":${id}}}}`);
+    write(parent, model, `{${block("Data", id)},${block("RoleModel", id)}}`);
+  };
+  writeFiles("9223372036854775808");
+  const invalid = await run("validate_mod", cwd, parent);
+  const failures = invalid.details.errors;
+  assert.equal(failures.length, layers.length + 4, output(invalid));
+  for (const layer of layers) assert.ok(failures.some(e => e.includes("WaitingRoom.txt: " + layer + ".value.children[0].Sprite._ES3Ref")));
+  for (const location of ["Town.txt: BigMap.value", "Shop_txt: SceneTemplate.value.goID", "Tailor.txt: Data.value", "Tailor.txt: RoleModel.value"]) {
+    assert.ok(failures.some(e => e.includes(location) && e.includes("9223372036854775808")), location);
+  }
+  writeFiles('"-9223372036854775808"');
+  write(parent, model + ".rtmeta", "binary metadata");
+  const valid = await run("validate_mod", cwd, parent);
+  assert.equal(valid.details.ok, true, output(valid));
+  write(parent, scene, "{");
+  const partial = await run("validate_mod", cwd, parent);
+  assert.match(output(partial), /^PARTIAL:/m);
+  assert.ok(partial.details.warnings.some(w => w.includes("Shop_txt")));
+});
+
 test("stage and transfer-map references must resolve to rooms in the project", async (t) => {
   const { cwd, parent } = fixture(t);
   form(parent, "MissingRoom");

@@ -1,7 +1,7 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
-import { object, parseEs3, roomDesignErrors } from "./room-design";
+import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -142,6 +142,14 @@ async function readEs3(root: string, path: string, report: Report) {
   return es3;
 }
 
+function referenceAssetSections(path: string): readonly string[] {
+  // Some exported scene templates use a literal "_txt" suffix.
+  if (/^Game\/SceneTemplate\/[^/]+[._]txt$/.test(path)) return ["SceneTemplate"];
+  if (/^Game\/RoleModel\/[^/]+\.txt$/.test(path)) return ["RoleModel", "Data"];
+  if (/^GameModules\/[^/]+\/BigMap\/[^/]+\.txt$/.test(path)) return ["BigMap"];
+  return [];
+}
+
 function roomReferences(module: Es3Object): Set<string> {
   // ModuleManager.CreateModulePackageData indexes these two collections.
   const stageRooms = array(module.Stages).flatMap((stage) =>
@@ -176,7 +184,17 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
   const modules: string[] = [];
 
   for (const entry of entries) {
-    if (entry.directory || !entry.path.startsWith(modulePrefix)) continue;
+    if (entry.directory || !entry.path.startsWith(configDir + "/")) continue;
+    const sections = referenceAssetSections(entry.path.slice(configDir.length + 1));
+    if (sections.length) {
+      signal?.throwIfAborted();
+      const es3 = await readEs3(root, entry.path, report);
+      if (es3) {
+        for (const issue of referenceRangeErrors(es3, sections)) report.errors.push(`${entry.path}: ${issue}`);
+      }
+      continue;
+    }
+    if (!entry.path.startsWith(modulePrefix)) continue;
     const [folder, relativeDir, name, ...rest] = entry.path.slice(modulePrefix.length).split("/");
     if (relativeDir === moduleFile && !name) modules.push(folder);
     if (relativeDir === "Room" && name?.endsWith(".txt") && !rest.length && name !== ".txt") {
@@ -219,12 +237,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       }
       const room = payload(es3, "Room");
       if (!room) report.errors.push(`${path}: missing Room.value.`);
-      const design = payload(es3, "Design");
-      if (design) {
-        for (const issue of roomDesignErrors(design)) report.errors.push(`${path}: ${issue}`);
-      } else {
-        report.errors.push(`${path}: missing Design.value.`);
-      }
+      for (const issue of roomReferenceErrors(es3)) report.errors.push(`${path}: ${issue}`);
       // For non-ASCII keys the engine converts Chinese characters with its
       // own pinyin table. Match the stored RoomKey, not a guessed romanization.
       const roomKey = string(room?.RoomKey);

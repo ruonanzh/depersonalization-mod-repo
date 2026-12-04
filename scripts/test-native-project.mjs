@@ -210,6 +210,45 @@ test("room search resolves nested sprite positions and ignores unrelated install
   assert.equal(runSearch("absent").matches, 0);
 });
 
+test("a referenced local fuse PNG needs a type-1004 registration, even with a reference sidecar", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const key = "icon_item_baoxiansi";
+  const iconPath = "Resources/Texture/Item/" + key;
+  const itemFile = join(config, "Game", "Item", "990001.txt");
+  const registryFile = join(config, "InternalConfigure.txt");
+  const entry = { Key: key, Path: iconPath, Ext: ".png" };
+  const putItem = (key) => write(parent, itemFile, JSON.stringify({
+    Data: { value: { ItemId: 990001, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  const putRegistry = (value) => write(parent, registryFile, JSON.stringify({ ResourceReferenceConfigure: { value } }));
+  const validate = () => run("validate_mod", cwd, parent);
+  putItem(key);
+  const pngPath = join(project, "Assets", iconPath + ".png");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNISUn5DwAEiAIsq3frqAAAAABJRU5ErkJggg==", "base64");
+  write(parent, pngPath, png);
+  write(parent, join(project, "Assets", iconPath + ".txt"), "TextureResourceReference:\nReferenceType:1004\nKey:" + key);
+  for (const registry of [undefined, { ItemIconResUnitDaras: [] }, { ExtraAndEffectDatas: [entry] },
+    { ItemIconResUnitDaras: [entry], ResourceMap: { 1023: [entry] } }]) {
+    if (registry) putRegistry(registry);
+    const result = await validate();
+    assert.equal(result.details.ok, false);
+    assert.match(result.details.errors.join("\n"), /Game\/Item\/990001\.txt:.*icon_item_baoxiansi.*InternalConfigure\.txt/);
+  }
+  for (const registry of [{ ResourceMap: {}, ItemIconResUnitDaras: [entry] }, { ResourceMap: { 1004: [entry] } }]) {
+    putRegistry(registry);
+    assert.equal((await validate()).details.ok, true);
+  }
+  rmSync(join(parent, pngPath));
+  write(parent, join(project, "Assets/Resources/Texture/Item/parts", key + ".png"), png);
+  putRegistry({});
+  assert.equal((await validate()).details.ok, false);
+  write(parent, registryFile, "opaque data");
+  assert.match(output(await validate()), /PARTIAL:/);
+  putRegistry({});
+  putItem("icon_item_yinguan");
+  assert.equal((await validate()).details.ok, true);
+});
+
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
   const plain = '"“”/\\\b\f\n\r\t「啪」\0😀';
   const encoded = String.raw`"\"\“\”\/\\\b\f\n\r\t「啪」` + '\0😀"';

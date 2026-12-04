@@ -9,6 +9,8 @@ export const MOD_DIR_PARAMETER =
 
 export const configDir = "Assets/Resources/Config";
 const modulesDir = `${configDir}/GameModules`;
+const resourceRegistry = `${configDir}/InternalConfigure.txt`;
+const itemIconDir = "Assets/Resources/Texture/Item/";
 const moduleFile = "ModuleForm.txt";
 const winDevices = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 
@@ -167,6 +169,37 @@ function editorTransliterates(key: string): boolean {
   return /^[\u4e00-\u9fbb]/.test(key);
 }
 
+function checkItemIconRegistrations(
+  references: { file: string; key: string }[],
+  entries: ProjectEntry[],
+  registry: Es3Object | undefined,
+  report: Report,
+) {
+  // ResourceReferenceConfigure.MergeOldData uses the legacy lists only when ResourceMap is empty.
+  const map = object(registry?.ResourceMap);
+  const usesMap = map !== undefined && Object.keys(map).length > 0;
+  const registrations = usesMap ? map["1004"] : registry?.ItemIconResUnitDaras;
+  const keys = new Set(array(registrations).map(row => object(row)?.Key));
+  const images = new Map<string, string>();
+  for (const entry of entries) {
+    if (!entry.directory && entry.path.startsWith(itemIconDir) && /\.png$/i.test(entry.path)) {
+      const relativeKey = entry.path.slice(itemIconDir.length, -4);
+      images.set(relativeKey, entry.path);
+      images.set(relativeKey.slice(relativeKey.lastIndexOf("/") + 1), entry.path);
+    }
+  }
+  for (const { file, key } of references) {
+    const image = images.get(key);
+    if (image && !keys.has(key)) {
+      const list = usesMap ? "ResourceMap[1004]" : "ItemIconResUnitDaras";
+      report.errors.push(
+        `${file}: local PNG ${image} is not registered for item icon ${JSON.stringify(key)}. ` +
+        `Register the key and PNG path in ${resourceRegistry}, ${list}.`,
+      );
+    }
+  }
+}
+
 export async function validateProject(parent: string, entries: ProjectEntry[], signal?: AbortSignal): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
@@ -185,6 +218,9 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
   const modulePrefix = `${modulesDir}/`;
   const roomFiles = new Map<string, string[]>();
   const modules: string[] = [];
+  const itemIcons: { file: string; key: string }[] = [];
+  let registry: Es3Object | undefined;
+  let opaqueRegistry = false;
 
   for (const entry of entries) {
     if (entry.directory || !entry.path.startsWith(configDir + "/")) continue;
@@ -198,9 +234,18 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       continue;
     }
     if (!entry.path.startsWith(modulePrefix)) {
-      if (entry.path === configDir + "/InternalConfigure.txt" ||
+      if (entry.path === resourceRegistry ||
           (entry.path.startsWith(configDir + "/Game/") && /\/[^/]+\.txt$/.test(entry.path))) {
-        await readEs3(root, entry.path, report);
+        const es3 = await readEs3(root, entry.path, report);
+        if (entry.path === resourceRegistry) {
+          opaqueRegistry = !es3;
+          registry = es3 && payload(es3, "ResourceReferenceConfigure");
+        } else if (es3 && /^Game\/Item\/[^/]+\.txt$/.test(entry.path.slice(configDir.length + 1))) {
+          const icon = object(payload(es3, "Data")?.IconPathReference);
+          if (icon?.ReferenceType === 1004 && typeof icon.Key === "string" && icon.Key) {
+            itemIcons.push({ file: entry.path, key: icon.Key });
+          }
+        }
       }
       continue;
     }
@@ -216,6 +261,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     }
   }
 
+  if (!opaqueRegistry && itemIcons.length) checkItemIconRegistrations(itemIcons, entries, registry, report);
   if (!modules.length) report.warnings.push("No playable module form was found in Config/GameModules.");
   for (const folder of new Set([...modules, ...roomFiles.keys()])) {
     signal?.throwIfAborted();

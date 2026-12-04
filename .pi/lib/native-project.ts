@@ -1,6 +1,7 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
+import { object, parseEs3, roomDesignErrors } from "./room-design";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -120,10 +121,6 @@ export async function projectTree(parent: string, signal?: AbortSignal): Promise
 
 type Es3Object = Record<string, unknown>;
 
-function object(value: unknown): Es3Object | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Es3Object) : undefined;
-}
-
 function array(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -134,26 +131,6 @@ function string(value: unknown): string {
 
 function payload(es3: Es3Object, key: string): Es3Object | undefined {
   return object(object(es3[key])?.value);
-}
-
-// ES3 in build 21475384 accepts additional string escapes and literal control
-// characters. Decode a temporary string for inspection.
-function parseEs3(text: string): Es3Object | undefined {
-  const json = text.replace(/^\uFEFF/, "");
-  try {
-    return object(JSON.parse(json));
-  } catch {
-    const compatible = json.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (token) =>
-      token.replace(/\\(?:["\\/bfnrt]|u[\da-fA-F]{4})|\\[\s\S]|[\x00-\x1f]/g, (value) =>
-        /^\\(?:["\\/bfnrt]|u[\da-fA-F]{4})$/.test(value) ? value : JSON.stringify(value).slice(1, -1),
-      ),
-    );
-    try {
-      return object(JSON.parse(compatible));
-    } catch {
-      return undefined;
-    }
-  }
 }
 
 async function readEs3(root: string, path: string, report: Report) {
@@ -242,7 +219,12 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       }
       const room = payload(es3, "Room");
       if (!room) report.errors.push(`${path}: missing Room.value.`);
-      if (!payload(es3, "Design")) report.errors.push(`${path}: missing Design.value.`);
+      const design = payload(es3, "Design");
+      if (design) {
+        for (const issue of roomDesignErrors(design)) report.errors.push(`${path}: ${issue}`);
+      } else {
+        report.errors.push(`${path}: missing Design.value.`);
+      }
       // For non-ASCII keys the engine converts Chinese characters with its
       // own pinyin table. Match the stored RoomKey, not a guessed romanization.
       const roomKey = string(room?.RoomKey);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs, {
   cpSync,
   existsSync,
@@ -192,6 +193,48 @@ test("validate_mod distinguishes an invalid path and a directory missing Project
   assert.deepEqual(readdirSync(parent), []);
 });
 
+installTest("room definition and ownership conflicts block installation until repaired", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const roomSource = (broken) => JSON.stringify({
+    Room: { value: { RoomKey: "WaitingRoom" } },
+    Design: { value: {
+      name: "Root", _ES3Ref: "10", transformID: "20",
+      components: [{ __type: "Transform", _ES3Ref: "20", goID: "10", parent: { _ES3Ref: "888" } }],
+      children: ["Toolbox", "Radio"].map((name, i) => {
+        const key = String(9007199254740992n + BigInt(i));
+        const transform = String(30 + i);
+        return {
+          name, _ES3Ref: broken ? "9007199254740992" : key, transformID: transform,
+          components: [
+            { __type: "Transform", _ES3Ref: broken && i ? "39" : transform,
+              goID: broken && i ? "99" : key, parent: { _ES3Ref: broken && i ? "98" : "20" } },
+            { _ES3Ref: "12345" },
+          ],
+        };
+      }),
+    } },
+  }).replaceAll(/"_ES3Ref":"(9\d+)"/g, '"_ES3Ref":$1')
+    .replace('"name":"Root"', '"position":{"z":NaN},"ResultFuncs":{2:[]},"name":"Root"');
+  write(parent, room, roomSource(false));
+  // Definitions are local to one Design. Reference-only components, an external
+  // root parent and adjacent Int64 identifiers must all survive validation.
+  write(parent, join(dirname(room), "OtherRoom.txt"), roomSource(false));
+  let result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true, output(result));
+  write(parent, room, roomSource(true));
+  result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false);
+  assert.match(output(result), /WaitingRoom\.txt: .*Radio.*duplicate _ES3Ref 9007199254740992.*Toolbox/);
+  assert.match(output(result), /Radio.*goID = 99/);
+  assert.match(output(result), /Radio.*transformID = 31, expected 39/);
+  assert.match(output(result), /Radio.*parent\._ES3Ref = 98, expected 20/);
+  assert.equal((await run("install_mod", cwd, parent, parent)).details.reason, "INVALID_PROJECT");
+  assert.equal(existsSync(targetDir), false);
+  write(parent, room, roomSource(false));
+  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+  assert.equal((await run("install_mod", cwd, parent, parent)).details.ok, true);
+});
+
 test("stage and transfer-map references must resolve to rooms in the project", async (t) => {
   const { cwd, parent } = fixture(t);
   form(parent, "MissingRoom");
@@ -221,6 +264,37 @@ test("a room with a readable ES3 object requires Room and Design payloads", asyn
   const result = await run("validate_mod", cwd, parent);
   assert.equal(result.details.ok, false, output(result));
   assert.match(output(result), /^FAIL:.*Design/m);
+});
+
+test("corpus audit distinguishes direct, nested and external endings and scopes candidate sources by module", (t) => {
+  const { parent } = fixture(t);
+  const clear = { __type: "GamePlayEvent.ModuleClearOption,Assembly-CSharp", EndingKey: "Exit" };
+  const grant = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Id: 7 };
+  const tag = { Tag: 0, Config: { NeedItems: { Ids: [7, 8] }, Opts: [
+    clear, { __type: "GamePlayEvent.FightOption,Assembly-CSharp", ConfigFail_Opt: [clear] },
+  ] } };
+  const scene = { Room: { value: {} }, Design: { value: {
+    name: "Door", components: [{ EventData: { Tags: { Tags: [tag] } }, OnExit: [clear] }],
+  } } };
+  write(parent, room, JSON.stringify(scene));
+  write(parent, modulePath, JSON.stringify({ events: [grant] }));
+  write(parent, join(config, "GameModules", "Another", "ModuleForm.txt"), JSON.stringify({ events: [{ ...grant, Id: 8 }] }));
+  const scan = () => spawnSync(process.execPath, [
+    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)),
+    join(parent, config, "GameModules"), "--details",
+  ], { encoding: "utf8" });
+  const first = scan();
+  assert.equal(first.status, 0, first.stderr || first.stdout);
+  const result = JSON.parse(first.stdout);
+  const group = result.byModule.Station;
+  assert.deepEqual(group.endings.map((e) => e.placement), ["direct", "nested", "outsideInteraction"]);
+  assert.equal(result.totals.rawClearMarkers, 3);
+  assert.equal(group.endings[1].enclosingEvents[0].type, "GamePlayEvent.FightOption");
+  assert.deepEqual(group.interactions[0].lookups.map((entry) => entry.candidateSourceIndices), [[0], []]);
+  write(parent, room, "broken ES3");
+  const second = scan();
+  assert.equal(second.status, 1);
+  assert.match(JSON.parse(second.stdout).issues[0].file, /WaitingRoom/);
 });
 
 test("opaque ES3 syntax yields PARTIAL during validation", async (t) => {

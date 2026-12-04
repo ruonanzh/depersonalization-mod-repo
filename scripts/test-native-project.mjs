@@ -269,7 +269,7 @@ test("a room with a readable ES3 object requires Room and Design payloads", asyn
 test("corpus audit distinguishes direct, nested and external endings and scopes candidate sources by module", (t) => {
   const { parent } = fixture(t);
   const clear = { __type: "GamePlayEvent.ModuleClearOption,Assembly-CSharp", EndingKey: "Exit" };
-  const grant = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Id: 7 };
+  const grant = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Id: 7, Target_Role: null };
   const tag = { Tag: 0, Config: { NeedItems: { Ids: [7, 8] }, Opts: [
     clear, { __type: "GamePlayEvent.FightOption,Assembly-CSharp", ConfigFail_Opt: [clear] },
   ] } };
@@ -295,6 +295,71 @@ test("corpus audit distinguishes direct, nested and external endings and scopes 
   const second = scan();
   assert.equal(second.status, 1);
   assert.match(JSON.parse(second.stdout).issues[0].file, /WaitingRoom/);
+});
+
+test("world checks follow RecordCheck.IsReach for every State when no record exists", async () => {
+  const { worldLookup } = await import("./module-audit-sources.mjs");
+  const lookup = (State, Value, UseNoExitCheck) => worldLookup({
+    Type: 1, State, Value, UseNoExitCheck, WorldKey: "door", UseCustomWorldKey: true, CustomWorldKey: "",
+  });
+  for (const [state, expected] of [
+    [0, [false, false, false]], [1, [true, true, true]], [2, [false, true, false]],
+    [3, [true, true, true]], [4, [true, false, false]], [5, [true, true, false]],
+    [6, [false, false, true]], [7, [false, true, true]],
+  ]) {
+    assert.deepEqual([-1, 0, 1].map((value) => lookup(state, value, true).acceptsMissing), expected);
+    assert.equal(lookup(state, 0, false).acceptsMissing, state === 1 || state === 3);
+  }
+  assert.equal(lookup(0, 0, false).key, "door");
+  assert.equal(lookup(99, 0, false).comparison, undefined);
+});
+
+test("source audit traces player acquisitions, active item effects and module-local prerequisites", (t) => {
+  const { parent } = fixture(t);
+  const itemDir = join(config, "Game", "Item");
+  const give = (id) => ({ __type: "MOD.Item_AddItemOption,Assembly-CSharp", Items: [id] });
+  function item(id, cfg) {
+    write(parent, join(itemDir, id + ".txt"), JSON.stringify({ Data: { value: {
+      ItemId: id, ConfigData: [{ TargetSelect: 1, ...cfg }],
+    } } }));
+  }
+  item(1, { ConfigResultFuncs: { SuccessOpts: [give(2), { ...give(12), IsRemove: true }] }, ResultFuncs: { 2: [give(11)] } });
+  item(2, { ResultFuncs: { 2: [give(3), give(1)] } });
+  item(13, { ResultFuncs: { 2: [give(14)] } });
+  const npc = { TargetNpcKey: "Guard" }, hero = { IsHero: true };
+  const form = { __type: "ModuleConfig", Shop: [
+    { ShopKey: "Vendor", ShopItemData: [{ ItemId: 4, Count: 1 }, { ItemId: 10, Count: 0 }] },
+    { ShopKey: "Closed", ShopItemData: [{ ItemId: 9, Count: 1 }] },
+  ] };
+  write(parent, modulePath, JSON.stringify({ Module: { value: form } }));
+  const node = { name: "Desk", components: [
+    { __type: "MOD_Data_Npc", RoleKey: "Guard", Items: [8], Relation: { IsUseKeyShop: true, ShoppingKey: "Vendor" } },
+    { Tag: 0, Config: { __type: "GamePlayTag.StorageConfig", DefaultStorage: { Items: [1] },
+      NeedItems: { Ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14] }, TagChecks: [
+        { __type: "RecordCheck", Type: 1, State: 1, WorldKey: "Missing" },
+        { __type: "RecordCheck", Type: 1, State: 0, WorldKey: "Missing" },
+        { __type: "RecordCheck", Type: 1, State: 99, WorldKey: "Missing" },
+      ] } },
+    { __type: "GamePlayEvent.ModuleGamePlay.RuleModuleIntegrationOption", ItemIds: [5], Target_Role: hero },
+    { __type: "GamePlayEvent.Drop.RoleGiveItemOption", Self_Role: npc, Target_Role: hero, ItemList: { Ids: [6] } },
+    { __type: "GamePlayEvent.Drop.AddItemOption", Id: 7, Target_Role: npc },
+  ] };
+  write(parent, room, JSON.stringify({ Design: { value: node }, Room: { value: {} } }));
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  const { sources, interactions } = report.byModule.Station;
+  const [absent, exists, unknown, ...items] = interactions[0].lookups;
+  assert.deepEqual([absent, exists, unknown].map((l) => l.resolution), ["passesWhenAbsent", "noCandidateSource", "unknownWorldCheck"]);
+  assert.deepEqual(items.slice(0, 6).map((l) => sources[l.candidateSourceIndices[0]].via),
+    ["storage", "itemUse", "itemUse", "shop", "integrationReward", "transfer"]);
+  const output = sources[items[2].candidateSourceIndices[0]];
+  assert.equal(sources[sources[output.inputSourceIndex].inputSourceIndex].via, "storage");
+  assert.equal(sources[items[3].candidateSourceIndices[0]].entrances[0].node, "Desk");
+  assert.ok(items.slice(6).every((l) => l.resolution === "noCandidateSource"));
+  assert.deepEqual(items.slice(6, 8).map((l) => l.npcHoldings[0].via), ["npcGrant", "npcInventory"]);
 });
 
 test("opaque ES3 syntax yields PARTIAL during validation", async (t) => {

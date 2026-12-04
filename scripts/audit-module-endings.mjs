@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { parseEs3, roomDesignErrors } from "../.pi/lib/room-design.ts";
+import { collectSources, linkItemEffects, loadItemEffects, worldLookup } from "./module-audit-sources.mjs";
 
 const [directory, flag] = process.argv.slice(2);
 if (!directory || (flag && flag !== "--details") || process.argv.length > 4) {
@@ -11,13 +12,14 @@ if (!directory || (flag && flag !== "--details") || process.argv.length > 4) {
 const root = resolve(directory);
 const modules = new Map();
 const issues = [];
+const otherTagCheckTypes = {};
 const typeOf = (value) => typeof value?.__type === "string" ? value.__type.split(",")[0] : undefined;
 const clearType = "GamePlayEvent.ModuleClearOption";
-const worldKey = (value) => value.UseCustomWorldKey ? value.CustomWorldKey : value.WorldKey;
 const counts = () => ({
   files: 0, parsed: 0, rooms: 0, interactions: 0, rawClearMarkers: 0,
   direct: 0, nested: 0, outsideInteraction: 0, roomReferenceErrors: 0,
   checksWithCandidateSource: 0, checksWithoutCandidateSource: 0,
+  checksPassingWhenAbsent: 0, unknownWorldChecks: 0, otherTagChecks: 0,
 });
 function increment(map, key) {
   map[key] = (map[key] ?? 0) + 1;
@@ -41,15 +43,7 @@ function inspectFile(data, file, group) {
       group.endings.push({ file, node, path, branch, placement, enclosingEvents, interaction: interaction?.path,
         key: value.EndingKey, title: value.Localization_Name?.InputText, mode: value.ClearMode });
     }
-    if (type === "GamePlayEvent.Record.SaveRecordOption" && value.RecordType === 1 && worldKey(value)) {
-      group.sources.push({ kind: "world", key: worldKey(value), operation: value.Result, value: value.Value, file, node, path });
-    }
-    if (type === "GamePlayEvent.Drop.AddItemOption") {
-      const ids = value.Ids?.length ? value.Ids : [value.Id];
-      for (const key of ids.filter((id) => id != null)) {
-        group.sources.push({ kind: "item", key, file, node, path });
-      }
-    }
+    collectSources(group, value, type, { file, node, path });
     // A serialized tag carries a Config and a Tag. Other containers (battle
     // callbacks, text events, module forms) are still traversed independently.
     let tag;
@@ -61,8 +55,11 @@ function inspectFile(data, file, group) {
         task: cfg.TaskChainCheck, actionCost: cfg.ActionCostLimit, lookups: [] };
       for (const check of checks) {
         increment(group.checkTypes, typeOf(check) ?? "(untyped)");
-        if (typeOf(check) === "RecordCheck" && check.Type === 1 && worldKey(check)) {
-          tag.lookups.push({ kind: "world", key: worldKey(check) });
+        if (typeOf(check) === "RecordCheck" && check.Type === 1) tag.lookups.push(worldLookup(check));
+        else {
+          group.counts.otherTagChecks++;
+          const label = typeOf(check) === "RecordCheck" ? "RecordCheck.Type=" + (check.Type ?? 0) : typeOf(check);
+          increment(otherTagCheckTypes, label ?? "(untyped)");
         }
       }
       for (const key of cfg.NeedItems?.Ids ?? []) tag.lookups.push({ kind: "item", key });
@@ -86,6 +83,7 @@ for (const relative of files) {
   const name = parts.length === 1 ? "(shared)" : parts[0];
   if (!modules.has(name)) modules.set(name, {
     counts: counts(), interactions: [], endings: [], sources: [], eventTypes: {}, checkTypes: {},
+    shopAccess: new Map(), shopOffers: [], npcHoldings: [],
   });
   const group = modules.get(name);
   const file = parts.join("/");
@@ -112,7 +110,12 @@ for (const relative of files) {
 }
 
 const totals = counts();
-for (const group of modules.values()) {
+const { effects, catalog } = loadItemEffects(root, issues);
+const unresolved = [];
+for (const [module, group] of modules) {
+  linkItemEffects(group, effects);
+  delete group.shopAccess;
+  delete group.shopOffers;
   // Links identify candidate producers, including branches and other rooms.
   // Keep operations and locations so a reader can check the value and order.
   const byKey = new Map();
@@ -125,12 +128,29 @@ for (const group of modules.values()) {
     for (const lookup of tag.lookups) {
       const candidates = byKey.get(JSON.stringify([lookup.kind, lookup.key])) ?? [];
       if (flag) lookup.candidateSourceIndices = candidates;
-      if (candidates.length) group.counts.checksWithCandidateSource++;
-      else group.counts.checksWithoutCandidateSource++;
+      if (lookup.kind === "world" && (!lookup.key || !lookup.comparison)) {
+        lookup.resolution = "unknownWorldCheck";
+        group.counts.unknownWorldChecks++;
+      } else if (lookup.acceptsMissing) {
+        lookup.resolution = "passesWhenAbsent";
+        group.counts.checksPassingWhenAbsent++;
+      } else if (candidates.length) {
+        lookup.resolution = "candidateSource";
+        group.counts.checksWithCandidateSource++;
+      } else {
+        lookup.resolution = "noCandidateSource";
+        group.counts.checksWithoutCandidateSource++;
+        if (lookup.kind === "item") lookup.npcHoldings = group.npcHoldings.filter((entry) => entry.key === lookup.key);
+      }
+      if (lookup.resolution === "noCandidateSource" || lookup.resolution === "unknownWorldCheck") {
+        unresolved.push({ module, file: tag.file, node: tag.node, path: tag.path, ...lookup });
+      }
     }
   }
+  delete group.npcHoldings;
   for (const key of Object.keys(totals)) totals[key] += group.counts[key];
 }
 const byModule = Object.fromEntries([...modules].map(([name, group]) => [name, flag ? group : group.counts]));
-console.log(JSON.stringify({ scope: "Serialized branches and candidate sources; gameplay reachability untested", totals, byModule, issues }, null, 2));
+console.log(JSON.stringify({ scope: "NeedItems and top-level world RecordChecks on serialized tags; candidate sources only",
+  itemCatalog: catalog, totals, unresolved, otherTagCheckTypes, byModule, issues }, null, 2));
 if (issues.length) process.exitCode = 1;

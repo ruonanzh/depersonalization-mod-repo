@@ -262,6 +262,22 @@ test("asset extension reads all three kinds and reports a missing game or unread
   assert.match((await query("item")).content[0].text, /^FAIL:/);
   await call("set-game-dir", f, {path: f.gameDir});
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
+  const project = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
+  const hint = "NEXT: Open a candidate PNG from preview.image before selecting the icon.";
+  f.put(join(f.assets, "Game/Item/9.txt"), JSON.stringify({Data:{value:{
+    ItemId:9, ItemName:{InputText:"Sample"}, IconPathReference:{ReferenceType:1004, Key:"glass"}
+  }}}));
+  assert.doesNotMatch((await query("item")).content[0].text, /NEXT:/);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
+  f.put(join(project, "Texture/Item/glass.txt.rtview"), png);
+  assert.ok((await query("item")).content[0].text.endsWith(hint));
+  f.put(join(project, "Texture/Item/sample-spare.txt.rtview"), png);
+  const assetOnly = await call("find-game-asset", f, {kind:"item", keywords:["spare"]});
+  assert.equal(assetOnly.details.result.definitionMatches, 0);
+  assert.ok(assetOnly.content[0].text.endsWith(hint));
+  for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
-  assert.match((await query("item")).content[0].text, /^PARTIAL:.*NEXT:/s);
+  const partial = (await query("item")).content[0].text;
+  assert.match(partial, /^PARTIAL:/);
+  assert.ok(partial.endsWith(hint + " Inspect the listed sources or verify the appearance in game."));
 });

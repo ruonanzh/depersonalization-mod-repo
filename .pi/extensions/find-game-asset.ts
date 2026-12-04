@@ -6,7 +6,11 @@ import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
 
 type Kind = "room" | "character" | "item";
-type Matches = { unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number };
+type PreviewMatch = { preview?: { image: string } | null };
+type Matches = {
+  unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number,
+  candidates?: PreviewMatch[], assetMatches?: PreviewMatch[],
+};
 
 function search(assets: string, kind: Kind, keywords: string[], signal?: AbortSignal): Promise<Matches> {
   signal?.throwIfAborted();
@@ -44,8 +48,12 @@ export default function (pi: ExtensionAPI) {
       const partial = result.unreadable.length > 0;
       const status = partial ? "PARTIAL: Some source files could not be read." :
         "PASS: " + (result.definitionMatches ?? result.matches ?? 0) + " matching records, " + (result.resourceMatches ?? 0) + " matching resources.";
-      const text = boundedText(status + "\n" + JSON.stringify(result),
-        partial ? "NEXT: Inspect the listed sources or verify the appearance in game." : undefined);
+      const steps: string[] = [];
+      if (kind === "item" && [...result.candidates ?? [], ...result.assetMatches ?? []].some(row => row.preview?.image)) {
+        steps.push("Open a candidate PNG from preview.image before selecting the icon.");
+      }
+      if (partial) steps.push("Inspect the listed sources or verify the appearance in game.");
+      const text = boundedText(status + "\n" + JSON.stringify(result), steps.length ? "NEXT: " + steps.join(" ") : undefined);
       return { content: [{ type: "text", text }], details: { ok: !partial, result } };
     },
   });

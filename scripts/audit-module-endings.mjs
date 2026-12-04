@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { parseEs3, roomDesignErrors } from "../.pi/lib/room-design.ts";
 import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.mjs";
+import { describeWorldGate, indexAction, indexOwner, indexTag, interactionIndex } from "./module-audit-interactions.mjs";
 
 const [directory, flag] = process.argv.slice(2);
 if (!directory || (flag && flag !== "--details") || process.argv.length > 4) {
@@ -26,14 +27,24 @@ function increment(map, key) {
 }
 
 function inspectFile(data, file, group) {
-  function visit(value, path, interaction, node, enclosingEvents) {
+  const index = group.interactionIndex;
+  const room = data.Room?.value?.RoomKey;
+  if (basename(file) === "ModuleForm.txt") {
+    for (const clue of data.ModuleRecord?.value?.ChaptClueConfigs ?? []) index.clues.add(clue.ClueKey);
+  }
+  function visit(value, path, interaction, node, enclosingEvents, owner) {
     if (!value || typeof value !== "object") return;
     if (Array.isArray(value)) {
-      value.forEach((child, i) => visit(child, path + "[" + i + "]", interaction, node, enclosingEvents));
+      value.forEach((child, i) => visit(child, path + "[" + i + "]", interaction, node, enclosingEvents, owner));
       return;
     }
     if (Array.isArray(value.components)) node = value.name;
     const type = typeOf(value);
+    const location = { file, room, node, path };
+    if (room && path.startsWith("$.Design.value.") && /\.components\[\d+\]$/.test(path)) {
+      owner = indexOwner(index, value, type, location);
+    }
+    indexAction(index, value, type, location, owner, interaction, enclosingEvents);
     if (type?.startsWith("GamePlayEvent.")) increment(group.eventTypes, type);
     if (type === clearType) {
       const branch = interaction ? path.slice(interaction.path.length) : path;
@@ -64,11 +75,12 @@ function inspectFile(data, file, group) {
       }
       for (const key of cfg.NeedItems?.Ids ?? []) tag.lookups.push({ kind: "item", key });
       group.interactions.push(tag);
+      indexTag(index, owner, tag, cfg);
       group.counts.interactions++;
     }
     const events = type?.startsWith("GamePlayEvent.") ? [...enclosingEvents, { type, path }] : enclosingEvents;
     for (const [key, child] of Object.entries(value)) {
-      visit(child, path + "." + key, key === "Config" && tag ? tag : interaction, node, events);
+      visit(child, path + "." + key, key === "Config" && tag ? tag : interaction, node, events, owner);
     }
   }
   visit(data, "$", undefined, undefined, []);
@@ -83,7 +95,7 @@ for (const relative of files) {
   const name = parts.length === 1 ? "(shared)" : parts[0];
   if (!modules.has(name)) modules.set(name, {
     counts: counts(), interactions: [], endings: [], sources: [], eventTypes: {}, checkTypes: {},
-    shopAccess: new Map(), shopOffers: [], npcHoldings: [], merchants: [],
+    shopAccess: new Map(), shopOffers: [], npcHoldings: [], merchants: [], interactionIndex: interactionIndex(),
   });
   const group = modules.get(name);
   const file = parts.join("/");
@@ -141,6 +153,7 @@ for (const [module, group] of modules) {
       } else {
         lookup.resolution = "noCandidateSource";
         group.counts.checksWithoutCandidateSource++;
+        if (lookup.kind === "world") lookup.interaction = describeWorldGate(group.interactionIndex, tag, lookup);
         if (lookup.kind === "item") lookup.npcHoldings = group.npcHoldings.filter((entry) => entry.key === lookup.key);
       }
       if (lookup.resolution === "noCandidateSource" || lookup.resolution === "unknownWorldCheck") {
@@ -149,6 +162,7 @@ for (const [module, group] of modules) {
     }
   }
   delete group.npcHoldings;
+  delete group.interactionIndex;
   for (const key of Object.keys(totals)) totals[key] += group.counts[key];
 }
 const byModule = Object.fromEntries([...modules].map(([name, group]) => [name, flag ? group : group.counts]));

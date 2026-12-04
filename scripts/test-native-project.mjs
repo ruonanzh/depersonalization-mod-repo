@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { parseEs3 } from "../.pi/lib/room-design.ts";
 
 // Load the registration code in an isolated process without a desktop install.
 const extensionDir = new URL("../.pi/extensions/", import.meta.url);
@@ -834,6 +835,121 @@ installTest("a numeric mod folder cannot replace a bundled project", async (t) =
 });
 
 const streamingAssets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
+function auditInteractions(root) {
+  const script = fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr || run.stdout);
+  return JSON.parse(run.stdout).unresolved;
+}
+
+test("world-gate evidence separates a misspelled action gate from calls to the same title", (t) => {
+  const { parent } = fixture(t, { populate: false });
+  const root = join(parent, config, "GameModules");
+  const gate = { __type: "RecordCheck", Type: 1, WorldKey: "powre" };
+  const save = { __type: "GamePlayEvent.Record.SaveRecordOption", RecordType: 1, WorldKey: "power" };
+  const tag = (title, checks, opts) => ({ Tag: 14, TipTitle: title, Config: {
+    __type: "GamePlayTag.TouchTriggerConfig", Localization_ButtonName: { InputText: title },
+    TagChecks: checks, Opts: opts,
+  } });
+  const call = (target, title = "open") => ({ __type: "GamePlayEvent.Event.ActiveTagRunOption", Key: title, Target_Role: target });
+  const to = { TargetNodeKey: "gate" };
+  const parser = (opts, editor = []) => ({ __type: "GamePlayEvent.TextParserOption", OptLines: opts, List: [{ Opts: editor }] });
+  const scene = (key, tags) => ({ Room: { value: { RoomKey: key } }, Design: { value: {
+    name: "same name", components: [{ __type: "MOD_Data_Node", Key: key, EventData: { Tags: { Tags: tags } } }],
+  } } });
+  const put = (name, key, tags) => write(root, join(name, "Room", key + ".txt"), JSON.stringify(scene(key, tags)));
+  const action = tag("open", [gate], [save]);
+  const second = structuredClone(action);
+  second.Config.UseNormalLocOnLocked = true;
+  put("Station", "gate", [action, second, tag("automatic", [], [parser([call(null)])])]);
+  put("Station", "switch", [tag("open", [], [call(to), call(to, "Open"), call({ ...to, IsHero: true }),
+    call({ ...to, IsUseTriggerElement: true }), parser([], [call(to)])])]);
+  put("Other", "gate", [tag("other", [], [call(to)])]);
+  const gates = auditInteractions(root);
+  assert.equal(gates.length, 2);
+  assert.ok(gates.every(g => g.key === "powre" && g.resolution === "noCandidateSource" && g.interaction.use === "action"));
+  const [first, duplicate] = gates.map(g => g.interaction);
+  assert.deepEqual(first.directCalls.map(c => c.room), ["gate", "switch"]);
+  assert.equal(first.normalEntryWhenRecordAbsent, "hidden");
+  assert.deepEqual(duplicate.directCalls, []);
+  assert.equal(duplicate.normalEntryWhenRecordAbsent, "dependsOnOtherChecks");
+  action.Config.TagChecks[0].WorldKey = "power";
+  put("Station", "gate", [action]);
+  assert.deepEqual(auditInteractions(root), []);
+});
+
+test("original clock shop and winery gates respond to changed clues, transfers and script calls",
+  { skip: !streamingAssets && "set DEPERSONALIZATION_STREAMING_ASSETS to a verified installation" }, (t) => {
+    const { parent } = fixture(t, { populate: false });
+    const root = join(parent, config, "GameModules");
+    const module = "KASENDELADEHEISEJIANIANHUA";
+    const paths = ["ModuleForm", "Room/KASENDELAJIUJIE", "Room/JIUANWAIJING", "Room/TONGDAO_QUWANGDEXIAJITANA"];
+    const [form, street, winery, passage] = paths.map(p => {
+      const data = readFileSync(join(streamingAssets, "GameModules", module, p + ".txt"), "utf8");
+      write(root, join(module, p + ".txt"), data);
+      return parseEs3(data);
+    });
+    const save = (i, data) => write(root, join(module, paths[i] + ".txt"), JSON.stringify(data));
+    const clock = street.Design.value.children[0].children[7].children[0].components[1].EventData.Tags.Tags;
+    const freight = winery.Design.value.children[0].children[5].components[1].EventData.Tags.Tags;
+    const back = passage.Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0];
+    const clues = ["奇特的装置", "哈里森的委托完成"];
+    function scan() {
+      const results = auditInteractions(root);
+      const selected = [clock[2], clock[3], back].map((tag, i) => {
+        const file = module + "/" + paths[i === 2 ? 3 : 1] + ".txt";
+        const result = results.find(r => r.file === file && r.key === tag.Config.TagChecks[0].CustomWorldKey &&
+          r.path.endsWith("Tags[" + [2, 3, 0][i] + "].Config"));
+        assert.equal(result?.resolution, "noCandidateSource");
+        return result.interaction;
+      });
+      return selected;
+    }
+    const [a, b, door] = scan();
+    assert.deepEqual([a, b].map(h => [h.use, h.consumers[0].clue, h.consumers[0].button]),
+      clues.map(c => ["clueHint", c, "查看店铺"]));
+    assert.deepEqual(a.consumers[0].checks[0].Checks.map(branch => branch.map(c => c.ClueKey)), clues.map(c => [c]));
+    assert.equal(door.use, "roomTransfer");
+    assert.equal(door.outgoing[0].targetNodeRoom, "酒厂外景");
+    assert.equal(door.incoming.length, 3);
+    assert.ok(door.incoming.every(edge => edge.fromNodeKey === "酒厂外_货运室的门" && edge.targetNodeRoom === "通道_去往地下祭坛A"));
+    assert.deepEqual(door.directCalls, []);
+
+    // Remove registration for the first hint and invert the check on the second.
+    form.ModuleRecord.value.ChaptClueConfigs = form.ModuleRecord.value.ChaptClueConfigs.filter(c => c.ClueKey !== clues[0]);
+    clock[1].Config.TagChecks[0].Checks[1][0].Type = 1;
+    save(0, form);
+    save(1, street);
+    // Leave the fallback room intact but change the node in one executable branch.
+    const lines = freight[1].Config.Opts[0].OptLines;
+    lines[1].Target_Node.TargetNodeKey = "other landing";
+    lines.push({ __type: "GamePlayEvent.Event.ActiveTagRunOption,Assembly-CSharp", Key: back.TipTitle,
+      Target_Role: { TargetNodeKey: "祭坛通道A_回到酒厂" } });
+    save(2, winery);
+    const [unregistered, inverted, called] = scan();
+    assert.equal(unregistered.use, "unclassified");
+    assert.equal(inverted.use, "unclassified");
+    assert.equal(called.incoming.length, 2);
+    assert.deepEqual(called.directCalls.map(c => c.room), ["酒厂外景"]);
+
+    // An arrival point can still exist after the return action is deleted.
+    back.Config.Opts = [];
+    save(3, passage);
+    const landingOnly = scan()[2];
+    assert.equal(landingOnly.use, "unclassified");
+    assert.equal(landingOnly.outgoing, undefined);
+    assert.equal(landingOnly.incoming.length, 2);
+
+    // A sibling behind the same gate, or an editor-only action, cannot supply evidence.
+    clock[1].Config.TagChecks[0].Checks[1][0].Type = 0;
+    clock[1].Config.TagChecks[0].Checks[1].push(clock[3].Config.TagChecks[0]);
+    save(1, street);
+    assert.equal(scan()[1].use, "unclassified");
+    clock[1].Config.TagChecks[0].Checks[1].pop();
+    clock[1].Config.Opts[0].OptLines = [];
+    save(1, street);
+    assert.equal(scan()[1].use, "unclassified");
+  });
 test(
   "bundled editor projects pass read-only validation, including non-strict room data",
   {

@@ -6,9 +6,9 @@ export type Preview = { image: string, source: string, sprite?: string };
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const folders = new Map([[1001, "Texture/HeadIcon"], [1004, "Texture/Item"], [1006, "Texture/Skill"],
-  [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"]]);
+  [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"], [1021, "Texture/SceneTexture"]]);
 const lists = new Map([[1001, "HeadIconResUnitDatas"], [1004, "ItemIconResUnitDaras"],
-  [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"]]);
+  [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"]]);
 
 export function cachePng(png: Uint8Array): string {
   const dir = join(tmpdir(), "depersonalization-asset-previews");
@@ -47,7 +47,7 @@ function previewPng(file: string) {
   }
 }
 
-export function previewCatalog(roots: string[], read: (file: string) => Record<string, any> | undefined) {
+export function previewCatalog(roots: string[], read: (file: string) => Record<string, any> | undefined, types = [1001, 1004, 1006, 1018, 10002]) {
   const shipped = new Map<string, string>();
   const registered = new Map<string, string>();
   const resources: { root: string, type: number, key: string, file: string }[] = [];
@@ -56,6 +56,7 @@ export function previewCatalog(roots: string[], read: (file: string) => Record<s
     const reg = join(root, "InternalConfigure.txt");
     const data = existsSync(reg) ? read(reg)?.ResourceReferenceConfigure?.value : undefined;
     for (const [type, folder] of folders) {
+      if (!types.includes(type)) continue;
       const directory = join(owner, folder);
       for (const f of existsSync(directory) ? readdirSync(directory) : []) {
         if (!f.endsWith(".txt.rtview") && !f.endsWith(".rtprefab.rtview")) continue;

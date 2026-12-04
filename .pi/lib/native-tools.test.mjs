@@ -276,6 +276,21 @@ test("asset extension reads all three kinds and reports a missing game or unread
   assert.equal(assetOnly.details.result.definitionMatches, 0);
   assert.ok(assetOnly.content[0].text.endsWith(hint));
   for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
+  f.put(join(project, "Texture/SceneTexture/station_bg.txt.rtview"), png);
+  const layer = { name: "Backdrop", components: [{Config:{SpriteTexture:{ReferenceType:1021, Key:"station_bg"}}}] };
+  f.put(join(project, "Config/Game/SceneTemplate/Interior.txt"), JSON.stringify({
+    Data:{value:{TemplateName:"Interior"}}, SceneTemplate:{value:{name:"Interior",children:[layer]}}
+  }));
+  f.put(join(project, "Config/GameModules/Test/Room/Sample.txt"), JSON.stringify({
+    Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp", RoomKey:"Sample", ArtBranchConfig:[{BranchSceneKey:"Interior"}]}}
+  }));
+  const room = await query("room");
+  const [background] = room.details.result.previews;
+  assert.equal(background.room, "Sample");
+  assert.equal(background.object, "Backdrop");
+  assert.equal(background.role, "background");
+  assert.deepEqual(readFileSync(background.preview.image), png);
+  assert.ok(room.content[0].text.endsWith("NEXT: Open the labeled PNG previews before choosing a room or scene object."));
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);

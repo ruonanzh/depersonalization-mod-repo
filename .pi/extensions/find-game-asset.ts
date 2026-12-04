@@ -9,7 +9,7 @@ type Kind = "room" | "character" | "item";
 type PreviewMatch = { preview?: { image: string } | null };
 type Matches = {
   unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number,
-  candidates?: PreviewMatch[], assetMatches?: PreviewMatch[],
+  candidates?: PreviewMatch[], assetMatches?: PreviewMatch[], previews?: PreviewMatch[],
 };
 
 function search(assets: string, kind: Kind, keywords: string[], signal?: AbortSignal): Promise<Matches> {
@@ -49,6 +49,9 @@ export default function (pi: ExtensionAPI) {
       const status = partial ? "PARTIAL: Some source files could not be read." :
         "PASS: " + (result.definitionMatches ?? result.matches ?? 0) + " matching records, " + (result.resourceMatches ?? 0) + " matching resources.";
       const steps: string[] = [];
+      if (kind === "room" && result.previews?.length) {
+        steps.push("Open the labeled PNG previews before choosing a room or scene object.");
+      }
       if (kind === "item" && [...result.candidates ?? [], ...result.assetMatches ?? []].some(row => row.preview?.image)) {
         steps.push("Open a candidate PNG from preview.image before selecting the icon.");
       }

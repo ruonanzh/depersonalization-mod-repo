@@ -174,7 +174,7 @@ async function failRename(t, path, message, operation) {
   }
 }
 
-test("room search resolves nested sprite positions and ignores unrelated installed mods", (t) => {
+test("room search resolves nested sprite positions and ignores unrelated installed mods", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "room-search-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   write(cwd, ".gamer-agent.local.json", JSON.stringify({ managedDir: join(cwd, "Managed") }));
@@ -196,7 +196,7 @@ test("room search resolves nested sprite positions and ignores unrelated install
   write(cwd, join("StreamingAssets", file), JSON.stringify(room));
   write(cwd, join("StreamingAssets/ExtraUGCProject/player/Project_Depersonal/Assets/Resources/Config", file), JSON.stringify(room));
   const runSearch = (...terms) => findRoomContent(join(cwd, "StreamingAssets"), terms);
-  const report = runSearch("receiver", "other");
+  const report = await runSearch("receiver", "other");
   const [hit] = report.rows;
   assert.equal(report.matches, 1);
   assert.deepEqual(hit.path, ["Art", "ArtRoot", "Shelf", "Receiver"]);
@@ -206,8 +206,9 @@ test("room search resolves nested sprite positions and ignores unrelated install
   assert.deepEqual(hit.localPosition, { x: 1, y: 0, z: 0 });
   assert.ok(Math.abs(hit.positionInRoot.x - 3) < 1e-10);
   assert.ok(Math.abs(hit.positionInRoot.y) < 1e-10);
-  assert.equal(runSearch("office").rows[0].kind, "room");
-  assert.equal(runSearch("absent").matches, 0);
+  assert.deepEqual(report.previews, []);
+  assert.equal((await runSearch("office")).rows[0].kind, "room");
+  assert.equal((await runSearch("absent")).matches, 0);
 });
 
 test("a referenced local fuse PNG needs a type-1004 registration, even with a reference sidecar", async (t) => {

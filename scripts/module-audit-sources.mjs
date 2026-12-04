@@ -23,6 +23,73 @@ function itemSources(group, ids, source) {
   }
 }
 
+const canTrade = (state) => state === 0 || state === -1; // Normal or Trust
+
+// Follow only sequential actions and dialogue callbacks. An action in an
+// arbitrary nested success/failure branch is not evidence for this route.
+function dialogueRelationChange(ops, path, seller) {
+  let change;
+  for (const [i, op] of (ops ?? []).entries()) {
+    const type = op?.__type?.split(",")[0];
+    const action = path + "[" + i + "]";
+    if (type === "GamePlayEvent.NPC.SetRoleRelationStateOption") {
+      const target = op.Target_Role;
+      if (target && !target.IsHero && (target.IsUseTriggerElement || (!target.TargetNodeKey && target.TargetNpcKey === seller))) {
+        change = { path: action, state: op.TargetState ?? 0 };
+      }
+    } else if (type === "GamePlayEvent.TimeLine.NpcEachDialogOption") {
+      for (const [j, line] of (op.Dialogs ?? []).entries()) {
+        const result = dialogueRelationChange(line.Opts, action + ".Dialogs[" + j + "].Opts", seller);
+        if (result === null) return null;
+        if (result) change = { dialogue: line.Data?.Localization_DesKey?.InputText, ...result };
+      }
+    } else if (type !== "GamePlayEvent.NPC.RolePerformaceDataOption") {
+      // This branch could move the actor or redirect the interaction.
+      return null;
+    }
+  }
+  return change;
+}
+
+function inventoryTrade(npc, location) {
+  const config = npc.Relation;
+  const relations = config?.RecordData?.Relations ?? [];
+  const activeIndex = (id) => {
+    const index = relations.findIndex((entry) => entry?.Id === id);
+    return relations[index]?.State === 1 ? index : -1;
+  };
+  const trade = activeIndex(4);
+  const events = npc.EventData?.RelationEvent;
+  const overrides = events?.CommonSkillOverrideNodes ?? [];
+  // BaseRelation.Enter invokes a common override instead of TradeRelation.Trigger.
+  if (trade < 0 || config.IsUseKeyShop || overrides.some((o) => o?.RelationId === 4)) return;
+  const start = config.OriginState ?? 0;
+  const steps = [];
+  if (!canTrade(start)) {
+    const appease = activeIndex(3);
+    if (![2, 3].includes(start) || appease < 0 || config.RelationPool === null) return;
+    const override = overrides.findIndex((o) => o?.RelationId === 3);
+    const relationPath = location.path + ".Relation.RecordData.Relations[" + appease + "]";
+    let nextState = 0;
+    if (override >= 0) {
+      const path = location.path + ".EventData.RelationEvent.CommonSkillOverrideNodes[" + override + "].Opts";
+      const change = dialogueRelationChange(overrides[override].Opts, path, npc.RoleKey);
+      if (!canTrade(change?.state)) return;
+      nextState = change.state;
+      steps.push({ action: "appease", via: "override", relationPath, ...change });
+    } else {
+      // For the ordinary skill, a successful check restores Normal. Leave
+      // custom skill results for inspection rather than assuming their effects.
+      if (events?.SkillOverrideNodes?.some((o) => o?.RelationId === 3)) return;
+      steps.push({ action: "appease", via: "successfulCheck", relationPath, state: nextState });
+    }
+    if (events?.RelationTransitions?.some((t) =>
+      t.FromStates?.includes(start) && t.ToStates?.includes(nextState) && t.Funcs?.length)) return;
+  }
+  steps.push({ action: "trade", path: location.path + ".Relation.RecordData.Relations[" + trade + "]" });
+  return { ...location, seller: npc.RoleKey, initialState: start, multiplier: config.ShopMul ?? 1, steps };
+}
+
 export function collectSources(group, value, type, location) {
   if (type === "GamePlayEvent.Record.SaveRecordOption" && value.RecordType === 1) {
     const selected = worldKey(value);
@@ -44,6 +111,8 @@ export function collectSources(group, value, type, location) {
   }
   if (type === "MOD_Data_Npc" && value.RoleKey) {
     for (const key of value.Items ?? []) group.npcHoldings.push({ key, npc: value.RoleKey, via: "npcInventory", ...location });
+    const merchant = inventoryTrade(value, location);
+    if (merchant) group.merchants.push(merchant);
   }
   if (type === "GamePlayTag.StorageConfig") {
     for (const branch of ["DefaultStorage", "SuccessStorage"]) {
@@ -73,15 +142,16 @@ export function collectSources(group, value, type, location) {
 
 // Only follow an item's use effects after locating a source of the input
 // item in this module. A global definition alone cannot supply an item.
-export function loadItemEffects(root, issues) {
+export function loadItemCatalog(root, issues) {
   const dir = join(root, "..", "Game", "Item");
   const effects = new Map();
+  const tradableItems = new Map();
   let files;
   try {
     files = readdirSync(dir).filter((f) => f.endsWith(".txt")).sort();
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return { effects, catalog: { directory: dir, available: false, files: 0, parsed: 0 } };
+    return { effects, tradableItems, catalog: { directory: dir, available: false, files: 0, parsed: 0 } };
   }
   let parsed = 0;
   for (const name of files) {
@@ -92,6 +162,10 @@ export function loadItemEffects(root, issues) {
       continue;
     }
     parsed++;
+    // UIShopPanel.CreatShopBuyData excludes StoryProp, Mythical and CannotSell.
+    if (!(item.ItemAttrValue ?? []).some((attr) => [2, 3, 6].includes(attr))) {
+      tradableItems.set(item.ItemId, { file, price: item.Price ?? 0 });
+    }
     const outputs = [];
     for (const [i, cfg] of (item.ConfigData ?? []).entries()) {
       if (cfg.TargetSelect !== 1) continue; // Self: the hero can receive the item when using it.
@@ -114,10 +188,26 @@ export function loadItemEffects(root, issues) {
     }
     if (outputs.length) effects.set(item.ItemId, outputs);
   }
-  return { effects, catalog: { directory: dir, available: true, files: files.length, parsed } };
+  return { effects, tradableItems, catalog: { directory: dir, available: true, files: files.length, parsed } };
 }
 
-export function linkItemEffects(group, effects) {
+export function linkItemEffects(group, effects, tradableItems) {
+  for (const merchant of group.merchants) {
+    const seen = new Set();
+    for (const stock of group.npcHoldings) {
+      if (stock.npc !== merchant.seller) continue;
+      // An initial inventory belongs to this NPC definition. Explicit grants
+      // target a module-local NPC key and must have run before the purchase.
+      if (stock.via === "npcInventory" && (stock.file !== merchant.file || stock.path !== merchant.path)) continue;
+      const item = tradableItems.get(stock.key);
+      const identity = JSON.stringify([stock.key, stock.file, stock.path]);
+      if (!item || seen.has(identity)) continue;
+      seen.add(identity);
+      group.sources.push({ kind: "item", key: stock.key, via: "npcInventoryTrade", ...merchant, stock,
+        itemFile: item.file, basePrice: item.price * merchant.multiplier,
+        requires: ["sellerAccessible", "sellerCanAct", "itemInSellerBag", "heroCanPay"] });
+    }
+  }
   for (const offer of group.shopOffers) {
     if (offer.stock > 0 && group.shopAccess.has(offer.shop)) {
       itemSources(group, [offer.key], { ...offer, via: "shop", entrances: group.shopAccess.get(offer.shop) });

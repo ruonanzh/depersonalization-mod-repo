@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { parseEs3, roomDesignErrors } from "../.pi/lib/room-design.ts";
-import { collectSources, linkItemEffects, loadItemEffects, worldLookup } from "./module-audit-sources.mjs";
+import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.mjs";
 
 const [directory, flag] = process.argv.slice(2);
 if (!directory || (flag && flag !== "--details") || process.argv.length > 4) {
@@ -83,7 +83,7 @@ for (const relative of files) {
   const name = parts.length === 1 ? "(shared)" : parts[0];
   if (!modules.has(name)) modules.set(name, {
     counts: counts(), interactions: [], endings: [], sources: [], eventTypes: {}, checkTypes: {},
-    shopAccess: new Map(), shopOffers: [], npcHoldings: [],
+    shopAccess: new Map(), shopOffers: [], npcHoldings: [], merchants: [],
   });
   const group = modules.get(name);
   const file = parts.join("/");
@@ -110,10 +110,11 @@ for (const relative of files) {
 }
 
 const totals = counts();
-const { effects, catalog } = loadItemEffects(root, issues);
+const { effects, tradableItems, catalog } = loadItemCatalog(root, issues);
 const unresolved = [];
 for (const [module, group] of modules) {
-  linkItemEffects(group, effects);
+  linkItemEffects(group, effects, tradableItems);
+  delete group.merchants;
   delete group.shopAccess;
   delete group.shopOffers;
   // Links identify candidate producers, including branches and other rooms.

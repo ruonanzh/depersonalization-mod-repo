@@ -362,6 +362,64 @@ test("source audit traces player acquisitions, active item effects and module-lo
   assert.deepEqual(items.slice(6, 8).map((l) => l.npcHoldings[0].via), ["npcGrant", "npcInventory"]);
 });
 
+test("NPC backpack purchases require sellable stock and a supported path to that seller's trade action", (t) => {
+  const { parent } = fixture(t);
+  const item = 30020;
+  for (const [id, attrs] of [[item, []], [21, [2]], [22, [3]], [23, [6]], [24, []]]) {
+    write(parent, join(config, "Game", "Item", id + ".txt"), JSON.stringify({
+      Data: { value: { ItemId: id, Price: 10, ItemAttrValue: attrs } },
+    }));
+  }
+  const merchant = (role, origin, items = [item]) => ({
+    __type: "MOD_Data_Npc", RoleKey: role, Items: items,
+    Relation: { OriginState: origin, RecordData: { Relations: [{ Id: 3, State: 1 }, { Id: 4, State: 1 }] } },
+    EventData: { RelationEvent: { CommonSkillOverrideNodes: [] } },
+  });
+  const dialogue = (target) => ({
+    RelationId: 3, Opts: [{ __type: "GamePlayEvent.TimeLine.NpcEachDialogOption", Dialogs: [{
+      Data: { Localization_DesKey: { InputText: "Agreed" } }, Opts: [{
+        __type: "GamePlayEvent.NPC.SetRoleRelationStateOption", Target_Role: { TargetNpcKey: target }, TargetState: 0,
+      }],
+    }] }],
+  });
+  const vendor = merchant("Vendor", 3, [item, item, 21, 22, 23, 25]);
+  vendor.EventData.RelationEvent.CommonSkillOverrideNodes.push(dialogue("Vendor"));
+  const other = merchant("Wrong target", 3);
+  other.EventData.RelationEvent.CommonSkillOverrideNodes.push(dialogue("Vendor"));
+  const horn = merchant("Horn", 0, []);
+  horn.Relation.RecordData.Relations[1].State = 2;
+  const keyShop = merchant("Catalog shop", 0);
+  keyShop.Relation.IsUseKeyShop = true;
+  const replaced = merchant("Overridden trade", 0);
+  replaced.EventData.RelationEvent.CommonSkillOverrideNodes.push({ RelationId: 4, Opts: [] });
+  const noAppease = merchant("No appeasement", 2);
+  noAppease.Relation.RecordData.Relations[0].State = 2;
+  const grant = { __type: "GamePlayEvent.Drop.AddItemOption", Id: item, Target_Role: { TargetNpcKey: "Horn" } };
+  const scene = { Room: { value: {} }, Design: { value: { components: [
+    vendor, other, horn, grant, keyShop, replaced, noAppease,
+    merchant("Friendly", -1, [24]), merchant("Skill check", 2, [24]),
+    { Tag: 0, Config: { NeedItems: { Ids: [item, 21, 22, 23, 24, 25] } } },
+  ] } } };
+  write(parent, room, JSON.stringify(scene));
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const { sources, interactions } = JSON.parse(result.stdout).byModule.Station;
+  const lookup = (key) => interactions[0].lookups.find((entry) => entry.key === key).candidateSourceIndices.map((i) => sources[i]);
+  assert.deepEqual(lookup(item).map((s) => s.seller), ["Vendor"]);
+  const [purchase] = lookup(item);
+  assert.equal(purchase.via, "npcInventoryTrade");
+  assert.equal(purchase.basePrice, 10);
+  assert.deepEqual(purchase.steps.map((s) => s.action), ["appease", "trade"]);
+  assert.equal(purchase.steps[0].dialogue, "Agreed");
+  assert.match(purchase.steps[0].path, /Dialogs\[0\]\.Opts\[0\]$/);
+  for (const id of [21, 22, 23, 25]) assert.deepEqual(lookup(id), []);
+  assert.deepEqual(lookup(24).map((s) => s.steps.map((step) => step.via ?? step.action)), [
+    ["trade"], ["successfulCheck", "trade"],
+  ]);
+});
+
 test("opaque ES3 syntax yields PARTIAL during validation", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, "unrecognized ES3 test bytes");

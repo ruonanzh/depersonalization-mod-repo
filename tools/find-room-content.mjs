@@ -1,22 +1,15 @@
 // Search installed originals by room name, interaction name, object name or sprite key.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
+import { shippedConfigs } from "./shipped-configs.mjs";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 
 const [query, ...extra] = process.argv.slice(2);
 if (!query?.trim() || extra.length) throw new Error("Usage: node tools/find-room-content.mjs <keyword>");
-const settingsFile = ".gamer-agent.local.json";
-if (!existsSync(settingsFile)) throw new Error("GAME_DIRECTORY_NOT_FOUND: Run setup-workspace.");
-const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
-if (!settings.managedDir) throw new Error("GAME_DIRECTORY_NOT_FOUND: Run setup-workspace.");
-const assets = join(dirname(settings.managedDir), "StreamingAssets");
-if (!existsSync(join(assets, "GameModules"))) throw new Error("GAME_DIRECTORY_NOT_FOUND: Run setup-workspace.");
+const roots = shippedConfigs();
+const [assets] = roots;
 const keyword = query.trim().toLowerCase();
 const matches = (...values) => values.some(value => typeof value === "string" && value.toLowerCase().includes(keyword));
-const roots = [assets];
-for (const project of ["DLCUGCProject/MDJX", "ExtraUGCProject/3098816861", "ExtraUGCProject/3149119351"]) {
-  roots.push(join(assets, project, "Project_Depersonal/Assets/Resources/Config"));
-}
 let count = 0;
 const skipped = [];
 function emit(file, row) {

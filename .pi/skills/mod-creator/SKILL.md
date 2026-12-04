@@ -35,7 +35,8 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|
 | 新建探索团，让玩家在房间里走动 | 按 [`room-design`](../room-design/SKILL.md) 选择和布置探索房间。[《废弃仓库》](../../../reference/abandoned_warehouse/Project_Depersonal/Assets/Resources/Config/GameModules/AbandonedWarehouse/)可供核对出生点、交谈、战斗和离场结局。 |
-| 让一个 NPC 在房间里说话 | 从房间实例 `MOD_Data_Npc.RoleConfigId` 追到 `Game/Charator` 的角色条目。改台词时定位交互触发器和对白动作。改外观时核对实例的外观覆盖和角色条目的模型引用。 |
+| 让一个 NPC 在房间里说话 | 选择或修改 NPC 时，按 [`character-design`](../character-design/SKILL.md) 查角色和模型。从房间实例 `MOD_Data_Npc.RoleConfigId` 追到 `Game/Charator` 的角色条目。改台词时定位交互触发器和对白动作。改外观时核对实例的外观覆盖和角色条目的模型引用。 |
+| 制作背包物品或更换图标 | 按 [`item-design`](../item-design/SKILL.md) 选择物品和图标，核对物品的获得和使用位置。 |
 | 加一条玩家可以接取并完成的支线任务 | 从 `ModuleRecord.TaskChainConfigs` 查任务链和节点，从房间事件查条件与动作。核对两端的 `ChainKey`、`NodeKey`。任务要求玩家交出物品时，查 `Game/Item` 中对应的条目。 |
 | 让玩家获得一条线索 | 背包里出现的物品查 `Game/Item`；调查记录里出现的线索查 `ModuleRecord` 的线索配置；任务追踪里显示的进度查任务节点。按玩家要看到的结果核对相应引用。 |
 | 玩家明确要求文字团、全程用文字选项推进，或制作幕间故事 | 做文字团时，参考《最后一盏灯》。从模组选择界面进入的文字团，查 `GameModules` 里类型为 `Text` 的模块。从幕间进入的故事，查 `Game/TextModule` 中的 `MOD.InterludeData`。 |

@@ -105,9 +105,10 @@ for (const relative of files) {
   const text = readFileSync(join(root, relative), "utf8");
   const markers = [...text.matchAll(/"__type"\s*:\s*"GamePlayEvent\.ModuleClearOption,Assembly-CSharp"/g)].length;
   group.counts.rawClearMarkers += markers;
-  const data = parseEs3(text);
+  let stringError;
+  const data = parseEs3(text, message => { stringError = message; });
   if (!data) {
-    issues.push({ file, error: "Unreadable ES3", markers });
+    issues.push({ file, error: stringError ?? "Unreadable ES3", markers });
     continue;
   }
   group.counts.parsed++;

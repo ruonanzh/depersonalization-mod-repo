@@ -134,8 +134,11 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
 }
 
 async function readEs3(root: string, path: string, report: Report) {
-  const es3 = parseEs3(await readFile(join(root, path), "utf8"));
-  if (!es3) {
+  let stringError: string | undefined;
+  const es3 = parseEs3(await readFile(join(root, path), "utf8"), message => { stringError = message; });
+  if (stringError) {
+    report.errors.push(`${path}: ${stringError}`);
+  } else if (!es3) {
     report.warnings.push(`Could not inspect the ES3 keys in ${path}.`);
     report.partial = true;
   }
@@ -194,13 +197,22 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       }
       continue;
     }
-    if (!entry.path.startsWith(modulePrefix)) continue;
+    if (!entry.path.startsWith(modulePrefix)) {
+      if (entry.path === configDir + "/InternalConfigure.txt" ||
+          (entry.path.startsWith(configDir + "/Game/") && /\/[^/]+\.txt$/.test(entry.path))) {
+        await readEs3(root, entry.path, report);
+      }
+      continue;
+    }
     const [folder, relativeDir, name, ...rest] = entry.path.slice(modulePrefix.length).split("/");
-    if (relativeDir === moduleFile && !name) modules.push(folder);
-    if (relativeDir === "Room" && name?.endsWith(".txt") && !rest.length && name !== ".txt") {
+    if (relativeDir === moduleFile && !name) {
+      modules.push(folder);
+    } else if (relativeDir === "Room" && name?.endsWith(".txt") && !rest.length && name !== ".txt") {
       const rooms = roomFiles.get(folder) ?? [];
       rooms.push(name);
       roomFiles.set(folder, rooms);
+    } else if (/\/[^/]+\.txt$/.test(entry.path) && !/\/Localization_[^/]+$/.test(entry.path)) {
+      await readEs3(root, entry.path, report);
     }
   }
 

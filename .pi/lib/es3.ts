@@ -1,0 +1,163 @@
+// Assembly-CSharp-firstpass, build 21475384: ES3JSONWriter.WritePrimitive(string)
+// and ES3JSONReader.Read_string. Unknown escapes consume the slash and copy one char.
+const controlCodes = new Map([["\b", "b"], ["\f", "f"], ["\n", "n"], ["\r", "r"], ["\t", "t"]]);
+const controlChars = new Map([...controlCodes].map(([character, code]) => [code, character]));
+
+export function quoteEs3String(value: string): string {
+  return '"' + value.replace(/["“”/\\\b\f\n\r\t]/g, c => "\\" + (controlCodes.get(c) ?? c)) + '"';
+}
+
+function isQuote(c: string): boolean {
+  return c === '"' || c === "“" || c === "”";
+}
+
+class Es3StringError extends SyntaxError {
+  offset: number;
+  constructor(offset: number, reason: string) {
+    super(reason);
+    this.offset = offset;
+  }
+}
+
+export function readEs3String(text: string, start: number): { value: string; end: number } {
+  if (!isQuote(text[start])) throw new Es3StringError(start, "Expected opening quotation mark");
+  let pos = start + 1;
+  let value = "";
+  const boundary = /["“”\\]/g;
+  boundary.lastIndex = pos;
+  for (let match; (match = boundary.exec(text));) {
+    value += text.slice(pos, match.index);
+    pos = boundary.lastIndex;
+    if (match[0] !== "\\") return { value, end: pos };
+    if (pos === text.length || text[pos] === "\uffff") throw new Es3StringError(pos - 1, "Escape without a following character");
+    const escaped = text[pos++];
+    value += controlChars.get(escaped) ?? escaped;
+    boundary.lastIndex = pos;
+  }
+  throw new Es3StringError(start, "Missing closing quotation mark");
+}
+
+// Parse the text ES3 structures used by native projects. A confirmed string error
+// has a location; callers keep their existing partial result for opaque structures.
+export function parseEs3(text: string, onStringError?: (message: string) => void): Record<string, unknown> | undefined {
+  let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
+  const integerKey = /-?\d+/y;
+
+  function whitespace() {
+    while (text[pos] === " " || text[pos] === "\t" || text[pos] === "\r" || text[pos] === "\n") pos++;
+  }
+  function readString(): string {
+    const token = readEs3String(text, pos);
+    pos = token.end;
+    return token.value;
+  }
+
+  function readValue(key?: string): unknown {
+    whitespace();
+    if (isQuote(text[pos])) return readString();
+    if (text[pos] === "{") return readObject();
+    if (text[pos] === "[") {
+      const items: unknown[] = [];
+      pos++;
+      whitespace();
+      while (text[pos] !== "]") {
+        const quoted = isQuote(text[pos]);
+        items.push(readValue());
+        const end = pos - 1;
+        whitespace();
+        if (text[pos] === "]") break;
+        if (text[pos] !== ",") {
+          if (quoted && pos < text.length) throw new Es3StringError(end, "Expected ',' or ']' after string");
+          throw new SyntaxError("Invalid collection");
+        }
+        pos++;
+        whitespace();
+        if (text[pos] === "]") throw new SyntaxError("Missing collection item");
+      }
+      pos++;
+      return items;
+    }
+    // Original vector and color components can contain NaN.
+    if (key && /^[xyzwrgba]$/.test(key) && text.startsWith("NaN", pos)) {
+      pos += 3;
+      return null;
+    }
+    primitive.lastIndex = pos;
+    const token = primitive.exec(text)?.[0];
+    if (!token) throw new SyntaxError("Unsupported ES3 value");
+    pos = primitive.lastIndex;
+    if ((key === "_ES3Ref" || key === "goID" || key === "transformID") && /^-?\d+$/.test(token)) return token;
+    if (token === "true") return true;
+    if (token === "false") return false;
+    return token === "null" ? null : Number(token);
+  }
+
+  function readObject(): Record<string, unknown> {
+    pos++;
+    whitespace();
+    const entries: [string, unknown][] = [];
+    while (text[pos] !== "}") {
+      const quotedKey = isQuote(text[pos]);
+      let key: string;
+      if (quotedKey) key = readString();
+      else {
+        // ES3 writes integer dictionary keys without quotes.
+        integerKey.lastIndex = pos;
+        const match = integerKey.exec(text);
+        if (!match) throw new SyntaxError("Unsupported ES3 key");
+        key = match[0];
+        pos = integerKey.lastIndex;
+      }
+      const keyEnd = pos - 1;
+      whitespace();
+      if (text[pos] !== ":") {
+        if (quotedKey && pos < text.length) throw new Es3StringError(keyEnd, "Expected ':' after property name");
+        throw new SyntaxError("Invalid property");
+      }
+      pos++;
+      whitespace();
+      const quotedValue = isQuote(text[pos]);
+      const value = readValue(key);
+      entries.push([key, value]);
+      const end = pos - 1;
+      whitespace();
+      if (key === "__type" && (value === "UnityEngine.SpriteDrawMode,UnityEngine.CoreModule" ||
+          value === "UnityEngine.SpriteTileMode,UnityEngine.CoreModule") && /[-0-9]/.test(text.charAt(pos))) {
+        // SHIPMAP serializes these sprite enums as a type tag followed by an integer.
+        entries.push(["value", readValue()]);
+        whitespace();
+      }
+      if (text[pos] === "}") break;
+      if (text[pos] === ",") {
+        pos++;
+        whitespace();
+        if (text[pos] === "}") throw new SyntaxError("Missing property");
+      }
+      // ReadPropertyName also accepts a quoted key immediately after the previous value.
+      else if (!isQuote(text[pos])) {
+        if (quotedValue && key !== "__type" && pos < text.length) throw new Es3StringError(end, "Unexpected text after closing quotation mark");
+        throw new SyntaxError("Unsupported ES3 property separator");
+      }
+    }
+    pos++;
+    return Object.fromEntries(entries);
+  }
+
+  try {
+    whitespace();
+    if (text[pos] !== "{") return undefined;
+    const data = readObject();
+    whitespace();
+    return pos === text.length ? data : undefined;
+  } catch (error) {
+    if (error instanceof Es3StringError && onStringError) {
+      const lines = text.slice(0, error.offset).split(/\r\n|\r|\n/);
+      const preview = text.slice(Math.max(0, error.offset - 20), error.offset + 21);
+      onStringError("ES3 string at line " + lines.length + ", column " + (lines[lines.length - 1].length + 1) +
+        ": " + error.message + " near " + JSON.stringify(preview));
+    }
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}

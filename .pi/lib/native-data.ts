@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDirectory, isFile } from "./game-paths";
 import { configDir, PROJECT_NAME } from "./native-project";
+import { readEs3String } from "./es3.ts";
 
 function list(dir: string, kind: "file" | "dir"): string[] {
   if (!isDirectory(dir)) return [];
@@ -35,15 +36,25 @@ export function recordPath(assets: string, table: string, id?: string): string |
 
 export function resourceKeys(file: string): string[] {
   const source = readFileSync(file, "utf8");
-  // Some ES3 text contains escapes outside of JSON. Read serialized Key fields directly.
-  const fields = source.matchAll(/"Key"\s*:\s*"((?:\\.|[^"\\])*)"/g);
-  return [...new Set([...fields].map((match) => {
-    try {
-      return JSON.parse(match[0].slice(match[0].indexOf(":") + 1)) as string;
-    } catch {
-      return match[1];
+  // Scan quoted tokens independently of opaque table structures.
+  const quotes = /["“”]/g;
+  const separator = /[ \t\r\n]*:[ \t\r\n]*(?=["“”])/y;
+  const keys = new Set<string>();
+  try {
+    for (let match; (match = quotes.exec(source));) {
+      const token = readEs3String(source, match.index);
+      quotes.lastIndex = token.end;
+      if (token.value !== "Key") continue;
+      separator.lastIndex = token.end;
+      if (!separator.test(source)) continue;
+      const key = readEs3String(source, separator.lastIndex);
+      if (key.value) keys.add(key.value);
+      quotes.lastIndex = key.end;
     }
-  }).filter(Boolean))];
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return [...keys];
 }
 
 export function samplePaths(assets: string): string[] {

@@ -21,6 +21,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseEs3 } from "../.pi/lib/room-design.ts";
+import { quoteEs3String } from "../.pi/lib/es3.ts";
 
 // Load the registration code in an isolated process without a desktop install.
 const extensionDir = new URL("../.pi/extensions/", import.meta.url);
@@ -171,6 +172,46 @@ async function failRename(t, path, message, operation) {
     syncBuiltinESMExports();
   }
 }
+
+test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
+  const plain = '"“”/\\\b\f\n\r\t「啪」\0😀';
+  const encoded = String.raw`"\"\“\”\/\\\b\f\n\r\t「啪」` + '\0😀"';
+  assert.equal(quoteEs3String(plain), encoded);
+  const cli = spawnSync(process.execPath, [fileURLToPath(new URL("../tools/quote-es3-string.mjs", import.meta.url))],
+    { input: plain, encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout, encoded);
+  assert.deepEqual(parseEs3("{" + encoded + ":[" + encoded + ',""]}'), { [plain]: [plain, ""] });
+  assert.deepEqual(parseEs3(String.raw`{“key”:"\u201c\x41\0\q", "backslash":"\\n", "literal":"「」"}`),
+    { key: "u201cx410q", backslash: "\\n", literal: "「」" });
+  for (const open of ['"', "“", "”"]) for (const close of ['"', "“", "”"]) {
+    assert.deepEqual(parseEs3('{"x":' + open + "line\nbreak" + close + "}"), { x: "line\nbreak" });
+  }
+});
+
+installTest("invalid ES3 dialogue fails validation and reinstall with a source location", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const dialogue = "你捏着保险丝，对准卡座按下去。机箱里“啪”地轻响一声，指示灯亮起一点橙红。";
+  const field = (text) => '{\n"Room":{"value":{"RoomKey":"WaitingRoom","InputText":' + text +
+    '}},\n"Design":{"value":{"name":"Root"}}}';
+  const validRoom = field(quoteEs3String(dialogue));
+  write(parent, room, validRoom);
+  assert.equal((await run("install_mod", cwd, parent, parent)).details.ok, true);
+  for (const bad of [field(JSON.stringify(dialogue)), '{\n"text":"unfinished', '{\n"text":"escape at end\\']) {
+    write(parent, room, bad);
+    const result = await run("validate_mod", cwd, parent);
+    assert.match(output(result), /FAIL: .*WaitingRoom\.txt: ES3 string at line 2, column \d+/);
+    const failed = await run("install_mod", cwd, parent, parent);
+    assert.equal(failed.details.reason, "INVALID_PROJECT");
+    assert.equal(readFileSync(join(targetDir, room), "utf8"), validRoom);
+  }
+  write(parent, room, validRoom);
+  const table = join(config, "Game", "Item", "910001.txt");
+  write(parent, table, '{"Data":{"value":{"InputText":' + JSON.stringify(dialogue) + '}}}');
+  assert.match(output(await run("validate_mod", cwd, parent)), /FAIL: .*910001\.txt: ES3 string at line 1/);
+  write(parent, table, '{"Data":{"value":{"InputText":' + quoteEs3String(dialogue) + '}}}');
+  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+});
 
 test("validate_mod checks an existing project without rewriting ES3 or requiring an uploader", async (t) => {
   const { cwd, parent } = fixture(t);
@@ -965,7 +1006,10 @@ test("original clock shop and winery gates respond to changed clues, transfers a
       write(root, join(module, p + ".txt"), data);
       return parseEs3(data);
     });
-    const save = (i, data) => write(root, join(module, paths[i] + ".txt"), JSON.stringify(data));
+    const save = (i, data) => {
+      const text = JSON.stringify(data).replace(/"(?:[^"\\]|\\[\s\S])*"/g, token => quoteEs3String(JSON.parse(token)));
+      write(root, join(module, paths[i] + ".txt"), text);
+    };
     const clock = street.Design.value.children[0].children[7].children[0].components[1].EventData.Tags.Tags;
     const freight = winery.Design.value.children[0].children[5].components[1].EventData.Tags.Tags;
     const back = passage.Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0];

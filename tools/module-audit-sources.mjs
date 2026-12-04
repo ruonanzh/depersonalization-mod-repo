@@ -156,9 +156,10 @@ export function loadItemCatalog(root, issues) {
   let parsed = 0;
   for (const name of files) {
     const file = "../Game/Item/" + name;
-    const item = parseEs3(readFileSync(join(dir, name), "utf8"))?.Data?.value;
+    let stringError;
+    const item = parseEs3(readFileSync(join(dir, name), "utf8"), message => { stringError = message; })?.Data?.value;
     if (!Number.isInteger(item?.ItemId)) {
-      issues.push({ file, error: "Unreadable item definition" });
+      issues.push({ file, error: stringError ?? "Unreadable item definition" });
       continue;
     }
     parsed++;

@@ -4,37 +4,7 @@ export function object(value: unknown): Es3Object | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Es3Object : undefined;
 }
 
-export function parseEs3(text: string): Es3Object | undefined {
-  // IDs are Int64s. Consume other string tokens whole so that quoted dialogue
-  // containing field names cannot be mistaken for a property.
-  const json = text.replace(/^\uFEFF/, "").replace(
-    /("(?:_ES3Ref|goID|transformID)"\s*:\s*)(-?\d+)(?=\s*[,}])|"(?:[^"\\]|\\[\s\S])*"/g,
-    (token, key, id) => key ? key + '"' + id + '"' : token,
-  );
-  try {
-    return object(JSON.parse(json));
-  } catch {
-    // Build 21475384 also accepts additional escapes and literal control characters.
-    // Integer-keyed dictionaries (e.g. ResultFuncs) use unquoted keys.
-    // Original vector/color channels sometimes contain NaN. No validator or
-    // story check uses these coordinates; represent them as unavailable.
-    // SHIPMAP serializes the numeric sprite enum directly after its type tag.
-    const es3Token = /("(?:x|y|z|w|r|g|b|a)"\s*:\s*)NaN(?=\s*[,}])|("__type"\s*:\s*"UnityEngine\.Sprite(?:Draw|Tile)Mode,UnityEngine\.CoreModule")\s*(-?\d+)(?=\s*})|"(?:[^"\\]|\\[\s\S])*"|([,{]\s*)(-?\d+)(?=\s*:)/g;
-    const compatible = json.replace(es3Token, (token, channel, enumType, enumValue, prefix, key) => {
-      if (channel) return channel + "null";
-      if (enumType) return enumType + ',"value":' + enumValue;
-      if (prefix) return prefix + '"' + key + '"';
-      return token.replace(/\\(?:["\\/bfnrt]|u[\da-fA-F]{4})|\\[\s\S]|[\x00-\x1f]/g, (value) =>
-        /^\\(?:["\\/bfnrt]|u[\da-fA-F]{4})$/.test(value) ? value : JSON.stringify(value).slice(1, -1),
-      );
-    });
-    try {
-      return object(JSON.parse(compatible));
-    } catch {
-      return undefined;
-    }
-  }
-}
+export { parseEs3 } from "./es3.ts";
 
 // ES3JSONReader.Read_ref uses Int64.Parse, including for nested reference-only objects.
 function checkIdRange(value: unknown, path: string, errors: string[]) {

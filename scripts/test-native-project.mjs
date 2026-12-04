@@ -173,6 +173,46 @@ async function failRename(t, path, message, operation) {
   }
 }
 
+test("room search resolves nested sprite positions and ignores unrelated installed mods", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "room-search-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  write(cwd, ".gamer-agent.local.json", JSON.stringify({ managedDir: join(cwd, "Managed") }));
+  const transform = (x, y) => ({
+    __type: "Transform", localPosition: { x, y, z: 0 },
+    localScale: { x: 1, y: 1, z: 1 }, localRotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const parent = transform(3, -2);
+  parent.localRotation = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
+  parent.localScale.x = 2;
+  const room = { Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "Office" } },
+    Art: { value: { name: "ArtRoot", components: [transform(0, 0)], children: [
+      { name: "Shelf", active: false, components: [parent], children: [
+        { name: "Receiver", _ES3Ref: "23", components: [transform(1, 0),
+          { __type: "UnityEngine.SpriteRenderer", enabled: true, sprite: { _ES3Ref: "27" } }] },
+      ] },
+    ] } } };
+  const file = "GameModules/Station/Room/Office.txt";
+  write(cwd, join("StreamingAssets", file), JSON.stringify(room));
+  write(cwd, join("StreamingAssets/ExtraUGCProject/player/Project_Depersonal/Assets/Resources/Config", file), JSON.stringify(room));
+  const cli = fileURLToPath(new URL("../tools/find-room-content.mjs", import.meta.url));
+  const runSearch = (word) => {
+    const out = spawnSync(process.execPath, [cli, word], { cwd, encoding: "utf8" });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim().split("\n").map(line => JSON.parse(line));
+  };
+  const [hit, report] = runSearch("receiver");
+  assert.equal(report.matches, 1);
+  assert.deepEqual(hit.path, ["Art", "ArtRoot", "Shelf", "Receiver"]);
+  assert.equal(hit.objectRef, "23");
+  assert.equal(hit.spriteRef, "27");
+  assert.equal(hit.active, false);
+  assert.deepEqual(hit.localPosition, { x: 1, y: 0, z: 0 });
+  assert.ok(Math.abs(hit.positionInRoot.x - 3) < 1e-10);
+  assert.ok(Math.abs(hit.positionInRoot.y) < 1e-10);
+  assert.equal(runSearch("Office")[0].kind, "room");
+  assert.equal(runSearch("absent")[0].matches, 0);
+});
+
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
   const plain = '"“”/\\\b\f\n\r\t「啪」\0😀';
   const encoded = String.raw`"\"\“\”\/\\\b\f\n\r\t「啪」` + '\0😀"';

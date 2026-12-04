@@ -281,7 +281,7 @@ test("corpus audit distinguishes direct, nested and external endings and scopes 
   write(parent, modulePath, JSON.stringify({ events: [grant] }));
   write(parent, join(config, "GameModules", "Another", "ModuleForm.txt"), JSON.stringify({ events: [{ ...grant, Id: 8 }] }));
   const scan = () => spawnSync(process.execPath, [
-    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)),
+    fileURLToPath(new URL("../tools/audit-module-endings.mjs", import.meta.url)),
     join(parent, config, "GameModules"), "--details",
   ], { encoding: "utf8" });
   const first = scan();
@@ -299,7 +299,7 @@ test("corpus audit distinguishes direct, nested and external endings and scopes 
 });
 
 test("world checks follow RecordCheck.IsReach for every State when no record exists", async () => {
-  const { worldLookup } = await import("./module-audit-sources.mjs");
+  const { worldLookup } = await import("../tools/module-audit-sources.mjs");
   const lookup = (State, Value, UseNoExitCheck) => worldLookup({
     Type: 1, State, Value, UseNoExitCheck, WorldKey: "door", UseCustomWorldKey: true, CustomWorldKey: "",
   });
@@ -347,7 +347,7 @@ test("source audit traces player acquisitions, active item effects and module-lo
   ] };
   write(parent, room, JSON.stringify({ Design: { value: node }, Room: { value: {} } }));
   const result = spawnSync(process.execPath, [
-    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
+    fileURLToPath(new URL("../tools/audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
   ], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const report = JSON.parse(result.stdout);
@@ -403,7 +403,7 @@ test("NPC backpack purchases require sellable stock and a supported path to that
   ] } } };
   write(parent, room, JSON.stringify(scene));
   const result = spawnSync(process.execPath, [
-    fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
+    fileURLToPath(new URL("../tools/audit-module-endings.mjs", import.meta.url)), join(parent, config, "GameModules"), "--details",
   ], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const { sources, interactions } = JSON.parse(result.stdout).byModule.Station;
@@ -836,7 +836,7 @@ installTest("a numeric mod folder cannot replace a bundled project", async (t) =
 
 const streamingAssets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
 function auditInteractions(root) {
-  const script = fileURLToPath(new URL("./audit-module-endings.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../tools/audit-module-endings.mjs", import.meta.url));
   const run = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr || run.stdout);
   return JSON.parse(run.stdout).unresolved;

@@ -1,4 +1,4 @@
-// node scripts/audit-module-endings.mjs <GameModules directory> [--details]
+// node tools/audit-module-endings.mjs <GameModules directory> [--details]
 // Read-only corpus experiment. Paths describe serialized branches, not walkable routes.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
@@ -8,7 +8,7 @@ import { describeWorldGate, indexAction, indexOwner, indexTag, interactionIndex 
 
 const [directory, flag] = process.argv.slice(2);
 if (!directory || (flag && flag !== "--details") || process.argv.length > 4) {
-  throw new Error("Usage: node scripts/audit-module-endings.mjs <GameModules directory> [--details]");
+  throw new Error("Usage: node tools/audit-module-endings.mjs <GameModules directory> [--details]");
 }
 const root = resolve(directory);
 const modules = new Map();

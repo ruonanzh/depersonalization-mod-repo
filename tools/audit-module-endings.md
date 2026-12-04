@@ -9,7 +9,7 @@
 从仓库根目录运行下面的命令。命令使用仓库自带的《废弃仓库》。
 
 ```sh
-node scripts/audit-module-endings.mjs "reference/abandoned_warehouse/Project_Depersonal/Assets/Resources/Config/GameModules" --details
+node tools/audit-module-endings.mjs "reference/abandoned_warehouse/Project_Depersonal/Assets/Resources/Config/GameModules" --details
 ```
 
 查自己的模组时，把目录参数换成工程里的 `Assets/Resources/Config/GameModules`。查游戏本体时，使用游戏安装目录里的 `StreamingAssets/GameModules`。

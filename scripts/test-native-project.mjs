@@ -236,7 +236,9 @@ test("a referenced local fuse PNG needs a type-1004 registration, even with a re
   }
   for (const registry of [{ ResourceMap: {}, ItemIconResUnitDaras: [entry] }, { ResourceMap: { 1004: [entry] } }]) {
     putRegistry(registry);
-    assert.equal((await validate()).details.ok, true);
+    const result = await validate();
+    assert.equal(result.details.ok, true);
+    assert.match(output(result), /WARN: .*icon_item_baoxiansi\.png: item icon is 1x1 pixels/);
   }
   rmSync(join(parent, pngPath));
   write(parent, join(project, "Assets/Resources/Texture/Item/parts", key + ".png"), png);
@@ -247,6 +249,32 @@ test("a referenced local fuse PNG needs a type-1004 registration, even with a re
   putRegistry({});
   putItem("icon_item_yinguan");
   assert.equal((await validate()).details.ok, true);
+});
+
+test("inventory icon size warnings follow effective references and report a shared PNG once", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const correct = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAYAAADE6YVjAAAANklEQVR4nO3QMQ0AMAzEwKb8gT2rRIXgIUvlI2DJlaTPsrsdeIwg7kLchbgLcRfiLsRdyD+7BurQA4lqUxHXAAAAAElFTkSuQmCC", "base64");
+  const tall = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAaCAYAAABCfffNAAAANUlEQVR4nO3QQQ0AQAjEQDj/wtYV5CT0wa9joEk7ydSxdx34jCDuQtyFuAtxF+IuxF2Iu4pYUMUDi+PBU88AAAAASUVORK5CYII=", "base64");
+  const selected = { Key: "fuse", Path: "Resources/Art/equipment", Ext: ".png" };
+  const unused = { Key: "unused", Path: "Resources/Texture/Item/unused", Ext: ".png" };
+  const selectedFile = join(project, "Assets", selected.Path + ".png");
+  write(parent, selectedFile, tall);
+  write(parent, join(project, "Assets", unused.Path + ".png"), tall);
+  for (const [id, type, key] of [[1, 1004, "fuse"], [2, 1004, "fuse"], [3, 1021, "unused"], [4, 1004, "icon_item_yinguan"]]) {
+    write(parent, join(config, "Game/Item", id + ".txt"), JSON.stringify({
+      Data: { value: { ItemId: id, IconPathReference: { ReferenceType: type, Key: key } } },
+    }));
+  }
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [unused, selected] } } },
+  }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true);
+  assert.deepEqual(result.details.warnings, [
+    "Assets/Resources/Art/equipment.png: item icon is 25x26 pixels. Original inventory icons are 25x25 pixels.",
+  ]);
+  write(parent, selectedFile, correct);
+  assert.deepEqual((await run("validate_mod", cwd, parent)).details.warnings, []);
 });
 
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {

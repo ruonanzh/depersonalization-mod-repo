@@ -1,5 +1,5 @@
-import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 
@@ -169,28 +169,69 @@ function editorTransliterates(key: string): boolean {
   return /^[\u4e00-\u9fbb]/.test(key);
 }
 
-function checkItemIconRegistrations(
+const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+
+async function checkItemIconSize(root: string, path: string, report: Report) {
+  const handle = await open(join(root, path), "r");
+  try {
+    const header = Buffer.alloc(24);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    if (bytesRead !== header.length || !header.subarray(0, 16).equals(pngHeader)) {
+      report.warnings.push(`${path}: could not read the item icon's PNG dimensions.`);
+      return;
+    }
+    const width = header.readUInt32BE(16);
+    const height = header.readUInt32BE(20);
+    if (width !== 25 || height !== 25) {
+      report.warnings.push(`${path}: item icon is ${width}x${height} pixels. Original inventory icons are 25x25 pixels.`);
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+async function checkItemIconRegistrations(
+  root: string,
   references: { file: string; key: string }[],
-  entries: ProjectEntry[],
+  entryMap: Map<string, boolean>,
   registry: Es3Object | undefined,
   report: Report,
+  signal?: AbortSignal,
 ) {
   // ResourceReferenceConfigure.MergeOldData uses the legacy lists only when ResourceMap is empty.
   const map = object(registry?.ResourceMap);
   const usesMap = map !== undefined && Object.keys(map).length > 0;
   const registrations = usesMap ? map["1004"] : registry?.ItemIconResUnitDaras;
-  const keys = new Set(array(registrations).map(row => object(row)?.Key));
-  const images = new Map<string, string>();
-  for (const entry of entries) {
-    if (!entry.directory && entry.path.startsWith(itemIconDir) && /\.png$/i.test(entry.path)) {
-      const relativeKey = entry.path.slice(itemIconDir.length, -4);
-      images.set(relativeKey, entry.path);
-      images.set(relativeKey.slice(relativeKey.lastIndexOf("/") + 1), entry.path);
+  // GetResourceData looks up the last registration for a given type and key.
+  const registeredPaths = new Map<string, string>();
+  for (const row of array(registrations)) {
+    const entry = object(row);
+    if (typeof entry?.Key === "string") {
+      const path = string(entry.Path).replaceAll("\\", "/") + string(entry.Ext);
+      registeredPaths.set(entry.Key, posix.join("Assets", path));
     }
   }
+  const images = new Map<string, string>();
+  for (const [path, directory] of entryMap) {
+    if (!directory && path.startsWith(itemIconDir) && /\.png$/i.test(path)) {
+      const relativeKey = path.slice(itemIconDir.length, -4);
+      images.set(relativeKey, path);
+      images.set(relativeKey.slice(relativeKey.lastIndexOf("/") + 1), path);
+    }
+  }
+  const checked = new Set<string>();
   for (const { file, key } of references) {
+    signal?.throwIfAborted();
+    const path = registeredPaths.get(key);
+    if (path !== undefined) {
+      if (/\.png$/i.test(path) && entryMap.get(path) === false && !checked.has(path)) {
+        await checkItemIconSize(root, path, report);
+        checked.add(path);
+      }
+      continue;
+    }
     const image = images.get(key);
-    if (image && !keys.has(key)) {
+    if (image) {
       const list = usesMap ? "ResourceMap[1004]" : "ItemIconResUnitDaras";
       report.errors.push(
         `${file}: local PNG ${image} is not registered for item icon ${JSON.stringify(key)}. ` +
@@ -261,7 +302,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     }
   }
 
-  if (!opaqueRegistry && itemIcons.length) checkItemIconRegistrations(itemIcons, entries, registry, report);
+  if (!opaqueRegistry && itemIcons.length) await checkItemIconRegistrations(root, itemIcons, entryMap, registry, report, signal);
   if (!modules.length) report.warnings.push("No playable module form was found in Config/GameModules.");
   for (const folder of new Set([...modules, ...roomFiles.keys()])) {
     signal?.throwIfAborted();

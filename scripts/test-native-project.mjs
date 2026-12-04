@@ -1,3 +1,4 @@
+import { findRoomContent } from "../tools/find-room-content.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs, {
@@ -194,13 +195,9 @@ test("room search resolves nested sprite positions and ignores unrelated install
   const file = "GameModules/Station/Room/Office.txt";
   write(cwd, join("StreamingAssets", file), JSON.stringify(room));
   write(cwd, join("StreamingAssets/ExtraUGCProject/player/Project_Depersonal/Assets/Resources/Config", file), JSON.stringify(room));
-  const cli = fileURLToPath(new URL("../tools/find-room-content.mjs", import.meta.url));
-  const runSearch = (word) => {
-    const out = spawnSync(process.execPath, [cli, word], { cwd, encoding: "utf8" });
-    assert.equal(out.status, 0, out.stderr);
-    return out.stdout.trim().split("\n").map(line => JSON.parse(line));
-  };
-  const [hit, report] = runSearch("receiver");
+  const runSearch = (...terms) => findRoomContent(join(cwd, "StreamingAssets"), terms);
+  const report = runSearch("receiver", "other");
+  const [hit] = report.rows;
   assert.equal(report.matches, 1);
   assert.deepEqual(hit.path, ["Art", "ArtRoot", "Shelf", "Receiver"]);
   assert.equal(hit.objectRef, "23");
@@ -209,8 +206,8 @@ test("room search resolves nested sprite positions and ignores unrelated install
   assert.deepEqual(hit.localPosition, { x: 1, y: 0, z: 0 });
   assert.ok(Math.abs(hit.positionInRoot.x - 3) < 1e-10);
   assert.ok(Math.abs(hit.positionInRoot.y) < 1e-10);
-  assert.equal(runSearch("Office")[0].kind, "room");
-  assert.equal(runSearch("absent")[0].matches, 0);
+  assert.equal(runSearch("office").rows[0].kind, "room");
+  assert.equal(runSearch("absent").matches, 0);
 });
 
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
@@ -456,7 +453,7 @@ test("corpus audit distinguishes direct, nested and external endings and scopes 
 });
 
 test("world checks follow RecordCheck.IsReach for every State when no record exists", async () => {
-  const { worldLookup } = await import("../tools/module-audit-sources.mjs");
+  const { worldLookup } = await import("../tools/module-audit-sources.ts");
   const lookup = (State, Value, UseNoExitCheck) => worldLookup({
     Type: 1, State, Value, UseNoExitCheck, WorldKey: "door", UseCustomWorldKey: true, CustomWorldKey: "",
   });

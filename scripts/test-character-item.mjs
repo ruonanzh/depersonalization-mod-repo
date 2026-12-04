@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { fillGamePreviews } from "../tools/game-sprites.ts";
+import { findCharacterItem } from "../tools/find-character-item.ts";
 
-const cli = fileURLToPath(new URL("../tools/find-character-item.mjs", import.meta.url));
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "dp-content-test-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -16,17 +16,12 @@ function fixture(t) {
   }
   const assets = join(cwd, "StreamingAssets");
   mkdirSync(join(assets, "GameModules"), { recursive: true });
-  write(join(cwd, ".gamer-agent.local.json"), { managedDir: join(cwd, "Managed") });
   const project = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
-  function run(...args) {
-    const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
-  }
+  const run = (kind, ...terms) => findCharacterItem(assets, kind, terms);
   return { assets, project, run, write };
 }
 
-test("NPC search joins a room alias to its scoped definition and separates model from portrait", t => {
+test("NPC search joins a room alias to its scoped definition and separates model from portrait", async t => {
   const { assets, project, run, write } = fixture(t);
   for (const [dir, name] of [[assets, "Builtin"], [join(project, "Config"), "Bundled"]]) {
     write(join(dir, "Game/Charator/5.txt"), { Data: { value: { CharacterId: 5, CharacterName: { InputText: name },
@@ -37,7 +32,7 @@ test("NPC search joins a room alias to its scoped definition and separates model
       RoleKey: "Keeper", ModelRes: { Key: "RoomModel" }, OverrideModelName: "Custom" }] } } });
   write(join(project, "Config/Game/RoleModel/CUSTOM.txt"), { Data: { value: { ModelName: "Custom",
     AnimationList: [{ Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "Idle1" } }] }] } } });
-  const [result] = run("character", "curator").candidates;
+  const [result] = (await run("character", "curator")).candidates;
   assert.equal(result.name, "Bundled");
   assert.equal(result.portraitKey, "Head");
   assert.equal(result.places[0].modelKey, "RoomModel");
@@ -49,10 +44,10 @@ test("NPC search joins a room alias to its scoped definition and separates model
   write(join(project, "Config/InternalConfigure.txt"), { ResourceReferenceConfigure: { value: {
     RoleModelAnimDatas: [{ Key: "Idle1", Path: "Resources/Texture/Charator/Test/first-frame", Ext: ".png" }],
   } } });
-  assert.equal(run("character", "curator").candidates[0].places[0].model.preview.image, frame);
+  assert.equal((await run("character", "curator")).candidates[0].places[0].model.preview.image, frame);
 });
 
-test("item search extracts PNG previews, reports typed usage and excludes player directories", t => {
+test("item search extracts PNG previews, reports typed usage and excludes player directories", async t => {
   const { assets, project, run, write } = fixture(t);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
   const entry = { Data: { value: { ItemId: 9, ItemName: { InputText: "Fitting" },
@@ -63,9 +58,30 @@ test("item search extracts PNG previews, reports typed usage and excludes player
   write(join(assets, "GameModules/RoomTest/Room/Workshop.txt"), { Design: { value: { name: "Bench", components: [
     { __type: "GamePlayEvent.Drop.AddItemOption", Id: 9, Target_Role: { IsHero: true } },
     { NeedItems: { Ids: [9] } }, { __type: "GamePlayEvent.Drop.DeleteItemOption", IdList: [9] }, { RandomNumber: 9 }] } } });
-  const output = run("item", "glass");
+  const output = await run("item", "glass");
   assert.equal(output.definitionMatches, 1);
   assert.deepEqual(readFileSync(output.candidates[0].preview.image), png);
   assert.deepEqual(output.candidates[0].places.map(p => p.via).sort(), ["deleteItem", "grant", "required"]);
-  assert.equal(run("item", "absent").candidates.length, 0);
+  assert.equal((await run("item", "absent")).candidates.length, 0);
+});
+
+test("installed sprite pixels include cropped and compressed art and skip ambiguous names", {
+  skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+}, async () => {
+  // PNG hashes from Steam build 21475384. The two idle frames and the non-zero
+  // atlas rectangle were compared with the original rendered pixels independently.
+  const wanted = new Map([
+    ["Youqianlaotai_Idle_1_300", "63075d27138ec9690f6674efbcce698f5fb1d9eb16e0ea1871af572fd05e6fc5"],
+    ["Hongshifuren_Idle_1_300", "94d3529744286c7783283c2d0b4e00ff770c87f60f95d544945aa7080b0e0e93"],
+    ["Flash_08_color2 12", "6ed600b88f9901f3cc380fb5daa480bda6f06c8c33076ff5f9fa3d2e6b039373"],
+    ["01 10", null], ["__missing_sprite__", null],
+  ]);
+  const jobs = Array.from(wanted.keys(), key => ({ key, target: { preview: null } }));
+  const unreadable = [];
+  await fillGamePreviews(process.env.DEPERSONALIZATION_STREAMING_ASSETS, jobs, unreadable);
+  assert.deepEqual(unreadable, []);
+  for (const {key, target} of jobs) {
+    const hash = target.preview && createHash("sha256").update(readFileSync(target.preview.image)).digest("hex");
+    assert.equal(hash, wanted.get(key), key);
+  }
 });

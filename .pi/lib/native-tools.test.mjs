@@ -16,7 +16,7 @@ const jiti = require("jiti").createJiti(import.meta.url, {
 
 const files = [
   "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
-  "runtime-install", "inspect-game-data", "inspect-game-api",
+  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset",
 ];
 
 async function loadTool(file) {
@@ -71,7 +71,7 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   const tools = await Promise.all(files.map(loadTool));
   assert.deepEqual(tools.map(({ name }) => name), [
     "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
-    "install_runtime", "inspect_game_data", "inspect_game_api",
+    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset",
   ]);
   assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
@@ -254,4 +254,14 @@ test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL
   assert.equal(method.details.ok, true, method.content[0].text);
   assert.match(method.content[0].text, /OpenProject/);
   t.diagnostic("Verified members of CreatorProjectManager and decompiled OpenProject.");
+});
+
+test("asset extension reads all three kinds and reports a missing game or unreadable record", async t => {
+  const f = fixture(t);
+  const query = kind => call("find-game-asset", f, {kind, keywords: ["sample"]});
+  assert.match((await query("item")).content[0].text, /^FAIL:/);
+  await call("set-game-dir", f, {path: f.gameDir});
+  for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
+  f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
+  assert.match((await query("item")).content[0].text, /^PARTIAL:.*NEXT:/s);
 });

@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { parseEs3, referenceRangeErrors, roomReferenceErrors } from "../.pi/lib/room-design.ts";
-import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.mjs";
+import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.ts";
 import { describeWorldGate, indexAction, indexOwner, indexTag, interactionIndex } from "./module-audit-interactions.mjs";
 
 const [directory, flag] = process.argv.slice(2);

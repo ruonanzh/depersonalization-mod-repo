@@ -1,4 +1,4 @@
-import { worldLookup } from "./module-audit-sources.mjs";
+import { worldLookup } from "./module-audit-sources.ts";
 
 const typeOf = (value) => value?.__type?.split(",")[0];
 const touch = "GamePlayTag.TouchTriggerConfig";

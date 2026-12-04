@@ -1,0 +1,52 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Worker } from "node:worker_threads";
+import { resolve } from "node:path";
+import { gameNotReady, recordedGame } from "../lib/native-runtime";
+import { boundedText } from "../lib/tool-output";
+
+type Kind = "room" | "character" | "item";
+type Matches = { unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number };
+
+function search(assets: string, kind: Kind, keywords: string[], signal?: AbortSignal): Promise<Matches> {
+  signal?.throwIfAborted();
+  return new Promise((accept, reject) => {
+    const worker = new Worker(resolve(__dirname, "../../tools/find-game-asset-worker.ts"), {
+      workerData: { assets, kind, keywords },
+    });
+    const abort = () => { void worker.terminate(); reject(signal?.reason ?? new Error("SEARCH_CANCELLED")); };
+    signal?.addEventListener("abort", abort, { once: true });
+    worker.once("message", accept);
+    worker.once("error", error => reject(new Error("ASSET_SEARCH_FAILED: " + error.message)));
+    worker.once("exit", code => {
+      signal?.removeEventListener("abort", abort);
+      reject(new Error("ASSET_SEARCH_FAILED: Worker exited before returning results (" + code + ")."));
+    });
+  });
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "find_game_asset",
+    label: "Find Game Asset",
+    description: "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Return matching records, source paths, and available PNG preview paths.",
+    parameters: Type.Object({
+      kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item")]),
+      keywords: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    }),
+    async execute(_id, { kind, keywords }, signal, _update, ctx) {
+      const terms = keywords.map(word => word.trim().toLowerCase()).filter(Boolean);
+      if (!terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
+      const game = recordedGame(ctx.cwd);
+      if (!game.ok) return { content: [{ type: "text", text: gameNotReady(game.reason) }],
+        details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" } };
+      const result = await search(game.streamingAssets, kind, terms, signal);
+      const partial = result.unreadable.length > 0;
+      const status = partial ? "PARTIAL: Some source files could not be read." :
+        "PASS: " + (result.definitionMatches ?? result.matches ?? 0) + " matching records, " + (result.resourceMatches ?? 0) + " matching resources.";
+      const text = boundedText(status + "\n" + JSON.stringify(result),
+        partial ? "NEXT: Inspect the listed sources or verify the appearance in game." : undefined);
+      return { content: [{ type: "text", text }], details: { ok: !partial, result } };
+    },
+  });
+}

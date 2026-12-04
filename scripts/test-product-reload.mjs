@@ -47,6 +47,7 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   });
   mkdirSync(origin);
   cpSync(join(repo, ".pi"), join(origin, ".pi"), { recursive: true });
+  cpSync(join(repo, "tools"), join(origin, "tools"), { recursive: true, filter: path => !path.endsWith("api-probe") });
   copyFileSync(join(repo, "mod-repo.json"), join(origin, "mod-repo.json"));
   git(["init", "-b", "main"], origin);
   function commit(message) {
@@ -100,6 +101,10 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   writeFileSync(join(parent, asset), '{"CharacterId":888001}');
   session.inner.sessionManager.appendCustomEntry("mod", { modPath: parent });
   const { extensions } = session.inner.resourceLoader.getExtensions();
+  const search = extensions.map(extension => extension.tools.get("find_game_asset")).find(Boolean);
+  assert.ok(search, "find_game_asset registered after reload");
+  const lookup = await search.definition.execute("search-check", {kind: "room", keywords: ["empty"]}, undefined, undefined, {cwd: workspace});
+  assert.match(lookup.content[0].text, /^PASS: 0 matching records, 0 matching resources/);
   const install = extensions.map((extension) => extension.tools.get("install_mod")).find(Boolean);
   assert.ok(install, "install_mod registered after reload");
   const result = await install.definition.execute("install-check", { modDir: parent }, undefined, undefined, {

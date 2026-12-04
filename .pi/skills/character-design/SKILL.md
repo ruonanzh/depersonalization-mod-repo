@@ -7,7 +7,7 @@ description: 制作或修改房间 NPC，选择角色条目、场内模型或头
 
 ## 查角色和模型
 
-制作或修改房间 NPC 时，在工作区根目录运行 `node tools/find-character-item.mjs character <关键词>`。用身份、外观、近义词或模型键查候选，读取角色条目和出场房间。
+制作或修改房间 NPC 时，调用 `find_game_asset`，将 `kind` 设为 `character`，在 `keywords` 中填写关键词。用身份、外观、近义词或模型键查候选，读取角色条目和出场房间。
 
 ## 核对外观
 

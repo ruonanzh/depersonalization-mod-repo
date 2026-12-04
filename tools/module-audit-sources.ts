@@ -64,7 +64,7 @@ function inventoryTrade(npc, location) {
   // BaseRelation.Enter invokes a common override instead of TradeRelation.Trigger.
   if (trade < 0 || config.IsUseKeyShop || overrides.some((o) => o?.RelationId === 4)) return;
   const start = config.OriginState ?? 0;
-  const steps = [];
+  const steps: { action: string, via?: string, path?: string, relationPath?: string, state?: number }[] = [];
   if (!canTrade(start)) {
     const appease = activeIndex(3);
     if (![2, 3].includes(start) || appease < 0 || config.RelationPool === null) return;
@@ -157,8 +157,9 @@ export function loadItemCatalog(root, issues) {
   for (const name of files) {
     const file = "../Game/Item/" + name;
     let stringError;
-    const item = parseEs3(readFileSync(join(dir, name), "utf8"), message => { stringError = message; })?.Data?.value;
-    if (!Number.isInteger(item?.ItemId)) {
+    const parsedFile = parseEs3(readFileSync(join(dir, name), "utf8"), message => { stringError = message; });
+    const item = (parsedFile?.Data as { value?: { ItemId: number, ItemAttrValue?: number[], [key: string]: any } } | undefined)?.value;
+    if (!item || !Number.isInteger(item.ItemId)) {
       issues.push({ file, error: stringError ?? "Unreadable item definition" });
       continue;
     }
@@ -167,7 +168,7 @@ export function loadItemCatalog(root, issues) {
     if (!(item.ItemAttrValue ?? []).some((attr) => [2, 3, 6].includes(attr))) {
       tradableItems.set(item.ItemId, { file, price: item.Price ?? 0 });
     }
-    const outputs = [];
+    const outputs: { kind: string, key: number, via: string, inputItem: number, file: string, skill: unknown, resultBranch: string, random: boolean, path: string }[] = [];
     for (const [i, cfg] of (item.ConfigData ?? []).entries()) {
       if (cfg.TargetSelect !== 1) continue; // Self: the hero can receive the item when using it.
       const configured = cfg.ConfigResultFuncs;

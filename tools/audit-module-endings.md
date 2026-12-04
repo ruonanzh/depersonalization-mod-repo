@@ -41,7 +41,7 @@ flowchart TD
 
 - **结局。** 脚本记录结局动作的文件和配置路径。详细报告用 `placement` 区分三种位置：互动的直接动作（`direct`）、互动的嵌套分支（`nested`）、互动之外（`outsideInteraction`）。
 - **条件。** 脚本逐项判断 `NeedItems.Ids` 和顶层的世界记录检查（`RecordCheck.Type = 1`）。其他顶层检查按类型计入 `otherTagCheckTypes`。agent 核对玩家路线时还要读这些条件。
-- **道具。** 脚本查同一模块内的道具来源。它识别直接发放、奖励、容器和角色转交。它也检查商店、NPC 背包交易和使用道具产生的物品。脚本从相邻的 `../Game/Item` 读取道具定义。如果 `itemCatalog.available` 为 `false`，NPC 背包交易和使用道具产物的检查缺少这份依据。[道具来源规则](module-audit-sources.mjs)
+- **道具。** 脚本查同一模块内的道具来源。它识别直接发放、奖励、容器和角色转交。它也检查商店、NPC 背包交易和使用道具产生的物品。脚本从相邻的 `../Game/Item` 读取道具定义。如果 `itemCatalog.available` 为 `false`，NPC 背包交易和使用道具产物的检查缺少这份依据。[道具来源规则](module-audit-sources.ts)
 
 ## agent 怎样读报告
 

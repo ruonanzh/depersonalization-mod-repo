@@ -401,7 +401,7 @@ test("room edits preserve ES3 source tokens, rekey new objects, and reject misma
   f.put(file,source("9223372036854775805"));
   const clone = { op:"clone", nodeRef:ref, parentRef:"1", name:"Spare", position:{x:3,y:0,z:0} };
   const result = await run([move,clone]);
-  assert.equal(result.content[0].text,"PASS: Room saved.");
+  assert.equal(result.content[0].text,'PASS: Room saved.\nMoved "Box" from (0, 0) to (2, 0).\nAdded "Spare" at (3, 0).');
   const text = readFileSync(file,"utf8");
   const {parseEs3} = await import("./es3.ts");
   const [box,spare] = parseEs3(text).Design.value.children;
@@ -438,7 +438,7 @@ test("place_npc registers an active character in design coordinates and preserve
   await assert.rejects(run([op,{...op,roleConfigId:2147483648}]),/INVALID_NPC/);
   assert.equal(readFileSync(roomFile,"utf8"),old);
   const saved = (await run([op,op])).structuredContent;
-  assert.match(saved.text,/PASS: Room saved\./);
+  assert.deepEqual(saved.text.split("\n").slice(0,3),['PASS: Room saved.','Added "Tailor" at (1, 2).','Updated "Tailor" at (1, 2).']);
   assert.match(saved.text,/PARTIAL: Room preview unavailable\./);
   assert.equal(saved.changes[0].nodeRef,saved.changes[1].nodeRef);
   assert.equal(saved.roomStructure.npcs.length,1);
@@ -619,7 +619,7 @@ test("place_prop copies a visible sprite at room coordinates without copying gam
   await assert.rejects(run([{...op,op:"clone",nodeRef:spawn._ES3Ref,parentRef:root._ES3Ref}]),/spawn point/);
   assert.equal(readFileSync(file,"utf8"),before);
   const saved = await run([op]);
-  assert.equal(saved.content[0].text,"PASS: Room saved.");
+  assert.equal(saved.content[0].text,'PASS: Room saved.\nAdded "Toolbox" at (-3, 2, 4).');
   const placed = saved.structuredContent.roomStructure.props.find(p=>p.ref===saved.structuredContent.changes[0].nodeRef);
   for (const axis of ["x","y","z"]) assert.ok(Math.abs(placed.position[axis]-op.position[axis])<1e-10);
   const copy = JSON.parse(readFileSync(file,"utf8")).Design.value.children[0].children[1];
@@ -628,6 +628,12 @@ test("place_prop copies a visible sprite at room coordinates without copying gam
   assert.equal(copy.children.length,0);
   assert.notEqual(copy._ES3Ref,box._ES3Ref);
   assert.equal((await run(undefined)).structuredContent.roomStructure.interactions.length,1);
+  const moving = {op:"move", nodeRef:placed.ref, position:{x:1.5,y:0.5,z:1}};
+  const removed = await run([moving, {...moving,position:{x:2,y:1,z:1}}, {op:"remove",nodeRef:placed.ref}]);
+  assert.deepEqual(removed.content[0].text.split("\n"),[
+    "PASS: Room saved.", 'Moved "Toolbox" from (-3, 2, 4) to (4.5, 1, 1).',
+    'Moved "Toolbox" from (4.5, 1, 1) to (3, 2, 1).', 'Removed "Toolbox" from (3, 2, 1).',
+  ]);
 
   // Reuse the ref in a different source room: its sprite and its parent basis
   // must come from the chosen room, even when the destination also has that ref.

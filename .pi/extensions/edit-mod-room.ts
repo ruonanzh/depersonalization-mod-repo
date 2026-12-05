@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { editRoom } from "../lib/edit-room";
+import { editRoom, type RoomChange } from "../lib/edit-room";
 import { MOD_DIR_PARAMETER } from "../lib/native-project";
 import { boundedText } from "../lib/tool-output";
 import { previewFields, roomSaveResult } from "../lib/room-save-result";
 
 const ref = Type.String({ pattern: "^-?[0-9]+$" });
 const position = Type.Object({ x: Type.Number(), y: Type.Number(), z: Type.Number() });
+const snapshot = Type.Object({ name: Type.String(), position: Type.Optional(position) });
 const path = Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { minItems: 1 });
 const operation = Type.Union([
   Type.Object({ op: Type.Literal("place_npc"), roleConfigId: Type.Integer({minimum:0, maximum:2147483647}),
@@ -26,6 +27,24 @@ const operation = Type.Union([
   Type.Object({ op: Type.Literal("add"), parentRef: ref, node: Type.Record(Type.String(), Type.Unknown()) }),
   Type.Object({ op: Type.Literal("set"), path, value: Type.Unknown() }),
 ]);
+
+function changeLine(change: RoomChange) {
+  if (change.op === "set") return "Set " + JSON.stringify(change.path) + ".";
+  const before = change.before?.position;
+  const after = change.op === "remove" ? undefined : change.after.position;
+  const showZ = Boolean(before?.z || after?.z);
+  function point(p: typeof before) {
+    if (!p) return "unknown position";
+    const axes = showZ ? [p.x, p.y, p.z] : [p.x, p.y];
+    return "(" + axes.map(n => Number(n.toPrecision(12))).join(", ") + ")";
+  }
+  if (change.op === "remove") return "Removed " + JSON.stringify(change.before.name) + " from " + point(before) + ".";
+  const name = JSON.stringify(change.after.name);
+  if (change.op === "place_npc" && change.before && before && after && point(before) === point(after))
+    return "Updated " + name + " at " + point(after) + ".";
+  if (change.before) return "Moved " + name + " from " + point(before) + " to " + point(after) + ".";
+  return "Added " + name + " at " + point(after) + ".";
+}
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -56,7 +75,8 @@ export default function (pi: ExtensionAPI) {
       }))),
       value: Type.Optional(Type.Unknown()),
       roomStructure: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-      changes: Type.Optional(Type.Array(Type.Object({ op: Type.String(), nodeRef: Type.Optional(Type.String()) }))),
+      changes: Type.Optional(Type.Array(Type.Object({ op: Type.String(), nodeRef: Type.Optional(Type.String()),
+        path: Type.Optional(path), before: Type.Optional(snapshot), after: Type.Optional(snapshot) }))),
       ...previewFields,
     }),
     async execute(_id, params, signal, _update, ctx) {
@@ -77,7 +97,7 @@ export default function (pi: ExtensionAPI) {
             "NEXT: Correct the reported references and retry.",
           )
         : params.operations
-          ? "PASS: Room saved."
+          ? boundedText(["PASS: Room saved.", ...(result.changes ?? []).map(changeLine)].join("\n"))
           : "PASS: Room read.");
       return roomSaveResult(text, result, panorama);
     },

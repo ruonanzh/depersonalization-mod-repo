@@ -3,7 +3,7 @@ import { mkdir, readFile, rmdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { findProjectRoom } from "../../tools/project-room-preview";
 import { roomStructure } from "../../tools/room-structure";
-import { designBranches, positionInParent } from "../../tools/room-layout";
+import { designBranches, positionInParent, positionInRoot } from "../../tools/room-layout";
 import { spriteComponents, type readRoomProps } from "../../tools/room-props";
 import { runAssetWorker } from "./asset-worker";
 import { dependencies, applyWrites, type Write } from "./copy-room";
@@ -26,6 +26,11 @@ import { checkRemoval, otherRemovalRecords } from "./room-removal";
 type Data = Record<string, any>;
 type Path = (string | number)[];
 type Position = { x: number; y: number; z: number };
+type NodeSnapshot = {name: string; position?: Position};
+export type RoomChange =
+  | {op: "set"; path: Path}
+  | {op: "remove"; nodeRef: string; before: NodeSnapshot}
+  | {op: "move" | "place_npc" | "place_prop" | "clone" | "add"; nodeRef: string; before?: NodeSnapshot; after: NodeSnapshot};
 export type RoomOperation =
   | { op: "place_npc"; roleKey: string; roleConfigId: number; modelKey?: string; overrideModelName?: string; position: Position }
   | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
@@ -141,6 +146,14 @@ function parentAt(room: Data, path: Path) {
   return { parent, ancestors };
 }
 
+// Measure the pivot in the same root coordinate system as the panorama.
+function nodeSnapshot(room: Data, path: Path): NodeSnapshot {
+  const {parent: node, ancestors} = parentAt(room, path);
+  const local = ancestors.at(-1)?.localPosition;
+  const position = ancestors.length === 1 ? zero : local && positionInRoot(local, ancestors.slice(0,-1));
+  return {name: node.name ?? node._ES3Ref, position: position && [position.x,position.y,position.z].every(Number.isFinite) ? position : undefined};
+}
+
 // Project definitions override installed definitions. Filenames can differ from CharacterId.
 async function characterRecord(roots: string[], id: number) {
   for (const root of roots) {
@@ -181,7 +194,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
   sources: SourceProps, characters: Map<number, Data>, file: string, loadOther: () => ReturnType<typeof otherRemovalRecords>) {
   let room = doc.data;
   const allocate = createIds(room);
-  const changes: { op: string; nodeRef?: string }[] = [];
+  const changes: RoomChange[] = [];
   function replace(value: Data | any[], path: Path, replacement: unknown): Data {
     const [key, ...rest] = path;
     if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) throw new Error("INVALID_PATH: The room path does not exist.");
@@ -280,7 +293,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
           throw new Error("INVALID_VALUE: Use a node operation for object identities and hierarchy.");
       });
       room = replace(room, path, operation.value);
-      changes.push({ op: operation.op });
+      changes.push({ op: operation.op, path });
     } else if (operation.op === "place_npc") {
       const { roleKey, roleConfigId, modelKey, overrideModelName, position } = operation;
       safeInput(position);
@@ -309,6 +322,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         (n.key === key || n.key === roleKey || n.roleKey === key)))
         throw new Error("NPC_KEY_CONFLICT: The NPC key is already registered in this branch.");
       let ref: string;
+      const before = existing && nodeSnapshot(room, existing.path);
       if (existing) {
         const tr = transformOf(existing.node);
         room = replace(room, existing.path, doc.revise(existing.node, { active: true,
@@ -329,7 +343,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       const config = room.Room.value;
       if (!config.NpcKeys?.includes(key)) room = replace(room, ["Room", "value"],
         doc.revise(config, {NpcKeys: [...(config.NpcKeys ?? []), key]}));
-      changes.push({ op: operation.op, nodeRef: ref });
+      changes.push({ op: operation.op, nodeRef: ref, before, after: nodeSnapshot(room, existing?.path ?? [...parentPath,"children",parent.children?.length ?? 0]) });
     } else if (operation.op === "place_prop") {
       safeInput(operation.position);
       const external = operation.sourceRoomId ? sources.get(operation.sourceRoomId)!.find(p => p.ref === operation.nodeRef) : undefined;
@@ -354,7 +368,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       room = replace(room, parentPath, doc.revise(parent, { children: [...(parent.children ?? []), added] }));
       let visible = added;
       while (visible.children.length) visible = visible.children[0];
-      changes.push({ op: operation.op, nodeRef: visible._ES3Ref });
+      changes.push({ op: operation.op, nodeRef: visible._ES3Ref, after: nodeSnapshot(room, locateNode(room, visible._ES3Ref).path) });
     } else if (operation.op === "remove") {
       const { node, path } = locateNode(room, operation.nodeRef);
       const npc = node.components?.some((c: Data) => typeOf(c) === "MOD_Data_Npc");
@@ -373,11 +387,12 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       for (const entry of [{node,path}, ...selected].sort((a,b) => b.path.length - a.path.length)) {
         const ref = entry.node._ES3Ref;
         const current = locateNode(room, ref);
+        const before = nodeSnapshot(room, current.path);
         const parentPath = current.path.slice(0, -2);
         const { parent } = parentAt(room, parentPath);
         room = replace(room, [...parentPath, "children"], doc.reviseArray(parent.children,
           parent.children.filter((child: Data) => child !== current.node)));
-        changes.push({op:"remove", nodeRef:ref});
+        changes.push({op:"remove", nodeRef:ref, before});
       }
       if (registryEntries.length) {
         const surviving: Data[] = [];
@@ -403,8 +418,9 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       const transform = transformOf(node);
       if (!transform) throw new Error("INVALID_NODE: The node needs a Transform.");
       const i = node.components.indexOf(transform);
+      const before = nodeSnapshot(room, path);
       room = replace(room, [...path, "components", i, "localPosition"], operation.position);
-      changes.push({ op: operation.op, nodeRef: operation.nodeRef });
+      changes.push({ op: operation.op, nodeRef: operation.nodeRef, before, after: nodeSnapshot(room, path) });
     } else {
       const { node: parent, path } = locateNode(room, operation.parentRef);
       if (!Array.isArray(parent.children)) throw new Error("INVALID_NODE: The parent must have a children array.");
@@ -420,7 +436,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
           ? newNode(source, parent, operation.name, operation.position)
           : newNode(source, parent);
       room = replace(room, [...path, "children"], [...parent.children, added]);
-      changes.push({ op: operation.op, nodeRef: added._ES3Ref });
+      changes.push({ op: operation.op, nodeRef: added._ES3Ref, after: nodeSnapshot(room, [...path,"children",parent.children.length]) });
     }
   }
   return { room, changes };

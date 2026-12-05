@@ -460,6 +460,55 @@ test("place_npc registers an active character in design coordinates and preserve
   assert.equal(readFileSync(roomFile,"utf8"),prior);
 });
 
+test("remove checks bindings and scene references before saving any part of a batch", async t => {
+  const f = fixture(t);
+  const mod = join(f.cwd, "your_mods", "removal");
+  const directory = join(mod, "Project_Depersonal/Assets/Resources/Config/GameModules/Shop");
+  const file = join(directory, "Room/Shop.txt");
+  const form = join(directory, "ModuleForm.txt");
+  const node = (name, ref, tr, components, children = []) => ({
+    name, _ES3Ref:ref, transformID:tr, active:true, children, components:[
+      {__type:"Transform", _ES3Ref:tr, goID:ref, localPosition:{x:0,y:0,z:0},
+        localRotation:{x:0,y:0,z:0,w:1}, localScale:{x:1,y:1,z:1}}, ...components],
+  });
+  const ref = "9223372036854775806";
+  const npc = node("Tailor", ref, "4", [{__type:"MOD_Data_Npc,Assembly-CSharp", _ES3Ref:"5",
+    Key:"Tailor", RoleKey:"ShopTailor", EventData:{Tags:{Tags:[]}}}]);
+  const lamp = node("Lamp", "6", "7", [{__type:"UnityEngine.SpriteRenderer", _ES3Ref:"8", sprite:{_ES3Ref:"901"}}]);
+  const talk = node("Talk", "9", "10", [{__type:"MOD_Data_Node", BindNpc:"Tailor", Anchor:{_ES3Ref:"7"}}]);
+  const doc = {Room:{value:{RoomKey:"Shop", NpcKeys:["Tailor"]}},
+    Design:{value:node("DesignRoot","1","2",[],[npc,lamp,talk])}};
+  f.put(file,JSON.stringify(doc));
+  const moduleData = {Module:{value:{ModuleKey:"Shop", TargetNpcKey:"ShopTailor"}}};
+  f.put(form,JSON.stringify(moduleData));
+  const edit = await loadTool("edit-mod-room");
+  const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:mod}}]}};
+  const run = async operations => (await edit.execute("qa",{modDir:mod,moduleKey:"Shop",roomKey:"Shop",
+    operations},undefined,undefined,ctx)).structuredContent;
+  const remove = nodeRef => ({op:"remove",nodeRef});
+  const move = {op:"move",nodeRef:"6",position:{x:2,y:0,z:0}};
+  const blocked = await run([move,remove(ref)]);
+  assert.equal(blocked.blockedRef,ref);
+  assert.deepEqual(blocked.references.map(r=>r.kind),["BindNpc","TargetNpcKey"]);
+  assert.ok(blocked.references[1].file.endsWith("/ModuleForm.txt"));
+  assert.equal(blocked.preview,undefined);
+  assert.equal(readFileSync(file,"utf8"),JSON.stringify(doc));
+  const reference = (await run([remove("6")])).references[0];
+  assert.equal(reference.value,"7"); // Points at the Transform rather than the GameObject.
+  assert.equal(reference.node,"Talk");
+  await assert.rejects(run([remove("9")]),/INVALID_REMOVE_TARGET/);
+  await assert.rejects(run([remove("1")]),/INVALID_REMOVE_TARGET/);
+  moduleData.Module.value.TargetNpcKey = "";
+  f.put(form,JSON.stringify(moduleData));
+  const cleared = {op:"set",path:blocked.references[0].path,value:null};
+  const result = await run([cleared,remove(ref)]);
+  assert.deepEqual(result.roomStructure.npcs,[]);
+  assert.deepEqual(JSON.parse(readFileSync(file,"utf8")).Room.value.NpcKeys,[]);
+  const remaining = readFileSync(file,"utf8");
+  await assert.rejects(run([remove(ref)]),/INVALID_NODE/);
+  assert.equal(readFileSync(file,"utf8"),remaining);
+});
+
 test("place_prop copies a visible sprite at room coordinates without copying gameplay", async t => {
   const f = fixture(t);
   const tool = await loadTool("edit-mod-room");

@@ -21,6 +21,7 @@ import {
   projectTree,
 } from "./native-project";
 import { roomReferenceErrors } from "./room-design";
+import { checkRemoval, otherRemovalRecords } from "./room-removal";
 
 type Data = Record<string, any>;
 type Path = (string | number)[];
@@ -29,6 +30,7 @@ export type RoomOperation =
   | { op: "place_npc"; roleKey: string; roleConfigId: number; modelKey?: string; overrideModelName?: string; position: Position }
   | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
+  | { op: "remove"; nodeRef: string }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
   | { op: "add"; parentRef: string; node: Data }
   | { op: "set"; path: Path; value: unknown };
@@ -175,7 +177,8 @@ function spriteHierarchy(doc: ReturnType<typeof es3Document>, sprite: Data, sour
   return tree;
 }
 
-function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number, sources: SourceProps, characters: Map<number, Data>) {
+async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number,
+  sources: SourceProps, characters: Map<number, Data>, file: string, loadOther: () => ReturnType<typeof otherRemovalRecords>) {
   let room = doc.data;
   const allocate = createIds(room);
   const changes: { op: string; nodeRef?: string }[] = [];
@@ -352,6 +355,19 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       let visible = added;
       while (visible.children.length) visible = visible.children[0];
       changes.push({ op: operation.op, nodeRef: visible._ES3Ref });
+    } else if (operation.op === "remove") {
+      const { node, path } = locateNode(room, operation.nodeRef);
+      const npc = node.components?.some((c: Data) => typeOf(c) === "MOD_Data_Npc");
+      const { references, unregisterKey } = checkRemoval(room, file, branchId, node, path, npc ? await loadOther() : []);
+      if (references.length) return { blockedRef: operation.nodeRef, references };
+      const parentPath = path.slice(0, -2);
+      const { parent } = parentAt(room, parentPath);
+      room = replace(room, [...parentPath, "children"], doc.reviseArray(parent.children,
+        parent.children.filter((child: Data) => child !== node)));
+      const keys: string[] | undefined = room.Room.value.NpcKeys;
+      if (unregisterKey && keys?.includes(unregisterKey)) room = replace(room, ["Room","value","NpcKeys"],
+        doc.reviseArray(keys, keys.filter(key => key !== unregisterKey)));
+      changes.push({ op: operation.op, nodeRef: operation.nodeRef });
     } else if (operation.op === "move") {
       safeInput(operation.position);
       const { node, path } = locateNode(room, operation.nodeRef);
@@ -386,7 +402,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   if (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey) || !Number.isSafeInteger(branchId) || (path && operations))
     throw new Error("INVALID_ROOM: Use valid keys and choose either a read path or edit operations.");
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
-  await projectTree(parent, signal);
+  const entriesInProject = await projectTree(parent, signal);
   const root = join(parent, PROJECT_NAME, configDir);
   const location = findProjectRoom(root, moduleKey, roomKey);
   if (!location) throw new Error("ROOM_NOT_FOUND: Provide the saved module and room keys.");
@@ -456,7 +472,11 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   try {
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
-    const { room, changes } = patchRoom(doc, operations, branchId, sources, characters);
+    let other: ReturnType<typeof otherRemovalRecords> | undefined;
+    const patched = await patchRoom(doc, operations, branchId, sources, characters, file,
+      () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal));
+    if (patched.references) return {file, errors: [], blockedRef: patched.blockedRef, references: patched.references};
+    const { room, changes } = patched;
     const errors = roomReferenceErrors(room);
     if (errors.length) return { file, errors };
     const next = doc.encode(room);

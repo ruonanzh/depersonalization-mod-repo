@@ -241,7 +241,8 @@ export async function buildRoomPreviews(
           rectHeight: h,
           ppu: 1,
           pivotX: 0.5,
-          pivotY: 0,
+          // ResourceLibraryData._LoadResByExtra anchors only role animation frames at the feet.
+          pivotY: type === 1018 ? 0 : 0.5,
           offsetX: 0,
           offsetY: 0,
         };

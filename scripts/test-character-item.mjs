@@ -240,6 +240,42 @@ test("a finished room renders its own registered sprite and refreshes the panora
   assert.equal((await renderProjectRoom({ ...params, branchId: 0 })).image, undefined);
 });
 
+test("registered room PNGs use the game's pivot unless the renderer sets a custom pivot", async t => {
+  const { assets, project, write } = fixture(t);
+  const root = join(project, "Config"), module = join(root, "GameModules/M");
+  write(join(module, "ModuleForm.txt"), { Module: { value: { ModuleKey: "M" } } });
+  const entry = { Key: "pixel", Path: "Resources/Texture/SceneTexture/pixel", Ext: ".png" };
+  write(join(root, "InternalConfigure.txt"), { ResourceReferenceConfigure: { value: {
+    ResourceMap: { 1018: [entry], 1021: [entry], 1004: [entry] },
+  } } });
+  write(join(project, "Texture/SceneTexture/pixel.png"), Buffer.from(encodePng({
+    width: 1, height: 1, data: Uint8Array.of(255, 180, 75, 255),
+  })));
+  function sprite(x, type, pivotY) {
+    return { name: String(x), components: [
+      { __type: "Transform", localPosition: { x, y: 0, z: 0 },
+        localRotation: { x: 0, y: 0, z: 0, w: 1 }, localScale: { x: 1, y: 1, z: 1 } },
+      { __type: "UnityEngine.SpriteRenderer", size: { x: 1, y: 1 } },
+      { Config: { SpriteTexture: { Key: "pixel", ReferenceType: type },
+        IsCustomPivot: pivotY !== undefined, SpritePivot: { x: 0.5, y: pivotY ?? 0 } } },
+    ] };
+  }
+  async function render(type, pivotY) {
+    write(join(module, "Room/R.txt"), { Room: { value: { RoomKey: "R" } },
+      Art: { value: { name: "Room", children: [sprite(-1, 1021, 0.5), sprite(1, type, pivotY)] } } });
+    const result = await renderProjectRoom({ assets, root, moduleKey: "M", roomKey: "R", branchId: 0 });
+    assert.equal(result.rendered, 2);
+    assert.deepEqual(result.missing, []);
+    return result.image;
+  }
+  const center = await render(1021, 0.5), bottom = await render(1021, 0);
+  assert.notEqual(center, bottom);
+  assert.equal(await render(1021), center);
+  assert.equal(await render(1018), bottom);
+  assert.equal(await render(1004), center);
+  assert.equal(await render(1018, 0.5), center);
+});
+
 test("room NPCs use the selected prefab or configured idle, preserve its shadow and respect visibility", {
   skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
 }, async t => {

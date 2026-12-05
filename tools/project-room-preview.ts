@@ -56,5 +56,5 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
     roomId: roomKey, name: roomKey, branch: branchId, file: room.file, root, scene, sceneFile,
     template: false, matches: 0, exact: true,
   }], [], false, root);
-  return { image: result.image, missing: result.missing, rendered: result.rooms[0]?.rendered ?? 0 };
+  return { image: result.image, missing: result.missing, inactiveNpcs: result.inactiveNpcs, rendered: result.rooms[0]?.rendered ?? 0 };
 }

@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runAssetWorker } from "./asset-worker";
+import type { InactiveNpc } from "../../tools/room-layout";
 import {
   boundProjectParent, configDir, InvalidProject, isSafeSegment,
   PROJECT_NAME, projectParent, projectTree,
@@ -52,11 +53,11 @@ export async function previewRoom(cwd: string, entries: readonly unknown[], requ
     if (error instanceof InvalidProject) return { missing: [error.message] };
     throw error;
   }
-  const result = await runAssetWorker<{ image?: string; missing: string[]; rendered?: number }>({
+  const result = await runAssetWorker<{ image?: string; missing: string[]; inactiveNpcs?: InactiveNpc[]; rendered?: number }>({
     kind: "project-room", assets: game.streamingAssets, root: join(parent, PROJECT_NAME, configDir),
     moduleKey, roomKey, branchId,
   }, signal);
-  if (!result.image) return { missing: result.missing };
+  if (!result.image) return { missing: result.missing, inactiveNpcs: result.inactiveNpcs };
   const path = await savePreview(parent, moduleKey, roomKey + "-" + branchId + ".png", result.image, signal);
-  return { path, missing: result.missing, rendered: result.rendered };
+  return { path, missing: result.missing, inactiveNpcs: result.inactiveNpcs, rendered: result.rendered };
 }

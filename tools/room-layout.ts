@@ -66,26 +66,33 @@ export function positionInRoot(local, ancestors) {
   return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
 }
 
-export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>) {
+export type InactiveNpc = { roleKey: string; node: string; inactiveNode: string };
+
+export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[]) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
     const data: Record<string, any> | undefined = parseEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
-    function walk(n, path: string[], ancestors, activeBranch: Map<string, boolean>) {
+    function walk(n, path: string[], ancestors, activeBranch: Map<string, boolean>, inactiveParent?: string) {
       if (!n) return;
       const parts = n.components ?? [];
       const transform = parts.find((c) => c.__type === "Transform");
-      if (!(activeBranch.get(transform?._ES3Ref) ?? n.active !== false)) return;
+      const branch = activeBranch.get(transform?._ES3Ref);
+      if (branch === false) return;
       const hierarchy = [...ancestors, transform],
         names = [...path, n.name];
       const node = names.join("/");
+      const npc = parts.find(c => c.__type?.startsWith("MOD_Data_Npc,"));
+      const inactiveNode = inactiveParent ?? (branch !== true && n.active === false ? node : undefined);
+      if (inactiveNode && !inactiveNpcs) return;
+      if (inactiveNode && npc) inactiveNpcs!.push({ roleKey: npc.RoleKey || n.name, node, inactiveNode });
       const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
       const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
       const key = reference.resourceKey || ((reference.spriteRef || reference.unitySprite) && n.name);
-      if (r && key && r.enabled !== false && !r.forceRenderingOff) {
+      if (!inactiveNode && r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
         const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
@@ -125,10 +132,9 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
         const selected = refs.filter(([ref, index]) => ref && index === choice.branch).at(-1);
         if (selected) activeBranch.set(selected[0], true);
       }
-      const npc = parts.find(c => c.__type?.startsWith("MOD_Data_Npc,"));
       const children = n.children ?? [];
-      for (const child of npc && models ? models.children(npc, children, missing, node) : children)
-        walk(child, names, hierarchy, activeBranch);
+      for (const child of !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children)
+        walk(child, names, hierarchy, activeBranch, inactiveNode);
     }
     for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
       walk(data?.[key]?.value, [key], [], new Map());

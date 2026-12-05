@@ -5,10 +5,10 @@ import { readFileSync } from "node:fs";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
 
-type PreviewMatch = { preview?: { image: string } | null };
+const rows = Type.Array(Type.Record(Type.String(), Type.Unknown()));
 type Matches = {
   unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number,
-  candidates?: PreviewMatch[], assetMatches?: PreviewMatch[], previews?: PreviewMatch[],
+  candidates?: Record<string, unknown>[], assetMatches?: Record<string, unknown>[], previews?: Record<string, unknown>[],
   image?: string, rooms?: Record<string, unknown>[], missing?: string[],
 };
 
@@ -27,7 +27,13 @@ export default function (pi: ExtensionAPI) {
       Type.String(),
       Type.Object({
         text: Type.String(),
-        rooms: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+        rooms: Type.Optional(rows),
+        kind: Type.String(),
+        candidates: Type.Optional(rows),
+        assetMatches: Type.Optional(rows),
+        previews: Type.Optional(rows),
+        definitionMatches: Type.Optional(Type.Number()),
+        resourceMatches: Type.Optional(Type.Number()),
         missing: Type.Array(Type.String()),
         preview: Type.Optional(
           Type.Object({
@@ -67,37 +73,28 @@ export default function (pi: ExtensionAPI) {
       } else if (kind === "room" && !result.image && result.previews?.length) {
         steps.push("Open the labeled PNG previews before choosing a room or scene object.");
       }
-      if (
-        kind === "item" &&
-        [...(result.candidates ?? []), ...(result.assetMatches ?? [])].some((row) => row.preview?.image)
-      ) {
-        steps.push("Open a candidate PNG from preview.image before selecting the icon.");
-      }
+      if (kind !== "room" && result.image)
+        steps.push("Open the candidate sheet with image(result.preview). Use the numbered list to identify each preview.");
       if (partial) steps.push("Inspect the listed sources or verify the appearance in game.");
       const text = boundedText(
-        status + "\n" + JSON.stringify(result),
+        status + "\n" + JSON.stringify(kind === "room" ? result : { previews: result.previews, ...result }),
         steps.length ? "NEXT: " + steps.join(" ") : undefined,
       );
-      if (kind === "room") {
-        const preview = result.image
-          ? {
-              type: "image" as const,
-              mimeType: "image/png" as const,
-              data: readFileSync(result.image).toString("base64"),
-            }
-          : undefined;
-        return {
-          content: [{ type: "text" as const, text }, ...(preview ? [preview] : [])],
-          structuredContent: {
-            text,
-            rooms: result.rooms ?? [],
-            missing: result.missing ?? [],
-            ...(preview ? { preview } : {}),
-          },
-          details: { ok: !partial, result },
-        };
-      }
-      return { content: [{ type: "text", text }], details: { ok: !partial, result } };
+      const preview = result.image ? {
+        type: "image" as const, mimeType: "image/png" as const, data: readFileSync(result.image).toString("base64"),
+      } : undefined;
+      return {
+        content: [{ type: "text" as const, text }, ...(preview ? [preview] : [])],
+        structuredContent: {
+          kind, text, missing: result.missing ?? result.unreadable,
+          ...(kind === "room" ? { rooms: result.rooms ?? [] } : {
+            candidates: result.candidates ?? [], assetMatches: result.assetMatches ?? [], previews: result.previews ?? [],
+            definitionMatches: result.definitionMatches, resourceMatches: result.resourceMatches,
+          }),
+          ...(preview ? { preview } : {}),
+        },
+        details: { ok: !partial, result },
+      };
     },
   });
 }

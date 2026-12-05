@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import { createHash } from "node:crypto";
-import { Resvg, initWasm } from "../.pi/vendor/resvg-wasm/index.mjs";
-import { cachePng, previewCatalog, type Preview } from "./asset-previews.ts";
+import { previewCatalog, type Preview } from "./asset-previews.ts";
+import { raster } from "./preview-raster.ts";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
-import { roomLayers, type RoomChoice, type SceneLayer } from "./room-layout.ts";
+import { roomLayers, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
 function spriteIdentity(layer: SceneLayer) {
@@ -16,46 +16,6 @@ function spriteIdentity(layer: SceneLayer) {
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const rounded = (n: number) => Math.round(n * 10000) / 10000;
-let wasm: Promise<void> | undefined;
-async function raster(svg: string) {
-  await (wasm ??= initWasm(readFileSync(new URL("../.pi/vendor/resvg-wasm/index_bg.wasm", import.meta.url))));
-  const fonts = [
-    join(process.env.WINDIR ?? "C:/Windows", "Fonts", "simhei.ttf"),
-    "/System/Library/Fonts/PingFang.ttc",
-    "/System/Library/Fonts/Supplemental/Songti.ttc",
-    "/System/Library/Fonts/STHeiti Light.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-  ];
-  const font = fonts.find(existsSync);
-  const engine = new Resvg(svg, {
-    imageRendering: 1,
-    font: {
-      fontBuffers: font ? [readFileSync(font)] : [],
-      defaultFontFamily: font?.includes("simhei")
-        ? "SimHei"
-        : font?.includes("PingFang")
-          ? "PingFang SC"
-          : font?.includes("Songti")
-            ? "Songti SC"
-            : font?.includes("STHeiti")
-              ? "Heiti SC"
-              : font?.includes("Noto")
-                ? "Noto Sans CJK SC"
-                : "DejaVu Sans",
-    },
-  });
-  try {
-    const img = engine.render();
-    try {
-      return cachePng(img.asPng());
-    } finally {
-      img.free();
-    }
-  } finally {
-    engine.free();
-  }
-}
 
 function placement(layer: SceneLayer, sprite: Sprite | undefined) {
   const g = sprite?.geometry;
@@ -229,13 +189,14 @@ export async function buildRoomPreviews(
   const layouts = [],
     seen = new Set<string>(),
     missing: string[] = [];
+  const inactiveNpcs: InactiveNpc[] = [];
   const roots = projectConfig ? roomConfigRoots(assets, projectConfig) : shippedConfigs(assets);
   const read = (file: string) => parseEs3(readFileSync(file, "utf8"));
   const projectCatalog = projectConfig ? previewCatalog(roots, read, [1001, 1004, 1006, 1018, 1020, 1021, 10002]) : undefined;
   const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
   try {
     for (const choice of choices) {
-      const layout = roomLayers(projectConfig ?? assets, choice, models),
+      const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined),
         layers = layout.layers;
       missing.push(...layout.missing);
       if (!layers.length && !detail) continue;
@@ -250,7 +211,7 @@ export async function buildRoomPreviews(
   } finally {
     models?.close();
   }
-  if (!layouts.length) return { rooms: [], missing };
+  if (!layouts.length) return { rooms: [], missing, inactiveNpcs };
   const types = [...new Set(layouts.flatMap(l => l.layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
   const catalog = projectCatalog ?? previewCatalog(roots, read, types);
   const sprites = new Map<string, Sprite>(),
@@ -320,5 +281,5 @@ export async function buildRoomPreviews(
         `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * rooms.length}" height="${h}">${panels.join("")}</svg>`,
       )
     : undefined;
-  return { image, rooms, resourceMatches: resources.size, missing: [...new Set(missing)] };
+  return { image, rooms, resourceMatches: resources.size, missing: [...new Set(missing)], inactiveNpcs };
 }

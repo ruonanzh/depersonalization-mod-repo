@@ -279,17 +279,22 @@ test("asset extension reads all three kinds and reports a missing game or unread
   await call("set-game-dir", f, {path: f.gameDir});
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
   const project = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
-  const hint = "NEXT: Open a candidate PNG from preview.image before selecting the icon.";
+  const hint = "NEXT: Open the candidate sheet with image(result.preview). Use the numbered list to identify each preview.";
   f.put(join(f.assets, "Game/Item/9.txt"), JSON.stringify({Data:{value:{
     ItemId:9, ItemName:{InputText:"Sample"}, IconPathReference:{ReferenceType:1004, Key:"glass"}
   }}}));
   assert.doesNotMatch((await query("item")).content[0].text, /NEXT:/);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
   f.put(join(project, "Texture/Item/glass.txt.rtview"), png);
-  assert.ok((await query("item")).content[0].text.endsWith(hint));
+  const item = await query("item");
+  assert.ok(item.content[0].text.endsWith(hint));
+  assert.deepEqual(item.structuredContent.preview, item.content[1]);
+  assert.equal(item.structuredContent.previews[0].uses[0].key, "glass");
+  assert.equal(item.structuredContent.candidates[0].id, 9);
   f.put(join(project, "Texture/Item/sample-spare.txt.rtview"), png);
   const assetOnly = await call("find-game-asset", f, {kind:"item", keywords:["spare"]});
   assert.equal(assetOnly.details.result.definitionMatches, 0);
+  assert.equal(assetOnly.structuredContent.previews[0].uses[0].key, "sample-spare");
   assert.ok(assetOnly.content[0].text.endsWith(hint));
   for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
   f.put(join(project, "Texture/SceneTexture/station_bg.txt.rtview"), png);

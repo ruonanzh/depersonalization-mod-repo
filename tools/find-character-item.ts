@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
+import { candidateSheet } from "./candidate-sheet.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
 import type { Preview } from "./asset-previews.ts";
@@ -171,5 +172,5 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
   }
   await fillGamePreviews(assets, missing, unreadable);
   return { source: assets, kind, definitionMatches: ordered.length, candidates,
-    resourceMatches: resources.length, assetMatches, unreadable };
+    resourceMatches: resources.length, assetMatches, unreadable, ...await candidateSheet(candidates, assetMatches, kind) };
 }

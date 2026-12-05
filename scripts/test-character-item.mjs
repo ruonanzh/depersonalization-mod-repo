@@ -50,7 +50,12 @@ test("NPC search joins a room alias to its scoped definition and separates model
   write(join(project, "Config/InternalConfigure.txt"), { ResourceReferenceConfigure: { value: {
     RoleModelAnimDatas: [{ Key: "Idle1", Path: "Resources/Texture/Charator/Test/first-frame", Ext: ".png" }],
   } } });
-  assert.equal((await run("character", "curator")).candidates[0].places[0].model.preview.image, frame);
+  const found = await run("character", "curator");
+  assert.equal(found.candidates[0].places[0].model.preview.image, frame);
+  assert.equal(found.previews[0].number, 1);
+  assert.equal(found.previews[0].image, frame);
+  assert.equal(found.previews[0].uses[0].object, "Curator");
+  assert.ok(readFileSync(found.image).length > 0);
 });
 
 test("item search extracts PNG previews, reports typed usage and excludes player directories", async t => {
@@ -68,7 +73,31 @@ test("item search extracts PNG previews, reports typed usage and excludes player
   assert.equal(output.definitionMatches, 1);
   assert.deepEqual(readFileSync(output.candidates[0].preview.image), png);
   assert.deepEqual(output.candidates[0].places.map(p => p.via).sort(), ["deleteItem", "grant", "required"]);
-  assert.equal((await run("item", "absent")).candidates.length, 0);
+  assert.equal(output.previews[0].uses[0].key, "part");
+  assert.ok(readFileSync(output.image).length > 0);
+  const none = await run("item", "absent");
+  assert.deepEqual(none.previews, []);
+  assert.equal(none.image, undefined);
+});
+
+test("preview lists NPCs disabled directly or by a parent within the selected branch", t => {
+  const { assets, write } = fixture(t);
+  const file = join(assets, "Room.txt");
+  const actor = (name, active) => ({ name, active, components: [{ __type: "MOD_Data_Npc,Assembly-CSharp", RoleKey: name }] });
+  const branch = (id, name) => ({
+    name, active: false, components: [{ __type: "Transform", _ES3Ref: id }],
+    children: [actor("Visible", true), actor("Hidden", false), { name: "Group", active: false, children: [actor("Child", true)] }],
+  });
+  write(file, { Design: { value: { name: "Root", components: [{ __type: "MapRoomDesignRoot,Assembly-CSharp",
+    Branchs: [{ _ES3Ref: "11" }, { _ES3Ref: "12" }] }], children: [branch("11", "Day"), branch("12", "Night")] } } });
+  for (const [index, name] of ["Day", "Night"].entries()) {
+    const rows = [], base = "Design/Root/" + name;
+    roomLayers(assets, { file, root: assets, branch: index }, undefined, rows);
+    assert.deepEqual(rows, [
+      { roleKey: "Hidden", node: base + "/Hidden", inactiveNode: base + "/Hidden" },
+      { roleKey: "Child", node: base + "/Group/Child", inactiveNode: base + "/Group" },
+    ]);
+  }
 });
 
 test("room previews keep distinct layouts and map a detail marker to the selected branch", async (t) => {

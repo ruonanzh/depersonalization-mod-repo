@@ -24,11 +24,14 @@ export default function (pi: ExtensionAPI) {
         const lines: string[] = [];
         if (result.path) {
           const partial = result.missing.length > 0;
-          status = partial ? "PARTIAL: Room preview saved with missing layers." : "PASS: Room preview saved.";
+          status = partial ? "PARTIAL: Room preview saved with missing layers."
+            : result.inactiveNpcs?.length ? "WARN: Room preview saved with inactive NPCs." : "PASS: Room preview saved.";
           next = partial ? "NEXT: Show the preview and tell the player which layers are missing." : undefined;
           const href = result.path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
           lines.push("![Room preview](" + href + ")");
         }
+        for (const npc of result.inactiveNpcs ?? [])
+          lines.push(`NPC ${npc.roleKey} at ${npc.node}: active: false at ${npc.inactiveNode}`);
         message = boundedText([status, ...lines, ...result.missing].join("\n"), next);
       }
       return { content: [{ type: "text", text: message }], details: result };

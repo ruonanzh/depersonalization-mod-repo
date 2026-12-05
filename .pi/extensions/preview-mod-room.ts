@@ -1,8 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { MOD_DIR_PARAMETER } from "../lib/native-project";
-import { previewRoom } from "../lib/project-room-preview";
-import { boundedText } from "../lib/tool-output";
+import { previewRoom, previewMessage } from "../lib/project-room-preview";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -32,31 +31,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await previewRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
-      let message = result.gameError;
-      if (!message) {
-        let status = "FAIL: No room preview was generated.";
-        let next: string | undefined = "NEXT: Check the room, branch, template, and sprite references.";
-        const lines: string[] = [];
-        if (result.path) {
-          const partial = result.missing.length > 0;
-          status = partial
-            ? "PARTIAL: Room preview saved with missing layers."
-            : result.inactiveNpcs?.length
-              ? "WARN: Room preview saved with inactive NPCs."
-              : "PASS: Room preview saved.";
-          next = partial ? "NEXT: Show the preview and tell the player which layers are missing." : undefined;
-          const href = result.path
-            .split("/")
-            .map(encodeURIComponent)
-            .join("/")
-            .replaceAll("(", "%28")
-            .replaceAll(")", "%29");
-          lines.push("![Room preview](" + href + ")");
-        }
-        for (const npc of result.inactiveNpcs ?? [])
-          lines.push(`NPC ${npc.roleKey} at ${npc.node}: active: false at ${npc.inactiveNode}`);
-        message = boundedText([status, ...lines, ...result.missing].join("\n"), next);
-      }
+      const message = previewMessage(result);
       const { preview, ...details } = result;
       const { moduleKey, roomKey, branchId } = params;
       return {

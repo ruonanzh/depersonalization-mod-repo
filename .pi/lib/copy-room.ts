@@ -13,6 +13,7 @@ import {
 } from "./native-project";
 import { gameNotReady, recordedGame } from "./native-runtime";
 import { runAssetWorker } from "./asset-worker";
+import { previewAfterSave } from "./project-room-preview";
 import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
@@ -241,6 +242,7 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
       signal,
     );
     if (!existing) await rename(join(lock, PROJECT_NAME), project);
+    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, moduleKey, roomKey, branchId:0}, signal);
     return {
       moduleKey,
       roomKey,
@@ -249,6 +251,7 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
       source: draft.source,
       sourceBranch: draft.branch,
       spawn: draft.spawn,
+      panorama,
     };
   } finally {
     await rm(lock, { recursive: true, force: true });

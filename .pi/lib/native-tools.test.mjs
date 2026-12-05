@@ -415,6 +415,51 @@ test("room edits preserve ES3 source tokens, rekey new objects, and reject misma
   assert.equal(result.structuredContent.roomStructure.nodes.find(n=>n.ref===spare._ES3Ref).localPosition.x,3);
 });
 
+test("place_npc registers an active character in design coordinates and preserves its ref on retry", async t => {
+  const f = fixture(t);
+  const parent = join(f.cwd, "your_mods", "npc_test");
+  const config = join(parent, "Project_Depersonal/Assets/Resources/Config");
+  f.put(join(config,"Game/Charator/custom.txt"), JSON.stringify({Data:{value:{
+    CharacterId:345,ModelPathReference:{ReferenceType:10002,Key:"TestPrefab"}}}}));
+  const roomFile = join(config, "GameModules/Shop/Room/Front.txt");
+  f.put(join(config,"GameModules/Shop/ModuleForm.txt"),'{"Module":{"value":{"ModuleKey":"Shop"}}}');
+  const transform = (id,goID,x,y) => ({__type:"Transform",_ES3Ref:id,goID,localPosition:{x,y,z:0},
+    localScale:{x:1,y:1,z:1},localRotation:{x:0,y:0,z:0,w:1}});
+  const common = {name:"Common",active:true,_ES3Ref:"3",transformID:"4",components:[
+    {...transform("4","3",5,1),parent:{_ES3Ref:"2"}}],children:[]};
+  f.put(roomFile, JSON.stringify({Room:{value:{RoomKey:"Front",NpcKeys:[]}},Design:{value:{
+    name:"DesignRoot",_ES3Ref:"1",transformID:"2",components:[transform("2","1",0,0),
+      {__type:"MapRoomDesignRoot,Assembly-CSharp",_ES3Ref:"5",goID:"1",Common:{_ES3Ref:"4"}}],children:[common]}}}));
+  const edit = await loadTool("edit-mod-room");
+  const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}]}};
+  const run = operations => edit.execute("qa",{modDir:parent,moduleKey:"Shop",roomKey:"Front",operations},undefined,undefined,ctx);
+  const op = {op:"place_npc",roleKey:"Tailor",roleConfigId:345,position:{x:1,y:2,z:0}};
+  const old = readFileSync(roomFile,"utf8");
+  await assert.rejects(run([op,{...op,roleConfigId:2147483648}]),/INVALID_NPC/);
+  assert.equal(readFileSync(roomFile,"utf8"),old);
+  const saved = (await run([op,op])).structuredContent;
+  assert.match(saved.text,/PASS: Room saved\./);
+  assert.match(saved.text,/PARTIAL: Room preview unavailable\./);
+  assert.equal(saved.changes[0].nodeRef,saved.changes[1].nodeRef);
+  assert.equal(saved.roomStructure.npcs.length,1);
+  const npc = saved.roomStructure.npcs[0];
+  assert.equal(npc.ref,saved.changes[0].nodeRef);
+  assert.deepEqual(npc.position,op.position);
+  assert.equal(npc.active,true);
+  assert.equal(npc.hideOnCreate,false);
+  assert.equal(npc.modelKey,"TestPrefab");
+  const data = JSON.parse(readFileSync(roomFile,"utf8"));
+  assert.deepEqual(data.Room.value.NpcKeys,["Tailor"]);
+  const child = data.Design.value.children[0].children[0];
+  assert.deepEqual(child.components[0].localPosition,{x:-4,y:1,z:0});
+  assert.equal(child.components[1].RoleConfigId,345);
+  assert.equal((await run(undefined)).content.length,1);
+  f.put(f.stateFile,JSON.stringify({gameDir:f.gameDir}));
+  const prior=readFileSync(roomFile,"utf8");
+  await assert.rejects(run([{...op,roleConfigId:987654}]),/CHARACTER_NOT_FOUND/);
+  assert.equal(readFileSync(roomFile,"utf8"),prior);
+});
+
 test("place_prop copies a visible sprite at room coordinates without copying gameplay", async t => {
   const f = fixture(t);
   const tool = await loadTool("edit-mod-room");

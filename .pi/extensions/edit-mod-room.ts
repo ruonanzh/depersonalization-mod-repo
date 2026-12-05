@@ -3,11 +3,15 @@ import { Type } from "typebox";
 import { editRoom } from "../lib/edit-room";
 import { MOD_DIR_PARAMETER } from "../lib/native-project";
 import { boundedText } from "../lib/tool-output";
+import { previewFields, roomSaveResult } from "../lib/room-save-result";
 
 const ref = Type.String({ pattern: "^-?[0-9]+$" });
 const position = Type.Object({ x: Type.Number(), y: Type.Number(), z: Type.Number() });
 const path = Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { minItems: 1 });
 const operation = Type.Union([
+  Type.Object({ op: Type.Literal("place_npc"), roleConfigId: Type.Integer({minimum:0, maximum:2147483647}),
+    roleKey: Type.String({minLength:1}), position, modelKey: Type.Optional(Type.String({minLength:1})),
+    overrideModelName: Type.Optional(Type.String({minLength:1})) }),
   Type.Object({ op: Type.Literal("place_prop"), nodeRef: ref, sourceRoomId: Type.Optional(Type.String({pattern: "^[a-f0-9]{24}$"})), name: Type.String({ minLength: 1 }), position }),
   Type.Object({ op: Type.Literal("move"), nodeRef: ref, position }),
   Type.Object({
@@ -26,7 +30,7 @@ export default function (pi: ExtensionAPI) {
     name: "edit_mod_room",
     label: "Edit Mod Room",
     description:
-      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs.",
+      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs. Use place_npc with roleConfigId, roleKey, and a room position. It places an active NPC and returns its nodeRef. A saved batch returns one room preview.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       moduleKey: Type.String({ minLength: 1 }),
@@ -42,9 +46,10 @@ export default function (pi: ExtensionAPI) {
       value: Type.Optional(Type.Unknown()),
       roomStructure: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
       changes: Type.Optional(Type.Array(Type.Object({ op: Type.String(), nodeRef: Type.Optional(Type.String()) }))),
+      ...previewFields,
     }),
     async execute(_id, params, signal, _update, ctx) {
-      const result = await editRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
+      const { panorama, ...result } = await editRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
       const text = ("gameError" in result && result.gameError) || (result.errors.length
         ? boundedText(
             ["FAIL: Room validation failed.", ...result.errors].join("\n"),
@@ -53,7 +58,7 @@ export default function (pi: ExtensionAPI) {
         : params.operations
           ? "PASS: Room saved."
           : "PASS: Room read.");
-      return { content: [{ type: "text", text }], structuredContent: { text, ...result }, details: result };
+      return roomSaveResult(text, result, panorama);
     },
   });
 }

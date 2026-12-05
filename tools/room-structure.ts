@@ -53,7 +53,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         }
         if (inPathfinding && type?.includes("Collider"))
           pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
-        if (type === "MOD_Data_Npc") npcs.push({ ...component, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
+        if (type === "MOD_Data_Npc") npcs.push({ ...component, key: c.Key || c.RoleKey, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
           modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
         const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];
         if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || tags.length || triggers.length)

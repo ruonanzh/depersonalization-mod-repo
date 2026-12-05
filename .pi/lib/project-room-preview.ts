@@ -14,6 +14,7 @@ import {
   projectTree,
 } from "./native-project";
 import { gameNotReady, recordedGame } from "./native-runtime";
+import { boundedText } from "./tool-output";
 
 async function savePreview(parent: string, moduleKey: string, filename: string, image: string, signal?: AbortSignal) {
   let dir = parent;
@@ -89,4 +90,33 @@ export async function previewRoom(
     preview,
     roomStructure: result.roomStructure,
   };
+}
+
+type Preview = Awaited<ReturnType<typeof previewRoom>>;
+
+export function previewMessage(result: Preview) {
+  if (result.gameError) return result.gameError;
+  if (!result.path) return boundedText(["FAIL: No room preview was generated.", ...result.missing].join("\n"),
+    "NEXT: Check the room, branch, template, and sprite references.");
+  const status = result.missing.length ? "PARTIAL: Room preview saved with missing layers."
+    : result.inactiveNpcs?.length ? "WARN: Room preview saved with inactive NPCs." : "PASS: Room preview saved.";
+  const href = result.path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
+  return boundedText([status, "![Room preview](" + href + ")", ...(result.inactiveNpcs ?? []).map(
+    npc => `NPC ${npc.roleKey} at ${npc.node}: active: false at ${npc.inactiveNode}`), ...result.missing].join("\n"),
+    result.missing.length ? "NEXT: Show the preview and tell the player which layers are missing." : undefined);
+}
+
+// Saving succeeded before this call. A render failure must not invite a second write.
+export async function previewAfterSave(cwd: string, entries: readonly unknown[], request: RoomRequest, signal?: AbortSignal) {
+  let result: Preview;
+  try {
+    result = await previewRoom(cwd, entries, request, signal);
+  } catch (error) {
+    result = {missing: [error instanceof Error ? error.message : String(error)]};
+  }
+  const {preview, path, missing, rendered, inactiveNpcs, roomStructure} = result;
+  const message = path ? previewMessage(result) : boundedText([
+    "PARTIAL: Room preview unavailable.", ...(result.gameError ? [result.gameError.split("\n")[0]] : []), ...missing
+  ].join("\n"), "NEXT: Run preview_mod_room to retry the preview.");
+  return {message, preview, path, missing, rendered, inactiveNpcs, roomStructure};
 }

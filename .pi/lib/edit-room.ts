@@ -8,7 +8,10 @@ import { spriteComponents, type readRoomProps } from "../../tools/room-props";
 import { runAssetWorker } from "./asset-worker";
 import { dependencies, applyWrites, type Write } from "./copy-room";
 import { gameNotReady, recordedGame } from "./native-runtime";
+import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
+import { parseEs3 } from "./es3";
+import { previewAfterSave } from "./project-room-preview";
 import {
   boundProjectParent,
   configDir,
@@ -23,6 +26,7 @@ type Data = Record<string, any>;
 type Path = (string | number)[];
 type Position = { x: number; y: number; z: number };
 export type RoomOperation =
+  | { op: "place_npc"; roleKey: string; roleConfigId: number; modelKey?: string; overrideModelName?: string; position: Position }
   | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
@@ -113,15 +117,39 @@ const unit = { x: 1, y: 1, z: 1 };
 const identity = { ...zero, w: 1 };
 type SourceProps = Map<string, ReturnType<typeof readRoomProps>>;
 
-function importParentPath(room: Data, branch: number): Path {
+function importParentPath(room: Data, branch: number, npc = false): Path {
   const design = room.Design?.value;
   const config = design?.components?.find((c: Data) => typeOf(c) === "MapRoomDesignRoot");
   const branches = designBranches(config, branch, new Map());
   const selected = design?.children?.findIndex((n: Data) => branches.get(n.transformID)?.selected);
   if (selected >= 0) return ["Design", "value", "children", selected];
-  if (room.Art?.value) return ["Art", "value"];
+  if (!npc && room.Art?.value) return ["Art", "value"];
   const common = design?.children?.findIndex((n: Data) => config?.Common?._ES3Ref && n.transformID === config.Common._ES3Ref);
+  if (npc && !(common >= 0)) throw new Error("INVALID_NPC_PARENT: The room needs a registered design branch or Common group.");
   return common >= 0 ? ["Design", "value", "children", common] : ["Design", "value"];
+}
+
+function parentAt(room: Data, path: Path) {
+  let parent = room[String(path[0])].value;
+  const ancestors = [transformOf(parent)!];
+  for (let i = 3; i < path.length; i += 2) {
+    parent = parent.children[path[i]];
+    ancestors.push(transformOf(parent)!);
+  }
+  return { parent, ancestors };
+}
+
+// Project definitions override installed definitions. Filenames can differ from CharacterId.
+async function characterRecord(roots: string[], id: number) {
+  for (const root of roots) {
+    const dir = join(root, "Game", "Charator");
+    const expected = join(dir, id + ".txt");
+    const files = tableFiles(dir).sort((a, b) => Number(b === expected) - Number(a === expected));
+    for (const file of files) {
+      const row = (parseEs3(await readFile(file, "utf8"))?.Data as { value?: Data })?.value;
+      if (row?.CharacterId === id) return row;
+    }
+  }
 }
 
 // Keep the source basis even for nested nonuniform scales and rotations. Unity
@@ -147,7 +175,7 @@ function spriteHierarchy(doc: ReturnType<typeof es3Document>, sprite: Data, sour
   return tree;
 }
 
-function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number, sources: SourceProps) {
+function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number, sources: SourceProps, characters: Map<number, Data>) {
   let room = doc.data;
   const allocate = createIds(room);
   const changes: { op: string; nodeRef?: string }[] = [];
@@ -250,6 +278,55 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       });
       room = replace(room, path, operation.value);
       changes.push({ op: operation.op });
+    } else if (operation.op === "place_npc") {
+      const { roleKey, roleConfigId, modelKey, overrideModelName, position } = operation;
+      safeInput(position);
+      if (!(room.Room.value.ArtBranchConfig?.length ? room.Room.value.ArtBranchConfig : [{BranchId: 0}])
+        .some((b: Data) => b.BranchId === branchId)) throw new Error("INVALID_BRANCH: Select a branch from this room.");
+      const structure = roomStructure({room}, branchId, []);
+      const matches = structure.npcs.filter(n => n.inPreviewBranch && n.roleKey === roleKey);
+      if (matches.length > 1 || (matches.length && matches[0].roleConfigId !== roleConfigId))
+        throw new Error("NPC_KEY_CONFLICT: The role key already identifies another NPC in this branch.");
+      const existing = matches.length ? locateNode(room, matches[0].ref) : undefined;
+      const parentPath = existing ? existing.path.slice(0, -2) : importParentPath(room, branchId, true);
+      const { parent, ancestors } = parentAt(room, parentPath);
+      if (!structure.nodes.some(n => n.ref === parent._ES3Ref && n.active && n.inPreviewBranch))
+        throw new Error("INVALID_NPC_PARENT: Select an active design group for the NPC.");
+      const local = positionInParent(position, ancestors);
+      if (!local) throw new Error("INVALID_TRANSFORM: The NPC parent cannot map the room position to local coordinates.");
+      const info = characters.get(roleConfigId)!;
+      const prefabKey = modelKey ?? ((!info.RoleModeName || info.RoleModeName === info.ModelPathReference?.Key) ? info.ModelPathReference?.Key : undefined);
+      const appearance = modelKey || overrideModelName || !existing ? {
+        Model: null, ModelRes: { ReferenceType: 10002, Key: overrideModelName ? null : prefabKey ?? null },
+        OverrideModelName: overrideModelName ?? null,
+      } : {};
+      const npc = existing?.node.components.find((c: Data) => typeOf(c) === "MOD_Data_Npc");
+      const key = npc?.Key || roleKey;
+      if (structure.npcs.some(n => n.inPreviewBranch && n.ref !== matches[0]?.ref &&
+        (n.key === key || n.key === roleKey || n.roleKey === key)))
+        throw new Error("NPC_KEY_CONFLICT: The NPC key is already registered in this branch.");
+      let ref: string;
+      if (existing) {
+        const tr = transformOf(existing.node);
+        room = replace(room, existing.path, doc.revise(existing.node, { active: true,
+          components: existing.node.components.map((c: Data) => c === tr ? doc.revise(c, {localPosition: local}) :
+            c === npc ? doc.revise(c, {IsHideCreate: false, ...appearance}) : c) }));
+        ref = existing.node._ES3Ref;
+      } else {
+        const added = newNode({ name: roleKey, active: true, layer: 0, tag: "Untagged", children: [], components: [
+          { __type: "Transform", localPosition: local, localRotation: identity, localScale: unit },
+          { __type: "MOD_Data_Npc,Assembly-CSharp", RoleKey: roleKey, RoleConfigId: roleConfigId, Key: key,
+            Type: 1, OriginDir: 1, IsHideCreate: false, SeekerLayer: 1, ...appearance,
+            PosData: { IsWorld: false, Pos: zero }, InteractivePosDatas: [], Trans_Nodes: [],
+            EventData: { Scenario: null, Search: null, RelationEvent: null, Triggers: [], Tags: { Tags: [], BaseContent: null } } },
+        ] }, parent);
+        room = replace(room, parentPath, doc.revise(parent, {children: [...(parent.children ?? []), added]}));
+        ref = added._ES3Ref;
+      }
+      const config = room.Room.value;
+      if (!config.NpcKeys?.includes(key)) room = replace(room, ["Room", "value"],
+        doc.revise(config, {NpcKeys: [...(config.NpcKeys ?? []), key]}));
+      changes.push({ op: operation.op, nodeRef: ref });
     } else if (operation.op === "place_prop") {
       safeInput(operation.position);
       const external = operation.sourceRoomId ? sources.get(operation.sourceRoomId)!.find(p => p.ref === operation.nodeRef) : undefined;
@@ -266,12 +343,7 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
         sprite = doc.revise(node, { components: spriteComponents(node, true), children: [] });
         parentPath = path.slice(0, -2);
       }
-      let parent = room[String(parentPath[0])].value;
-      const ancestors = [transformOf(parent)!];
-      for (let i = 3; i < parentPath.length; i += 2) {
-        parent = parent.children[parentPath[i]];
-        ancestors.push(transformOf(parent)!);
-      }
+      const { parent, ancestors } = parentAt(room, parentPath);
       const local = positionInParent(operation.position, ancestors);
       if (!local) throw new Error("INVALID_TRANSFORM: The source parent cannot map the room position to local coordinates.");
       const tree = external ? spriteHierarchy(doc, sprite, sourceParents, ancestors, operation.name) : sprite;
@@ -344,6 +416,23 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     refs.set(op.sourceRoomId, set);
   }
   const sources: SourceProps = new Map();
+  const characters = new Map<number, Data>();
+  for (const op of operations) {
+    if (op.op !== "place_npc") continue;
+    if (!op.roleKey.trim() || !Number.isInteger(op.roleConfigId) || op.roleConfigId < 0 || op.roleConfigId > 2147483647 ||
+        (op.modelKey && op.overrideModelName))
+      throw new Error("INVALID_NPC: Provide a role key, a valid character ID and at most one model override.");
+    const cached = characters.get(op.roleConfigId);
+    if (cached && (cached.CharacterId === op.roleConfigId || op.modelKey || op.overrideModelName)) continue;
+    const game = recordedGame(cwd);
+    const roots = game.ok ? roomConfigRoots(game.streamingAssets, root).reverse() : [root];
+    const record = await characterRecord(roots, op.roleConfigId);
+    if (!record && !(op.roleConfigId === 0 && (op.modelKey || op.overrideModelName))) {
+      if (!game.ok) return {file, errors: [], gameError: gameNotReady(game.reason)};
+      throw new Error("CHARACTER_NOT_FOUND: Select a character ID from the game or the bound project.");
+    }
+    characters.set(op.roleConfigId, record ?? {});
+  }
   let assets = "";
   if (refs.size) {
     const game = recordedGame(cwd);
@@ -367,7 +456,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   try {
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
-    const { room, changes } = patchRoom(doc, operations, branchId, sources);
+    const { room, changes } = patchRoom(doc, operations, branchId, sources, characters);
     const errors = roomReferenceErrors(room);
     if (errors.length) return { file, errors };
     const next = doc.encode(room);
@@ -384,7 +473,8 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
       for (const props of sources.values()) for (const prop of props) await dependencies(assets, root, prop, writes);
     }
     await applyWrites([...writes.values(), { file: location.file, bytes: Buffer.from(next), previous: Buffer.from(original) }], signal);
-    return { file, changes, roomStructure: roomStructure({ [file]: encoded }, branchId, []), errors: [] };
+    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, moduleKey, roomKey, branchId}, signal);
+    return { file, changes, roomStructure: roomStructure({ [file]: encoded }, branchId, []), errors: [], panorama };
   } finally {
     try {
       if (registryLocked) await rmdir(registryLock);

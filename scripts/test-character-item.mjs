@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
+import { renderProjectRoom } from "../tools/project-room-preview.ts";
 import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
 import { Resvg } from "../.pi/vendor/resvg-wasm/index.mjs";
 
@@ -153,6 +154,41 @@ test("room previews keep distinct layouts and map a detail marker to the selecte
   }
   await assert.rejects(findRoomContent(assets, [], "f".repeat(24)), /INVALID_ROOM_ID/);
   assert.deepEqual((await findRoomContent(assets, ["absent"])).rooms, []);
+});
+
+test("a finished room renders its own registered sprite and refreshes the panorama after an edit", async t => {
+  const { assets, write } = fixture(t);
+  const resources = join(dirname(assets), "your_mods", "museum", "Project_Depersonal/Assets/Resources");
+  const root = join(resources, "Config"), module = join(root, "GameModules/M");
+  write(join(module, "ModuleForm.txt"), { Module: { value: { ModuleKey: "展览" } } });
+  write(join(module, "Room/R.txt"), { Room: { value: { RoomKey: "展厅",
+    ArtBranchConfig: [{ BranchId: 2, BranchSceneKey: "Gallery" }] } } });
+  write(join(root, "Game/SceneTemplate/T.txt"), {
+    Data: { value: { TemplateName: "Gallery" } },
+    SceneTemplate: { value: { name: "Display case", components: [
+      { __type: "Transform", localPosition: { x: 0, y: 0, z: 0 } },
+      { __type: "UnityEngine.SpriteRenderer", size: { x: 1, y: 1 } },
+      { Config: { SpriteTexture: { Key: "case", ReferenceType: 1021 } } },
+    ] } },
+  });
+  write(join(root, "InternalConfigure.txt"), { ResourceReferenceConfigure: { value: {
+    SceneTextureDatas: [{ Key: "case", Path: "Resources/Texture/SceneTexture/case", Ext: ".png" }],
+  } } });
+  const params = { root, assets, moduleKey: "展览", roomKey: "展厅", branchId: 2 };
+  const sprite = join(resources, "Texture/SceneTexture/case.png");
+  async function repaint(red) {
+    write(sprite, Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(red, 35, 89, 255) })));
+    const r = await renderProjectRoom(params);
+    assert.deepEqual(r.missing, []);
+    assert.ok(r.rendered > 0);
+    const png = readFileSync(r.image);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 860]);
+    return png;
+  }
+  const original = await repaint(50);
+  assert.notDeepEqual(await repaint(200), original);
+  assert.deepEqual(await repaint(50), original);
+  assert.equal((await renderProjectRoom({ ...params, branchId: 0 })).image, undefined);
 });
 
 test("installed sprite pixels include cropped and compressed art and skip ambiguous names", {

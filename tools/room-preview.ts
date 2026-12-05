@@ -105,6 +105,7 @@ function panel(
   detail: boolean,
   number: number,
   terms: string[],
+  panorama: boolean,
 ) {
   const drawable = layers.flatMap((layer) => {
     const sprite = sprites.get(spriteIdentity(layer));
@@ -129,9 +130,10 @@ function panel(
     ymin = Math.min(...ys),
     ymax = Math.max(...ys);
   if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || xmax <= xmin || ymax <= ymin) return;
-  const scale = Math.min((width - 28) / (xmax - xmin), (height - 57) / (ymax - ymin));
+  const header = panorama ? 0 : 38;
+  const scale = Math.min((width - 28) / (xmax - xmin), (height - header - 19) / (ymax - ymin));
   const tx = (width - scale * (xmin + xmax)) / 2,
-    ty = 38 + (height - 38 + scale * (ymin + ymax)) / 2;
+    ty = header + (height - header + scale * (ymin + ymax)) / 2;
   const ids = new Map<string, string>(),
     defs: string[] = [],
     marks: string[] = [],
@@ -199,7 +201,8 @@ function panel(
   }
   const title = escape(choice.name || choice.scene || choice.roomId);
   const heading = (detail ? "" : number + ". ") + title + "  /  Branch " + choice.branch;
-  const svg = `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${tx} ${ty}) scale(${scale} ${-scale})">${art.join("")}</g>${marks.join("")}<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
+  const caption = panorama ? "" : `<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
+  const svg = `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${tx} ${ty}) scale(${scale} ${-scale})">${art.join("")}</g>${marks.join("")}${caption}`;
   const hits = objects.filter((o) =>
     terms.some((t) => (o.key + " " + o.node.split("/").at(-1)).toLowerCase().includes(t)),
   );
@@ -220,12 +223,13 @@ export async function buildRoomPreviews(
   choices: RoomChoice[],
   terms: string[],
   detail: boolean,
+  projectConfig?: string,
 ) {
   const layouts = [],
     seen = new Set<string>(),
     missing: string[] = [];
   for (const choice of choices) {
-    const layout = roomLayers(assets, choice),
+    const layout = roomLayers(projectConfig ?? assets, choice),
       layers = layout.layers;
     missing.push(...layout.missing);
     if (!layers.length && !detail) continue;
@@ -239,7 +243,9 @@ export async function buildRoomPreviews(
   }
   if (!layouts.length) return { rooms: [], missing };
   const types = [...new Set(layouts.flatMap(l => l.layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
-  const catalog = previewCatalog(shippedConfigs(assets), (f) => parseEs3(readFileSync(f, "utf8")), types);
+  const roots = shippedConfigs(assets);
+  if (projectConfig) roots.push(projectConfig);
+  const catalog = previewCatalog(roots, (f) => parseEs3(readFileSync(f, "utf8")), types);
   const sprites = new Map<string, Sprite>(),
     jobs = [];
   for (const { layers } of layouts)
@@ -270,8 +276,8 @@ export async function buildRoomPreviews(
       } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
     }
   await fillGamePreviews(assets, jobs, missing, true);
-  const w = detail ? 1200 : 460,
-    h = detail ? 860 : 390,
+  const w = detail || projectConfig ? 1200 : 460,
+    h = detail || projectConfig ? 860 : 390,
     rooms = [],
     panels = [],
     resources = new Set<string>(),
@@ -279,7 +285,7 @@ export async function buildRoomPreviews(
   for (const layout of layouts) {
     const { choice, layers } = layout,
       n = rooms.length + 1;
-    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms);
+    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig);
     missing.push(...layout.missing);
     if (!p && !detail) continue;
     if (p && renderedLayouts.has(p.signature)) continue;

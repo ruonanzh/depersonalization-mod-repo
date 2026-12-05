@@ -1,35 +1,16 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { Worker } from "node:worker_threads";
-import { resolve } from "node:path";
+import { runAssetWorker } from "../lib/asset-worker";
 import { readFileSync } from "node:fs";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
 
-type Kind = "room" | "character" | "item";
 type PreviewMatch = { preview?: { image: string } | null };
 type Matches = {
   unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number,
   candidates?: PreviewMatch[], assetMatches?: PreviewMatch[], previews?: PreviewMatch[],
   image?: string, rooms?: Record<string, unknown>[], missing?: string[],
 };
-
-function search(assets: string, kind: Kind, keywords: string[], signal?: AbortSignal, roomId?: string): Promise<Matches> {
-  signal?.throwIfAborted();
-  return new Promise((accept, reject) => {
-    const worker = new Worker(resolve(__dirname, "../../tools/find-game-asset-worker.ts"), {
-      workerData: { assets, kind, keywords, roomId },
-    });
-    const abort = () => { void worker.terminate(); reject(signal?.reason ?? new Error("SEARCH_CANCELLED")); };
-    signal?.addEventListener("abort", abort, { once: true });
-    worker.once("message", accept);
-    worker.once("error", error => reject(new Error("ASSET_SEARCH_FAILED: " + error.message)));
-    worker.once("exit", code => {
-      signal?.removeEventListener("abort", abort);
-      reject(new Error("ASSET_SEARCH_FAILED: Worker exited before returning results (" + code + ")."));
-    });
-  });
-}
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -71,7 +52,7 @@ export default function (pi: ExtensionAPI) {
           content: [{ type: "text", text: gameNotReady(game.reason) }],
           details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
         };
-      const result = await search(game.streamingAssets, kind, terms, signal, roomId);
+      const result = await runAssetWorker<Matches>({ assets: game.streamingAssets, kind, keywords: terms, roomId }, signal);
       const partial = result.unreadable.length > 0 || !!result.missing?.length;
       const status = result.unreadable.length
         ? "PARTIAL: Some source files could not be read."

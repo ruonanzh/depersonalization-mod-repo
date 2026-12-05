@@ -16,7 +16,7 @@ const jiti = require("jiti").createJiti(import.meta.url, {
 
 const files = [
   "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
-  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset",
+  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room",
 ];
 
 async function loadTool(file) {
@@ -71,10 +71,26 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   const tools = await Promise.all(files.map(loadTool));
   assert.deepEqual(tools.map(({ name }) => name), [
     "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
-    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset",
+    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room",
   ]);
   assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
+});
+
+test("room preview requires the bound project and returns no image link for a missing room", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const modDir = "your_mods/museum", parent = join(f.cwd, modDir);
+  f.put(join(parent, "Project_Depersonal/Assets/Resources/Config/GameModules/M/ModuleForm.txt"),
+    JSON.stringify({ Module: { value: { ModuleKey: "M" } } }));
+  const tool = await loadTool("preview-mod-room");
+  const run = entries => tool.execute("preview", { modDir, moduleKey: "M", roomKey: "Hall", branchId: 0 },
+    undefined, undefined, { cwd: f.cwd, sessionManager: { getEntries: () => entries } });
+  await assert.rejects(run([]), /MOD_DIRECTORY_REQUIRED/);
+  const result = await run([{ type: "custom", customType: "mod", data: { modPath: parent } }]);
+  assert.match(result.content[0].text, /^FAIL: No room preview was generated\./);
+  assert.doesNotMatch(result.content[0].text, /!\[/);
+  assert.equal(existsSync(join(parent, ".preview")), false);
 });
 
 test("path state is idempotent and read-only checks see a removed and restored marker", async (t) => {

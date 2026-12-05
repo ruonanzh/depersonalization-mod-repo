@@ -82,7 +82,7 @@ export async function boundProjectParent(
   return join(realWorkspace, "your_mods", name);
 }
 
-function isSafeSegment(name: string): boolean {
+export function isSafeSegment(name: string): boolean {
   // Mod and room keys become path segments in ModuleManager. Reject aliases that
   // also escape or change meaning when a project moves to Windows.
   return Boolean(name && !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(name) && !winDevices.test(name));

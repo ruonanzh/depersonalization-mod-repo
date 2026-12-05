@@ -135,7 +135,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       if (!data) throw new Error("INVALID_ROOM: The room or its scene template cannot be read.");
       roomRecords[relative(assets, file)] = data;
     }
-    return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, result.rooms[0]?.objects ?? []),
+    return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, result.rooms[0]?.objects ?? [], true),
       roomRecords, ...result, unreadable: [] };
   }
   const { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords } = scanRoomSources(assets, terms, roomId);
@@ -149,7 +149,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       else skipped.push(source);
     }
     const room = roomResult.rooms[0];
-    const structure = roomStructure(roomRecords, choice.branch, room?.objects ?? []);
+    const structure = roomStructure(roomRecords, choice.branch, room?.objects ?? [], true);
     return { source: assets, kind: "room", matches: 1, roomStructure: structure, roomRecords, ...roomResult, unreadable: skipped };
   }
   // Keep the image paths ahead of the potentially much longer search rows.

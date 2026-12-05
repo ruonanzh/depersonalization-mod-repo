@@ -8,18 +8,31 @@ export function es3Document(source: string, editable = false) {
   const ranges = new WeakMap<object, [number, number]>();
   const fields: Es3PropertyRanges | undefined = editable ? new WeakMap() : undefined;
   const originals = new WeakMap<object, RecordData>();
+  const fragments = new WeakMap<object, string>();
+  function readFragment(text: string): RecordData {
+    const record = parseEs3(text, undefined, ranges, fields);
+    if (!record) throw new Error("INVALID_ES3: Cannot read the imported record.");
+    function mark(value: unknown) {
+      if (!value || typeof value !== "object") return;
+      fragments.set(value, text);
+      Object.values(value).forEach(mark);
+    }
+    mark(record);
+    return record;
+  }
   const data: RecordData | undefined = parseEs3(source, undefined, ranges, fields);
   if (!data) throw new Error("INVALID_ES3: Cannot read the source record.");
   function encode(value: any, depth = 0, field?: string): string {
     if (value === null || typeof value !== "object")
       return typeof value === "string" ? quoteEs3String(value) : JSON.stringify(value);
     const span = ranges.get(value);
-    if (span) return source.slice(...span);
+    if (span) return (fragments.get(value) ?? source).slice(...span);
     const array = Array.isArray(value);
     const original = originals.get(value);
+    const originalText = original ? fragments.get(original) ?? source : source;
     function encodeField(key: string, child: unknown) {
       const field = original && Object.is(child, original[key]) && fields?.get(original)?.get(key);
-      return field ? source.slice(field[0], field[1]) : encode(child, depth + 1, key);
+      return field ? originalText.slice(field[0], field[1]) : encode(child, depth + 1, key);
     }
     const entries = array
       ? value.map((v, index) => encodeField(String(index), v))
@@ -29,7 +42,7 @@ export function es3Document(source: string, editable = false) {
             const start = original && fields?.get(original)?.get(key)?.[2];
             const bare =
               /^-?\d+$/.test(key) &&
-              (field === "ResourceMap" || (start !== undefined && /^[-0-9]$/.test(source[start])));
+              (field === "ResourceMap" || (start !== undefined && /^[-0-9]$/.test(originalText[start])));
             return (bare ? key : quoteEs3String(key)) + ": " + encodeField(key, child);
           });
     const pad = "\t".repeat(depth);
@@ -45,5 +58,5 @@ export function es3Document(source: string, editable = false) {
     originals.set(next, originals.get(original) ?? original);
     return next;
   }
-  return { data, encode, ranges, revise, reviseArray };
+  return { data, encode, ranges, revise, reviseArray, readFragment };
 }

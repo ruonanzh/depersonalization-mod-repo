@@ -4,6 +4,7 @@ import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
 import { buildRoomCopy } from "./copy-room.ts";
 import { resolveIndexedRoom, searchRoomPage } from "./room-search-index.ts";
+import { readRoomProps } from "./room-props.ts";
 
 const { assets, kind, keywords, roomId, page } = workerData;
 async function execute() {
@@ -20,9 +21,10 @@ async function execute() {
     return { stage: "detail", ...(await findRoomContent(assets, keywords, roomId, choice)) };
   }
   if (kind === "project-room") return renderProjectRoom(workerData);
-  if (kind === "copy-room") {
+  if (kind === "copy-room" || kind === "room-props") {
     const match = await resolveIndexedRoom(assets, roomId);
     if (match.summaryOnly) throw new Error("ROOM_TOO_LARGE: Select a room with full detail.");
+    if (kind === "room-props") return readRoomProps(match.choice, workerData.refs);
     return buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey, match.choice);
   }
   return findCharacterItem(assets, kind, keywords);

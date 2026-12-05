@@ -17,7 +17,7 @@ import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
 type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string };
-type Write = { file: string; bytes: Buffer; previous?: Buffer };
+export type Write = { file: string; bytes: Buffer; previous?: Buffer };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
 async function readExisting(file: string) {
@@ -99,8 +99,7 @@ const legacyLists: Record<number, string> = {
   10002: "RoleModelUnitDatas",
 };
 
-async function dependencies(assets: string, config: string, draft: Draft): Promise<Write[]> {
-  const writes = new Map<string, Write>();
+export async function dependencies(assets: string, config: string, draft: {root: string; template?: string; resourceRefs: Draft["resourceRefs"]}, writes = new Map<string, Write>()): Promise<Write[]> {
   async function include(src: string, dest: string) {
     const bytes = await readFile(src);
     const existing = writes.get(dest)?.bytes ?? (await readExisting(dest));
@@ -117,7 +116,8 @@ async function dependencies(assets: string, config: string, draft: Draft): Promi
   if (!registration) return [...writes.values()];
   const source = es3Document(registration.toString()).data.ResourceReferenceConfigure.value;
   const file = join(config, registryName);
-  const old = await readExisting(file);
+  const pending = writes.get(file);
+  const old = pending?.bytes ?? await readExisting(file);
   const doc = es3Document(
     old?.toString() ??
       '{"ResourceReferenceConfigure":{"__type":"ResourceReferenceConfigure,Assembly-CSharp","value":{}}}',
@@ -157,12 +157,12 @@ async function dependencies(assets: string, config: string, draft: Draft): Promi
   if (changed) {
     if (useMap) value.ResourceMap = map;
     const bytes = Buffer.from(doc.encode({ ...doc.data, ResourceReferenceConfigure: { ...wrapped, value } }));
-    writes.set(file, { file, bytes, previous: old });
+    writes.set(file, { file, bytes, previous: pending ? pending.previous : old });
   }
   return [...writes.values()];
 }
 
-async function applyWrites(writes: Write[], signal?: AbortSignal) {
+export async function applyWrites(writes: Write[], signal?: AbortSignal) {
   const applied: Write[] = [];
   try {
     for (const write of writes) {

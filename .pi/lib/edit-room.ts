@@ -1,9 +1,13 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rmdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, readFile, rmdir } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { findProjectRoom } from "../../tools/project-room-preview";
 import { roomStructure } from "../../tools/room-structure";
-import { positionInParent } from "../../tools/room-layout";
+import { designBranches, positionInParent } from "../../tools/room-layout";
+import { spriteComponents, type readRoomProps } from "../../tools/room-props";
+import { runAssetWorker } from "./asset-worker";
+import { dependencies, applyWrites, type Write } from "./copy-room";
+import { gameNotReady, recordedGame } from "./native-runtime";
 import { es3Document } from "./es3-document";
 import {
   boundProjectParent,
@@ -19,7 +23,7 @@ type Data = Record<string, any>;
 type Path = (string | number)[];
 type Position = { x: number; y: number; z: number };
 export type RoomOperation =
-  | { op: "place_prop"; nodeRef: string; name: string; position: Position }
+  | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
   | { op: "add"; parentRef: string; node: Data }
@@ -104,7 +108,46 @@ function createIds(room: Data) {
   };
 }
 
-function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number) {
+const zero = { x: 0, y: 0, z: 0 };
+const unit = { x: 1, y: 1, z: 1 };
+const identity = { ...zero, w: 1 };
+type SourceProps = Map<string, ReturnType<typeof readRoomProps>>;
+
+function importParentPath(room: Data, branch: number): Path {
+  const design = room.Design?.value;
+  const config = design?.components?.find((c: Data) => typeOf(c) === "MapRoomDesignRoot");
+  const branches = designBranches(config, branch, new Map());
+  const selected = design?.children?.findIndex((n: Data) => branches.get(n.transformID)?.selected);
+  if (selected >= 0) return ["Design", "value", "children", selected];
+  if (room.Art?.value) return ["Art", "value"];
+  const common = design?.children?.findIndex((n: Data) => config?.Common?._ES3Ref && n.transformID === config.Common._ES3Ref);
+  return common >= 0 ? ["Design", "value", "children", common] : ["Design", "value"];
+}
+
+// Keep the source basis even for nested nonuniform scales and rotations. Unity
+// cannot represent their composition as a single Transform in the general case.
+function spriteHierarchy(doc: ReturnType<typeof es3Document>, sprite: Data, sourceParents: Data[], targetParents: Data[], name: string) {
+  const basis: Data[] = [];
+  function append(q: Data, s: Data) {
+    if (q.x || q.y || q.z || s.x !== 1 || s.y !== 1 || s.z !== 1) basis.push({ localRotation: q, localScale: s });
+  }
+  for (const t of targetParents.slice(1).reverse()) {
+    const s = t.localScale, q = t.localRotation;
+    append(identity, { x: 1 / s.x, y: 1 / s.y, z: 1 / s.z });
+    append({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, unit);
+  }
+  for (const t of sourceParents) append(t.localRotation, t.localScale);
+  const tr = transformOf(sprite)!;
+  let tree = doc.revise(sprite, { name, components: sprite.components.map((c: Data) =>
+    c === tr ? doc.revise(c, { localPosition: zero }) : c) });
+  for (const axes of basis.reverse()) {
+    tree = { name: name + " (transform)", active: true, layer: sprite.layer ?? 0, tag: "Untagged",
+      components: [{ __type: "Transform", localPosition: zero, ...axes }], children: [tree] };
+  }
+  return tree;
+}
+
+function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number, sources: SourceProps) {
   let room = doc.data;
   const allocate = createIds(room);
   const changes: { op: string; nodeRef?: string }[] = [];
@@ -209,12 +252,21 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       changes.push({ op: operation.op });
     } else if (operation.op === "place_prop") {
       safeInput(operation.position);
-      const structure = roomStructure({ room }, branchId, []);
-      if (!structure.props.some(p => p.ref === operation.nodeRef))
-        throw new Error("INVALID_PROP: Select a visible sprite reference from roomStructure.props in this room and branch.");
-      const { node, path } = locateNode(room, operation.nodeRef);
-      const parentPath = path.slice(0, -2);
-      let parent = room[String(path[0])].value;
+      const external = operation.sourceRoomId ? sources.get(operation.sourceRoomId)!.find(p => p.ref === operation.nodeRef) : undefined;
+      let sprite: Data, parentPath: Path, sourceParents: Data[] = [];
+      if (external) {
+        const fragment = doc.readFragment(external.text);
+        sprite = fragment.sprite;
+        sourceParents = fragment.ancestors;
+        parentPath = importParentPath(room, branchId);
+      } else {
+        if (!roomStructure({ room }, branchId, []).props.some(p => p.ref === operation.nodeRef))
+          throw new Error("INVALID_PROP: Select a visible sprite reference from roomStructure.props in this room and branch.");
+        const { node, path } = locateNode(room, operation.nodeRef);
+        sprite = doc.revise(node, { components: spriteComponents(node, true), children: [] });
+        parentPath = path.slice(0, -2);
+      }
+      let parent = room[String(parentPath[0])].value;
       const ancestors = [transformOf(parent)!];
       for (let i = 3; i < parentPath.length; i += 2) {
         parent = parent.children[parentPath[i]];
@@ -222,13 +274,12 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       }
       const local = positionInParent(operation.position, ancestors);
       if (!local) throw new Error("INVALID_TRANSFORM: The source parent cannot map the room position to local coordinates.");
-      // A prop represents the selected sprite. Its colliders, scripts and children belong to the source.
-      const components = node.components.filter((c: Data) => c === transformOf(node) ||
-        typeOf(c) === "UnityEngine.SpriteRenderer" || c.Config?.SpriteTexture);
-      const sprite = doc.revise(node, { components, children: [] });
-      const added = newNode(sprite, parent, operation.name, local);
-      room = replace(room, [...parentPath, "children"], [...parent.children, added]);
-      changes.push({ op: operation.op, nodeRef: added._ES3Ref });
+      const tree = external ? spriteHierarchy(doc, sprite, sourceParents, ancestors, operation.name) : sprite;
+      const added = newNode(tree, parent, external ? undefined : operation.name, local);
+      room = replace(room, parentPath, doc.revise(parent, { children: [...(parent.children ?? []), added] }));
+      let visible = added;
+      while (visible.children.length) visible = visible.children[0];
+      changes.push({ op: operation.op, nodeRef: visible._ES3Ref });
     } else if (operation.op === "move") {
       safeInput(operation.position);
       const { node, path } = locateNode(room, operation.nodeRef);
@@ -284,6 +335,23 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
       errors: [],
     };
   }
+  const refs = new Map<string, Set<string>>();
+  for (const op of operations) {
+    if (op.op !== "place_prop" || op.sourceRoomId === undefined) continue;
+    if (!/^[a-f0-9]{24}$/.test(op.sourceRoomId)) throw new Error("INVALID_ROOM_ID: Use a roomId from find_game_asset.");
+    const set = refs.get(op.sourceRoomId) ?? new Set();
+    set.add(op.nodeRef);
+    refs.set(op.sourceRoomId, set);
+  }
+  const sources: SourceProps = new Map();
+  let assets = "";
+  if (refs.size) {
+    const game = recordedGame(cwd);
+    if (!game.ok) return { file, errors: [], gameError: gameNotReady(game.reason) };
+    assets = game.streamingAssets;
+    for (const [roomId, ids] of refs) sources.set(roomId, await runAssetWorker<ReturnType<typeof readRoomProps>>(
+      { kind: "room-props", assets, roomId, refs: [...ids] }, signal));
+  }
   const lock = join(
     parent,
     ".room-edit-" + createHash("sha256").update(location.file.toLowerCase()).digest("hex") + ".lock",
@@ -294,26 +362,32 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     throw new Error("ROOM_BUSY: Wait for the current edit and retry.");
   }
-  const temp = join(dirname(location.file), randomUUID() + ".tmp");
+  const registryLock = join(parent, ".copy-room.lock");
+  let registryLocked = false;
   try {
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
-    const { room, changes } = patchRoom(doc, operations, branchId);
+    const { room, changes } = patchRoom(doc, operations, branchId, sources);
     const errors = roomReferenceErrors(room);
     if (errors.length) return { file, errors };
     const next = doc.encode(room);
     const encoded = es3Document(next, true).data;
     const encodedErrors = roomReferenceErrors(encoded);
     if (encodedErrors.length) return { file, errors: encodedErrors };
-    await writeFile(temp, next, { flag: "wx" });
-    signal?.throwIfAborted();
-    if ((await readFile(location.file, "utf8")) !== original)
-      throw new Error("ROOM_CHANGED: Read the current room and retry.");
-    await rename(temp, location.file);
+    const writes = new Map<string, Write>();
+    if (sources.size) {
+      try { await mkdir(registryLock); registryLocked = true; }
+      catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        throw new Error("PROJECT_BUSY: Another room copy is in progress.");
+      }
+      for (const props of sources.values()) for (const prop of props) await dependencies(assets, root, prop, writes);
+    }
+    await applyWrites([...writes.values(), { file: location.file, bytes: Buffer.from(next), previous: Buffer.from(original) }], signal);
     return { file, changes, roomStructure: roomStructure({ [file]: encoded }, branchId, []), errors: [] };
   } finally {
     try {
-      await rm(temp, { force: true });
+      if (registryLocked) await rmdir(registryLock);
     } finally {
       await rmdir(lock);
     }

@@ -8,7 +8,7 @@ const ref = Type.String({ pattern: "^-?[0-9]+$" });
 const position = Type.Object({ x: Type.Number(), y: Type.Number(), z: Type.Number() });
 const path = Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { minItems: 1 });
 const operation = Type.Union([
-  Type.Object({ op: Type.Literal("place_prop"), nodeRef: ref, name: Type.String({ minLength: 1 }), position }),
+  Type.Object({ op: Type.Literal("place_prop"), nodeRef: ref, sourceRoomId: Type.Optional(Type.String({pattern: "^[a-f0-9]{24}$"})), name: Type.String({ minLength: 1 }), position }),
   Type.Object({ op: Type.Literal("move"), nodeRef: ref, position }),
   Type.Object({
     op: Type.Literal("clone"),
@@ -26,7 +26,7 @@ export default function (pi: ExtensionAPI) {
     name: "edit_mod_room",
     label: "Edit Mod Room",
     description:
-      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs.",
+      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       moduleKey: Type.String({ minLength: 1 }),
@@ -45,14 +45,14 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await editRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
-      const text = result.errors.length
+      const text = ("gameError" in result && result.gameError) || (result.errors.length
         ? boundedText(
             ["FAIL: Room validation failed.", ...result.errors].join("\n"),
             "NEXT: Correct the reported references and retry.",
           )
         : params.operations
           ? "PASS: Room saved."
-          : "PASS: Room read.";
+          : "PASS: Room read.");
       return { content: [{ type: "text", text }], structuredContent: { text, ...result }, details: result };
     },
   });

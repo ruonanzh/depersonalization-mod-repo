@@ -460,4 +460,55 @@ test("place_prop copies a visible sprite at room coordinates without copying gam
   assert.equal(copy.children.length,0);
   assert.notEqual(copy._ES3Ref,box._ES3Ref);
   assert.equal((await run(undefined)).structuredContent.roomStructure.interactions.length,1);
+
+  // Reuse the ref in a different source room: its sprite and its parent basis
+  // must come from the chosen room, even when the destination also has that ref.
+  await call("set-game-dir", f, { path:f.gameDir });
+  const resources = join(f.assets,"ExtraUGCProject/3149119351/Project_Depersonal/Assets/Resources");
+  const sourceConfig = join(resources,"Config");
+  const roomFile = join(sourceConfig,"GameModules/Hardware/Room/Counter.txt");
+  f.put(roomFile, JSON.stringify({Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"Counter",
+    ArtBranchConfig:[{BranchId:2,BranchSceneKey:"ShopArt"}]}}}));
+  const template = join(sourceConfig,"Game/SceneTemplate/ShopArt.txt");
+  box.components.push({__type:"MOD_Data_Node",Key:"DonorStory",EventData:{Tags:{Tags:[{}]}}},
+    {__type:"CustomSpriteRenderEditor",_ES3Ref:id(),goID:box._ES3Ref,Config:{SpriteTexture:{Key:"DonorBox",ReferenceType:1021}}});
+  box.components[1].opaqueWide = "BARE_INT";
+  const sourceText = JSON.stringify({Data:{value:{TemplateName:"ShopArt"}}, SceneTemplate:{value:root}})
+    .replace('"BARE_INT"','9223372036854775806');
+  f.put(template,sourceText);
+  const png = "Texture/SceneTexture/Toolbox.png", payload = Buffer.from([1,2,3]);
+  const registry = join(sourceConfig,"InternalConfigure.txt");
+  f.put(registry,'{"ResourceReferenceConfigure":{"value":{"ResourceMap":{1021:[{"Key":"DonorBox","Path":"Resources/Texture/SceneTexture/Toolbox","Ext":".png"}]}}}}');
+  f.put(join(resources,png),payload);
+  const {roomIdentity, positionInRoot} = await import("../../tools/room-layout.ts");
+  const external = {...op,sourceRoomId:roomIdentity(f.assets,roomFile,2)};
+  const prior = readFileSync(file,"utf8");
+  await assert.rejects(run([{...external,sourceRoomId:roomIdentity(f.assets,roomFile,1)}]),/INVALID_ROOM_ID/);
+  await assert.rejects(run([external,{...external,nodeRef:spawn._ES3Ref}]),/INVALID_PROP/);
+  assert.equal(readFileSync(file,"utf8"),prior);
+  const destination = join(parent,"Project_Depersonal/Assets/Resources");
+  f.put(join(destination,png),"conflict");
+  await assert.rejects(run([external]),/ASSET_CONFLICT/);
+  assert.equal(readFileSync(file,"utf8"),prior);
+  rmSync(join(destination,png));
+  const imported = await run([external]);
+  assert.match(imported.content[0].text,/^PASS/);
+  assert.deepEqual(readFileSync(join(destination,png)),payload);
+  assert.match(readFileSync(join(destination,"Config/InternalConfigure.txt"),"utf8"),/DonorBox/);
+  const fresh = imported.structuredContent.roomStructure.props.find(p=>p.ref===imported.structuredContent.changes[0].nodeRef);
+  assert.equal(fresh.resourceKey,"DonorBox");
+  assert.deepEqual(fresh.position,op.position);
+  const importedFile = readFileSync(file,"utf8");
+  assert.match(importedFile,/"opaqueWide"\s*:\s*9223372036854775806/);
+  assert.doesNotMatch(importedFile,/DonorStory/);
+  const group = JSON.parse(importedFile).Design.value.children.at(-1);
+  const leaf = group.children[0];
+  assert.equal(leaf._ES3Ref,fresh.ref);
+  assert.deepEqual(leaf.children,[]);
+  assert.deepEqual(leaf.components.map(c=>c.__type),["Transform","UnityEngine.SpriteRenderer","CustomSpriteRenderEditor"]);
+  for (const axis of [{x:1,y:0,z:0},{x:0,y:1,z:0}]) {
+    const tr = {...shelf.components[0],localPosition:op.position};
+    assert.deepEqual(positionInRoot(axis,[null,group.components[0],leaf.components[0]]),positionInRoot(axis,[null,tr]));
+  }
+  assert.equal(readFileSync(template,"utf8"),sourceText);
 });

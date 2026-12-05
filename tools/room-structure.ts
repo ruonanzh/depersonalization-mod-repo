@@ -6,7 +6,7 @@ type Path = (string | number)[];
 type Location = { source: string; path: Path };
 
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
-export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[]) {
+export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[], sourceRoom = false) {
   const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
@@ -17,7 +17,11 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       branchId: number | null, inPreviewBranch: boolean, parentActive: boolean, inPathfinding: boolean, gameplay: boolean) {
       if (!n) return;
       const parts = n.components ?? [];
-      gameplay ||= parts.some(c => /^(MOD_Data_|MOD_Extend_|GamePlayEvent\.|GamePlayTag\.)/.test(c.__type ?? "") || c.EventData || c.IsBornNode);
+      // The source picker can extract the sprite of an interactive prop. The
+      // bound room keeps its existing distinction between scenery and gameplay.
+      gameplay ||= parts.some(c => c.IsBornNode || (sourceRoom
+        ? /^(MOD_Data_Npc|MOD_Data_Door)(,|$)/.test(c.__type ?? "")
+        : /^(MOD_Data_|MOD_Extend_|GamePlayEvent\.|GamePlayTag\.)/.test(c.__type ?? "") || c.EventData));
       const transform = parts.find(c => c.__type?.split(",")[0] === "Transform");
       const scope = branches.get(transform?._ES3Ref);
       branchId = scope?.index ?? branchId;
@@ -41,7 +45,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           const sprite = sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig);
           const number = numbers.get(objectKey(source, node, n._ES3Ref));
           art.push({ ...component, ...sprite, number, enabled: c.enabled });
-          if ((path[0] === "Art" || path[0] === "Design") && path.length > 2 && active && !gameplay &&
+          if ((path[0] === "Art" || path[0] === "Design" || (sourceRoom && path[0] === "SceneTemplate")) && !inPathfinding && path.length > 2 && active && !gameplay &&
             n._ES3Ref && entry.position && (sprite.resourceKey || sprite.spriteRef) &&
             c.enabled !== false && !c.forceRenderingOff && (c.color?.a ?? 1) > 0) {
             props.push({ ...entry, ...sprite, number });

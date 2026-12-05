@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rmdir, rm, writeFile } from "node:fs/promises"
 import { dirname, join, relative } from "node:path";
 import { findProjectRoom } from "../../tools/project-room-preview";
 import { roomStructure } from "../../tools/room-structure";
+import { positionInParent } from "../../tools/room-layout";
 import { es3Document } from "./es3-document";
 import {
   boundProjectParent,
@@ -18,6 +19,7 @@ type Data = Record<string, any>;
 type Path = (string | number)[];
 type Position = { x: number; y: number; z: number };
 export type RoomOperation =
+  | { op: "place_prop"; nodeRef: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
   | { op: "add"; parentRef: string; node: Data }
@@ -102,7 +104,7 @@ function createIds(room: Data) {
   };
 }
 
-function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[]) {
+function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number) {
   let room = doc.data;
   const allocate = createIds(room);
   const changes: { op: string; nodeRef?: string }[] = [];
@@ -205,6 +207,28 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       });
       room = replace(room, path, operation.value);
       changes.push({ op: operation.op });
+    } else if (operation.op === "place_prop") {
+      safeInput(operation.position);
+      const structure = roomStructure({ room }, branchId, []);
+      if (!structure.props.some(p => p.ref === operation.nodeRef))
+        throw new Error("INVALID_PROP: Select a visible sprite reference from roomStructure.props in this room and branch.");
+      const { node, path } = locateNode(room, operation.nodeRef);
+      const parentPath = path.slice(0, -2);
+      let parent = room[String(path[0])].value;
+      const ancestors = [transformOf(parent)!];
+      for (let i = 3; i < parentPath.length; i += 2) {
+        parent = parent.children[parentPath[i]];
+        ancestors.push(transformOf(parent)!);
+      }
+      const local = positionInParent(operation.position, ancestors);
+      if (!local) throw new Error("INVALID_TRANSFORM: The source parent cannot map the room position to local coordinates.");
+      // A prop represents the selected sprite. Its colliders, scripts and children belong to the source.
+      const components = node.components.filter((c: Data) => c === transformOf(node) ||
+        typeOf(c) === "UnityEngine.SpriteRenderer" || c.Config?.SpriteTexture);
+      const sprite = doc.revise(node, { components, children: [] });
+      const added = newNode(sprite, parent, operation.name, local);
+      room = replace(room, [...parentPath, "children"], [...parent.children, added]);
+      changes.push({ op: operation.op, nodeRef: added._ES3Ref });
     } else if (operation.op === "move") {
       safeInput(operation.position);
       const { node, path } = locateNode(room, operation.nodeRef);
@@ -219,6 +243,10 @@ function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperatio
       if (operation.op === "clone") safeInput(operation.position);
       else safeInput(operation.node);
       const source = operation.op === "clone" ? locateNode(room, operation.nodeRef).node : operation.node;
+      if (operation.op === "clone") walk(source, (key, value) => {
+        if (key === "IsBornNode" && value === true)
+          throw new Error("INVALID_NODE: The clone contains a spawn point. Move the spawn or select a visible prop.");
+      });
       const added =
         operation.op === "clone"
           ? newNode(source, parent, operation.name, operation.position)
@@ -270,7 +298,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   try {
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
-    const { room, changes } = patchRoom(doc, operations);
+    const { room, changes } = patchRoom(doc, operations, branchId);
     const errors = roomReferenceErrors(room);
     if (errors.length) return { file, errors };
     const next = doc.encode(room);

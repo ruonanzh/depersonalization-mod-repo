@@ -7,16 +7,17 @@ type Location = { source: string; path: Path };
 
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[]) {
-  const nodes: Data[] = [], art: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
+  const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
   const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
   for (const [source, data] of Object.entries(records)) {
     if (data.PathFindScript) pathfinding.scripts.push({ source, path: ["PathFindScript", "value"] });
     function walk(n, path: Path, node: string, ancestors, branches: ReturnType<typeof designBranches>,
-      branchId: number | null, inPreviewBranch: boolean, parentActive: boolean, inPathfinding: boolean) {
+      branchId: number | null, inPreviewBranch: boolean, parentActive: boolean, inPathfinding: boolean, gameplay: boolean) {
       if (!n) return;
       const parts = n.components ?? [];
+      gameplay ||= parts.some(c => /^(MOD_Data_|MOD_Extend_|GamePlayEvent\.|GamePlayTag\.)/.test(c.__type ?? "") || c.EventData || c.IsBornNode);
       const transform = parts.find(c => c.__type?.split(",")[0] === "Transform");
       const scope = branches.get(transform?._ES3Ref);
       branchId = scope?.index ?? branchId;
@@ -37,8 +38,14 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         const type = c.__type?.split(",")[0];
         const component = { ...entry, type, path: [...path, "components", index] };
         if (type === "UnityEngine.SpriteRenderer") {
-          art.push({ ...component, ...sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig),
-            number: numbers.get(objectKey(source, node, n._ES3Ref)), enabled: c.enabled });
+          const sprite = sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig);
+          const number = numbers.get(objectKey(source, node, n._ES3Ref));
+          art.push({ ...component, ...sprite, number, enabled: c.enabled });
+          if ((path[0] === "Art" || path[0] === "Design") && path.length > 2 && active && !gameplay &&
+            n._ES3Ref && entry.position && (sprite.resourceKey || sprite.spriteRef) &&
+            c.enabled !== false && !c.forceRenderingOff && (c.color?.a ?? 1) > 0) {
+            props.push({ ...entry, ...sprite, number });
+          }
         }
         if (inPathfinding && type?.includes("Collider"))
           pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
@@ -52,12 +59,12 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       }
       branches = designBranches(parts.find(c => c.__type?.startsWith("MapRoomDesignRoot,")), branch, branches);
       for (const [i, child] of (n.children ?? []).entries())
-        walk(child, [...path, "children", i], node + "/" + child.name, hierarchy, branches, branchId, inPreviewBranch, active, inPathfinding);
+        walk(child, [...path, "children", i], node + "/" + child.name, hierarchy, branches, branchId, inPreviewBranch, active, inPathfinding, gameplay);
     }
     for (const key of ["SceneTemplate", "Art", "PathFind", "Design"]) {
       const root = data[key]?.value;
-      if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false);
+      if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false, false);
     }
   }
-  return { nodes, art, pathfinding, npcs, interactions };
+  return { nodes, art, props, pathfinding, npcs, interactions };
 }

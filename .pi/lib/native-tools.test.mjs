@@ -414,3 +414,50 @@ test("room edits preserve ES3 source tokens, rekey new objects, and reject misma
   assert.equal(spare.components[1].sprite._ES3Ref,"8000000000000000010");
   assert.equal(result.structuredContent.roomStructure.nodes.find(n=>n.ref===spare._ES3Ref).localPosition.x,3);
 });
+
+test("place_prop copies a visible sprite at room coordinates without copying gameplay", async t => {
+  const f = fixture(t);
+  const tool = await loadTool("edit-mod-room");
+  const parent = join(f.cwd, "your_mods", "prop_test");
+  const config = join(parent, "Project_Depersonal/Assets/Resources/Config/GameModules/M");
+  const file = join(config, "Room/R.txt");
+  const ctx = {cwd:f.cwd, sessionManager:{getEntries:()=>[{type:"custom", customType:"mod", data:{modPath:parent}}]}};
+  const run = operations => tool.execute("edit", {modDir:parent,moduleKey:"M",roomKey:"R",operations}, undefined, undefined, ctx);
+  let next = 9007199254740993n;
+  const id = () => String(next++);
+  function node(name, parentTransform, types = []) {
+    const goID = id(), transformID = id();
+    const tr = {__type:"Transform",_ES3Ref:transformID,goID,localPosition:{x:0,y:0,z:0},
+      localScale:{x:1,y:1,z:1},localRotation:{x:0,y:0,z:0,w:1},parent:{_ES3Ref:parentTransform}};
+    return {name,_ES3Ref:goID,transformID,children:[],components:[tr,...types.map(c=>({...c,_ES3Ref:id(),goID}))]};
+  }
+  const root = node("Root","0"), shelf = node("Shelf",root.transformID);
+  Object.assign(shelf.components[0], {localScale:{x:2,y:3,z:1},localPosition:{x:6,y:-2,z:0},
+    localRotation:{x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}});
+  const renderer = {__type:"UnityEngine.SpriteRenderer",sprite:{_ES3Ref:"9223372036854775800"}};
+  const box = node("Box",shelf.transformID,[renderer,{__type:"UnityEngine.BoxCollider2D"}]);
+  const spawn = node("Spawn",box.transformID,[{__type:"MOD_Data_Node",IsBornNode:true,Key:"SpawnPoint"},renderer]);
+  box.children.push(spawn);
+  shelf.children.push(box);
+  root.children.push(shelf);
+  f.put(join(config,"ModuleForm.txt"),JSON.stringify({Module:{value:{ModuleKey:"M"}}}));
+  f.put(file,JSON.stringify({Room:{value:{ModuleKey:"M",RoomKey:"R"}},Design:{value:root}}));
+  const before = readFileSync(file,"utf8");
+  const op = {op:"place_prop",nodeRef:box._ES3Ref,name:"Toolbox",position:{x:-3,y:2,z:4}};
+  const read = await run(undefined);
+  assert.deepEqual(read.structuredContent.roomStructure.props.map(p=>p.ref),[box._ES3Ref]);
+  assert.equal(read.structuredContent.roomStructure.interactions[0].ref,spawn._ES3Ref);
+  await assert.rejects(run([op,{...op,nodeRef:spawn._ES3Ref}]),/INVALID_PROP/);
+  await assert.rejects(run([{...op,op:"clone",nodeRef:spawn._ES3Ref,parentRef:root._ES3Ref}]),/spawn point/);
+  assert.equal(readFileSync(file,"utf8"),before);
+  const saved = await run([op]);
+  assert.equal(saved.content[0].text,"PASS: Room saved.");
+  const placed = saved.structuredContent.roomStructure.props.find(p=>p.ref===saved.structuredContent.changes[0].nodeRef);
+  for (const axis of ["x","y","z"]) assert.ok(Math.abs(placed.position[axis]-op.position[axis])<1e-10);
+  const copy = JSON.parse(readFileSync(file,"utf8")).Design.value.children[0].children[1];
+  assert.deepEqual(copy.components.map(c=>c.__type),["Transform","UnityEngine.SpriteRenderer"]);
+  assert.equal(copy.components[1].sprite._ES3Ref,renderer.sprite._ES3Ref);
+  assert.equal(copy.children.length,0);
+  assert.notEqual(copy._ES3Ref,box._ES3Ref);
+  assert.equal((await run(undefined)).structuredContent.roomStructure.interactions.length,1);
+});

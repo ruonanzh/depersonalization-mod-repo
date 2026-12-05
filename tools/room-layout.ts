@@ -68,6 +68,26 @@ export function positionInRoot(local, ancestors) {
 
 export type InactiveNpc = { roleKey: string; node: string; inactiveNode: string };
 
+// Invert the same parent transforms used by positionInRoot for preview coordinates.
+export function positionInParent(point: { x: number; y: number; z: number }, ancestors: Record<string, any>[]) {
+  let { x, y, z } = point;
+  for (const t of ancestors.slice(1)) {
+    const p = t?.localPosition, q = t?.localRotation, s = t?.localScale;
+    if (!p || !q || !s || !s.x || !s.y || !s.z) return;
+    x -= p.x;
+    y -= p.y;
+    z -= p.z;
+    // Unity serializes rotation as a unit quaternion. Apply its conjugate, then undo scaling.
+    const dx = 2 * (q.z * y - q.y * z);
+    const dy = 2 * (q.x * z - q.z * x);
+    const dz = 2 * (q.y * x - q.x * y);
+    x = (x + q.w * dx - q.y * dz + q.z * dy) / s.x;
+    y = (y + q.w * dy - q.z * dx + q.x * dz) / s.y;
+    z = (z + q.w * dz - q.x * dy + q.y * dx) / s.z;
+  }
+  if ([x, y, z].every(Number.isFinite)) return { x, y, z };
+}
+
 // ActiveBranch selects the last Transform registered for the chosen index.
 export function designBranches(design, branch: number, inherited: Map<string, { index: number; selected: boolean }>) {
   if (!design) return inherited;

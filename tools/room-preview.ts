@@ -5,12 +5,13 @@ import { Resvg, initWasm } from "../.pi/vendor/resvg-wasm/index.mjs";
 import { cachePng, previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseEs3 } from "../.pi/lib/es3.ts";
-import { shippedConfigs } from "./shipped-configs.ts";
+import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
+import { npcModelResolver } from "./room-npc-model.ts";
 import { roomLayers, type RoomChoice, type SceneLayer } from "./room-layout.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
 function spriteIdentity(layer: SceneLayer) {
-  return JSON.stringify([layer.root, layer.key, layer.sceneSprite.resourceType, layer.sceneSprite.resourceKey, layer.sceneSprite.spriteRef]);
+  return JSON.stringify([layer.root, layer.key, layer.sceneSprite]);
 }
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -228,24 +229,30 @@ export async function buildRoomPreviews(
   const layouts = [],
     seen = new Set<string>(),
     missing: string[] = [];
-  for (const choice of choices) {
-    const layout = roomLayers(projectConfig ?? assets, choice),
-      layers = layout.layers;
-    missing.push(...layout.missing);
-    if (!layers.length && !detail) continue;
-    const signature = createHash("sha256")
-      .update(JSON.stringify(layers.map(({ node, source, ref, ...appearance }) => appearance)))
-      .digest("hex");
-    if (seen.has(signature)) continue;
-    seen.add(signature);
-    layouts.push({ choice, layers, missing: layout.missing });
-    if (layouts.length === 3 || detail) break;
+  const roots = projectConfig ? roomConfigRoots(assets, projectConfig) : shippedConfigs(assets);
+  const read = (file: string) => parseEs3(readFileSync(file, "utf8"));
+  const projectCatalog = projectConfig ? previewCatalog(roots, read, [1001, 1004, 1006, 1018, 1020, 1021, 10002]) : undefined;
+  const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
+  try {
+    for (const choice of choices) {
+      const layout = roomLayers(projectConfig ?? assets, choice, models),
+        layers = layout.layers;
+      missing.push(...layout.missing);
+      if (!layers.length && !detail) continue;
+      const signature = createHash("sha256")
+        .update(JSON.stringify(layers.map(({ node, source, ref, ...appearance }) => appearance)))
+        .digest("hex");
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      layouts.push({ choice, layers, missing: layout.missing });
+      if (layouts.length === 3 || detail) break;
+    }
+  } finally {
+    models?.close();
   }
   if (!layouts.length) return { rooms: [], missing };
   const types = [...new Set(layouts.flatMap(l => l.layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
-  const roots = shippedConfigs(assets);
-  if (projectConfig) roots.push(projectConfig);
-  const catalog = previewCatalog(roots, (f) => parseEs3(readFileSync(f, "utf8")), types);
+  const catalog = projectCatalog ?? previewCatalog(roots, read, types);
   const sprites = new Map<string, Sprite>(),
     jobs = [];
   for (const { layers } of layouts)
@@ -254,7 +261,11 @@ export async function buildRoomPreviews(
       if (sprites.has(id)) continue;
       const target: Sprite = { preview: null };
       sprites.set(id, target);
-      const registered = l.sceneSprite.resourceKey && catalog.find(l.root, { ReferenceType: l.sceneSprite.resourceType ?? 1021, Key: l.sceneSprite.resourceKey });
+      const key = l.sceneSprite.resourceKey;
+      const type = l.sceneSprite.resourceType ?? 1021;
+      const file = key && projectCatalog?.effective.get(type + ":" + key);
+      if (file && (!file.toLowerCase().endsWith(".png") || !existsSync(file))) continue;
+      const registered = file ? { image: file, source: file } : !projectCatalog && key && catalog.find(l.root, { ReferenceType: type, Key: key });
       if (registered && registered.source.toLowerCase().endsWith(".png")) {
         const bytes = readFileSync(registered.image);
         if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;

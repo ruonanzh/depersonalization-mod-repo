@@ -6,9 +6,9 @@ export type Preview = { image: string, source: string, sprite?: string, pathId?:
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const folders = new Map([[1001, "Texture/HeadIcon"], [1004, "Texture/Item"], [1006, "Texture/Skill"],
-  [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"], [1021, "Texture/SceneTexture"]]);
+  [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"], [1021, "Texture/SceneTexture"], [1020, "Texture/MapBg"]]);
 const lists = new Map([[1001, "HeadIconResUnitDatas"], [1004, "ItemIconResUnitDaras"],
-  [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"]]);
+  [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"], [1020, "MapBgDatas"]]);
 
 export function cachePng(png: Uint8Array): string {
   const dir = join(tmpdir(), "depersonalization-asset-previews");
@@ -50,11 +50,13 @@ function previewPng(file: string) {
 export function previewCatalog(roots: string[], read: (file: string) => Record<string, any> | undefined, types = [1001, 1004, 1006, 1018, 10002]) {
   const shipped = new Map<string, string>();
   const registered = new Map<string, string>();
+  const effective = new Map<string, string>();
   const resources: { root: string, type: number, key: string, file: string }[] = [];
   for (const root of roots.slice(1)) {
     const owner = dirname(root);
     const reg = join(root, "InternalConfigure.txt");
     const data = existsSync(reg) ? read(reg)?.ResourceReferenceConfigure?.value : undefined;
+    const usesResourceMap = Object.keys(data?.ResourceMap ?? {}).length > 0;
     for (const [type, folder] of folders) {
       if (!types.includes(type)) continue;
       const directory = join(owner, folder);
@@ -68,18 +70,21 @@ export function previewCatalog(roots: string[], read: (file: string) => Record<s
           resources.push({ root: roots[0], key, type, file });
         }
       }
-      const entries = [...(data?.ResourceMap?.[type] ?? []), ...(data?.[lists.get(type)!] ?? [])];
+      const entries = data?.ResourceMap?.[type] ?? data?.[lists.get(type)!] ?? [];
       for (const entry of entries) {
         if (!entry.Key || !entry.Path?.startsWith("Resources/")) continue;
         const file = resolve(owner, entry.Path.slice(10) + (entry.Ext ?? ""));
-        if (!file.startsWith(owner + sep) || !existsSync(file)) continue;
+        if (!file.startsWith(owner + sep)) continue;
+        if (!usesResourceMap || data.ResourceMap[type])
+          effective.set(type + ":" + entry.Key, file);
+        if (!existsSync(file)) continue;
         const id = root + ":" + type + ":" + entry.Key;
         if (!registered.has(id)) resources.push({ root, type, key: entry.Key, file });
         registered.set(id, file);
       }
     }
   }
-  return { resources, find(root: string, ref?: { Key?: string, ReferenceType?: number }) {
+  return { resources, effective, find(root: string, ref?: { Key?: string, ReferenceType?: number }) {
     if (!ref?.Key) return;
     const id = ref.ReferenceType + ":" + ref.Key;
     const file = registered.get(root + ":" + id) ?? shipped.get(id);

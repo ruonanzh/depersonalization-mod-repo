@@ -3,6 +3,7 @@ import { relative } from "node:path";
 import { createHash } from "node:crypto";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
+import { prefabSprite, type npcModelResolver } from "./room-npc-model.ts";
 
 export type RoomChoice = {
   roomId: string;
@@ -65,7 +66,7 @@ export function positionInRoot(local, ancestors) {
   return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
 }
 
-export function roomLayers(assets: string, choice: RoomChoice) {
+export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
@@ -82,8 +83,8 @@ export function roomLayers(assets: string, choice: RoomChoice) {
       const node = names.join("/");
       const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
-      const reference = sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
-      const key = reference.resourceKey || (reference.spriteRef && n.name);
+      const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
+      const key = reference.resourceKey || ((reference.spriteRef || reference.unitySprite) && n.name);
       if (r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
@@ -107,7 +108,7 @@ export function roomLayers(assets: string, choice: RoomChoice) {
             flipY: !!r.flipY,
             pivot: cfg?.IsCustomPivot ? cfg.SpritePivot : undefined,
             size: cfg?.StartSpriteSize ?? r.size,
-            drawMode: cfg?.RenderDrawMode ?? 0,
+            drawMode: cfg?.RenderDrawMode ?? r.drawMode ?? 0,
             masked: !!r.maskInteraction,
             alpha: color.a,
             tint: [color.r, color.g, color.b],
@@ -124,7 +125,10 @@ export function roomLayers(assets: string, choice: RoomChoice) {
         const selected = refs.filter(([ref, index]) => ref && index === choice.branch).at(-1);
         if (selected) activeBranch.set(selected[0], true);
       }
-      for (const child of n.children ?? []) walk(child, names, hierarchy, activeBranch);
+      const npc = parts.find(c => c.__type?.startsWith("MOD_Data_Npc,"));
+      const children = n.children ?? [];
+      for (const child of npc && models ? models.children(npc, children, missing, node) : children)
+        walk(child, names, hierarchy, activeBranch);
     }
     for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
       walk(data?.[key]?.value, [key], [], new Map());

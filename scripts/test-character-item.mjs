@@ -8,6 +8,8 @@ import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
 import { renderProjectRoom } from "../tools/project-room-preview.ts";
+import { roomLayers } from "../tools/room-layout.ts";
+import { npcModelResolver } from "../tools/room-npc-model.ts";
 import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
 import { Resvg } from "../.pi/vendor/resvg-wasm/index.mjs";
 
@@ -176,8 +178,11 @@ test("a finished room renders its own registered sprite and refreshes the panora
   } } });
   const params = { root, assets, moduleKey: "展览", roomKey: "展厅", branchId: 2 };
   const sprite = join(resources, "Texture/SceneTexture/case.png");
+  function encodePixel(red) {
+    return Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(red, 35, 89, 255) }));
+  }
   async function repaint(red) {
-    write(sprite, Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(red, 35, 89, 255) })));
+    write(sprite, encodePixel(red));
     const r = await renderProjectRoom(params);
     assert.deepEqual(r.missing, []);
     assert.ok(r.rendered > 0);
@@ -188,7 +193,54 @@ test("a finished room renders its own registered sprite and refreshes the panora
   const original = await repaint(50);
   assert.notDeepEqual(await repaint(200), original);
   assert.deepEqual(await repaint(50), original);
+  const dlc = join(assets, "DLCUGCProject", "Another", "Project_Depersonal/Assets/Resources");
+  const registry = join(root, "InternalConfigure.txt");
+  const dlcSprite = join(dlc, "Texture/SceneTexture/case.png");
+  write(dlcSprite, encodePixel(17));
+  write(join(dlc, "Config/InternalConfigure.txt"), readFileSync(registry));
+  assert.deepEqual(readFileSync((await renderProjectRoom(params)).image), original);
+  rmSync(sprite);
+  const broken = await renderProjectRoom(params);
+  assert.equal(broken.rendered, 0);
+  assert.ok(broken.missing.some(s => s.includes("case")));
+  rmSync(registry);
+  const fromDlc = readFileSync((await renderProjectRoom(params)).image);
+  assert.notDeepEqual(fromDlc, original);
+  write(dlcSprite, encodePixel(50));
+  assert.deepEqual(readFileSync((await renderProjectRoom(params)).image), original);
   assert.equal((await renderProjectRoom({ ...params, branchId: 0 })).image, undefined);
+});
+
+test("room NPCs use the selected prefab or configured idle, preserve its shadow and respect visibility", {
+  skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+}, async t => {
+  const { assets: scratch, write } = fixture(t);
+  const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
+  const models = npcModelResolver(assets, [assets], new Map());
+  t.after(() => models.close());
+  const file = join(scratch, "Room.txt");
+  const choice = { file, root: scratch, branch: 0, template: false };
+  function layout(fields) {
+    write(file, { Design: { value: { name: "Actor", components: [
+      { __type: "Transform" }, { __type: "MOD_Data_Npc,Assembly-CSharp", OriginDir: 1, ...fields },
+    ] } } });
+    return roomLayers(scratch, choice, models);
+  }
+  const model = { ModelRes: { Key: "Model_NPC_121" } };
+  for (const fields of [model, { ...model, OverrideModelName: "Model_NPC_129" }]) {
+    const { layers, missing } = layout(fields);
+    assert.deepEqual(missing, []);
+    assert.equal(layers.length, 2);
+    const jobs = layers.map(layer => ({ key: layer.key, scene: layer.sceneSprite, target: { preview: null } }));
+    await fillGamePreviews(assets, jobs, missing, true);
+    assert.deepEqual(missing, []);
+    assert.deepEqual(jobs.map(j => j.target.preview?.sprite), ["text_player_shadow",
+      fields.OverrideModelName ? "Shangbannv_Idle_1_300" : "Wensente_Idle_1_300"]);
+  }
+  assert.deepEqual(layout({ ...model, IsHideCreate: true }), { layers: [], missing: [] });
+  const unknown = layout({ ModelRes: { Key: "__missing_role_model__" } });
+  assert.equal(unknown.layers.length, 0);
+  assert.ok(unknown.missing.some(s => s.includes("__missing_role_model__")));
 });
 
 test("installed sprite pixels include cropped and compressed art and skip ambiguous names", {

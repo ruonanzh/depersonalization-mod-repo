@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 
-export type SceneSprite = { resourceType?: number; resourceKey?: string; spriteRef?: string };
+export type SceneSprite = { resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string } };
 export type UnityPointer = { m_FileID: number; m_PathID: bigint };
 
 export function sceneSprite(
@@ -23,10 +23,10 @@ export function registrationId(scene?: SceneSprite) {
 }
 
 // ResourceLibraryData.LoadMapReference appends in list order. GetResourceData searches from the end.
-export function sceneResourcePaths(assets: string, wanted: Set<string>) {
+export function sceneResourcePaths(assets: string, wanted: Set<string> | number) {
   const paths = new Map<string, string>();
   const file = join(assets, "InternalConfigure.txt");
-  if (!wanted.size || !existsSync(file)) return paths;
+  if ((typeof wanted !== "number" && !wanted.size) || !existsSync(file)) return paths;
   type Entry = { Key: string; Path: string };
   const configure = parseEs3(readFileSync(file, "utf8"))?.ResourceReferenceConfigure as
     | {
@@ -36,6 +36,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string>) {
           ItemIconResUnitDaras?: Entry[];
           RoleModelAnimDatas?: Entry[];
           MapBgDatas?: Entry[];
+          RoleModelUnitDatas?: Entry[];
         };
       }
     | undefined;
@@ -48,11 +49,12 @@ export function sceneResourcePaths(assets: string, wanted: Set<string>) {
         1004: data.ItemIconResUnitDaras,
         1018: data.RoleModelAnimDatas,
         1020: data.MapBgDatas,
+        10002: data.RoleModelUnitDatas,
       };
   for (const [type, entries] of Object.entries(tables)) {
     for (const { Key, Path } of entries ?? []) {
       const id = type + ":" + Key;
-      if (wanted.has(id) && Path) paths.set(id, Path);
+      if ((typeof wanted === "number" ? Number(type) === wanted : wanted.has(id)) && Path) paths.set(id, Path);
     }
   }
   return paths;

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-export type Preview = { image: string, source: string, sprite?: string };
+export type Preview = { image: string, source: string, sprite?: string, pathId?: string };
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const folders = new Map([[1001, "Texture/HeadIcon"], [1004, "Texture/Item"], [1006, "Texture/Skill"],

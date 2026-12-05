@@ -9,6 +9,9 @@ import { shippedConfigs } from "./shipped-configs.ts";
 import { roomLayers, type RoomChoice, type SceneLayer } from "./room-layout.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
+function spriteIdentity(layer: SceneLayer) {
+  return JSON.stringify([layer.root, layer.key, layer.sceneSprite.resourceType, layer.sceneSprite.resourceKey, layer.sceneSprite.spriteRef]);
+}
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const rounded = (n: number) => Math.round(n * 10000) / 10000;
@@ -103,10 +106,10 @@ function panel(
   number: number,
   terms: string[],
 ) {
-  const id = (l: SceneLayer) => l.root + ":" + l.key;
   const drawable = layers.flatMap((layer) => {
-    const p = placement(layer, sprites.get(id(layer)));
-    if (!p || layer.masked || layer.drawMode !== 0) {
+    const sprite = sprites.get(spriteIdentity(layer));
+    const p = placement(layer, sprite);
+    if (!sprite?.preview || !p || layer.masked || layer.drawMode !== 0) {
       const reason = !p
         ? "sprite or placement unavailable"
         : layer.masked
@@ -115,7 +118,7 @@ function panel(
       missing.push(`${layer.source}#${layer.ref ?? layer.node}: ${layer.key} (${reason})`);
       return [];
     }
-    return [{ layer, p }];
+    return [{ layer, p, sprite: sprite.preview }];
   });
   if (!drawable.length) return;
   const points = drawable.flatMap((o) => o.p.corners);
@@ -142,9 +145,10 @@ function panel(
     x: number;
     y: number;
     preview: string;
+    spritePathId?: string;
   }[] = [];
   const marked: number[][] = [];
-  for (const { layer, p } of drawable) {
+  for (const { layer, p, sprite } of drawable) {
     let imageId = ids.get(p.image);
     if (!imageId) {
       imageId = "s" + number + "_" + ids.size;
@@ -168,13 +172,14 @@ function panel(
     const index = objects.length + 1;
     objects.push({
       number: index,
-      key: layer.key,
+      key: layer.sceneSprite.resourceKey ?? sprite.sprite ?? layer.key,
       node: layer.node,
       ref: layer.ref,
       source: layer.source,
       x: rounded(layer.matrix[4]),
       y: rounded(layer.matrix[5]),
       preview: p.image,
+      spritePathId: sprite.pathId,
     });
     if (detail) {
       const x = tx + scale * p.center[0],
@@ -233,17 +238,18 @@ export async function buildRoomPreviews(
     if (layouts.length === 3 || detail) break;
   }
   if (!layouts.length) return { rooms: [], missing };
-  const catalog = previewCatalog(shippedConfigs(assets), (f) => parseEs3(readFileSync(f, "utf8")), [1021]);
+  const types = [...new Set(layouts.flatMap(l => l.layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
+  const catalog = previewCatalog(shippedConfigs(assets), (f) => parseEs3(readFileSync(f, "utf8")), types);
   const sprites = new Map<string, Sprite>(),
     jobs = [];
   for (const { layers } of layouts)
     for (const l of layers) {
-      const id = l.root + ":" + l.key;
+      const id = spriteIdentity(l);
       if (sprites.has(id)) continue;
       const target: Sprite = { preview: null };
       sprites.set(id, target);
-      const registered = catalog.find(l.root, { ReferenceType: 1021, Key: l.key });
-      if (registered?.source.toLowerCase().endsWith(".png")) {
+      const registered = l.sceneSprite.resourceKey && catalog.find(l.root, { ReferenceType: l.sceneSprite.resourceType ?? 1021, Key: l.sceneSprite.resourceKey });
+      if (registered && registered.source.toLowerCase().endsWith(".png")) {
         const bytes = readFileSync(registered.image);
         if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;
         const w = bytes.readUInt32BE(16),
@@ -261,7 +267,7 @@ export async function buildRoomPreviews(
           offsetX: 0,
           offsetY: 0,
         };
-      } else jobs.push({ key: l.key, target });
+      } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
     }
   await fillGamePreviews(assets, jobs, missing, true);
   const w = detail ? 1200 : 460,

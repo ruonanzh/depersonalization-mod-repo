@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { createHash } from "node:crypto";
 import { parseEs3 } from "../.pi/lib/es3.ts";
+import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
 
 export type RoomChoice = {
   roomId: string;
@@ -17,6 +18,7 @@ export type RoomChoice = {
 };
 export type Matrix = [number, number, number, number, number, number];
 export type SceneLayer = {
+  sceneSprite: SceneSprite;
   key: string;
   node: string;
   source: string;
@@ -80,8 +82,8 @@ export function roomLayers(assets: string, choice: RoomChoice) {
       const node = names.join("/");
       const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
-      const spriteRef = r?.sprite?._ES3Ref;
-      const key = cfg?.SpriteTexture?.Key || (spriteRef && String(spriteRef) !== "0" && n.name);
+      const reference = sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
+      const key = reference.resourceKey || (reference.spriteRef && n.name);
       if (r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
@@ -91,6 +93,7 @@ export function roomLayers(assets: string, choice: RoomChoice) {
         else if (color.a > 0)
           layers.push({
             key,
+            sceneSprite:reference,
             node,
             source,
             root: choice.root,

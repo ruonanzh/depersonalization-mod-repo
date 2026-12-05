@@ -175,3 +175,49 @@ test("installed sprite pixels include cropped and compressed art and skip ambigu
     assert.equal(hash, wanted.get(key), key);
   }
 });
+
+test(
+  "scene sprites use registered paths, serialized ES3 IDs, then unique names",
+  {
+    skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+  },
+  async () => {
+    // Steam build 21475384. Three registered names each occur twice in resources.assets.
+    const requests = [
+      { key: "chandelier_1", scene: { resourceKey: "chandelier_1" }, expected: ["chandelier_1", "141187"] },
+      {
+        key: "luxury_table_5",
+        scene: { resourceKey: "luxury_table_5" },
+        expected: ["luxury_table_5", "141836"],
+      },
+      {
+        key: "bookshelf_1",
+        scene: { resourceKey: "bookshelf_1", spriteRef: "3793045889970964279" },
+        expected: ["bookshelf_1", "124892"],
+      },
+      { key: "same node name", scene: { spriteRef: "3793045889970964279" }, expected: ["tape_1", "133248"] },
+      { key: "same node name", scene: { spriteRef: "6333402199046670309" }, expected: ["tape_2", "137388"] },
+      {
+        key: "chandelier_1",
+        scene: { resourceType: 1004, resourceKey: "chandelier_1", spriteRef: "6333402199046670309" },
+        expected: ["tape_2", "137388"],
+      },
+      {
+        key: "unused alias",
+        scene: { resourceKey: "unused alias", spriteRef: "6333402199046670309" },
+        expected: ["tape_2", "137388"],
+      },
+      { key: "tape_1", scene: {}, expected: ["tape_1", "133248"] },
+      { key: "bookshelf_1", scene: {}, expected: null },
+      { key: "no such object", scene: { spriteRef: "-1" }, expected: null },
+    ];
+    const jobs = requests.map((request) => ({ ...request, target: { preview: null } }));
+    const errors = [];
+    await fillGamePreviews(process.env.DEPERSONALIZATION_STREAMING_ASSETS, jobs, errors, true);
+    assert.deepEqual(errors, []);
+    for (const { target, expected } of jobs) {
+      assert.deepEqual(target.preview && [target.preview.sprite, target.preview.pathId], expected);
+      if (expected) assert.ok(target.geometry?.width > 0 && readFileSync(target.preview.image).length > 0);
+    }
+  },
+);

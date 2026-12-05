@@ -6,8 +6,10 @@ import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
 import { positionInRoot, roomIdentity, type RoomChoice } from "./room-layout.ts";
+import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
 
 type Layer = {
+  scene: SceneSprite,
   object: string, path: string[], spriteKey: string, matchedBy: "spriteKey" | "objectName",
   role: "background" | "object", file: string, root: string,
 };
@@ -50,14 +52,16 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       const active = enabled && node.active !== false;
       const transform = components.find(c => c.__type?.split(",")[0] === "Transform");
       const localPosition = transform?.localPosition;
-      const sprite = components.find(c => c.Config?.SpriteTexture)?.Config.SpriteTexture;
+      const cfg = components.find(c => c.Config?.SpriteTexture)?.Config;
+      const sprite = cfg?.SpriteTexture;
       const renderer = components.find(c => c.__type?.includes("SpriteRenderer"));
       const event = components.find(c => c.__type?.startsWith("MOD_Data_"));
-      const typedKey = sprite?.ReferenceType === 1021 && sprite.Key;
-      const spriteKey = typedKey || (!sprite?.Key && renderer?.sprite?._ES3Ref && node.name);
+      const scene = sceneSprite(sprite, renderer?.sprite?._ES3Ref, cfg?.EffectSetConfig);
+      const typedKey = scene.resourceKey;
+      const spriteKey = typedKey || (scene.spriteRef && node.name);
       if (active && spriteKey && renderer?.enabled !== false && !renderer?.forceRenderingOff) {
         const background = [node.name, spriteKey].some(s => /(?:^|[_\s-])(?:bg|background)(?:$|[_\s-])|背景/i.test(s));
-        layers.push({ root, file: relative(assets, file), object: node.name, path: location, spriteKey,
+        layers.push({ root, file: relative(assets, file), object: node.name, path: location, spriteKey, scene,
           matchedBy: typedKey ? "spriteKey" : "objectName", role: background ? "background" : "object" });
       }
       if (matches(node.name, sprite?.Key, event?.Key, event?.NodeName?.InputText)) {
@@ -120,14 +124,16 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
   const catalog = selected.length && previewCatalog(roots, file => {
     try { return parseEs3(readFileSync(file, "utf8")); }
     catch { skipped.push(relative(assets, file)); }
-  }, [1021]);
+  }, [...new Set(selected.map(c => c.layer.scene.resourceType ?? 1021))]);
   const candidates = selected.map(({room, layer}) => {
     const { root, ...object } = layer;
     const preview: Preview | null = catalog && layer.matchedBy === "spriteKey"
-      ? catalog.find(root, { ReferenceType: 1021, Key: layer.spriteKey }) ?? null : null;
+      ? catalog.find(root, { ReferenceType: layer.scene.resourceType ?? 1021, Key: layer.spriteKey }) ?? null : null;
     return { room, ...object, preview };
   });
-  await fillGamePreviews(assets, candidates.filter(c => !c.preview).map(target => ({ key: target.spriteKey, target })), skipped);
+  const native = candidates.filter(c => !c.preview?.source.toLowerCase().endsWith(".png"));
+  await fillGamePreviews(assets, native.map(target => ({ key: target.spriteKey, scene: target.scene, target })), skipped);
+  for (const target of native) if (!target.scene.resourceKey && target.preview?.sprite) target.spriteKey = target.preview.sprite;
   const previews = candidates.filter(c => c.preview);
   return { source: assets, kind: "room", matches: count, shown: rows.length, ...roomResult, previews, rows, unreadable: skipped };
 }

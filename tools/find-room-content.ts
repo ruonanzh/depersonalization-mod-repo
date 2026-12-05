@@ -15,7 +15,25 @@ type Layer = {
   role: "background" | "object", file: string, root: string,
 };
 
-export async function findRoomContent(assets: string, terms: string[], roomId?: string) {
+function roomFiles(roots: string[]) {
+  const sources: {file: string, template: boolean, root: string}[] = [];
+  for (const root of roots) {
+    const modules = join(root, "GameModules");
+    for (const module of existsSync(modules) ? readdirSync(modules, { withFileTypes: true }) : []) {
+      if (!module.isDirectory()) continue;
+      const rooms = join(modules, module.name, "Room");
+      if (!existsSync(rooms)) continue;
+      for (const f of readdirSync(rooms)) if (/^.+\.txt$/.test(f)) sources.push({file: join(rooms, f), template: false, root});
+    }
+    const templates = join(root, "Game", "SceneTemplate");
+    if (existsSync(templates)) for (const f of readdirSync(templates)) {
+      if (/^.+[._]txt$/.test(f)) sources.push({file: join(templates, f), template: true, root});
+    }
+  }
+  return sources;
+}
+
+export function scanRoomSources(assets: string, terms: string[], roomId?: string) {
   const roots = shippedConfigs(assets);
   const matches = (...values: unknown[]) => values.some(v => typeof v === "string" && terms.some(term => v.toLowerCase().includes(term)));
   let count = 0;
@@ -91,18 +109,11 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     if (count > before) groups.push({ name, root, branches: branches ?? [], layers, whole });
   }
 
-  for (const root of roots) {
-    const modules = join(root, "GameModules");
-    for (const module of existsSync(modules) ? readdirSync(modules, { withFileTypes: true }) : []) {
-      if (!module.isDirectory()) continue;
-      const rooms = join(modules, module.name, "Room");
-      if (!existsSync(rooms)) continue;
-      for (const f of readdirSync(rooms)) if (/^.+\.txt$/.test(f)) inspect(join(rooms, f), false, root);
-    }
-    const templates = join(root, "Game", "SceneTemplate");
-    if (existsSync(templates)) for (const f of readdirSync(templates)) {
-      if (/^.+[._]txt$/.test(f)) inspect(join(templates, f), true, root);
-    }
+  const sources = roomFiles(roots);
+  const direct = roomId && sources.find(s => roomIdentity(assets, s.file, 0) === roomId);
+  for (const s of direct ? [direct] : sources) inspect(s.file, s.template, s.root);
+  if (direct && choices[0]?.scene) {
+    for (const s of sources) if (s.template && (s.root === direct.root || s.root === assets)) inspect(s.file, true, s.root);
   }
   for (const choice of choices) {
     choice.sceneFile = templateFiles.get(choice.root + ":" + choice.scene) ?? templateFiles.get(assets + ":" + choice.scene);
@@ -112,6 +123,11 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       Number(a.template) - Number(b.template) || Number(b.exact) - Number(a.exact) ||
       a.branch - b.branch || b.matches - a.matches);
   if (roomId && !selectedChoices.length) throw new Error("INVALID_ROOM_ID: Use a roomId returned by a room search.");
+  return { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords };
+}
+
+export async function findRoomContent(assets: string, terms: string[], roomId?: string) {
+  const { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords } = scanRoomSources(assets, terms, roomId);
   const roomResult = await buildRoomPreviews(assets, selectedChoices, terms, !!roomId);
   if (roomId) {
     const choice = selectedChoices[0];

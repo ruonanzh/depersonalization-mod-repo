@@ -16,7 +16,7 @@ const jiti = require("jiti").createJiti(import.meta.url, {
 
 const files = [
   "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
-  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room",
+  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room", "copy-room-to-mod",
 ];
 
 async function loadTool(file) {
@@ -71,7 +71,7 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   const tools = await Promise.all(files.map(loadTool));
   assert.deepEqual(tools.map(({ name }) => name), [
     "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
-    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room",
+    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room", "copy_room_to_mod",
   ]);
   assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
@@ -316,4 +316,53 @@ test("asset extension reads all three kinds and reports a missing game or unread
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
   assert.ok(partial.endsWith(hint + " Inspect the listed sources or verify the appearance in game."));
+});
+
+test("copy_room_to_mod copies the selected branch and its registered scenery into a bound empty project", async t => {
+  const f = fixture(t);
+  f.put(f.stateFile, JSON.stringify({gameDir:f.gameDir}));
+  const resources = join(f.assets, "ExtraUGCProject/3149119351/Project_Depersonal/Assets/Resources");
+  const config = join(resources, "Config");
+  const template = join(config, "Game/SceneTemplate/Store.txt");
+  const tex = { ReferenceType: 1021, Key: "Shelf" };
+  f.put(template, JSON.stringify({ Data: {value:{TemplateName:"Store"}}, PathFindScript:{value:"AQID"},
+    SceneTemplate: {value:{ name:"ArtRoot", components:[{Config:{SpriteTexture:tex}}] }} }));
+  f.put(join(config,"InternalConfigure.txt"), '{"ResourceReferenceConfigure":{"value":{"ResourceMap":{1021:[{"Key":"Shelf","Path":"Resources/Texture/SceneTexture/Shelf","Ext":".png"}]}}}}');
+  f.put(join(resources,"Texture/SceneTexture/Shelf.png"), Buffer.from([1,2,3]));
+  const source = join(config,"GameModules/M/Room/R.txt");
+  f.put(source, JSON.stringify({Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"R",ModuleKey:"M",
+    ArtBranchConfig:[{BranchId:0,BranchSceneKey:"Unused"},{BranchId:3,BranchSceneKey:"Store"}],NpcKeys:["OldNPC"]}},
+    ModuleRecord:{value:{OldPlot:true}}, Design:{value:{name:"DesignRoot",active:true,_ES3Ref:"100",transformID:"101",components:[{__type:"Transform",_ES3Ref:"101",goID:"100"}],children:[
+      {name:"OldNPC",components:[{__type:"MOD_Data_Npc,Assembly-CSharp",RoleKey:"OldNPC"}]}]}}}));
+  const {roomIdentity} = await import("../../tools/room-layout.ts");
+  const {parseEs3} = await import("./es3.ts");
+  const tool = await loadTool("copy-room-to-mod");
+  const parent = join(f.cwd,"your_mods","store");
+  mkdirSync(parent,{recursive:true});
+  const modDir = "your_mods/store";
+  const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}]}};
+  const args = {roomId:roomIdentity(f.assets,source,3),modDir,moduleKey:"Shop",roomKey:"Front"};
+  const run = changes => tool.execute("copy",{...args,...changes},undefined,undefined,ctx);
+  await assert.rejects(run({modDir:"."}),/INVALID_MOD_DIR/);
+  await assert.rejects(run({roomKey:"../escape"}),/INVALID_KEY/);
+  const copy = await run({});
+  assert.equal(copy.details.entry,true);
+  const target = join(parent,"Project_Depersonal/Assets/Resources");
+  const read = f => readFileSync(join(target,f),"utf8");
+  const record = read("Config/GameModules/Shop/Room/Front.txt");
+  assert.doesNotMatch(record,/OldPlot|OldNPC|Unused/);
+  assert.deepEqual(parseEs3(record).Room.value.ArtBranchConfig,[{BranchId:0,BranchSceneKey:"Store"}]);
+  assert.equal(read("Config/Game/SceneTemplate/Store.txt"),readFileSync(template,"utf8"));
+  assert.deepEqual(readFileSync(join(target,"Texture/SceneTexture/Shelf.png")),Buffer.from([1,2,3]));
+  assert.match(read("Config/InternalConfigure.txt"),/\b1021: \[/);
+  assert.equal(parseEs3(read("Config/InternalConfigure.txt")).ResourceReferenceConfigure.value.ResourceMap[1021][0].Key,"Shelf");
+  const formPath="Config/GameModules/Shop/ModuleForm.txt", originalForm=read(formPath);
+  await assert.rejects(run({}),/ROOM_EXISTS/);
+  assert.equal(read(formPath),originalForm);
+  const second=await run({roomKey:"Back"});
+  assert.equal(second.details.entry,false);
+  assert.deepEqual(parseEs3(read(formPath)).Module.value.Stages[0].Rooms.map(r=>r.IsBornRoom),[true,false]);
+  f.put(join(target,"Texture/SceneTexture/Shelf.png"),"edited");
+  await assert.rejects(run({roomKey:"Side"}),/ASSET_CONFLICT/);
+  assert.equal(existsSync(join(target,"Config/GameModules/Shop/Room/Side.txt")),false);
 });

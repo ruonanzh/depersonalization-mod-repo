@@ -39,7 +39,7 @@ export function readEs3String(text: string, start: number): { value: string; end
 
 // Parse the text ES3 structures used by native projects. A confirmed string error
 // has a location; callers keep their existing partial result for opaque structures.
-export function parseEs3(text: string, onStringError?: (message: string) => void): Record<string, unknown> | undefined {
+export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>): Record<string, unknown> | undefined {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   const integerKey = /-?\d+/y;
@@ -56,8 +56,14 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
   function readValue(key?: string): unknown {
     whitespace();
     if (isQuote(text[pos])) return readString();
-    if (text[pos] === "{") return readObject();
+    if (text[pos] === "{") {
+      const start = pos;
+      const result = readObject();
+      ranges?.set(result, [start, pos]);
+      return result;
+    }
     if (text[pos] === "[") {
+      const start = pos;
       const items: unknown[] = [];
       pos++;
       whitespace();
@@ -76,6 +82,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
         if (text[pos] === "]") throw new SyntaxError("Missing collection item");
       }
       pos++;
+      ranges?.set(items, [start, pos]);
       return items;
     }
     // Original vector and color components can contain NaN.

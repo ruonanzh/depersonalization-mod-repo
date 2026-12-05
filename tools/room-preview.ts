@@ -8,6 +8,7 @@ import { parseEs3 } from "../.pi/lib/es3.ts";
 import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import { roomLayers, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
+import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from "./room-edit-outlines.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
 function spriteIdentity(layer: SceneLayer) {
@@ -56,6 +57,19 @@ function badge(x: number, y: number, n: number) {
   return `<circle cx="${x}" cy="${y}" r="9" fill="#112032" stroke="#ffe3a3"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="12" fill="white">${n}</text>`;
 }
 
+function placeLayers(layers: SceneLayer[], sprites: Map<string, Sprite>, missing: string[]) {
+  return layers.flatMap((layer) => {
+    const sprite = sprites.get(spriteIdentity(layer));
+    const p = placement(layer, sprite);
+    if (!sprite?.preview || !p || layer.masked || layer.drawMode !== 0) {
+      const reason = !p ? "sprite or placement unavailable" : layer.masked ? "sprite mask" : "non-simple draw mode";
+      missing.push(`${layer.source}#${layer.ref ?? layer.node}: ${layer.key} (${reason})`);
+      return [];
+    }
+    return [{ layer, p, sprite: sprite.preview }];
+  });
+}
+
 function panel(
   choice: RoomChoice,
   layers: SceneLayer[],
@@ -67,34 +81,18 @@ function panel(
   number: number,
   terms: string[],
   panorama: boolean,
+  edits?: PreviewEdits,
+  oldLayers: SceneLayer[] = [],
 ) {
-  const drawable = layers.flatMap((layer) => {
-    const sprite = sprites.get(spriteIdentity(layer));
-    const p = placement(layer, sprite);
-    if (!sprite?.preview || !p || layer.masked || layer.drawMode !== 0) {
-      const reason = !p
-        ? "sprite or placement unavailable"
-        : layer.masked
-          ? "sprite mask"
-          : "non-simple draw mode";
-      missing.push(`${layer.source}#${layer.ref ?? layer.node}: ${layer.key} (${reason})`);
-      return [];
-    }
-    return [{ layer, p, sprite: sprite.preview }];
-  });
-  if (!drawable.length) return;
+  const drawable = placeLayers(layers, sprites, missing);
+  const outlines = edits && editOutlines(edits.objects, placeLayers(oldLayers,sprites,[]), drawable);
   const points = drawable.flatMap((o) => o.p.corners);
-  const xs = points.map((p) => p[0]),
-    ys = points.map((p) => p[1]);
-  const xmin = Math.min(...xs),
-    xmax = Math.max(...xs),
-    ymin = Math.min(...ys),
-    ymax = Math.max(...ys);
-  if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || xmax <= xmin || ymax <= ymin) return;
+  const framePoints = outlines?.frames.flatMap(({bounds:b}) => [[b.left,b.bottom],[b.right,b.top]]) ?? [];
+  const bounds = boundsOf(points) ?? boundsOf(framePoints);
+  if (!bounds) return;
   const header = panorama ? 0 : 38;
-  const scale = Math.min((width - 28) / (xmax - xmin), (height - header - 19) / (ymax - ymin));
-  const tx = (width - scale * (xmin + xmax)) / 2,
-    ty = header + (height - header + scale * (ymin + ymax)) / 2;
+  const view = viewport(bounds,width,height,header);
+  const {scale,tx,ty} = view;
   const ids = new Map<string, string>(),
     defs: string[] = [],
     marks: string[] = [],
@@ -163,12 +161,18 @@ function panel(
   const title = escape(choice.name || choice.scene || choice.roomId);
   const heading = (detail ? "" : number + ". ") + title + "  /  Branch " + choice.branch;
   const caption = panorama ? "" : `<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
-  const svg = `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${tx} ${ty}) scale(${scale} ${-scale})">${art.join("")}</g>${marks.join("")}${caption}`;
+  function scene(v: typeof view) {
+    return `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${v.tx} ${v.ty}) scale(${v.scale} ${-v.scale})">${art.join("")}</g>${marks.join("")}${caption}`;
+  }
+  const compareBounds = framePoints.length ? boundsOf([...points, ...framePoints]) : undefined;
+  const compareView = compareBounds && viewport(compareBounds, width, height, header);
   const hits = objects.filter((o) =>
     terms.some((t) => (o.key + " " + o.node.split("/").at(-1)).toLowerCase().includes(t)),
   );
   return {
-    svg,
+    svg:scene(view),
+    editSvg:compareView && outlines ? scene(compareView) + outlineSvg(outlines.frames, compareView) : undefined,
+    unseen:outlines?.unseen,
     objects,
     hits: [...new Set(hits.map((o) => o.key))],
     rendered: drawable.length,
@@ -185,6 +189,7 @@ export async function buildRoomPreviews(
   terms: string[],
   detail: boolean,
   projectConfig?: string,
+  edits?: PreviewEdits,
 ) {
   const layouts = [],
     seen = new Set<string>(),
@@ -194,12 +199,19 @@ export async function buildRoomPreviews(
   const read = (file: string) => parseEs3(readFileSync(file, "utf8"));
   const projectCatalog = projectConfig ? previewCatalog(roots, read, [1001, 1004, 1006, 1018, 1020, 1021, 10002]) : undefined;
   const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
+  let oldLayers: SceneLayer[] = [];
+  const tracked = edits && {refs:new Set(edits.objects.map(o => o.ref))};
   try {
     for (const choice of choices) {
-      const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined),
+      if (edits?.original && tracked) {
+        const record = parseEs3(edits.original);
+        if (record) oldLayers = roomLayers(projectConfig ?? assets, {...choice,sceneFile:undefined,scene:undefined},
+          models, [], {...tracked,record}).layers.filter(l => l.editRefs?.length);
+      }
+      const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined, tracked),
         layers = layout.layers;
       missing.push(...layout.missing);
-      if (!layers.length && !detail) continue;
+      if (!layers.length && !detail && !oldLayers.length) continue;
       const signature = createHash("sha256")
         .update(JSON.stringify(layers.map(({ node, source, ref, ...appearance }) => appearance)))
         .digest("hex");
@@ -211,12 +223,13 @@ export async function buildRoomPreviews(
   } finally {
     models?.close();
   }
-  if (!layouts.length) return { rooms: [], missing, inactiveNpcs };
-  const types = [...new Set(layouts.flatMap(l => l.layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
+  if (!layouts.length) return { rooms: [], missing, inactiveNpcs, unseen: edits?.objects };
+  const layerGroups = [...layouts.map(l => l.layers), oldLayers];
+  const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
   const catalog = projectCatalog ?? previewCatalog(roots, read, types);
   const sprites = new Map<string, Sprite>(),
     jobs = [];
-  for (const { layers } of layouts)
+  for (const layers of layerGroups)
     for (const l of layers) {
       const id = spriteIdentity(l);
       if (sprites.has(id)) continue;
@@ -255,10 +268,13 @@ export async function buildRoomPreviews(
     panels = [],
     resources = new Set<string>(),
     renderedLayouts = new Set<string>();
+  let editImage: string | undefined, unseen = edits?.objects;
   for (const layout of layouts) {
     const { choice, layers } = layout,
       n = rooms.length + 1;
-    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig);
+    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig, edits, oldLayers);
+    if (p?.editSvg) editImage = await raster(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">${p.editSvg}</svg>`);
+    if (p?.unseen) unseen = p.unseen;
     missing.push(...layout.missing);
     if (!p && !detail) continue;
     if (p && renderedLayouts.has(p.signature)) continue;
@@ -282,5 +298,5 @@ export async function buildRoomPreviews(
         `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * rooms.length}" height="${h}">${panels.join("")}</svg>`,
       )
     : undefined;
-  return { image, rooms, resourceMatches: resources.size, missing: [...new Set(missing)], inactiveNpcs };
+  return { image, editImage, unseen, rooms, resourceMatches: resources.size, missing: [...new Set(missing)], inactiveNpcs };
 }

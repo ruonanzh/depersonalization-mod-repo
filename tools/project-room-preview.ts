@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
 import { roomStructure } from "./room-structure.ts";
+import type { PreviewEdits } from "./room-edit-outlines.ts";
 
 export interface ProjectRoom {
   assets: string;
@@ -10,6 +11,7 @@ export interface ProjectRoom {
   moduleKey: string;
   roomKey: string;
   branchId: number;
+  edits?: PreviewEdits;
 }
 
 function readRecord(file: string, key: string): Record<string, any> | undefined {
@@ -42,7 +44,7 @@ export function findProjectRoom(root: string, moduleKey: string, roomKey: string
   if (mod) return findRecord(join(modules, mod.name, "Room"), "Room", "RoomKey", roomKey);
 }
 
-export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId }: ProjectRoom) {
+export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId, edits }: ProjectRoom) {
   const room = findProjectRoom(root, moduleKey, roomKey);
   if (!room) return { missing: [moduleKey + "/" + roomKey] };
   const branches = room.value.ArtBranchConfig;
@@ -78,6 +80,7 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
     [],
     false,
     root,
+    edits,
   );
   const sources = [room.file, ...(sceneFile ? [sceneFile] : [])];
   const records = Object.fromEntries(
@@ -88,6 +91,8 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
   );
   return {
     image: result.image,
+    editImage: result.editImage,
+    unseen: result.unseen,
     missing: result.missing,
     inactiveNpcs: result.inactiveNpcs,
     rendered: result.rooms[0]?.rendered ?? 0,

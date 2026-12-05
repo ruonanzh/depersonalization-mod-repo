@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runAssetWorker } from "./asset-worker";
 import type { renderProjectRoom } from "../../tools/project-room-preview";
+import type { PreviewEdits } from "../../tools/room-edit-outlines";
 import {
   boundProjectParent,
   configDir,
@@ -43,6 +44,7 @@ interface RoomRequest {
   moduleKey: string;
   roomKey: string;
   branchId: number;
+  edits?: PreviewEdits;
 }
 
 export async function previewRoom(
@@ -72,18 +74,21 @@ export async function previewRoom(
       moduleKey,
       roomKey,
       branchId,
+      edits:request.edits,
     },
     signal,
   );
-  if (!result.image) return { missing: result.missing, inactiveNpcs: result.inactiveNpcs };
+  if (!result.image) return { missing: result.missing, inactiveNpcs: result.inactiveNpcs, unseen:result.unseen };
   const path = await savePreview(parent, moduleKey, roomKey + "-" + branchId + ".png", result.image, signal);
   const preview = {
     type: "image" as const,
     mimeType: "image/png" as const,
-    data: (await readFile(result.image)).toString("base64"),
+    data: (await readFile(result.editImage ?? result.image)).toString("base64"),
   };
   return {
     path,
+    outlined:Boolean(result.editImage),
+    unseen:result.unseen,
     missing: result.missing,
     inactiveNpcs: result.inactiveNpcs,
     rendered: result.rendered,
@@ -115,8 +120,12 @@ export async function previewAfterSave(cwd: string, entries: readonly unknown[],
     result = {missing: [error instanceof Error ? error.message : String(error)]};
   }
   const {preview, path, missing, rendered, inactiveNpcs, roomStructure} = result;
-  const message = path ? previewMessage(result) : boundedText([
+  const status = path ? previewMessage(result) : boundedText([
     "PARTIAL: Room preview unavailable.", ...(result.gameError ? [result.gameError.split("\n")[0]] : []), ...missing
   ].join("\n"), "NEXT: Run preview_mod_room to retry the preview.");
+  const message = boundedText([status,
+    ...(result.outlined ? ["NOTE: Green outlines show added objects or move destinations. Red outlines show removed objects or move origins. The linked panorama has no outlines."] : []),
+    ...(result.unseen ?? []).map(o => `NOTE: No visible outline for ${JSON.stringify(o.name)} (${o.ref}).`),
+  ].join("\n"));
   return {message, preview, path, missing, rendered, inactiveNpcs, roomStructure};
 }

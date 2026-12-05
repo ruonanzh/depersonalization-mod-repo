@@ -24,6 +24,7 @@ export type SceneLayer = {
   node: string;
   source: string;
   ref?: string;
+  editRefs?: string[];
   root: string;
   matrix: Matrix;
   z: number;
@@ -102,15 +103,17 @@ export function designBranches(design, branch: number, inherited: Map<string, { 
   return branches;
 }
 
-export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[]) {
+export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[],
+  edit?: {refs: Set<string>; record?: Record<string, any>}) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
-    const data: Record<string, any> | undefined = parseEs3(readFileSync(file, "utf8"));
+    const data: Record<string, any> | undefined = (!template && edit?.record) || parseEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
-    function walk(n, path: string[], ancestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string) {
+    function walk(n, path: string[], ancestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[]) {
       if (!n) return;
+      if (!template && edit?.refs.has(n._ES3Ref)) editRefs = [...(editRefs ?? []), n._ES3Ref];
       const parts = n.components ?? [];
       const transform = parts.find((c) => c.__type === "Transform");
       const branch = activeBranch.get(transform?._ES3Ref)?.selected;
@@ -140,6 +143,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             source,
             root: choice.root,
             ref: n._ES3Ref,
+            ...(editRefs && {editRefs}),
             matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y],
             z: o.z,
             group: r.sortingLayerName ?? "Default",
@@ -159,7 +163,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       activeBranch = designBranches(design, choice.branch, activeBranch);
       const children = n.children ?? [];
       for (const child of !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children)
-        walk(child, names, hierarchy, activeBranch, inactiveNode);
+        walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs);
     }
     for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
       walk(data?.[key]?.value, [key], [], new Map());

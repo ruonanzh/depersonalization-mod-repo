@@ -22,6 +22,7 @@ import {
 } from "./native-project";
 import { roomReferenceErrors } from "./room-design";
 import { checkRemoval, otherRemovalRecords } from "./room-removal";
+import type { EditedObject } from "../../tools/room-edit-outlines";
 
 type Data = Record<string, any>;
 type Path = (string | number)[];
@@ -540,7 +541,17 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
       for (const props of sources.values()) for (const prop of props) await dependencies(assets, root, prop, writes);
     }
     await applyWrites([...writes.values(), { file: location.file, bytes: Buffer.from(next), previous: Buffer.from(original) }], signal);
-    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, moduleKey, roomKey, branchId}, signal);
+    const byRef = new Map<string, EditedObject>();
+    for (const change of changes) {
+      if (change.op === "set") continue;
+      const previous = byRef.get(change.nodeRef);
+      byRef.set(change.nodeRef, {ref:change.nodeRef,
+        name:change.op === "remove" ? change.before.name : change.after.name,
+        before:previous?.before ?? Boolean(change.before), after:change.op !== "remove"});
+    }
+    const objects = [...byRef.values()].filter(o => o.before || o.after);
+    const edits = objects.length ? {objects, original:objects.some(o => o.before) ? original : undefined} : undefined;
+    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, moduleKey, roomKey, branchId, edits}, signal);
     return { file, changes, roomStructure: roomStructure({ [file]: encoded }, branchId, []), errors: [], panorama };
   } finally {
     try {

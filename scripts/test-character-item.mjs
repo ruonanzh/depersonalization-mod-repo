@@ -280,6 +280,57 @@ test("a finished room renders its own registered sprite and refreshes the panora
   assert.equal((await renderProjectRoom({ ...params, branchId: 0 })).image, undefined);
 });
 
+test("edit frames use each object's sprite bounds before and after the batch", async t => {
+  const {assets,project,write} = fixture(t);
+  const root = join(project,"Config"), module = join(root,"GameModules/M"), roomFile = join(module,"Room/R.txt");
+  write(join(module,"ModuleForm.txt"),{Module:{value:{ModuleKey:"M"}}});
+  write(join(root,"InternalConfigure.txt"),{ResourceReferenceConfigure:{value:{SceneTextureDatas:[
+    {Key:"box",Path:"Resources/Texture/box",Ext:".png"},
+  ]}}});
+  write(join(project,"Texture/box.png"),Buffer.from(encodePng({width:1,height:1,data:Uint8Array.of(60,90,210,255)})));
+  const transform = x => ({__type:"Transform",localPosition:{x,y:0,z:0},
+    localRotation:{x:0,y:0,z:0,w:1},localScale:{x:1,y:1,z:1}});
+  const art = {name:"Sprite",components:[transform(0),{__type:"UnityEngine.SpriteRenderer",size:{x:1,y:1}},
+    {Config:{SpriteTexture:{Key:"box",ReferenceType:1021}}}]};
+  const actor = x => ({name:"Box",_ES3Ref:"90",components:[transform(x)],children:[art]});
+  const record = children => ({Room:{value:{RoomKey:"R"}},Design:{value:{name:"Root",components:[transform(0)],children}}});
+  const original = JSON.stringify(record([actor(-4)]));
+  const params = {root,assets,moduleKey:"M",roomKey:"R",branchId:0};
+  const object = {ref:"90",name:"Box",before:true,after:true};
+  const invisible = {ref:"91",name:"Trigger",before:false,after:true};
+  write(roomFile,record([actor(4),{name:"Trigger",_ES3Ref:"91",components:[transform(0)]}]));
+  const moved = await renderProjectRoom({...params,edits:{original,objects:[object,invisible]}});
+  assert.equal(moved.image,(await renderProjectRoom(params)).image);
+  assert.deepEqual(moved.unseen,[invisible]);
+  function colors(file) {
+    const data = readFileSync(file).toString("base64");
+    const svg = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="860"><image width="1200" height="860" xlink:href="data:image/png;base64,${data}"/></svg>`);
+    const bitmap = svg.render();
+    try {
+      const pixels = bitmap.pixels, ranges = [[],[]];
+      for (let i=0;i<pixels.length;i+=4) {
+        const [r,g,b] = [pixels[i],pixels[i+1],pixels[i+2]];
+        if (r===255 && g===86 && b===86) ranges[0].push(i/4%1200);
+        if (r===72 && g===232 && b===121) ranges[1].push(i/4%1200);
+      }
+      return ranges;
+    } finally { bitmap.free(); svg.free(); }
+  }
+  const [red,green] = colors(moved.editImage);
+  assert.ok(red.length && Math.max(...red)<200);
+  assert.ok(green.length && Math.min(...green)>1000);
+  assert.deepEqual(colors(moved.image),[[],[]]);
+  write(roomFile,record([]));
+  const removed = await renderProjectRoom({...params,edits:{original,objects:[{...object,after:false}]}});
+  assert.equal(removed.rendered,0);
+  const [lastRed,lastGreen] = colors(removed.editImage);
+  assert.ok(lastRed.length); assert.equal(lastGreen.length,0);
+  write(roomFile,JSON.parse(original));
+  const unchanged = await renderProjectRoom({...params,edits:{original,objects:[object]}});
+  assert.equal(unchanged.editImage,undefined);
+  assert.deepEqual(unchanged.unseen,[]);
+});
+
 test("registered room PNGs use the game's pivot unless the renderer sets a custom pivot", async t => {
   const { assets, project, write } = fixture(t);
   const root = join(project, "Config"), module = join(root, "GameModules/M");

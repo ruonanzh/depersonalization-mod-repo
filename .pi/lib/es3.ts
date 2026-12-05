@@ -37,9 +37,11 @@ export function readEs3String(text: string, start: number): { value: string; end
   throw new Es3StringError(start, "Missing closing quotation mark");
 }
 
+export type Es3PropertyRanges = WeakMap<object, Map<string, [number, number, number?]>>;
+
 // Parse the text ES3 structures used by native projects. A confirmed string error
 // has a location; callers keep their existing partial result for opaque structures.
-export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>): Record<string, unknown> | undefined {
+export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges): Record<string, unknown> | undefined {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   const integerKey = /-?\d+/y;
@@ -65,11 +67,14 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     if (text[pos] === "[") {
       const start = pos;
       const items: unknown[] = [];
+      const fields = properties && new Map<string, [number, number]>();
       pos++;
       whitespace();
       while (text[pos] !== "]") {
         const quoted = isQuote(text[pos]);
+        const start = pos;
         items.push(readValue());
+        fields?.set(String(items.length - 1), [start, pos]);
         const end = pos - 1;
         whitespace();
         if (text[pos] === "]") break;
@@ -83,6 +88,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       }
       pos++;
       ranges?.set(items, [start, pos]);
+      if (fields) properties!.set(items, fields);
       return items;
     }
     // Original vector and color components can contain NaN.
@@ -94,7 +100,8 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     const token = primitive.exec(text)?.[0];
     if (!token) throw new SyntaxError("Unsupported ES3 value");
     pos = primitive.lastIndex;
-    if ((key === "_ES3Ref" || key === "goID" || key === "transformID") && /^-?\d+$/.test(token)) return token;
+    if (/^-?\d+$/.test(token) && (key === "_ES3Ref" || key === "goID" || key === "transformID" ||
+        (properties && !Number.isSafeInteger(Number(token))))) return token;
     if (token === "true") return true;
     if (token === "false") return false;
     return token === "null" ? null : Number(token);
@@ -104,7 +111,9 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     pos++;
     whitespace();
     const entries: [string, unknown][] = [];
+    const fields = properties && new Map<string, [number, number, number?]>();
     while (text[pos] !== "}") {
+      const keyStart = pos;
       const quotedKey = isQuote(text[pos]);
       let key: string;
       if (quotedKey) key = readString();
@@ -125,7 +134,9 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       pos++;
       whitespace();
       const quotedValue = isQuote(text[pos]);
+      const start = pos;
       const value = readValue(key);
+      fields?.set(key, [start, pos, keyStart]);
       entries.push([key, value]);
       const end = pos - 1;
       whitespace();
@@ -148,7 +159,9 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       }
     }
     pos++;
-    return Object.fromEntries(entries);
+    const object = Object.fromEntries(entries);
+    if (fields) properties!.set(object, fields);
+    return object;
   }
 
   try {

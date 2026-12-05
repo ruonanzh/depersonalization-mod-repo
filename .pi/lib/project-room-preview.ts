@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runAssetWorker } from "./asset-worker";
-import type { InactiveNpc } from "../../tools/room-layout";
+import type { renderProjectRoom } from "../../tools/project-room-preview";
 import {
-  boundProjectParent, configDir, InvalidProject, isSafeSegment,
-  PROJECT_NAME, projectParent, projectTree,
+  boundProjectParent,
+  configDir,
+  InvalidProject,
+  isSafeSegment,
+  PROJECT_NAME,
+  projectParent,
+  projectTree,
 } from "./native-project";
 import { gameNotReady, recordedGame } from "./native-runtime";
 
@@ -39,7 +44,12 @@ interface RoomRequest {
   branchId: number;
 }
 
-export async function previewRoom(cwd: string, entries: readonly unknown[], request: RoomRequest, signal?: AbortSignal) {
+export async function previewRoom(
+  cwd: string,
+  entries: readonly unknown[],
+  request: RoomRequest,
+  signal?: AbortSignal,
+) {
   const { moduleKey, roomKey, branchId } = request;
   if (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey) || !Number.isSafeInteger(branchId)) {
     throw new Error("INVALID_ROOM: Provide valid module and room keys and an integer branch ID.");
@@ -53,11 +63,30 @@ export async function previewRoom(cwd: string, entries: readonly unknown[], requ
     if (error instanceof InvalidProject) return { missing: [error.message] };
     throw error;
   }
-  const result = await runAssetWorker<{ image?: string; missing: string[]; inactiveNpcs?: InactiveNpc[]; rendered?: number }>({
-    kind: "project-room", assets: game.streamingAssets, root: join(parent, PROJECT_NAME, configDir),
-    moduleKey, roomKey, branchId,
-  }, signal);
+  const result = await runAssetWorker<Awaited<ReturnType<typeof renderProjectRoom>>>(
+    {
+      kind: "project-room",
+      assets: game.streamingAssets,
+      root: join(parent, PROJECT_NAME, configDir),
+      moduleKey,
+      roomKey,
+      branchId,
+    },
+    signal,
+  );
   if (!result.image) return { missing: result.missing, inactiveNpcs: result.inactiveNpcs };
   const path = await savePreview(parent, moduleKey, roomKey + "-" + branchId + ".png", result.image, signal);
-  return { path, missing: result.missing, inactiveNpcs: result.inactiveNpcs, rendered: result.rendered };
+  const preview = {
+    type: "image" as const,
+    mimeType: "image/png" as const,
+    data: (await readFile(result.image)).toString("base64"),
+  };
+  return {
+    path,
+    missing: result.missing,
+    inactiveNpcs: result.inactiveNpcs,
+    rendered: result.rendered,
+    preview,
+    roomStructure: result.roomStructure,
+  };
 }

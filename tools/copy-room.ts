@@ -4,7 +4,7 @@ import { relative } from "node:path";
 import { roomReferenceErrors } from "../.pi/lib/room-design.ts";
 import { es3Document } from "../.pi/lib/es3-document.ts";
 import { scanRoomSources } from "./find-room-content.ts";
-import { designBranches, positionInRoot } from "./room-layout.ts";
+import { designBranches, positionInRoot, type RoomChoice } from "./room-layout.ts";
 
 type RecordData = Record<string, any>;
 const zero = { x: 0, y: 0, z: 0 };
@@ -166,10 +166,8 @@ function addSpawn(design: RecordData | undefined, position: typeof zero, source:
   };
 }
 
-export function buildRoomCopy(assets: string, roomId: string, moduleKey: string, roomKey: string) {
-  const {
-    selectedChoices: [choice],
-  } = scanRoomSources(assets, [], roomId);
+export function buildRoomCopy(assets: string, roomId: string, moduleKey: string, roomKey: string, indexed?: RoomChoice) {
+  const choice = indexed ?? scanRoomSources(assets, [], roomId).selectedChoices[0];
   const source = readFileSync(choice.file, "utf8");
   const { data, encode } = es3Document(source);
   const old = data.Room?.value ?? {};

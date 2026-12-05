@@ -15,7 +15,7 @@ type Layer = {
   role: "background" | "object", file: string, root: string,
 };
 
-function roomFiles(roots: string[]) {
+export function roomFiles(roots: string[]) {
   const sources: {file: string, template: boolean, root: string}[] = [];
   for (const root of roots) {
     const modules = join(root, "GameModules");
@@ -126,7 +126,18 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
   return { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords };
 }
 
-export async function findRoomContent(assets: string, terms: string[], roomId?: string) {
+export async function findRoomContent(assets: string, terms: string[], roomId?: string, indexed?: RoomChoice) {
+  if (indexed) {
+    const result = await buildRoomPreviews(assets, [indexed], terms, true);
+    const roomRecords: Record<string, Record<string, any>> = {};
+    for (const file of [indexed.file, ...(indexed.sceneFile ? [indexed.sceneFile] : [])]) {
+      const data = parseEs3(readFileSync(file, "utf8"));
+      if (!data) throw new Error("INVALID_ROOM: The room or its scene template cannot be read.");
+      roomRecords[relative(assets, file)] = data;
+    }
+    return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, result.rooms[0]?.objects ?? []),
+      roomRecords, ...result, unreadable: [] };
+  }
   const { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords } = scanRoomSources(assets, terms, roomId);
   const roomResult = await buildRoomPreviews(assets, selectedChoices, terms, !!roomId);
   if (roomId) {

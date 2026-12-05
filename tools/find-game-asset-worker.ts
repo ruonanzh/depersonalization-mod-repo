@@ -2,12 +2,29 @@ import { parentPort, workerData } from "node:worker_threads";
 import { findCharacterItem } from "./find-character-item.ts";
 import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
-
 import { buildRoomCopy } from "./copy-room.ts";
+import { resolveIndexedRoom, searchRoomPage } from "./room-search-index.ts";
 
-const { assets, kind, keywords, roomId } = workerData;
-const result = kind === "copy-room" ? buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey)
-  : kind === "project-room"
-  ? await renderProjectRoom(workerData)
-  : kind === "room" ? await findRoomContent(assets, keywords, roomId) : await findCharacterItem(assets, kind, keywords);
-parentPort!.postMessage(result);
+const { assets, kind, keywords, roomId, page } = workerData;
+async function execute() {
+  if (kind === "room" && !roomId) return searchRoomPage(assets, keywords, page ?? 1);
+  if (kind === "room") {
+    const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);
+    if (summaryOnly)
+      return {
+        stage: "detail",
+        rooms: [{ roomId, name: choice.name, branch: choice.branch, summaryOnly: true }],
+        unreadable: [],
+        missing: [choice.name],
+      };
+    return { stage: "detail", ...(await findRoomContent(assets, keywords, roomId, choice)) };
+  }
+  if (kind === "project-room") return renderProjectRoom(workerData);
+  if (kind === "copy-room") {
+    const match = await resolveIndexedRoom(assets, roomId);
+    if (match.summaryOnly) throw new Error("ROOM_TOO_LARGE: Select a room with full detail.");
+    return buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey, match.choice);
+  }
+  return findCharacterItem(assets, kind, keywords);
+}
+parentPort!.postMessage(await execute());

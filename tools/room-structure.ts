@@ -7,7 +7,7 @@ type Location = { source: string; path: Path };
 
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[]) {
-  const art: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
+  const nodes: Data[] = [], art: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
   const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
@@ -25,6 +25,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       const hierarchy = [...ancestors, transform];
       const entry = { source, node, ref: n._ES3Ref, branchId, inPreviewBranch, active,
         position: positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy) };
+      nodes.push({ ...entry, path, transformRef: transform?._ES3Ref, localPosition: transform?.localPosition });
       const pathRoot = path[0] === "PathFind" && path.length === 2;
       const templatePathRoot = path[0] === "SceneTemplate" && n.name === "PathFindRoot";
       if (pathRoot || templatePathRoot) {
@@ -58,5 +59,5 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false);
     }
   }
-  return { art, pathfinding, npcs, interactions };
+  return { nodes, art, pathfinding, npcs, interactions };
 }

@@ -1,0 +1,58 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { editRoom } from "../lib/edit-room";
+import { MOD_DIR_PARAMETER } from "../lib/native-project";
+import { boundedText } from "../lib/tool-output";
+
+const ref = Type.String({ pattern: "^-?[0-9]+$" });
+const position = Type.Object({ x: Type.Number(), y: Type.Number(), z: Type.Number() });
+const path = Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { minItems: 1 });
+const operation = Type.Union([
+  Type.Object({ op: Type.Literal("move"), nodeRef: ref, position }),
+  Type.Object({
+    op: Type.Literal("clone"),
+    nodeRef: ref,
+    parentRef: ref,
+    name: Type.String({ minLength: 1 }),
+    position,
+  }),
+  Type.Object({ op: Type.Literal("add"), parentRef: ref, node: Type.Record(Type.String(), Type.Unknown()) }),
+  Type.Object({ op: Type.Literal("set"), path, value: Type.Unknown() }),
+]);
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "edit_mod_room",
+    label: "Edit Mod Room",
+    description:
+      "Read or patch a room in the bound mod. Use node references to move or clone objects while preserving ES3 Int64 IDs.",
+    parameters: Type.Object({
+      modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
+      moduleKey: Type.String({ minLength: 1 }),
+      roomKey: Type.String({ minLength: 1 }),
+      branchId: Type.Optional(Type.Integer()),
+      path: Type.Optional(path),
+      operations: Type.Optional(Type.Array(operation, { minItems: 1, maxItems: 32 })),
+    }),
+    outputSchema: Type.Object({
+      text: Type.String(),
+      file: Type.String(),
+      errors: Type.Array(Type.String()),
+      value: Type.Optional(Type.Unknown()),
+      roomStructure: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+      changes: Type.Optional(Type.Array(Type.Object({ op: Type.String(), nodeRef: Type.Optional(Type.String()) }))),
+    }),
+    async execute(_id, params, signal, _update, ctx) {
+      const result = await editRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
+      const text = result.errors.length
+        ? boundedText(
+            ["FAIL: Room validation failed.", ...result.errors].join("\n"),
+            "NEXT: Correct the reported references and retry.",
+          )
+        : params.operations
+          ? "PASS: Room saved."
+          : "PASS: Room read.";
+      return { content: [{ type: "text", text }], structuredContent: { text, ...result }, details: result };
+    },
+  });
+}

@@ -16,7 +16,7 @@ const jiti = require("jiti").createJiti(import.meta.url, {
 
 const files = [
   "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
-  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room", "copy-room-to-mod",
+  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room", "copy-room-to-mod", "edit-mod-room",
 ];
 
 async function loadTool(file) {
@@ -71,7 +71,7 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   const tools = await Promise.all(files.map(loadTool));
   assert.deepEqual(tools.map(({ name }) => name), [
     "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
-    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room", "copy_room_to_mod",
+    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room", "copy_room_to_mod", "edit_mod_room",
   ]);
   assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
@@ -303,15 +303,18 @@ test("asset extension reads all three kinds and reports a missing game or unread
     Data:{value:{TemplateName:"Interior"}}, SceneTemplate:{value:{name:"Interior",children:[layer]}}
   }));
   f.put(join(project, "Config/GameModules/Test/Room/Sample.txt"), JSON.stringify({
-    Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp", RoomKey:"Sample", ArtBranchConfig:[{BranchSceneKey:"Interior"}]}}
+    Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp", RoomKey:"Sample", ArtBranchConfig:[{BranchId:0,BranchSceneKey:"Interior"}]}}
   }));
   const room = await query("room");
-  const [background] = room.details.result.previews;
-  assert.equal(background.room, "Sample");
-  assert.equal(background.object, "Backdrop");
-  assert.equal(background.role, "background");
-  assert.deepEqual(readFileSync(background.preview.image), png);
-  assert.ok(room.content[0].text.endsWith("NEXT: Open the labeled PNG previews before choosing a room or scene object."));
+  assert.equal(room.structuredContent.stage, "candidates");
+  assert.equal(room.structuredContent.total, 1);
+  assert.equal(room.structuredContent.hasMore, false);
+  assert.equal(room.structuredContent.preview, undefined);
+  const candidate = room.structuredContent.rooms[0];
+  assert.equal(candidate.name, "Sample");
+  const detail = await call("find-game-asset", f, { kind: "room", roomId: candidate.roomId });
+  assert.equal(detail.structuredContent.stage, "detail");
+  assert.equal(detail.structuredContent.roomStructure.nodes.some(n => n.node.endsWith("/Backdrop")), true);
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
@@ -365,4 +368,49 @@ test("copy_room_to_mod copies the selected branch and its registered scenery int
   f.put(join(target,"Texture/SceneTexture/Shelf.png"),"edited");
   await assert.rejects(run({roomKey:"Side"}),/ASSET_CONFLICT/);
   assert.equal(existsSync(join(target,"Config/GameModules/Shop/Room/Side.txt")),false);
+});
+
+test("room edits preserve ES3 source tokens, rekey new objects, and reject mismatched references before saving", async t => {
+  const f = fixture(t);
+  const tool = await loadTool("edit-mod-room");
+  const parent = join(f.cwd, "your_mods", "edit_test");
+  const config = join(parent, "Project_Depersonal/Assets/Resources/Config/GameModules/Shop");
+  f.put(join(config, "ModuleForm.txt"), '{"Module":{"value":{"ModuleKey":"Shop"}}}');
+  const file = join(config, "Room/Front.txt");
+  const source = replacing => `{
+    "Room": {"value":{"RoomKey":"Front","ModuleKey":"Shop"}},
+    "Design": {"value":{"name":"DesignRoot","_ES3Ref":"1","transformID":2,
+      "components":[{"__type":"Transform","_ES3Ref":"2","goID":1}],
+      "children":[{"name":"Box","_ES3Ref":"9223372036854775806","transformID":${replacing},
+        "wide":9223372036854775807,"components":[{"__type":"Transform","_ES3Ref":"9223372036854775805",
+          "goID":9223372036854775806,"parent":{"_ES3Ref":"2"},"localPosition":{"x":0,"y":0,"z":0}},
+          {"__type":"UnityEngine.SpriteRenderer","_ES3Ref":"7","goID":9223372036854775806,"sprite":{"_ES3Ref":"8000000000000000010"}}],
+        "children":[]}] }},
+    "PathFindScript":{"value":"AQID"}
+  }`;
+  const bad = source("9223372036854775000");
+  f.put(file, bad);
+  const ctx = { cwd:f.cwd, sessionManager:{ getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}] } };
+  const params = { modDir:parent, moduleKey:"Shop", roomKey:"Front" };
+  const run = operations => tool.execute("edit", { ...params, operations }, undefined, undefined, ctx);
+  const ref = "9223372036854775806";
+  const move = { op:"move", nodeRef:ref, position:{x:2,y:0,z:0} };
+  const rejected = await run([move]);
+  assert.match(rejected.content[0].text, /^FAIL: Room validation failed/);
+  assert.equal(readFileSync(file,"utf8"),bad);
+  f.put(file,source("9223372036854775805"));
+  const clone = { op:"clone", nodeRef:ref, parentRef:"1", name:"Spare", position:{x:3,y:0,z:0} };
+  const result = await run([move,clone]);
+  assert.equal(result.content[0].text,"PASS: Room saved.");
+  const text = readFileSync(file,"utf8");
+  const {parseEs3} = await import("./es3.ts");
+  const [box,spare] = parseEs3(text).Design.value.children;
+  assert.equal(box.transformID,"9223372036854775805");
+  assert.equal(box.components[0].localPosition.x,2);
+  assert.match(text,/"wide"\s*:\s*9223372036854775807/);
+  assert.notEqual(spare._ES3Ref,ref);
+  assert.equal(spare.components[0].goID,spare._ES3Ref);
+  assert.equal(spare.components[0]._ES3Ref,spare.transformID);
+  assert.equal(spare.components[1].sprite._ES3Ref,"8000000000000000010");
+  assert.equal(result.structuredContent.roomStructure.nodes.find(n=>n.ref===spare._ES3Ref).localPosition.x,3);
 });

@@ -14,7 +14,7 @@ const operation = Type.Union([
     overrideModelName: Type.Optional(Type.String({minLength:1})) }),
   Type.Object({ op: Type.Literal("place_prop"), nodeRef: ref, sourceRoomId: Type.Optional(Type.String({pattern: "^[a-f0-9]{24}$"})), name: Type.String({ minLength: 1 }), position }),
   Type.Object({ op: Type.Literal("move"), nodeRef: ref, position }),
-  Type.Object({ op: Type.Literal("remove"), nodeRef: ref }),
+  Type.Object({ op: Type.Literal("remove"), nodeRef: ref, keepInteractionRefs: Type.Optional(Type.Array(ref)) }),
   Type.Object({
     op: Type.Literal("clone"),
     nodeRef: ref,
@@ -31,7 +31,7 @@ export default function (pi: ExtensionAPI) {
     name: "edit_mod_room",
     label: "Edit Mod Room",
     description:
-      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs. Use place_npc with roleConfigId, roleKey, and a room position. It places an active NPC and returns its nodeRef. A saved batch returns one room preview. Use remove with nodeRef to delete an NPC or a prop. If removal is blocked, inspect references before retrying.",
+      "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs. Use place_npc with roleConfigId, roleKey, and a room position. It places an active NPC and returns its nodeRef. A saved batch returns one room preview. Use remove with nodeRef to delete an NPC or a prop. If removal is blocked, inspect references before retrying. If interactions share the object's position, review them before removing it. Pass their node refs in keepInteractionRefs to leave those interactions in place.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       moduleKey: Type.String({ minLength: 1 }),
@@ -45,6 +45,10 @@ export default function (pi: ExtensionAPI) {
       file: Type.String(),
       errors: Type.Array(Type.String()),
       blockedRef: Type.Optional(ref),
+      samePositionInteractions: Type.Optional(Type.Array(Type.Object({
+        ref, node: Type.String(), key: Type.Optional(Type.Union([Type.String(),Type.Null()])),
+        titles: Type.Array(Type.String()), position, branchId: Type.Union([Type.Integer(),Type.Null()]),
+      }))),
       references: Type.Optional(Type.Array(Type.Object({
         file: Type.String(), path, kind: Type.String(), value: Type.String(),
         node: Type.Optional(Type.String()), title: Type.Optional(Type.String()),
@@ -56,10 +60,14 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _update, ctx) {
       const { panorama, ...result } = await editRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
-      if ("references" in result && result.references) {
-        const text = boundedText(["FAIL: Room removal blocked by references.", "nodeRef: " + result.blockedRef,
+      if ("blockedRef" in result && result.blockedRef) {
+        const explicit = result.references.length > 0;
+        const text = boundedText([explicit ? "FAIL: Room removal blocked by references." :
+          "WARN: Interactions share the object's room position. No edits were saved.", "nodeRef: " + result.blockedRef,
+          ...result.samePositionInteractions.map(i => ["same position", i.node, i.ref, i.titles.join(", "), JSON.stringify(i.position)].filter(Boolean).join(" | ")),
           ...result.references.map(r => [r.node, r.title, r.kind + " = " + r.value, r.file, JSON.stringify(r.path)].filter(Boolean).join(" | ")),
-        ].join("\n"), "NEXT: Keep the object or update the listed references before retrying.");
+        ].join("\n"), explicit ? "NEXT: Keep the object or update the listed references before retrying." :
+          "NEXT: Keep the object, move the interaction, or retry remove with its ref in keepInteractionRefs.");
         return roomSaveResult(text, result);
       }
       const text = ("gameError" in result && result.gameError) || (result.errors.length

@@ -30,7 +30,7 @@ export type RoomOperation =
   | { op: "place_npc"; roleKey: string; roleConfigId: number; modelKey?: string; overrideModelName?: string; position: Position }
   | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
-  | { op: "remove"; nodeRef: string }
+  | { op: "remove"; nodeRef: string; keepInteractionRefs?: string[] }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
   | { op: "add"; parentRef: string; node: Data }
   | { op: "set"; path: Path; value: unknown };
@@ -358,8 +358,9 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
     } else if (operation.op === "remove") {
       const { node, path } = locateNode(room, operation.nodeRef);
       const npc = node.components?.some((c: Data) => typeOf(c) === "MOD_Data_Npc");
-      const { references, unregisterKey } = checkRemoval(room, file, branchId, node, path, npc ? await loadOther() : []);
-      if (references.length) return { blockedRef: operation.nodeRef, references };
+      const { references, unregisterKey, samePositionInteractions } = checkRemoval(room, file, branchId, node, path, npc ? await loadOther() : []);
+      if (references.length || samePositionInteractions.some(i => !operation.keepInteractionRefs?.includes(i.ref)))
+        return { blockedRef: operation.nodeRef, references, samePositionInteractions };
       const parentPath = path.slice(0, -2);
       const { parent } = parentAt(room, parentPath);
       room = replace(room, [...parentPath, "children"], doc.reviseArray(parent.children,
@@ -475,7 +476,8 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     let other: ReturnType<typeof otherRemovalRecords> | undefined;
     const patched = await patchRoom(doc, operations, branchId, sources, characters, file,
       () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal));
-    if (patched.references) return {file, errors: [], blockedRef: patched.blockedRef, references: patched.references};
+    if (patched.blockedRef) return {file, errors: [], blockedRef: patched.blockedRef,
+      references: patched.references, samePositionInteractions: patched.samePositionInteractions};
     const { room, changes } = patched;
     const errors = roomReferenceErrors(room);
     if (errors.length) return { file, errors };

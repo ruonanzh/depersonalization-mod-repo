@@ -487,7 +487,8 @@ test("remove checks bindings and scene references before saving any part of a ba
     operations},undefined,undefined,ctx)).structuredContent;
   const remove = nodeRef => ({op:"remove",nodeRef});
   const move = {op:"move",nodeRef:"6",position:{x:2,y:0,z:0}};
-  const blocked = await run([move,remove(ref)]);
+  const keepTalk = {...remove(ref),keepInteractionRefs:["9"]};
+  const blocked = await run([move,keepTalk]);
   assert.equal(blocked.blockedRef,ref);
   assert.deepEqual(blocked.references.map(r=>r.kind),["BindNpc","TargetNpcKey"]);
   assert.ok(blocked.references[1].file.endsWith("/ModuleForm.txt"));
@@ -501,12 +502,44 @@ test("remove checks bindings and scene references before saving any part of a ba
   moduleData.Module.value.TargetNpcKey = "";
   f.put(form,JSON.stringify(moduleData));
   const cleared = {op:"set",path:blocked.references[0].path,value:null};
-  const result = await run([cleared,remove(ref)]);
+  const review = await run([cleared,{...remove(ref),keepInteractionRefs:["10"]}]);
+  assert.match(review.text,/^WARN:/);
+  assert.deepEqual(review.samePositionInteractions.map(i=>i.ref),["9"]);
+  assert.equal(readFileSync(file,"utf8"),JSON.stringify(doc));
+  const result = await run([cleared,keepTalk]);
   assert.deepEqual(result.roomStructure.npcs,[]);
   assert.deepEqual(JSON.parse(readFileSync(file,"utf8")).Room.value.NpcKeys,[]);
   const remaining = readFileSync(file,"utf8");
   await assert.rejects(run([remove(ref)]),/INVALID_NODE/);
   assert.equal(readFileSync(file,"utf8"),remaining);
+});
+
+test("remove finds separate interactions by room coordinates across visible layouts", async t => {
+  const {checkRemoval} = await jiti.import(join(root,".pi/lib/room-removal.ts"));
+  let id = 1;
+  function node(name, x = 0, parts = [], children = [], y = 0, z = 0) {
+    const ref = String(id++), tr = String(id++);
+    return {name, active:true, _ES3Ref:ref, transformID:tr, children, components:[
+      {__type:"Transform", _ES3Ref:tr, goID:ref, localPosition:{x,y,z},
+        localRotation:{x:0,y:0,z:0,w:1}, localScale:{x:1,y:1,z:1}}, ...parts]};
+  }
+  const interact = {__type:"MOD_Data_Node",EventData:{Tags:{Tags:[{TipTitle:"Open box"}]}}};
+  const box = node("Box",0.3,[{__type:"UnityEngine.SpriteRenderer",sprite:{_ES3Ref:"1000"}}]);
+  const click = node("Click",0.2,[interact]);
+  const door = node("Exit",0.3,[{__type:"MOD_Data_Door"}]);
+  const off = {...node("Disabled",0.3,[interact]),active:false};
+  const otherBox = node("Branch prop",0.3,box.components.slice(1));
+  const a = node("A",0,[],[node("Offset",0.1,[],[click]),node("Nearby",0.3001,[interact]),
+    node("Below",0.3,[interact],[],0,1),node("Spawn",0.3,[{__type:"MOD_Data_Node",IsBornNode:true}]),off,otherBox]);
+  const b = node("B",0,[],[door]);
+  const branches = {__type:"MapRoomDesignRoot,Assembly-CSharp", Branchs:[a,b].map(n=>({_ES3Ref:n.transformID}))};
+  const room = {Design:{value:node("Design",0,[branches],[box,a,b])},
+    Room:{value:{ArtBranchConfig:[{BranchId:0},{BranchId:1}]}}};
+  const hits = (target,path) => checkRemoval(room,"room",0,target,path,[]).samePositionInteractions;
+  const common = hits(box,["Design","value","children",0]);
+  assert.deepEqual(common.map(i=>[i.ref,i.branchId]),[[click._ES3Ref,0],[door._ES3Ref,1]]);
+  assert.deepEqual(common[0].titles,["Open box"]);
+  assert.deepEqual(hits(otherBox,["Design","value","children",1,"children",5]).map(i=>i.ref),[click._ES3Ref]);
 });
 
 test("place_prop copies a visible sprite at room coordinates without copying gameplay", async t => {

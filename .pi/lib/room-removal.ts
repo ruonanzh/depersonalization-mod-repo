@@ -11,6 +11,37 @@ export type RemovalReference = {
   file: string; path: Location; kind: string; value: string; node?: string; title?: string;
 };
 
+type Point = { x: number; y: number; z: number };
+function samePosition(a?: Point, b?: Point) {
+  // Parent transforms can introduce rounding error at the same room position.
+  return a && b && Math.abs(a.x - b.x) <= 1e-6 && Math.abs(a.y - b.y) <= 1e-6 && Math.abs(a.z - b.z) <= 1e-6;
+}
+
+function overlappingInteractions(room: Data, structure: ReturnType<typeof roomStructure>, branch: number,
+  target: Data, targetPath: Location) {
+  const matches = new Map<string, {ref: string; node: string; key?: string; titles: string[];
+    position: Point; branchId: number | null}>();
+  function inspect(interactions: Data[]) {
+    for (const point of interactions) {
+      if (!point.inPreviewBranch || !point.active || !samePosition(target.position, point.position)) continue;
+      if (targetPath.every((key, i) => key === point.path[i])) continue;
+      if (point.isBornNode && !point.tagCount && !point.triggerCount) continue;
+      const previous = matches.get(point.ref);
+      if (previous) previous.titles = [...new Set([...previous.titles, ...point.titles])];
+      else matches.set(point.ref, {ref:point.ref, node:point.node, key:point.key, titles:point.titles,
+        position:point.position, branchId:point.branchId});
+    }
+  }
+  inspect(structure.interactions);
+  // Removing a common object also changes each of the room's other branches.
+  if (target.branchId === null) {
+    for (const id of new Set<number>((room.Room.value.ArtBranchConfig ?? []).map((b: Data) => b.BranchId))) {
+      if (id !== branch) inspect(roomStructure({room}, id, []).interactions);
+    }
+  }
+  return [...matches.values()];
+}
+
 // Scene instance IDs belong to one serialized room. NPC keys can also occur
 // in module events and shared gameplay configurations.
 export async function otherRemovalRecords(parent: string, current: string, cwd: string,
@@ -100,5 +131,5 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   scan({file, data:room}, true);
   if (npc) for (const record of other) scan(record, false);
   const unregisterKey = npc && !structure.npcs.some(n => n.ref !== npc.ref && n.key === npc.key) ? npc.key : undefined;
-  return {references, unregisterKey};
+  return {references, unregisterKey, samePositionInteractions:overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath)};
 }

@@ -8,8 +8,9 @@ type Data = Record<string, any>;
 type Location = (string | number)[];
 type RecordFile = { file: string; data: Data };
 export type RemovalReference = {
-  file: string; path: Location; kind: string; value: string; node?: string; title?: string;
+  file: string; path: Location; kind: string; value: string; node?: string; title?: string; targetRef?: string;
 };
+type SelectedNode = {node: Data; path: Location};
 
 type Point = { x: number; y: number; z: number };
 function samePosition(a?: Point, b?: Point) {
@@ -45,9 +46,9 @@ function overlappingInteractions(room: Data, structure: ReturnType<typeof roomSt
 // Scene instance IDs belong to one serialized room. NPC keys can also occur
 // in module events and shared gameplay configurations.
 export async function otherRemovalRecords(parent: string, current: string, cwd: string,
-  entries: {path: string; directory: boolean}[], signal?: AbortSignal): Promise<RecordFile[]> {
+  entries: {path: string; directory: boolean}[], signal?: AbortSignal, allModules = false): Promise<RecordFile[]> {
   const root = join(parent, PROJECT_NAME);
-  const moduleDir = relative(root, dirname(dirname(current))).split("\\").join("/") + "/";
+  const moduleDir = allModules ? configDir + "/GameModules/" : relative(root, dirname(dirname(current))).split("\\").join("/") + "/";
   const result: RecordFile[] = [];
   for (const entry of entries) {
     if (entry.directory || !/[._]txt$/i.test(entry.path) ||
@@ -64,22 +65,43 @@ export async function otherRemovalRecords(parent: string, current: string, cwd: 
 }
 
 export function checkRemoval(room: Data, file: string, branch: number, target: Data, targetPath: Location,
-  other: RecordFile[]) {
+  other: RecordFile[], selected: SelectedNode[] = []) {
   const structure = roomStructure({room}, branch, []);
   const npc = structure.npcs.find(n => n.ref === target._ES3Ref && n.inPreviewBranch);
   const prop = structure.props.find(p => p.ref === target._ES3Ref && p.inPreviewBranch);
   if (targetPath.length < 4 || !(npc || prop))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 
+  const samePositionInteractions = overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath);
   const references: RemovalReference[] = [];
-  const ownedIds = new Set<string>();
-  function collect(node: Data, path: Location) {
+  const ownedIds = new Map<string,string>();
+  const removalRoots = new Set([target, ...selected.map(s => s.node)]);
+  const interactionKeys = new Map<string,string>();
+  const fallbackPaths = new Map<string,string>();
+  const registryEntries: {field: "NodeKeys" | "DoorKeys"; key: string}[] = [];
+  for (const {node} of selected) {
+    const match = samePositionInteractions.find(i => i.ref === node._ES3Ref);
+    if (!match) throw new Error("INVALID_REMOVE_TARGET: Use a current samePositionInteractions ref.");
+    for (const component of node.components ?? []) {
+      const type = component.__type?.split(",")[0];
+      if (type !== "MOD_Data_Node" && type !== "MOD_Data_Door") continue;
+      // FreshRoomNodeKeys registers only explicit nonempty unit keys in NodeKeys.
+      if (component.Key) registryEntries.push({field:"NodeKeys", key:component.Key});
+      if (type === "MOD_Data_Door" && (component.Key || component.SelfKey))
+        registryEntries.push({field:"DoorKeys", key:component.Key || component.SelfKey});
+      for (const key of [component.Key, component.SelfKey]) if (key) interactionKeys.set(key, match.ref);
+      // BaseUnit.GetKey uses the path under the runtime MapRoot when Key is empty.
+      if (type === "MOD_Data_Node" && !component.Key) fallbackPaths.set(match.node.slice(match.node.indexOf("/") + 1), match.ref);
+    }
+  }
+  function collect(node: Data, path: Location, owner: Data, interaction: boolean) {
     for (const id of [node._ES3Ref, node.transformID, ...(node.components ?? []).map((c: Data) => c._ES3Ref)])
-      if (id && id !== "0") ownedIds.add(id);
+      if (id && id !== "0") ownedIds.set(id, owner._ES3Ref);
     for (const [index, component] of (node.components ?? []).entries()) {
       const type = component.__type?.split(",")[0];
       const partPath = [...path, "components", index];
-      if (component.IsBornNode || (/^MOD_Data_/.test(type) && !(node === target && type === "MOD_Data_Npc")))
+      const selectedComponent = interaction && node === owner && (type === "MOD_Data_Node" || type === "MOD_Data_Door");
+      if (component.IsBornNode || (/^MOD_(Data|Extend)_/.test(type) && !selectedComponent && !(node === target && type === "MOD_Data_Npc")))
         references.push({file, path:partPath, kind:"attached gameplay", value:type, node:node.name});
       // Removing an NPC also removes interactions stored on that same component.
       function events(value: any, eventPath: Location) {
@@ -92,23 +114,25 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
           references.push({file, path:eventPath, kind:"attached gameplay", value:String(value), node:node.name});
         }
       }
-      if (component.EventData) events(component.EventData, [...partPath, "EventData"]);
+      if (component.EventData && !selectedComponent) events(component.EventData, [...partPath, "EventData"]);
     }
     for (const [index, child] of (node.children ?? []).entries()) {
       const childPath = [...path, "children", index];
+      if (removalRoots.has(child)) continue;
       if (structure.props.some(p => p.ref === child._ES3Ref))
         references.push({file, path:childPath, kind:"child prop", value:child._ES3Ref, node:child.name});
-      collect(child, childPath);
+      collect(child, childPath, owner, interaction);
     }
   }
-  collect(target, targetPath);
+  collect(target, targetPath, target, false);
+  for (const {node, path} of selected) collect(node, path, node, true);
   const keys = new Set([npc?.key, npc?.roleKey].filter(Boolean));
   function scan(record: RecordFile, local: boolean) {
     // An NPC definition in another room owns that room's local bindings.
     const localKeys = !local && record.data.Design ? new Set(roomStructure({room:record.data}, branch, [])
       .npcs.flatMap(n => [n.key,n.roleKey]).filter(Boolean)) : new Set();
     function walk(value: any, path: Location, node?: string, title?: string) {
-      if (!value || typeof value !== "object" || (local && value === target)) return;
+      if (!value || typeof value !== "object" || (local && removalRoots.has(value))) return;
       if (value.components && value.name) node = value.name;
       title = value.TipTitle || value.Config?.Localization_ButtonName?.InputText || title;
       for (const [key, child] of Object.entries(value)) {
@@ -118,18 +142,35 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
           continue;
         }
         if (typeof child !== "string") continue;
-        let kind: string;
-        if (local && ["_ES3Ref","goID","transformID"].includes(key) && ownedIds.has(child)) kind = "scene reference";
+        let kind: string, targetRef: string | undefined;
+        const field = Array.isArray(value) ? String(path.at(-1)) : key;
+        if (local && ["_ES3Ref","goID","transformID"].includes(key) && ownedIds.has(child)) {
+          kind = "scene reference";
+          targetRef = ownedIds.get(child);
+        }
         else if (keys.has(child) && !localKeys.has(child) && ["BindNpc","TargetNpcKey","NpcKey","RoleKey"].includes(key) &&
           !(key === "RoleKey" && value.__type?.split(",")[0] === "MOD_Data_Npc")) kind = key;
-        else continue;
-        references.push({file:record.file, path:next, kind, value:child, node, title});
+        else if (selected.length && ["TargetNodeKey","NodeKey","UnitKey","ElementKey","DoorKey","TargetKey",
+          "TargetNodeKeys","TargetKeys","EnterNode","LeaveNode"].includes(field)) {
+          // Task-chain and transfer-map graph keys use their own namespaces.
+          const ownerPath = Array.isArray(value) ? path.slice(0,-1) : path;
+          if ((field === "NodeKey" || field === "TargetNodeKeys") &&
+            ((ownerPath.at(-2) === "Nodes" && ownerPath.includes("TaskChainConfigs")) ||
+              (ownerPath.at(-2) === "NodeList" && ownerPath.includes("TransferMap")) ||
+              (field === "NodeKey" && value.ChainKey !== undefined))) continue;
+          targetRef = interactionKeys.get(child) ?? fallbackPaths.get(child);
+          if (!targetRef && child.startsWith("MapRoot") && child.includes("/"))
+            targetRef = fallbackPaths.get(child.slice(child.indexOf("/") + 1));
+          if (!targetRef) continue;
+          kind = field;
+        } else continue;
+        references.push({file:record.file, path:next, kind, value:child, node, title, targetRef});
       }
     }
     walk(record.data, []);
   }
   scan({file, data:room}, true);
-  if (npc) for (const record of other) scan(record, false);
+  if (npc || selected.length) for (const record of other) scan(record, false);
   const unregisterKey = npc && !structure.npcs.some(n => n.ref !== npc.ref && n.key === npc.key) ? npc.key : undefined;
-  return {references, unregisterKey, samePositionInteractions:overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath)};
+  return {references, unregisterKey, registryEntries, samePositionInteractions};
 }

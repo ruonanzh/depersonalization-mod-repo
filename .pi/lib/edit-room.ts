@@ -30,7 +30,7 @@ export type RoomOperation =
   | { op: "place_npc"; roleKey: string; roleConfigId: number; modelKey?: string; overrideModelName?: string; position: Position }
   | { op: "place_prop"; nodeRef: string; sourceRoomId?: string; name: string; position: Position }
   | { op: "move"; nodeRef: string; position: Position }
-  | { op: "remove"; nodeRef: string; keepInteractionRefs?: string[] }
+  | { op: "remove"; nodeRef: string; keepInteractionRefs?: string[]; removeInteractionRefs?: string[] }
   | { op: "clone"; nodeRef: string; parentRef: string; name: string; position: Position }
   | { op: "add"; parentRef: string; node: Data }
   | { op: "set"; path: Path; value: unknown };
@@ -358,17 +358,45 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
     } else if (operation.op === "remove") {
       const { node, path } = locateNode(room, operation.nodeRef);
       const npc = node.components?.some((c: Data) => typeOf(c) === "MOD_Data_Npc");
-      const { references, unregisterKey, samePositionInteractions } = checkRemoval(room, file, branchId, node, path, npc ? await loadOther() : []);
-      if (references.length || samePositionInteractions.some(i => !operation.keepInteractionRefs?.includes(i.ref)))
+      const removeRefs = new Set(operation.removeInteractionRefs);
+      const keepRefs = new Set(operation.keepInteractionRefs);
+      const selected = [...removeRefs].map(ref => {
+        if (keepRefs.has(ref)) throw new Error("INVALID_REMOVE_TARGET: Choose either keep or remove for each interaction ref.");
+        return locateNode(room, ref);
+      });
+      const { references, unregisterKey, registryEntries, samePositionInteractions } = checkRemoval(room, file, branchId,
+        node, path, npc || selected.length ? await loadOther() : [], selected);
+      if (references.length || samePositionInteractions.some(i => !keepRefs.has(i.ref) && !removeRefs.has(i.ref)))
         return { blockedRef: operation.nodeRef, references, samePositionInteractions };
-      const parentPath = path.slice(0, -2);
-      const { parent } = parentAt(room, parentPath);
-      room = replace(room, [...parentPath, "children"], doc.reviseArray(parent.children,
-        parent.children.filter((child: Data) => child !== node)));
+      // Removing siblings shifts their ES3 array indices. Resolve the remaining
+      // refs against the revised tree, removing nested selections first.
+      for (const entry of [{node,path}, ...selected].sort((a,b) => b.path.length - a.path.length)) {
+        const ref = entry.node._ES3Ref;
+        const current = locateNode(room, ref);
+        const parentPath = current.path.slice(0, -2);
+        const { parent } = parentAt(room, parentPath);
+        room = replace(room, [...parentPath, "children"], doc.reviseArray(parent.children,
+          parent.children.filter((child: Data) => child !== current.node)));
+        changes.push({op:"remove", nodeRef:ref});
+      }
+      if (registryEntries.length) {
+        const surviving: Data[] = [];
+        walk(room.Design, (key, value) => {
+          if (key === "components" && Array.isArray(value)) surviving.push(...value);
+        });
+        for (const {field,key} of registryEntries) {
+          const list: string[] | undefined = room.Room.value[field];
+          const count = surviving.filter(c => field === "DoorKeys"
+            ? typeOf(c) === "MOD_Data_Door" && (c.Key || c.SelfKey) === key
+            : c.Key === key && typeOf(c) !== "MOD_Data_Npc").length;
+          const index = list?.indexOf(key) ?? -1;
+          if (list && index >= 0 && list.filter(v => v === key).length > count)
+            room = replace(room, ["Room","value",field], doc.reviseArray(list,list.toSpliced(index,1)));
+        }
+      }
       const keys: string[] | undefined = room.Room.value.NpcKeys;
       if (unregisterKey && keys?.includes(unregisterKey)) room = replace(room, ["Room","value","NpcKeys"],
         doc.reviseArray(keys, keys.filter(key => key !== unregisterKey)));
-      changes.push({ op: operation.op, nodeRef: operation.nodeRef });
     } else if (operation.op === "move") {
       safeInput(operation.position);
       const { node, path } = locateNode(room, operation.nodeRef);
@@ -474,8 +502,9 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
     let other: ReturnType<typeof otherRemovalRecords> | undefined;
+    const jointRemoval = operations.some(op => op.op === "remove" && op.removeInteractionRefs?.length);
     const patched = await patchRoom(doc, operations, branchId, sources, characters, file,
-      () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal));
+      () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal, jointRemoval));
     if (patched.blockedRef) return {file, errors: [], blockedRef: patched.blockedRef,
       references: patched.references, samePositionInteractions: patched.samePositionInteractions};
     const { room, changes } = patched;

@@ -540,6 +540,47 @@ test("remove finds separate interactions by room coordinates across visible layo
   assert.deepEqual(common.map(i=>[i.ref,i.branchId]),[[click._ES3Ref,0],[door._ES3Ref,1]]);
   assert.deepEqual(common[0].titles,["Open box"]);
   assert.deepEqual(hits(otherBox,["Design","value","children",1,"children",5]).map(i=>i.ref),[click._ES3Ref]);
+
+  await t.test("delete only reviewed interaction refs after checking the entire selection", async t => {
+    const f = fixture(t), mod = join(f.cwd,"your_mods","joint_remove");
+    const modules = join(mod,"Project_Depersonal/Assets/Resources/Config/GameModules");
+    const file = join(modules,"M/Room/R.txt");
+    const external = join(modules,"Other/ModuleForm.txt");
+    Object.assign(door.components[1],{Key:"ExitDoor",SelfKey:"Exit"});
+    Object.assign(room.Room.value,{RoomKey:"R",NodeKeys:["ExitDoor"],DoorKeys:["ExitDoor"]});
+    // A reference from another selected node is internal to the deletion.
+    click.components[1] = {...interact, EventData:{...interact.EventData, Triggers:[{Target_Node:{TargetNodeKey:"ExitDoor"}}]}};
+    f.put(file,JSON.stringify(room));
+    f.put(join(modules,"M/ModuleForm.txt"),JSON.stringify({Module:{value:{ModuleKey:"M"}}}));
+    const tool = await loadTool("edit-mod-room");
+    const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:mod}}]}};
+    const run = async (options, earlier=[]) => (await tool.execute("edit",{modDir:mod,moduleKey:"M",roomKey:"R",
+      operations:[...earlier,{op:"remove",nodeRef:box._ES3Ref,...options}]},undefined,undefined,ctx)).structuredContent;
+    const removeInteractionRefs = common.map(p=>p.ref);
+    await assert.rejects(run({removeInteractionRefs:[off._ES3Ref]}),/INVALID_REMOVE_TARGET/);
+    await assert.rejects(run({removeInteractionRefs,keepInteractionRefs:[click._ES3Ref]}),/INVALID_REMOVE_TARGET/);
+    assert.match((await run({removeInteractionRefs:[click._ES3Ref]})).text,/^WARN:/);
+    const blockedByKept = await run({removeInteractionRefs:[door._ES3Ref],keepInteractionRefs:[click._ES3Ref]});
+    assert.ok(blockedByKept.references.some(r=>r.targetRef===door._ES3Ref && r.node==="Click"));
+    const externalForm = {Module:{value:{ModuleKey:"Other",Target_Node:{TargetNodeKey:"MapRoot_1/Design/A/Offset/Click"}}},
+      ModuleRecord:{value:{TaskChainConfigs:[{Nodes:[{NodeKey:"ExitDoor",TargetNodeKeys:["ExitDoor"]}]}]}}};
+    f.put(external,JSON.stringify(externalForm));
+    const blocked = await run({removeInteractionRefs},[{op:"move",nodeRef:off._ES3Ref,position:{x:2,y:0,z:0}}]);
+    assert.match(blocked.text,/^FAIL:/);
+    assert.deepEqual(blocked.references.map(r=>[r.kind,r.targetRef]),[["TargetNodeKey",click._ES3Ref]]);
+    assert.ok(blocked.references[0].file.endsWith("/Other/ModuleForm.txt"));
+    assert.equal(blocked.preview,undefined);
+    assert.equal(readFileSync(file,"utf8"),JSON.stringify(room));
+    externalForm.Module.value.Target_Node.TargetNodeKey = "";
+    f.put(external,JSON.stringify(externalForm));
+    const saved = await run({removeInteractionRefs});
+    assert.match(saved.text,/^PASS: Room saved/);
+    assert.deepEqual(new Set(saved.changes.map(c=>c.nodeRef)),new Set([box._ES3Ref,...removeInteractionRefs]));
+    assert.ok(saved.roomStructure.interactions.some(i=>i.isBornNode));
+    assert.ok(saved.roomStructure.nodes.some(n=>n.ref===otherBox._ES3Ref));
+    assert.deepEqual(JSON.parse(readFileSync(file,"utf8")).Room.value.NodeKeys,[]);
+    assert.deepEqual(JSON.parse(readFileSync(file,"utf8")).Room.value.DoorKeys,[]);
+  });
 });
 
 test("place_prop copies a visible sprite at room coordinates without copying gameplay", async t => {

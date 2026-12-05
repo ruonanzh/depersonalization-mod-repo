@@ -7,6 +7,7 @@ import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
 import { positionInRoot, roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
+import { roomStructure } from "./room-structure.ts";
 
 type Layer = {
   scene: SceneSprite,
@@ -23,6 +24,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
   const templates = new Map<string, Layer[]>();
   const templateFiles = new Map<string, string>();
   const choices: RoomChoice[] = [];
+  const roomRecords: Record<string, Record<string, any>> = {};
   const matchedFiles = new Set<string>();
   const groups: { name: string, root: string, branches: string[], layers: Layer[], whole: boolean }[] = [];
   function emit(file: string, row: Record<string, unknown>) {
@@ -42,6 +44,8 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     const whole = matches(basename(file, ".txt"), name, label, ...(branches ?? []));
     const before = count;
     const layers: Layer[] = [];
+    const artBranches = template || !config?.ArtBranchConfig?.length ? [{ BranchId: 0 }] : config.ArtBranchConfig;
+    if (template && name) templateFiles.set(root + ":" + name, file);
     if (whole) {
       emit(file, { kind: template ? "template" : "room", name, label, templates: branches });
     }
@@ -72,14 +76,15 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       const parents = [...ancestors, transform];
       for (const child of node.children ?? []) visit(child, location, active, parents);
     }
-    for (const key of template ? ["SceneTemplate"] : ["Design", "Art"]) visit(data[key]?.value, [key], true, []);
-    if (count > before) matchedFiles.add(file);
-    if (template) {
-      templates.set(root + ":" + name, layers);
-      templateFiles.set(root + ":" + name, file);
+    if (!roomId) {
+      for (const key of template ? ["SceneTemplate"] : ["Design", "Art"]) visit(data[key]?.value, [key], true, []);
     }
-    for (const branch of template || !config?.ArtBranchConfig?.length ? [{ BranchId: 0 }] : config.ArtBranchConfig) {
+    if (count > before) matchedFiles.add(file);
+    if (template && !roomId) templates.set(root + ":" + name, layers);
+    for (const branch of artBranches) {
       const id = roomIdentity(assets, file, branch.BranchId);
+      if (roomId && roomId !== id) continue;
+      if (roomId) roomRecords[relative(assets, file)] = data;
       choices.push({ roomId: id, file, root, name: label || name, template, branch: branch.BranchId,
         scene: branch.BranchSceneKey, exact: whole, matches: count - before });
     }
@@ -102,13 +107,24 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
   for (const choice of choices) {
     choice.sceneFile = templateFiles.get(choice.root + ":" + choice.scene) ?? templateFiles.get(assets + ":" + choice.scene);
   }
-  const selectedChoices = roomId ? choices.filter(c => c.roomId === roomId) :
+  const selectedChoices = roomId ? choices :
     choices.filter(c => c.matches || matchedFiles.has(c.sceneFile ?? "")).sort((a, b) =>
       Number(a.template) - Number(b.template) || Number(b.exact) - Number(a.exact) ||
       a.branch - b.branch || b.matches - a.matches);
   if (roomId && !selectedChoices.length) throw new Error("INVALID_ROOM_ID: Use a roomId returned by a room search.");
   const roomResult = await buildRoomPreviews(assets, selectedChoices, terms, !!roomId);
-  if (roomId) return { source: assets, kind: "room", matches: 1, ...roomResult, unreadable: skipped };
+  if (roomId) {
+    const choice = selectedChoices[0];
+    if (choice.sceneFile) {
+      const source = relative(assets, choice.sceneFile);
+      const data = parseEs3(readFileSync(choice.sceneFile, "utf8"));
+      if (data) roomRecords[source] = data;
+      else skipped.push(source);
+    }
+    const room = roomResult.rooms[0];
+    const structure = roomStructure(roomRecords, choice.branch, room?.objects ?? []);
+    return { source: assets, kind: "room", matches: 1, roomStructure: structure, roomRecords, ...roomResult, unreadable: skipped };
+  }
   // Keep the image paths ahead of the potentially much longer search rows.
   // Give each matching room a turn before using its remaining layers.
   const queues = groups.sort((a, b) => Number(b.whole) - Number(a.whole)).map(group => {

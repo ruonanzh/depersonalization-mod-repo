@@ -8,7 +8,8 @@ import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
 import { renderProjectRoom } from "../tools/project-room-preview.ts";
-import { roomLayers } from "../tools/room-layout.ts";
+import { roomIdentity, roomLayers } from "../tools/room-layout.ts";
+import { quoteEs3String } from "../.pi/lib/es3.ts";
 import { npcModelResolver } from "../tools/room-npc-model.ts";
 import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
 import { Resvg } from "../.pi/vendor/resvg-wasm/index.mjs";
@@ -158,8 +159,15 @@ test("room previews keep distinct layouts and map a detail marker to the selecte
     [0, 2, 3],
   ); // 0 and 1 have identical art and transforms.
   const choice = result.rooms[1];
+  assert.equal(result.roomStructure, undefined);
+  assert.equal(result.roomRecords, undefined);
   const detail = await findRoomContent(assets, [], choice.roomId);
   const [obj] = detail.rooms[0].objects;
+  const { art } = detail.roomStructure;
+  assert.equal(art.length, branches.length);
+  const selected = art.filter(row => row.inPreviewBranch);
+  assert.deepEqual(selected.map(row => [row.branchId, row.number, row.ref, row.active]), [[2, 1, obj.ref, true]]);
+  assert.equal(selected[0].path.reduce((value, key) => value[key], detail.roomRecords[obj.source]).enabled, true);
   assert.deepEqual(
     [detail.rooms[0].objects.length, obj.number, obj.ref, obj.x, obj.key],
     [1, 1, "node2", 1, "case"],
@@ -185,6 +193,38 @@ test("room previews keep distinct layouts and map a detail marker to the selecte
   }
   await assert.rejects(findRoomContent(assets, [], "f".repeat(24)), /INVALID_ROOM_ID/);
   assert.deepEqual((await findRoomContent(assets, ["absent"])).rooms, []);
+});
+
+test("room details resolve a linked template and expose ES3 records even without a preview", async t => {
+  const { assets, write } = fixture(t);
+  const file = join(assets, "GameModules/M/Room/Shop.txt");
+  const title = 'Check “ledger”';
+  const node = { __type: "MOD_Data_Node,Assembly-CSharp", EventData: { Tags: { Tags: [{ TipTitle: title }] } } };
+  write(file, Buffer.from(JSON.stringify({
+    Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "Shop",
+      ArtBranchConfig: [{ BranchId: 2, BranchSceneKey: "Interior" }] } },
+    Design: { value: { name: "Counter", _ES3Ref: "BIGREF", components: [node,
+      { __type: "MOD_Data_Npc,Assembly-CSharp", RoleKey: "Clerk" }] } },
+  }).replace('"BIGREF"', '9223372036854775806').replace(JSON.stringify(title), quoteEs3String(title))));
+  write(join(assets, "Game/SceneTemplate/Interior.txt"), {
+    Data: { value: { TemplateName: "Interior" } },
+    SceneTemplate: { value: { name: "Scene", children: [
+      { name: "Shelf", components: [{ __type: "UnityEngine.SpriteRenderer", enabled: false }] },
+      { name: "PathFindRoot", children: [{ name: "Wall", components: [{ __type: "UnityEngine.BoxCollider2D", size: { x: 2, y: 3 } }] }] },
+    ] } }, PathFindScript: { value: "encoded-graph" },
+  });
+  const detail = await findRoomContent(assets, [], roomIdentity(assets, file, 2));
+  const { art, interactions, npcs, pathfinding } = detail.roomStructure;
+  const original = row => row.path.reduce((value, key) => value[key], detail.roomRecords[row.source]);
+  assert.equal(Object.keys(detail.roomRecords).length, 2);
+  assert.equal(original(art[0]).enabled, false);
+  assert.equal(original(npcs[0]).RoleKey, "Clerk");
+  assert.equal(interactions[0].ref, "9223372036854775806");
+  assert.equal(original(interactions[0]).EventData.Tags.Tags[0].TipTitle, title);
+  assert.deepEqual(interactions[0].titles, [title]);
+  assert.equal(original(pathfinding.roots[0]).name, "PathFindRoot");
+  assert.deepEqual(original(pathfinding.colliders[0]).size, { x: 2, y: 3 });
+  assert.equal(original(pathfinding.scripts[0]), "encoded-graph");
 });
 
 test("a finished room renders its own registered sprite and refreshes the panorama after an edit", async t => {

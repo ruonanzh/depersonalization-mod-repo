@@ -4,12 +4,14 @@ import { runAssetWorker } from "../lib/asset-worker";
 import { readFileSync } from "node:fs";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
+import type { roomStructure } from "../../tools/room-structure";
 
 const rows = Type.Array(Type.Record(Type.String(), Type.Unknown()));
 type Matches = {
   unreadable: string[], matches?: number, definitionMatches?: number, resourceMatches?: number,
   candidates?: Record<string, unknown>[], assetMatches?: Record<string, unknown>[], previews?: Record<string, unknown>[],
   image?: string, rooms?: Record<string, unknown>[], missing?: string[],
+  roomStructure?: ReturnType<typeof roomStructure>, roomRecords?: Record<string, Record<string, unknown>>,
 };
 
 export default function (pi: ExtensionAPI) {
@@ -17,7 +19,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Return matching records and previews. Search rooms by keywords to compare layouts. Pass one returned roomId to inspect its numbered objects.",
+      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Return matching records and previews. Search rooms by keywords to compare layouts. Pass a returned roomId to inspect numbered objects, art, pathfinding, NPCs, and interactions. Use roomStructure to find entries in the parsed roomRecords.",
     parameters: Type.Object({
       kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item")]),
       keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
@@ -28,6 +30,10 @@ export default function (pi: ExtensionAPI) {
       Type.Object({
         text: Type.String(),
         rooms: Type.Optional(rows),
+        roomStructure: Type.Optional(Type.Object({
+          art: rows, npcs: rows, interactions: rows, pathfinding: Type.Object({ scripts: rows, roots: rows, colliders: rows }),
+        })),
+        roomRecords: Type.Optional(Type.Record(Type.String(), Type.Record(Type.String(), Type.Unknown()))),
         kind: Type.String(),
         candidates: Type.Optional(rows),
         assetMatches: Type.Optional(rows),
@@ -58,7 +64,8 @@ export default function (pi: ExtensionAPI) {
           content: [{ type: "text", text: gameNotReady(game.reason) }],
           details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
         };
-      const result = await runAssetWorker<Matches>({ assets: game.streamingAssets, kind, keywords: terms, roomId }, signal);
+      // Keep full parsed records available to Code Mode without printing entire game files into chat.
+      const { roomRecords, roomStructure, ...result } = await runAssetWorker<Matches>({ assets: game.streamingAssets, kind, keywords: terms, roomId }, signal);
       const partial = result.unreadable.length > 0 || !!result.missing?.length;
       const status = result.unreadable.length
         ? "PARTIAL: Some source files could not be read."
@@ -87,6 +94,7 @@ export default function (pi: ExtensionAPI) {
         content: [{ type: "text" as const, text }, ...(preview ? [preview] : [])],
         structuredContent: {
           kind, text, missing: result.missing ?? result.unreadable,
+          ...(roomRecords ? { roomStructure, roomRecords } : {}),
           ...(kind === "room" ? { rooms: result.rooms ?? [] } : {
             candidates: result.candidates ?? [], assetMatches: result.assetMatches ?? [], previews: result.previews ?? [],
             definitionMatches: result.definitionMatches, resourceMatches: result.resourceMatches,

@@ -1,0 +1,62 @@
+import { designBranches, positionInRoot } from "./room-layout.ts";
+import { sceneSprite } from "./scene-sprite-references.ts";
+
+type Data = Record<string, any>;
+type Path = (string | number)[];
+type Location = { source: string; path: Path };
+
+// Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
+export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[]) {
+  const art: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
+  const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
+  const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
+  const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
+  for (const [source, data] of Object.entries(records)) {
+    if (data.PathFindScript) pathfinding.scripts.push({ source, path: ["PathFindScript", "value"] });
+    function walk(n, path: Path, node: string, ancestors, branches: ReturnType<typeof designBranches>,
+      branchId: number | null, inPreviewBranch: boolean, parentActive: boolean, inPathfinding: boolean) {
+      if (!n) return;
+      const parts = n.components ?? [];
+      const transform = parts.find(c => c.__type?.split(",")[0] === "Transform");
+      const scope = branches.get(transform?._ES3Ref);
+      branchId = scope?.index ?? branchId;
+      inPreviewBranch = inPreviewBranch && scope?.selected !== false;
+      const active = parentActive && (scope ? scope.selected : n.active !== false);
+      const hierarchy = [...ancestors, transform];
+      const entry = { source, node, ref: n._ES3Ref, branchId, inPreviewBranch, active,
+        position: positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy) };
+      const pathRoot = path[0] === "PathFind" && path.length === 2;
+      const templatePathRoot = path[0] === "SceneTemplate" && n.name === "PathFindRoot";
+      if (pathRoot || templatePathRoot) {
+        inPathfinding = true;
+        pathfinding.roots.push({ ...entry, path });
+      }
+      const config = parts.find(c => c.Config?.SpriteTexture)?.Config;
+      for (const [index, c] of parts.entries()) {
+        const type = c.__type?.split(",")[0];
+        const component = { ...entry, type, path: [...path, "components", index] };
+        if (type === "UnityEngine.SpriteRenderer") {
+          art.push({ ...component, ...sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig),
+            number: numbers.get(objectKey(source, node, n._ES3Ref)), enabled: c.enabled });
+        }
+        if (inPathfinding && type?.includes("Collider"))
+          pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
+        if (type === "MOD_Data_Npc") npcs.push({ ...component, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
+          modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
+        const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];
+        if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || tags.length || triggers.length)
+          interactions.push({ ...component, key: c.Key, bindNpc: c.BindNpc, isBornNode: c.IsBornNode,
+            titles: tags.map(tag => tag?.TipTitle || tag?.Config?.Localization_ButtonName?.InputText).filter(Boolean),
+            tagCount: tags.length, triggerCount: triggers.length });
+      }
+      branches = designBranches(parts.find(c => c.__type?.startsWith("MapRoomDesignRoot,")), branch, branches);
+      for (const [i, child] of (n.children ?? []).entries())
+        walk(child, [...path, "children", i], node + "/" + child.name, hierarchy, branches, branchId, inPreviewBranch, active, inPathfinding);
+    }
+    for (const key of ["SceneTemplate", "Art", "PathFind", "Design"]) {
+      const root = data[key]?.value;
+      if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false);
+    }
+  }
+  return { art, pathfinding, npcs, interactions };
+}

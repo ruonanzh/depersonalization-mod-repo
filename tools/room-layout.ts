@@ -68,6 +68,20 @@ export function positionInRoot(local, ancestors) {
 
 export type InactiveNpc = { roleKey: string; node: string; inactiveNode: string };
 
+// ActiveBranch selects the last Transform registered for the chosen index.
+export function designBranches(design, branch: number, inherited: Map<string, { index: number; selected: boolean }>) {
+  if (!design) return inherited;
+  const refs = [
+    ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i]),
+    ...(design.BranchDatas ?? []).map(v => [v?.Node?._ES3Ref, v?.Index]),
+  ];
+  const branches = new Map(inherited);
+  for (const [ref, index] of refs) if (ref) branches.set(ref, { index, selected: false });
+  const selected = refs.filter(([ref, index]) => ref && index === branch).at(-1);
+  if (selected) branches.set(selected[0], { index: branch, selected: true });
+  return branches;
+}
+
 export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[]) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
@@ -75,11 +89,11 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
     const data: Record<string, any> | undefined = parseEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
-    function walk(n, path: string[], ancestors, activeBranch: Map<string, boolean>, inactiveParent?: string) {
+    function walk(n, path: string[], ancestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string) {
       if (!n) return;
       const parts = n.components ?? [];
       const transform = parts.find((c) => c.__type === "Transform");
-      const branch = activeBranch.get(transform?._ES3Ref);
+      const branch = activeBranch.get(transform?._ES3Ref)?.selected;
       if (branch === false) return;
       const hierarchy = [...ancestors, transform],
         names = [...path, n.name];
@@ -122,16 +136,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
           });
       }
       const design = parts.find((c) => c.__type?.startsWith("MapRoomDesignRoot,"));
-      if (design) {
-        activeBranch = new Map(activeBranch);
-        const refs = [
-          ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i]),
-          ...(design.BranchDatas ?? []).map((v) => [v?.Node?._ES3Ref, v?.Index]),
-        ];
-        for (const [ref] of refs) if (ref) activeBranch.set(ref, false);
-        const selected = refs.filter(([ref, index]) => ref && index === choice.branch).at(-1);
-        if (selected) activeBranch.set(selected[0], true);
-      }
+      activeBranch = designBranches(design, choice.branch, activeBranch);
       const children = n.children ?? [];
       for (const child of !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children)
         walk(child, names, hierarchy, activeBranch, inactiveNode);

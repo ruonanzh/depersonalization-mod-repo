@@ -6,6 +6,9 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
+import { findRoomContent } from "../tools/find-room-content.ts";
+import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
+import { Resvg } from "../.pi/vendor/resvg-wasm/index.mjs";
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "dp-content-test-"));
@@ -63,6 +66,93 @@ test("item search extracts PNG previews, reports typed usage and excludes player
   assert.deepEqual(readFileSync(output.candidates[0].preview.image), png);
   assert.deepEqual(output.candidates[0].places.map(p => p.via).sort(), ["deleteItem", "grant", "required"]);
   assert.equal((await run("item", "absent")).candidates.length, 0);
+});
+
+test("room previews keep distinct layouts and map a detail marker to the selected branch", async (t) => {
+  const { assets, project, write } = fixture(t);
+  const config = join(project, "Config");
+  const transform = (id, x = 0) => ({
+    __type: "Transform",
+    _ES3Ref: id,
+    localPosition: { x, y: 0, z: 0 },
+    localRotation: { x: 0, y: 0, z: 0, w: 1 },
+    localScale: { x: 1, y: 1, z: 1 },
+  });
+  const png = Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(239, 43, 31, 255) }));
+  write(join(project, "Texture/SceneTexture/case.png"), png);
+  write(join(config, "InternalConfigure.txt"), {
+    ResourceReferenceConfigure: {
+      value: {
+        SceneTextureDatas: [{ Key: "case", Path: "Resources/Texture/SceneTexture/case", Ext: ".png" }],
+      },
+    },
+  });
+  const node = (i, x) => ({
+    name: "Case " + i,
+    active: false,
+    _ES3Ref: "node" + i,
+    components: [
+      transform("t" + i, x),
+      { __type: "UnityEngine.SpriteRenderer", enabled: true, size: { x: 1, y: 1 } },
+      { Config: { SpriteTexture: { Key: "case", ReferenceType: 1021 } } },
+    ],
+  });
+  const branches = [0, 1, 2, 3, 4];
+  write(join(config, "GameModules/M/Room/Museum.txt"), {
+    Room: {
+      value: {
+        __type: "ExploreRoomConfig,Assembly-CSharp",
+        RoomKey: "Museum",
+        ArtBranchConfig: branches.map((BranchId) => ({ BranchId })),
+      },
+    },
+    Design: {
+      value: {
+        name: "DesignRoot",
+        components: [
+          transform("root"),
+          {
+            __type: "MapRoomDesignRoot,Assembly-CSharp",
+            BranchDatas: branches.map((i) => ({ Index: i, Node: { _ES3Ref: "t" + i } })),
+          },
+        ],
+        children: branches.map((i) => node(i, Math.max(0, i - 1))),
+      },
+    },
+  });
+  const result = await findRoomContent(assets, ["museum"]);
+  assert.deepEqual(
+    result.rooms.map((r) => r.branch),
+    [0, 2, 3],
+  ); // 0 and 1 have identical art and transforms.
+  const choice = result.rooms[1];
+  const detail = await findRoomContent(assets, [], choice.roomId);
+  const [obj] = detail.rooms[0].objects;
+  assert.deepEqual(
+    [detail.rooms[0].objects.length, obj.number, obj.ref, obj.x, obj.key],
+    [1, 1, "node2", 1, "case"],
+  );
+  assert.deepEqual(detail.missing, []);
+  for (const output of [result, detail]) {
+    const bytes = readFileSync(output.image);
+    const engine = new Resvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="200"><image width="300" height="200" xlink:href="data:image/png;base64,' +
+        bytes.toString("base64") +
+        '"/></svg>',
+    );
+    const raster = engine.render();
+    try {
+      const { pixels } = raster;
+      assert.ok(
+        pixels.some((v, i) => i % 4 === 0 && v === 239 && pixels[i + 1] === 43 && pixels[i + 2] === 31),
+      );
+    } finally {
+      raster.free();
+      engine.free();
+    }
+  }
+  await assert.rejects(findRoomContent(assets, [], "f".repeat(24)), /INVALID_ROOM_ID/);
+  assert.deepEqual((await findRoomContent(assets, ["absent"])).rooms, []);
 });
 
 test("installed sprite pixels include cropped and compressed art and skip ambiguous names", {

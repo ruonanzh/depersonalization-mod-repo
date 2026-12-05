@@ -4,40 +4,24 @@ import { shippedConfigs } from "./shipped-configs.ts";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
-
-// Unity local TRS, applied from the immediate parent up to the root.
-function positionInRoot(local, ancestors) {
-  if (!local) return undefined;
-  let { x, y, z } = local;
-  for (let i = ancestors.length - 1; i >= 1; i--) {
-    const t = ancestors[i];
-    if (!t?.localPosition || !t.localRotation || !t.localScale) return undefined;
-    x *= t.localScale.x;
-    y *= t.localScale.y;
-    z *= t.localScale.z;
-    const q = t.localRotation;
-    const dx = 2 * (q.y * z - q.z * y);
-    const dy = 2 * (q.z * x - q.x * z);
-    const dz = 2 * (q.x * y - q.y * x);
-    x += q.w * dx + q.y * dz - q.z * dy + t.localPosition.x;
-    y += q.w * dy + q.z * dx - q.x * dz + t.localPosition.y;
-    z += q.w * dz + q.x * dy - q.y * dx + t.localPosition.z;
-  }
-  return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
-}
+import { buildRoomPreviews } from "./room-preview.ts";
+import { positionInRoot, roomIdentity, type RoomChoice } from "./room-layout.ts";
 
 type Layer = {
   object: string, path: string[], spriteKey: string, matchedBy: "spriteKey" | "objectName",
   role: "background" | "object", file: string, root: string,
 };
 
-export async function findRoomContent(assets: string, terms: string[]) {
+export async function findRoomContent(assets: string, terms: string[], roomId?: string) {
   const roots = shippedConfigs(assets);
   const matches = (...values: unknown[]) => values.some(v => typeof v === "string" && terms.some(term => v.toLowerCase().includes(term)));
   let count = 0;
   const rows: Record<string, unknown>[] = [];
   const skipped: string[] = [];
   const templates = new Map<string, Layer[]>();
+  const templateFiles = new Map<string, string>();
+  const choices: RoomChoice[] = [];
+  const matchedFiles = new Set<string>();
   const groups: { name: string, root: string, branches: string[], layers: Layer[], whole: boolean }[] = [];
   function emit(file: string, row: Record<string, unknown>) {
     count++;
@@ -54,7 +38,7 @@ export async function findRoomContent(assets: string, terms: string[]) {
     const label = template ? config?.SceneTemName?.InputText : config.Localization_RoomName?.InputText;
     const branches = config?.ArtBranchConfig?.map(b => b.BranchSceneKey);
     const whole = matches(basename(file, ".txt"), name, label, ...(branches ?? []));
-    const before = rows.length;
+    const before = count;
     const layers: Layer[] = [];
     if (whole) {
       emit(file, { kind: template ? "template" : "room", name, label, templates: branches });
@@ -85,8 +69,17 @@ export async function findRoomContent(assets: string, terms: string[]) {
       for (const child of node.children ?? []) visit(child, location, active, parents);
     }
     for (const key of template ? ["SceneTemplate"] : ["Design", "Art"]) visit(data[key]?.value, [key], true, []);
-    if (template) templates.set(root + ":" + name, layers);
-    if (rows.length > before) groups.push({ name, root, branches: branches ?? [], layers, whole });
+    if (count > before) matchedFiles.add(file);
+    if (template) {
+      templates.set(root + ":" + name, layers);
+      templateFiles.set(root + ":" + name, file);
+    }
+    for (const branch of template || !config?.ArtBranchConfig?.length ? [{ BranchId: 0 }] : config.ArtBranchConfig) {
+      const id = roomIdentity(assets, file, branch.BranchId);
+      choices.push({ roomId: id, file, root, name: label || name, template, branch: branch.BranchId,
+        scene: branch.BranchSceneKey, exact: whole, matches: count - before });
+    }
+    if (count > before) groups.push({ name, root, branches: branches ?? [], layers, whole });
   }
 
   for (const root of roots) {
@@ -102,6 +95,16 @@ export async function findRoomContent(assets: string, terms: string[]) {
       if (/^.+[._]txt$/.test(f)) inspect(join(templates, f), true, root);
     }
   }
+  for (const choice of choices) {
+    choice.sceneFile = templateFiles.get(choice.root + ":" + choice.scene) ?? templateFiles.get(assets + ":" + choice.scene);
+  }
+  const selectedChoices = roomId ? choices.filter(c => c.roomId === roomId) :
+    choices.filter(c => c.matches || matchedFiles.has(c.sceneFile ?? "")).sort((a, b) =>
+      Number(a.template) - Number(b.template) || Number(b.exact) - Number(a.exact) ||
+      a.branch - b.branch || b.matches - a.matches);
+  if (roomId && !selectedChoices.length) throw new Error("INVALID_ROOM_ID: Use a roomId returned by a room search.");
+  const roomResult = await buildRoomPreviews(assets, selectedChoices, terms, !!roomId);
+  if (roomId) return { source: assets, kind: "room", matches: 1, ...roomResult, unreadable: skipped };
   // Keep the image paths ahead of the potentially much longer search rows.
   // Give each matching room a turn before using its remaining layers.
   const queues = groups.sort((a, b) => Number(b.whole) - Number(a.whole)).map(group => {
@@ -126,5 +129,5 @@ export async function findRoomContent(assets: string, terms: string[]) {
   });
   await fillGamePreviews(assets, candidates.filter(c => !c.preview).map(target => ({ key: target.spriteKey, target })), skipped);
   const previews = candidates.filter(c => c.preview);
-  return { source: assets, kind: "room", matches: count, shown: rows.length, previews, rows, unreadable: skipped };
+  return { source: assets, kind: "room", matches: count, shown: rows.length, ...roomResult, previews, rows, unreadable: skipped };
 }

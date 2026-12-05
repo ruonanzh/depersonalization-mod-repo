@@ -1,0 +1,142 @@
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
+import { createHash } from "node:crypto";
+import { parseEs3 } from "../.pi/lib/es3.ts";
+
+export type RoomChoice = {
+  roomId: string;
+  name: string;
+  file: string;
+  root: string;
+  template: boolean;
+  branch: number;
+  scene?: string;
+  sceneFile?: string;
+  exact: boolean;
+  matches: number;
+};
+export type Matrix = [number, number, number, number, number, number];
+export type SceneLayer = {
+  key: string;
+  node: string;
+  source: string;
+  ref?: string;
+  root: string;
+  matrix: Matrix;
+  z: number;
+  order: number;
+  group: string;
+  alpha: number;
+  tint: number[];
+  background: boolean;
+  flipX: boolean;
+  flipY: boolean;
+  pivot?: { x: number; y: number };
+  size?: { x: number; y: number };
+  drawMode: number;
+  masked: boolean;
+};
+
+export function roomIdentity(assets: string, file: string, branch: number) {
+  const key = relative(assets, file).replaceAll("\\", "/") + "#" + branch;
+  return createHash("sha256").update(key).digest("hex").slice(0, 24);
+}
+
+// Unity local TRS, applied from the immediate parent up to the root.
+export function positionInRoot(local, ancestors) {
+  if (!local) return undefined;
+  let { x, y, z } = local;
+  for (let i = ancestors.length - 1; i >= 1; i--) {
+    const t = ancestors[i];
+    if (!t?.localPosition || !t.localRotation || !t.localScale) return undefined;
+    x *= t.localScale.x;
+    y *= t.localScale.y;
+    z *= t.localScale.z;
+    const q = t.localRotation;
+    const dx = 2 * (q.y * z - q.z * y);
+    const dy = 2 * (q.z * x - q.x * z);
+    const dz = 2 * (q.x * y - q.y * x);
+    x += q.w * dx + q.y * dz - q.z * dy + t.localPosition.x;
+    y += q.w * dy + q.z * dx - q.x * dz + t.localPosition.y;
+    z += q.w * dz + q.x * dy - q.y * dx + t.localPosition.z;
+  }
+  return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
+}
+
+export function roomLayers(assets: string, choice: RoomChoice) {
+  const layers: SceneLayer[] = [],
+    missing: string[] = [];
+  function collect(file: string, template: boolean) {
+    const data: Record<string, any> | undefined = parseEs3(readFileSync(file, "utf8"));
+    const source = relative(assets, file);
+    // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
+    function walk(n, path: string[], ancestors, activeBranch: Map<string, boolean>) {
+      if (!n) return;
+      const parts = n.components ?? [];
+      const transform = parts.find((c) => c.__type === "Transform");
+      if (!(activeBranch.get(transform?._ES3Ref) ?? n.active !== false)) return;
+      const hierarchy = [...ancestors, transform],
+        names = [...path, n.name];
+      const node = names.join("/");
+      const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
+      const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
+      const spriteRef = r?.sprite?._ES3Ref;
+      const key = cfg?.SpriteTexture?.Key || (spriteRef && String(spriteRef) !== "0" && n.name);
+      if (r && key && r.enabled !== false && !r.forceRenderingOff) {
+        const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
+        const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
+        const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
+        const color = r.color ?? { r: 1, g: 1, b: 1, a: 1 };
+        if (!o || !x || !y) missing.push(node);
+        else if (color.a > 0)
+          layers.push({
+            key,
+            node,
+            source,
+            root: choice.root,
+            ref: n._ES3Ref,
+            matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y],
+            z: o.z,
+            group: r.sortingLayerName ?? "Default",
+            order: r.sortingOrder ?? 0,
+            background: /(?:^|[_ -])(?:bg|background)(?:$|[_ -])|背景/i.test(key),
+            flipX: !!r.flipX,
+            flipY: !!r.flipY,
+            pivot: cfg?.IsCustomPivot ? cfg.SpritePivot : undefined,
+            size: cfg?.StartSpriteSize ?? r.size,
+            drawMode: cfg?.RenderDrawMode ?? 0,
+            masked: !!r.maskInteraction,
+            alpha: color.a,
+            tint: [color.r, color.g, color.b],
+          });
+      }
+      const design = parts.find((c) => c.__type?.startsWith("MapRoomDesignRoot,"));
+      if (design) {
+        activeBranch = new Map(activeBranch);
+        const refs = [
+          ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i]),
+          ...(design.BranchDatas ?? []).map((v) => [v?.Node?._ES3Ref, v?.Index]),
+        ];
+        for (const [ref] of refs) if (ref) activeBranch.set(ref, false);
+        const selected = refs.filter(([ref, index]) => ref && index === choice.branch).at(-1);
+        if (selected) activeBranch.set(selected[0], true);
+      }
+      for (const child of n.children ?? []) walk(child, names, hierarchy, activeBranch);
+    }
+    for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
+      walk(data?.[key]?.value, [key], [], new Map());
+  }
+  if (choice.sceneFile) collect(choice.sceneFile, true);
+  else if (choice.scene) missing.push(choice.scene);
+  collect(choice.file, choice.template);
+  // TagManager sorting layers in the shipped globalgamemanagers, back to front.
+  const groups = ["Default", "BG", "Chara", "Front", "SceneUI", "UI"];
+  layers.sort(
+    (a, b) =>
+      groups.indexOf(a.group) - groups.indexOf(b.group) ||
+      a.order - b.order ||
+      b.z - a.z ||
+      b.matrix[5] - a.matrix[5],
+  );
+  return { layers, missing };
+}

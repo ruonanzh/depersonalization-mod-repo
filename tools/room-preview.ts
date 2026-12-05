@@ -1,0 +1,301 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { createHash } from "node:crypto";
+import { Resvg, initWasm } from "../.pi/vendor/resvg-wasm/index.mjs";
+import { cachePng, previewCatalog, type Preview } from "./asset-previews.ts";
+import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
+import { parseEs3 } from "../.pi/lib/es3.ts";
+import { shippedConfigs } from "./shipped-configs.ts";
+import { roomLayers, type RoomChoice, type SceneLayer } from "./room-layout.ts";
+
+type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
+const escape = (s: string) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const rounded = (n: number) => Math.round(n * 10000) / 10000;
+let wasm: Promise<void> | undefined;
+async function raster(svg: string) {
+  await (wasm ??= initWasm(readFileSync(new URL("../.pi/vendor/resvg-wasm/index_bg.wasm", import.meta.url))));
+  const fonts = [
+    join(process.env.WINDIR ?? "C:/Windows", "Fonts", "simhei.ttf"),
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/Supplemental/Songti.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  ];
+  const font = fonts.find(existsSync);
+  const engine = new Resvg(svg, {
+    imageRendering: 1,
+    font: {
+      fontBuffers: font ? [readFileSync(font)] : [],
+      defaultFontFamily: font?.includes("simhei")
+        ? "SimHei"
+        : font?.includes("PingFang")
+          ? "PingFang SC"
+          : font?.includes("Songti")
+            ? "Songti SC"
+            : font?.includes("STHeiti")
+              ? "Heiti SC"
+              : font?.includes("Noto")
+                ? "Noto Sans CJK SC"
+                : "DejaVu Sans",
+    },
+  });
+  try {
+    const img = engine.render();
+    try {
+      return cachePng(img.asPng());
+    } finally {
+      img.free();
+    }
+  } finally {
+    engine.free();
+  }
+}
+
+function placement(layer: SceneLayer, sprite: Sprite | undefined) {
+  const g = sprite?.geometry;
+  if (!g || !sprite?.preview) return;
+  const width = sprite.local ? layer.size?.x : g.rectWidth / g.ppu;
+  const height = sprite.local ? layer.size?.y : g.rectHeight / g.ppu;
+  if (!(width > 0 && height > 0)) return;
+  const sx = width / g.rectWidth,
+    sy = height / g.rectHeight;
+  const left = (g.offsetX - (layer.pivot?.x ?? g.pivotX) * g.rectWidth) * sx;
+  const top = (g.offsetY + g.height - (layer.pivot?.y ?? g.pivotY) * g.rectHeight) * sy;
+  const [a, b, c, d, e, f] = layer.matrix,
+    fx = layer.flipX ? -1 : 1,
+    fy = layer.flipY ? -1 : 1;
+  const matrix = [
+    a * fx * sx,
+    b * fx * sx,
+    -c * fy * sy,
+    -d * fy * sy,
+    e + a * fx * left + c * fy * top,
+    f + b * fx * left + d * fy * top,
+  ];
+  const point = (x, y) => [
+    matrix[0] * x + matrix[2] * y + matrix[4],
+    matrix[1] * x + matrix[3] * y + matrix[5],
+  ];
+  return {
+    matrix,
+    corners: [point(0, 0), point(g.width, 0), point(0, g.height), point(g.width, g.height)],
+    center: point(g.width / 2, g.height / 2),
+    image: sprite.preview.image,
+    width: g.width,
+    height: g.height,
+  };
+}
+
+function badge(x: number, y: number, n: number) {
+  return `<circle cx="${x}" cy="${y}" r="9" fill="#112032" stroke="#ffe3a3"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="12" fill="white">${n}</text>`;
+}
+
+function panel(
+  choice: RoomChoice,
+  layers: SceneLayer[],
+  sprites: Map<string, Sprite>,
+  missing: string[],
+  width: number,
+  height: number,
+  detail: boolean,
+  number: number,
+  terms: string[],
+) {
+  const id = (l: SceneLayer) => l.root + ":" + l.key;
+  const drawable = layers.flatMap((layer) => {
+    const p = placement(layer, sprites.get(id(layer)));
+    if (!p || layer.masked || layer.drawMode !== 0) {
+      const reason = !p
+        ? "sprite or placement unavailable"
+        : layer.masked
+          ? "sprite mask"
+          : "non-simple draw mode";
+      missing.push(`${layer.source}#${layer.ref ?? layer.node}: ${layer.key} (${reason})`);
+      return [];
+    }
+    return [{ layer, p }];
+  });
+  if (!drawable.length) return;
+  const points = drawable.flatMap((o) => o.p.corners);
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const xmin = Math.min(...xs),
+    xmax = Math.max(...xs),
+    ymin = Math.min(...ys),
+    ymax = Math.max(...ys);
+  if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || xmax <= xmin || ymax <= ymin) return;
+  const scale = Math.min((width - 28) / (xmax - xmin), (height - 57) / (ymax - ymin));
+  const tx = (width - scale * (xmin + xmax)) / 2,
+    ty = 38 + (height - 38 + scale * (ymin + ymax)) / 2;
+  const ids = new Map<string, string>(),
+    defs: string[] = [],
+    marks: string[] = [],
+    art: string[] = [];
+  const objects: {
+    number: number;
+    key: string;
+    node: string;
+    ref?: string;
+    source: string;
+    x: number;
+    y: number;
+    preview: string;
+  }[] = [];
+  const marked: number[][] = [];
+  for (const { layer, p } of drawable) {
+    let imageId = ids.get(p.image);
+    if (!imageId) {
+      imageId = "s" + number + "_" + ids.size;
+      ids.set(p.image, imageId);
+      defs.push(
+        `<image id="${imageId}" width="${p.width}" height="${p.height}" xlink:href="data:image/png;base64,${readFileSync(p.image).toString("base64")}"/>`,
+      );
+    }
+    let filter = "";
+    if (layer.tint.some((v) => v !== 1)) {
+      const tintId = "t" + number + "_" + art.length;
+      defs.push(
+        `<filter id="${tintId}" color-interpolation-filters="sRGB"><feComponentTransfer>${layer.tint.map((v, i) => `<feFunc${"RGB"[i]} type="linear" slope="${v}"/>`).join("")}</feComponentTransfer></filter>`,
+      );
+      filter = ` filter="url(#${tintId})"`;
+    }
+    art.push(
+      `<use xlink:href="#${imageId}" transform="matrix(${p.matrix.join(" ")})" opacity="${layer.alpha}"${filter}/>`,
+    );
+    if (layer.background) continue;
+    const index = objects.length + 1;
+    objects.push({
+      number: index,
+      key: layer.key,
+      node: layer.node,
+      ref: layer.ref,
+      source: layer.source,
+      x: rounded(layer.matrix[4]),
+      y: rounded(layer.matrix[5]),
+      preview: p.image,
+    });
+    if (detail) {
+      const x = tx + scale * p.center[0],
+        y = ty - scale * p.center[1];
+      let bx = x,
+        by = y;
+      for (let step = 0; step < 240; step++) {
+        const radius = 3 * Math.sqrt(step) * 2,
+          angle = step * 2.4;
+        bx = Math.max(12, Math.min(width - 12, x + radius * Math.cos(angle)));
+        by = Math.max(48, Math.min(height - 12, y + radius * Math.sin(angle)));
+        if (marked.every(([cx, cy]) => Math.hypot(bx - cx, by - cy) > 19)) break;
+      }
+      marked.push([bx, by]);
+      marks.push(`<path d="M${x} ${y}L${bx} ${by}" stroke="#ffe3a3"/>` + badge(bx, by, index));
+    }
+  }
+  const title = escape(choice.name || choice.scene || choice.roomId);
+  const heading = (detail ? "" : number + ". ") + title + "  /  Branch " + choice.branch;
+  const svg = `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${tx} ${ty}) scale(${scale} ${-scale})">${art.join("")}</g>${marks.join("")}<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
+  const hits = objects.filter((o) =>
+    terms.some((t) => (o.key + " " + o.node.split("/").at(-1)).toLowerCase().includes(t)),
+  );
+  return {
+    svg,
+    objects,
+    hits: [...new Set(hits.map((o) => o.key))],
+    rendered: drawable.length,
+    resources: drawable.map((o) => o.p.image),
+    signature: createHash("sha256")
+      .update(JSON.stringify(drawable.map(({ p, layer }) => [p.image, p.matrix, layer.alpha, layer.tint])))
+      .digest("hex"),
+  };
+}
+
+export async function buildRoomPreviews(
+  assets: string,
+  choices: RoomChoice[],
+  terms: string[],
+  detail: boolean,
+) {
+  const layouts = [],
+    seen = new Set<string>(),
+    missing: string[] = [];
+  for (const choice of choices) {
+    const layout = roomLayers(assets, choice),
+      layers = layout.layers;
+    missing.push(...layout.missing);
+    if (!layers.length && !detail) continue;
+    const signature = createHash("sha256")
+      .update(JSON.stringify(layers.map(({ node, source, ref, ...appearance }) => appearance)))
+      .digest("hex");
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    layouts.push({ choice, layers, missing: layout.missing });
+    if (layouts.length === 3 || detail) break;
+  }
+  if (!layouts.length) return { rooms: [], missing };
+  const catalog = previewCatalog(shippedConfigs(assets), (f) => parseEs3(readFileSync(f, "utf8")), [1021]);
+  const sprites = new Map<string, Sprite>(),
+    jobs = [];
+  for (const { layers } of layouts)
+    for (const l of layers) {
+      const id = l.root + ":" + l.key;
+      if (sprites.has(id)) continue;
+      const target: Sprite = { preview: null };
+      sprites.set(id, target);
+      const registered = catalog.find(l.root, { ReferenceType: 1021, Key: l.key });
+      if (registered?.source.toLowerCase().endsWith(".png")) {
+        const bytes = readFileSync(registered.image);
+        if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;
+        const w = bytes.readUInt32BE(16),
+          h = bytes.readUInt32BE(20);
+        target.preview = registered;
+        target.local = true;
+        target.geometry = {
+          width: w,
+          height: h,
+          rectWidth: w,
+          rectHeight: h,
+          ppu: 1,
+          pivotX: 0.5,
+          pivotY: 0,
+          offsetX: 0,
+          offsetY: 0,
+        };
+      } else jobs.push({ key: l.key, target });
+    }
+  await fillGamePreviews(assets, jobs, missing, true);
+  const w = detail ? 1200 : 460,
+    h = detail ? 860 : 390,
+    rooms = [],
+    panels = [],
+    resources = new Set<string>(),
+    renderedLayouts = new Set<string>();
+  for (const layout of layouts) {
+    const { choice, layers } = layout,
+      n = rooms.length + 1;
+    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms);
+    missing.push(...layout.missing);
+    if (!p && !detail) continue;
+    if (p && renderedLayouts.has(p.signature)) continue;
+    if (p) renderedLayouts.add(p.signature);
+    for (const asset of p?.resources ?? []) resources.add(asset);
+    rooms.push({
+      number: n,
+      roomId: choice.roomId,
+      name: choice.name,
+      branch: choice.branch,
+      source: relative(assets, choice.file),
+      template: choice.sceneFile && relative(assets, choice.sceneFile),
+      rendered: p?.rendered ?? 0,
+      matchedObjects: p?.hits ?? [],
+      ...(detail ? { objects: p?.objects ?? [] } : { objectKeys: [...new Set(p?.objects.map(o => o.key))] }),
+    });
+    if (p) panels.push(`<g transform="translate(${(n - 1) * w} 0)">${p.svg}</g>`);
+  }
+  const image = panels.length
+    ? await raster(
+        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * rooms.length}" height="${h}">${panels.join("")}</svg>`,
+      )
+    : undefined;
+  return { image, rooms, resourceMatches: resources.size, missing: [...new Set(missing)] };
+}

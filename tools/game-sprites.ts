@@ -6,7 +6,9 @@ import { cachePng, type Preview } from "./asset-previews.ts";
 const unity = createRequire(import.meta.url)("../.pi/vendor/unity-preview/dist/reader.cjs");
 type ObjectInfo = { pathId: bigint, classId: number, byteStart: number, byteSize: number };
 type Pointer = { m_FileID: number, m_PathID: bigint };
-type Target = { key: string, target: { preview: Preview | null } };
+export type SpriteGeometry = { width: number, height: number, ppu: number, pivotX: number, pivotY: number,
+  rectWidth: number, rectHeight: number, offsetX: number, offsetY: number };
+type Target = { key: string, target: { preview: Preview | null, geometry?: SpriteGeometry } };
 
 function region(fd: number, offset: number, size: number): Buffer {
   if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(size) || offset < 0 ||
@@ -35,7 +37,7 @@ function enlarge(image: { width: number, height: number, data: Uint8Array }) {
   return { width, height, data };
 }
 
-export async function fillGamePreviews(assets: string, missing: Target[], unreadable: string[]) {
+export async function fillGamePreviews(assets: string, missing: Target[], unreadable: string[], naturalSize = false) {
   if (!missing.length) return;
   const dir = dirname(assets), source = join(dir, "resources.assets");
   if (!existsSync(source)) return;
@@ -106,8 +108,24 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       try {
         const sprite = object(basename(source), info);
         const image = await unity.decodeSprite(sprite, env, { tightMesh: true });
-        const path = cachePng(unity.encodePng(enlarge(image)));
-        for (const m of missing) if (m.key === key) m.target.preview = { image: path, source, sprite: key };
+        const path = cachePng(unity.encodePng(naturalSize ? image : enlarge(image)));
+        let geometry: SpriteGeometry | undefined;
+        if (naturalSize) {
+          const data = sprite.read();
+          let render = data.m_RD;
+          if (data.m_SpriteAtlas?.m_PathID) {
+            const atlas = env.resolve(data.m_SpriteAtlas, sprite).object?.read();
+            const token = (k) => JSON.stringify(k, (_, v) => typeof v === "bigint" ? String(v) : v);
+            render = atlas?.m_RenderDataMap?.find(([k]) => token(k) === token(data.m_RenderDataKey))?.[1] ?? render;
+          }
+          geometry = { width: image.width, height: image.height, ppu: data.m_PixelsToUnits,
+            rectWidth: data.m_Rect.width, rectHeight: data.m_Rect.height, pivotX: data.m_Pivot?.x ?? 0.5,
+            pivotY: data.m_Pivot?.y ?? 0.5, offsetX: render.textureRectOffset.x, offsetY: render.textureRectOffset.y };
+        }
+        for (const m of missing) if (m.key === key) {
+          m.target.preview = { image: path, source, sprite: key };
+          if (geometry) m.target.geometry = geometry;
+        }
       } catch { unreadable.push(source + "#" + key); }
     }
   } catch { unreadable.push(source); }

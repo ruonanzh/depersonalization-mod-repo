@@ -23,6 +23,13 @@ description: 新建探索房间、更换场景或摆放可互动物件时使用�
 
 把出生点放在入口内侧，给每项互动留出玩家站位。用 `edit_mod_room` 的 `place_npc` 按房间坐标摆放选好的角色。用 `place_prop` 摆放可见物件。复制房间或保存一批编辑后，用 `image(result.preview)` 打开返回的全景，从 `roomStructure` 查节点坐标。只看图，按第一步的顺序指出各个目标。哪一项认不出来，就调整它的摆设或位置，重新出图核对。
 
+**删除摆设时，先确定玩家还要不要这项互动。** 电台地上的工具箱和「工具箱」互动点是两个节点。调用 `edit_mod_room` 的 `remove`，把摆设的 `roomStructure.props[].ref` 传给 `nodeRef`。如果工具提示同位置有互动点，从 `samePositionInteractions` 按节点名和互动标题核对每个 `ref`。
+
+- 只换箱子的外观，玩家仍要在原处翻找保险丝：把互动点的 `ref` 放进 `keepInteractionRefs`，再执行 `remove`。把新摆设放到保留的互动点处。
+- 玩家要求撤掉工具箱和翻找动作：把互动点的 `ref` 放进 `removeInteractionRefs`，再执行 `remove`。保存后从 `roomStructure.interactions` 核对「工具箱」互动点已移除。
+
+如果工具返回 `FAIL: Room removal blocked by references.`，本批编辑没有保存。先按 `references` 中的 `file`、`node` 和 `path` 找到引用方。例如，若提示来自 `SpawnPoint` 的 `InteractiveTip._ES3Ref`，先检查出生点的这个字段。仍需这条引用时，保留目标或把引用改到合适的对象；玩法已取消时，移除对应引用，再重试删除。
+
 ## 4. 接上互动和状态
 
 在全景里认出各个目标后，再按第一步的顺序接对白、道具、触发条件和结局。把互动点和提示对准玩家要找的那个人、物件或出口。互动后获得的背包物品按 [item-design](../item-design/SKILL.md) 制作。《废弃仓库》只用于参考交谈、战斗、离场等互动的做法。需要其他动作时，从原版或随包工程查相似事件。核对每项动作绑定的对象、道具和记录，以及玩家再次操作时会发生什么。涉及结局时，按 [mod-creator 的结局验收](../mod-creator/SKILL.md#验收结局) 检查目标完成前后的离场结果。

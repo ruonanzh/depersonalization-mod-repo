@@ -5,43 +5,48 @@ description: 新建探索房间、更换场景或摆放可互动物件时使用�
 
 # 布置探索房间
 
-## 1. 查房间和物件
+## 1. 按玩家原话走一遍
 
-使用游戏本体或随包工程的素材。找不到完全匹配的素材时，选外形或用途最接近的一项。只有玩家明确要求时，才使用其他素材。
+按游玩顺序列出玩家从哪里进入、要看见谁或什么、对它做什么，以及做完会发生什么。记下玩家需要在场景里认出的对象，包括玩法用到的入口或出口。藏在容器里、调查后才出现或只进背包的物品，记在对应动作的结果里。玩家把布局交给你决定时，自行布置。
 
-1. 列出玩家要看见的物件和各自对应的动作。
-2. 调用 `find_game_asset`，将 `kind` 设为 `room`，在 `keywords` 中填地点名或物件名。查看候选房间对照图，用图上的候选编号在结果中找到对应的 `roomId`。
-3. 用同一个工具传入 `kind: "room"` 和选中的 `roomId`，查看整房图。在 Code Mode 中，两次调用有 `preview` 时都用 `image(result.preview)` 显示图片。
-4. 按整房图上的编号，在 `rooms[0].objects` 中查找 `number` 相同的摆设。核对资源键、场景节点和坐标。需要看清外形时，打开该条 `preview` 指向的单件图。
-5. 拿到候选房间的 `roomId` 后，用 `find_game_asset` 的详情读取已解析的房间记录。从 `Room.value` 读 `NodeKeys`、`NpcKeys` 和 `DoorKeys`。从 `Design.value` 沿 `children` 找到互动节点，检查该节点和子对象的 `components` 与贴图引用。
+## 2. 按玩法选房间底稿
 
-   ```js
-   const r = await tools.find_game_asset({ kind: "room", roomId });
-   const record = r.roomRecords[r.rooms[0].source];
-   const { NodeKeys, NpcKeys, DoorKeys } = record.Room.value;
-   text({ NodeKeys, NpcKeys, DoorKeys });
+用 `find_game_asset` 找原版探索房间，打开候选全景。对照第一步的动作，在图上找出适合摆放关键对象的位置，以及玩家从入口接近它们的通路。选择能容纳这些动作、摆设也符合地点用途的房间。候选都不合适时，用地点别名、用途或同类摆设再查。
 
-   const root = record.Design.value;
-   text(root.children.map(node => node.name));
-   ```
+复制选中的房间到模组目录，修改模块键、房间键和入口引用，保留配套的美术和寻路数据。逐项清理底稿中无关的互动和剧情引用。
 
-6. 房间里找不到合适的小物件时，按 [item-design](../item-design/SKILL.md) 查原版物品图标。选用图标时，核对场景渲染组件支持的资源类型。
-7. 找不到同名素材时，用别名、英文名或同类物件名再查。打开可用的预览，选择玩家能认出、外形或用途接近的原版物件。
+## 3. 把玩家的动作放到具体对象上
 
-## 2. 选房间底稿
+使用游戏本体或随包工程的素材。找不到完全匹配的素材时，选玩家能辨认、外形或用途最接近的一项。只有玩家明确要求时，才使用其他素材。
 
-选择已有合适美术和通路的探索房间。可以将原房间复制到模组目录，修改模块键、房间键和入口引用。保留该房间配套的美术和寻路数据。使用场景模板时，沿 `BranchSceneKey` 查模板和贴图。逐项清理底稿中无关的互动和剧情引用。
+按 [character-design](../character-design/SKILL.md) 根据玩家需求找 NPC，看过模型预览再放进房间。为可调查的物件选一件能在场景里认出的摆设。需要补摆设时，复制合适的可见对象，保留渲染组件和资源引用，核对父对象、对象编号和坐标。小物件也可以按 [item-design](../item-design/SKILL.md) 查原版图标，先核对渲染组件支持的资源类型。互动后获得的背包物品按同一份 SKILL 制作。
 
-## 3. 摆放物件和互动点
+把出生点放在入口内侧，给每项互动留出玩家站位。把互动点和提示对准玩家要找的那个人、物件或出口。
 
-房间里需要 NPC 时，按 [character-design](../character-design/SKILL.md) 根据玩家需求找角色，看过模型预览再放进房间。放好后再用 `preview_mod_room` 看实际摆放效果。
+## 4. 接上互动和状态
 
-在场景中找到玩家能辨认的物件。需要补物件时，复制合适的可见对象，保留渲染组件和资源引用，核对父对象、对象编号和摆放坐标。把互动点放在玩家能站到的一侧，提示对准物件。把出生点放在入口内侧，留出通路。
+按第一步的顺序给各对象配置触发条件和动作。《废弃仓库》只用于参考交谈、战斗、离场等互动的做法。需要其他动作时，从原版或随包工程查相似事件。核对每项动作绑定的对象、道具和记录，以及玩家再次操作时会发生什么。涉及结局时，按 [mod-creator 的结局验收](../mod-creator/SKILL.md#验收结局) 检查目标完成前后的离场结果。
 
-## 4. 核对文件和试玩
+## 5. 用成品全景走一遍
 
-重读成品房间。逐件核对实际引用的原版素材、互动点和玩家站位。运行 `validate_mod`。
+运行 `validate_mod` 核对工程和引用。调用 `preview_mod_room`，传入模组目录、模块键、房间键和分支编号。打开它保存在 `.preview/rooms/` 的无编号全景图。
 
-新建或修改房间后，调用 `preview_mod_room`。传入当前模组目录、模块键、房间键和本次制作的分支编号。工具将无编号的成品全景图保存到模组目录的 `.preview/rooms/`。把工具返回的 Markdown 图片直接放进给玩家的回复。若有缺失图层，说明预览中缺少哪些内容。
+先只看图，按第一步的顺序指出玩家要找的人、物件和出口，再对照工程检查它们各自的互动点和玩家站位。看不出目标在哪里、目标被遮住或提示对错了物件时，调整摆设或互动点，重新出图，再核对改动处。把最后一版图片用工具返回的 Markdown 链接直接展示给玩家。仍有缺失图层时说明缺少什么。
 
-试玩时从入口走到每个物件，确认看得见、走得到、点对物件，并复查相邻互动和结局。
+试玩时从入口依次走到各目标，确认能接近、能点中、触发预期动作，再检查重复互动和结局。
+
+## 按需查阅：房间详情和 Code Mode
+
+查候选时，用 `kind: "room"` 和地点名或物件名搜索。用 `image(result.preview)` 查看候选对照图，按编号取选中房间的 `roomId`。需要看清摆设或读取原房间结构时，把这个 ID 传给同一工具。
+
+```js
+const r = await tools.find_game_asset({ kind: "room", roomId });
+if (r.preview) image(r.preview);
+const record = r.roomRecords[r.rooms[0].source];
+const { NodeKeys, NpcKeys, DoorKeys } = record.Room.value;
+text({ NodeKeys, NpcKeys, DoorKeys });
+const root = record.Design.value;
+text(root.children.map(node => node.name));
+```
+
+按整房图上的编号，在 `r.rooms[0].objects` 中查 `number` 相同的摆设，核对资源键、节点和坐标。需要看清外形时，打开该条 `preview` 指向的单件图。沿 `Design.value` 的 `children` 查互动节点和子对象的 `components`。房间使用场景模板时，沿 `BranchSceneKey` 核对模板和贴图。

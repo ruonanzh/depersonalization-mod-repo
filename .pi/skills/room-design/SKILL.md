@@ -13,7 +13,18 @@ description: 新建探索房间、更换场景或摆放可互动物件时使用�
 2. 调用 `find_game_asset`，将 `kind` 设为 `room`，在 `keywords` 中填地点名或物件名。查看候选房间对照图，用图上的候选编号在结果中找到对应的 `roomId`。
 3. 用同一个工具传入 `kind: "room"` 和选中的 `roomId`，查看整房图。在 Code Mode 中，两次调用有 `preview` 时都用 `image(result.preview)` 显示图片。
 4. 按整房图上的编号，在 `rooms[0].objects` 中查找 `number` 相同的摆设。核对资源键、场景节点和坐标。需要看清外形时，打开该条 `preview` 指向的单件图。
-5. 找到互动节点时，读取原房间。检查该节点和子对象的渲染组件与贴图引用。
+5. 拿到候选房间的 `roomId` 后，用 `find_game_asset` 的详情读取已解析的房间记录。从 `Room.value` 读 `NodeKeys`、`NpcKeys` 和 `DoorKeys`。从 `Design.value` 沿 `children` 找到互动节点，检查该节点和子对象的 `components` 与贴图引用。
+
+   ```js
+   const r = await tools.find_game_asset({ kind: "room", roomId });
+   const record = r.roomRecords[r.rooms[0].source];
+   const { NodeKeys, NpcKeys, DoorKeys } = record.Room.value;
+   text({ NodeKeys, NpcKeys, DoorKeys });
+
+   const root = record.Design.value;
+   text(root.children.map(node => node.name));
+   ```
+
 6. 房间里找不到合适的小物件时，按 [item-design](../item-design/SKILL.md) 查原版物品图标。选用图标时，核对场景渲染组件支持的资源类型。
 7. 找不到同名素材时，用别名、英文名或同类物件名再查。打开可用的预览，选择玩家能认出、外形或用途接近的原版物件。
 

@@ -52,6 +52,8 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 ## 3. 修改并核对差异
 
+新建 `ModuleForm.txt` 时，作者署名优先用玩家指定的名字。玩家没指定时，调用 `community_get_current_user({})`，用已登录结果里的 `user.name`。取不到名字时用 `mod agent`。用 `copy_room_to_mod` 新建模块时，把选好的名字传给 `author`；直接制作工程时，写入 `Module.value.IntroduceConfig.ModuleAuthor.InputText`。更新已有模组时保留原署名。
+
 新建对象时，自定义 key 用英文，引用处沿用同一拼写。中文原文写在对应对象的配置里：模组标题和简介写在 `ModuleForm.txt`，房间名、交互选项和对白写在房间文件，角色名写在角色表。本地化字段把中文填入 `InputText`，普通字符串字段按原格式填写。
 
 需要多语言时，沿用已有翻译表。新建翻译表时，将它放在 `Project_Depersonal/Assets/Resources/Config/GameModules/`，文件名用 `Localization_<模组英文key>.xlsx`，例如 `Localization_LastLight.xlsx`。第一张工作表每行对应一条文本。`Key` 列填该文本的 `TarKey`；`TarKey` 为空时，使用游戏根据 `InputText` 生成的文本键。译文填入对应语言列，列名沿用当前游戏翻译表。

@@ -17,7 +17,7 @@ import { previewAfterSave } from "./project-room-preview";
 import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
-type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string };
+type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string; author?: string };
 const defaultCover = { ReferenceType: 1009, Key: "ModAgentCover" };
 export type Write = { file: string; bytes: Buffer; previous?: Buffer };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -30,7 +30,7 @@ async function readExisting(file: string) {
   }
 }
 
-function blankModule(key: string) {
+function blankModule(key: string, author?: string) {
   const loc = (text: string) => ({ TarKey: "", SheetKey: "", InputText: text });
   return {
     Module: {
@@ -47,6 +47,7 @@ function blankModule(key: string) {
         IntroduceConfig: {
           Localization_Name: loc(key),
           Localization_Des: loc(""),
+          ModuleAuthor: loc(author?.trim() || "mod agent"),
           ModuleCoverReference: defaultCover,
           Audio: { AudioRes: null, AudioReference: { ReferenceType: 1, Key: null }, Volume: 1, FadeTime: 1 },
           Year: 2,
@@ -68,8 +69,8 @@ function blankModule(key: string) {
 
 // Keep an existing form byte-for-byte outside the stage's Rooms array. This
 // matters for ES3 dictionaries, duplicate fields and original localization.
-function moduleForm(old: Buffer | undefined, moduleKey: string, roomKey: string) {
-  const source = old?.toString("utf8") ?? JSON.stringify(blankModule(moduleKey));
+function moduleForm(old: Buffer | undefined, moduleKey: string, roomKey: string, author?: string) {
+  const source = old?.toString("utf8") ?? es3Document("{}").encode(blankModule(moduleKey, author));
   const { data, encode, ranges } = es3Document(source);
   const mod = data.Module?.value;
   if (mod?.ModuleKey !== moduleKey || mod.Type !== 0 || !mod.Stages?.length || !Array.isArray(mod.Stages[0].Rooms))
@@ -237,7 +238,7 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
     const old = await readExisting(file);
     const room = join(base, "Room", roomKey + ".txt");
     if (await readExisting(room)) throw new Error("ROOM_EXISTS: Choose an unused room key.");
-    const form = moduleForm(old, moduleKey, roomKey);
+    const form = moduleForm(old, moduleKey, roomKey, request.author);
     const assetsToWrite = new Map<string, Write>();
     await dependencies(game.streamingAssets, config, draft, assetsToWrite);
     if (!old) {

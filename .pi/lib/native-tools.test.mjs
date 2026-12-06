@@ -360,6 +360,8 @@ test("copy_room_to_mod copies the selected branch and its registered scenery int
   assert.match(read("Config/InternalConfigure.txt"),/\b1021: \[/);
   assert.equal(parseEs3(read("Config/InternalConfigure.txt")).ResourceReferenceConfigure.value.ResourceMap[1021][0].Key,"Shelf");
   const formPath="Config/GameModules/Shop/ModuleForm.txt", originalForm=read(formPath);
+  const authorOf = form => parseEs3(form).Module.value.IntroduceConfig.ModuleAuthor.InputText;
+  assert.equal(authorOf(originalForm), "mod agent");
   const coverRef = form => parseEs3(form).Module.value.IntroduceConfig.ModuleCoverReference;
   const { ReferenceType, Key } = coverRef(originalForm);
   assert.equal(ReferenceType, 1009);
@@ -371,11 +373,16 @@ test("copy_room_to_mod copies the selected branch and its registered scenery int
   assert.deepEqual([coverBytes.readUInt32BE(16), coverBytes.readUInt32BE(20)], [126, 177]);
   await assert.rejects(run({}),/ROOM_EXISTS/);
   assert.equal(read(formPath),originalForm);
-  f.put(join(target, formPath), originalForm.replace('"ModAgentCover"', '"MyOwnCover"'));
-  const second=await run({roomKey:"Back"});
+  const originalAuthor = "原作者甲、乙";
+  f.put(join(target, formPath), originalForm.replace('"ModAgentCover"', '"MyOwnCover"').replace('"mod agent"', JSON.stringify(originalAuthor)));
+  const second=await run({roomKey:"Back", author:"另一个社区用户"});
   assert.equal(second.details.entry,false);
+  assert.equal(authorOf(read(formPath)), originalAuthor);
   assert.equal(coverRef(read(formPath)).Key, "MyOwnCover");
   assert.deepEqual(parseEs3(read(formPath)).Module.value.Stages[0].Rooms.map(r=>r.IsBornRoom),[true,false]);
+  const byline = "青鸟“工坊” / 小满";
+  await run({moduleKey:"Signed", author:byline});
+  assert.equal(authorOf(read("Config/GameModules/Signed/ModuleForm.txt")), byline);
   f.put(join(target,"Texture/SceneTexture/Shelf.png"),"edited");
   await assert.rejects(run({roomKey:"Side"}),/ASSET_CONFLICT/);
   assert.equal(existsSync(join(target,"Config/GameModules/Shop/Room/Side.txt")),false);

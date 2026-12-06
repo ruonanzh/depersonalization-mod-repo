@@ -14,6 +14,7 @@ export default function (pi: ExtensionAPI) {
       modDir: Type.String({ minLength: 1, description: "Current bound folder under your_mods." }),
       moduleKey: Type.String({ pattern: "^[A-Za-z0-9_-]+$" }),
       roomKey: Type.String({ pattern: "^[A-Za-z0-9_-]+$" }),
+      author: Type.Optional(Type.String()),
     }),
     outputSchema: Type.Object({
       text:Type.String(), roomKey:Type.Optional(Type.String()), moduleKey:Type.Optional(Type.String()),

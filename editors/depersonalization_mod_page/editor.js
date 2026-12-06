@@ -349,7 +349,8 @@ promptForm.addEventListener("focusout", (event) => {
 
 function commitPrompt() {
   if (!pending) return;
-  addComment(pending.kind, pending.quote, promptText.value.trim(), pending.occurrence);
+  const text = pending.kind === "replace" ? promptText.value : promptText.value.trim();
+  addComment(pending.kind, pending.quote, text, pending.occurrence);
   closePrompt();
   window.getSelection()?.removeAllRanges();
 }
@@ -358,7 +359,11 @@ function commitPrompt() {
 document.getElementById("promptAdd").addEventListener("click", commitPrompt);
 
 promptText.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") commitPrompt();
+  if (event.isComposing) return;
+  if (event.key === "Enter" && (pending?.kind !== "replace" || event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    commitPrompt();
+  }
   if (event.key === "Escape") closePrompt();
 });
 

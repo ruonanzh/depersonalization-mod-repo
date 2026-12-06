@@ -244,7 +244,8 @@ button:disabled {
   gap: 6px;
 }
 
-#prompt input {
+#prompt textarea {
+  resize: vertical;
   font: inherit;
   color: var(--fg);
   background: var(--field);

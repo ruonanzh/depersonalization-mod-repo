@@ -46,7 +46,8 @@ const elements = new Map();
 const callbacks = new Map();
 const outgoing = [];
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock })`, {
+const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock,
+  beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
     documentElement,
     body: { dataset: {} },
@@ -64,11 +65,14 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
     },
     querySelectorAll: () => [...bindings, bodyContent],
     addEventListener() {},
+    createTreeWalker: () => ({ nextNode: () => null }),
   },
   window: {
     parent: { postMessage: (message) => outgoing.push(message) },
     addEventListener: (event, callback) => callbacks.set(event, callback),
+    getSelection: () => null,
   },
+  NodeFilter: { SHOW_TEXT: 4 },
 });
 
 assert.deepEqual([...host.locales].sort(), ["en-US", "zh-CN", "zh-TW"]);
@@ -137,11 +141,20 @@ assert.equal(promptForm.hidden, true, "focus moving outside the prompt within th
 host.comments.length = 0;
 message({ type: "editor:init", writable: true, file: { path: "your_mods/harbor/.preview/ending.modpage.html" } });
 const choice = { getAttribute: () => "ending", value: "船离港" };
-get("page").querySelectorAll = (selector) => selector.includes("input[name]") ? [choice] : [];
+const exact = "  等等……\n「</script> &」  ";
+const dialogue = { getAttribute: () => "scene.dock.3.line", value: exact };
+get("page").querySelectorAll = (selector) => selector.includes("input[name]") ? [choice, dialogue] : [];
+host.beginReplacement("原来的旁白");
+promptText.value = exact;
+promptText.listeners.get("keydown")({ key: "Enter" });
+assert.equal(host.comments.length, 0, "Enter inserts a newline in a replacement");
+get("promptAdd").listeners.get("click")();
 const send = get("save").listeners.get("click");
 const firstTry = send();
 const written = outgoing.at(-1);
 assert.equal(written.type, "editor:save");
+assert.equal(host.readBlock(written.data).controls["scene.dock.3.line"], exact);
+assert.equal(host.readBlock(written.data).comments[0].text, exact);
 message({ type: "editor:saved", revision: 1, requestId: written.requestId });
 await new Promise(setImmediate);
 const busy = outgoing.at(-1);

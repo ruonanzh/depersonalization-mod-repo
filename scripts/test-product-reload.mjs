@@ -98,7 +98,7 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   const parent = join(workspace, "your_mods", modName);
   const asset = join("Project_Depersonal", "Assets", "Resources", "Config", "Game", "Charator", "888001.txt");
   mkdirSync(dirname(join(parent, asset)), { recursive: true });
-  writeFileSync(join(parent, asset), '{"CharacterId":888001}');
+  writeFileSync(join(parent, asset), '{"Data":{"value":{"CharacterId":888001}}}');
   session.inner.sessionManager.appendCustomEntry("mod", { modPath: parent });
   const { extensions } = session.inner.resourceLoader.getExtensions();
   const search = extensions.map(extension => extension.tools.get("find_game_asset")).find(Boolean);

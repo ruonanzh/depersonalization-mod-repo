@@ -1,5 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { readState } from "../lib/game-paths";
+import { recordedGame } from "../lib/native-runtime";
 import {
   InvalidProject,
   MOD_DIR_PARAMETER,
@@ -26,7 +28,8 @@ export default function (pi: ExtensionAPI) {
       const parent = await projectParent(ctx.cwd, params.modDir);
       try {
         const entries = await projectTree(parent, signal);
-        const report = await validateProject(parent, entries, signal);
+        const game = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
+        const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined);
         const ok = !report.errors.length && !report.partial;
         const ending = report.errors.length
           ? "NEXT: Correct the reported project paths or keys, then run validate_mod again."
@@ -34,7 +37,7 @@ export default function (pi: ExtensionAPI) {
             ? "PARTIAL: Some ES3 keys could not be checked.\nNEXT: Review the reported files. To verify their effect, test the installed mod in game."
             : `PASS: Static project checks passed for ${parent}.`;
         const text = reportText(report, ending);
-        return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings } };
+        return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings, references: report.references } };
       } catch (error) {
         if (error instanceof InvalidProject) {
           const text = `FAIL: ${error.message}\nNEXT: Check that modDir contains Project_Depersonal. Correct the reported path, then run validate_mod again.`;

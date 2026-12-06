@@ -167,7 +167,7 @@ export async function installProject(
       },
     });
     const manifest = await projectTree(staging, signal);
-    report = await validateProject(staging, manifest, signal);
+    report = await validateProject(staging, manifest, signal, game.streamingAssets);
     if (report.errors.length) return { report };
     signal?.throwIfAborted();
 

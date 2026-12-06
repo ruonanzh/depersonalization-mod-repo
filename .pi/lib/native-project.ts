@@ -2,6 +2,7 @@ import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
+import { ModuleChecks, TableChecks, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -25,6 +26,7 @@ interface Report {
   errors: string[];
   warnings: string[];
   partial: boolean;
+  references: (TableReference | PartnerEnding)[];
 }
 
 async function statIfPresent(path: string) {
@@ -241,10 +243,11 @@ async function checkItemIconRegistrations(
   }
 }
 
-export async function validateProject(parent: string, entries: ProjectEntry[], signal?: AbortSignal): Promise<Report> {
+export async function validateProject(parent: string, entries: ProjectEntry[], signal?: AbortSignal, gameAssets?: string): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
-  const report: Report = { errors: [], warnings: [], partial: false };
+  const tables = new TableChecks();
+  const report: Report = { errors: [], warnings: [], partial: false, references: [] };
 
   if (entryMap.get(configDir) !== true) {
     report.errors.push(`Missing ${PROJECT_NAME}/${configDir}.`);
@@ -262,14 +265,47 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
   const itemIcons: { file: string; key: string }[] = [];
   let registry: Es3Object | undefined;
   let opaqueRegistry = false;
+  const moduleActions = new Map<string, { row: Es3Object; source: string }[]>();
+  const mapRooms = new Map<string, { key: string; source: string }[]>();
+  async function inspectFile(path: string) {
+    const doc = await readEs3(root, path, report);
+    const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
+    const loaded = table ? tables.inspectTable(table[1], path, doc, report) : doc;
+    const folder = path.startsWith(modulePrefix) ? path.slice(modulePrefix.length).split("/")[0] : undefined;
+    if (loaded) visitRecords(loaded, "", (row, field) => {
+      if (typeof row.__type !== "string") return;
+      const location = path + ": " + field.slice(1);
+      tables.inspectAction(row, location);
+      if (folder && row.__type.split(",")[0] === "MOD_Data_MapNode" && (row.NodeType ?? 1) === 1) {
+        const opt = object(row.EnterRoomOpt);
+        const target = object(opt?.Target_Node);
+        if (typeof opt?.RoomKey === "string" && opt.RoomKey && !target?.IsUseTriggerElement &&
+            !target?.TargetNodeKey && !target?.TargetNpcKey && !target?.IsHero) {
+          const rooms = mapRooms.get(folder) ?? [];
+          rooms.push({ key: opt.RoomKey, source: location + ".EnterRoomOpt.RoomKey" });
+          mapRooms.set(folder, rooms);
+        }
+      }
+      if (folder && /^(GamePlayEvent\.ModuleClearOption|GamePlayEvent\.Record\.SaveTaskChainOption)(,|$)/.test(row.__type)) {
+        const actions = moduleActions.get(folder) ?? [];
+        actions.push({ row, source: location });
+        moduleActions.set(folder, actions);
+      }
+    });
+    return doc;
+  }
 
   for (const entry of entries) {
     if (entry.directory || !entry.path.startsWith(configDir + "/")) continue;
     const sections = referenceAssetSections(entry.path.slice(configDir.length + 1));
     if (sections.length) {
       signal?.throwIfAborted();
-      const es3 = await readEs3(root, entry.path, report);
+      const es3 = await inspectFile(entry.path);
       if (es3) {
+        if (sections.includes("SceneTemplate") && !payload(es3, "SceneTemplate"))
+          report.errors.push(entry.path + ": missing SceneTemplate.value required by LoadSceneTemplate.");
+        if (sections.includes("RoleModel") && !payload(es3, "Data"))
+          report.errors.push(entry.path + ": missing Data.value for the role model record.");
         for (const issue of referenceRangeErrors(es3, sections)) report.errors.push(`${entry.path}: ${issue}`);
       }
       continue;
@@ -277,7 +313,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     if (!entry.path.startsWith(modulePrefix)) {
       if (entry.path === resourceRegistry ||
           (entry.path.startsWith(configDir + "/Game/") && /\/[^/]+\.txt$/.test(entry.path))) {
-        const es3 = await readEs3(root, entry.path, report);
+        const es3 = await inspectFile(entry.path);
         if (entry.path === resourceRegistry) {
           opaqueRegistry = !es3;
           registry = es3 && payload(es3, "ResourceReferenceConfigure");
@@ -298,7 +334,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       rooms.push(name);
       roomFiles.set(folder, rooms);
     } else if (/\/[^/]+\.txt$/.test(entry.path) && !/\/Localization_[^/]+$/.test(entry.path)) {
-      await readEs3(root, entry.path, report);
+      await inspectFile(entry.path);
     }
   }
 
@@ -308,7 +344,8 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     signal?.throwIfAborted();
     const base = `${modulePrefix}${folder}`;
     const formPath = `${base}/${moduleFile}`;
-    const form = entryMap.get(formPath) === false ? await readEs3(root, formPath, report) : undefined;
+    const form = entryMap.get(formPath) === false ? await inspectFile(formPath) : undefined;
+    if (entryMap.get(formPath) === false) tables.registerForm(form, formPath);
     const module = form && payload(form, "Module");
     const moduleKey = string(module?.ModuleKey);
     if (form && !isSafeSegment(moduleKey)) {
@@ -329,7 +366,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     for (const file of filenames) {
       signal?.throwIfAborted();
       const path = `${base}/Room/${file}`;
-      const es3 = await readEs3(root, path, report);
+      const es3 = await inspectFile(path);
       if (!es3) {
         opaqueRoom = true;
         continue;
@@ -345,7 +382,13 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       }
       if (roomKey) knownRoomKeys.add(roomKey);
     }
-    if (!module) continue;
+    if (!form || !module) continue;
+    const checks = new ModuleChecks(form, formPath, report);
+    for (const { row, source } of moduleActions.get(folder) ?? []) checks.inspect(row, source);
+    for (const { key, source } of mapRooms.get(folder) ?? []) {
+      if (!knownRoomKeys.has(key) && !opaqueRoom)
+        report.errors.push(source + ": map target room " + JSON.stringify(key) + " does not exist in " + base + "/Room.");
+    }
     for (const key of roomReferences(module)) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);
@@ -357,6 +400,8 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
       }
     }
   }
+  await tables.resolve(gameAssets, report, signal);
+  report.references = [...tables.references, ...tables.partnerEndings];
   return report;
 }
 

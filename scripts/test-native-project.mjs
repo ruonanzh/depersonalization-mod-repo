@@ -143,6 +143,110 @@ function output(result) {
   return result.content[0].text;
 }
 
+installTest("factory loads and typed references distinguish original, bundled, local, missing and unchecked records", async t => {
+  const { cwd, parent, installRoot, targetDir } = installFixture(t, { populate: false });
+  const assets = dirname(installRoot);
+  const game = join(config, "Game");
+  const data = value => JSON.stringify({ Data: { value } });
+  const trait = (id, random = false) => data({ Id: 12, Inherent: [{
+    __type: "MOD.TraitEvent.AddMagicOption,Assembly-CSharp", Magic: { Id: id }, IsRandom: random,
+  }] });
+  const validate = () => run("validate_mod", cwd, parent);
+  write(parent, join(game, "Trait/12.txt"), trait(300));
+  write(parent, join(game, "Magic/local.txt"), data({ Id: 300 }));
+  write(assets, "Game/Magic/original.txt", data({ Id: 10 }));
+  write(installRoot, join("3098816861", game, "Magic/shipped.txt"), data({ Id: 11 }));
+  write(installRoot, join("unrelated", game, "Magic/301.txt"), data({ Id: 301 }));
+  for (const [id, file] of [[300, "local.txt"], [10, "original.txt"], [11, "shipped.txt"]]) {
+    write(parent, join(game, "Trait/12.txt"), trait(id));
+    const result = await validate();
+    assert.equal(result.details.ok, true, output(result));
+    assert.equal(basename(result.details.references[0].target), file);
+  }
+  write(parent, join(game, "Trait/12.txt"), trait(301));
+  assert.match(output(await validate()), /FAIL: .*Magic ID 301/);
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.reason, "INVALID_PROJECT");
+  assert.equal(existsSync(targetDir), false);
+  write(parent, join(game, "Magic/local.txt"), JSON.stringify({ value: { Id: 301 } }));
+  assert.match(output(await validate()), /Magic\/local.txt: missing required ES3 load key Data/);
+  write(parent, join(game, "Magic/local.txt"), data({ Id: 300 }));
+  write(parent, join(game, "Trait/12.txt"), trait(301, true));
+  assert.equal((await validate()).details.ok, true);
+  write(parent, join(game, "TextModule/story.txt"), JSON.stringify({ TextModule: { value: { ModuleKey: "story" } } }));
+  assert.equal((await validate()).details.ok, true);
+  rmSync(join(cwd, ".gamer-agent.local.json"));
+  write(parent, join(game, "Trait/12.txt"), trait(301));
+  const offline = await validate();
+  assert.match(output(offline), /PARTIAL:/);
+  assert.deepEqual(offline.details.errors, []);
+});
+
+test("ending collection uses the scoped definition and allows several routes to one ending", async t => {
+  const { cwd, parent } = fixture(t);
+  const loc = InputText => ({ InputText, TarKey: "" });
+  const ending = (title, prose, key = "") => ({
+    __type: "GamePlayEvent.ModuleClearOption,Assembly-CSharp", EndingKey: key, Localization_Name: loc(title),
+    ClearText: { Datas: prose.map(loc) },
+  });
+  const clear = async (...actions) => {
+    const doc = parseEs3(roomText);
+    doc.Design.value.Opts = actions;
+    write(parent, room, JSON.stringify(doc).replaceAll("“", "\\“").replaceAll("”", "\\”"));
+    return run("validate_mod", cwd, parent);
+  };
+  const cold = ending("遗嘱", ["工钱", "到账。"]);
+  assert.equal((await clear(cold, ending("遗嘱", ["工钱到账。"]))).details.ok, true);
+  assert.match(output(await clear(cold, ending("遗嘱", ["雨停了。"]))), /FAIL: .*collection title "遗嘱"/);
+  assert.equal((await clear(cold, ending("雨停了", ["雨停了。"]))).details.ok, true);
+  const formDoc = JSON.parse(readFileSync(join(parent, modulePath)));
+  formDoc.ModuleRecord = { value: { EndingConfig: [{ Key: "warm", Name: loc("雨停了") }] } };
+  write(parent, modulePath, JSON.stringify(formDoc));
+  assert.match(output(await clear(ending("遗嘱", [], "bad"))), /FAIL: .*EndingKey "bad"/);
+  assert.equal((await clear(cold, ending("遗嘱", [], "warm"), ending("遗嘱", [], "warm"))).details.ok, true);
+});
+
+installTest("character, inventory and story actions follow their active fields and module scope", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const data = value => JSON.stringify({ Data: { value } });
+  write(dirname(installRoot), "Game/Item/18.txt", data({ ItemId: 18 }));
+  write(parent, join(config, "Game/Item/20.txt"), data({ ItemId: 20 }));
+  const companionFile = join(config, "Game/PartnerData/4.txt");
+  const partner = (endingKey) => data({ PartnerId: 4, EndingKeys: [{ ModuleKey: "BaseStory", EndingKey: endingKey }] });
+  write(parent, companionFile, partner("home"));
+  write(dirname(installRoot), "GameModules/BaseStory/ModuleForm.txt", JSON.stringify({
+    Module: { value: { ModuleKey: "BaseStory" } }, ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } },
+  }));
+  write(parent, join(config, "Game/Career/5.txt"), data({ Id: 5, BaseItems: [18, 20] }));
+  const doc = JSON.parse(readFileSync(join(parent, modulePath)));
+  doc.ModuleRecord = { value: { TaskChainConfigs: [{ ChainKey: "errand", Nodes: [{ NodeKey: "find" }] }] } };
+  write(parent, modulePath, JSON.stringify(doc));
+  const task = { TaskDataType: 1, ChainKey: "errand", NodeKey: "find" };
+  const mapNode = { __type: "MOD_Data_MapNode,Assembly-CSharp", NodeType: 1, EnterRoomOpt: { RoomKey: "WaitingRoom" } };
+  const actions = [
+    { __type: "GamePlayEvent.Record.SaveTaskChainOption,Assembly-CSharp", taskList: [task] },
+    { __type: "GamePlayEvent.UnlockPartnerOption,Assembly-CSharp", Ids: [4] },
+    { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Id: 999, Ids: [18, 20] },
+    { __type: "GamePlayEvent.Drop.DeleteItemOption,Assembly-CSharp", IdList: [20] },
+  ];
+  const check = async () => {
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } },
+      Design: { value: { name: "DesignRoot", children: [mapNode], Opts: actions } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const valid = await check();
+  assert.equal(valid.details.ok, true, output(valid));
+  assert.equal(valid.details.references.length, 7);
+  assert.ok(valid.details.references.some(ref => ref.endingKey === "home" && basename(ref.target) === "ModuleForm.txt"));
+  write(parent, companionFile, partner("unknown-ending"));
+  task.NodeKey = "missing-node";
+  mapNode.EnterRoomOpt.RoomKey = "missing-room";
+  const bad = await check();
+  assert.match(output(bad), /FAIL: .*unknown NodeKey "missing-node"/);
+  assert.match(output(bad), /FAIL: .*map target room "missing-room"/);
+  assert.match(output(bad), /FAIL: .*BaseStory.*unknown-ending/);
+});
+
 function readInstallRecord(parent) {
   return JSON.parse(readFileSync(join(parent, installRecord), "utf8"));
 }

@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { Type } from "typebox";
-import { recordVerifiedGame } from "../lib/game-paths";
+import { readState, recordVerifiedGame } from "../lib/game-paths";
 import {
   installProject,
   InvalidInstallTarget,
@@ -64,9 +64,10 @@ export default function (pi: ExtensionAPI) {
           `INVALID_MOD_DIR: Numeric mod folder names can collide with bundled game projects (${modName}). Select a named mod folder from its mod-development session.`,
         );
       }
+      const configured = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
       try {
         const manifest = await projectTree(parent, signal);
-        const report = await validateProject(parent, manifest, signal);
+        const report = await validateProject(parent, manifest, signal, configured?.ok ? configured.streamingAssets : undefined);
         if (report.errors.length)
           return failure("INVALID_PROJECT", reportText(report, PROJECT_NEXT));
       } catch (error) {
@@ -80,7 +81,7 @@ export default function (pi: ExtensionAPI) {
         throw new Error(`PROJECT_READ_FAILED: ${(error as Error).message}`);
       }
 
-      const game = recordedGame(ctx.cwd);
+      const game = configured ?? recordedGame(ctx.cwd);
       if (!game.ok)
         return failure("GAME_DIRECTORY_NOT_FOUND", gameNotReady(game.reason));
 

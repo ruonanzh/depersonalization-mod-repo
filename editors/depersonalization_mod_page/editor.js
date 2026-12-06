@@ -24,6 +24,13 @@ const promptText = document.getElementById("promptText");
 let pagePath = "";
 let revision = null;
 let source = "";
+// Writes always target the file bound by the host. A linked room supplies the
+// original controls; its filename travels with feedback in the bound file.
+let shownSibling = "";
+let shownRevision = null;
+let viewRequest = 0;
+let saving = false;
+let baselineComments = "[]";
 let writable = false;
 let comments = [];
 let baseline = {};
@@ -96,6 +103,7 @@ function readBlock(content) {
   try {
     const parsed = JSON.parse(match[1]);
     return {
+      sourcePage: typeof parsed?.sourcePage === "string" ? parsed.sourcePage : "",
       comments: Array.isArray(parsed && parsed.comments) ? parsed.comments : [],
       controls:
         parsed && typeof parsed.controls === "object" && parsed.controls !== null ? parsed.controls : {},
@@ -105,11 +113,11 @@ function readBlock(content) {
   }
 }
 
-function withBlock(content, nextComments, controls) {
+function withBlock(content, nextComments, controls, sourcePage = "") {
   const cleaned = content.replace(SCRIPT_RE, "");
   if (nextComments.length === 0 && Object.keys(controls).length === 0) return cleaned;
   // Preserve literal markup in comments when the feedback is embedded in HTML.
-  const payload = JSON.stringify({ version: 1, comments: nextComments, controls }, null, 2).replace(/</g, "\\u003c");
+  const payload = JSON.stringify({ version: 1, ...(sourcePage ? { sourcePage } : {}), comments: nextComments, controls }, null, 2).replace(/</g, "\\u003c");
   const block = `<script type="application/json" id="${FEEDBACK_ID}">\n${payload}\n</script>\n`;
   const bodyEnd = cleaned.toLowerCase().lastIndexOf("</body>");
   if (bodyEnd === -1) return `${cleaned.replace(/\s*$/, "\n")}${block}`;
@@ -129,6 +137,59 @@ function renderPage(content) {
 }
 
 /* ---------- Form controls ---------- */
+
+function siblingName(href) {
+  if (!href) return "";
+  try {
+    const name = decodeURIComponent(href.replace(/^\.\//, ""));
+    return /^[^/\\:?#%\x00-\x1f]+\.modpage\.html$/i.test(name) ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+function hasDraft() {
+  return JSON.stringify(comments) !== baselineComments || !sameControls(readControls(), baseline);
+}
+
+async function showPage(name, status, readBound = false) {
+  const ticket = ++viewRequest;
+  let content = source;
+  page.inert = true;
+  saveButton.disabled = true;
+  if (name || readBound) {
+    const result = await request("editor:readFile", name ? { path: name } : {});
+    if (ticket !== viewRequest) return;
+    if (result?.type !== "editor:fileContent") {
+      page.inert = false;
+      updateBar();
+      sayError(READ_ERROR_TEXT, "readUnknown", result?.code ?? "READ_FAILED");
+      return;
+    }
+    content = result.data;
+    shownRevision = result.revision;
+    if (!name) {
+      revision = result.revision;
+      source = content;
+    }
+  }
+  page.inert = false;
+  shownSibling = name;
+  const envelope = readBlock(source);
+  const block = (envelope.sourcePage || "") === name ? envelope : name ? readBlock(content) : {};
+  comments = block.comments || [];
+  baselineComments = JSON.stringify(comments);
+  selectedId = null;
+  lastRange = null;
+  hideToolbar();
+  closePrompt();
+  renderPage(content);
+  applyControls(block.controls);
+  baseline = readControls();
+  paintComments();
+  scroll.scrollTop = 0;
+  say(status || (comments.length ? "previous" : "ready"));
+}
 
 /** Read every named control so choices survive in the feedback block. */
 function readControls() {
@@ -268,7 +329,7 @@ function renderCount() {
 function updateBar() {
   renderCount();
   // Keep the button enabled for empty feedback unless the file is read-only.
-  saveButton.disabled = !writable;
+  saveButton.disabled = !writable || saving || page.inert;
   removeButton.hidden = selectedId === null;
 }
 
@@ -451,6 +512,16 @@ page.addEventListener("change", () => {
 });
 
 page.addEventListener("click", (event) => {
+  const link = event.target.closest?.("a[href]");
+  const name = siblingName(link?.getAttribute("href"));
+  if (name) {
+    event.preventDefault();
+    if (saving) return;
+    if (hasDraft()) { say("pendingEdits"); return; }
+    const boundName = pagePath.split(/[\\/]/).pop();
+    void showPage(name === boundName ? "" : name, "", name === boundName);
+    return;
+  }
   const mark = event.target.closest?.("mark[data-comment]");
   selectedId = mark ? mark.dataset.comment : null;
   if (selectedId) {
@@ -470,28 +541,46 @@ removeButton.addEventListener("click", () => {
 /* ---------- Save ---------- */
 
 saveButton.addEventListener("click", async () => {
+  if (saving) return;
   if (!writable) {
     say("readOnly");
     return;
   }
   const controls = readControls();
+  if (BLOCK_RE.test(source) && (readBlock(source).sourcePage || "") !== shownSibling) {
+    say("pendingPage");
+    return;
+  }
   if (feedbackToSend === null && comments.length === 0 && sameControls(controls, baseline)) {
     say("empty");
     return;
   }
+  saving = true;
   saveButton.disabled = true;
   say("sending");
-  const next = withBlock(source, comments, controls);
+  const next = withBlock(source, comments, controls, shownSibling);
   if (next !== feedbackToSend) {
+    if (shownSibling) {
+      const current = await request("editor:readFile", { path: shownSibling });
+      if (current?.type !== "editor:fileContent" || current.revision !== shownRevision || BLOCK_RE.test(current.data)) {
+        saving = false;
+        updateBar();
+        if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
+        else say(current.revision !== shownRevision ? "conflict" : "pendingPage");
+        return;
+      }
+    }
     const result = await request("editor:save", { data: next, baseRevision: revision });
     if (result?.type !== "editor:saved") {
       sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
       saveButton.disabled = !writable;
+      saving = false;
       return;
     }
     revision = result.revision;
     source = next;
     baseline = controls;
+    baselineComments = JSON.stringify(comments);
     savedSinceLoad = true;
     feedbackToSend = next;
   }
@@ -505,6 +594,7 @@ saveButton.addEventListener("click", async () => {
     sayError(SEND_ERROR_TEXT, "sendUnknown", sent?.code ?? "NO_REPLY");
   }
   saveButton.disabled = !writable;
+  saving = false;
 });
 
 /* ---------- Host bridge ---------- */
@@ -536,6 +626,10 @@ function updateLanguage(language) {
 
 window.addEventListener("message", (event) => {
   const data = event.data ?? {};
+  if ((data.type === "editor:fileContent" || data.type === "editor:error") && waiting.has(data.requestId)) {
+    settle(data.requestId, data);
+    return;
+  }
   if (data.type === "editor:init") {
     writable = data.writable === true;
     pagePath = typeof data.file?.path === "string" ? data.file.path : "";
@@ -551,29 +645,23 @@ window.addEventListener("message", (event) => {
     return;
   }
   if (data.type === "editor:fileContent") {
-    if (data.requestId === readRequestId) readRequestId = null;
+    if (data.requestId !== readRequestId) return;
+    readRequestId = null;
     const reload = pendingReload;
     pendingReload = null;
     const incoming = data.revision ?? null;
     // Ignore an unchanged notification caused by our own save.
     if (reload === "changed" && incoming !== null && incoming === revision) return;
-    const dropped = comments.length > 0 && !savedSinceLoad;
+    const draft = hasDraft();
+    const dropped = draft && !savedSinceLoad;
     revision = incoming;
     source = typeof data.data === "string" ? data.data : "";
     if (source !== feedbackToSend) feedbackToSend = null;
     const block = readBlock(source);
-    comments = block.comments;
-    renderPage(source);
-    applyControls(block.controls);
-    baseline = readControls();
+    if (reload === "changed" && draft && shownSibling) { say("pendingEdits"); return; }
     savedSinceLoad = false;
-    paintComments();
-    if (reload) {
-      const key = reload === "changed" ? "rewritten" : "reloaded";
-      say(dropped ? `${key}Dropped` : key);
-    } else {
-      say(comments.length ? "previous" : "ready");
-    }
+    const key = reload === "changed" ? "rewritten" : "reloaded";
+    void showPage(reload ? shownSibling : siblingName(block.sourcePage), reload ? (dropped ? key + "Dropped" : key) : "");
     return;
   }
   if (data.type === "editor:fileChanged") {

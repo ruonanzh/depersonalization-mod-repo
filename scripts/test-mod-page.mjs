@@ -10,6 +10,7 @@ const manifest = JSON.parse(read("editors/depersonalization_mod_page/.editor.too
 assert.equal(manifest.apiVersion, 1);
 assert.equal(manifest.id, "depersonalization_mod_page");
 assert.equal(manifest.entry, "index.html");
+assert.equal(manifest.readScope, "siblings");
 assert.deepEqual(manifest.match, ["your_mods/*/.preview/*.modpage.html"]);
 
 const editor = read("editors/depersonalization_mod_page/editor.js");
@@ -46,7 +47,7 @@ const elements = new Map();
 const callbacks = new Map();
 const outgoing = [];
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock,
+const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
     documentElement,
@@ -73,6 +74,11 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
     getSelection: () => null,
   },
   NodeFilter: { SHOW_TEXT: 4 },
+  DOMParser: class {
+    parseFromString() {
+      return { querySelector: () => null, querySelectorAll: () => [], head: { querySelectorAll: () => [] }, body: { childNodes: [] } };
+    }
+  },
 });
 
 assert.deepEqual([...host.locales].sort(), ["en-US", "zh-CN", "zh-TW"]);
@@ -169,4 +175,63 @@ assert.equal(resent.type, "editor:sendPrompt");
 assert.equal(resent.text, busy.text);
 message({type: "editor:sent", requestId: resent.requestId});
 await retry;
+
+// Exercise two distinct sibling documents, a reverse link, and the host's
+// single writable file. No room body may replace the overview on save.
+assert.equal(host.siblingName("./room-%E7%A0%81%E5%A4%B4.modpage.html"), "room-码头.modpage.html");
+for (const href of ["../room.modpage.html", "a%2fb.modpage.html", "x%5cy.modpage.html", "https://x.modpage.html", "#x", "notes.txt"]) {
+  assert.equal(host.siblingName(href), "");
+}
+const panel = get("page");
+panel.replaceChildren = () => {};
+panel.querySelectorAll = () => [];
+const go = (href) => panel.listeners.get("click")({
+  target: { closest: () => ({ getAttribute: () => href }) }, preventDefault() {},
+});
+const respond = async (data, revision) => {
+  const read = outgoing.at(-1);
+  assert.equal(read.type, "editor:readFile");
+  message({ type: "editor:fileContent", requestId: read.requestId, data, revision });
+  await new Promise(setImmediate);
+};
+message({ type: "editor:init", writable: true, file: { path: "your_mods/dock/.preview/home.modpage.html" } });
+await respond("overview content", "home-v1");
+go("room-one.modpage.html");
+assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
+await respond("first room body", "room1-v1");
+go("room-two.modpage.html");
+assert.equal(outgoing.at(-1).path, "room-two.modpage.html");
+await respond("second room body", "room2-v1");
+go("room-one.modpage.html");
+assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
+await respond("first room body", "room1-v1");
+go("room-two.modpage.html");
+await respond("second room body", "room2-v1");
+panel.querySelectorAll = (s) => s.includes("input[name]") ? [dialogue] : [];
+const beforeGo = outgoing.length;
+go("room-one.modpage.html");
+assert.equal(outgoing.length, beforeGo, "keep unsent edits in the active room");
+const stale = send();
+await respond("externally edited room", "room2-v2");
+await stale;
+assert.equal(outgoing.at(-1).type, "editor:readFile", "a stale room does not submit feedback");
+get("reload").listeners.get("click")();
+await respond("overview content", "home-v1");
+await respond("externally edited room", "room2-v2");
+dialogue.value = "Room two update";
+const submitRoom = send();
+await respond("externally edited room", "room2-v2");
+const envelope = outgoing.at(-1);
+assert.equal(envelope.type, "editor:save");
+assert.equal(envelope.baseRevision, "home-v1");
+assert.ok(envelope.data.startsWith("overview content"));
+assert.equal(host.readBlock(envelope.data).sourcePage, "room-two.modpage.html");
+assert.equal(host.readBlock(envelope.data).controls["scene.dock.3.line"], "Room two update");
+message({ type: "editor:saved", revision: "home-v2", requestId: envelope.requestId });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await submitRoom;
+go("home.modpage.html");
+assert.equal(outgoing.at(-1).path, undefined);
+await respond("updated overview content", "home-v3");
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

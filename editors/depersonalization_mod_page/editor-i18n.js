@@ -3,6 +3,8 @@ const locales = ["zh-CN", "en-US", "zh-TW"];
 const messages = {
   title: ["mod 页面", "Mod page", "模組頁面"],
   loading: ["正在加载页面…", "Loading page…", "正在載入頁面…"],
+  pendingEdits: ["本页还有修改。先发送，或点「刷新」放弃修改后再切换。", "Send your edits or reload to discard them before opening another page.", "本頁還有修改。先傳送，或點「重新載入」放棄修改後再切換。"],
+  pendingPage: ["另一页的反馈仍在等待处理，请稍后再发送。", "Another page has pending feedback. Try again after it is applied.", "另一頁的回饋仍在等待處理，請稍後再傳送。"],
   reload: ["刷新", "Reload", "重新載入"],
   remove: ["移除这条批注", "Remove this annotation", "移除這則註解"],
   save: ["发送给 Agent", "Send to Agent", "傳送給 Agent"],

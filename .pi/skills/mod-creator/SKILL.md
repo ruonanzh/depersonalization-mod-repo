@@ -56,7 +56,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 新建对象时，自定义 key 用英文，引用处沿用同一拼写。中文原文写在对应对象的配置里：模组标题和简介写在 `ModuleForm.txt`，房间名、交互选项和对白写在房间文件，角色名写在角色表。本地化字段把中文填入 `InputText`，普通字符串字段按原格式填写。
 
-需要多语言时，沿用已有翻译表。新建翻译表时，将它放在 `Project_Depersonal/Assets/Resources/Config/GameModules/`，文件名用 `Localization_<模组英文key>.xlsx`，例如 `Localization_LastLight.xlsx`。第一张工作表每行对应一条文本。`Key` 列填该文本的 `TarKey`；`TarKey` 为空时，使用游戏根据 `InputText` 生成的文本键。译文填入对应语言列，列名沿用当前游戏翻译表。
+从制作页提交的游戏显示文本，即使只有中文也要写入本地化表。保存后按实际使用的键，回读并逐字核对工程字段和对应语言列，再清理页面反馈。其他制作需求需要多语言时，沿用已有翻译表。新建翻译表时，将它放在 `Project_Depersonal/Assets/Resources/Config/GameModules/`，文件名用 `Localization_<模组英文key>.xlsx`，例如 `Localization_LastLight.xlsx`。第一张工作表每行对应一条文本。`Key` 列填该文本的 `TarKey`；`TarKey` 为空时，使用游戏根据 `InputText` 生成的文本键。译文填入对应语言列，列名沿用当前游戏翻译表。
 
 只改目标字段。修改 ES3 房间前，读取目标文本及相邻事件。用能定位到该事件的原文做局部编辑。保留其他对白、未知字段、类型标记、编码和原有转义。
 

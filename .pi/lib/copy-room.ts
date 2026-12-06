@@ -18,6 +18,7 @@ import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
 type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string };
+const defaultCover = { ReferenceType: 1009, Key: "ModAgentCover" };
 export type Write = { file: string; bytes: Buffer; previous?: Buffer };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
@@ -46,7 +47,7 @@ function blankModule(key: string) {
         IntroduceConfig: {
           Localization_Name: loc(key),
           Localization_Des: loc(""),
-          ModuleCoverReference: { ReferenceType: 1009, Key: null },
+          ModuleCoverReference: defaultCover,
           Audio: { AudioRes: null, AudioReference: { ReferenceType: 1, Key: null }, Volume: 1, FadeTime: 1 },
           Year: 2,
           Freedom: 0,
@@ -93,6 +94,7 @@ const legacyLists: Record<number, string> = {
   1: "BgmResUnitDatas",
   2: "SoundResUnitDatas",
   1004: "ItemIconResUnitDaras",
+  1009: "ModuleCoverResUnitDatas",
   1018: "RoleModelAnimDatas",
   1020: "MapBgDatas",
   1021: "SceneTextureDatas",
@@ -236,9 +238,16 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
     const room = join(base, "Room", roomKey + ".txt");
     if (await readExisting(room)) throw new Error("ROOM_EXISTS: Choose an unused room key.");
     const form = moduleForm(old, moduleKey, roomKey);
-    const extras = await dependencies(game.streamingAssets, config, draft);
+    const assetsToWrite = new Map<string, Write>();
+    await dependencies(game.streamingAssets, config, draft, assetsToWrite);
+    if (!old) {
+      await dependencies(game.streamingAssets, config, {
+        root: resolve(__dirname, "../../reference/default-cover/Config"),
+        resourceRefs: [{ type: defaultCover.ReferenceType, key: defaultCover.Key }],
+      }, assetsToWrite);
+    }
     await applyWrites(
-      [...extras, { file: room, bytes: Buffer.from(draft.roomText) }, { file, bytes: form.bytes, previous: old }],
+      [...assetsToWrite.values(), { file: room, bytes: Buffer.from(draft.roomText) }, { file, bytes: form.bytes, previous: old }],
       signal,
     );
     if (!existing) await rename(join(lock, PROJECT_NAME), project);

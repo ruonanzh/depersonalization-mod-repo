@@ -1,0 +1,14 @@
+{
+  "ResourceReferenceConfigure": {
+    "__type": "ResourceReferenceConfigure,Assembly-CSharp",
+    "value": {
+      "ModuleCoverResUnitDatas": [
+        {
+          "Key": "ModAgentCover",
+          "Path": "Resources/Texture/ModuleFrontBg/ModAgentCover",
+          "Ext": ".png"
+        }
+      ]
+    }
+  }
+}

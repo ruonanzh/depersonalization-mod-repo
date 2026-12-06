@@ -2,6 +2,7 @@
 
 | 需要查什么 | 打开哪里 |
 |---|---|
+| 游戏内模组默认封面（黑底绿色 Mod Agent 标志，126 × 177 PNG） | [封面图片](../reference/default-cover/Texture/ModuleFrontBg/ModAgentCover.png) · [原生资源登记](../reference/default-cover/Config/InternalConfigure.txt) |
 | 完整探索团样例：寻找失物、交还后切换 NPC 对白、离场结算 | [《旧裁缝铺》工程与试玩记录](../reference/old_tailor_shop/README.md) |
 | 已验证的文字支线样例（拒绝后重接、交付物品、读档后只领一次奖励） | [《失物招领处》工程与试玩记录](../reference/lost_and_found/README.md) |
 | 工程父目录、文字模组、ES3 房间、任务链、调查员与 NPC、工坊安装状态 | [原生工程速查](native-projects.md) |

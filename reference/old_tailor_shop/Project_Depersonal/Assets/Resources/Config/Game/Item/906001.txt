@@ -1,0 +1,136 @@
+{
+	"Data": {
+		"__type": "MOD.ItemData,Assembly-CSharp",
+		"value": {
+			"IconPath": "UI/Textures/Icon/Item/icon_item_xiongzhen",
+			"ItemId": 906001,
+			"UniqueKey": null,
+			"ItemName": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "银顶针"
+			},
+			"ItemDes": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "一只旧银顶针，内圈刻着两个被磨平的名字。"
+			},
+			"ItemEffectDes": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": ""
+			},
+			"IconPathReference": {
+				"ReferenceType": 1004,
+				"Key": "icon_item_xiongzhen"
+			},
+			"Price": 0,
+			"ChargingCount": 0,
+			"ReplaceChargingConfig": [],
+			"AutoDestruct": false,
+			"Disassemble": {
+				"Items": {
+					"Type": 0,
+					"Ids": []
+				},
+				"PartsCount": 0
+			},
+			"IsCantDisboard": true,
+			"DesignTag": 1,
+			"TagList": [],
+			"ItemAttrValue": [],
+			"MythicalId": 0,
+			"ItemType": 1,
+			"ItemStaticAffixList": [],
+			"ItemDynamicAffixList": [],
+			"IsBindCharacter": false,
+			"BuffsLink": [],
+			"Terms": [],
+			"ConfigData": [],
+			"EquipmentConfigData": {
+				"ShowConfirmEquipPopup": false,
+				"ConfirmEquipDesc": {
+					"TarKey": null,
+					"SheetKey": "",
+					"InputText": null,
+					"Characteristic": null
+				},
+				"InfoDatas": [],
+				"EnableOverrideDesc": false,
+				"OverrideDesc": {
+					"TarKey": null,
+					"SheetKey": "",
+					"InputText": null,
+					"Characteristic": null
+				},
+				"Arrts": [],
+				"Skills": [],
+				"Def": {
+					"FxPath": null,
+					"PointType": 0,
+					"AudioClip": {
+						"AudioRes": null,
+						"AudioReference": {
+							"ReferenceType": 0,
+							"Key": null
+						},
+						"Volume": 1,
+						"FadeTime": 1
+					},
+					"ArmorValue": 0
+				}
+			},
+			"ThrowConfigData": {
+				"CanThrowOnNoCharge": false,
+				"PlayThrowAnim": false,
+				"ThrowAnimtorName": null,
+				"ThrowSpriteAnimName": null,
+				"DiceCheckType": 1,
+				"ResultCheckType": 1,
+				"ExploreSkill": 201,
+				"UseTag": 1002,
+				"LimitType": 1,
+				"TargetSelect": 0,
+				"CanSelectDeathRole": false,
+				"TargetFilter": {
+					"RoleFilter": [],
+					"EnableMaxMinFilter": false,
+					"Attribute": 0,
+					"Skill": 0,
+					"ExtraAttr": 0,
+					"MaxMinType": 0,
+					"EnableDistanceFilter": false,
+					"DistanceFilterType": 0,
+					"EnableBuffLayerFilter": false,
+					"BuffId": 0,
+					"BuffLayerMaxMinType": 0
+				},
+				"FxPath": null,
+				"PointType": 0,
+				"AudioClip": {
+					"AudioRes": null,
+					"AudioReference": {
+						"ReferenceType": 0,
+						"Key": null
+					},
+					"Volume": 1,
+					"FadeTime": 1
+				},
+				"UsageCheck": [],
+				"ConfigResultFuncs": null,
+				"ResultFuncs": {},
+				"EnableOverrideDesc": false,
+				"OverrideDesc": {
+					"TarKey": null,
+					"SheetKey": "",
+					"InputText": null,
+					"Characteristic": null
+				},
+				"IgnoreInfoDesc": false
+			},
+			"GetItemOpts": [],
+			"EndingOpts": [],
+			"EditorSheetKey": null
+		}
+	}
+}

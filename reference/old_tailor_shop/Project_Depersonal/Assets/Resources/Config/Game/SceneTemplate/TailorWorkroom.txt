@@ -1,0 +1,3344 @@
+{
+	"PathFindScript": {
+		"__type": "System.Byte[],mscorlib",
+		"value": "UEsDBBQAAAgIAABAIexx4dw5ywIAANAFAAALACQAZ3JhcGgwLmpzb24KACAAAAAAAAEAGAAAgD7V3rGdAQCAPtXesZ0BAIA+1d6xnQF1VE1z2jAQ\/SsenQvjD4KhtxZI0s4kYUI7OZQchLzGGmSJkeQAyfDfu5Jt7NL2hHi7bz\/e7vqDcGn2wKzSd5pnDyoD8jkg7k0+BZ3xHo50q+SKv0Pr88IzWzgn6n2eqeUK8cjRjCrBas6+yK1wziGCleS50uUi28JMGWsQzqkwgCatrGNLhD4CcsSfwdRRTviKU\/d6x9c0DM74ZCAt6J5rOAzjcRjfROm44QyiYThJ0jgZJQ23plaSCVruIXN9dBFGwyS9adN5R4k9Nj7hMIqdkSkhuGmKJPa09yI805OTIOMUG\/ZVxcMUgQL4trDub5\/6lOcGbKOHpqc516hcHZN8VbWcJTW7urY3KiqXZTzyRdUxH\/4yD1JvzrUq79u0UTgeRq5sW3C2wyoZNbaneB+ed8VHXqQDFTu6EfBSgHxUd1pVMkOj1ZWjVgbieff30tysALbr8LraFmzzVvtO9suEh8lkFE3GyXgxCNNmYIMoOJ+9GseZ4OXGTyKpgZVQXv3IOYPGWX3D8v0GmSYuoq6mnwZ+0G1\/1RrDLdfGoqnpWbpiN6rSzpUsvIiut8rOlJag+xH2IKmwpyXGsdczvbL9n3VL3VU12RtbeyxXFA93\/mF4ZVqqQzc7A9+rcr9UXNoVUM2KXjxTqMMDmOKpsoJLuLI8oowzJWW9kOYfvFWlc8r6PAtHW2mYU0v9VWBVuDZZn4uaeoqshHBL6vtw0X\/hZWAr4avTuaCYWHiYLOvenP6PCstsf1\/dOmwrnv25\/YTG0zhm+STd3ExYHo8HebRJIGZTSCP3DIk\/Dy5ReCra6PW8cI9kt7IS78BFvAchVPCitMiCwJ+3poc7\/l4q0zlzmasV0wDyqQ5yaRk05sGPR7bIODa7Amu59EtIPtZEKLaDbH0JtPb6Lo5W03UXZU32\/E1Zh6zJzH\/x1sTBl3NbanjjcHDJ22Bncv4NUEsDBBQAAAgIAABAIew68SHAawAAAHgAAAAJACQAbWV0YS5qc29uCgAgAAAAAAABABgAAIA+1d6xnQEAgD7V3rGdAQCAPtXesZ0Bq1YqSy0qzszPU7JSMNEz0jM011FQSi9KLMgoBooYgjilmSkgdrRSopGlkVFymoV5kqlFcpqRmW6aYZJxqlGyZaq5IYhpoBQLVF9SWZDql5ibCtETkFiSkZaZl5KZl67nXpSZ4g4yWim2FgBQSwECLQAUAAAICAAAQCHsceHcOcsCAADQBQAACwAkAAAAAAAAAAAAAAAAAAAAZ3JhcGgwLmpzb24KACAAAAAAAAEAGAAAgD7V3rGdAQCAPtXesZ0BAIA+1d6xnQFQSwECLQAUAAAICAAAQCHsOvEhwGsAAAB4AAAACQAkAAAAAAAAAAAAAAAYAwAAbWV0YS5qc29uCgAgAAAAAAABABgAAIA+1d6xnQEAgD7V3rGdAQCAPtXesZ0BUEsFBgAAAAACAAIAuAAAAM4DAAAAAA=="
+	},
+	"SceneTemplate": {
+		"__type": "GameObject",
+		"value": {
+			"_ES3Ref": "4559931491767762530",
+			"transformID": 5114153711885384297,
+			"layer": 0,
+			"tag": "Untagged",
+			"name": "TailorWorkroom",
+			"hideFlags": 0,
+			"active": true,
+			"children": [
+				{
+					"_ES3Ref": "996494714501326819",
+					"transformID": 4133938545857325319,
+					"layer": 0,
+					"tag": "Untagged",
+					"name": "ArtRoot",
+					"hideFlags": 0,
+					"active": true,
+					"children": [
+						{
+							"_ES3Ref": "5501204066716874943",
+							"transformID": 4578906971974770891,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "carlhome_bg",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "4578906971974770891",
+									"goID": "5501204066716874943",
+									"parent": {
+										"_ES3Ref": "4133938545857325319"
+									},
+									"localPosition": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "2324775049624797109",
+									"goID": "5501204066716874943",
+									"sprite": {
+										"_ES3Ref": "638058600233880281"
+									},
+									"size": {
+										"x": 4.53125,
+										"y": 5
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": false,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "BG",
+									"sortingLayerID": 1679819639,
+									"sortingOrder": 0,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								},
+								{
+									"__type": "CustomSpriteRenderEditor,Assembly-CSharp",
+									"_ES3Ref": "4992333116145993520",
+									"goID": "5501204066716874943",
+									"Config": {
+										"EffectSetConfig": false,
+										"SpriteTexture": {
+											"ReferenceType": 1021,
+											"Key": "carlhome_bg"
+										},
+										"SortName": "BG",
+										"SortOrder": 0,
+										"FlipX": false,
+										"FlipY": false,
+										"SpriteColor": {
+											"r": 1,
+											"g": 1,
+											"b": 1,
+											"a": 1
+										},
+										"SpriteMaskMode": 0,
+										"IsCustomPivot": false,
+										"SpritePivot": {
+											"x": 0.5,
+											"y": 0
+										},
+										"RenderDrawMode": 0,
+										"SpriteSizeX": 4.53125,
+										"SpriteSizeY": 5,
+										"TileMode": 0,
+										"StartSpriteSize": {
+											"x": 4.53125,
+											"y": 5
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "1047098387754380332",
+									"goID": "5501204066716874943",
+									"center": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"size": {
+										"x": 4.53125,
+										"y": 5,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "5436897259642282346",
+							"transformID": 5709073079095423773,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "carlhome_table",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "5709073079095423773",
+									"goID": "5436897259642282346",
+									"parent": {
+										"_ES3Ref": "4133938545857325319"
+									},
+									"localPosition": {
+										"x": 1.7189,
+										"y": -1.501,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "7956540182884981647",
+									"goID": "5436897259642282346",
+									"sprite": {
+										"_ES3Ref": "3886780553018520348"
+									},
+									"size": {
+										"x": 0.875,
+										"y": 1.5625
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": false,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "Chara",
+									"sortingLayerID": -311234991,
+									"sortingOrder": -1,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								},
+								{
+									"__type": "CustomSpriteRenderEditor,Assembly-CSharp",
+									"_ES3Ref": "1439039120661718728",
+									"goID": "5436897259642282346",
+									"Config": {
+										"EffectSetConfig": false,
+										"SpriteTexture": {
+											"ReferenceType": 1021,
+											"Key": "carlhome_table"
+										},
+										"SortName": "Chara",
+										"SortOrder": -1,
+										"FlipX": false,
+										"FlipY": false,
+										"SpriteColor": {
+											"r": 1,
+											"g": 1,
+											"b": 1,
+											"a": 1
+										},
+										"SpriteMaskMode": 0,
+										"IsCustomPivot": false,
+										"SpritePivot": {
+											"x": 0.5,
+											"y": 0
+										},
+										"RenderDrawMode": 0,
+										"SpriteSizeX": 0.875,
+										"SpriteSizeY": 1.5625,
+										"TileMode": 0,
+										"StartSpriteSize": {
+											"x": 0.875,
+											"y": 1.5625
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "5515212489128458606",
+									"goID": "5436897259642282346",
+									"center": {
+										"x": 0,
+										"y": 0.78125,
+										"z": 0
+									},
+									"size": {
+										"x": 0.875,
+										"y": 1.5625,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "8948504815987958155",
+							"transformID": 940098857420683189,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "woodchair_10_side",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "940098857420683189",
+									"goID": "8948504815987958155",
+									"parent": {
+										"_ES3Ref": "4133938545857325319"
+									},
+									"localPosition": {
+										"x": 1.4219,
+										"y": -0.969,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "7563575423081173548",
+									"goID": "8948504815987958155",
+									"sprite": {
+										"_ES3Ref": "9196223490847985473"
+									},
+									"size": {
+										"x": 0.28125,
+										"y": 0.65625
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": true,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "Chara",
+									"sortingLayerID": -311234991,
+									"sortingOrder": -1,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								},
+								{
+									"__type": "CustomSpriteRenderEditor,Assembly-CSharp",
+									"_ES3Ref": "493175429466613597",
+									"goID": "8948504815987958155",
+									"Config": {
+										"EffectSetConfig": false,
+										"SpriteTexture": {
+											"ReferenceType": 1021,
+											"Key": "woodchair_10_side"
+										},
+										"SortName": "Chara",
+										"SortOrder": -1,
+										"FlipX": true,
+										"FlipY": false,
+										"SpriteColor": {
+											"r": 1,
+											"g": 1,
+											"b": 1,
+											"a": 1
+										},
+										"SpriteMaskMode": 0,
+										"IsCustomPivot": false,
+										"SpritePivot": {
+											"x": 0.5,
+											"y": 0
+										},
+										"RenderDrawMode": 0,
+										"SpriteSizeX": 0.28125,
+										"SpriteSizeY": 0.65625,
+										"TileMode": 0,
+										"StartSpriteSize": {
+											"x": 0.28125,
+											"y": 0.65625
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "2026276881317551911",
+									"goID": "8948504815987958155",
+									"center": {
+										"x": 0,
+										"y": 0.328125,
+										"z": 0
+									},
+									"size": {
+										"x": 0.28125,
+										"y": 0.65625,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						},
+						{
+							"_ES3Ref": "34087010001",
+							"transformID": "34087010002",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "GarmentStand",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "34087010002",
+									"goID": "34087010001",
+									"parent": {
+										"_ES3Ref": 4133938545857325319
+									},
+									"localPosition": {
+										"x": -1.68,
+										"y": -0.03,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 3
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "34087010003",
+									"goID": "34087010001",
+									"sprite": {
+										"_ES3Ref": "7069432868830381930"
+									},
+									"size": {
+										"x": 0.296875,
+										"y": 1
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": false,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "Chara",
+									"sortingLayerID": -311234991,
+									"sortingOrder": 0,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [
+												"ETC1_EXTERNAL_ALPHA"
+											],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								}
+							]
+						},
+						{
+							"_ES3Ref": "34087010004",
+							"transformID": "34087010005",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "SewingSideTable",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "34087010005",
+									"goID": "34087010004",
+									"parent": {
+										"_ES3Ref": 4133938545857325319
+									},
+									"localPosition": {
+										"x": -0.89,
+										"y": -0.28,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 4
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "34087010006",
+									"goID": "34087010004",
+									"sprite": {
+										"_ES3Ref": "7351899175695662799"
+									},
+									"size": {
+										"x": 0.578125,
+										"y": 0.53125
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": false,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "Chara",
+									"sortingLayerID": -311234991,
+									"sortingOrder": 0,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [
+												"ETC1_EXTERNAL_ALPHA"
+											],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								}
+							]
+						},
+						{
+							"_ES3Ref": "34087010007",
+							"transformID": "34087010008",
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "BasketWithThread",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "34087010008",
+									"goID": "34087010007",
+									"parent": {
+										"_ES3Ref": 4133938545857325319
+									},
+									"localPosition": {
+										"x": -0.89,
+										"y": 0.13,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 5
+								},
+								{
+									"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+									"_ES3Ref": "34087010009",
+									"goID": "34087010007",
+									"sprite": null,
+									"size": {
+										"x": 0.625,
+										"y": 0.328125
+									},
+									"adaptiveModeThreshold": 0.5,
+									"color": {
+										"r": 1,
+										"g": 1,
+										"b": 1,
+										"a": 1
+									},
+									"maskInteraction": 0,
+									"flipX": false,
+									"flipY": false,
+									"spriteSortPoint": 1,
+									"enabled": true,
+									"shadowCastingMode": 0,
+									"receiveShadows": false,
+									"forceRenderingOff": false,
+									"staticShadowCaster": false,
+									"motionVectorGenerationMode": 1,
+									"lightProbeUsage": 1,
+									"reflectionProbeUsage": 1,
+									"renderingLayerMask": 1,
+									"rendererPriority": 0,
+									"rayTracingMode": 0,
+									"sortingLayerName": "Chara",
+									"sortingLayerID": -311234991,
+									"sortingOrder": 2,
+									"lightProbeProxyVolumeOverride": null,
+									"probeAnchor": null,
+									"lightmapIndex": -1,
+									"realtimeLightmapIndex": -1,
+									"lightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"realtimeLightmapScaleOffset": {
+										"x": 1,
+										"y": 1,
+										"z": 0,
+										"w": 0
+									},
+									"sharedMaterial": {
+										"_ES3Ref": "6943127895583701005"
+									},
+									"sharedMaterials": [
+										{
+											"_ES3Ref": "6943127895583701005",
+											"name": "Sprite-Lit-Default",
+											"shader": {
+												"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+												"maximumLOD": -1
+											},
+											"renderQueue": 3000,
+											"shaderKeywords": [],
+											"globalIlluminationFlags": 4,
+											"_Color": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_MainTex": null,
+											"_MainTex_Scale": {
+												"x": 1,
+												"y": 1
+											},
+											"_RendererColor": {
+												"r": 1,
+												"g": 1,
+												"b": 1,
+												"a": 1
+											},
+											"_Flip": {
+												"x": 1,
+												"y": 1,
+												"z": 1,
+												"w": 1
+											},
+											"_AlphaTex": null,
+											"_EnableExternalAlpha": 0
+										}
+									]
+								},
+								{
+									"__type": "CustomSpriteRenderEditor,Assembly-CSharp",
+									"_ES3Ref": "34087010010",
+									"goID": "34087010007",
+									"Config": {
+										"EffectSetConfig": false,
+										"SpriteTexture": {
+											"ReferenceType": 1021,
+											"Key": "OTS_SewingBasket"
+										},
+										"SortName": "Chara",
+										"SortOrder": 2,
+										"FlipX": false,
+										"FlipY": false,
+										"SpriteColor": {
+											"r": 1,
+											"g": 1,
+											"b": 1,
+											"a": 1
+										},
+										"SpriteMaskMode": 0,
+										"IsCustomPivot": true,
+										"SpritePivot": {
+											"x": 0.5,
+											"y": 0
+										},
+										"RenderDrawMode": 0,
+										"SpriteSizeX": 0.625,
+										"SpriteSizeY": 0.328125,
+										"TileMode": 0,
+										"StartSpriteSize": {
+											"x": 0.625,
+											"y": 0.328125
+										}
+									}
+								},
+								{
+									"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+									"_ES3Ref": "34087010011",
+									"goID": "34087010007",
+									"center": {
+										"x": 0,
+										"y": 0.328125,
+										"z": 0
+									},
+									"size": {
+										"x": 0.28125,
+										"y": 0.65625,
+										"z": 0.2
+									},
+									"enabled": true,
+									"isTrigger": false,
+									"contactOffset": 0.01,
+									"material": null
+								}
+							]
+						}
+					],
+					"components": [
+						{
+							"__type": "Transform",
+							"_ES3Ref": "4133938545857325319",
+							"goID": "996494714501326819",
+							"parent": {
+								"_ES3Ref": "5114153711885384297"
+							},
+							"localPosition": {
+								"x": 0,
+								"y": 0,
+								"z": 0
+							},
+							"localRotation": {
+								"x": 0,
+								"y": 0,
+								"z": 0,
+								"w": 1
+							},
+							"localScale": {
+								"x": 1,
+								"y": 1,
+								"z": 1
+							}
+						}
+					]
+				},
+				{
+					"_ES3Ref": "1944211742831207417",
+					"transformID": 7607256969378125429,
+					"layer": 0,
+					"tag": "Untagged",
+					"name": "LightRoot",
+					"hideFlags": 0,
+					"active": true,
+					"children": [
+						{
+							"_ES3Ref": "6286545702124369827",
+							"transformID": 6027883036779802127,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "DefaultGlobalLight",
+							"hideFlags": 0,
+							"active": false,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "6027883036779802127",
+									"goID": "6286545702124369827",
+									"parent": {
+										"_ES3Ref": "7607256969378125429"
+									},
+									"localPosition": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								},
+								{
+									"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+									"_ES3Ref": "8806142428899863977",
+									"goID": "6286545702124369827",
+									"m_ComponentVersion": 0,
+									"m_LightType": 4,
+									"m_BlendStyleIndex": 0,
+									"m_FalloffIntensity": 0.649,
+									"m_Color": {
+										"r": 0.9150943,
+										"g": 0.887546241,
+										"b": 0.8330811,
+										"a": 1
+									},
+									"m_Intensity": 1.3,
+									"m_LightVolumeIntensity": 0,
+									"m_LightVolumeIntensityEnabled": false,
+									"m_ApplyToSortingLayers": [
+										0,
+										-311234991,
+										-662981373,
+										1679819639
+									],
+									"m_LightCookieSprite": null,
+									"m_DeprecatedPointLightCookieSprite": null,
+									"m_LightOrder": 0,
+									"m_OverlapOperation": 0,
+									"m_NormalMapDistance": 3,
+									"m_NormalMapQuality": 2,
+									"m_UseNormalMap": false,
+									"m_ShadowIntensityEnabled": false,
+									"m_ShadowIntensity": 0,
+									"m_ShadowVolumeIntensityEnabled": false,
+									"m_ShadowVolumeIntensity": 0,
+									"m_PointLightInnerAngle": 360,
+									"m_PointLightOuterAngle": 360,
+									"m_PointLightInnerRadius": 0,
+									"m_PointLightOuterRadius": 0.91,
+									"m_ShapeLightParametricSides": 5,
+									"m_ShapeLightParametricAngleOffset": 0,
+									"m_ShapeLightParametricRadius": 2.3,
+									"m_ShapeLightFalloffSize": 0.5,
+									"m_ShapeLightFalloffOffset": {
+										"x": 0,
+										"y": 0
+									},
+									"m_ShapePath": [
+										{
+											"x": -0.5,
+											"y": -0.5,
+											"z": 0
+										},
+										{
+											"x": 0.5,
+											"y": -0.5,
+											"z": 0
+										},
+										{
+											"x": 0.5,
+											"y": 0.5,
+											"z": 0
+										},
+										{
+											"x": -0.5,
+											"y": 0.5,
+											"z": 0
+										}
+									]
+								},
+								{
+									"__type": "CustomLight2D,Assembly-CSharp",
+									"_ES3Ref": "5914088267549473548",
+									"goID": "6286545702124369827",
+									"Config": {
+										"LightTag": "",
+										"LightType": 4,
+										"LightColor": {
+											"r": 0.9150943,
+											"g": 0.887546241,
+											"b": 0.8330811,
+											"a": 1
+										},
+										"LightIntensity": 1.3,
+										"LightOrder": 0,
+										"LightSprite": {
+											"ReferenceType": 1021,
+											"Key": null
+										},
+										"RadiusInner": 0,
+										"RadiusOuter": 0.91,
+										"InnerSpotAngle": 360,
+										"OuterSpotAngle": 360,
+										"FalloffStrength": 0.649
+									}
+								}
+							]
+						},
+						{
+							"_ES3Ref": "4313203795462179460",
+							"transformID": 5002134251822855743,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "Atmosphere",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "2192031862026465058",
+									"transformID": 6230520810105957841,
+									"layer": 0,
+									"tag": "Untagged",
+									"name": "Day",
+									"hideFlags": 0,
+									"active": true,
+									"children": [
+										{
+											"_ES3Ref": "6726220499332619501",
+											"transformID": 8954799144181819447,
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Global",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "8954799144181819447",
+													"goID": "6726220499332619501",
+													"parent": {
+														"_ES3Ref": "6230520810105957841"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													}
+												},
+												{
+													"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+													"_ES3Ref": "3306525824840971262",
+													"goID": "6726220499332619501",
+													"m_ComponentVersion": 0,
+													"m_LightType": 4,
+													"m_BlendStyleIndex": 0,
+													"m_FalloffIntensity": 0.649,
+													"m_Color": {
+														"r": 1,
+														"g": 1,
+														"b": 1,
+														"a": 1
+													},
+													"m_Intensity": 1,
+													"m_LightVolumeIntensity": 0,
+													"m_LightVolumeIntensityEnabled": false,
+													"m_ApplyToSortingLayers": [
+														0,
+														-311234991,
+														-662981373,
+														1679819639
+													],
+													"m_LightCookieSprite": null,
+													"m_DeprecatedPointLightCookieSprite": null,
+													"m_LightOrder": 0,
+													"m_OverlapOperation": 0,
+													"m_NormalMapDistance": 3,
+													"m_NormalMapQuality": 2,
+													"m_UseNormalMap": false,
+													"m_ShadowIntensityEnabled": false,
+													"m_ShadowIntensity": 0,
+													"m_ShadowVolumeIntensityEnabled": false,
+													"m_ShadowVolumeIntensity": 0,
+													"m_PointLightInnerAngle": 360,
+													"m_PointLightOuterAngle": 360,
+													"m_PointLightInnerRadius": 0,
+													"m_PointLightOuterRadius": 0.91,
+													"m_ShapeLightParametricSides": 5,
+													"m_ShapeLightParametricAngleOffset": 0,
+													"m_ShapeLightParametricRadius": 2.3,
+													"m_ShapeLightFalloffSize": 0.5,
+													"m_ShapeLightFalloffOffset": {
+														"x": 0,
+														"y": 0
+													},
+													"m_ShapePath": [
+														{
+															"x": -0.5,
+															"y": -0.5,
+															"z": 0
+														},
+														{
+															"x": 0.5,
+															"y": -0.5,
+															"z": 0
+														},
+														{
+															"x": 0.5,
+															"y": 0.5,
+															"z": 0
+														},
+														{
+															"x": -0.5,
+															"y": 0.5,
+															"z": 0
+														}
+													]
+												},
+												{
+													"__type": "CustomLight2D,Assembly-CSharp",
+													"_ES3Ref": "2685397683885678591",
+													"goID": "6726220499332619501",
+													"Config": {
+														"LightTag": "",
+														"LightType": 4,
+														"LightColor": {
+															"r": 1,
+															"g": 1,
+															"b": 1,
+															"a": 1
+														},
+														"LightIntensity": 1,
+														"LightOrder": 0,
+														"LightSprite": {
+															"ReferenceType": 1021,
+															"Key": null
+														},
+														"RadiusInner": 0,
+														"RadiusOuter": 0.91,
+														"InnerSpotAngle": 360,
+														"OuterSpotAngle": 360,
+														"FalloffStrength": 0.649
+													}
+												}
+											]
+										},
+										{
+											"_ES3Ref": "9191941984013025846",
+											"transformID": 8587700188773748398,
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Direct Light",
+											"hideFlags": 0,
+											"active": true,
+											"children": [
+												{
+													"_ES3Ref": "468359613512665416",
+													"transformID": 3990917200377049560,
+													"layer": 0,
+													"tag": "Untagged",
+													"name": "Light 2D (1)_01",
+													"hideFlags": 0,
+													"active": true,
+													"children": [
+														{
+															"_ES3Ref": "2245669772672795142",
+															"transformID": 6895368089761386919,
+															"layer": 0,
+															"tag": "Untagged",
+															"name": "Light 2D",
+															"hideFlags": 0,
+															"active": true,
+															"children": [],
+															"components": [
+																{
+																	"__type": "Transform",
+																	"_ES3Ref": "6895368089761386919",
+																	"goID": "2245669772672795142",
+																	"parent": {
+																		"_ES3Ref": "3990917200377049560"
+																	},
+																	"localPosition": {
+																		"x": 0.2666999,
+																		"y": -0.36697,
+																		"z": 0
+																	},
+																	"localRotation": {
+																		"x": 0,
+																		"y": 0,
+																		"z": 0,
+																		"w": 1
+																	},
+																	"localScale": {
+																		"x": 1,
+																		"y": 1.89,
+																		"z": 1
+																	}
+																},
+																{
+																	"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+																	"_ES3Ref": "2937518703620113761",
+																	"goID": "2245669772672795142",
+																	"m_ComponentVersion": 0,
+																	"m_LightType": 1,
+																	"m_BlendStyleIndex": 0,
+																	"m_FalloffIntensity": 0.5,
+																	"m_Color": {
+																		"r": 0.8509804,
+																		"g": 0.647058845,
+																		"b": 0.533333361,
+																		"a": 1
+																	},
+																	"m_Intensity": 0.7,
+																	"m_LightVolumeIntensity": 1,
+																	"m_LightVolumeIntensityEnabled": false,
+																	"m_ApplyToSortingLayers": [
+																		0,
+																		1679819639,
+																		-662981373
+																	],
+																	"m_LightCookieSprite": null,
+																	"m_DeprecatedPointLightCookieSprite": null,
+																	"m_LightOrder": 0,
+																	"m_OverlapOperation": 0,
+																	"m_NormalMapDistance": 3,
+																	"m_NormalMapQuality": 2,
+																	"m_UseNormalMap": false,
+																	"m_ShadowIntensityEnabled": false,
+																	"m_ShadowIntensity": 0.75,
+																	"m_ShadowVolumeIntensityEnabled": false,
+																	"m_ShadowVolumeIntensity": 0.75,
+																	"m_PointLightInnerAngle": 360,
+																	"m_PointLightOuterAngle": 360,
+																	"m_PointLightInnerRadius": 0,
+																	"m_PointLightOuterRadius": 1,
+																	"m_ShapeLightParametricSides": 5,
+																	"m_ShapeLightParametricAngleOffset": 0,
+																	"m_ShapeLightParametricRadius": 1,
+																	"m_ShapeLightFalloffSize": 0.5,
+																	"m_ShapeLightFalloffOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"m_ShapePath": [
+																		{
+																			"x": -1.05219078,
+																			"y": -0.0860513151,
+																			"z": 0
+																		},
+																		{
+																			"x": 0.48836565,
+																			"y": -0.0880924761,
+																			"z": 0
+																		},
+																		{
+																			"x": 0.484890938,
+																			"y": 1.08926678,
+																			"z": 0
+																		},
+																		{
+																			"x": -1.04150856,
+																			"y": 1.08534837,
+																			"z": 0
+																		}
+																	]
+																},
+																{
+																	"__type": "CustomLight2D,Assembly-CSharp",
+																	"_ES3Ref": "1982087032935921546",
+																	"goID": "2245669772672795142",
+																	"Config": {
+																		"LightTag": "",
+																		"LightType": 1,
+																		"LightColor": {
+																			"r": 0.8509804,
+																			"g": 0.647058845,
+																			"b": 0.533333361,
+																			"a": 1
+																		},
+																		"LightIntensity": 0.7,
+																		"LightOrder": 0,
+																		"LightSprite": {
+																			"ReferenceType": 1021,
+																			"Key": null
+																		},
+																		"RadiusInner": 0,
+																		"RadiusOuter": 1,
+																		"InnerSpotAngle": 360,
+																		"OuterSpotAngle": 360,
+																		"FalloffStrength": 0.5
+																	}
+																}
+															]
+														}
+													],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "3990917200377049560",
+															"goID": "468359613512665416",
+															"parent": {
+																"_ES3Ref": "8587700188773748398"
+															},
+															"localPosition": {
+																"x": 1.2733,
+																"y": 0.0704,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 1,
+																"y": 1,
+																"z": 1
+															}
+														},
+														{
+															"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+															"_ES3Ref": "1690229953625776381",
+															"goID": "468359613512665416",
+															"m_ComponentVersion": 0,
+															"m_LightType": 2,
+															"m_BlendStyleIndex": 0,
+															"m_FalloffIntensity": 0.628,
+															"m_Color": {
+																"r": 0.8490566,
+																"g": 0.692850053,
+																"b": 0.5807227,
+																"a": 1
+															},
+															"m_Intensity": 1,
+															"m_LightVolumeIntensity": 1,
+															"m_LightVolumeIntensityEnabled": false,
+															"m_ApplyToSortingLayers": [
+																0,
+																1679819639,
+																-311234991,
+																-662981373
+															],
+															"m_LightCookieSprite": {
+																"_ES3Ref": "3442974203140034773"
+															},
+															"m_DeprecatedPointLightCookieSprite": null,
+															"m_LightOrder": 0,
+															"m_OverlapOperation": 0,
+															"m_NormalMapDistance": 3,
+															"m_NormalMapQuality": 2,
+															"m_UseNormalMap": false,
+															"m_ShadowIntensityEnabled": false,
+															"m_ShadowIntensity": 0.75,
+															"m_ShadowVolumeIntensityEnabled": false,
+															"m_ShadowVolumeIntensity": 0.75,
+															"m_PointLightInnerAngle": 360,
+															"m_PointLightOuterAngle": 360,
+															"m_PointLightInnerRadius": 0,
+															"m_PointLightOuterRadius": 1,
+															"m_ShapeLightParametricSides": 5,
+															"m_ShapeLightParametricAngleOffset": 0,
+															"m_ShapeLightParametricRadius": 1,
+															"m_ShapeLightFalloffSize": 0.5,
+															"m_ShapeLightFalloffOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"m_ShapePath": [
+																{
+																	"x": -0.5,
+																	"y": -0.5,
+																	"z": 0
+																},
+																{
+																	"x": 0.5,
+																	"y": -0.5,
+																	"z": 0
+																},
+																{
+																	"x": 0.5,
+																	"y": 0.5,
+																	"z": 0
+																},
+																{
+																	"x": -0.5,
+																	"y": 0.5,
+																	"z": 0
+																}
+															]
+														},
+														{
+															"__type": "CustomLight2D,Assembly-CSharp",
+															"_ES3Ref": "6496854789339215230",
+															"goID": "468359613512665416",
+															"Config": {
+																"LightTag": "",
+																"LightType": 2,
+																"LightColor": {
+																	"r": 0.8490566,
+																	"g": 0.692850053,
+																	"b": 0.5807227,
+																	"a": 1
+																},
+																"LightIntensity": 1,
+																"LightOrder": 0,
+																"LightSprite": {
+																	"ReferenceType": 1021,
+																	"Key": "carlhome_lightmask"
+																},
+																"RadiusInner": 0,
+																"RadiusOuter": 1,
+																"InnerSpotAngle": 360,
+																"OuterSpotAngle": 360,
+																"FalloffStrength": 0.628
+															}
+														}
+													]
+												},
+												{
+													"_ES3Ref": "1131973219581899692",
+													"transformID": 7833749696167383137,
+													"layer": 0,
+													"tag": "Untagged",
+													"name": "Light 2D",
+													"hideFlags": 0,
+													"active": true,
+													"children": [],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "7833749696167383137",
+															"goID": "1131973219581899692",
+															"parent": {
+																"_ES3Ref": "8587700188773748398"
+															},
+															"localPosition": {
+																"x": 1.277,
+																"y": -0.457,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 1,
+																"y": 1.89,
+																"z": 1
+															}
+														},
+														{
+															"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+															"_ES3Ref": "3524599893474220480",
+															"goID": "1131973219581899692",
+															"m_ComponentVersion": 0,
+															"m_LightType": 3,
+															"m_BlendStyleIndex": 0,
+															"m_FalloffIntensity": 0.5,
+															"m_Color": {
+																"r": 0.8509804,
+																"g": 0.647058845,
+																"b": 0.533333361,
+																"a": 1
+															},
+															"m_Intensity": 0.7,
+															"m_LightVolumeIntensity": 1,
+															"m_LightVolumeIntensityEnabled": false,
+															"m_ApplyToSortingLayers": [
+																0,
+																1679819639,
+																-662981373
+															],
+															"m_LightCookieSprite": null,
+															"m_DeprecatedPointLightCookieSprite": null,
+															"m_LightOrder": 0,
+															"m_OverlapOperation": 0,
+															"m_NormalMapDistance": 3,
+															"m_NormalMapQuality": 2,
+															"m_UseNormalMap": false,
+															"m_ShadowIntensityEnabled": false,
+															"m_ShadowIntensity": 0.75,
+															"m_ShadowVolumeIntensityEnabled": false,
+															"m_ShadowVolumeIntensity": 0.75,
+															"m_PointLightInnerAngle": 360,
+															"m_PointLightOuterAngle": 360,
+															"m_PointLightInnerRadius": 0.5,
+															"m_PointLightOuterRadius": 1,
+															"m_ShapeLightParametricSides": 5,
+															"m_ShapeLightParametricAngleOffset": 0,
+															"m_ShapeLightParametricRadius": 1,
+															"m_ShapeLightFalloffSize": 0.5,
+															"m_ShapeLightFalloffOffset": {
+																"x": 0,
+																"y": 0
+															},
+															"m_ShapePath": [
+																{
+																	"x": -1.05219078,
+																	"y": -0.0860513151,
+																	"z": 0
+																},
+																{
+																	"x": 0.48836565,
+																	"y": -0.0880924761,
+																	"z": 0
+																},
+																{
+																	"x": 0.484890938,
+																	"y": 1.08926678,
+																	"z": 0
+																},
+																{
+																	"x": -1.04150856,
+																	"y": 1.08534837,
+																	"z": 0
+																}
+															]
+														},
+														{
+															"__type": "CustomLight2D,Assembly-CSharp",
+															"_ES3Ref": "7727471692658257819",
+															"goID": "1131973219581899692",
+															"Config": {
+																"LightTag": "",
+																"LightType": 3,
+																"LightColor": {
+																	"r": 0.8509804,
+																	"g": 0.647058845,
+																	"b": 0.533333361,
+																	"a": 1
+																},
+																"LightIntensity": 0.7,
+																"LightOrder": 0,
+																"LightSprite": {
+																	"ReferenceType": 1021,
+																	"Key": null
+																},
+																"RadiusInner": 0.5,
+																"RadiusOuter": 1,
+																"InnerSpotAngle": 360,
+																"OuterSpotAngle": 360,
+																"FalloffStrength": 0.5
+															}
+														}
+													]
+												},
+												{
+													"_ES3Ref": "4544373217005132218",
+													"transformID": 845094350376776221,
+													"layer": 0,
+													"tag": "Untagged",
+													"name": "mask",
+													"hideFlags": 0,
+													"active": true,
+													"children": [],
+													"components": [
+														{
+															"__type": "Transform",
+															"_ES3Ref": "845094350376776221",
+															"goID": "4544373217005132218",
+															"parent": {
+																"_ES3Ref": "8587700188773748398"
+															},
+															"localPosition": {
+																"x": -1.9894,
+																"y": -0.0608,
+																"z": 0
+															},
+															"localRotation": {
+																"x": 0,
+																"y": 0,
+																"z": 0,
+																"w": 1
+															},
+															"localScale": {
+																"x": 2.20791221,
+																"y": 4.14735746,
+																"z": 1
+															}
+														},
+														{
+															"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+															"_ES3Ref": "1130182744578365829",
+															"goID": "4544373217005132218",
+															"sprite": {
+																"_ES3Ref": "6467212753825892521"
+															},
+															"size": {
+																"x": 0.703125,
+																"y": 1.609375
+															},
+															"adaptiveModeThreshold": 0.5,
+															"color": {
+																"r": 0.12633501,
+																"g": 0.130874,
+																"b": 0.160377383,
+																"a": 1
+															},
+															"maskInteraction": 0,
+															"flipX": true,
+															"flipY": false,
+															"spriteSortPoint": 0,
+															"enabled": true,
+															"shadowCastingMode": 0,
+															"receiveShadows": false,
+															"forceRenderingOff": false,
+															"staticShadowCaster": false,
+															"motionVectorGenerationMode": 1,
+															"lightProbeUsage": 1,
+															"reflectionProbeUsage": 1,
+															"renderingLayerMask": 1,
+															"rendererPriority": 0,
+															"rayTracingMode": 0,
+															"sortingLayerName": "Front",
+															"sortingLayerID": -662981373,
+															"sortingOrder": 0,
+															"lightProbeProxyVolumeOverride": null,
+															"probeAnchor": null,
+															"lightmapIndex": -1,
+															"realtimeLightmapIndex": -1,
+															"lightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"realtimeLightmapScaleOffset": {
+																"x": 1,
+																"y": 1,
+																"z": 0,
+																"w": 0
+															},
+															"sharedMaterial": {
+																"_ES3Ref": "6943127895583701005"
+															},
+															"sharedMaterials": [
+																{
+																	"_ES3Ref": "6943127895583701005",
+																	"name": "Sprite-Lit-Default",
+																	"shader": {
+																		"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+																		"maximumLOD": -1
+																	},
+																	"renderQueue": 3000,
+																	"shaderKeywords": [],
+																	"globalIlluminationFlags": 4,
+																	"_Color": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_MainTex": null,
+																	"_MainTex_Scale": {
+																		"x": 1,
+																		"y": 1
+																	},
+																	"_RendererColor": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"_Flip": {
+																		"x": 1,
+																		"y": 1,
+																		"z": 1,
+																		"w": 1
+																	},
+																	"_AlphaTex": null,
+																	"_EnableExternalAlpha": 0
+																}
+															]
+														},
+														{
+															"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+															"_ES3Ref": "7350704976270876164",
+															"goID": "4544373217005132218",
+															"center": {
+																"x": 0,
+																"y": 0,
+																"z": 0
+															},
+															"size": {
+																"x": 0.75,
+																"y": 1.34,
+																"z": 0.2
+															},
+															"enabled": true,
+															"isTrigger": false,
+															"contactOffset": 0.01,
+															"material": null
+														}
+													]
+												}
+											],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "8587700188773748398",
+													"goID": "9191941984013025846",
+													"parent": {
+														"_ES3Ref": "6230520810105957841"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													}
+												}
+											]
+										},
+										{
+											"_ES3Ref": "4095281698961030504",
+											"transformID": 8821940300718620233,
+											"layer": 0,
+											"tag": "Untagged",
+											"name": "Post-process Volume",
+											"hideFlags": 0,
+											"active": true,
+											"children": [],
+											"components": [
+												{
+													"__type": "Transform",
+													"_ES3Ref": "8821940300718620233",
+													"goID": "4095281698961030504",
+													"parent": {
+														"_ES3Ref": "6230520810105957841"
+													},
+													"localPosition": {
+														"x": 0,
+														"y": 0,
+														"z": 0
+													},
+													"localRotation": {
+														"x": 0,
+														"y": 0,
+														"z": 0,
+														"w": 1
+													},
+													"localScale": {
+														"x": 1,
+														"y": 1,
+														"z": 1
+													}
+												},
+												{
+													"__type": "UnityEngine.Rendering.Volume,Unity.RenderPipelines.Core.Runtime",
+													"_ES3Ref": "6899159523213696384",
+													"goID": "4095281698961030504"
+												},
+												{
+													"__type": "PostProcessAutoAdjust,Assembly-CSharp",
+													"_ES3Ref": "1150681826605194591",
+													"goID": "4095281698961030504",
+													"ResPath": "GameModule\/Common\/PostProcess\/谎言与欺诈_街道_白天",
+													"Lists": [
+														{
+															"_ES3Ref": "9191941984013025846",
+															"transformID": 8587700188773748398,
+															"layer": 0,
+															"tag": "Untagged",
+															"name": "Direct Light",
+															"hideFlags": 0,
+															"active": true,
+															"children": [
+																{
+																	"_ES3Ref": "468359613512665416",
+																	"transformID": 3990917200377049560,
+																	"layer": 0,
+																	"tag": "Untagged",
+																	"name": "Light 2D (1)_01",
+																	"hideFlags": 0,
+																	"active": true,
+																	"children": [
+																		{
+																			"_ES3Ref": "2245669772672795142",
+																			"transformID": 6895368089761386919,
+																			"layer": 0,
+																			"tag": "Untagged",
+																			"name": "Light 2D",
+																			"hideFlags": 0,
+																			"active": true,
+																			"children": [],
+																			"components": [
+																				{
+																					"__type": "Transform",
+																					"_ES3Ref": "6895368089761386919",
+																					"goID": "2245669772672795142",
+																					"parent": {
+																						"_ES3Ref": "3990917200377049560"
+																					},
+																					"localPosition": {
+																						"x": 0.2666999,
+																						"y": -0.36697,
+																						"z": 0
+																					},
+																					"localRotation": {
+																						"x": 0,
+																						"y": 0,
+																						"z": 0,
+																						"w": 1
+																					},
+																					"localScale": {
+																						"x": 1,
+																						"y": 1.89,
+																						"z": 1
+																					}
+																				},
+																				{
+																					"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+																					"_ES3Ref": "2937518703620113761",
+																					"goID": "2245669772672795142",
+																					"m_ComponentVersion": 0,
+																					"m_LightType": 1,
+																					"m_BlendStyleIndex": 0,
+																					"m_FalloffIntensity": 0.5,
+																					"m_Color": {
+																						"r": 0.8509804,
+																						"g": 0.647058845,
+																						"b": 0.533333361,
+																						"a": 1
+																					},
+																					"m_Intensity": 0.7,
+																					"m_LightVolumeIntensity": 1,
+																					"m_LightVolumeIntensityEnabled": false,
+																					"m_ApplyToSortingLayers": [
+																						0,
+																						1679819639,
+																						-662981373
+																					],
+																					"m_LightCookieSprite": null,
+																					"m_DeprecatedPointLightCookieSprite": null,
+																					"m_LightOrder": 0,
+																					"m_OverlapOperation": 0,
+																					"m_NormalMapDistance": 3,
+																					"m_NormalMapQuality": 2,
+																					"m_UseNormalMap": false,
+																					"m_ShadowIntensityEnabled": false,
+																					"m_ShadowIntensity": 0.75,
+																					"m_ShadowVolumeIntensityEnabled": false,
+																					"m_ShadowVolumeIntensity": 0.75,
+																					"m_PointLightInnerAngle": 360,
+																					"m_PointLightOuterAngle": 360,
+																					"m_PointLightInnerRadius": 0,
+																					"m_PointLightOuterRadius": 1,
+																					"m_ShapeLightParametricSides": 5,
+																					"m_ShapeLightParametricAngleOffset": 0,
+																					"m_ShapeLightParametricRadius": 1,
+																					"m_ShapeLightFalloffSize": 0.5,
+																					"m_ShapeLightFalloffOffset": {
+																						"x": 0,
+																						"y": 0
+																					},
+																					"m_ShapePath": [
+																						{
+																							"x": -1.05219078,
+																							"y": -0.0860513151,
+																							"z": 0
+																						},
+																						{
+																							"x": 0.48836565,
+																							"y": -0.0880924761,
+																							"z": 0
+																						},
+																						{
+																							"x": 0.484890938,
+																							"y": 1.08926678,
+																							"z": 0
+																						},
+																						{
+																							"x": -1.04150856,
+																							"y": 1.08534837,
+																							"z": 0
+																						}
+																					]
+																				},
+																				{
+																					"__type": "CustomLight2D,Assembly-CSharp",
+																					"_ES3Ref": "1982087032935921546",
+																					"goID": "2245669772672795142",
+																					"Config": {
+																						"LightTag": "",
+																						"LightType": 1,
+																						"LightColor": {
+																							"r": 0.8509804,
+																							"g": 0.647058845,
+																							"b": 0.533333361,
+																							"a": 1
+																						},
+																						"LightIntensity": 0.7,
+																						"LightOrder": 0,
+																						"LightSprite": {
+																							"ReferenceType": 1021,
+																							"Key": null
+																						},
+																						"RadiusInner": 0,
+																						"RadiusOuter": 1,
+																						"InnerSpotAngle": 360,
+																						"OuterSpotAngle": 360,
+																						"FalloffStrength": 0.5
+																					}
+																				}
+																			]
+																		}
+																	],
+																	"components": [
+																		{
+																			"__type": "Transform",
+																			"_ES3Ref": "3990917200377049560",
+																			"goID": "468359613512665416",
+																			"parent": {
+																				"_ES3Ref": "8587700188773748398"
+																			},
+																			"localPosition": {
+																				"x": 1.2733,
+																				"y": 0.0704,
+																				"z": 0
+																			},
+																			"localRotation": {
+																				"x": 0,
+																				"y": 0,
+																				"z": 0,
+																				"w": 1
+																			},
+																			"localScale": {
+																				"x": 1,
+																				"y": 1,
+																				"z": 1
+																			}
+																		},
+																		{
+																			"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+																			"_ES3Ref": "1690229953625776381",
+																			"goID": "468359613512665416",
+																			"m_ComponentVersion": 0,
+																			"m_LightType": 2,
+																			"m_BlendStyleIndex": 0,
+																			"m_FalloffIntensity": 0.628,
+																			"m_Color": {
+																				"r": 0.8490566,
+																				"g": 0.692850053,
+																				"b": 0.5807227,
+																				"a": 1
+																			},
+																			"m_Intensity": 1,
+																			"m_LightVolumeIntensity": 1,
+																			"m_LightVolumeIntensityEnabled": false,
+																			"m_ApplyToSortingLayers": [
+																				0,
+																				1679819639,
+																				-311234991,
+																				-662981373
+																			],
+																			"m_LightCookieSprite": {
+																				"_ES3Ref": "3442974203140034773"
+																			},
+																			"m_DeprecatedPointLightCookieSprite": null,
+																			"m_LightOrder": 0,
+																			"m_OverlapOperation": 0,
+																			"m_NormalMapDistance": 3,
+																			"m_NormalMapQuality": 2,
+																			"m_UseNormalMap": false,
+																			"m_ShadowIntensityEnabled": false,
+																			"m_ShadowIntensity": 0.75,
+																			"m_ShadowVolumeIntensityEnabled": false,
+																			"m_ShadowVolumeIntensity": 0.75,
+																			"m_PointLightInnerAngle": 360,
+																			"m_PointLightOuterAngle": 360,
+																			"m_PointLightInnerRadius": 0,
+																			"m_PointLightOuterRadius": 1,
+																			"m_ShapeLightParametricSides": 5,
+																			"m_ShapeLightParametricAngleOffset": 0,
+																			"m_ShapeLightParametricRadius": 1,
+																			"m_ShapeLightFalloffSize": 0.5,
+																			"m_ShapeLightFalloffOffset": {
+																				"x": 0,
+																				"y": 0
+																			},
+																			"m_ShapePath": [
+																				{
+																					"x": -0.5,
+																					"y": -0.5,
+																					"z": 0
+																				},
+																				{
+																					"x": 0.5,
+																					"y": -0.5,
+																					"z": 0
+																				},
+																				{
+																					"x": 0.5,
+																					"y": 0.5,
+																					"z": 0
+																				},
+																				{
+																					"x": -0.5,
+																					"y": 0.5,
+																					"z": 0
+																				}
+																			]
+																		},
+																		{
+																			"__type": "CustomLight2D,Assembly-CSharp",
+																			"_ES3Ref": "6496854789339215230",
+																			"goID": "468359613512665416",
+																			"Config": {
+																				"LightTag": "",
+																				"LightType": 2,
+																				"LightColor": {
+																					"r": 0.8490566,
+																					"g": 0.692850053,
+																					"b": 0.5807227,
+																					"a": 1
+																				},
+																				"LightIntensity": 1,
+																				"LightOrder": 0,
+																				"LightSprite": {
+																					"ReferenceType": 1021,
+																					"Key": "carlhome_lightmask"
+																				},
+																				"RadiusInner": 0,
+																				"RadiusOuter": 1,
+																				"InnerSpotAngle": 360,
+																				"OuterSpotAngle": 360,
+																				"FalloffStrength": 0.628
+																			}
+																		}
+																	]
+																},
+																{
+																	"_ES3Ref": "1131973219581899692",
+																	"transformID": 7833749696167383137,
+																	"layer": 0,
+																	"tag": "Untagged",
+																	"name": "Light 2D",
+																	"hideFlags": 0,
+																	"active": true,
+																	"children": [],
+																	"components": [
+																		{
+																			"__type": "Transform",
+																			"_ES3Ref": "7833749696167383137",
+																			"goID": "1131973219581899692",
+																			"parent": {
+																				"_ES3Ref": "8587700188773748398"
+																			},
+																			"localPosition": {
+																				"x": 1.277,
+																				"y": -0.457,
+																				"z": 0
+																			},
+																			"localRotation": {
+																				"x": 0,
+																				"y": 0,
+																				"z": 0,
+																				"w": 1
+																			},
+																			"localScale": {
+																				"x": 1,
+																				"y": 1.89,
+																				"z": 1
+																			}
+																		},
+																		{
+																			"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+																			"_ES3Ref": "3524599893474220480",
+																			"goID": "1131973219581899692",
+																			"m_ComponentVersion": 0,
+																			"m_LightType": 3,
+																			"m_BlendStyleIndex": 0,
+																			"m_FalloffIntensity": 0.5,
+																			"m_Color": {
+																				"r": 0.8509804,
+																				"g": 0.647058845,
+																				"b": 0.533333361,
+																				"a": 1
+																			},
+																			"m_Intensity": 0.7,
+																			"m_LightVolumeIntensity": 1,
+																			"m_LightVolumeIntensityEnabled": false,
+																			"m_ApplyToSortingLayers": [
+																				0,
+																				1679819639,
+																				-662981373
+																			],
+																			"m_LightCookieSprite": null,
+																			"m_DeprecatedPointLightCookieSprite": null,
+																			"m_LightOrder": 0,
+																			"m_OverlapOperation": 0,
+																			"m_NormalMapDistance": 3,
+																			"m_NormalMapQuality": 2,
+																			"m_UseNormalMap": false,
+																			"m_ShadowIntensityEnabled": false,
+																			"m_ShadowIntensity": 0.75,
+																			"m_ShadowVolumeIntensityEnabled": false,
+																			"m_ShadowVolumeIntensity": 0.75,
+																			"m_PointLightInnerAngle": 360,
+																			"m_PointLightOuterAngle": 360,
+																			"m_PointLightInnerRadius": 0.5,
+																			"m_PointLightOuterRadius": 1,
+																			"m_ShapeLightParametricSides": 5,
+																			"m_ShapeLightParametricAngleOffset": 0,
+																			"m_ShapeLightParametricRadius": 1,
+																			"m_ShapeLightFalloffSize": 0.5,
+																			"m_ShapeLightFalloffOffset": {
+																				"x": 0,
+																				"y": 0
+																			},
+																			"m_ShapePath": [
+																				{
+																					"x": -1.05219078,
+																					"y": -0.0860513151,
+																					"z": 0
+																				},
+																				{
+																					"x": 0.48836565,
+																					"y": -0.0880924761,
+																					"z": 0
+																				},
+																				{
+																					"x": 0.484890938,
+																					"y": 1.08926678,
+																					"z": 0
+																				},
+																				{
+																					"x": -1.04150856,
+																					"y": 1.08534837,
+																					"z": 0
+																				}
+																			]
+																		},
+																		{
+																			"__type": "CustomLight2D,Assembly-CSharp",
+																			"_ES3Ref": "7727471692658257819",
+																			"goID": "1131973219581899692",
+																			"Config": {
+																				"LightTag": "",
+																				"LightType": 3,
+																				"LightColor": {
+																					"r": 0.8509804,
+																					"g": 0.647058845,
+																					"b": 0.533333361,
+																					"a": 1
+																				},
+																				"LightIntensity": 0.7,
+																				"LightOrder": 0,
+																				"LightSprite": {
+																					"ReferenceType": 1021,
+																					"Key": null
+																				},
+																				"RadiusInner": 0.5,
+																				"RadiusOuter": 1,
+																				"InnerSpotAngle": 360,
+																				"OuterSpotAngle": 360,
+																				"FalloffStrength": 0.5
+																			}
+																		}
+																	]
+																},
+																{
+																	"_ES3Ref": "4544373217005132218",
+																	"transformID": 845094350376776221,
+																	"layer": 0,
+																	"tag": "Untagged",
+																	"name": "mask",
+																	"hideFlags": 0,
+																	"active": true,
+																	"children": [],
+																	"components": [
+																		{
+																			"__type": "Transform",
+																			"_ES3Ref": "845094350376776221",
+																			"goID": "4544373217005132218",
+																			"parent": {
+																				"_ES3Ref": "8587700188773748398"
+																			},
+																			"localPosition": {
+																				"x": -1.9894,
+																				"y": -0.0608,
+																				"z": 0
+																			},
+																			"localRotation": {
+																				"x": 0,
+																				"y": 0,
+																				"z": 0,
+																				"w": 1
+																			},
+																			"localScale": {
+																				"x": 2.20791221,
+																				"y": 4.14735746,
+																				"z": 1
+																			}
+																		},
+																		{
+																			"__type": "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+																			"_ES3Ref": "1130182744578365829",
+																			"goID": "4544373217005132218",
+																			"sprite": {
+																				"_ES3Ref": "6467212753825892521"
+																			},
+																			"size": {
+																				"x": 0.703125,
+																				"y": 1.609375
+																			},
+																			"adaptiveModeThreshold": 0.5,
+																			"color": {
+																				"r": 0.12633501,
+																				"g": 0.130874,
+																				"b": 0.160377383,
+																				"a": 1
+																			},
+																			"maskInteraction": 0,
+																			"flipX": true,
+																			"flipY": false,
+																			"spriteSortPoint": 0,
+																			"enabled": true,
+																			"shadowCastingMode": 0,
+																			"receiveShadows": false,
+																			"forceRenderingOff": false,
+																			"staticShadowCaster": false,
+																			"motionVectorGenerationMode": 1,
+																			"lightProbeUsage": 1,
+																			"reflectionProbeUsage": 1,
+																			"renderingLayerMask": 1,
+																			"rendererPriority": 0,
+																			"rayTracingMode": 0,
+																			"sortingLayerName": "Front",
+																			"sortingLayerID": -662981373,
+																			"sortingOrder": 0,
+																			"lightProbeProxyVolumeOverride": null,
+																			"probeAnchor": null,
+																			"lightmapIndex": -1,
+																			"realtimeLightmapIndex": -1,
+																			"lightmapScaleOffset": {
+																				"x": 1,
+																				"y": 1,
+																				"z": 0,
+																				"w": 0
+																			},
+																			"realtimeLightmapScaleOffset": {
+																				"x": 1,
+																				"y": 1,
+																				"z": 0,
+																				"w": 0
+																			},
+																			"sharedMaterial": {
+																				"_ES3Ref": "6943127895583701005"
+																			},
+																			"sharedMaterials": [
+																				{
+																					"_ES3Ref": "6943127895583701005",
+																					"name": "Sprite-Lit-Default",
+																					"shader": {
+																						"name": "Universal Render Pipeline\/2D\/Sprite-Lit-Default",
+																						"maximumLOD": -1
+																					},
+																					"renderQueue": 3000,
+																					"shaderKeywords": [],
+																					"globalIlluminationFlags": 4,
+																					"_Color": {
+																						"r": 1,
+																						"g": 1,
+																						"b": 1,
+																						"a": 1
+																					},
+																					"_MainTex": null,
+																					"_MainTex_Scale": {
+																						"x": 1,
+																						"y": 1
+																					},
+																					"_RendererColor": {
+																						"r": 1,
+																						"g": 1,
+																						"b": 1,
+																						"a": 1
+																					},
+																					"_Flip": {
+																						"x": 1,
+																						"y": 1,
+																						"z": 1,
+																						"w": 1
+																					},
+																					"_AlphaTex": null,
+																					"_EnableExternalAlpha": 0
+																				}
+																			]
+																		},
+																		{
+																			"__type": "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+																			"_ES3Ref": "7350704976270876164",
+																			"goID": "4544373217005132218",
+																			"center": {
+																				"x": 0,
+																				"y": 0,
+																				"z": 0
+																			},
+																			"size": {
+																				"x": 0.75,
+																				"y": 1.34,
+																				"z": 0.2
+																			},
+																			"enabled": true,
+																			"isTrigger": false,
+																			"contactOffset": 0.01,
+																			"material": null
+																		}
+																	]
+																}
+															],
+															"components": [
+																{
+																	"__type": "Transform",
+																	"_ES3Ref": "8587700188773748398",
+																	"goID": "9191941984013025846",
+																	"parent": {
+																		"_ES3Ref": "6230520810105957841"
+																	},
+																	"localPosition": {
+																		"x": 0,
+																		"y": 0,
+																		"z": 0
+																	},
+																	"localRotation": {
+																		"x": 0,
+																		"y": 0,
+																		"z": 0,
+																		"w": 1
+																	},
+																	"localScale": {
+																		"x": 1,
+																		"y": 1,
+																		"z": 1
+																	}
+																}
+															]
+														},
+														{
+															"_ES3Ref": "6726220499332619501",
+															"transformID": 8954799144181819447,
+															"layer": 0,
+															"tag": "Untagged",
+															"name": "Global",
+															"hideFlags": 0,
+															"active": true,
+															"children": [],
+															"components": [
+																{
+																	"__type": "Transform",
+																	"_ES3Ref": "8954799144181819447",
+																	"goID": "6726220499332619501",
+																	"parent": {
+																		"_ES3Ref": "6230520810105957841"
+																	},
+																	"localPosition": {
+																		"x": 0,
+																		"y": 0,
+																		"z": 0
+																	},
+																	"localRotation": {
+																		"x": 0,
+																		"y": 0,
+																		"z": 0,
+																		"w": 1
+																	},
+																	"localScale": {
+																		"x": 1,
+																		"y": 1,
+																		"z": 1
+																	}
+																},
+																{
+																	"__type": "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+																	"_ES3Ref": "3306525824840971262",
+																	"goID": "6726220499332619501",
+																	"m_ComponentVersion": 0,
+																	"m_LightType": 4,
+																	"m_BlendStyleIndex": 0,
+																	"m_FalloffIntensity": 0.649,
+																	"m_Color": {
+																		"r": 1,
+																		"g": 1,
+																		"b": 1,
+																		"a": 1
+																	},
+																	"m_Intensity": 1,
+																	"m_LightVolumeIntensity": 0,
+																	"m_LightVolumeIntensityEnabled": false,
+																	"m_ApplyToSortingLayers": [
+																		0,
+																		-311234991,
+																		-662981373,
+																		1679819639
+																	],
+																	"m_LightCookieSprite": null,
+																	"m_DeprecatedPointLightCookieSprite": null,
+																	"m_LightOrder": 0,
+																	"m_OverlapOperation": 0,
+																	"m_NormalMapDistance": 3,
+																	"m_NormalMapQuality": 2,
+																	"m_UseNormalMap": false,
+																	"m_ShadowIntensityEnabled": false,
+																	"m_ShadowIntensity": 0,
+																	"m_ShadowVolumeIntensityEnabled": false,
+																	"m_ShadowVolumeIntensity": 0,
+																	"m_PointLightInnerAngle": 360,
+																	"m_PointLightOuterAngle": 360,
+																	"m_PointLightInnerRadius": 0,
+																	"m_PointLightOuterRadius": 0.91,
+																	"m_ShapeLightParametricSides": 5,
+																	"m_ShapeLightParametricAngleOffset": 0,
+																	"m_ShapeLightParametricRadius": 2.3,
+																	"m_ShapeLightFalloffSize": 0.5,
+																	"m_ShapeLightFalloffOffset": {
+																		"x": 0,
+																		"y": 0
+																	},
+																	"m_ShapePath": [
+																		{
+																			"x": -0.5,
+																			"y": -0.5,
+																			"z": 0
+																		},
+																		{
+																			"x": 0.5,
+																			"y": -0.5,
+																			"z": 0
+																		},
+																		{
+																			"x": 0.5,
+																			"y": 0.5,
+																			"z": 0
+																		},
+																		{
+																			"x": -0.5,
+																			"y": 0.5,
+																			"z": 0
+																		}
+																	]
+																},
+																{
+																	"__type": "CustomLight2D,Assembly-CSharp",
+																	"_ES3Ref": "2685397683885678591",
+																	"goID": "6726220499332619501",
+																	"Config": {
+																		"LightTag": "",
+																		"LightType": 4,
+																		"LightColor": {
+																			"r": 1,
+																			"g": 1,
+																			"b": 1,
+																			"a": 1
+																		},
+																		"LightIntensity": 1,
+																		"LightOrder": 0,
+																		"LightSprite": {
+																			"ReferenceType": 1021,
+																			"Key": null
+																		},
+																		"RadiusInner": 0,
+																		"RadiusOuter": 0.91,
+																		"InnerSpotAngle": 360,
+																		"OuterSpotAngle": 360,
+																		"FalloffStrength": 0.649
+																	}
+																}
+															]
+														}
+													]
+												}
+											]
+										}
+									],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "6230520810105957841",
+											"goID": "2192031862026465058",
+											"parent": {
+												"_ES3Ref": "5002134251822855743"
+											},
+											"localPosition": {
+												"x": 0,
+												"y": 0,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1,
+												"y": 1,
+												"z": 1
+											}
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "5002134251822855743",
+									"goID": "4313203795462179460",
+									"parent": {
+										"_ES3Ref": "7607256969378125429"
+									},
+									"localPosition": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								}
+							]
+						}
+					],
+					"components": [
+						{
+							"__type": "Transform",
+							"_ES3Ref": "7607256969378125429",
+							"goID": "1944211742831207417",
+							"parent": {
+								"_ES3Ref": "5114153711885384297"
+							},
+							"localPosition": {
+								"x": 0,
+								"y": 0,
+								"z": 0
+							},
+							"localRotation": {
+								"x": 0,
+								"y": 0,
+								"z": 0,
+								"w": 1
+							},
+							"localScale": {
+								"x": 1,
+								"y": 1,
+								"z": 1
+							}
+						},
+						{
+							"__type": "MapRoomLightRoot,Assembly-CSharp",
+							"_ES3Ref": "8917928667108641910",
+							"goID": "1944211742831207417",
+							"Branchs": [],
+							"DefaultLight": null
+						}
+					]
+				},
+				{
+					"_ES3Ref": "5686855182093050488",
+					"transformID": 2664379116561800405,
+					"layer": 0,
+					"tag": "Untagged",
+					"name": "PathFindRoot",
+					"hideFlags": 0,
+					"active": true,
+					"children": [
+						{
+							"_ES3Ref": "4450072468416554307",
+							"transformID": 6297213659596195258,
+							"layer": 0,
+							"tag": "Untagged",
+							"name": "Occlusion",
+							"hideFlags": 0,
+							"active": true,
+							"children": [
+								{
+									"_ES3Ref": "2596369697883319323",
+									"transformID": 4377391835709479624,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "4377391835709479624",
+											"goID": "2596369697883319323",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": -2.296,
+												"y": -0.058,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "5537841899981017722",
+											"goID": "2596369697883319323",
+											"size": {
+												"x": 1,
+												"y": 1
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0,
+												"y": 0
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								},
+								{
+									"_ES3Ref": "6712520907187749724",
+									"transformID": 1972606658127312328,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box_01",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "1972606658127312328",
+											"goID": "6712520907187749724",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": -0.913,
+												"y": 0.592,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "6300783626458524964",
+											"goID": "6712520907187749724",
+											"size": {
+												"x": 1.37184048,
+												"y": 0.202967316
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0.185920477,
+												"y": -0.398516357
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								},
+								{
+									"_ES3Ref": "8684806442930391611",
+									"transformID": 2157414267229256006,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box_02",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "2157414267229256006",
+											"goID": "8684806442930391611",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": 1.036,
+												"y": 0.695,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "7705619787914333043",
+											"goID": "8684806442930391611",
+											"size": {
+												"x": 1.37184048,
+												"y": 0.202967316
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0.185920477,
+												"y": -0.398516357
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								},
+								{
+									"_ES3Ref": "4397318954618208269",
+									"transformID": 2804347044530005876,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box_03",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "2804347044530005876",
+											"goID": "4397318954618208269",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": -0.183,
+												"y": -1.009,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "3477879025582261806",
+											"goID": "4397318954618208269",
+											"size": {
+												"x": 2.13567138,
+												"y": 0.2055774
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0.567835569,
+												"y": -0.486809254
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								},
+								{
+									"_ES3Ref": "6866184329484515745",
+									"transformID": 2581133764770956838,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box_04",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "2581133764770956838",
+											"goID": "6866184329484515745",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": -3.001,
+												"y": -1.009,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "7590403253855277363",
+											"goID": "6866184329484515745",
+											"size": {
+												"x": 0.391883969,
+												"y": 0.292565227
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0.7300399,
+												"y": -0.443315327
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								},
+								{
+									"_ES3Ref": "2656802995899643103",
+									"transformID": 2451887693883446020,
+									"layer": 6,
+									"tag": "Untagged",
+									"name": "Box_05",
+									"hideFlags": 0,
+									"active": true,
+									"children": [],
+									"components": [
+										{
+											"__type": "Transform",
+											"_ES3Ref": "2451887693883446020",
+											"goID": "2656802995899643103",
+											"parent": {
+												"_ES3Ref": "6297213659596195258"
+											},
+											"localPosition": {
+												"x": 2.001,
+												"y": -0.528,
+												"z": 0
+											},
+											"localRotation": {
+												"x": 0,
+												"y": 0,
+												"z": 0,
+												"w": 1
+											},
+											"localScale": {
+												"x": 1.45,
+												"y": 1.84,
+												"z": 1
+											}
+										},
+										{
+											"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+											"_ES3Ref": "3936632033992622430",
+											"goID": "2656802995899643103",
+											"size": {
+												"x": 1,
+												"y": 1
+											},
+											"isTrigger": false,
+											"usedByEffector": false,
+											"offset": {
+												"x": 0,
+												"y": 0
+											},
+											"sharedMaterial": null,
+											"enabled": true
+										}
+									]
+								}
+							],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "6297213659596195258",
+									"goID": "4450072468416554307",
+									"parent": {
+										"_ES3Ref": "2664379116561800405"
+									},
+									"localPosition": {
+										"x": 0,
+										"y": 0,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									}
+								}
+							]
+						},
+						{
+							"_ES3Ref": "45087010011",
+							"transformID": "45087010012",
+							"layer": 6,
+							"tag": "Untagged",
+							"name": "SewingTableFootprint",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "45087010012",
+									"goID": "45087010011",
+									"parent": {
+										"_ES3Ref": 2664379116561800405
+									},
+									"localPosition": {
+										"x": -0.89,
+										"y": -0.25,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 1
+								},
+								{
+									"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+									"_ES3Ref": "45087010013",
+									"goID": "45087010011",
+									"size": {
+										"x": 0.55,
+										"y": 0.14
+									},
+									"isTrigger": false,
+									"usedByEffector": false,
+									"offset": {
+										"x": 0,
+										"y": 0
+									},
+									"sharedMaterial": null,
+									"enabled": true
+								}
+							]
+						},
+						{
+							"_ES3Ref": "45087010021",
+							"transformID": "45087010022",
+							"layer": 6,
+							"tag": "Untagged",
+							"name": "GarmentStandFootprint",
+							"hideFlags": 0,
+							"active": true,
+							"children": [],
+							"components": [
+								{
+									"__type": "Transform",
+									"_ES3Ref": "45087010022",
+									"goID": "45087010021",
+									"parent": {
+										"_ES3Ref": 2664379116561800405
+									},
+									"localPosition": {
+										"x": -1.68,
+										"y": -0.03,
+										"z": 0
+									},
+									"localRotation": {
+										"x": 0,
+										"y": 0,
+										"z": 0,
+										"w": 1
+									},
+									"localScale": {
+										"x": 1,
+										"y": 1,
+										"z": 1
+									},
+									"siblingIndex": 2
+								},
+								{
+									"__type": "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+									"_ES3Ref": "45087010023",
+									"goID": "45087010021",
+									"size": {
+										"x": 0.34,
+										"y": 0.14
+									},
+									"isTrigger": false,
+									"usedByEffector": false,
+									"offset": {
+										"x": 0,
+										"y": 0
+									},
+									"sharedMaterial": null,
+									"enabled": true
+								}
+							]
+						}
+					],
+					"components": [
+						{
+							"__type": "Transform",
+							"_ES3Ref": "2664379116561800405",
+							"goID": "5686855182093050488",
+							"parent": {
+								"_ES3Ref": "5114153711885384297"
+							},
+							"localPosition": {
+								"x": 0,
+								"y": 0,
+								"z": 0
+							},
+							"localRotation": {
+								"x": 0,
+								"y": 0,
+								"z": 0,
+								"w": 1
+							},
+							"localScale": {
+								"x": 1,
+								"y": 1,
+								"z": 1
+							}
+						}
+					]
+				}
+			],
+			"components": [
+				{
+					"__type": "Transform",
+					"_ES3Ref": "5114153711885384297",
+					"goID": "4559931491767762530",
+					"parent": null,
+					"localPosition": {
+						"x": 0,
+						"y": 0,
+						"z": 0
+					},
+					"localRotation": {
+						"x": 0,
+						"y": 0,
+						"z": 0,
+						"w": 1
+					},
+					"localScale": {
+						"x": 1,
+						"y": 1,
+						"z": 1
+					}
+				},
+				{
+					"__type": "RTESceneTemplateConfig,Assembly-CSharp",
+					"_ES3Ref": "1847622522873364632",
+					"goID": "4559931491767762530",
+					"Data": {
+						"TemplateId": 836100,
+						"TemplateName": "TailorWorkroom",
+						"SceneTemName": {
+							"TarKey": "",
+							"SheetKey": "",
+							"InputText": "旧裁缝铺",
+							"Characteristic": null
+						},
+						"ScenePreviewImg": {
+							"ReferenceType": 1022,
+							"Key": null
+						},
+						"EditorSheetKey": null
+					}
+				}
+			]
+		}
+	},
+	"Data": {
+		"__type": "SceneTemplateData,Assembly-CSharp",
+		"value": {
+			"TemplateId": 836100,
+			"TemplateName": "TailorWorkroom",
+			"SceneTemName": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "旧裁缝铺",
+				"Characteristic": null
+			},
+			"ScenePreviewImg": {
+				"ReferenceType": 1022,
+				"Key": null
+			},
+			"EditorSheetKey": null
+		}
+	}
+}

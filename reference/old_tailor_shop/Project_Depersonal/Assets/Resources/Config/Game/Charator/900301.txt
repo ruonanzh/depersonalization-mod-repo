@@ -1,0 +1,126 @@
+{
+	"Data": {
+		"__type": "BaseSheetData,Assembly-CSharp",
+		"value": {
+			"__type": "MOD.CharacterData,Assembly-CSharp",
+			"CharacterId": 900301,
+			"UseNamePool": false,
+			"CharacterName": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "老太太"
+			},
+			"CharacterNamePool": [],
+			"CharacterDes": {
+				"TarKey": "",
+				"SheetKey": "",
+				"InputText": "旧裁缝铺的店主，在这间铺子里做了四十年针线活。"
+			},
+			"CharacterIconReference": {
+				"ReferenceType": 0,
+				"Key": null
+			},
+			"ModelPathReference": {
+				"ReferenceType": 10002,
+				"Key": "Model_NPC_050"
+			},
+			"RoleModeName": "Model_NPC_050",
+			"BattleTips": [
+				{
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "她老得拿不稳剪刀，更别说动手。"
+				}
+			],
+			"Strength": 25,
+			"Dexterity": 20,
+			"Intelligence": 55,
+			"WillPower": 60,
+			"Constitution": 30,
+			"HP_Extra": 0,
+			"MP_Extra": 0,
+			"DB_Extra": null,
+			"WalkSpeed": 1,
+			"Dodge_Extra": 0,
+			"Speed_Extra": 0,
+			"Gold": 0,
+			"Bullets": 0,
+			"MoonLightStone": 0,
+			"Components": 0,
+			"Luck": 50,
+			"Armor": 0,
+			"AutoRecoverHp": 0,
+			"AutoRecoverMp": 0,
+			"SkillSets": [],
+			"ItemBagList": {
+				"Type": 7,
+				"Ids": []
+			},
+			"ItemEquipmentList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemWeaponList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemBagBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemEquipmentBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"ItemWeaponBindList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"BaseWeapon": 100,
+			"ItemPoolList": {
+				"Type": 7,
+				"Ids": []
+			},
+			"MinItemCount": 0,
+			"MaxItemCount": 0,
+			"Magiclist": {
+				"Type": 0,
+				"Ids": []
+			},
+			"Bufflist": {
+				"Type": 5,
+				"Ids": []
+			},
+			"Specialist": {
+				"Type": 0,
+				"Ids": []
+			},
+			"CharacterSkillList": {
+				"Type": 0,
+				"Ids": []
+			},
+			"MonsterSkillList": {
+				"Type": 9,
+				"Ids": []
+			},
+			"Career": {
+				"Type": 0,
+				"Id": 0
+			},
+			"AlarmDistance": 0,
+			"CharacterType": 0,
+			"CharacterTags": [],
+			"CustomTags": [],
+			"BattleClueOption": null,
+			"CanControlInBattle": false,
+			"AI": {
+				"CommonActions": [],
+				"FixedOrderAction": false,
+				"RandomAction": false,
+				"ReserveAfterSelect": false,
+				"Strategys": []
+			},
+			"EditorSheetKey": null
+		}
+	}
+}

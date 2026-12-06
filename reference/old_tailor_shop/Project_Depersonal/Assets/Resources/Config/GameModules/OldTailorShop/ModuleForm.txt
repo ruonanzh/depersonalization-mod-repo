@@ -1,0 +1,82 @@
+{
+	"Module": {
+		"__type": "BaseSheetData,Assembly-CSharp",
+		"value": {
+			"__type": "ModuleConfig,Assembly-CSharp",
+			"PersonDialog": {
+				"PersonDialogs": []
+			},
+			"EditionKey": 0,
+			"ShowOrder": 0,
+			"IsLock": false,
+			"IsGuide": false,
+			"IsTutorial": false,
+			"TeamLimit": 1,
+			"ModuleKey": "OldTailorShop",
+			"Type": 0,
+			"IntroduceConfig": {
+				"Localization_Name": {
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "旧裁缝铺"
+				},
+				"Localization_Des": {
+					"TarKey": "",
+					"SheetKey": "",
+					"InputText": "铺子开了四十年，如今只剩一位老太太还守着缝纫机。\r\n她说她的银顶针丢了，就在这间屋子里。"
+				},
+				"ModuleCover": null,
+				"ModuleCoverReference": {
+					"ReferenceType": 1009,
+					"Key": null
+				},
+				"Audio": {
+					"AudioRes": null,
+					"AudioReference": {
+						"ReferenceType": 1,
+						"Key": null
+					},
+					"Volume": 1,
+					"FadeTime": 1
+				},
+				"Year": 2,
+				"Freedom": 0,
+				"Duration": 1,
+				"Recommends": [],
+				"PrefabRoleId": 0,
+				"ItemList": {
+					"Type": 7,
+					"Ids": []
+				},
+				"BeforeStartConfig": {
+					"ConfigOpts": [],
+					"ConfigAfterOpts": []
+				}
+			},
+			"Stages": [
+				{
+					"Name": null,
+					"Rooms": [
+						{
+							"IsBornRoom": true,
+							"ModuleKey": "OldTailorShop",
+							"DataKey": "TailorShop",
+							"ActiveBranchId": 0
+						}
+					]
+				}
+			],
+			"Map": {
+				"MovePower": 5,
+				"BigMapKey": null,
+				"MapKeys": []
+			},
+			"MeshMap": {
+				"ActionCostTriggerEvents": [],
+				"RuleModuleStageTriggers": []
+			},
+			"Shop": [],
+			"EditorSheetKey": null
+		}
+	}
+}

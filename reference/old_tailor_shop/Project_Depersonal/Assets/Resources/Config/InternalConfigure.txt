@@ -1,0 +1,42 @@
+{
+	"ResourceReferenceConfigure": {
+		"__type": "ResourceReferenceConfigure,Assembly-CSharp",
+		"value": {
+			"BgmResUnitDatas": [],
+			"SoundResUnitDatas": [],
+			"VoiceResUnitDatas": [],
+			"HeadIconResUnitDatas": [],
+			"CGResUnitDatas": [],
+			"CloseUpResUnitDatas": [],
+			"ItemIconResUnitDaras": [],
+			"MythologicalResUnitDatas": [],
+			"SkillIconResUnitDatas": [],
+			"BuffIconResUnitDatas": [],
+			"MagicIconResUnitDatas": [],
+			"ModuleCoverResUnitDatas": [],
+			"RelationSkillIconDatas": [],
+			"CharaSprUnitDatas": [],
+			"EffectResUnitDatas": [],
+			"RoleModelUnitDatas": [],
+			"SpecUnitDatas": [],
+			"MeshMapNodeIconResUnitDatas": [],
+			"TextModSceneDatas": [],
+			"ExploreSkillDatas": [],
+			"LogoDatas": [],
+			"OptionTipDatas": [],
+			"GameAchievementDatas": [],
+			"RoleModelAnimDatas": [],
+			"ShopRoleTextureDatas": [],
+			"MapBgDatas": [],
+			"SceneTextureDatas": [
+				{
+					"Key": "OTS_SewingBasket",
+					"Path": "Resources\/Texture\/SceneTexture\/OTS_SewingBasket",
+					"Ext": ".png"
+				}
+			],
+			"ScenePreviewDatas": [],
+			"ExtraAndEffectDatas": []
+		}
+	}
+}

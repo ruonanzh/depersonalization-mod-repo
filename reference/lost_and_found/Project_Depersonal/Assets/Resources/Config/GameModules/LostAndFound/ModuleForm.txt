@@ -1,0 +1,100 @@
+{
+	"Module" : {
+		"__type" : "BaseSheetData,Assembly-CSharp",
+		"value" : {
+			"__type" : "ModuleConfig,Assembly-CSharp",
+			"PersonDialog" : {
+				"PersonDialogs" : [
+					
+				]
+			},
+			"EditionKey" : 0,
+			"ShowOrder" : 0,
+			"IsLock" : false,
+			"IsGuide" : false,
+			"IsTutorial" : false,
+			"TeamLimit" : 1,
+			"ModuleKey" : "LostAndFound",
+			"Type" : 1,
+			"IntroduceConfig" : {
+				"Localization_Name" : {
+					"TarKey" : "",
+					"SheetKey" : "",
+					"InputText" : "失物招领处"
+				},
+				"Localization_Des" : {
+					"TarKey" : "",
+					"SheetKey" : "",
+					"InputText" : "雨停了两天，失物招领处的窗台上还摊着没晾干的登记簿。\r\n管理员守着一屋子没人认领的东西，正缺一个肯替他跑一趟的人。"
+				},
+				"ModuleCover" : null,
+				"ModuleCoverReference" : {
+					"ReferenceType" : 1009,
+					"Key" : null
+				},
+				"Audio" : {
+					"AudioRes" : null,
+					"AudioReference" : {
+						"ReferenceType" : 1,
+						"Key" : null
+					},
+					"Volume" : 1,
+					"FadeTime" : 1
+				},
+				"Year" : 2,
+				"Freedom" : 0,
+				"Duration" : 1,
+				"Recommends" : [
+					
+				],
+				"PrefabRoleId" : 0,
+				"ItemList" : {
+					"Type" : 7,
+					"Ids" : [
+						
+					]
+				},
+				"BeforeStartConfig" : {
+					"ConfigOpts" : [
+						
+					],
+					"ConfigAfterOpts" : [
+						
+					]
+				}
+			},
+			"Stages" : [
+				{
+					"Name" : null,
+					"Rooms" : [
+						{
+							"IsBornRoom" : true,
+							"ModuleKey" : "LostAndFound",
+							"DataKey" : "LostAndFoundOffice",
+							"ActiveBranchId" : 0
+						}
+					]
+				}
+			],
+			"Map" : {
+				"MovePower" : 5,
+				"BigMapKey" : null,
+				"MapKeys" : [
+					
+				]
+			},
+			"MeshMap" : {
+				"ActionCostTriggerEvents" : [
+					
+				],
+				"RuleModuleStageTriggers" : [
+					
+				]
+			},
+			"Shop" : [
+				
+			],
+			"EditorSheetKey" : null
+		}
+	}
+}

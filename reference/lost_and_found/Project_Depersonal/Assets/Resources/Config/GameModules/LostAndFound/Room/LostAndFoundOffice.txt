@@ -1,0 +1,1791 @@
+{
+	"Room" : {
+		"__type" : "BaseRoomConfig,Assembly-CSharp",
+		"value" : {
+			"__type" : "TextRoomConfig,Assembly-CSharp",
+			"ResTrigger" : {
+				"DefaultRoomCover" : {
+					"ReferenceType" : 1013,
+					"Key" : null
+				},
+				"CoverYOffest" : 0,
+				"DefaultIcon" : {
+					"ReferenceType" : 1012,
+					"Key" : null
+				},
+				"TriggerDatas" : [
+					
+				]
+			},
+			"ModuleKey" : "LostAndFound",
+			"RoomKey" : "LostAndFoundOffice",
+			"Localization_RoomName" : {
+				"TarKey" : "",
+				"SheetKey" : null,
+				"InputText" : "失物招领处"
+			},
+			"Auido" : {
+				"DefaultAudio" : {
+					"AudioRes" : null,
+					"AudioReference" : {
+						"ReferenceType" : 1,
+						"Key" : null
+					},
+					"Volume" : 1,
+					"FadeTime" : 1
+				},
+				"AudioTriggers" : [
+					
+				]
+			},
+			"Battlefield" : {
+				"DefaultBattleScene" : null,
+				"OverrideBattleScenes" : [
+					
+				]
+			},
+			"NodeKeys" : [
+				"SpawnPoint","ClerkNode","ShelfNode"
+			],
+			"NpcKeys" : [
+				"Clerk"
+			],
+			"DoorKeys" : [
+				
+			],
+			"WayKeys" : [
+				
+			],
+			"PerformaceStatusKeys" : [
+				
+			],
+			"DefaultBattleScene" : null,
+			"OverrideBattleScenes" : [
+				
+			]
+		}
+	},
+	"Design" : {
+		"__type" : "GameObject",
+		"value" : {
+			"_ES3Ref" : "8801000000000000001",
+			"transformID" : 8801000000000000101,
+			"layer" : 0,
+			"tag" : "Untagged",
+			"name" : "DesignRoot",
+			"hideFlags" : 0,
+			"active" : true,
+			"children" : [
+				{
+					"_ES3Ref" : "8801000000000000002",
+					"transformID" : 8801000000000000102,
+					"layer" : 0,
+					"tag" : "Untagged",
+					"name" : "Common",
+					"hideFlags" : 0,
+					"active" : true,
+					"children" : [
+						{
+							"_ES3Ref" : "8801000000000000003",
+							"transformID" : 8801000000000000103,
+							"layer" : 0,
+							"tag" : "Untagged",
+							"name" : "SpawnPoint",
+							"hideFlags" : 0,
+							"active" : true,
+							"children" : [
+								
+							],
+							"components" : [
+								{
+									"__type" : "Transform",
+									"_ES3Ref" : "8801000000000000103",
+									"goID" : "8801000000000000003",
+									"parent" : {
+										"_ES3Ref" : "8801000000000000102"
+									},
+									"localPosition" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0
+									},
+									"localRotation" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0,
+										"w" : 1
+									},
+									"localScale" : {
+										"x" : 1,
+										"y" : 1,
+										"z" : 1
+									}
+								},{
+									"__type" : "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref" : "8801000000000000203",
+									"goID" : "8801000000000000003",
+									"BindNpc" : null,
+									"IsDialogNoLookHero" : false,
+									"SceneItems" : [
+										
+									],
+									"IsBornNode" : true,
+									"Key" : "SpawnPoint",
+									"NodeName" : {
+										"TarKey" : "",
+										"SheetKey" : "",
+										"InputText" : "出生点"
+									},
+									"PosData" : {
+										"IsWorld" : false,
+										"Pos" : {
+											"x" : 0,
+											"y" : 0,
+											"z" : 0
+										}
+									},
+									"SeekerLayer" : 1,
+									"InteractiveTip" : null,
+									"Trans_Nodes" : [
+										
+									],
+									"EventData" : {
+										"Scenario" : {
+											"IsRoomScenario" : true,
+											"Data" : {
+												"ScenarioTitle" : {
+													"TarKey" : "",
+													"SheetKey" : "",
+													"InputText" : null
+												},
+												"ScenarioDescriptions" : [
+													
+												]
+											}
+										},
+										"Search" : {
+											"SearchTags" : [
+												
+											]
+										},
+										"RelationEvent" : {
+											"RelationNodes" : [
+												
+											],
+											"RelationTransitions" : [
+												
+											],
+											"SkillOverrideNodes" : [
+												
+											],
+											"CommonSkillOverrideNodes" : [
+												
+											],
+											"Opts" : [
+												
+											]
+										},
+										"Triggers" : [
+											
+										],
+										"Tags" : {
+											"Tags" : [
+												
+											],
+											"BaseContent" : null
+										}
+									}
+								}
+							]
+						},{
+							"_ES3Ref" : "8801000000000000004",
+							"transformID" : 8801000000000000104,
+							"layer" : 0,
+							"tag" : "Untagged",
+							"name" : "Clerk",
+							"hideFlags" : 0,
+							"active" : true,
+							"children" : [
+								
+							],
+							"components" : [
+								{
+									"__type" : "Transform",
+									"_ES3Ref" : "8801000000000000104",
+									"goID" : "8801000000000000004",
+									"parent" : {
+										"_ES3Ref" : "8801000000000000102"
+									},
+									"localPosition" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0
+									},
+									"localRotation" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0,
+										"w" : 1
+									},
+									"localScale" : {
+										"x" : 1,
+										"y" : 1,
+										"z" : 1
+									}
+								},{
+									"__type" : "MOD_Data_Npc,Assembly-CSharp",
+									"_ES3Ref" : "8801000000000000204",
+									"goID" : "8801000000000000004",
+									"RoleKey" : "Clerk",
+									"RoleConfigId" : 888101,
+									"Type" : 1,
+									"OriginDir" : 0,
+									"InitAnim" : null,
+									"Items" : [
+										
+									],
+									"IsDialogNoLookHero" : false,
+									"IsHideCreate" : false,
+									"IsNoVisibleName" : false,
+									"IsNoVisibleInRuleModule" : false,
+									"Localization_OverrideName" : {
+										"TarKey" : "",
+										"SheetKey" : "",
+										"InputText" : "管理员"
+									},
+									"ModelRes" : {
+										"ReferenceType" : 10002,
+										"Key" : "Model_NPC_035"
+									},
+									"OverrideModelName" : null,
+									"AlertChecks" : [
+										
+									],
+									"PatrolType" : 0,
+									"PatrolPoints" : [
+										
+									],
+									"PatrolPoint" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0
+									},
+									"PatrolRadius" : 0,
+									"OverrideFight" : {
+										"CustomBattleCotent" : false,
+										"MonsterCfgIds" : [
+											
+										],
+										"Target_EnemyKeys" : [
+											
+										],
+										"BattleTriggerKeys" : [
+											
+										],
+										"IsCustomPlayContent" : false,
+										"Target_PlayKeys" : [
+											
+										],
+										"CanEscape" : false,
+										"DisableEscapeEnemy" : false,
+										"CustomCheckData" : false,
+										"CheckData" : {
+											"VictoryCheckType" : 2,
+											"FailCheckType" : 2,
+											"VictoryParam" : null,
+											"FailParam" : null
+										},
+										"BattleSceneKey" : null,
+										"BGM" : {
+											"AudioRes" : null,
+											"AudioReference" : {
+												"ReferenceType" : 1,
+												"Key" : null
+											},
+											"Volume" : 1,
+											"FadeTime" : 1
+										},
+										"KeepCurBgmOnExitBattle" : false,
+										"ConfigBeforeBattleOpts" : [
+											
+										],
+										"ConfigSuc_Opt" : [
+											
+										],
+										"ConfigFail_Opt" : [
+											
+										],
+										"ConfigEscape_Opt" : [
+											
+										],
+										"_baseKey" : null
+									},
+									"Relation" : {
+										"RelationPool" : [
+											2,3,0,-1
+										],
+										"OriginState" : 0,
+										"FailState" : 0,
+										"RecordData" : {
+											"Steal" : 0,
+											"Trade" : 0,
+											"Team" : 0,
+											"Rescue" : 0,
+											"Attack" : 0,
+											"Appease" : 0,
+											"Bribe" : 0,
+											"Please" : 0,
+											"SeekHelp" : 0,
+											"Magic" : 0,
+											"Relations" : [
+												
+											],
+											"BribedPrice" : 0,
+											"TrustSkills" : [
+												
+											],
+											"TarSkill" : 0,
+											"SkillGrowUp" : 0
+										},
+										"IsUseKeyShop" : false,
+										"ShopMul" : 1,
+										"ShoppingKey" : null
+									},
+									"IsHeroNpc" : false,
+									"LibraryRoleKey" : null,
+									"IsPartner" : false,
+									"Model" : null,
+									"IsBornNode" : false,
+									"Key" : null,
+									"NodeName" : {
+										"TarKey" : "",
+										"SheetKey" : "",
+										"InputText" : null
+									},
+									"PosData" : null,
+									"SeekerLayer" : 1,
+									"InteractiveTip" : null,
+									"Trans_Nodes" : [
+										
+									],
+									"EventData" : {
+										"Scenario" : {
+											"IsRoomScenario" : true,
+											"Data" : {
+												"ScenarioTitle" : {
+													"TarKey" : "",
+													"SheetKey" : "",
+													"InputText" : null
+												},
+												"ScenarioDescriptions" : [
+													
+												]
+											}
+										},
+										"Search" : {
+											"SearchTags" : [
+												
+											]
+										},
+										"RelationEvent" : {
+											"RelationNodes" : [
+												
+											],
+											"RelationTransitions" : [
+												
+											],
+											"SkillOverrideNodes" : [
+												
+											],
+											"CommonSkillOverrideNodes" : [
+												
+											],
+											"Opts" : [
+												
+											]
+										},
+										"Triggers" : [
+											
+										],
+										"Tags" : {
+											"Tags" : [
+												
+											],
+											"BaseContent" : null
+										}
+									}
+								}
+							]
+						},{
+							"_ES3Ref" : "8801000000000000005",
+							"transformID" : 8801000000000000105,
+							"layer" : 0,
+							"tag" : "Untagged",
+							"name" : "ClerkNode",
+							"hideFlags" : 0,
+							"active" : true,
+							"children" : [
+								
+							],
+							"components" : [
+								{
+									"__type" : "Transform",
+									"_ES3Ref" : "8801000000000000105",
+									"goID" : "8801000000000000005",
+									"parent" : {
+										"_ES3Ref" : "8801000000000000102"
+									},
+									"localPosition" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0
+									},
+									"localRotation" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0,
+										"w" : 1
+									},
+									"localScale" : {
+										"x" : 1,
+										"y" : 1,
+										"z" : 1
+									}
+								},{
+									"__type" : "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref" : "8801000000000000205",
+									"goID" : "8801000000000000005",
+									"BindNpc" : "Clerk",
+									"IsDialogNoLookHero" : false,
+									"SceneItems" : [
+										
+									],
+									"IsBornNode" : false,
+									"Key" : "ClerkNode",
+									"NodeName" : {
+										"TarKey" : "",
+										"SheetKey" : "",
+										"InputText" : "与管理员交谈"
+									},
+									"PosData" : null,
+									"SeekerLayer" : 1,
+									"InteractiveTip" : null,
+									"Trans_Nodes" : [
+										
+									],
+									"EventData" : {
+										"Scenario" : {
+											"IsRoomScenario" : true,
+											"Data" : {
+												"ScenarioTitle" : {
+													"TarKey" : "",
+													"SheetKey" : "",
+													"InputText" : null
+												},
+												"ScenarioDescriptions" : [
+													
+												]
+											}
+										},
+										"Search" : {
+											"SearchTags" : [
+												
+											]
+										},
+										"RelationEvent" : {
+											"RelationNodes" : [
+												
+											],
+											"RelationTransitions" : [
+												
+											],
+											"SkillOverrideNodes" : [
+												
+											],
+											"CommonSkillOverrideNodes" : [
+												
+											],
+											"Opts" : [
+												
+											]
+										},
+										"Triggers" : [
+											
+										],
+										"Tags" : {
+											"Tags" : [
+												{
+													"TipTitle" : "与管理员交谈",
+													"Tag" : 14,
+													"Config" : {
+														"__type" : "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+														"Opts" : [
+															{
+																"__type" : "GamePlayEvent.Check.CheckSwitchOption,Assembly-CSharp",
+																"CheckOptions" : [
+																	{
+																		"Checks" : [
+																			{
+																				"__type" : "RoleItemCheck,Assembly-CSharp",
+																				"Role" : {
+																					"IsHero" : true,
+																					"IsUseTriggerElement" : false,
+																					"TargetNodeKey" : null,
+																					"TargetNpcKey" : null,
+																					"ShowType" : 2
+																				},
+																				"Id" : {
+																					"Type" : 7,
+																					"Id" : 888201
+																				},
+																				"OneOfItems" : {
+																					"Type" : 7,
+																					"Ids" : [
+																						
+																					]
+																				},
+																				"NeedItems" : {
+																					"Type" : 7,
+																					"Ids" : [
+																						
+																					]
+																				},
+																				"Tag" : null,
+																				"Type" : 0,
+																				"_key" : null
+																			},{
+																				"__type" : "RecordCheck,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_RewardClaimed",
+																				"Type" : 1,
+																				"State" : 0,
+																				"Value" : 0,
+																				"UseNoExitCheck" : false,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "你把怀表放回柜台。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					},{
+																						"Data" : {
+																							"IsNarrator" : false,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : "Clerk",
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 1,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "表我收下。工钱上午结过了，这一份不能再算一遍。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Drop.DeleteItemOption,Assembly-CSharp",
+																				"Target_Role" : {
+																					"IsHero" : true,
+																					"IsUseTriggerElement" : false,
+																					"TargetNodeKey" : null,
+																					"TargetNpcKey" : null,
+																					"ShowType" : 2
+																				},
+																				"IdList" : [
+																					888201
+																				],
+																				"IsClearId" : false,
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			{
+																				"__type" : "RoleItemCheck,Assembly-CSharp",
+																				"Role" : {
+																					"IsHero" : true,
+																					"IsUseTriggerElement" : false,
+																					"TargetNodeKey" : null,
+																					"TargetNpcKey" : null,
+																					"ShowType" : 2
+																				},
+																				"Id" : {
+																					"Type" : 7,
+																					"Id" : 888201
+																				},
+																				"OneOfItems" : {
+																					"Type" : 7,
+																					"Ids" : [
+																						
+																					]
+																				},
+																				"NeedItems" : {
+																					"Type" : 7,
+																					"Ids" : [
+																						
+																					]
+																				},
+																				"Tag" : null,
+																				"Type" : 0,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "你把怀表放在柜台上。他拿起来凑到灯下，翻开表盖看了很久。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					},{
+																						"Data" : {
+																							"IsNarrator" : false,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : "Clerk",
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 1,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "是这个，表盖里的姓氏对得上。登记簿上记不下名字，工钱总是要给的。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					},{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "他数出几张钞票，推过柜台。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Drop.DeleteItemOption,Assembly-CSharp",
+																				"Target_Role" : {
+																					"IsHero" : true,
+																					"IsUseTriggerElement" : false,
+																					"TargetNodeKey" : null,
+																					"TargetNpcKey" : null,
+																					"ShowType" : 2
+																				},
+																				"IdList" : [
+																					888201
+																				],
+																				"IsClearId" : false,
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Drop.AddGoldOption,Assembly-CSharp",
+																				"Gold" : 120,
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_RewardClaimed",
+																				"Result" : 1,
+																				"RecordType" : 1,
+																				"RandomList" : [
+																					
+																				],
+																				"Value" : 1,
+																				"RecordCount" : 0,
+																				"FinalFixedValue" : 0,
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			{
+																				"__type" : "RecordCheck,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_RewardClaimed",
+																				"Type" : 1,
+																				"State" : 0,
+																				"Value" : 0,
+																				"UseNoExitCheck" : false,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : false,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : "Clerk",
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 1,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "工钱上午就结过了。剩下这些没人认领的，我还得再看一阵子。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			{
+																				"__type" : "RecordCheck,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_Accepted",
+																				"Type" : 1,
+																				"State" : 0,
+																				"Value" : 0,
+																				"UseNoExitCheck" : false,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : false,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : "Clerk",
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 1,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "还没找着？失物架就在柜台后面，纸箱底下也翻翻。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "柜台后面的人抬起头。他手边摊着一本被水泡得起皱的登记簿，字迹晕成一片。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					},{
+																						"Data" : {
+																							"IsNarrator" : false,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : "Clerk",
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 1,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "登记簿让雨泡了。三天前有人交来一只铜壳怀表，现在连是谁丢的都查不出来。后面那堆失物我翻过两遍，没找着。你要是愿意替我翻翻，我付工钱。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.ShowSelectPanelOption,Assembly-CSharp",
+																				"Options" : [
+																					
+																				],
+																				"NOptions" : [
+																					{
+																						"Localization_Description" : {
+																							"TarKey" : "",
+																							"SheetKey" : "",
+																							"InputText" : "我去找"
+																						},
+																						"Localization_OptionTip" : {
+																							"TarKey" : "",
+																							"SheetKey" : "",
+																							"InputText" : null
+																						},
+																						"Button_IconTip" : {
+																							"ReferenceType" : 1016,
+																							"Key" : "optionPanel_chatMark"
+																						},
+																						"TraitLocks" : {
+																							"Type" : 4,
+																							"Ids" : [
+																								
+																							]
+																						},
+																						"TraitAwards" : {
+																							"Type" : 3,
+																							"Ids" : [
+																								
+																							]
+																						},
+																						"Checks" : [
+																							
+																						],
+																						"ConfigFuncs" : [
+																							{
+																								"__type" : "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
+																								"ElementKey" : null,
+																								"WorldKey" : null,
+																								"UseCustomWorldKey" : true,
+																								"CustomWorldKey" : "LNF_Accepted",
+																								"Result" : 1,
+																								"RecordType" : 1,
+																								"RandomList" : [
+																									
+																								],
+																								"Value" : 1,
+																								"RecordCount" : 0,
+																								"FinalFixedValue" : 0,
+																								"_baseKey" : null
+																							},{
+																								"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																								"IgnoreTextModuleLimit" : false,
+																								"Dialogs" : [
+																									{
+																										"Data" : {
+																											"IsNarrator" : false,
+																											"Target_Role" : {
+																												"IsHero" : false,
+																												"IsUseTriggerElement" : false,
+																												"TargetNodeKey" : null,
+																												"TargetNpcKey" : "Clerk",
+																												"ShowType" : 2
+																											},
+																											"ShowType" : 0,
+																											"ExpressionBox" : 0,
+																											"Dir" : 1,
+																											"CloseupReference" : {
+																												"ReferenceType" : 1003,
+																												"Key" : null
+																											},
+																											"Expression" : 0,
+																											"Type" : 0,
+																											"Localization_DesKey" : {
+																												"TarKey" : "",
+																												"SheetKey" : "",
+																												"InputText" : "那就麻烦你了。柜台后面那排架子，纸箱底下也看看。"
+																											},
+																											"Time" : 0,
+																											"Override_Localization_Name" : null,
+																											"OverrideHead" : null,
+																											"IsCloseHead" : false,
+																											"OverHeadReferenece" : {
+																												"ReferenceType" : 1001,
+																												"Key" : null
+																											},
+																											"IsCloseVoice" : false,
+																											"OverrideSpeaker" : null
+																										},
+																										"Opts" : [
+																											
+																										],
+																										"CloseupSprite" : null
+																									}
+																								],
+																								"_baseKey" : null
+																							}
+																						]
+																					},{
+																						"Localization_Description" : {
+																							"TarKey" : "",
+																							"SheetKey" : "",
+																							"InputText" : "我没空"
+																						},
+																						"Localization_OptionTip" : {
+																							"TarKey" : "",
+																							"SheetKey" : "",
+																							"InputText" : null
+																						},
+																						"Button_IconTip" : {
+																							"ReferenceType" : 1016,
+																							"Key" : "optionPanel_chatMark"
+																						},
+																						"TraitLocks" : {
+																							"Type" : 4,
+																							"Ids" : [
+																								
+																							]
+																						},
+																						"TraitAwards" : {
+																							"Type" : 3,
+																							"Ids" : [
+																								
+																							]
+																						},
+																						"Checks" : [
+																							
+																						],
+																						"ConfigFuncs" : [
+																							{
+																								"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																								"IgnoreTextModuleLimit" : false,
+																								"Dialogs" : [
+																									{
+																										"Data" : {
+																											"IsNarrator" : false,
+																											"Target_Role" : {
+																												"IsHero" : false,
+																												"IsUseTriggerElement" : false,
+																												"TargetNodeKey" : null,
+																												"TargetNpcKey" : "Clerk",
+																												"ShowType" : 2
+																											},
+																											"ShowType" : 0,
+																											"ExpressionBox" : 0,
+																											"Dir" : 1,
+																											"CloseupReference" : {
+																												"ReferenceType" : 1003,
+																												"Key" : null
+																											},
+																											"Expression" : 0,
+																											"Type" : 0,
+																											"Localization_DesKey" : {
+																												"TarKey" : "",
+																												"SheetKey" : "",
+																												"InputText" : "也行。要是改了主意，我还在这儿。"
+																											},
+																											"Time" : 0,
+																											"Override_Localization_Name" : null,
+																											"OverrideHead" : null,
+																											"IsCloseHead" : false,
+																											"OverHeadReferenece" : {
+																												"ReferenceType" : 1001,
+																												"Key" : null
+																											},
+																											"IsCloseVoice" : false,
+																											"OverrideSpeaker" : null
+																										},
+																										"Opts" : [
+																											
+																										],
+																										"CloseupSprite" : null
+																									}
+																								],
+																								"_baseKey" : null
+																							}
+																						]
+																					}
+																				],
+																				"Skills" : [
+																					
+																				],
+																				"_baseKey" : null
+																			}
+																		]
+																	}
+																],
+																"_baseKey" : null
+															}
+														],
+														"_baseKey" : null,
+														"IsCloseEnter" : false,
+														"TagChecks" : [
+															
+														],
+														"ClueKey" : null,
+														"TaskChainCheck" : null,
+														"NeedItems" : {
+															"Type" : 7,
+															"Ids" : [
+																
+															]
+														},
+														"Localization_ButtonDes" : {
+															"TarKey" : "",
+															"SheetKey" : "",
+															"InputText" : null
+														},
+														"IsNoAwakeOpen" : true,
+														"IsNoTitleShow" : false,
+														"UseNormalLocOnLocked" : false,
+														"IsDouble" : true,
+														"Localization_ButtonName" : {
+															"TarKey" : "",
+															"SheetKey" : "",
+															"InputText" : "与管理员交谈"
+														},
+														"Button_IconTip" : {
+															"ReferenceType" : 1016,
+															"Key" : null
+														},
+														"ActionCostLimit" : null
+													}
+												}
+											],
+											"BaseContent" : null
+										}
+									}
+								}
+							]
+						},{
+							"_ES3Ref" : "8801000000000000006",
+							"transformID" : 8801000000000000106,
+							"layer" : 0,
+							"tag" : "Untagged",
+							"name" : "ShelfNode",
+							"hideFlags" : 0,
+							"active" : true,
+							"children" : [
+								
+							],
+							"components" : [
+								{
+									"__type" : "Transform",
+									"_ES3Ref" : "8801000000000000106",
+									"goID" : "8801000000000000006",
+									"parent" : {
+										"_ES3Ref" : "8801000000000000102"
+									},
+									"localPosition" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0
+									},
+									"localRotation" : {
+										"x" : 0,
+										"y" : 0,
+										"z" : 0,
+										"w" : 1
+									},
+									"localScale" : {
+										"x" : 1,
+										"y" : 1,
+										"z" : 1
+									}
+								},{
+									"__type" : "MOD_Data_Node,Assembly-CSharp",
+									"_ES3Ref" : "8801000000000000206",
+									"goID" : "8801000000000000006",
+									"BindNpc" : null,
+									"IsDialogNoLookHero" : false,
+									"SceneItems" : [
+										
+									],
+									"IsBornNode" : false,
+									"Key" : "ShelfNode",
+									"NodeName" : {
+										"TarKey" : "",
+										"SheetKey" : "",
+										"InputText" : "翻找失物架"
+									},
+									"PosData" : null,
+									"SeekerLayer" : 1,
+									"InteractiveTip" : null,
+									"Trans_Nodes" : [
+										
+									],
+									"EventData" : {
+										"Scenario" : {
+											"IsRoomScenario" : true,
+											"Data" : {
+												"ScenarioTitle" : {
+													"TarKey" : "",
+													"SheetKey" : "",
+													"InputText" : null
+												},
+												"ScenarioDescriptions" : [
+													
+												]
+											}
+										},
+										"Search" : {
+											"SearchTags" : [
+												
+											]
+										},
+										"RelationEvent" : {
+											"RelationNodes" : [
+												
+											],
+											"RelationTransitions" : [
+												
+											],
+											"SkillOverrideNodes" : [
+												
+											],
+											"CommonSkillOverrideNodes" : [
+												
+											],
+											"Opts" : [
+												
+											]
+										},
+										"Triggers" : [
+											
+										],
+										"Tags" : {
+											"Tags" : [
+												{
+													"TipTitle" : "翻找失物架",
+													"Tag" : 14,
+													"Config" : {
+														"__type" : "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+														"Opts" : [
+															{
+																"__type" : "GamePlayEvent.Check.CheckSwitchOption,Assembly-CSharp",
+																"CheckOptions" : [
+																	{
+																		"Checks" : [
+																			{
+																				"__type" : "RecordCheck,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_ShelfSearched",
+																				"Type" : 1,
+																				"State" : 0,
+																				"Value" : 0,
+																				"UseNoExitCheck" : false,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "纸箱里只剩下几副发硬的旧手套，和一只没有配对的皮鞋。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			{
+																				"__type" : "RecordCheck,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_Accepted",
+																				"Type" : 1,
+																				"State" : 0,
+																				"Value" : 0,
+																				"UseNoExitCheck" : false,
+																				"_key" : null
+																			}
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "你在一只褪色的纸箱底下摸到一块硬东西——铜壳怀表，表链断了半截。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp",
+																				"Target_Role" : {
+																					"IsHero" : true,
+																					"IsUseTriggerElement" : false,
+																					"TargetNodeKey" : null,
+																					"TargetNpcKey" : null,
+																					"ShowType" : 2
+																				},
+																				"Id" : 0,
+																				"Ids" : [
+																					888201
+																				],
+																				"_baseKey" : null
+																			},{
+																				"__type" : "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
+																				"ElementKey" : null,
+																				"WorldKey" : null,
+																				"UseCustomWorldKey" : true,
+																				"CustomWorldKey" : "LNF_ShelfSearched",
+																				"Result" : 1,
+																				"RecordType" : 1,
+																				"RandomList" : [
+																					
+																				],
+																				"Value" : 1,
+																				"RecordCount" : 0,
+																				"FinalFixedValue" : 0,
+																				"_baseKey" : null
+																			}
+																		]
+																	},{
+																		"Checks" : [
+																			
+																		],
+																		"Options" : [
+																			{
+																				"__type" : "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+																				"IgnoreTextModuleLimit" : false,
+																				"Dialogs" : [
+																					{
+																						"Data" : {
+																							"IsNarrator" : true,
+																							"Target_Role" : {
+																								"IsHero" : false,
+																								"IsUseTriggerElement" : false,
+																								"TargetNodeKey" : null,
+																								"TargetNpcKey" : null,
+																								"ShowType" : 2
+																							},
+																							"ShowType" : 0,
+																							"ExpressionBox" : 0,
+																							"Dir" : 0,
+																							"CloseupReference" : {
+																								"ReferenceType" : 1003,
+																								"Key" : null
+																							},
+																							"Expression" : 0,
+																							"Type" : 0,
+																							"Localization_DesKey" : {
+																								"TarKey" : "",
+																								"SheetKey" : "",
+																								"InputText" : "失物架后面贴着一张手写的条子：失主登记之前，烦请勿动。"
+																							},
+																							"Time" : 0,
+																							"Override_Localization_Name" : null,
+																							"OverrideHead" : null,
+																							"IsCloseHead" : false,
+																							"OverHeadReferenece" : {
+																								"ReferenceType" : 1001,
+																								"Key" : null
+																							},
+																							"IsCloseVoice" : false,
+																							"OverrideSpeaker" : null
+																						},
+																						"Opts" : [
+																							
+																						],
+																						"CloseupSprite" : null
+																					}
+																				],
+																				"_baseKey" : null
+																			}
+																		]
+																	}
+																],
+																"_baseKey" : null
+															}
+														],
+														"_baseKey" : null,
+														"IsCloseEnter" : false,
+														"TagChecks" : [
+															
+														],
+														"ClueKey" : null,
+														"TaskChainCheck" : null,
+														"NeedItems" : {
+															"Type" : 7,
+															"Ids" : [
+																
+															]
+														},
+														"Localization_ButtonDes" : {
+															"TarKey" : "",
+															"SheetKey" : "",
+															"InputText" : null
+														},
+														"IsNoAwakeOpen" : true,
+														"IsNoTitleShow" : false,
+														"UseNormalLocOnLocked" : false,
+														"IsDouble" : true,
+														"Localization_ButtonName" : {
+															"TarKey" : "",
+															"SheetKey" : "",
+															"InputText" : "翻找失物架"
+														},
+														"Button_IconTip" : {
+															"ReferenceType" : 1016,
+															"Key" : null
+														},
+														"ActionCostLimit" : null
+													}
+												}
+											],
+											"BaseContent" : null
+										}
+									}
+								}
+							]
+						}
+					],
+					"components" : [
+						{
+							"__type" : "Transform",
+							"_ES3Ref" : "8801000000000000102",
+							"goID" : "8801000000000000002",
+							"parent" : {
+								"_ES3Ref" : "8801000000000000101"
+							},
+							"localPosition" : {
+								"x" : 0,
+								"y" : 0,
+								"z" : 0
+							},
+							"localRotation" : {
+								"x" : 0,
+								"y" : 0,
+								"z" : 0,
+								"w" : 1
+							},
+							"localScale" : {
+								"x" : 1,
+								"y" : 1,
+								"z" : 1
+							}
+						}
+					]
+				},{
+					"_ES3Ref" : "8801000000000000007",
+					"transformID" : 8801000000000000107,
+					"layer" : 0,
+					"tag" : "Untagged",
+					"name" : "Branch01",
+					"hideFlags" : 0,
+					"active" : true,
+					"children" : [
+						
+					],
+					"components" : [
+						{
+							"__type" : "Transform",
+							"_ES3Ref" : "8801000000000000107",
+							"goID" : "8801000000000000007",
+							"parent" : {
+								"_ES3Ref" : "8801000000000000101"
+							},
+							"localPosition" : {
+								"x" : 0,
+								"y" : 0,
+								"z" : 0
+							},
+							"localRotation" : {
+								"x" : 0,
+								"y" : 0,
+								"z" : 0,
+								"w" : 1
+							},
+							"localScale" : {
+								"x" : 1,
+								"y" : 1,
+								"z" : 1
+							}
+						}
+					]
+				}
+			],
+			"components" : [
+				{
+					"__type" : "Transform",
+					"_ES3Ref" : "8801000000000000101",
+					"goID" : "8801000000000000001",
+					"parent" : {
+						"_ES3Ref" : "2632820408145255659"
+					},
+					"localPosition" : {
+						"x" : 0,
+						"y" : 0,
+						"z" : 0
+					},
+					"localRotation" : {
+						"x" : 0,
+						"y" : 0,
+						"z" : 0,
+						"w" : 1
+					},
+					"localScale" : {
+						"x" : 1,
+						"y" : 1,
+						"z" : 1
+					}
+				},{
+					"__type" : "MapRoomDesignRoot,Assembly-CSharp",
+					"_ES3Ref" : "8801000000000000301",
+					"goID" : "8801000000000000001",
+					"Common" : {
+						"_ES3Ref" : "8801000000000000102"
+					},
+					"Branchs" : [
+						
+					],
+					"BranchDatas" : [
+						{
+							"Checks" : [
+								
+							],
+							"Index" : 0,
+							"Node" : {
+								"_ES3Ref" : "8801000000000000107"
+							}
+						}
+					]
+				}
+			]
+		}
+	}
+}

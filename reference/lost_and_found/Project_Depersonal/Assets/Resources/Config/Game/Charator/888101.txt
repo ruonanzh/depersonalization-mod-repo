@@ -1,0 +1,197 @@
+{
+	"Data" : {
+		"__type" : "BaseSheetData,Assembly-CSharp",
+		"value" : {
+			"__type" : "MOD.CharacterData,Assembly-CSharp",
+			"CharacterId" : 888101,
+			"UseNamePool" : false,
+			"CharacterName" : {
+				"TarKey" : "",
+				"SheetKey" : "",
+				"InputText" : "管理员"
+			},
+			"CharacterNamePool" : [
+				
+			],
+			"CharacterDes" : {
+				"TarKey" : "",
+				"SheetKey" : "",
+				"InputText" : "失物招领处的管理员，一屋子没人认领的东西都归他登记。"
+			},
+			"CharacterIconReference" : {
+				"ReferenceType" : 0,
+				"Key" : null
+			},
+			"ModelPathReference" : {
+				"ReferenceType" : 10002,
+				"Key" : "Model_NPC_035"
+			},
+			"RoleModeName" : "Model_NPC_035",
+			"BattleTips" : [
+				{
+					"TarKey" : "",
+					"SheetKey" : "",
+					"InputText" : "他看起来并不想打架。"
+				}
+			],
+			"Gold" : 0,
+			"Bullets" : 0,
+			"MoonLightStone" : 0,
+			"Components" : 0,
+			"Luck" : 50,
+			"Strength" : 50,
+			"Dexterity" : 50,
+			"Intelligence" : 60,
+			"WillPower" : 60,
+			"Constitution" : 60,
+			"HP_Extra" : 0,
+			"MP_Extra" : 0,
+			"DB_Extra" : null,
+			"WalkSpeed" : 0.3,
+			"Dodge_Extra" : 0,
+			"Armor" : 0,
+			"AutoRecoverHp" : 0,
+			"AutoRecoverMp" : 0,
+			"SkillSets" : [
+				{
+					"Id" : 101,
+					"Value" : 50
+				},{
+					"Id" : 102,
+					"Value" : 50
+				},{
+					"Id" : 201,
+					"Value" : 50
+				},{
+					"Id" : 203,
+					"Value" : 50
+				},{
+					"Id" : 301,
+					"Value" : 50
+				},{
+					"Id" : 302,
+					"Value" : 50
+				},{
+					"Id" : 403,
+					"Value" : 50
+				},{
+					"Id" : 405,
+					"Value" : 50
+				},{
+					"Id" : 501,
+					"Value" : 50
+				},{
+					"Id" : 502,
+					"Value" : 50
+				},{
+					"Id" : 601,
+					"Value" : 50
+				},{
+					"Id" : 603,
+					"Value" : 50
+				}
+			],
+			"ItemBagList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"ItemEquipmentList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"ItemWeaponList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"ItemBagBindList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"ItemEquipmentBindList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"ItemWeaponBindList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"BaseWeapon" : 100,
+			"ItemPoolList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"MinItemCount" : 0,
+			"MaxItemCount" : 0,
+			"Magiclist" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"Bufflist" : {
+				"Type" : 5,
+				"Ids" : [
+					
+				]
+			},
+			"Specialist" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"CharacterSkillList" : {
+				"Type" : 0,
+				"Ids" : [
+					
+				]
+			},
+			"MonsterSkillList" : {
+				"Type" : 9,
+				"Ids" : [
+					
+				]
+			},
+			"Career" : {
+				"Type" : 0,
+				"Id" : 0
+			},
+			"AlarmDistance" : 0,
+			"CharacterType" : 0,
+			"CharacterTags" : [
+				
+			],
+			"CustomTags" : [
+				
+			],
+			"BattleClueOption" : null,
+			"CanControlInBattle" : false,
+			"AI" : {
+				"CommonActions" : [
+					
+				],
+				"FixedOrderAction" : false,
+				"RandomAction" : false,
+				"ReserveAfterSelect" : false,
+				"Strategys" : [
+					
+				]
+			},
+			"EditorSheetKey" : null
+		}
+	}
+}

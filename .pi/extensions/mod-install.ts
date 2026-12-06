@@ -38,7 +38,8 @@ export default function (pi: ExtensionAPI) {
       "Validate and copy the bound Depersonalization project into the recorded game's ExtraUGCProject folder. Replaces the installed Project_Depersonal for the same mod and returns the installed mod folder.",
     promptSnippet: "Install the bound native project into the recorded game",
     promptGuidelines: [
-      "Use install_mod when the player asks to install the bound native project into their recorded game.",
+      "Use install_mod when the player asks to put this version in their game, update their installed copy, or try this version in game now.",
+      "When the player approves a design or asks to see the project, deliver the workspace files and verification results. Use install_mod only if their request also covers installation.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),

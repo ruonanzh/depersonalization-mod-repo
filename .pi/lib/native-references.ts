@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { object, parseEs3 } from "./room-design";
 import { itemEffectiveId } from "./item-id";
 import {
@@ -14,6 +14,25 @@ import { shippedConfigs } from "../../tools/shipped-configs.ts";
 
 type Row = Record<string, unknown>;
 type Findings = { errors: string[]; warnings: string[]; partial: boolean };
+type EndingIndex = Map<string, string>;
+// One ModuleForm.txt as GetRecordSign reads it. "absent" means the file has no
+// ModuleRecord key, so the next source is read; "unreadable" means the file or
+// its record could not be parsed.
+type ModuleForm = { file: string; endings: EndingIndex | "absent" | "unreadable" };
+type ModuleForms = {
+  folders: Map<string, ModuleForm>;
+  // Declared module keys, from the form and its record. Used to locate the
+  // pinyin folder of a key whose own romanization this tool cannot compute.
+  byKey: Map<string, string>;
+  unreadable: number;
+};
+type ModuleSource = { forms: ModuleForms; dir?: string };
+
+// GameHelper.CheckStrExitCN tests char[0]; ToPinYin then rewrites the key and the
+// editor names the module folder after the result.
+export function editorTransliterates(key: string): boolean {
+  return /^[\u4e00-\u9fbb]/.test(key);
+}
 const targetIds = { Item: "ItemId", Magic: "Id", PartnerData: "PartnerId" } as const;
 type TargetTable = keyof typeof targetIds;
 export type TableReference = { source: string; table: TargetTable; id: number; target?: string };
@@ -90,21 +109,41 @@ function recordId(table: TargetTable, record: Row | undefined) {
 export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
-  private registeredEndings = new Map<string, Map<string, string>>();
-  private opaqueForm = false;
+  private localForms: ModuleForms = { folders: new Map(), byKey: new Map(), unreadable: 0 };
+  private moduleDir = "Assets/Resources/Config/GameModules";
   private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
   private opaque = new Set<string>();
 
-  registerForm(form: Row | undefined, file: string, modules = this.registeredEndings) {
-    if (!form) { this.opaqueForm = true; return; }
-    const key = object(object(form.Module)?.value)?.ModuleKey;
-    const record = object(object(form.ModuleRecord)?.value);
-    if (typeof key !== "string" || !record || modules.has(key)) return;
-    const index = new Map<string, string>();
-    for (const ending of rows(record?.EndingConfig)) {
-      if (typeof ending.Key === "string" && !index.has(ending.Key)) index.set(ending.Key, file);
+  registerModuleDir(directory: string) {
+    this.moduleDir = directory.replaceAll("\\", "/").replace(/\/+$/, "");
+  }
+
+  registerForm(form: Row | undefined, file: string) {
+    this.addModuleForm(this.localForms, form, file, basename(dirname(file)));
+  }
+
+  private addModuleForm(source: ModuleForms, form: Row | undefined, file: string, folder: string) {
+    const id = folder.toLowerCase();
+    if (source.folders.has(id)) return;
+    const record = object(form?.ModuleRecord);
+    const config = object(record?.value);
+    let endings: ModuleForm["endings"];
+    if (!form || (record && !config)) {
+      endings = "unreadable";
+      source.unreadable++;
+    } else if (!record) {
+      endings = "absent";
+    } else {
+      const index: EndingIndex = new Map();
+      for (const ending of rows(config?.EndingConfig)) {
+        if (typeof ending.Key === "string" && !index.has(ending.Key)) index.set(ending.Key, file);
+      }
+      endings = index;
     }
-    modules.set(key, index);
+    source.folders.set(id, { file, endings });
+    for (const key of [object(object(form?.Module)?.value)?.ModuleKey, config?.ModuleKey]) {
+      if (typeof key === "string" && key && !source.byKey.has(key)) source.byKey.set(key, folder);
+    }
   }
 
   inspectTable(table: string, file: string, es3: Row | undefined, report: Findings) {
@@ -207,43 +246,104 @@ export class TableChecks {
     await this.resolvePartnerEndings(assets, report, signal);
   }
 
-  private async resolvePartnerEndings(assets: string | undefined, report: Findings, signal?: AbortSignal) {
-    // PartnerLibraryData reads ModuleRecord.EndingConfig for the referenced module,
-    // even if another module happens to declare the same EndingKey.
-    if (!this.partnerEndings.length) return;
-    const original = new Map<string, Map<string, string>>();
-    let incomplete = !assets || this.opaqueForm;
-    for (const root of assets ? shippedConfigs(assets) : []) {
-      if (this.partnerEndings.every(ref => original.has(ref.moduleKey))) break;
-      const dir = join(root, "GameModules");
-      try {
-        for (const folder of await readdir(dir, { withFileTypes: true })) {
-          signal?.throwIfAborted();
-          if (!folder.isDirectory()) continue;
-          const file = join(dir, folder.name, "ModuleForm.txt");
-          try {
-            this.registerForm(parseEs3(await readFile(file, { encoding: "utf8", signal })), file, original);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          }
+  private moduleFormPath(source: ModuleSource, folder: string) {
+    return source.dir ? join(source.dir, folder, "ModuleForm.txt") : this.moduleDir + "/" + folder + "/ModuleForm.txt";
+  }
+
+  private async readShippedForms(dir: string, signal?: AbortSignal) {
+    const forms: ModuleForms = { folders: new Map(), byKey: new Map(), unreadable: 0 };
+    let complete = true;
+    try {
+      for (const folder of await readdir(dir, { withFileTypes: true })) {
+        signal?.throwIfAborted();
+        if (!folder.isDirectory()) continue;
+        const file = join(dir, folder.name, "ModuleForm.txt");
+        let form: Row | undefined;
+        try {
+          form = parseEs3(await readFile(file, { encoding: "utf8", signal }));
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code ?? "";
+          // A folder without ModuleForm.txt is not a module.
+          if (code === "ENOENT" || code === "ENOTDIR") continue;
+          // A code means an I/O failure this walk cannot classify. A parse error
+          // has no code, so the form is kept as unreadable.
+          if (code && !["EACCES", "EPERM"].includes(code)) throw error;
         }
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code ?? "";
-        if (code === "ENOENT" && root !== assets) continue;
-        if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
-        incomplete = true;
+        this.addModuleForm(forms, form, file, folder.name);
       }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
+      complete = false;
     }
+    return { forms, complete };
+  }
+
+  private async resolvePartnerEndings(assets: string | undefined, report: Findings, signal?: AbortSignal) {
+    // PartnerLibraryData.Init reads each EndingKeys entry through
+    // MODHelper.GetRecordSign(moduleKey), which checks the installed game first and
+    // the current project second. Each check is FileExists plus KeyExists on
+    // ModuleRecord, so a form without that key does not answer the lookup.
+    if (!this.partnerEndings.length) return;
+    const shippedDir = assets ? join(assets, "GameModules") : undefined;
+    let complete = Boolean(shippedDir);
+    const shipped: ModuleSource = { forms: { folders: new Map(), byKey: new Map(), unreadable: 0 }, dir: shippedDir };
+    if (shippedDir) {
+      const read = await this.readShippedForms(shippedDir, signal);
+      shipped.forms = read.forms;
+      complete = read.complete;
+    }
+    const project: ModuleSource = { forms: this.localForms, dir: undefined };
     for (const ref of this.partnerEndings) {
-      // GetRecordSign selects one module record, starting with the built-in module.
-      const endings = original.get(ref.moduleKey) ?? this.registeredEndings.get(ref.moduleKey);
-      ref.target = endings?.get(ref.endingKey);
-      if (ref.target) continue;
+      const transliterated = editorTransliterates(ref.moduleKey);
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
-      if (incomplete || this.opaqueForm) {
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + ".");
+      const searched: string[] = [];
+      let unreadable: string | undefined;
+      let recordWithoutEnding: string | undefined;
+      let uncomputable = false;
+      for (const source of [shipped, project]) {
+        // The folder is the module key, or its pinyin when the key starts with a
+        // CJK ideograph. This tool has no pinyin table, so a pinyin folder is
+        // found by the module key its form records.
+        const folder = transliterated ? source.forms.byKey.get(ref.moduleKey) : ref.moduleKey;
+        if (!folder) {
+          uncomputable ||= transliterated;
+          continue;
+        }
+        const form = source.forms.folders.get(folder.toLowerCase());
+        if (!form) {
+          searched.push(this.moduleFormPath(source, folder));
+          continue;
+        }
+        if (form.endings === "unreadable") {
+          unreadable = form.file;
+          break;
+        }
+        if (form.endings === "absent") {
+          searched.push(form.file);
+          continue;
+        }
+        ref.target = form.endings.get(ref.endingKey);
+        if (ref.target) break;
+        recordWithoutEnding = form.file;
+        break;
+      }
+      if (ref.target) continue;
+      if (unreadable) {
         report.partial = true;
-      } else report.errors.push(ref.source + ": no registered module and ending " + pair + " in the original game or this project.");
+        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
+      } else if (!complete) {
+        report.partial = true;
+        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
+      } else if (recordWithoutEnding) {
+        report.errors.push(ref.source + ": no ending key " + JSON.stringify(ref.endingKey) + " in ModuleRecord.value.EndingConfig of " + recordWithoutEnding + " (module key " + JSON.stringify(ref.moduleKey) + "). PartnerLibraryData.Init keeps only this module record, so the experience is dropped.");
+      } else if (uncomputable) {
+        const unreadableForms = shipped.forms.unreadable + project.forms.unreadable;
+        report.partial = true;
+        report.warnings.push(ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey); for a key that starts with a CJK ideograph this tool cannot compute the folder name, and no readable module form in " + [shippedDir, this.moduleDir].filter(Boolean).join(" or ") + " records this key" + (unreadableForms ? " (" + unreadableForms + " module forms could not be read)" : "") + ".");
+      } else {
+        report.errors.push(ref.source + ": no module record for module key " + JSON.stringify(ref.moduleKey) + " in " + searched.join(" or ") + ". GetRecordSign reads the installed game and then the project, and neither has a ModuleRecord for this key, so the experience is dropped.");
+      }
     }
   }
 }

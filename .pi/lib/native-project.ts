@@ -2,7 +2,7 @@ import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
-import { ModuleChecks, TableChecks, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
+import { ModuleChecks, TableChecks, editorTransliterates, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -166,11 +166,6 @@ function roomReferences(module: Es3Object): Set<string> {
   return new Set([...stageRooms, ...mapRooms].filter(Boolean));
 }
 
-function editorTransliterates(key: string): boolean {
-  // GameHelper.CheckStrExitCN tests the first character before ToPinYin runs.
-  return /^[\u4e00-\u9fbb]/.test(key);
-}
-
 const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 
 async function checkItemIconSize(root: string, path: string, report: Report) {
@@ -247,6 +242,7 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
   const tables = new TableChecks();
+  tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [] };
 
   if (entryMap.get(configDir) !== true) {

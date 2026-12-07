@@ -25,7 +25,7 @@
 
 槽位本身和列表元素分别校验形状。槽位必须是数组或 `null`：`ES3JSONReader.StartReadCollection` 只接受 `[` 或 `null`。槽位为 `null` 时 `ES3ListType.Read` 返回 `null`，本项检查通过；消费侧先判 `null`（`BattleHelper.TriggerOpts`、`BattleHelper.TriggerChecks`），`null` 与空列表不是同一个值；对象或标量代替数组时报出该槽位。元素按 `ES3Reader.ReadObject` 读取：它先调 `StartReadObject`，该方法只接受 `{` 或 `null`。`null` 元素在此返回默认值，不进入 `ES3ObjectType.Read`，因此通过本项检查；标量或数组在此读取失败。元素的诊断给出槽位路径和元素下标。
 
-任务推进动作、地图节点的固定目标房间和结算动作按所属剧情查。伙伴经历按模块键和结局键一起查。不同结局文本或不同结局键共用同一收录标题时，工具指出两处位置。相同结局从多个入口触发、或同一段文字分成不同页，均可通过这一项。
+任务推进动作、地图节点的固定目标房间和结算动作按所属剧情查。伙伴经历按 `PartnerLibraryData.Init` 的读取路径查：`MODHelper.GetRecordSign` 先用游戏本体的 `GameModules/<模块键>/ModuleForm.txt`，没有再查当前工程的同一路径；模块键首字符为汉字时目录名是它的拼音。只读这两处。`ModuleForm.txt` 没有 `ModuleRecord` 键时该来源不参与查找。`ModuleRecord` 已读到但 `ModuleRecord.value.EndingConfig` 缺该结局键时，工具报出这条记录的文件和键对；两处都没有该模块的记录时，工具报出查过的两个路径。表单读不到或游戏不可用时记为未核对并返回 `PARTIAL`。工具没有拼音表，汉字模块键按各表单记录的 `ModuleKey` 定位目录，因此无法核对未记录模块键的拼音目录，此时同样返回 `PARTIAL`。不同结局文本或不同结局键共用同一收录标题时，工具指出两处位置。相同结局从多个入口触发、或同一段文字分成不同页，均可通过这一项。
 
 | 要确认什么 | 读取入口 | 当前构建可核对的结果 |
 |---|---|---|

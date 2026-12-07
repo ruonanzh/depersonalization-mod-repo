@@ -423,7 +423,128 @@ installTest("character, inventory and story actions follow their active fields a
   const bad = await check();
   assert.match(output(bad), /FAIL: .*unknown NodeKey "missing-node"/);
   assert.match(output(bad), /FAIL: .*map target room "missing-room"/);
-  assert.match(output(bad), /FAIL: .*BaseStory.*unknown-ending/);
+  assert.match(output(bad),
+    /FAIL: .*PartnerData\/4\.txt: Data\.value\.EndingKeys\[0\]: no ending key "unknown-ending" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]BaseStory[\\/]ModuleForm\.txt \(module key "BaseStory"\)/);
+});
+
+installTest("partner experiences come only from the module record GetRecordSign reads", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = value => JSON.stringify({ Data: { value } });
+  const partnerFile = join(config, "Game/PartnerData/4.txt");
+  const companion = refs => write(parent, partnerFile, data({ PartnerId: 4, EndingKeys: refs }));
+  // ModuleRecord is what GameHelper.ESLoad reads from the ModuleRecord key. The
+  // Module section is optional here: GetRecordSign never reads it.
+  const moduleForm = ({ key, recordKey, endings, record = true }) => JSON.stringify({
+    ...(key === undefined ? {} : { Module: { value: { ModuleKey: key } } }),
+    ...(record ? { ModuleRecord: { value: {
+      ...(recordKey === undefined ? {} : { ModuleKey: recordKey }), EndingConfig: endings.map(Key => ({ Key })),
+    } } } : {}),
+  });
+  const shippedForm = (folder, contents) => write(assets, join("GameModules", folder, "ModuleForm.txt"), contents);
+  const projectForm = (folder, contents) => write(parent, join(config, "GameModules", folder, "ModuleForm.txt"), contents);
+  const extraConfig = join(installRoot, "3149119351", config);
+  // native-project.ts builds the project form path with "/" separators.
+  const projectFormPath = folder => `Assets/Resources/Config/GameModules/${folder}/ModuleForm.txt`;
+  const ending = async refs => {
+    companion(refs);
+    const result = await run("validate_mod", cwd, parent);
+    return { result, refs: result.details.references.filter(ref => ref.endingKey !== undefined) };
+  };
+
+  // A readable record at the game's path answers the lookup even when the form
+  // carries no Module section: GetRecordSign reads only the ModuleRecord key.
+  shippedForm("BodyOnly", moduleForm({ endings: ["body"] }));
+  const bodyOnly = await ending([{ ModuleKey: "BodyOnly", EndingKey: "body" }]);
+  assert.equal(bodyOnly.result.details.ok, true, output(bodyOnly.result));
+  assert.equal(bodyOnly.refs[0].target, join(assets, "GameModules", "BodyOnly", "ModuleForm.txt"));
+  // The editor also writes the module key into the record, which is the second
+  // place a pinyin folder can be traced to its key.
+  shippedForm("PIANYINMOZU", moduleForm({ recordKey: "偏音模块", endings: ["rec"] }));
+  const recordKey = await ending([{ ModuleKey: "偏音模块", EndingKey: "rec" }]);
+  assert.equal(recordKey.result.details.ok, true, output(recordKey.result));
+  assert.equal(recordKey.refs[0].target, join(assets, "GameModules", "PIANYINMOZU", "ModuleForm.txt"));
+
+  // The installed game's folder is named after the module key, so the form needs
+  // no Module section for this lookup. The project form keeps its module key
+  // because other checks read it.
+  shippedForm("BaseStory", moduleForm({ endings: ["home"] }));
+  projectForm("BaseStory", moduleForm({ key: "BaseStory", endings: ["home", "project-only"] }));
+  projectForm("LocalStory", moduleForm({ key: "LocalStory", endings: ["home"] }));
+  shippedForm("OtherStory", moduleForm({ key: "OtherStory", endings: ["home"] }));
+  const found = await ending([
+    { ModuleKey: "BaseStory", EndingKey: "home" },
+    { ModuleKey: "OtherStory", EndingKey: "home" },
+    { ModuleKey: "LocalStory", EndingKey: "home" },
+  ]);
+  assert.equal(found.result.details.ok, true, output(found.result));
+  assert.deepEqual(found.refs.map(ref => ref.target), [
+    join(assets, "GameModules", "BaseStory", "ModuleForm.txt"),
+    join(assets, "GameModules", "OtherStory", "ModuleForm.txt"),
+    projectFormPath("LocalStory"),
+  ]);
+
+  // GetRecordSign reads the installed game first. A project form with the same
+  // module and ending keys cannot answer the reference or hide a missing ending.
+  const shadowed = await ending([
+    { ModuleKey: "BaseStory", EndingKey: "home" },
+    { ModuleKey: "BaseStory", EndingKey: "project-only" },
+  ]);
+  assert.equal(shadowed.result.details.ok, false, output(shadowed.result));
+  assert.equal(shadowed.refs[0].target, join(assets, "GameModules", "BaseStory", "ModuleForm.txt"));
+  assert.equal(shadowed.refs[1].target, undefined);
+  assert.match(output(shadowed.result),
+    /FAIL: .*EndingKeys\[1\]: no ending key "project-only" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]BaseStory[\\/]ModuleForm\.txt \(module key "BaseStory"\)/);
+
+  // A bundled editor project is an install location, not a GetRecordSign source.
+  write(extraConfig, join("GameModules", "ExtraOnly", "ModuleForm.txt"),
+    moduleForm({ key: "ExtraOnly", endings: ["extra"] }));
+  const bundled = await ending([{ ModuleKey: "ExtraOnly", EndingKey: "extra" }]);
+  assert.equal(bundled.result.details.ok, false, output(bundled.result));
+  assert.equal(bundled.refs[0].target, undefined);
+  assert.match(output(bundled.result),
+    /FAIL: .*EndingKeys\[0\]: no module record for module key "ExtraOnly" in .*GameModules[\\/]ExtraOnly[\\/]ModuleForm\.txt or Assets\/Resources\/Config\/GameModules\/ExtraOnly\/ModuleForm\.txt/);
+  // The same form under the installed game's GameModules is the positive control.
+  shippedForm("ExtraOnly", moduleForm({ key: "ExtraOnly", endings: ["extra"] }));
+  const readable = await ending([{ ModuleKey: "ExtraOnly", EndingKey: "extra" }]);
+  assert.equal(readable.result.details.ok, true, output(readable.result));
+  assert.equal(readable.refs[0].target, join(assets, "GameModules", "ExtraOnly", "ModuleForm.txt"));
+  rmSync(join(assets, "GameModules", "ExtraOnly", "ModuleForm.txt"), { recursive: true, force: true });
+
+  // The same layout as the workshop project: a CJK module key in a pinyin
+  // folder. The folder cannot be computed from the key, so the tool reads the
+  // key the project form records. A bundle-only copy still cannot answer it.
+  projectForm("NIZHUAISHAOHUAN", moduleForm({ key: "逆转召唤", endings: ["老人与海结局TE"] }));
+  const pinyin = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  assert.equal(pinyin.result.details.ok, true, output(pinyin.result));
+  assert.equal(pinyin.refs[0].target, projectFormPath("NIZHUAISHAOHUAN"));
+  // The same module in a bundled editor project is still not a lookup source.
+  write(extraConfig, join("GameModules", "YISHANHUAN", "ModuleForm.txt"),
+    moduleForm({ key: "逆转召唤", endings: ["老人与海结局TE"] }));
+  rmSync(join(parent, config, "GameModules", "NIZHUAISHAOHUAN", "ModuleForm.txt"));
+  const uncomputed = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  assert.equal(uncomputed.result.details.ok, false, output(uncomputed.result));
+  assert.deepEqual(uncomputed.result.details.errors, [], output(uncomputed.result));
+  assert.match(output(uncomputed.result), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.match(output(uncomputed.result),
+    /WARN: .*EndingKeys\[0\]: could not verify module and ending .*ToPinYin\(moduleKey\).*cannot compute the folder name/);
+  assert.equal(uncomputed.refs[0].target, undefined);
+
+  // A form the game would read first cannot be skipped when its text is broken.
+  shippedForm("BaseStory", "{ this is not ES3");
+  const unreadable = await ending([{ ModuleKey: "BaseStory", EndingKey: "home" }]);
+  assert.equal(unreadable.result.details.ok, false, output(unreadable.result));
+  assert.deepEqual(unreadable.result.details.errors, [], output(unreadable.result));
+  assert.match(output(unreadable.result),
+    /WARN: .*EndingKeys\[0\]: could not verify module and ending .*GameModules[\\/]BaseStory[\\/]ModuleForm\.txt could not be read/);
+
+  // Without the installed game, a missing module stays unverified instead of
+  // failing, because the first source is unknown.
+  rmSync(join(cwd, ".gamer-agent.local.json"));
+  const offline = await ending([{ ModuleKey: "NoSuchModule", EndingKey: "home" }]);
+  assert.deepEqual(offline.result.details.errors, [], output(offline.result));
+  assert.match(output(offline.result), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.match(output(offline.result), /could not verify module and ending .*installed game's GameModules could not be read/);
 });
 
 function itemFixture(t, { shipped = true, keyed = true } = {}) {

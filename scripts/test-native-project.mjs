@@ -297,6 +297,84 @@ test("action and condition slots follow the two ES3 readers", async (t) => {
   assert.match(output(missing),
     /^FAIL:.*Design\.value\.Touch\.Opts\[0\]: unknown element __type "GamePlayEvent\.DoesNotExist,Assembly-CSharp"/m);
 
+  // The declared assembly decides whether the type resolves: Type.GetType only
+  // searches the assembly named in __type, and every hierarchy type is declared
+  // in Assembly-CSharp. The class name alone is not a verdict.
+  const wrongAssembly = await validate((design) => {
+    design.Touch.Opts = [{ __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp-firstpass" }];
+  });
+  assert.equal(wrongAssembly.details.ok, false, output(wrongAssembly));
+  assert.match(output(wrongAssembly),
+    /^FAIL:.*Design\.value\.Touch\.Opts\[0\]: element __type "GamePlayEvent\.ShowNarratorOption,Assembly-CSharp-firstpass" names assembly "Assembly-CSharp-firstpass", but "GamePlayEvent\.ShowNarratorOption" is declared in "Assembly-CSharp"/m);
+  assert.match(output(wrongAssembly), /Opts reads List<BaseOption> elements/);
+  const wrongAssemblyCheck = await validate((design) => {
+    design.Check.ConfigChecks = [{ __type: "RecordCheck,Assembly-CSharp-firstpass", Type: 1 }];
+  });
+  assert.equal(wrongAssemblyCheck.details.ok, false, output(wrongAssemblyCheck));
+  assert.match(output(wrongAssemblyCheck),
+    /^FAIL:.*Design\.value\.Check\.ConfigChecks\[0\]: element __type "RecordCheck,Assembly-CSharp-firstpass" names assembly "Assembly-CSharp-firstpass", but "RecordCheck" is declared in "Assembly-CSharp"/m);
+  const swappedBack = await validate((design) => {
+    design.Touch.Opts = [{ __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" }];
+    design.Check.ConfigChecks = [{ __type: "RecordCheck,Assembly-CSharp", Type: 1 }];
+  });
+  assert.equal(swappedBack.details.ok, true, output(swappedBack));
+
+  // A slot element is read by ES3Reader.ReadObject, which calls StartReadObject
+  // before ES3ObjectType.Read. StartReadObject (ES3JSONReader
+  // ReadNullOrCharIgnoreWhitespace('{')) returns true for null and ReadObject then
+  // returns default, so a null element loads as the default value. A scalar or an
+  // array has no object start and fails to load.
+  const shapes = [
+    ["string", "GamePlayEvent.ShowNarratorOption,Assembly-CSharp", /element is a JSON string, not a JSON object/, "Opts"],
+    ["number", 7, /element is a JSON number, not a JSON object/, "ConfigChecks"],
+    ["array", [show], /element is a JSON array, not a JSON object/, "Opts"],
+  ];
+  for (const [label, element, pattern, field] of shapes) {
+    const scalar = await validate((design) => {
+      if (field === "Opts") design.Touch.Opts = [element];
+      else design.Check.ConfigChecks = [element];
+    });
+    assert.equal(scalar.details.ok, false, label + ": " + output(scalar));
+    const path = new RegExp("Design\\.value\\.(?:Touch|Check)\\." + field + "\\[0\\]: " + pattern.source);
+    assert.match(output(scalar), path, label);
+    if (field === "Opts") assert.match(output(scalar), /Expected an object of GamePlayEvent\.BaseOption or a subclass/);
+    else assert.match(output(scalar), /Expected an object of BaseBranchCheck or a subclass/);
+  }
+  // The reader consumes a null element before the element type is read, so both
+  // slot kinds accept it. The game then skips or logs the empty entry at runtime.
+  const nullElements = await validate((design) => {
+    design.Touch.Opts = [null];
+    design.Check.ConfigChecks = [null];
+  });
+  assert.equal(nullElements.details.ok, true, output(nullElements));
+  assert.deepEqual(nullElements.details.errors, [], output(nullElements));
+  // Nothing else may be reported for this input: a new hint or warning must not
+  // slip through this positive case.
+  assert.deepEqual(nullElements.details.warnings, [], output(nullElements));
+
+  // A slot holds a list. An object or a scalar there fails StartReadCollection;
+  // an empty list loads as a list and null loads as null, so both pass here.
+  const objectSlot = await validate((design) => {
+    design.Touch.Opts = { __type: "GamePlayEvent.Check.CheckOption,Assembly-CSharp", ConfigChecks: [check] };
+  });
+  assert.equal(objectSlot.details.ok, false, output(objectSlot));
+  assert.match(output(objectSlot),
+    /^FAIL:.*Design\.value\.Touch\.Opts: Opts is a JSON object, not a JSON array\. .*ES3JSONReader\.StartReadCollection accepts only "\[" or null/m);
+  const objectCheck = await validate((design) => {
+    design.Check.ConfigChecks = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  });
+  assert.equal(objectCheck.details.ok, false, output(objectCheck));
+  assert.match(output(objectCheck), /^FAIL:.*Design\.value\.Check\.ConfigChecks: ConfigChecks is a JSON object, not a JSON array/m);
+  const stringSlot = await validate((design) => {
+    design.Touch.TagChecks = "RecordCheck,Assembly-CSharp";
+  });
+  assert.match(output(stringSlot), /Design\.value\.Touch\.TagChecks: TagChecks is a JSON string, not a JSON array/);
+  const nullSlot = await validate((design) => {
+    design.Touch.Opts = null;
+    design.Check.ConfigChecks = null;
+  });
+  assert.equal(nullSlot.details.ok, true, output(nullSlot));
+
   // SearchRuleModuleRoomOption.Results is declared List<CheckOption>, so its
   // elements without __type still follow the CheckOption reader.
   const implicit = await validate((design) => {

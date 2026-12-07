@@ -367,13 +367,21 @@ export interface ReaderSchema {
   readonly slots: readonly ElementSlot[];
 }
 
-const declaredBases = new Map<string, ElementBase>();
-for (const name of optionTypes) declaredBases.set(name, "BaseOption");
-for (const name of branchCheckTypes) declaredBases.set(name, "BaseBranchCheck");
+// Build 21475384: every type of both hierarchies above is declared in
+// Assembly-CSharp. All 338 names resolve there and none in
+// Assembly-CSharp-firstpass, which has no GamePlayEvent namespace even though it
+// carries the ES3 runtime and the generated reader base classes. The assembly is
+// therefore part of a verdict, not a detail of where the readers live:
+// ES3Reflection.GetType hands the whole __type text to Type.GetType, which
+// searches only the assembly named in that string.
+const hierarchyAssembly = "Assembly-CSharp";
 
-// Build 21475384: ES3Reflection.GetType hands the __type text to Type.GetType, so
-// a verdict needs the type table of its assembly. Only these two assemblies were
-// enumerated for the hierarchies above; any other assembly stays unverified.
+const declaredTypes = new Map<string, { base: ElementBase; assembly: string }>();
+for (const name of optionTypes) declaredTypes.set(name, { base: "BaseOption", assembly: hierarchyAssembly });
+for (const name of branchCheckTypes) declaredTypes.set(name, { base: "BaseBranchCheck", assembly: hierarchyAssembly });
+
+// Only these two assemblies were enumerated for the hierarchies above; a __type
+// that names any other assembly stays unverified instead of passing.
 export const checkedAssemblies: ReadonlySet<string> = new Set([
   "Assembly-CSharp",
   "Assembly-CSharp-firstpass",
@@ -444,24 +452,71 @@ function baseName(base: ElementBase): string {
   return base === "BaseOption" ? "GamePlayEvent.BaseOption" : "BaseBranchCheck";
 }
 
-export interface ElementTypeIssue {
-  /** A checked verdict (error). Unchecked means the element could not be verified (PARTIAL). */
+export interface SlotIssue {
+  /** A checked verdict (error). Unchecked means the value could not be verified (PARTIAL). */
   readonly checked: boolean;
   readonly message: string;
 }
 
-export function elementTypeIssue(
+// Names the JSON shape of a value that reached a slot check. Both checks return
+// early for null and undefined, which the readers accept, so those never arrive.
+function jsonShape(value: unknown): string {
+  if (Array.isArray(value)) return "a JSON array";
+  switch (typeof value) {
+    case "string":
+      return "a JSON string";
+    case "number":
+      return "a JSON number";
+    case "boolean":
+      return "a JSON boolean";
+    default:
+      return "a JSON object";
+  }
+}
+
+// ES3ListType.Read calls ES3JSONReader.StartReadCollection, which accepts only
+// "[" or null. A slot that holds an object or a scalar fails to load; null
+// loads as a null list and is reported nowhere.
+export function slotShapeIssue(value: unknown, slot: ElementSlot, method: string): SlotIssue | undefined {
+  if (value === null || value === undefined || Array.isArray(value)) return undefined;
+  const expected = baseName(slot.base);
+  return {
+    checked: true,
+    message:
+      `${slot.field} is ${jsonShape(value)}, not a JSON array. The reader runs ` +
+      `${slot.field} = reader.Read<List<${slot.base}>>() (${method}), and ES3JSONReader.StartReadCollection ` +
+      `accepts only "[" or null, so this value fails to load. Expected an array of ${expected}.`,
+  };
+}
+
+export function slotElementIssue(
   element: unknown,
   slot: ElementSlot,
   method: string,
-): ElementTypeIssue | undefined {
-  if (!element || typeof element !== "object" || Array.isArray(element)) return undefined;
+): SlotIssue | undefined {
+  const expected = baseName(slot.base);
+  const slotText = `${slot.field} reads List<${slot.base}> elements (${method})`;
+  // ES3ListType.Read takes each element with reader.Read<object>(elementType),
+  // which runs ES3Reader.ReadObject<T>. ReadObject calls StartReadObject() first;
+  // ES3JSONReader.StartReadObject is ReadNullOrCharIgnoreWhitespace('{'), which
+  // returns true for null, and ReadObject then returns default. A null element is
+  // therefore read as the default value and never enters ES3ObjectType.Read.
+  if (element === null || element === undefined) return undefined;
+  // A scalar or an array is neither "{" nor null, so StartReadObject throws
+  // before the element type is read.
+  if (typeof element !== "object" || Array.isArray(element)) {
+    return {
+      checked: true,
+      message:
+        `element is ${jsonShape(element)}, not a JSON object. ${slotText} through ES3Reader.ReadObject, ` +
+        `whose StartReadObject accepts only "{" or null, so this value fails to load. ` +
+        `Expected an object of ${expected} or a subclass.`,
+    };
+  }
   const typeText = (element as Record<string, unknown>).__type;
   // ES3 reads an element without __type as the declared base instance.
   if (typeof typeText !== "string" || !typeText.trim()) return undefined;
   const { name, assembly } = splitTypeName(typeText);
-  const expected = baseName(slot.base);
-  const slotText = `${slot.field} reads List<${slot.base}> elements (${method})`;
   if (!assembly) {
     return {
       checked: false,
@@ -478,13 +533,23 @@ export function elementTypeIssue(
         `so its element type could not be verified. ${slotText}. Expected ${expected}.`,
     };
   }
-  const actual = declaredBases.get(name);
-  if (actual === slot.base) return undefined;
-  if (actual) {
+  const declared = declaredTypes.get(name);
+  if (declared && declared.assembly !== assembly) {
     return {
       checked: true,
       message:
-        `element __type ${JSON.stringify(typeText)} is a ${actual} type, not the expected ${expected}. ${slotText}.`,
+        `element __type ${JSON.stringify(typeText)} names assembly ${JSON.stringify(assembly)}, but ` +
+        `${JSON.stringify(name)} is declared in ${JSON.stringify(declared.assembly)}. ES3Reflection.GetType ` +
+        `resolves __type with Type.GetType, which searches the named assembly only, so this element fails ` +
+        `to load. ${slotText}. Expected ${expected}.`,
+    };
+  }
+  if (declared?.base === slot.base) return undefined;
+  if (declared) {
+    return {
+      checked: true,
+      message:
+        `element __type ${JSON.stringify(typeText)} is a ${declared.base} type, not the expected ${expected}. ${slotText}.`,
     };
   }
   return {

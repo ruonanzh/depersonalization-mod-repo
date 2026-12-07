@@ -19,7 +19,11 @@
 
 `validate_mod` 按表检查原生加载键。法术和特质需要 `Data.value`。查职业起始物品、发放或扣除物品、特质习得法术和解锁伙伴时，工具按对应表的记录 ID 核对当前工程、游戏本体和已识别的随包工程。匹配的引用方和目标文件在结果的 `details.references` 中。原件无法读取且当前工程也无法确认目标时，结果为 `PARTIAL`。
 
-动作槽和条件槽按游戏读取器核对元素基类。读取方法为 `ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject` 和 `ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject`。前者把 `Opts` 读成 `List<BaseOption>`，把 `TagChecks` 读成 `List<BaseBranchCheck>`；后者把 `ConfigChecks` 读成 `List<BaseBranchCheck>`，把 `ConfigSuccessOpts` 和 `ConfigFailOpts` 读成 `List<BaseOption>`。元素类型放错时报工程文件、完整字段路径和下标、实际 `__type` 和预期基类。读取器跳过的字段不按动作或引用处理。省略 `__type` 的元素由声明基类读取，因此通过。`__type` 指向未核对程序集时，该项记为未核对并返回 `PARTIAL`。
+动作槽和条件槽按游戏读取器核对元素基类。读取方法为 `ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject` 和 `ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject`。前者把 `Opts` 读成 `List<BaseOption>`，把 `TagChecks` 读成 `List<BaseBranchCheck>`；后者把 `ConfigChecks` 读成 `List<BaseBranchCheck>`，把 `ConfigSuccessOpts` 和 `ConfigFailOpts` 读成 `List<BaseOption>`。元素类型放错时报工程文件、完整字段路径和下标、实际 `__type` 和预期基类。读取器跳过的字段不按动作或引用处理。省略 `__type` 的元素由声明基类读取，因此通过。
+
+`__type` 先按声明的程序集解析，再核对元素基类。本构建的 338 个层级类型全部声明在 `Assembly-CSharp`。`ES3Reflection.GetType` 把整串 `__type` 交给 `Type.GetType`，只在字符串声明的程序集内查找，因此该类名配上另一个已核对程序集时读取失败，工具报错并写出类名、声明程序集和该类的实际程序集。程序集不在已核对范围内时，该项记为未核对并返回 `PARTIAL`。
+
+槽位本身和列表元素分别校验形状。槽位必须是数组或 `null`：`ES3JSONReader.StartReadCollection` 只接受 `[` 或 `null`。槽位为 `null` 时 `ES3ListType.Read` 返回 `null`，本项检查通过；消费侧先判 `null`（`BattleHelper.TriggerOpts`、`BattleHelper.TriggerChecks`），`null` 与空列表不是同一个值；对象或标量代替数组时报出该槽位。元素按 `ES3Reader.ReadObject` 读取：它先调 `StartReadObject`，该方法只接受 `{` 或 `null`。`null` 元素在此返回默认值，不进入 `ES3ObjectType.Read`，因此通过本项检查；标量或数组在此读取失败。元素的诊断给出槽位路径和元素下标。
 
 任务推进动作、地图节点的固定目标房间和结算动作按所属剧情查。伙伴经历按模块键和结局键一起查。不同结局文本或不同结局键共用同一收录标题时，工具指出两处位置。相同结局从多个入口触发、或同一段文字分成不同页，均可通过这一项。
 

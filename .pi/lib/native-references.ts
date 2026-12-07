@@ -4,10 +4,11 @@ import { object, parseEs3 } from "./room-design";
 import { itemEffectiveId } from "./item-id";
 import {
   declaredElementTypes,
-  elementTypeIssue,
   readerSchemas,
+  slotElementIssue,
+  slotShapeIssue,
   splitTypeName,
-  type ElementTypeIssue,
+  type SlotIssue,
 } from "./native-element-types";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
 
@@ -35,7 +36,7 @@ export function visitRecords(
   value: unknown,
   path: string,
   visit: (row: Row, path: string) => void,
-  onElementIssue?: (issue: ElementTypeIssue, path: string) => void,
+  onSlotIssue?: (issue: SlotIssue, path: string) => void,
 ) {
   // The two readers in native-element-types.ts skip properties that are not in
   // their switch, so actions behind those properties never reach the game.
@@ -53,16 +54,19 @@ export function visitRecords(
     for (const [key, child] of Object.entries(row)) {
       if (schema && !schema.fields.has(key)) continue;
       const slot = schema?.slots.find((entry) => entry.field === key);
-      if (slot && Array.isArray(child)) {
-        child.forEach((element, i) => {
-          const location = path + "." + key + "[" + i + "]";
-          if (onElementIssue) {
-            const issue = elementTypeIssue(element, slot, schema!.method);
-            if (issue) onElementIssue(issue, location);
-          }
-          walk(element, location);
-        });
-        continue;
+      if (slot) {
+        // The list itself first, then each element the reader takes from it.
+        const shape = slotShapeIssue(child, slot, schema!.method);
+        if (shape) onSlotIssue?.(shape, path + "." + key);
+        if (Array.isArray(child)) {
+          child.forEach((element, i) => {
+            const location = path + "." + key + "[" + i + "]";
+            const issue = slotElementIssue(element, slot, schema!.method);
+            if (issue) onSlotIssue?.(issue, location);
+            walk(element, location);
+          });
+          continue;
+        }
       }
       if (child && typeof child === "object") {
         walk(child, path + "." + key, declaredFields?.[key]);

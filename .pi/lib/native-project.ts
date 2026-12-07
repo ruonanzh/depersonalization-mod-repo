@@ -188,10 +188,6 @@ function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
   return registrations;
 }
 
-function roomReferences(module: Es3Object): Set<string> {
-  return new Set(roomRegistrations(module).keys());
-}
-
 const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 
 async function checkItemIconSize(root: string, path: string, report: Report) {
@@ -499,9 +495,20 @@ export async function validateProject(
         );
       }
     }
-    for (const key of roomReferences(module)) {
+    for (const [key, owners] of roomRegistrations(module)) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);
+        continue;
+      }
+      // A stage entry can name the module that holds the room file. This check
+      // reads only this module's Room directory, so a key registered elsewhere
+      // stays unverified instead of being reported missing here.
+      const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
+      if (foreign) {
+        report.partial = true;
+        report.warnings.push(
+          `${formPath}: could not verify room reference ${JSON.stringify(key)} because its registration names module ${JSON.stringify(foreign)}; this check did not read that module's room files.`,
+        );
         continue;
       }
       const found = editorTransliterates(key) ? knownRoomKeys.has(key) || opaqueRoom : knownRoomFiles.has(`${key}.txt`);

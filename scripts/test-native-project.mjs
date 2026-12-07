@@ -1270,9 +1270,10 @@ test("a map target needs a module registration, not just a room file", async (t)
   assert.match(output(missingFile),
     /EnterRoomOpt\.RoomKey: map target room "Second" is registered, but .*\/Room\/Second\.txt does not exist/);
 
-  // A stage entry can name another module. This check does not read that
-  // module's room files, so the result stays unverified instead of failing.
-  write(parent, second, mapRoomText("Second", []));
+  // A stage entry can name another module. The room file lives in that module's
+  // folder. This check does not read other module folders, so both the map
+  // target and the room reference stay unverified instead of failing.
+  write(parent, join(config, "GameModules", "Original", "Room", "Second.txt"), mapRoomText("Second", []));
   write(parent, modulePath, JSON.stringify({
     Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
       __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
@@ -1284,8 +1285,20 @@ test("a map target needs a module registration, not just a room file", async (t)
   }));
   const foreignRoom = await validate();
   assert.deepEqual(foreignRoom.details.errors, [], output(foreignRoom));
+  assert.equal(foreignRoom.details.ok, false, output(foreignRoom));
+  assert.match(output(foreignRoom), /PARTIAL:/);
   assert.ok(foreignRoom.details.warnings.some(warning =>
     warning.includes("map target room \"Second\" has a room file, because its registration names module \"Original\"")), output(foreignRoom));
+  assert.ok(foreignRoom.details.warnings.some(warning =>
+    warning.includes("could not verify room reference \"Second\" because its registration names module \"Original\"")), output(foreignRoom));
+
+  // A local copy does not change the verdict: the registration still names
+  // another module, so the reference stays unverified.
+  write(parent, second, mapRoomText("Second", []));
+  const foreignDuplicate = await validate();
+  assert.deepEqual(foreignDuplicate.details.errors, [], output(foreignDuplicate));
+  assert.equal(foreignDuplicate.details.ok, false, output(foreignDuplicate));
+  assert.match(output(foreignDuplicate), /PARTIAL:/);
 });
 
 test("a map target resolves a registered room whose file keeps another RoomKey", async (t) => {

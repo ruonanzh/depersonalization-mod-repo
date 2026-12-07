@@ -1,6 +1,7 @@
 import { findRoomContent } from "../tools/find-room-content.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs, {
   cpSync,
   existsSync,
@@ -94,6 +95,9 @@ function form(parent, roomKey = "WaitingRoom") {
 function fixture(t, { populate = true, modName = "night_train" } = {}) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "depersonal-native-")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  // Runs without a stand-in game use the machine's generated table (or none), so
+  // the path set by an earlier fixture cannot leak into them.
+  delete process.env.DEPERSONAL_PINYIN_TABLE;
   const parent = join(cwd, "your_mods", modName);
   mkdirSync(parent, { recursive: true });
   if (populate) {
@@ -120,16 +124,46 @@ function installFixture(t, options) {
   const targetDir = join(installRoot, basename(parent));
   write(gameDir, isMac ? "Depersonalization.app/Contents/Info.plist" : "Depersonalization-Release.exe", "");
   write(dataDir, join("Managed", "Assembly-CSharp.dll"), "");
+  const managedDir = join(dataDir, "Managed");
+  writeFileSync(join(managedDir, "PinYinConverterCore.dll"), pinyinDll);
+  const pinyinTable = join(cwd, "pinyin", "table.txt");
+  writePinyinTable(pinyinTable, pinyinDll);
+  process.env.DEPERSONAL_PINYIN_TABLE = pinyinTable;
   mkdirSync(join(assets, "Game"), { recursive: true });
   write(cwd, "mod-repo.json", JSON.stringify({
     ...gameRepoConfig,
     game: { ...gameRepoConfig.game, installDirHint: { windows: gameDir, mac: gameDir } },
   }));
   write(cwd, ".gamer-agent.local.json", JSON.stringify({ gameDir }));
-  return { cwd, parent, gameDir, installRoot, targetDir };
+  return { cwd, parent, gameDir, managedDir, pinyinTable, installRoot, targetDir };
 }
 
 const installTest = process.platform === "win32" || process.platform === "darwin" ? test : test.skip;
+
+// The pinyin table is local data generated from the installed game, so no table
+// lives in the repository. The offline tests build a tiny table from the same
+// characters the fixtures use and bind it to a stand-in PinYinConverterCore.dll.
+const pinyinDll = Buffer.from("PinYinConverterCore.dll stand-in for the offline tests\n", "utf8");
+const pinyinSyllables = [
+  ["NI", "逆"], ["ZHUAI", "转"], ["SHAO", "召"], ["HUAN", "唤"],
+  ["PIAN", "偏"], ["YIN", "音"], ["MO", "模"], ["KUAI", "块"],
+];
+function writePinyinTable(path, dll) {
+  const characters = pinyinSyllables.map(([, glyphs]) => glyphs).join("");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, [
+    "# Fixture pinyin table for the offline tests: only the characters they use.",
+    "# One line per syllable, like the file tools/pinyin-table.ps1 writes.",
+    "version=fixture",
+    "sha256=" + createHash("sha256").update(dll).digest("hex"),
+    "bytes=" + dll.length,
+    "range=4E00-9FBB",
+    "characters=" + characters.length,
+    "missing=1",
+    ...pinyinSyllables.map(([syllable, glyphs]) => syllable + ":" + glyphs),
+    "",
+  ].join("\n"));
+}
 
 function run(name, cwd, modDir, bound, gameHelper = false) {
   const entries = [];
@@ -458,12 +492,12 @@ installTest("partner experiences come only from the module record GetRecordSign 
   const bodyOnly = await ending([{ ModuleKey: "BodyOnly", EndingKey: "body" }]);
   assert.equal(bodyOnly.result.details.ok, true, output(bodyOnly.result));
   assert.equal(bodyOnly.refs[0].target, join(assets, "GameModules", "BodyOnly", "ModuleForm.txt"));
-  // The editor also writes the module key into the record, which is the second
-  // place a pinyin folder can be traced to its key.
-  shippedForm("PIANYINMOZU", moduleForm({ recordKey: "偏音模块", endings: ["rec"] }));
+  // The editor names a pinyin folder after ToPinYin(moduleKey). A shipped form
+  // states that key only in its record, and the folder name is still computed.
+  shippedForm("PIANYINMOKUAI", moduleForm({ recordKey: "偏音模块", endings: ["rec"] }));
   const recordKey = await ending([{ ModuleKey: "偏音模块", EndingKey: "rec" }]);
   assert.equal(recordKey.result.details.ok, true, output(recordKey.result));
-  assert.equal(recordKey.refs[0].target, join(assets, "GameModules", "PIANYINMOZU", "ModuleForm.txt"));
+  assert.equal(recordKey.refs[0].target, join(assets, "GameModules", "PIANYINMOKUAI", "ModuleForm.txt"));
 
   // The installed game's folder is named after the module key, so the form needs
   // no Module section for this lookup. The project form keeps its module key
@@ -512,23 +546,52 @@ installTest("partner experiences come only from the module record GetRecordSign 
   rmSync(join(assets, "GameModules", "ExtraOnly", "ModuleForm.txt"), { recursive: true, force: true });
 
   // The same layout as the workshop project: a CJK module key in a pinyin
-  // folder. The folder cannot be computed from the key, so the tool reads the
-  // key the project form records. A bundle-only copy still cannot answer it.
+  // folder. GetRecordSign builds that folder with ToPinYin, so the tool computes
+  // the name instead of trusting the key a form records.
   projectForm("NIZHUAISHAOHUAN", moduleForm({ key: "逆转召唤", endings: ["老人与海结局TE"] }));
   const pinyin = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
   assert.equal(pinyin.result.details.ok, true, output(pinyin.result));
   assert.equal(pinyin.refs[0].target, projectFormPath("NIZHUAISHAOHUAN"));
-  // The same module in a bundled editor project is still not a lookup source.
-  write(extraConfig, join("GameModules", "YISHANHUAN", "ModuleForm.txt"),
+
+  // Renaming the folder moves the form away from the name GetRecordSign builds,
+  // so the experience is dropped even though a form still records the key.
+  renameSync(join(parent, config, "GameModules", "NIZHUAISHAOHUAN"),
+    join(parent, config, "GameModules", "NIZHUAISHAOHUANX"));
+  const renamed = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  assert.equal(renamed.result.details.ok, false, output(renamed.result));
+  assert.equal(renamed.refs[0].target, undefined);
+  assert.doesNotMatch(output(renamed.result), /PARTIAL:/, output(renamed.result));
+  assert.match(output(renamed.result),
+    /FAIL: .*EndingKeys\[0\]: module key "逆转召唤" is recorded in .*GameModules[\\/]NIZHUAISHAOHUANX[\\/]ModuleForm\.txt, whose folder is "NIZHUAISHAOHUANX", but GetRecordSign reads ToPinYin\(moduleKey\) = "NIZHUAISHAOHUAN"/);
+  assert.match(output(renamed.result),
+    /FAIL: .*GameModules[\\/]NIZHUAISHAOHUANX[\\/]ModuleForm\.txt: module key "逆转召唤" does not match its directory name "NIZHUAISHAOHUANX"; ToPinYin\(moduleKey\) is "NIZHUAISHAOHUAN"/);
+  renameSync(join(parent, config, "GameModules", "NIZHUAISHAOHUANX"),
+    join(parent, config, "GameModules", "NIZHUAISHAOHUAN"));
+  const restored = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  assert.equal(restored.result.details.ok, true, output(restored.result));
+  assert.equal(restored.refs[0].target, projectFormPath("NIZHUAISHAOHUAN"));
+
+  // The same module in a bundled editor project is still not a lookup source,
+  // even under the folder name ToPinYin builds.
+  write(extraConfig, join("GameModules", "NIZHUAISHAOHUAN", "ModuleForm.txt"),
     moduleForm({ key: "逆转召唤", endings: ["老人与海结局TE"] }));
-  rmSync(join(parent, config, "GameModules", "NIZHUAISHAOHUAN", "ModuleForm.txt"));
-  const uncomputed = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
-  assert.equal(uncomputed.result.details.ok, false, output(uncomputed.result));
-  assert.deepEqual(uncomputed.result.details.errors, [], output(uncomputed.result));
-  assert.match(output(uncomputed.result), /PARTIAL: Some ES3 keys could not be checked/);
-  assert.match(output(uncomputed.result),
-    /WARN: .*EndingKeys\[0\]: could not verify module and ending .*ToPinYin\(moduleKey\).*cannot compute the folder name/);
-  assert.equal(uncomputed.refs[0].target, undefined);
+  rmSync(join(parent, config, "GameModules", "NIZHUAISHAOHUAN"), { recursive: true, force: true });
+  const bundledOnly = await ending([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  assert.equal(bundledOnly.result.details.ok, false, output(bundledOnly.result));
+  assert.equal(bundledOnly.refs[0].target, undefined);
+  assert.match(output(bundledOnly.result),
+    /FAIL: .*EndingKeys\[0\]: no module record for module key "逆转召唤" in .*GameModules[\\/]NIZHUAISHAOHUAN[\\/]ModuleForm\.txt or Assets\/Resources\/Config\/GameModules\/NIZHUAISHAOHUAN\/ModuleForm\.txt/);
+
+  // A character the game's pinyin converter has no entry for leaves the folder
+  // name unknown, so the experience stays unverified instead of failing.
+  const gap = "\u4e12";
+  const unconvertible = await ending([{ ModuleKey: gap + "故事", EndingKey: "home" }]);
+  assert.equal(unconvertible.result.details.ok, false, output(unconvertible.result));
+  assert.equal(unconvertible.refs[0].target, undefined);
+  assert.deepEqual(unconvertible.result.details.errors, [], output(unconvertible.result));
+  assert.match(output(unconvertible.result), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.match(output(unconvertible.result),
+    /WARN: .*EndingKeys\[0\]: could not verify module and ending .*has no entry for .* \(U\+4E12\), so the folder name cannot be computed\./);
 
   // A form the game would read first cannot be skipped when its text is broken.
   shippedForm("BaseStory", "{ this is not ES3");
@@ -545,6 +608,98 @@ installTest("partner experiences come only from the module record GetRecordSign 
   assert.deepEqual(offline.result.details.errors, [], output(offline.result));
   assert.match(output(offline.result), /PARTIAL: Some ES3 keys could not be checked/);
   assert.match(output(offline.result), /could not verify module and ending .*installed game's GameModules could not be read/);
+});
+
+installTest("module folders follow the pinyin the game builds, not the key a form records", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const partner = refs => write(parent, join(config, "Game/PartnerData/4.txt"),
+    JSON.stringify({ Data: { value: { PartnerId: 4, EndingKeys: refs } } }));
+  const partnerRefs = result => result.details.references.filter(ref => ref.endingKey !== undefined);
+  partner([{ ModuleKey: "逆转召唤", EndingKey: "老人与海结局TE" }]);
+  // The game reads Pinyins[0] of each character, so 转 yields ZHUAI before ZHUAN.
+  const shipped = join(assets, "GameModules", "NIZHUAISHAOHUAN");
+  write(assets, join("GameModules", "NIZHUAISHAOHUAN", "ModuleForm.txt"),
+    JSON.stringify({ ModuleRecord: { value: { ModuleKey: "逆转召唤", EndingConfig: [{ Key: "老人与海结局TE" }] } } }));
+  const found = await run("validate_mod", cwd, parent);
+  assert.equal(found.details.ok, true, output(found));
+  assert.equal(partnerRefs(found)[0].target, join(shipped, "ModuleForm.txt"));
+
+  // A renamed folder no longer holds the name GetRecordSign builds, even though
+  // the record still names the key.
+  renameSync(shipped, join(assets, "GameModules", "NIZHUAISHAOHUANX"));
+  const renamed = await run("validate_mod", cwd, parent);
+  assert.equal(renamed.details.ok, false, output(renamed));
+  assert.equal(partnerRefs(renamed)[0].target, undefined);
+  assert.doesNotMatch(output(renamed), /PARTIAL:/, output(renamed));
+  assert.match(output(renamed),
+    /FAIL: .*EndingKeys\[0\]: module key "逆转召唤" is recorded in .*NIZHUAISHAOHUANX[\\/]ModuleForm\.txt, whose folder is "NIZHUAISHAOHUANX", but GetRecordSign reads ToPinYin\(moduleKey\) = "NIZHUAISHAOHUAN"/);
+
+  // A folder named with the common reading of the key is wrong as well: the
+  // game takes the first pinyin its library lists, not any transcription.
+  renameSync(join(assets, "GameModules", "NIZHUAISHAOHUANX"), join(assets, "GameModules", "NIZHUANZHAOHUAN"));
+  const transcribed = await run("validate_mod", cwd, parent);
+  assert.equal(transcribed.details.ok, false, output(transcribed));
+  assert.equal(partnerRefs(transcribed)[0].target, undefined);
+  assert.match(output(transcribed),
+    /FAIL: .*whose folder is "NIZHUANZHAOHUAN", but GetRecordSign reads ToPinYin\(moduleKey\) = "NIZHUAISHAOHUAN"/);
+
+  renameSync(join(assets, "GameModules", "NIZHUANZHAOHUAN"), shipped);
+  const restored = await run("validate_mod", cwd, parent);
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.equal(partnerRefs(restored)[0].target, join(shipped, "ModuleForm.txt"));
+});
+
+installTest("a missing or stale pinyin table leaves module folders unverified", async t => {
+  const { cwd, parent, managedDir, pinyinTable, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const dllPath = join(managedDir, "PinYinConverterCore.dll");
+  write(parent, join(config, "Game/PartnerData/4.txt"), JSON.stringify({ Data: { value: {
+    PartnerId: 4, EndingKeys: [{ ModuleKey: "逆转召唤", EndingKey: "home" }],
+  } } }));
+  write(parent, join(config, "GameModules/NIZHUAISHAOHUAN/ModuleForm.txt"), JSON.stringify({
+    Module: { value: { ModuleKey: "逆转召唤" } },
+    ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } },
+  }));
+  // A readable shipped source keeps the game side complete, so the local pinyin
+  // table is the only input the degraded runs lack.
+  write(assets, "GameModules/Station/ModuleForm.txt",
+    JSON.stringify({ ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } } }));
+
+  const good = await run("validate_mod", cwd, parent);
+  assert.equal(good.details.ok, true, output(good));
+
+  // The table is local data, so deleting it must not break the extension: the
+  // folder name stays unknown, the run is PARTIAL, and the tool prints the
+  // command that rebuilds the table from the installed game.
+  rmSync(pinyinTable);
+  const missing = await run("validate_mod", cwd, parent);
+  assert.equal(missing.details.ok, false, output(missing));
+  assert.deepEqual(missing.details.errors, [], output(missing));
+  assert.match(output(missing), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.match(output(missing),
+    /WARN: .*could not verify module folder names, because the pinyin table is missing\. Generate it with: powershell -NoProfile -File tools\/pinyin-table\.ps1 -ManagedDir ".*Managed" -OutFile ".*table\.txt"/);
+
+  // A table generated for another game build is stale: the fingerprint it records
+  // no longer matches the installed DLL, so the run is PARTIAL as well.
+  writePinyinTable(pinyinTable, pinyinDll);
+  writeFileSync(dllPath, Buffer.from(pinyinDll.toString("utf8").replace("stand-in", "updated stand-in"), "utf8"));
+  const stale = await run("validate_mod", cwd, parent);
+  assert.equal(stale.details.ok, false, output(stale));
+  assert.deepEqual(stale.details.errors, [], output(stale));
+  assert.match(output(stale), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.match(output(stale),
+    /WARN: .*could not verify module folder names, because the pinyin table records PinYinConverterCore\.dll fixture with SHA-256 [0-9a-f]{64} \(\d+ bytes\), but the installed game has SHA-256 [0-9a-f]{64} \(\d+ bytes\)\. Regenerate it with: powershell/);
+
+  // Restoring the DLL makes the same project pass again: neither degraded run
+  // changed the project files.
+  writeFileSync(dllPath, pinyinDll);
+  const restored = await run("validate_mod", cwd, parent);
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.equal(
+    restored.details.references.filter(ref => ref.endingKey !== undefined)[0].target,
+    "Assets/Resources/Config/GameModules/NIZHUAISHAOHUAN/ModuleForm.txt",
+  );
 });
 
 function itemFixture(t, { shipped = true, keyed = true } = {}) {

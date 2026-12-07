@@ -67,7 +67,7 @@ export default function (pi: ExtensionAPI) {
       const configured = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
       try {
         const manifest = await projectTree(parent, signal);
-        const report = await validateProject(parent, manifest, signal, configured?.ok ? configured.streamingAssets : undefined);
+        const report = await validateProject(parent, manifest, signal, configured?.ok ? configured.streamingAssets : undefined, configured?.ok ? configured.managedDir : undefined);
         if (report.errors.length)
           return failure("INVALID_PROJECT", reportText(report, PROJECT_NEXT));
       } catch (error) {

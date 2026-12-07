@@ -29,7 +29,7 @@ export default function (pi: ExtensionAPI) {
       try {
         const entries = await projectTree(parent, signal);
         const game = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
-        const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined);
+        const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
         const ok = !report.errors.length && !report.partial;
         const ending = report.errors.length
           ? "NEXT: Correct the reported project paths or keys, then run validate_mod again."

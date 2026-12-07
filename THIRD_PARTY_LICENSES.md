@@ -6,6 +6,7 @@
 | `tools/api-probe/lib/ICSharpCode.Decompiler.dll` | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | 11.1.0.9782 | MIT |
 | `tools/api-probe/lib/System.Reflection.Metadata.dll` | [System.Reflection.Metadata](https://github.com/dotnet/runtime) | 9.0.0.0 | MIT |
 | `tools/api-probe/lib/System.Collections.Immutable.dll` | [System.Collections.Immutable](https://github.com/dotnet/runtime) | 9.0.0.0 | MIT |
+| `tools/pinyin-table.ps1` | 从游戏安装目录的 `PinYinConverterCore.dll` 提取字符首条拼音的生成脚本（该 DLL 是 `Microsoft.International.Converters.PinYinConverter` 的 .NET Core 移植，版本 1.0.2.0） | 生成自 Windows Steam 构建 `21475384`，SHA-256 `bf048b88e3735b01dabe606df07644cdbfaef42a13180eac82c2bf3276c5ef08` | DLL 内未声明许可；该包是 Microsoft Visual Studio International Pack 1.0 SR1 的移植，见 [NuGet 页面](https://www.nuget.org/packages/PinYinConverterCore/)。本仓不存生成的字符数据；脚本在各玩家的安装游戏上写本机文件 `~/.gamer-agent-pi/pinyin/table.txt`，供目录名核对，不入库、不上传。 |
 
 ICSharpCode.Decompiler © 2011–2026 AlphaSierraPapa
 

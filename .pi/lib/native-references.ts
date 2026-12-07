@@ -11,6 +11,13 @@ import {
   type SlotIssue,
 } from "./native-element-types";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
+import {
+  editorTransliterates,
+  notePinyinUnavailable,
+  toPinYin,
+  unconvertibleCharacter,
+  type PinyinTableState,
+} from "./pinyin";
 
 type Row = Record<string, unknown>;
 type Findings = { errors: string[]; warnings: string[]; partial: boolean };
@@ -21,18 +28,15 @@ type EndingIndex = Map<string, string>;
 type ModuleForm = { file: string; endings: EndingIndex | "absent" | "unreadable" };
 type ModuleForms = {
   folders: Map<string, ModuleForm>;
-  // Declared module keys, from the form and its record. Used to locate the
-  // pinyin folder of a key whose own romanization this tool cannot compute.
+  // Declared module keys, from the form and its record. Used to report a form
+  // whose folder is not the name GetRecordSign builds.
   byKey: Map<string, string>;
-  unreadable: number;
 };
 type ModuleSource = { forms: ModuleForms; dir?: string };
 
 // GameHelper.CheckStrExitCN tests char[0]; ToPinYin then rewrites the key and the
-// editor names the module folder after the result.
-export function editorTransliterates(key: string): boolean {
-  return /^[\u4e00-\u9fbb]/.test(key);
-}
+// editor names the module folder after the result. toPinYin replays that rewrite
+// with the pinyin table the game ships.
 const targetIds = { Item: "ItemId", Magic: "Id", PartnerData: "PartnerId" } as const;
 type TargetTable = keyof typeof targetIds;
 export type TableReference = { source: string; table: TargetTable; id: number; target?: string };
@@ -109,10 +113,15 @@ function recordId(table: TargetTable, record: Row | undefined) {
 export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
-  private localForms: ModuleForms = { folders: new Map(), byKey: new Map(), unreadable: 0 };
+  private localForms: ModuleForms = { folders: new Map(), byKey: new Map() };
   private moduleDir = "Assets/Resources/Config/GameModules";
   private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
   private opaque = new Set<string>();
+  private pinyin: PinyinTableState;
+
+  constructor(pinyin: PinyinTableState) {
+    this.pinyin = pinyin;
+  }
 
   registerModuleDir(directory: string) {
     this.moduleDir = directory.replaceAll("\\", "/").replace(/\/+$/, "");
@@ -130,7 +139,6 @@ export class TableChecks {
     let endings: ModuleForm["endings"];
     if (!form || (record && !config)) {
       endings = "unreadable";
-      source.unreadable++;
     } else if (!record) {
       endings = "absent";
     } else {
@@ -251,7 +259,7 @@ export class TableChecks {
   }
 
   private async readShippedForms(dir: string, signal?: AbortSignal) {
-    const forms: ModuleForms = { folders: new Map(), byKey: new Map(), unreadable: 0 };
+    const forms: ModuleForms = { folders: new Map(), byKey: new Map() };
     let complete = true;
     try {
       for (const folder of await readdir(dir, { withFileTypes: true })) {
@@ -287,32 +295,41 @@ export class TableChecks {
     if (!this.partnerEndings.length) return;
     const shippedDir = assets ? join(assets, "GameModules") : undefined;
     let complete = Boolean(shippedDir);
-    const shipped: ModuleSource = { forms: { folders: new Map(), byKey: new Map(), unreadable: 0 }, dir: shippedDir };
+    const shipped: ModuleSource = { forms: { folders: new Map(), byKey: new Map() }, dir: shippedDir };
     if (shippedDir) {
       const read = await this.readShippedForms(shippedDir, signal);
       shipped.forms = read.forms;
       complete = read.complete;
     }
     const project: ModuleSource = { forms: this.localForms, dir: undefined };
+    const table = this.pinyin.ok ? this.pinyin.first : undefined;
     for (const ref of this.partnerEndings) {
-      const transliterated = editorTransliterates(ref.moduleKey);
+      // GetRecordSign builds the folder name with ToPinYin: the key itself, or the
+      // pinyin of a key that starts with a CJK ideograph. Undefined means the
+      // folder name is unknown: the game's converter has no entry for one of the
+      // characters, or the local pinyin table is missing or does not match the
+      // installed DLL. Either way the lookup stays unverified.
+      const folderName = table
+        ? toPinYin(table, ref.moduleKey)
+        : editorTransliterates(ref.moduleKey)
+          ? undefined
+          : ref.moduleKey;
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
       const searched: string[] = [];
       let unreadable: string | undefined;
       let recordWithoutEnding: string | undefined;
-      let uncomputable = false;
+      let recordedElsewhere: { folder: string; form: string } | undefined;
       for (const source of [shipped, project]) {
-        // The folder is the module key, or its pinyin when the key starts with a
-        // CJK ideograph. This tool has no pinyin table, so a pinyin folder is
-        // found by the module key its form records.
-        const folder = transliterated ? source.forms.byKey.get(ref.moduleKey) : ref.moduleKey;
-        if (!folder) {
-          uncomputable ||= transliterated;
-          continue;
-        }
-        const form = source.forms.folders.get(folder.toLowerCase());
+        if (folderName === undefined) break;
+        const form = source.forms.folders.get(folderName.toLowerCase());
         if (!form) {
-          searched.push(this.moduleFormPath(source, folder));
+          searched.push(this.moduleFormPath(source, folderName));
+          // A form that records this key under another folder cannot answer the
+          // lookup: the game never reads that folder for this key.
+          const recorded = source.forms.byKey.get(ref.moduleKey);
+          const recordedForm = recorded && source.forms.folders.get(recorded.toLowerCase());
+          if (recorded && recordedForm && recorded.toLowerCase() !== folderName.toLowerCase())
+            recordedElsewhere ??= { folder: recorded, form: recordedForm.file };
           continue;
         }
         if (form.endings === "unreadable") {
@@ -332,15 +349,20 @@ export class TableChecks {
       if (unreadable) {
         report.partial = true;
         report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
+      } else if (folderName === undefined && !table) {
+        if (!this.pinyin.ok) notePinyinUnavailable(report, this.pinyin);
       } else if (!complete) {
         report.partial = true;
         report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
       } else if (recordWithoutEnding) {
         report.errors.push(ref.source + ": no ending key " + JSON.stringify(ref.endingKey) + " in ModuleRecord.value.EndingConfig of " + recordWithoutEnding + " (module key " + JSON.stringify(ref.moduleKey) + "). PartnerLibraryData.Init keeps only this module record, so the experience is dropped.");
-      } else if (uncomputable) {
-        const unreadableForms = shipped.forms.unreadable + project.forms.unreadable;
+      } else if (recordedElsewhere) {
+        report.errors.push(ref.source + ": module key " + JSON.stringify(ref.moduleKey) + " is recorded in " + recordedElsewhere.form + ", whose folder is " + JSON.stringify(recordedElsewhere.folder) + ", but GetRecordSign reads ToPinYin(moduleKey) = " + JSON.stringify(folderName) + ". " + searched.join(" or ") + " does not exist, so PartnerLibraryData.Init drops the experience.");
+      } else if (folderName === undefined) {
+        const character = table ? unconvertibleCharacter(table, ref.moduleKey) : undefined;
+        const codePoint = character ? " (U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + ")" : "";
         report.partial = true;
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey); for a key that starts with a CJK ideograph this tool cannot compute the folder name, and no readable module form in " + [shippedDir, this.moduleDir].filter(Boolean).join(" or ") + " records this key" + (unreadableForms ? " (" + unreadableForms + " module forms could not be read)" : "") + ".");
+        report.warnings.push(ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey), and the game's pinyin converter has no entry for " + JSON.stringify(character ?? ref.moduleKey) + codePoint + ", so the folder name cannot be computed.");
       } else {
         report.errors.push(ref.source + ": no module record for module key " + JSON.stringify(ref.moduleKey) + " in " + searched.join(" or ") + ". GetRecordSign reads the installed game and then the project, and neither has a ModuleRecord for this key, so the experience is dropped.");
       }

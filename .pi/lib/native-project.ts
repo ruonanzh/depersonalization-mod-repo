@@ -2,7 +2,14 @@ import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
-import { ModuleChecks, TableChecks, editorTransliterates, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
+import { ModuleChecks, TableChecks, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
+import {
+  editorTransliterates,
+  loadPinyinTable,
+  notePinyinUnavailable,
+  toPinYin,
+  unconvertibleCharacter,
+} from "./pinyin";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -238,10 +245,20 @@ async function checkItemIconRegistrations(
   }
 }
 
-export async function validateProject(parent: string, entries: ProjectEntry[], signal?: AbortSignal, gameAssets?: string): Promise<Report> {
+export async function validateProject(
+  parent: string,
+  entries: ProjectEntry[],
+  signal?: AbortSignal,
+  gameAssets?: string,
+  gameManagedDir?: string,
+): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
-  const tables = new TableChecks();
+  // The pinyin table is local data generated from the installed game, so it is
+  // loaded here and handed to both folder-name checks. Missing or stale data is
+  // reported once, when a check needs it.
+  const pinyin = loadPinyinTable(gameManagedDir);
+  const tables = new TableChecks(pinyin);
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [] };
 
@@ -353,7 +370,29 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
     const moduleKey = string(module?.ModuleKey);
     if (form && !isSafeSegment(moduleKey)) {
       report.errors.push(`${formPath}: missing or unsafe Module.value.ModuleKey ${JSON.stringify(moduleKey)}.`);
-    } else if (moduleKey && !editorTransliterates(moduleKey) && moduleKey !== folder) {
+    } else if (moduleKey && editorTransliterates(moduleKey)) {
+      // The editor names a module folder after ToPinYin(moduleKey): the pinyin of a
+      // key that starts with a CJK ideograph. GetRecordSign reads the same name, so
+      // a folder under another name never answers a lookup.
+      if (!pinyin.ok) {
+        notePinyinUnavailable(report, pinyin);
+      } else {
+        const expectedFolder = toPinYin(pinyin.first, moduleKey);
+        if (expectedFolder === undefined) {
+          const character = unconvertibleCharacter(pinyin.first, moduleKey);
+          report.partial = true;
+          report.warnings.push(
+            `${formPath}: could not verify that the folder is named after ToPinYin(moduleKey) because the game's pinyin converter has no entry for ${JSON.stringify(character ?? moduleKey)}.`,
+          );
+        } else if (expectedFolder !== folder) {
+          report.errors.push(
+            `${formPath}: module key ${JSON.stringify(moduleKey)} does not match its directory name ${JSON.stringify(folder)}; ToPinYin(moduleKey) is ${JSON.stringify(expectedFolder)}.`,
+          );
+        }
+      }
+    } else if (moduleKey && moduleKey !== folder) {
+      // A key outside the CJK range names its own folder, so no pinyin table is
+      // needed for this check.
       report.errors.push(
         `${formPath}: module key ${JSON.stringify(moduleKey)} does not match its directory name ${JSON.stringify(folder)}.`,
       );

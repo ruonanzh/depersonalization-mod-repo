@@ -610,6 +610,104 @@ installTest("partner experiences come only from the module record GetRecordSign 
   assert.match(output(offline.result), /could not verify module and ending .*installed game's GameModules could not be read/);
 });
 
+installTest("a partner ending in the project needs a readable installed game", async t => {
+  const { cwd, parent, gameDir, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = value => JSON.stringify({ Data: { value } });
+  const partnerFile = join(config, "Game/PartnerData/4.txt");
+  const companion = refs => write(parent, partnerFile, data({ PartnerId: 4, EndingKeys: refs }));
+  const record = endings => JSON.stringify({ ModuleRecord: { value: { EndingConfig: endings.map(Key => ({ Key })) } } });
+  const projectForm = (folder, endings) => write(parent, join(config, "GameModules", folder, "ModuleForm.txt"),
+    JSON.stringify({ Module: { value: { ModuleKey: folder } }, ModuleRecord: { value: { EndingConfig: endings.map(Key => ({ Key })) } } }));
+  const shippedForm = (folder, contents) => write(assets, join("GameModules", folder, "ModuleForm.txt"), contents);
+  const projectTarget = folder => `Assets/Resources/Config/GameModules/${folder}/ModuleForm.txt`;
+  const ending = async refs => {
+    companion(refs);
+    const result = await run("validate_mod", cwd, parent);
+    return { result, refs: result.details.references.filter(ref => ref.endingKey !== undefined) };
+  };
+  const ref = { ModuleKey: "AStory", EndingKey: "home" };
+
+  // An installation with no GameModules directory still answers every lookup:
+  // ES3.FileExists is false for a path that is not there.
+  projectForm("AStory", ["home"]);
+  const noModules = await ending([ref]);
+  assert.equal(noModules.result.details.ok, true, output(noModules.result));
+  assert.equal(noModules.refs[0].target, projectTarget("AStory"));
+
+  // An unrelated form makes the game's module folder readable; a form the game
+  // has no file for is a real answer.
+  shippedForm("Body", record(["home"]));
+  const missing = await ending([ref]);
+  assert.equal(missing.result.details.ok, true, output(missing.result));
+  assert.equal(missing.refs[0].target, projectTarget("AStory"));
+
+  // A game form without the ModuleRecord key does not answer either.
+  shippedForm("AStory", JSON.stringify({ Module: { value: { ModuleKey: "AStory" } } }));
+  const keyless = await ending([ref]);
+  assert.equal(keyless.result.details.ok, true, output(keyless.result));
+  assert.equal(keyless.refs[0].target, projectTarget("AStory"));
+
+  // A game record that lacks the ending decides the lookup: the same-named
+  // project ending cannot fill it in.
+  shippedForm("AStory", record(["game-home"]));
+  projectForm("AStory", ["home", "project-home"]);
+  const shadowed = await ending([{ ModuleKey: "AStory", EndingKey: "project-home" }]);
+  assert.equal(shadowed.result.details.ok, false, output(shadowed.result));
+  assert.equal(shadowed.refs[0].target, undefined);
+  assert.match(output(shadowed.result),
+    /FAIL: .*EndingKeys\[0\]: no ending key "project-home" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]AStory[\\/]ModuleForm\.txt \(module key "AStory"\)/);
+
+  // Without the installed game the first source is unknown, so a project ending
+  // is only a candidate: the reference has no confirmed target and the run is
+  // PARTIAL. GetRecordSign reads the game first, and only a game form without
+  // the ModuleRecord key lets the project answer.
+  const state = join(cwd, ".gamer-agent.local.json");
+  rmSync(state);
+  const unread = await ending([ref]);
+  assert.deepEqual(unread.result.details.errors, [], output(unread.result));
+  assert.match(output(unread.result), /PARTIAL: Some ES3 keys could not be checked/);
+  assert.equal(unread.refs[0].target, undefined, output(unread.result));
+  assert.match(output(unread.result),
+    /WARN: .*PartnerData[\\/]4\.txt: Data\.value\.EndingKeys\[0\]: could not verify module and ending \["AStory","home"\].*installed game's GameModules could not be read.*Assets[\\/]Resources[\\/]Config[\\/]GameModules[\\/]AStory[\\/]ModuleForm\.txt/);
+
+  // Restoring a readable game whose form has no ModuleRecord key resolves the
+  // same reference to the project file again.
+  shippedForm("AStory", JSON.stringify({ Module: { value: { ModuleKey: "AStory" } } }));
+  writeFileSync(state, JSON.stringify({ gameDir }));
+  const restored = await ending([ref]);
+  assert.equal(restored.result.details.ok, true, output(restored.result));
+  assert.equal(restored.refs[0].target, projectTarget("AStory"));
+});
+
+installTest("a partner experience diagnosis keeps the EndingKeys index", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = value => JSON.stringify({ Data: { value } });
+  const companion = refs => write(parent, join(config, "Game/PartnerData/4.txt"), data({ PartnerId: 4, EndingKeys: refs }));
+  write(assets, join("GameModules", "BStory", "ModuleForm.txt"),
+    JSON.stringify({ ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } } }));
+  // PartnerLibraryData.Init reads EndingKeys[j] by position. A null entry is
+  // skipped, but the next entry keeps the index it has in the file.
+  companion([null, { ModuleKey: "BStory", EndingKey: "missing-ending" }]);
+  const missing = await run("validate_mod", cwd, parent);
+  assert.equal(missing.details.ok, false, output(missing));
+  const failed = missing.details.references.filter(ref => ref.endingKey !== undefined);
+  assert.equal(failed.length, 1, output(missing));
+  assert.equal(failed[0].target, undefined);
+  assert.match(output(missing),
+    /FAIL: .*PartnerData[\\/]4\.txt: Data\.value\.EndingKeys\[1\]: no ending key "missing-ending" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]BStory[\\/]ModuleForm\.txt \(module key "BStory"\)/);
+
+  // A readable entry after the null one resolves, and its source keeps the same
+  // original index.
+  companion([null, { ModuleKey: "BStory", EndingKey: "home" }]);
+  const valid = await run("validate_mod", cwd, parent);
+  assert.equal(valid.details.ok, true, output(valid));
+  const resolved = valid.details.references.find(ref => ref.endingKey === "home");
+  assert.equal(resolved.target, join(assets, "GameModules", "BStory", "ModuleForm.txt"));
+  assert.match(resolved.source, /Data\.value\.EndingKeys\[1\]$/, resolved.source);
+});
+
 installTest("module folders follow the pinyin the game builds, not the key a form records", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const assets = dirname(installRoot);

@@ -174,10 +174,17 @@ export class TableChecks {
       record.BaseItems.forEach((id, i) => this.add("Item", id, file + ": Data.value.BaseItems[" + i + "]"));
     }
     if (table === "PartnerData") {
-      rows(record.EndingKeys).forEach((row, i) => {
-        if (typeof row.ModuleKey === "string" && typeof row.EndingKey === "string")
-          this.partnerEndings.push({ source: file + ": Data.value.EndingKeys[" + i + "]", moduleKey: row.ModuleKey, endingKey: row.EndingKey });
-      });
+      // PartnerLibraryData.Init reads EndingKeys[j] by its position in the list,
+      // so the source keeps the original index: a null entry is skipped without
+      // moving the entries that follow it.
+      const endingKeys = record.EndingKeys;
+      if (Array.isArray(endingKeys)) {
+        endingKeys.forEach((entry, i) => {
+          const row = object(entry);
+          if (typeof row?.ModuleKey === "string" && typeof row.EndingKey === "string")
+            this.partnerEndings.push({ source: file + ": Data.value.EndingKeys[" + i + "]", moduleKey: row.ModuleKey, endingKey: row.EndingKey });
+        });
+      }
     }
     return { Data: es3.Data };
   }
@@ -282,7 +289,11 @@ export class TableChecks {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
       if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
-      complete = false;
+      // GetRecordSign asks ES3.FileExists whether a module form exists, and that
+      // answers false for a path that is not there. A missing GameModules
+      // directory therefore still answers every lookup: the game has no module
+      // records. Only a read the process was denied leaves the game unchecked.
+      if (code !== "ENOENT" && code !== "ENOTDIR") complete = false;
     }
     return { forms, complete };
   }
@@ -318,6 +329,10 @@ export class TableChecks {
       const searched: string[] = [];
       let unreadable: string | undefined;
       let recordWithoutEnding: string | undefined;
+      // A project form only answers the lookup after the installed game's own
+      // form was read and had no ModuleRecord key. When the game could not be
+      // read, this ending is a candidate, not a confirmed target.
+      let unconfirmed: string | undefined;
       let recordedElsewhere: { folder: string; form: string } | undefined;
       for (const source of [shipped, project]) {
         if (folderName === undefined) break;
@@ -340,13 +355,20 @@ export class TableChecks {
           searched.push(form.file);
           continue;
         }
-        ref.target = form.endings.get(ref.endingKey);
-        if (ref.target) break;
+        const ending = form.endings.get(ref.endingKey);
+        if (ending) {
+          if (source === shipped || complete) ref.target = ending;
+          else unconfirmed = ending;
+          break;
+        }
         recordWithoutEnding = form.file;
         break;
       }
       if (ref.target) continue;
-      if (unreadable) {
+      if (unconfirmed) {
+        report.partial = true;
+        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read. The project has ending key " + JSON.stringify(ref.endingKey) + " in " + unconfirmed + ", but GetRecordSign reads the installed game first, so this ending stays unconfirmed.");
+      } else if (unreadable) {
         report.partial = true;
         report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
       } else if (folderName === undefined && !table) {

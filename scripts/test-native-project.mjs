@@ -206,6 +206,107 @@ test("ending collection uses the scoped definition and allows several routes to 
   assert.equal((await clear(cold, ending("遗嘱", [], "warm"), ending("遗嘱", [], "warm"))).details.ok, true);
 });
 
+test("action and condition slots follow the two ES3 readers", async (t) => {
+  const { cwd, parent } = fixture(t);
+  write(parent, join(config, "Game/Item/777.txt"), JSON.stringify({ Data: { value: { ItemId: 777 } } }));
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
+  const give = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Ids: [777] };
+  const clear = { __type: "GamePlayEvent.ModuleClearOption,Assembly-CSharp", EndingKey: "ghost" };
+  const touch = () => ({
+    __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [give, {}], TagChecks: [check],
+  });
+  const option = () => ({
+    __type: "GamePlayEvent.Check.CheckOption,Assembly-CSharp",
+    ConfigChecks: [check], ConfigSuccessOpts: [show], ConfigFailOpts: [show],
+  });
+  const validate = async (make) => {
+    const design = { name: "Root", Touch: touch(), Check: option() };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  // Nested actions stay reachable, and an element without __type reads the
+  // declared base instance the same way the game does.
+  const valid = await validate();
+  assert.equal(valid.details.ok, true, output(valid));
+  assert.ok(valid.details.references.some((ref) =>
+    ref.id === 777 && ref.source === room.slice(project.length + 1).replaceAll("\\", "/") +
+      ": Design.value.Touch.Opts[0].Ids[0]"));
+
+  // A condition in the action slot and an action in the condition slot.
+  const actionSlot = await validate((design) => { design.Touch.Opts = [check]; });
+  assert.equal(actionSlot.details.ok, false, output(actionSlot));
+  assert.match(output(actionSlot),
+    /Design\.value\.Touch\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_GamePlayTag_TouchTriggerConfig\.ReadObject\)/);
+  const conditionSlot = await validate((design) => { design.Check.ConfigChecks = [give]; });
+  assert.match(output(conditionSlot),
+    /Design\.value\.Check\.ConfigChecks\[0\]: element __type "GamePlayEvent\.Drop\.AddItemOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck/);
+
+  // All five slots reject the other hierarchy, and a same-named field on a
+  // different type keeps its own reading rule.
+  const slots = await validate((design) => {
+    design.Touch.TagChecks = [give];
+    design.Check.ConfigSuccessOpts = [check];
+    design.Check.ConfigFailOpts = [check];
+  });
+  assert.equal(slots.details.errors.length, 3, output(slots));
+  assert.match(output(slots), /Design\.value\.Touch\.TagChecks\[0\].*not the expected BaseBranchCheck/);
+  assert.match(output(slots), /Design\.value\.Check\.ConfigSuccessOpts\[0\].*not the expected GamePlayEvent\.BaseOption/);
+  assert.match(output(slots), /Design\.value\.Check\.ConfigFailOpts\[0\].*not the expected GamePlayEvent\.BaseOption/);
+  const ordinary = await validate((design) => {
+    design.Other = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp", Opts: [check] };
+  });
+  assert.equal(ordinary.details.ok, true, output(ordinary));
+
+  // The CheckOption reader skips unknown properties: their actions never run.
+  const skipped = await validate((design) => { design.Check.UnknownFutureField = [clear]; });
+  assert.equal(skipped.details.ok, true, output(skipped));
+  const reached = await validate((design) => { design.Check.ConfigSuccessOpts = [clear]; });
+  assert.match(output(reached), /Design\.value\.Check\.ConfigSuccessOpts\[0\]: EndingKey "ghost" is missing/);
+
+  // Empty lists, a base instance and the explicit base type are legal.
+  const empty = await validate((design) => {
+    design.Touch.Opts = [];
+    design.Touch.TagChecks = [];
+    design.Check.ConfigChecks = [];
+    design.Check.ConfigSuccessOpts = [];
+    design.Check.ConfigFailOpts = [];
+  });
+  assert.equal(empty.details.ok, true, output(empty));
+  const declared = await validate((design) => {
+    design.Touch.Opts = [{ _baseKey: null }, { __type: "GamePlayEvent.BaseOption,Assembly-CSharp" }];
+    design.Check.ConfigChecks = [{ _baseKey: null }, { __type: "BaseBranchCheck,Assembly-CSharp" }];
+  });
+  assert.equal(declared.details.ok, true, output(declared));
+
+  // An unchecked assembly is reported as a coverage gap, a missing type in the
+  // checked assembly as a failure that names the type.
+  const unchecked = await validate((design) => {
+    design.Touch.Opts = [{ __type: "GamePlayEvent.SomeOption,SomeOtherAssembly" }];
+  });
+  assert.match(output(unchecked), /^PARTIAL:/m);
+  assert.deepEqual(unchecked.details.errors, [], output(unchecked));
+  assert.ok(unchecked.details.warnings.some((warning) =>
+    /Design\.value\.Touch\.Opts\[0\].*unchecked assembly "SomeOtherAssembly"/.test(warning)));
+  const missing = await validate((design) => {
+    design.Touch.Opts = [{ __type: "GamePlayEvent.DoesNotExist,Assembly-CSharp" }];
+  });
+  assert.equal(missing.details.ok, false, output(missing));
+  assert.match(output(missing),
+    /^FAIL:.*Design\.value\.Touch\.Opts\[0\]: unknown element __type "GamePlayEvent\.DoesNotExist,Assembly-CSharp"/m);
+
+  // SearchRuleModuleRoomOption.Results is declared List<CheckOption>, so its
+  // elements without __type still follow the CheckOption reader.
+  const implicit = await validate((design) => {
+    design.Search = { __type: "GamePlayEvent.ModuleGamePlay.SearchRuleModuleRoomOption,Assembly-CSharp",
+      Results: [{ ConfigChecks: [give] }] };
+  });
+  assert.match(output(implicit),
+    /Design\.value\.Search\.Results\[0\]\.ConfigChecks\[0\]: element __type "GamePlayEvent\.Drop\.AddItemOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck/);
+});
+
 installTest("character, inventory and story actions follow their active fields and module scope", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const data = value => JSON.stringify({ Data: { value } });

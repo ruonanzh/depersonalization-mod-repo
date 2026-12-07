@@ -291,6 +291,13 @@ export async function validateProject(parent: string, entries: ProjectEntry[], s
         actions.push({ row, source: location });
         moduleActions.set(folder, actions);
       }
+    }, (issue, field) => {
+      const location = path + ": " + field.slice(1);
+      if (issue.checked) report.errors.push(location + ": " + issue.message);
+      else {
+        report.partial = true;
+        report.warnings.push(location + ": " + issue.message);
+      }
     });
     return doc;
   }

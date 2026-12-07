@@ -2,6 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { object, parseEs3 } from "./room-design";
 import { itemEffectiveId } from "./item-id";
+import {
+  declaredElementTypes,
+  elementTypeIssue,
+  readerSchemas,
+  splitTypeName,
+  type ElementTypeIssue,
+} from "./native-element-types";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
 
 type Row = Record<string, unknown>;
@@ -24,17 +31,45 @@ function rows(value: unknown): Row[] {
   return Array.isArray(value) ? value.map(object).filter((v): v is Row => !!v) : [];
 }
 
-export function visitRecords(value: unknown, path: string, visit: (row: Row, path: string) => void) {
-  if (!value || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    value.forEach((child, i) => visitRecords(child, path + "[" + i + "]", visit));
-    return;
+export function visitRecords(
+  value: unknown,
+  path: string,
+  visit: (row: Row, path: string) => void,
+  onElementIssue?: (issue: ElementTypeIssue, path: string) => void,
+) {
+  // The two readers in native-element-types.ts skip properties that are not in
+  // their switch, so actions behind those properties never reach the game.
+  function walk(value: unknown, path: string, declaredType?: string) {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      value.forEach((child, i) => walk(child, path + "[" + i + "]", declaredType));
+      return;
+    }
+    const row = value as Row;
+    visit(row, path);
+    const rowType = typeof row.__type === "string" ? splitTypeName(row.__type).name : declaredType;
+    const schema = rowType ? readerSchemas.get(rowType) : undefined;
+    const declaredFields = rowType ? declaredElementTypes.get(rowType) : undefined;
+    for (const [key, child] of Object.entries(row)) {
+      if (schema && !schema.fields.has(key)) continue;
+      const slot = schema?.slots.find((entry) => entry.field === key);
+      if (slot && Array.isArray(child)) {
+        child.forEach((element, i) => {
+          const location = path + "." + key + "[" + i + "]";
+          if (onElementIssue) {
+            const issue = elementTypeIssue(element, slot, schema!.method);
+            if (issue) onElementIssue(issue, location);
+          }
+          walk(element, location);
+        });
+        continue;
+      }
+      if (child && typeof child === "object") {
+        walk(child, path + "." + key, declaredFields?.[key]);
+      }
+    }
   }
-  const row = value as Row;
-  visit(row, path);
-  for (const [key, child] of Object.entries(row)) {
-    if (child && typeof child === "object") visitRecords(child, path + "." + key, visit);
-  }
+  walk(value, path);
 }
 
 function dataRecord(es3?: Row) {

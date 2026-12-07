@@ -247,6 +247,63 @@ installTest("character, inventory and story actions follow their active fields a
   assert.match(output(bad), /FAIL: .*BaseStory.*unknown-ending/);
 });
 
+function itemFixture(t, { shipped = true, keyed = true } = {}) {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const data = (type, fields) => JSON.stringify({
+    Data: {
+      __type: "BaseSheetData,Assembly-CSharp",
+      value: { __type: `MOD.${type},Assembly-CSharp`, ...fields },
+    },
+  });
+  const career = join(config, "Game/Career/7717171.txt");
+  const localItem = join(config, "Game/Item/ref-fixture-item.txt");
+  const shippedItem = join(installRoot, "3149119351", config, "Game/Item/218527.txt");
+  // A complete installation has original items, so the search can finish.
+  write(dirname(installRoot), "Game/Item/18.txt", data("ItemData", { ItemId: 18 }));
+  if (shipped) write(dirname(shippedItem), "218527.txt", data("ItemData", { ItemId: 0, UniqueKey: "218527" }));
+  if (keyed) write(parent, localItem, data("ItemData", { ItemId: 717171, UniqueKey: "ref-fixture-item" }));
+  const validateItems = async ids => {
+    write(parent, career, data("CareerData", { Id: 7717171, BaseItems: ids }));
+    return run("validate_mod", cwd, parent);
+  };
+  // Bundled targets are installed paths; local targets are project-relative paths.
+  const relative = path => path.replaceAll("\\", "/").replace(project + "/", "");
+  return { parent, data, localItem, shippedItem, validateItems, relative };
+}
+
+installTest("validate_mod resolves shipped and mod item IDs by the unique key the game uses", async t => {
+  const { localItem, shippedItem, validateItems, relative } = itemFixture(t);
+  const valid = await validateItems([878499737, -349518483]);
+  assert.equal(valid.details.ok, true, output(valid));
+  const [shipped, local] = valid.details.references;
+  assert.equal(shipped?.id, 878499737);
+  assert.equal(shipped?.target, shippedItem);
+  assert.equal(local?.id, -349518483);
+  assert.equal(local?.target, relative(localItem));
+});
+
+installTest("validate_mod rejects a stale item number after the unique key changes the effective ID", async t => {
+  const { localItem, validateItems, relative } = itemFixture(t, { shipped: false });
+  const stale = await validateItems([717171]);
+  assert.equal(stale.details.ok, false, output(stale));
+  assert.match(output(stale), /Career\/7717171\.txt: Data\.value\.BaseItems\[0\]: Item ID 717171 was not found/);
+  const restored = await validateItems([-349518483]);
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.equal(restored.details.references[0]?.target, relative(localItem));
+});
+
+installTest("validate_mod falls back to ItemId when the unique key is missing or empty", async t => {
+  const { parent, data, validateItems, relative } = itemFixture(t, { shipped: false, keyed: false });
+  const item = join(config, "Game/Item/717171.txt");
+  for (const fields of [{ ItemId: 717171 }, { ItemId: 717171, UniqueKey: "" }]) {
+    write(parent, item, data("ItemData", fields));
+    const fallback = await validateItems([717171]);
+    assert.equal(fallback.details.ok, true, output(fallback));
+    assert.equal(fallback.details.references[0]?.id, 717171);
+    assert.equal(fallback.details.references[0]?.target, relative(item));
+  }
+});
+
 function readInstallRecord(parent) {
   return JSON.parse(readFileSync(join(parent, installRecord), "utf8"));
 }

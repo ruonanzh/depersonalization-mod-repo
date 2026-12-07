@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { object, parseEs3 } from "./room-design";
+import { itemEffectiveId } from "./item-id";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
 
 type Row = Record<string, unknown>;
@@ -40,6 +41,13 @@ function dataRecord(es3?: Row) {
   return object(object(es3?.Data)?.value);
 }
 
+// Consumers look records up by GetUniqueId. Only ItemData overrides it with a key.
+function recordId(table: TargetTable, record: Row | undefined) {
+  if (table === "Item") return itemEffectiveId(record);
+  const id = record?.[targetIds[table]];
+  return typeof id === "number" ? id : undefined;
+}
+
 export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
@@ -73,8 +81,8 @@ export class TableChecks {
       return;
     }
     if (table === "Magic" || table === "Item" || table === "PartnerData") {
-      const id = record[targetIds[table]];
-      if (typeof id === "number") this.local[table].set(id, file);
+      const id = recordId(table, record);
+      if (id !== undefined) this.local[table].set(id, file);
     }
     if (table === "Career" && Array.isArray(record.BaseItems)) {
       record.BaseItems.forEach((id, i) => this.add("Item", id, file + ": Data.value.BaseItems[" + i + "]"));
@@ -136,8 +144,8 @@ export class TableChecks {
             const file = join(dir, entry.name);
             const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
             if (!doc) incomplete = true;
-            const id = dataRecord(doc)?.[targetIds[table]];
-            if (typeof id === "number" && ids.delete(id)) found.set(id, file);
+            const id = recordId(table, dataRecord(doc));
+            if (id !== undefined && ids.delete(id)) found.set(id, file);
             if (!ids.size) break;
           }
         } catch (error) {

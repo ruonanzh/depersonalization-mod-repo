@@ -1270,8 +1270,8 @@ test("a map target needs a module registration, not just a room file", async (t)
   assert.match(output(missingFile),
     /EnterRoomOpt\.RoomKey: map target room "Second" is registered, but .*\/Room\/Second\.txt does not exist/);
 
-  // A stage entry can name another module, whose Room directory is not part of
-  // this project. The tool keeps that result unverified instead of failing it.
+  // A stage entry can name another module. This check does not read that
+  // module's room files, so the result stays unverified instead of failing.
   write(parent, second, mapRoomText("Second", []));
   write(parent, modulePath, JSON.stringify({
     Module: { __type: "BaseSheetData,Assembly-CSharp", value: {

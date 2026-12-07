@@ -471,7 +471,7 @@ export async function validateProject(
         report.warnings.push(
           source + ": could not verify that map target room " + JSON.stringify(key) +
           " has a room file, because its registration names module " + JSON.stringify(foreign) +
-          ", whose Room directory is not part of this project.",
+          "; this check did not read that module's room files.",
         );
         continue;
       }

@@ -164,13 +164,32 @@ function referenceAssetSections(path: string): readonly string[] {
   return [];
 }
 
+function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
+  // ModuleManager.CreateModulePackageData indexes these two collections, and
+  // GameWorldInstance.SetStage installs a BattleRoom for each entry. A stage
+  // entry also names the module that holds the room file; a transfer-map key
+  // belongs to the module that owns the map.
+  const registrations = new Map<string, Set<string>>();
+  const register = (key: string, moduleKey: string) => {
+    if (!key) return;
+    const owners = registrations.get(key) ?? new Set<string>();
+    owners.add(moduleKey);
+    registrations.set(key, owners);
+  };
+  for (const stage of array(module.Stages)) {
+    for (const room of array(object(stage)?.Rooms)) {
+      const entry = object(room);
+      register(string(entry?.DataKey), string(entry?.ModuleKey));
+    }
+  }
+  for (const node of array(object(module.TransferMap)?.List)) {
+    register(string(object(node)?.MapDataKey), "");
+  }
+  return registrations;
+}
+
 function roomReferences(module: Es3Object): Set<string> {
-  // ModuleManager.CreateModulePackageData indexes these two collections.
-  const stageRooms = array(module.Stages).flatMap((stage) =>
-    array(object(stage)?.Rooms).map((room) => string(object(room)?.DataKey)),
-  );
-  const mapRooms = array(object(module.TransferMap)?.List).map((node) => string(object(node)?.MapDataKey));
-  return new Set([...stageRooms, ...mapRooms].filter(Boolean));
+  return new Set(roomRegistrations(module).keys());
 }
 
 const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
@@ -289,7 +308,11 @@ export async function validateProject(
       if (typeof row.__type !== "string") return;
       const location = path + ": " + field.slice(1);
       tables.inspectAction(row, location);
-      if (folder && row.__type.split(",")[0] === "MOD_Data_MapNode" && (row.NodeType ?? 1) === 1) {
+      // UIMapViewPanel.EnterClick runs EnterRoomOpt as soon as RoomKey is
+      // non-empty and EnterRoomOption.Run then takes the direct room branch; the
+      // node type is read only by UIMapViewPanel.UpdataNodeDec for the caption,
+      // so a ShopNode or MoveNode can carry the same direct room target.
+      if (folder && row.__type.split(",")[0] === "MOD_Data_MapNode") {
         const opt = object(row.EnterRoomOpt);
         const target = object(opt?.Target_Node);
         if (typeof opt?.RoomKey === "string" && opt.RoomKey && !target?.IsUseTriggerElement &&
@@ -427,9 +450,54 @@ export async function validateProject(
     if (!form || !module) continue;
     const checks = new ModuleChecks(form, formPath, report);
     for (const { row, source } of moduleActions.get(folder) ?? []) checks.inspect(row, source);
+    // EnterRoomOption.Run matches its direct target against BattleRoom.Data.DataKey
+    // (MapContent.GetRoom) or the paired door's DataKey, and CreateRoom loads the
+    // room by that registered key. The room file's own Room.value.RoomKey is not
+    // used on this path, so the check follows the registration and the file name
+    // ModuleManager.GetRoomSavePath builds from it.
+    const registrations = roomRegistrations(module);
     for (const { key, source } of mapRooms.get(folder) ?? []) {
-      if (!knownRoomKeys.has(key) && !opaqueRoom)
-        report.errors.push(source + ": map target room " + JSON.stringify(key) + " does not exist in " + base + "/Room.");
+      const owners = registrations.get(key);
+      if (!owners) {
+        report.errors.push(
+          source + ": map target room " + JSON.stringify(key) + " is not registered in " + formPath +
+          " (Stages[].Rooms[].DataKey or TransferMap.List[].MapDataKey), so GetRoomSavePath cannot find a room file.",
+        );
+        continue;
+      }
+      const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
+      if (foreign) {
+        report.partial = true;
+        report.warnings.push(
+          source + ": could not verify that map target room " + JSON.stringify(key) +
+          " has a room file, because its registration names module " + JSON.stringify(foreign) +
+          ", whose Room directory is not part of this project.",
+        );
+        continue;
+      }
+      let fileName: string | undefined = key;
+      if (editorTransliterates(key)) {
+        if (!pinyin.ok) {
+          notePinyinUnavailable(report, pinyin);
+          continue;
+        }
+        fileName = toPinYin(pinyin.first, key);
+        if (fileName === undefined) {
+          report.partial = true;
+          report.warnings.push(
+            source + ": could not verify that map target room " + JSON.stringify(key) +
+            " has a room file, because the game's pinyin converter has no entry for " +
+            JSON.stringify(unconvertibleCharacter(pinyin.first, key) ?? key) + ".",
+          );
+          continue;
+        }
+      }
+      if (!knownRoomFiles.has(fileName + ".txt")) {
+        report.errors.push(
+          source + ": map target room " + JSON.stringify(key) + " is registered, but " +
+          base + "/Room/" + fileName + ".txt does not exist.",
+        );
+      }
     }
     for (const key of roomReferences(module)) {
       if (!isSafeSegment(key)) {

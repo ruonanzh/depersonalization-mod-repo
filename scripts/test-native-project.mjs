@@ -92,6 +92,34 @@ function form(parent, roomKey = "WaitingRoom") {
   );
 }
 
+// A room whose design carries one MOD_Data_MapNode per direct room target, in
+// the shape EnterRoomOption.Run takes when Target_Node resolves to no node.
+// `nodeTypes` is one node type for every point, or one per point.
+function mapRoomText(roomKey, targetKeys, nodeTypes = 1) {
+  return JSON.stringify({
+    Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+      __type: "TextRoomConfig,Assembly-CSharp", ModuleKey: "Station", RoomKey: roomKey,
+    } },
+    Design: { __type: "GameObject", value: {
+      name: "DesignRoot",
+      children: [{
+        name: "Points",
+        children: targetKeys.map((target, index) => ({
+          name: "Point" + index,
+          children: [],
+          components: [
+            { __type: "Transform,UnityEngine" },
+            { __type: "MOD_Data_MapNode,Assembly-CSharp", NodeType: Array.isArray(nodeTypes) ? nodeTypes[index] : nodeTypes, EnterRoomOpt: {
+              RoomKey: target,
+              Target_Node: { IsHero: false, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null },
+            } },
+          ],
+        })),
+      }],
+    } },
+  });
+}
+
 function fixture(t, { populate = true, modName = "night_train" } = {}) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "depersonal-native-")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -1193,6 +1221,155 @@ test("stage and transfer-map references must resolve to rooms in the project", a
   renameSync(join(parent, room), join(parent, dirname(room), "Renamed.txt"));
   result = await run("validate_mod", cwd, parent);
   assert.match(output(result), /^FAIL:.*WaitingRoom/m);
+});
+
+test("a map target needs a module registration, not just a room file", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  const gate = join(station, "Gate.txt");
+  const second = join(station, "Second.txt");
+  const register = (...keys) => write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: keys.map(DataKey => ({
+        __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey,
+      })) }],
+    } },
+  }));
+  const validate = () => run("validate_mod", cwd, parent);
+
+  // Second.txt keeps its own Room.value.RoomKey "Second" but the module form no
+  // longer indexes it. The game builds its room list from the form, so this map
+  // point loads no room even though the file exists.
+  register("Gate");
+  write(parent, second, mapRoomText("Second", []));
+  write(parent, gate, mapRoomText("Gate", ["Second"]));
+  const unregistered = await validate();
+  assert.equal(unregistered.details.ok, false, output(unregistered));
+  assert.equal(unregistered.details.errors.length, 1, output(unregistered));
+  assert.match(unregistered.details.errors[0],
+    /Gate\.txt: Design\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EnterRoomOpt\.RoomKey: map target room "Second" is not registered in .*ModuleForm\.txt \(Stages\[\]\.Rooms\[\]\.DataKey or TransferMap\.List\[\]\.MapDataKey\)/);
+
+  // Two map points on the same room report both locations.
+  write(parent, gate, mapRoomText("Gate", ["Second", "Second"]));
+  const both = await validate();
+  assert.equal(both.details.errors.length, 2, output(both));
+  for (const index of [0, 1]) {
+    assert.ok(both.details.errors.some(error => error.includes(`children[${index}].components[1].EnterRoomOpt.RoomKey:`)), output(both));
+  }
+
+  // Registration restored: the reference resolves again.
+  register("Gate", "Second");
+  const registered = await validate();
+  assert.equal(registered.details.ok, true, output(registered));
+  assert.deepEqual(registered.details.warnings, [], output(registered));
+
+  // Registered, but the file name GetRoomSavePath builds is missing.
+  rmSync(join(parent, second));
+  const missingFile = await validate();
+  assert.match(output(missingFile),
+    /EnterRoomOpt\.RoomKey: map target room "Second" is registered, but .*\/Room\/Second\.txt does not exist/);
+
+  // A stage entry can name another module, whose Room directory is not part of
+  // this project. The tool keeps that result unverified instead of failing it.
+  write(parent, second, mapRoomText("Second", []));
+  write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: [
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey: "Gate" },
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Original", DataKey: "Second" },
+      ] }],
+    } },
+  }));
+  const foreignRoom = await validate();
+  assert.deepEqual(foreignRoom.details.errors, [], output(foreignRoom));
+  assert.ok(foreignRoom.details.warnings.some(warning =>
+    warning.includes("map target room \"Second\" has a room file, because its registration names module \"Original\"")), output(foreignRoom));
+});
+
+test("a map target resolves a registered room whose file keeps another RoomKey", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: [
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey: "Gate" },
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey: "Second" },
+      ] }],
+    } },
+  }));
+  // GetRoomSavePath opens Second.txt from the registered key; the file's own
+  // Room.value.RoomKey appears nowhere on the map-target path.
+  write(parent, join(station, "Second.txt"), mapRoomText("Admin", []));
+  write(parent, join(station, "Gate.txt"), mapRoomText("Gate", ["Second"]));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true, output(result));
+  assert.deepEqual(result.details.errors, [], output(result));
+  assert.deepEqual(result.details.warnings, [], output(result));
+});
+
+installTest("a CJK map target resolves to the pinyin room file the game loads", async (t) => {
+  const { cwd, parent } = installFixture(t, { populate: false });
+  const station = join(config, "GameModules", "Station", "Room");
+  write(parent, join(project, "Project.rtmeta"), "{}");
+  write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: [
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey: "偏音" },
+        { __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey: "Gate" },
+      ] }],
+    } },
+  }));
+  // ToPinYin turns the registered key into the room file name the game opens.
+  write(parent, join(station, "PIANYIN.txt"), mapRoomText("偏音", []));
+  write(parent, join(station, "Gate.txt"), mapRoomText("Gate", ["偏音"]));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true, output(result));
+  assert.deepEqual(result.details.warnings, [], output(result));
+});
+
+test("a map target is checked on shop and move nodes, which run the same room entry", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  const register = (...keys) => write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: keys.map(DataKey => ({
+        __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey,
+      })) }],
+    } },
+  }));
+  const validate = () => run("validate_mod", cwd, parent);
+
+  // EnterClick runs EnterRoomOpt whenever RoomKey is set and Run then takes the
+  // direct room branch; NodeType is read only for the map caption. A ShopNode
+  // (2) and a MoveNode (3) can therefore carry the same direct room target.
+  write(parent, join(station, "Shop.txt"), mapRoomText("Shop", []));
+  write(parent, join(station, "Move.txt"), mapRoomText("Move", []));
+  write(parent, join(station, "Gate.txt"), mapRoomText("Gate", ["Shop", "Move"], [2, 3]));
+  register("Gate", "Shop", "Move");
+  const registered = await validate();
+  assert.equal(registered.details.ok, true, output(registered));
+  assert.deepEqual(registered.details.warnings, [], output(registered));
+
+  // The room files stay in place, so only the registration can explain this.
+  register("Gate");
+  const unregistered = await validate();
+  assert.equal(unregistered.details.ok, false, output(unregistered));
+  assert.equal(unregistered.details.errors.length, 2, output(unregistered));
+  assert.ok(unregistered.details.errors.every(error => !error.includes("does not exist")), output(unregistered));
+  assert.match(unregistered.details.errors[0],
+    /Gate\.txt: Design\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EnterRoomOpt\.RoomKey: map target room "Shop" is not registered in .*ModuleForm\.txt/);
+  assert.match(unregistered.details.errors[1],
+    /Gate\.txt: Design\.value\.children\[0\]\.children\[1\]\.components\[1\]\.EnterRoomOpt\.RoomKey: map target room "Move" is not registered in .*ModuleForm\.txt/);
+
+  register("Gate", "Shop", "Move");
+  const restored = await validate();
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.deepEqual(restored.details.warnings, [], output(restored));
 });
 
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {

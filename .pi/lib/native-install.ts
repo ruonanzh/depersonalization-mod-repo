@@ -4,6 +4,7 @@ import {
   createReadStream,
   lstatSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -62,6 +63,8 @@ function stagePackageFiles(source: string, destination: string, files: readonly 
 interface Placement {
   files: string[];
   directories: string[];
+  // Installed files this placement moved aside before writing over them.
+  saved: { target: string; copy: string }[];
 }
 
 function placePackageFiles(
@@ -69,6 +72,7 @@ function placePackageFiles(
   destination: string,
   files: readonly string[],
   placement: Placement,
+  savedRoot: string,
 ) {
   for (const relativePath of files) {
     const parts = relativePath.split("/");
@@ -86,13 +90,45 @@ function placePackageFiles(
         throw new InvalidInstallTarget(`Expected a real directory at ${directory}.`);
     }
     const target = join(destination, ...parts);
+    // Set the installed copy aside until every file is written, so a later
+    // failure puts back the version the player had.
+    if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
+      const copy = join(savedRoot, ...parts);
+      mkdirSync(dirname(copy), { recursive: true });
+      renameSync(target, copy);
+      placement.saved.push({ target, copy });
+    }
     copyFileSync(join(source, ...parts), target);
     placement.files.push(target);
   }
 }
 
+// A manual installation is adopted only when the package files it already has
+// match the source, so the player's own copy of a file survives untouched.
+function conflictingPackageFile(
+  source: string,
+  destination: string,
+  files: readonly string[],
+) {
+  const digest = (path: string) =>
+    createHash("sha256").update(readFileSync(path)).digest("hex");
+  for (const relativePath of files) {
+    const parts = relativePath.split("/");
+    const target = join(destination, ...parts);
+    const existing = lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) continue;
+    if (!existing.isFile() || digest(target) !== digest(join(source, ...parts)))
+      return target;
+  }
+  return undefined;
+}
+
 function removePlacement(placement: Placement) {
   for (const file of placement.files.reverse()) rmSync(file, { force: true });
+  for (const { target, copy } of placement.saved.reverse()) {
+    mkdirSync(dirname(target), { recursive: true });
+    renameSync(copy, target);
+  }
   for (const directory of placement.directories.reverse()) {
     try {
       rmdirSync(directory);
@@ -221,6 +257,7 @@ export async function installProject(
     staging = await mkdtemp(join(targetDir, ".pi-native-install-"));
     const stagedProject = join(staging, PROJECT_NAME);
     const previous = join(staging, "previous");
+    const savedRoot = join(staging, "previous-package");
     await cp(join(parent, PROJECT_NAME), stagedProject, {
       recursive: true,
       verbatimSymlinks: true,
@@ -262,9 +299,13 @@ export async function installProject(
           `Another project occupies ${targetProject}.`,
         );
       }
-      const placement: Placement = { files: [], directories: [] };
+      const conflict = conflictingPackageFile(staging, targetDir, placedFiles);
+      if (conflict) {
+        throw new OccupiedInstallTarget(`Another file occupies ${conflict}.`);
+      }
+      const placement: Placement = { files: [], directories: [], saved: [] };
       try {
-        placePackageFiles(staging, targetDir, placedFiles, placement);
+        placePackageFiles(staging, targetDir, placedFiles, placement, savedRoot);
       } catch (error) {
         removePlacement(placement);
         throw error;
@@ -273,13 +314,13 @@ export async function installProject(
     } else {
       if (current) renameSync(targetProject, previous);
       let promoted = false;
-      const placement: Placement = { files: [], directories: [] };
+      const placement: Placement = { files: [], directories: [], saved: [] };
       try {
         renameSync(stagedProject, targetProject);
         promoted = true;
         // The installed mod folder is the player's package root, so the icon
         // copies travel beside the renamed project.
-        placePackageFiles(staging, targetDir, placedFiles, placement);
+        placePackageFiles(staging, targetDir, placedFiles, placement, savedRoot);
         if (!owned) writeInstallRecord(parent, record, installRoot, modName);
       } catch (error) {
         try {

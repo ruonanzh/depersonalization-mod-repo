@@ -923,6 +923,28 @@ function treeSnapshot(parent) {
   });
 }
 
+// Make the second package file the installation copies into the installed mod
+// folder fail, so an earlier copy of the same run has already landed.
+async function failPackageCopy(t, targetDir, message, operation) {
+  const originalCopy = fs.copyFileSync;
+  let copies = 0;
+  const copy = t.mock.method(fs, "copyFileSync", (from, to, mode) => {
+    const inside = relative(targetDir, to);
+    const placed =
+      !inside.startsWith("..") &&
+      !inside.split(sep).some((part) => part.startsWith(".pi-native-install-"));
+    if (placed && ++copies === 2) throw new Error(message);
+    return originalCopy(from, to, mode);
+  });
+  syncBuiltinESMExports();
+  try {
+    return await operation();
+  } finally {
+    copy.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
 async function failRename(t, path, message, operation) {
   const originalRename = fs.renameSync;
   let pending = true;
@@ -2623,6 +2645,99 @@ installTest("install_mod ships a package-root fallback icon the player loads", a
   const again = await run("install_mod", cwd, parent, parent);
   assert.equal(again.details.ok, true, output(again));
   assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
+});
+
+installTest("a failed package icon copy restores the icons installed before the update", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const icons = [
+    { key: "t9rc_icon_a", id: 990311, row: "Resources/Texture/Item/t9rc_icon_a",
+      old: Buffer.from("installed icon a"), next: Buffer.from("updated icon a") },
+    { key: "t9rc_icon_b", id: 990312, row: "Resources/Texture/Item/t9rc_icon_b",
+      old: Buffer.from("installed icon b"), next: Buffer.from("updated icon b") },
+  ];
+  for (const { key, id, row, old } of icons) {
+    write(parent, join(config, "Game", "Item", id + ".txt"), JSON.stringify({
+      Data: { value: { ItemId: id, IconPathReference: { ReferenceType: 1004, Key: key } } },
+    }));
+    // Only the package-root copy exists, so each icon ships beside the project.
+    write(parent, row, old);
+  }
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004:
+      icons.map(({ key, row }) => ({ Key: key, Path: row, Ext: ".png" })) } } },
+  }));
+  const first = await run("install_mod", cwd, parent, parent);
+  assert.equal(first.details.ok, true, output(first));
+  assert.equal(first.details.targetDir, targetDir);
+  for (const { row, old } of icons) assert.deepEqual(readFileSync(join(targetDir, row)), old);
+  const priorInstall = treeSnapshot(targetDir);
+  const record = readFileSync(join(parent, installRecord));
+
+  // The update replaces the project and both icons; the second icon's copy fails.
+  const revised = roomText.replace("下一班", "末班");
+  write(parent, room, revised);
+  for (const { row, next } of icons) write(parent, row, next);
+  const failed = await failPackageCopy(t, targetDir, "fixture package copy failure", () =>
+    run("install_mod", cwd, parent, parent),
+  );
+  assert.equal(failed.details.ok, false, output(failed));
+  assert.equal(failed.details.reason, "COPY_FAILED", output(failed));
+  assert.equal(failed.details.targetDir, undefined);
+  assert.match(output(failed), /^FAIL:.*fixture package copy failure/m);
+  // The installed project, icons and ownership stay as the failed update found them.
+  assert.deepEqual(treeSnapshot(targetDir), priorInstall);
+  assert.deepEqual(readFileSync(join(parent, installRecord)), record);
+  assert.deepEqual(readdirSync(targetDir).sort(), [project, "Resources"].sort());
+
+  // Without the fault the same update writes the new project and both icons.
+  const updated = await run("install_mod", cwd, parent, parent);
+  assert.equal(updated.details.ok, true, output(updated));
+  assert.equal(updated.details.targetDir, targetDir);
+  assert.equal(readFileSync(join(targetDir, room), "utf8"), revised);
+  for (const { row, next } of icons) assert.deepEqual(readFileSync(join(targetDir, row)), next);
+});
+
+installTest("install_mod keeps the player's own package icon when it adopts a manual install", async (t) => {
+  const { cwd, parent, installRoot, targetDir } = installFixture(t);
+  const key = "t9ad_icon";
+  const rowPath = "Resources/Texture/Item/" + key;
+  const icon = Buffer.from("icon the author ships");
+  const playerIcon = Buffer.from("icon the player replaced");
+  write(parent, join(config, "Game", "Item", "990321.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990321, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: rowPath, Ext: ".png" }] } } },
+  }));
+  write(parent, rowPath, icon);
+  // The player installed this project by hand and replaced the icon beside it.
+  const authorMetadata = { name: "night_train", description: "manual project" };
+  write(parent, installRecord, JSON.stringify(authorMetadata));
+  write(targetDir, "local-notes.txt", "keep beside the project");
+  cpSync(join(parent, project), join(targetDir, project), { recursive: true });
+  write(targetDir, rowPath, playerIcon);
+  const priorInstall = treeSnapshot(targetDir);
+  const priorProject = treeSnapshot(join(targetDir, project));
+
+  const blocked = await run("install_mod", cwd, parent, parent);
+  assert.equal(blocked.details.ok, false, output(blocked));
+  assert.equal(blocked.details.reason, "TARGET_OCCUPIED", output(blocked));
+  assert.equal(blocked.details.targetDir, undefined);
+  assert.match(output(blocked), /^FAIL: TARGET_OCCUPIED: /m);
+  assert.match(output(blocked), new RegExp(rowPath.split("/").join("[\\\\/]")));
+  assert.deepEqual(treeSnapshot(targetDir), priorInstall);
+  assert.deepEqual(readFileSync(join(targetDir, rowPath)), playerIcon);
+  assert.deepEqual(readInstallRecord(parent), authorMetadata);
+
+  // The player's copy is the package's own bytes, so the adoption can finish.
+  write(targetDir, rowPath, icon);
+  const adopted = await run("install_mod", cwd, parent, parent);
+  assert.equal(adopted.details.ok, true, output(adopted));
+  assert.equal(adopted.details.targetDir, targetDir);
+  assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
+  assert.equal(readFileSync(join(targetDir, "local-notes.txt"), "utf8"), "keep beside the project");
+  assert.deepEqual(treeSnapshot(join(targetDir, project)), priorProject);
+  assert.deepEqual(readInstallRecord(parent), { ...authorMetadata, installedDir: "night_train", installRoot });
 });
 
 installTest("ownership stays with the recorded game root after the game path changes", async (t) => {

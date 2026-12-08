@@ -3,7 +3,7 @@ import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
-import { ModuleChecks, TableChecks, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
+import { ModuleChecks, TableChecks, visitRecords, type CharacterReference, type PartnerEnding, type TableReference } from "./native-references";
 import {
   editorTransliterates,
   loadPinyinTable,
@@ -34,7 +34,7 @@ interface Report {
   errors: string[];
   warnings: string[];
   partial: boolean;
-  references: (TableReference | PartnerEnding)[];
+  references: (TableReference | PartnerEnding | CharacterReference)[];
 }
 
 async function statIfPresent(path: string) {
@@ -198,6 +198,11 @@ interface RoomTarget {
   source: string;
 }
 
+interface NpcConfigTarget {
+  id: number;
+  source: string;
+}
+
 function es3TypeName(row: Es3Object, declared: string): string {
   // ES3ObjectType.Read inspects the first property of an object: a leading
   // "__type" selects that reader, otherwise the declared type's reader reads the
@@ -266,6 +271,34 @@ function collectSceneEventTargets(
   for (const [index, child] of array(node.children).entries()) {
     const next = object(child);
     if (next) collectSceneEventTargets(next, scenePath + ".children[" + index + "]", source, rooms);
+  }
+}
+
+// BattleRoom.GenMap creates the NPCs of a room through
+// RoomEntity.GetArtMapNode<MOD_Data_Npc>(isUseCurrentBranchId: false), which is
+// DesignRoot.GetComponentsInChildren on the loaded Design tree, so every branch
+// counts and the other scenes hold no NPC data. CreateComponent hands
+// RoleConfigId to CreateInitNpc, which installs an NpcRoleData unless the NPC is a
+// hero or a partner; LoadConfigData then returns before any lookup when the field
+// is 0.
+function collectSceneNpcConfigs(
+  node: Es3Object,
+  scenePath: string,
+  source: string,
+  configs: NpcConfigTarget[],
+) {
+  for (const [index, component] of array(node.components).entries()) {
+    const row = object(component);
+    if (!row || typeof row.__type !== "string") continue;
+    if (row.__type.split(",")[0].trim() !== "MOD_Data_Npc") continue;
+    if (row.IsHeroNpc || row.IsPartner) continue;
+    const id = row.RoleConfigId;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id === 0) continue;
+    configs.push({ id, source: source + ": " + scenePath + ".components[" + index + "].RoleConfigId" });
+  }
+  for (const [index, child] of array(node.children).entries()) {
+    const next = object(child);
+    if (next) collectSceneNpcConfigs(next, scenePath + ".children[" + index + "]", source, configs);
   }
 }
 
@@ -375,6 +408,7 @@ export async function validateProject(
   const moduleActions = new Map<string, { row: Es3Object; source: string }[]>();
   const mapRooms = new Map<string, RoomTarget[]>();
   const eventRooms = new Map<string, RoomTarget[]>();
+  const npcConfigs = new Map<string, NpcConfigTarget[]>();
   async function inspectFile(path: string) {
     const doc = await readEs3(root, path, report);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
@@ -426,6 +460,10 @@ export async function validateProject(
         const rooms = eventRooms.get(folder) ?? [];
         collectSceneEventTargets(scene, key + ".value", path, rooms);
         eventRooms.set(folder, rooms);
+        if (key !== "Design") continue;
+        const configs = npcConfigs.get(folder) ?? [];
+        collectSceneNpcConfigs(scene, key + ".value", path, configs);
+        npcConfigs.set(folder, configs);
       }
     }
     return doc;
@@ -602,6 +640,9 @@ export async function validateProject(
     // branches need the room registered and loaded, so the same registration and
     // GetRoomSavePath file rules apply.
     checkRoomTargets(eventRooms.get(folder) ?? [], "event target room");
+    // MOD_Data_Npc.RoleConfigId reaches CharaFactory only on the ordinary NPC
+    // branch; see collectSceneNpcConfigs for the branches this skips.
+    for (const { id, source } of npcConfigs.get(folder) ?? []) tables.checkCharacter(source, id);
     for (const [key, owners] of roomRegistrations(module)) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);
@@ -625,7 +666,7 @@ export async function validateProject(
     }
   }
   await tables.resolve(gameAssets, report, signal);
-  report.references = [...tables.references, ...tables.partnerEndings];
+  report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences];
   return report;
 }
 

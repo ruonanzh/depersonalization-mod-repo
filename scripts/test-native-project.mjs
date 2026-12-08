@@ -1617,6 +1617,102 @@ test("an event trigger action in a loaded scene is checked", async (t) => {
   assert.doesNotMatch(output(result), /MissingPath/);
 });
 
+test("a room's ordinary NPCs reach the character factory on one branch only", async (t) => {
+  const { cwd, parent } = fixture(t);
+  write(parent, join(config, "Game/Charator/20726.txt"), JSON.stringify({ Data: { value: { CharacterId: 20726 } } }));
+  const npc = (fields) => ({ __type: "MOD_Data_Npc,Assembly-CSharp", ...fields });
+  const holder = (name, fields) => ({ name, children: [], components: [{ __type: "Transform,UnityEngine" }, npc(fields)] });
+  const validate = (npcId) => {
+    const design = { name: "DesignRoot", children: [
+      holder("Nina", { RoleKey: "Nina", RoleConfigId: npcId }),
+      // CreateInitNpc sends a partner to PartnerFactory and transfers a hero's
+      // teammate record, and LoadConfigData returns before any lookup when the id is 0.
+      holder("Partner", { RoleKey: "Partner", RoleConfigId: 9001, IsPartner: true }),
+      holder("Hero", { RoleKey: "Hero", RoleConfigId: 9002, IsHeroNpc: true }),
+      holder("NoConfig", { RoleKey: "NoConfig", RoleConfigId: 0 }),
+      // An object of the NPC's shape outside components[] is not a loaded component.
+      { name: "Nested", children: [], components: [{ __type: "Transform,UnityEngine" }],
+        stray: npc({ RoleKey: "Stray", RoleConfigId: 9003 }) },
+    ] };
+    write(parent, room, JSON.stringify({
+      Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+        __type: "TextRoomConfig,Assembly-CSharp", ModuleKey: "Station", RoomKey: "WaitingRoom" } },
+      Design: { __type: "GameObject", value: design },
+      // GenMap reads NPC components from the Design tree only.
+      Art: { __type: "GameObject", value: { name: "ArtRoot",
+        children: [holder("ArtNpc", { RoleKey: "ArtNpc", RoleConfigId: 9004 })] } },
+    }));
+    return run("validate_mod", cwd, parent);
+  };
+  const valid = await validate(20726);
+  assert.equal(valid.details.ok, true, output(valid));
+  const refs = valid.details.references.filter((ref) => ref.table === "Charator");
+  assert.deepEqual(refs.map((ref) => [ref.id, basename(ref.target)]), [[20726, "20726.txt"]]);
+  assert.equal(refs[0].source, room.slice(project.length + 1).replaceAll("\\", "/") +
+    ": Design.value.children[0].components[1].RoleConfigId");
+  // Without a recorded game directory the installed game is unchecked, so a
+  // missing record stays unverified instead of being reported as absent.
+  const missing = await validate(2147483176);
+  assert.equal(missing.details.ok, false, output(missing));
+  assert.deepEqual(missing.details.errors, [], output(missing));
+  assert.equal(missing.details.warnings.filter((warning) => warning.includes("character config 2147483176")).length, 1, output(missing));
+  assert.match(output(missing),
+    /could not verify character config 2147483176 because the installed game's Game\/Charator records could not be read/);
+});
+
+installTest("character configs resolve against the installed game and the project", async (t) => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = (value) => JSON.stringify({ Data: { value } });
+  // The installed game's folder answers first, so "1" is Yog-Sothoth from the
+  // original Game/Charator; the project supplies 20726.
+  write(assets, "Game/Charator/1.txt", data({ CharacterId: 1 }));
+  write(parent, join(config, "Game/Charator/20726.txt"), data({ CharacterId: 20726 }));
+  const npc = (fields) => ({ __type: "MOD_Data_Npc,Assembly-CSharp", ...fields });
+  const holder = (name, fields) => ({ name, children: [], components: [{ __type: "Transform,UnityEngine" }, npc(fields)] });
+  const validate = (firstId) => {
+    write(parent, room, JSON.stringify({
+      Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+        __type: "TextRoomConfig,Assembly-CSharp", ModuleKey: "Station", RoomKey: "WaitingRoom" } },
+      Design: { __type: "GameObject", value: { name: "DesignRoot", children: [
+        holder("Nina", { RoleKey: "Nina", RoleConfigId: firstId }),
+        holder("Yog", { RoleKey: "Yog", RoleConfigId: 1 }),
+      ] } },
+    }));
+    return run("validate_mod", cwd, parent);
+  };
+  const valid = await validate(20726);
+  assert.equal(valid.details.ok, true, output(valid));
+  const refs = valid.details.references.filter((ref) => ref.table === "Charator");
+  assert.deepEqual(refs.map((ref) => basename(ref.target)), ["20726.txt", "1.txt"]);
+  assert.equal(refs[1].target, join(assets, "Game", "Charator", "1.txt"));
+  // A missing record is named with its file, field path and id once both sources
+  // are readable.
+  const missing = await validate(2147483176);
+  assert.equal(missing.details.ok, false, output(missing));
+  assert.equal(missing.details.errors.length, 1, output(missing));
+  assert.match(missing.details.errors[0],
+    /Design\.value\.children\[0\]\.components\[1\]\.RoleConfigId: character config 2147483176 has no Game\/Charator\/2147483176\.txt/);
+  assert.match(missing.details.errors[0], /CharaFactory\.Find\(2147483176\) returns null/);
+  // A same-named file whose load key cannot be read leaves the id unverified.
+  write(parent, join(config, "Game/Charator/2.txt"), JSON.stringify({ value: {} }));
+  const unreadable = await validate(2);
+  assert.match(output(unreadable), /Game\/Charator\/2\.txt: missing required ES3 load key Data/);
+  assert.match(output(unreadable),
+    /could not verify character config 2 because Assets\/Resources\/Config\/Game\/Charator\/2\.txt could not be read as a character record/);
+  assert.deepEqual(unreadable.details.errors.filter((error) => error.includes("character config")), [], output(unreadable));
+  // A record filed under another name answers the editor's CharacterId list only.
+  write(parent, join(config, "Game/Charator/nina.txt"), data({ CharacterId: 7 }));
+  const renamed = await validate(7);
+  const mismatch = renamed.details.errors.filter((error) => error.includes("character config 7"));
+  assert.equal(mismatch.length, 1, output(renamed));
+  assert.match(mismatch[0], /nina\.txt has Data\.value\.CharacterId 7/);
+  rmSync(join(parent, config, "Game/Charator/2.txt"));
+  rmSync(join(parent, config, "Game/Charator/nina.txt"));
+  const restored = await validate(20726);
+  assert.equal(restored.details.ok, true, output(restored));
+});
+
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, '{"Room":{"value":{"RoomKey":"WaitingRoom"}}}');

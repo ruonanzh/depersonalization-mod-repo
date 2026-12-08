@@ -41,6 +41,12 @@ const targetIds = { Item: "ItemId", Magic: "Id", PartnerData: "PartnerId" } as c
 type TargetTable = keyof typeof targetIds;
 export type TableReference = { source: string; table: TargetTable; id: number; target?: string };
 export type PartnerEnding = { source: string; moduleKey: string; endingKey: string; target?: string };
+// CharacterData answers BaseFactory.GetConfig(id) under its file name: neither
+// Data.Install nor room loading preloads characters (Launcher calls
+// PreLoadAllData only in EnterRTE), so the lookup reaches InternalFileLoad, which
+// compares ResloadFileData.FileName to id.ToString(). LoadDataFile takes that
+// name from Path.GetFileNameWithoutExtension.
+export type CharacterReference = { source: string; table: "Charator"; id: number; target?: string };
 
 // Build 21475384: ordinary GetAllFactoryConfig records use Data. SceneTemplate,
 // RoleModel and TextModule also have specialized loaders and are handled separately.
@@ -113,6 +119,12 @@ function recordId(table: TargetTable, record: Row | undefined) {
 export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
+  readonly characterReferences: CharacterReference[] = [];
+  // Project character records by file name, by their CharacterId, and by file
+  // name when the load key could not be read.
+  private characterFiles = new Map<string, string>();
+  private characterIds = new Map<number, string>();
+  private characterUnreadable = new Map<string, string>();
   private localForms: ModuleForms = { folders: new Map(), byKey: new Map() };
   private moduleDir = "Assets/Resources/Config/GameModules";
   private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
@@ -162,6 +174,15 @@ export class TableChecks {
     if (!dataTables.has(table)) return es3;
     if (!es3) { this.opaque.add(table); return; }
     const record = dataRecord(es3);
+    if (table === "Charator") {
+      const name = basename(file).replace(/\.txt$/i, "");
+      if (!record) this.characterUnreadable.set(name, file);
+      else {
+        this.characterFiles.set(name, file);
+        const id = record.CharacterId;
+        if (typeof id === "number" && Number.isSafeInteger(id)) this.characterIds.set(id, file);
+      }
+    }
     if (!record) {
       report.errors.push(file + ": missing required ES3 load key Data or its value object.");
       return;
@@ -214,6 +235,108 @@ export class TableChecks {
     }
   }
 
+  // MOD_Data_Npc.CreateComponent hands RoleConfigId to CreateInitNpc, which
+  // installs an NpcRoleData and so reaches CharaFactory through
+  // RoleData.LoadConfigData. A hero NPC transfers a teammate record and a partner
+  // asks PartnerFactory, so neither uses this lookup.
+  checkCharacter(source: string, id: number) {
+    this.characterReferences.push({ source, table: "Charator", id });
+  }
+
+  private async resolveCharacters(assets: string | undefined, report: Findings, signal?: AbortSignal) {
+    const pending = new Map<number, CharacterReference[]>();
+    for (const ref of this.characterReferences) {
+      const file = this.characterFiles.get(String(ref.id));
+      if (file) { ref.target = file; continue; }
+      const list = pending.get(ref.id) ?? [];
+      list.push(ref);
+      pending.set(ref.id, list);
+    }
+    if (!pending.size) return;
+    const found = new Map<number, string>();
+    const unreadableFile = new Map<number, string>();
+    // GetConfig reads the file name, not the record's CharacterId, so the check
+    // needs the file names of every source the player's install loads. The
+    // installed game's folder is filled before any UGC folder
+    // (GetAllFactoryConfig runs BuildIn first) and InternalFileLoad returns the
+    // first match, so a same-named record in the installed game answers first.
+    let incomplete = !assets;
+    const scan = async (dir: string) => {
+      const files = new Map<string, string>();
+      try {
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          signal?.throwIfAborted();
+          if (entry.isFile() && /\.txt$/i.test(entry.name)) files.set(entry.name.replace(/\.txt$/i, ""), entry.name);
+        }
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? "";
+        if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
+        // A folder that is not there has no such record; a denied read leaves the
+        // source unchecked.
+        if (code !== "ENOENT" && code !== "ENOTDIR") incomplete = true;
+        return;
+      }
+      for (const id of pending.keys()) {
+        if (found.has(id)) continue;
+        const name = files.get(String(id));
+        if (!name) continue;
+        const file = join(dir, name);
+        try {
+          const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
+          if (!doc || !dataRecord(doc)) { unreadableFile.set(id, file); continue; }
+          found.set(id, file);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          const code = (error as NodeJS.ErrnoException).code ?? "";
+          if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
+          unreadableFile.set(id, file);
+        }
+      }
+    };
+    if (assets) await scan(join(assets, "Game", "Charator"));
+    // The project's own records answer next: as a workshop item they are UGC, and
+    // an ExtraUGCProject install is appended behind the installed game's folder.
+    for (const id of pending.keys()) {
+      const file = this.characterFiles.get(String(id));
+      if (file) found.set(id, file);
+    }
+    for (const root of assets ? shippedConfigs(assets).slice(1) : []) {
+      if ([...pending.keys()].every((id) => found.has(id) || unreadableFile.has(id))) break;
+      await scan(join(root, "Game", "Charator"));
+    }
+    for (const [id, refs] of pending) {
+      const target = found.get(id);
+      if (target) {
+        for (const ref of refs) ref.target = target;
+        continue;
+      }
+      const unreadable = unreadableFile.get(id) ?? this.characterUnreadable.get(String(id));
+      if (incomplete) {
+        report.partial = true;
+        for (const ref of refs)
+          report.warnings.push(ref.source + ": could not verify character config " + id + " because the installed game's Game/Charator records could not be read.");
+        continue;
+      }
+      if (unreadable) {
+        report.partial = true;
+        for (const ref of refs)
+          report.warnings.push(ref.source + ": could not verify character config " + id + " because " + unreadable + " could not be read as a character record.");
+        continue;
+      }
+      // A record whose CharacterId matches but whose file name does not still
+      // answers the editor's preloaded list, so the diagnostic names it.
+      const misplaced = this.characterIds.get(id);
+      for (const ref of refs) {
+        report.errors.push(
+          ref.source + ": character config " + id + " has no Game/Charator/" + id + ".txt in this project, the installed game, or the bundled UGC and DLC projects, so CharaFactory.Find(" + id + ") returns null and RoleData.LoadConfigData cannot load the record." +
+          (misplaced
+            ? " " + misplaced + " has Data.value.CharacterId " + id + ", but BaseFactory.InternalFileLoad compares the file name; only the editor's preloaded list reads CharacterData.GetConfigName."
+            : ""),
+        );
+      }
+    }
+  }
+
   async resolve(assets: string | undefined, report: Findings, signal?: AbortSignal) {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
@@ -259,6 +382,7 @@ export class TableChecks {
       }
     }
     await this.resolvePartnerEndings(assets, report, signal);
+    await this.resolveCharacters(assets, report, signal);
   }
 
   private moduleFormPath(source: ModuleSource, folder: string) {

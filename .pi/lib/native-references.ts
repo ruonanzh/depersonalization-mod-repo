@@ -172,7 +172,14 @@ export class TableChecks {
       report.errors.push(file + ": missing TextModule.value or Data.value for the interlude record.");
     }
     if (!dataTables.has(table)) return es3;
-    if (!es3) { this.opaque.add(table); return; }
+    if (!es3) {
+      // A character file that cannot be parsed still answers the factory by its
+      // file name; record it so the reference is reported unverified instead of
+      // missing.
+      if (table === "Charator") this.characterUnreadable.set(basename(file).replace(/\.txt$/i, ""), file);
+      this.opaque.add(table);
+      return;
+    }
     const record = dataRecord(es3);
     if (table === "Charator") {
       const name = basename(file).replace(/\.txt$/i, "");
@@ -246,8 +253,6 @@ export class TableChecks {
   private async resolveCharacters(assets: string | undefined, report: Findings, signal?: AbortSignal) {
     const pending = new Map<number, CharacterReference[]>();
     for (const ref of this.characterReferences) {
-      const file = this.characterFiles.get(String(ref.id));
-      if (file) { ref.target = file; continue; }
       const list = pending.get(ref.id) ?? [];
       list.push(ref);
       pending.set(ref.id, list);
@@ -256,11 +261,18 @@ export class TableChecks {
     const found = new Map<number, string>();
     const unreadableFile = new Map<number, string>();
     // GetConfig reads the file name, not the record's CharacterId, so the check
-    // needs the file names of every source the player's install loads. The
-    // installed game's folder is filled before any UGC folder
-    // (GetAllFactoryConfig runs BuildIn first) and InternalFileLoad returns the
-    // first match, so a same-named record in the installed game answers first.
+    // needs the file names of every source the player's install loads. The player
+    // path registers BuildIn before any UGC folder (GetAllFactoryConfig runs
+    // BuildIn first) and InternalFileLoad takes the first matching file name, so
+    // the first source that has <id>.txt decides the answer; a later source cannot
+    // replace it.
     let incomplete = !assets;
+    const decided = (id: number) => found.has(id) || unreadableFile.has(id);
+    const decide = (id: number, file: string, readable: boolean) => {
+      if (decided(id)) return;
+      if (readable) found.set(id, file);
+      else unreadableFile.set(id, file);
+    };
     const scan = async (dir: string) => {
       const files = new Map<string, string>();
       try {
@@ -277,31 +289,34 @@ export class TableChecks {
         return;
       }
       for (const id of pending.keys()) {
-        if (found.has(id)) continue;
+        if (decided(id)) continue;
         const name = files.get(String(id));
         if (!name) continue;
         const file = join(dir, name);
+        let readable = false;
         try {
           const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
-          if (!doc || !dataRecord(doc)) { unreadableFile.set(id, file); continue; }
-          found.set(id, file);
+          readable = Boolean(doc && dataRecord(doc));
         } catch (error) {
           if (signal?.aborted) throw error;
           const code = (error as NodeJS.ErrnoException).code ?? "";
           if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
-          unreadableFile.set(id, file);
         }
+        decide(id, file, readable);
       }
     };
     if (assets) await scan(join(assets, "Game", "Charator"));
-    // The project's own records answer next: as a workshop item they are UGC, and
-    // an ExtraUGCProject install is appended behind the installed game's folder.
+    // The project's records are UGC, so they answer after the installed game.
     for (const id of pending.keys()) {
-      const file = this.characterFiles.get(String(id));
-      if (file) found.set(id, file);
+      if (decided(id)) continue;
+      const name = String(id);
+      const unreadable = this.characterUnreadable.get(name);
+      if (unreadable) { decide(id, unreadable, false); continue; }
+      const file = this.characterFiles.get(name);
+      if (file) decide(id, file, true);
     }
     for (const root of assets ? shippedConfigs(assets).slice(1) : []) {
-      if ([...pending.keys()].every((id) => found.has(id) || unreadableFile.has(id))) break;
+      if ([...pending.keys()].every(decided)) break;
       await scan(join(root, "Game", "Charator"));
     }
     for (const [id, refs] of pending) {
@@ -310,7 +325,7 @@ export class TableChecks {
         for (const ref of refs) ref.target = target;
         continue;
       }
-      const unreadable = unreadableFile.get(id) ?? this.characterUnreadable.get(String(id));
+      const unreadable = unreadableFile.get(id);
       if (incomplete) {
         report.partial = true;
         for (const ref of refs)

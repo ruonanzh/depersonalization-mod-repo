@@ -1707,6 +1707,34 @@ installTest("character configs resolve against the installed game and the projec
   const mismatch = renamed.details.errors.filter((error) => error.includes("character config 7"));
   assert.equal(mismatch.length, 1, output(renamed));
   assert.match(mismatch[0], /nina\.txt has Data\.value\.CharacterId 7/);
+  // A same-named record in the installed game and the project: InternalFileLoad
+  // takes the first match, and BuildIn is registered first.
+  write(assets, "Game/Charator/5.txt", data({ CharacterId: 5 }));
+  write(parent, join(config, "Game/Charator/5.txt"), data({ CharacterId: 5 }));
+  const both = await validate(5);
+  const bothRef = both.details.references.find((ref) => ref.table === "Charator" && ref.id === 5);
+  assert.equal(bothRef.target, join(assets, "Game", "Charator", "5.txt"), output(both));
+  // The first matching file still decides when it cannot be read: the project's
+  // readable copy does not hide the installed game's answer.
+  write(assets, "Game/Charator/6.txt", JSON.stringify({ value: {} }));
+  write(parent, join(config, "Game/Charator/6.txt"), data({ CharacterId: 6 }));
+  const brokenBase = await validate(6);
+  assert.deepEqual(brokenBase.details.errors.filter((error) => error.includes("character config 6")), [], output(brokenBase));
+  assert.match(output(brokenBase),
+    /could not verify character config 6 because .*Game[\\/]Charator[\\/]6\.txt could not be read as a character record/);
+  // A project file that exists but does not parse stays unverified; only a
+  // missing file is reported as absent.
+  write(parent, join(config, "Game/Charator/9.txt"), "{ this is not ES3");
+  const brokenProject = await validate(9);
+  assert.match(output(brokenProject), /9\.txt/);
+  assert.deepEqual(brokenProject.details.errors.filter((error) => error.includes("character config 9")), [], output(brokenProject));
+  assert.match(output(brokenProject),
+    /could not verify character config 9 because .*9\.txt could not be read as a character record/);
+  rmSync(join(parent, config, "Game/Charator/9.txt"));
+  rmSync(join(parent, config, "Game/Charator/5.txt"));
+  rmSync(join(parent, config, "Game/Charator/6.txt"));
+  rmSync(join(assets, "Game/Charator/5.txt"));
+  rmSync(join(assets, "Game/Charator/6.txt"));
   rmSync(join(parent, config, "Game/Charator/2.txt"));
   rmSync(join(parent, config, "Game/Charator/nina.txt"));
   const restored = await validate(20726);

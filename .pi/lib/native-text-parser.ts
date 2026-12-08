@@ -331,6 +331,38 @@ function sameText(left: string, right: string, narrator: boolean) {
   return first.length === second.length && first.every((line, index) => line === second[index]);
 }
 
+// Two compiled command lines describe the same action when the fields Run reads
+// agree. Dialog text is compared the way each panel builds it, so a trailing
+// blank line that neither panel shows does not make a record stale.
+function sameExpected(left: Expected | undefined, right: Expected | undefined): boolean {
+  if (!left || !right) return left === right;
+  switch (left.family) {
+    case "none":
+      return right.family === "none";
+    case "dialog":
+      return right.family === "dialog" &&
+        left.narrator === right.narrator &&
+        (left.narrator || (left.role ?? "") === (right.role ?? "")) &&
+        sameText(left.text, right.text, left.narrator);
+    case "item":
+      return right.family === "item" && left.spec === right.spec;
+    case "record":
+      return right.family === "record" && left.key === right.key;
+    case "dice": {
+      if (right.family !== "dice") return false;
+      const branches = left.branches;
+      const others = right.branches;
+      return branches.length === others.length &&
+        branches.every((branch, index) => {
+          const other = others[index];
+          return other.field === branch.field &&
+            other.expected.length === branch.expected.length &&
+            branch.expected.every((entry, at) => sameExpected(entry, other.expected[at]));
+        });
+    }
+  }
+}
+
 function trimBrackets(value: string) {
   return value.replace(/^[【[]+/u, "").replace(/[\]】]+$/u, "");
 }
@@ -770,7 +802,7 @@ export class TextCommandChecks {
       // stored one is a difference the player sees, whether or not the stored
       // record List happens to agree with OptLines.
       const at = target.location + ".OptLines[" + found.index + "]";
-      const evidence = this.evidence(target, unit, index);
+      const evidence = this.evidence(target, unit, index, config);
       if (wanted.family === "dice" && found.actual.family === "dice") {
         this.compareDice(wanted, found.actual, at, unit, evidence, items);
       } else if (wanted.family !== "dice" && found.actual.family !== "dice") {
@@ -821,11 +853,17 @@ export class TextCommandChecks {
 
   // Records the parsed command line each List entry was built from, so a source
   // edit that left List stale is named as evidence in the same diagnostic.
-  private evidence(target: Target, unit: Unit, index: number) {
+  private evidence(target: Target, unit: Unit, index: number, config: TextParserConfigData) {
     const list = array(target.option.List);
     const record = object(list[index]);
     const payload = record ? recordLines(record) : undefined;
-    if (!payload || payload.join("\n") === unit.lines.join("\n")) return "";
+    if (!payload) return "";
+    // ParseScript rebuilds List and the source compiles both ways, so the record
+    // is stale only when its lines still produce another action than the current
+    // source line. A dialogue record with an empty Text keeps one trailing empty
+    // line the source line has no counterpart for, and both read as the same
+    // dialogue, so compare the compiled actions instead of the raw text.
+    if (sameExpected(this.listExpected(target, index, config), expectedOf(unit, config))) return "";
     return " The command record List[" + index + "] still holds " + JSON.stringify(payload.join(" / ")) +
       " instead of the source lines, so that record was not rebuilt either.";
   }

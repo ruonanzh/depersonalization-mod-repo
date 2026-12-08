@@ -590,6 +590,20 @@ test("text command lines and the actions OptLines executes stay in step", async 
   assert.equal(coloredLine.details.errors.length, 1, output(coloredLine));
   assert.match(output(coloredLine), /reads "", but the executed action still holds "<color=#FF0000>所有人反对所有人<\/color>"/);
 
+  // A dialogue record with an empty Text serialises as one trailing empty line,
+  // and the current Content compiles to the same empty dialogue, so the record is
+  // current even though the source line has no trailing blank line. The workshop
+  // file already holds this shape at the K0 node; the diagnostic must keep
+  // reporting the stale OptLines and must not claim the record was not rebuilt.
+  const emptyTextRecord = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "影山姬：",
+    List: [dialogLine("影山姬：", "")], OptLines: [dialogue("核电池？", false, "影山姬")],
+  };
+  const emptyTextLine = await validate(emptyTextRecord);
+  assert.equal(emptyTextLine.details.errors.length, 1, output(emptyTextLine));
+  assert.match(output(emptyTextLine), /Content line 1 \("影山姬："\) reads "", but the executed action still holds "核电池？"/);
+  assert.doesNotMatch(output(emptyTextLine), /List\[0\] still holds/);
+
   // Narrator text is paged before empty lines are dropped, so a trailing blank
   // line is invisible while the text fits one page of two lines and adds an empty
   // page once it does not.

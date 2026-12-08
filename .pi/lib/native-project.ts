@@ -1,5 +1,5 @@
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
@@ -345,6 +345,19 @@ async function checkItemIconSize(root: string, path: string, report: Report) {
   }
 }
 
+// The player branch of _LoadResByExtra builds two candidates from a registered
+// Path and Ext: Project_Depersonal/Assets/<Path><Ext> inside the package, then
+// <Path> alone under the package root, with no Ext appended there. A Path that
+// leaves the package cannot be checked from the project tree; return undefined
+// for it instead of looking outside the package.
+function packageRelative(path: string): string | undefined {
+  const normalized = posix.normalize(path);
+  // An empty Path names the package root, which is a directory and never a file.
+  if (normalized === ".") return "";
+  if (posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) return undefined;
+  return normalized;
+}
+
 async function checkItemIconRegistrations(
   root: string,
   references: { file: string; key: string }[],
@@ -353,18 +366,26 @@ async function checkItemIconRegistrations(
   report: Report,
   signal?: AbortSignal,
 ) {
+  const packageRoot = dirname(root);
   // ResourceReferenceConfigure.MergeOldData uses the legacy lists only when ResourceMap is empty.
   const map = object(registry?.ResourceMap);
   const usesMap = map !== undefined && Object.keys(map).length > 0;
+  const list = usesMap ? "ResourceMap[1004]" : "ItemIconResUnitDaras";
   const registrations = usesMap ? map["1004"] : registry?.ItemIconResUnitDaras;
-  // GetResourceData looks up the last registration for a given type and key.
-  const registeredPaths = new Map<string, string>();
-  for (const row of array(registrations)) {
+  // GetResourceData walks ResourceDatas from the last entry back to the first, so
+  // the last row for a resource type and key is the one the game loads.
+  const registered = new Map<string, { path: string; rowPath: string; ext: string; location: string }>();
+  for (const [index, row] of array(registrations).entries()) {
     const entry = object(row);
-    if (typeof entry?.Key === "string") {
-      const path = string(entry.Path).replaceAll("\\", "/") + string(entry.Ext);
-      registeredPaths.set(entry.Key, posix.join("Assets", path));
-    }
+    if (typeof entry?.Key !== "string") continue;
+    const rowPath = string(entry.Path).replaceAll("\\", "/");
+    const ext = string(entry.Ext);
+    registered.set(entry.Key, {
+      path: posix.join("Assets", rowPath + ext),
+      rowPath,
+      ext,
+      location: `${list}[${index}]`,
+    });
   }
   const images = new Map<string, string>();
   for (const [path, directory] of entryMap) {
@@ -377,17 +398,46 @@ async function checkItemIconRegistrations(
   const checked = new Set<string>();
   for (const { file, key } of references) {
     signal?.throwIfAborted();
-    const path = registeredPaths.get(key);
-    if (path !== undefined) {
-      if (/\.png$/i.test(path) && entryMap.get(path) === false && !checked.has(path)) {
-        await checkItemIconSize(root, path, report);
-        checked.add(path);
+    const registration = registered.get(key);
+    if (registration !== undefined) {
+      const { path, rowPath, ext, location } = registration;
+      // Only a registration that names an external PNG gives the player's local
+      // file a role; other extensions and empty Ext take the internal or RTE
+      // branches, which this check does not cover.
+      if (!/\.png$/i.test(ext)) continue;
+      const rowNormalized = packageRelative(rowPath);
+      if (rowNormalized === undefined) {
+        report.partial = true;
+        report.warnings.push(
+          `${file}: could not verify that the registered item icon ${JSON.stringify(key)} has a PNG file, ` +
+          `because the registration's Path ${JSON.stringify(rowPath)} leaves the project. ` +
+          `The checked registration is ${resourceRegistry} ${location}.`,
+        );
+        continue;
+      }
+      if (entryMap.get(path) === false) {
+        if (!checked.has(path)) {
+          await checkItemIconSize(root, path, report);
+          checked.add(path);
+        }
+        continue;
+      }
+      const fallback = (await statIfPresent(join(packageRoot, ...rowNormalized.split("/"))))?.isFile() === true;
+      if (!fallback) {
+        report.errors.push(
+          `${file}: item icon ${JSON.stringify(key)} in Data.value.IconPathReference has no PNG file. ` +
+          `The effective registration is ${resourceRegistry} ${location} ` +
+          `(Path ${JSON.stringify(rowPath)}, Ext ${JSON.stringify(ext)}). ` +
+          `The player's _LoadResByExtra branch tries Assets/${rowPath}${ext} in the project first and then ` +
+          `${rowPath} under the project's parent folder; neither file exists. ` +
+          `This only stops the sprite for this item icon from loading; it does not say the item or the mod fails to load. ` +
+          `Correct that registration row or add the PNG it names.`,
+        );
       }
       continue;
     }
     const image = images.get(key);
     if (image) {
-      const list = usesMap ? "ResourceMap[1004]" : "ItemIconResUnitDaras";
       report.errors.push(
         `${file}: local PNG ${image} is not registered for item icon ${JSON.stringify(key)}. ` +
         `Register the key and PNG path in ${resourceRegistry}, ${list}.`,

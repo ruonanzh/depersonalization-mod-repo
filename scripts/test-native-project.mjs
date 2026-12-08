@@ -1046,6 +1046,112 @@ test("inventory icon size warnings follow effective references and report a shar
   assert.deepEqual((await run("validate_mod", cwd, parent)).details.warnings, []);
 });
 
+test("a registered external item icon PNG must exist at the player's two load paths", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const key = "t9_phone";
+  const rowPath = "Resources/Texture/Item/" + key;
+  const icon = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNISUn5DwAEiAIsq3frqAAAAABJRU5ErkJggg==", "base64");
+  const primary = join(project, "Assets", rowPath + ".png");
+  write(parent, join(config, "Game", "Item", "990101.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990101, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  const putRegistry = (rows) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: rows } } },
+  }));
+  const validate = () => run("validate_mod", cwd, parent);
+  putRegistry([{ Key: key, Path: rowPath, Ext: ".png" }]);
+  const missing = await validate();
+  assert.equal(missing.details.ok, false);
+  assert.deepEqual(missing.details.errors, [
+    "Assets/Resources/Config/Game/Item/990101.txt: item icon \"t9_phone\" in Data.value.IconPathReference has no PNG file. " +
+    "The effective registration is Assets/Resources/Config/InternalConfigure.txt ResourceMap[1004][0] " +
+    "(Path \"Resources/Texture/Item/t9_phone\", Ext \".png\"). " +
+    "The player's _LoadResByExtra branch tries Assets/Resources/Texture/Item/t9_phone.png in the project first and then " +
+    "Resources/Texture/Item/t9_phone under the project's parent folder; neither file exists. " +
+    "This only stops the sprite for this item icon from loading; it does not say the item or the mod fails to load. " +
+    "Correct that registration row or add the PNG it names.",
+  ]);
+  // _LoadResByExtra's second player candidate is the package root plus Path,
+  // with no Ext appended, so a file there answers the lookup.
+  write(parent, rowPath, icon);
+  const fallback = await validate();
+  assert.equal(fallback.details.ok, true, output(fallback));
+  assert.deepEqual(fallback.details.warnings, []);
+  rmSync(join(parent, rowPath));
+  assert.equal((await validate()).details.ok, false);
+  // The project's own PNG answers the first candidate; the size reminder still runs.
+  write(parent, primary, icon);
+  const restored = await validate();
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.deepEqual(restored.details.warnings, [
+    "Assets/Resources/Texture/Item/t9_phone.png: item icon is 1x1 pixels. Original inventory icons are 25x25 pixels.",
+  ]);
+});
+
+test("the last type-1004 registration for an icon key decides which PNG must exist", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const key = "t9_phone";
+  const good = { Key: key, Path: "Resources/Texture/Item/t9_phone", Ext: ".png" };
+  const bad = { Key: key, Path: "Resources/Texture/Item/t9_missing", Ext: ".png" };
+  const icon = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNISUn5DwAEiAIsq3frqAAAAABJRU5ErkJggg==", "base64");
+  write(parent, join(project, "Assets", good.Path + ".png"), icon);
+  write(parent, join(config, "Game", "Item", "990102.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990102, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  const putMap = (rows) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: rows } } },
+  }));
+  const validate = () => run("validate_mod", cwd, parent);
+  putMap([good]);
+  assert.equal((await validate()).details.ok, true);
+  // GetResourceData reads the list from the end, so the trailing bad row wins.
+  putMap([good, bad]);
+  const trailing = await validate();
+  assert.equal(trailing.details.ok, false);
+  assert.equal(trailing.details.errors.length, 1);
+  assert.match(trailing.details.errors[0], /InternalConfigure\.txt ResourceMap\[1004\]\[1\] \(Path "Resources\/Texture\/Item\/t9_missing", Ext "\.png"\)/);
+  assert.match(trailing.details.errors[0], /t9_missing under the project's parent folder/);
+  putMap([bad, good]);
+  assert.equal((await validate()).details.ok, true);
+  // The legacy item icon list is the same source when ResourceMap is empty.
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ItemIconResUnitDaras: [bad] } },
+  }));
+  const legacy = await validate();
+  assert.equal(legacy.details.ok, false);
+  assert.match(legacy.details.errors[0], /InternalConfigure\.txt ItemIconResUnitDaras\[0\]/);
+  // An empty Path names no file: the package root is a directory, so the icon
+  // still has no PNG. A Path that leaves the package stays unverified instead.
+  putMap([{ Key: key, Path: "", Ext: ".png" }]);
+  const empty = await validate();
+  assert.equal(empty.details.ok, false);
+  assert.match(empty.details.errors[0], /\(Path "", Ext "\.png"\)/);
+  putMap([{ Key: key, Path: "../t9_outside", Ext: ".png" }]);
+  const outside = await validate();
+  assert.match(output(outside), /PARTIAL:/);
+  assert.deepEqual(outside.details.errors, []);
+  assert.match(outside.details.warnings.join("\n"), /leaves the project/);
+});
+
+test("an internal or non-PNG icon registration is not read as a missing external PNG", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const item = (id, key) => JSON.stringify({
+    Data: { value: { ItemId: id, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  });
+  write(parent, join(config, "Game", "Item", "990201.txt"), item(990201, "t9_internal"));
+  write(parent, join(config, "Game", "Item", "990202.txt"), item(990202, "t9_other_ext"));
+  write(parent, join(config, "Game", "Item", "990203.txt"), item(990203, "t9_unregistered"));
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
+      { Key: "t9_internal", Path: "Resources/Texture/Item/t9_internal", Ext: "" },
+      { Key: "t9_other_ext", Path: "Resources/Texture/Item/t9_other_ext", Ext: ".jpg" },
+    ] } } },
+  }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true, output(result));
+  assert.deepEqual(result.details.errors, []);
+});
+
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
   const plain = '"“”/\\\b\f\n\r\t「啪」\0😀';
   const encoded = String.raw`"\"\“\”\/\\\b\f\n\r\t「啪」` + '\0😀"';

@@ -4,6 +4,7 @@ import {
   createReadStream,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -67,6 +68,18 @@ interface Placement {
   saved: { target: string; copy: string }[];
 }
 
+function onDiskName(path: string): string | undefined {
+  // A case-insensitive volume answers a differently-cased name with the entry
+  // that exists; a case-sensitive one answers only an exact name. The install
+  // directory decides which file a path names.
+  if (!lstatSync(path, { throwIfNoEntry: false })) return undefined;
+  const directory = dirname(path);
+  const name = basename(path);
+  const entries = readdirSync(directory);
+  if (entries.includes(name)) return name;
+  return entries.find((entry) => entry.toLowerCase() === name.toLowerCase());
+}
+
 function placePackageFiles(
   source: string,
   destination: string,
@@ -74,6 +87,7 @@ function placePackageFiles(
   placement: Placement,
   savedRoot: string,
 ) {
+  const placed = new Set<string>();
   for (const relativePath of files) {
     const parts = relativePath.split("/");
     let directory = destination;
@@ -89,7 +103,14 @@ function placePackageFiles(
       if (!existing.isDirectory())
         throw new InvalidInstallTarget(`Expected a real directory at ${directory}.`);
     }
-    const target = join(destination, ...parts);
+    // The installed file keeps the name the source package holds. Two
+    // registrations that differ only in case then name one file on a
+    // case-insensitive volume, so the file is placed and backed up once.
+    const declared = join(destination, ...parts);
+    const name = onDiskName(join(source, ...parts)) ?? parts[parts.length - 1];
+    const target = join(dirname(declared), onDiskName(declared) ?? name);
+    if (placed.has(target)) continue;
+    placed.add(target);
     // Set the installed copy aside until every file is written, so a later
     // failure puts back the version the player had.
     if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) {

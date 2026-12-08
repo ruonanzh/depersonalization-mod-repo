@@ -2647,6 +2647,43 @@ installTest("install_mod ships a package-root fallback icon the player loads", a
   assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
 });
 
+installTest("one install directory file with two spellings is placed once", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const lower = "Resources/Texture/Item/t9cs_icon";
+  const upper = "Resources/Texture/Item/T9CS_ICON";
+  const first = Buffer.from("icon version one");
+  const next = Buffer.from("icon version two");
+  write(parent, join(config, "Game", "Item", "990321.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990321, IconPathReference: { ReferenceType: 1004, Key: "t9cs_lower" } } },
+  }));
+  write(parent, join(config, "Game", "Item", "990322.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990322, IconPathReference: { ReferenceType: 1004, Key: "t9cs_upper" } } },
+  }));
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
+      { Key: "t9cs_lower", Path: lower, Ext: ".png" },
+      { Key: "t9cs_upper", Path: upper, Ext: ".png" },
+    ] } } },
+  }));
+  // One source file holds the icon; the second registration only differs in case.
+  write(parent, lower, first);
+  // The install directory decides whether the two spellings name one file.
+  if (!existsSync(join(parent, upper))) {
+    t.skip("case-sensitive volume");
+    return;
+  }
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.deepEqual(readdirSync(join(targetDir, "Resources", "Texture", "Item")), ["t9cs_icon"]);
+  assert.deepEqual(readFileSync(join(targetDir, lower)), first);
+  // Updating keeps the source spelling and writes the new bytes once.
+  write(parent, lower, next);
+  const updated = await run("install_mod", cwd, parent, parent);
+  assert.equal(updated.details.ok, true, output(updated));
+  assert.deepEqual(readdirSync(join(targetDir, "Resources", "Texture", "Item")), ["t9cs_icon"]);
+  assert.deepEqual(readFileSync(join(targetDir, lower)), next);
+});
+
 installTest("a failed package icon copy restores the icons installed before the update", async (t) => {
   const { cwd, parent, targetDir } = installFixture(t);
   const icons = [

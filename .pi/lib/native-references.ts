@@ -737,13 +737,13 @@ export class ModuleChecks {
           const kind = Number(task.TaskDataType ?? 0);
           // Run checks the keys of every task before it changes any saved
           // record, and Delete/Close require ChainKey alone: the editor hides
-          // NodeKey for both, and an empty ChainKey returns from the whole list.
+          // NodeKey for both, and an empty ChainKey ends the whole group early.
           // These two kinds match saved records, so a chain missing from the
           // current module's TaskChainConfigs is not an error.
           if (kind === 3 || kind === 4) {
             if (task.ChainKey === null || task.ChainKey === undefined || task.ChainKey === "")
               this.report.errors.push(where + ".ChainKey: " + JSON.stringify(task.ChainKey ?? null) +
-                " is empty. SaveTaskChainOption.Run checks every task first, so one Delete or Close task with an empty ChainKey returns before any saved task record changes. Delete and Close require ChainKey only; NodeKey and SubTaskDataNodeKey may be empty.");
+                " is empty. SaveTaskChainOption.Run checks every task in the group before it runs any of them, so one Delete or Close task with an empty ChainKey ends the whole group early, and no task record in the group is changed. Delete and Close require ChainKey only; NodeKey and SubTaskDataNodeKey may be empty.");
             return;
           }
           // New/Complete/Change reference nodes.

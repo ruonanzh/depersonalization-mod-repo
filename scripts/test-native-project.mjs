@@ -546,7 +546,7 @@ installTest("task chain close and delete require ChainKey only", async t => {
     assert.equal(result.details.errors.length, 1, label + ": " + output(result));
     assert.match(result.details.errors[0], new RegExp(
       "\\.taskList\\[0\\]\\.ChainKey: " + (value === null ? "null" : '""') +
-      " is empty\\. SaveTaskChainOption\\.Run checks every task first, so one Delete or Close task with an empty ChainKey returns before any saved task record changes\\."));
+      " is empty\\. SaveTaskChainOption\\.Run checks every task in the group before it runs any of them, so one Delete or Close task with an empty ChainKey ends the whole group early, and no task record in the group is changed\\."));
   }
   // Run checks the whole list before it changes any saved record, so one empty
   // key is reported once, on its own task, and the other kinds stay valid.

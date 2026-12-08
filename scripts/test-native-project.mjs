@@ -515,6 +515,50 @@ installTest("character, inventory and story actions follow their active fields a
     /FAIL: .*PartnerData\/4\.txt: Data\.value\.EndingKeys\[0\]: no ending key "unknown-ending" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]BaseStory[\\/]ModuleForm\.txt \(module key "BaseStory"\)/);
 });
 
+installTest("task chain close and delete require ChainKey only", async t => {
+  const { cwd, parent } = installFixture(t);
+  const doc = JSON.parse(readFileSync(join(parent, modulePath)));
+  doc.ModuleRecord = { value: { TaskChainConfigs: [{ ChainKey: "errand", Nodes: [{ NodeKey: "find" }] }] } };
+  write(parent, modulePath, JSON.stringify(doc));
+  const task = (TaskDataType, ChainKey, extra = {}) => ({ TaskDataType, ChainKey, NodeKey: null, SubTaskDataNodeKey: null, ...extra });
+  const check = async (tasks) => {
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } },
+      Design: { value: { name: "DesignRoot", Opts: [
+        { __type: "GamePlayEvent.Record.SaveTaskChainOption,Assembly-CSharp", taskList: tasks },
+      ] } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const accept = async (label, tasks) => {
+    const result = await check(tasks);
+    assert.equal(result.details.ok, true, label + ": " + output(result));
+  };
+  // SaveTaskChainOption.Run checks Delete and Close for ChainKey alone; the
+  // editor hides NodeKey for both, and these kinds match saved records, so a
+  // chain that only the save holds is not an error.
+  await accept("close", [task(4, "errand")]);
+  await accept("close with a whitespace key", [task(4, " ")]);
+  await accept("close with a chain only the save holds", [task(4, "saved only")]);
+  await accept("delete", [task(3, "errand")]);
+  await accept("delete with a chain only the save holds", [task(3, "saved only")]);
+  for (const kind of [3, 4]) for (const value of [null, ""]) {
+    const label = (kind === 3 ? "delete" : "close") + " with " + (value === null ? "null" : "an empty") + " ChainKey";
+    const result = await check([task(kind, value)]);
+    assert.equal(result.details.errors.length, 1, label + ": " + output(result));
+    assert.match(result.details.errors[0], new RegExp(
+      "\\.taskList\\[0\\]\\.ChainKey: " + (value === null ? "null" : '""') +
+      " is empty\\. SaveTaskChainOption\\.Run checks every task first, so one Delete or Close task with an empty ChainKey returns before any saved task record changes\\."));
+  }
+  // Run checks the whole list before it changes any saved record, so one empty
+  // key is reported once, on its own task, and the other kinds stay valid.
+  const group = await check([task(0, "errand", { NodeKey: "find" }), task(1, "errand", { NodeKey: "find" }), task(4, "errand"), task(3, null)]);
+  assert.equal(group.details.errors.length, 1, output(group));
+  assert.match(group.details.errors[0], /Opts\[0\]\.taskList\[3\]\.ChainKey: null is empty\./);
+  // The generated reader leaves an absent member at its constructor default.
+  const absent = await check([{ TaskDataType: 4, NodeKey: null, SubTaskDataNodeKey: null }]);
+  assert.equal(absent.details.errors.length, 1, output(absent));
+  assert.match(absent.details.errors[0], /Opts\[0\]\.taskList\[0\]\.ChainKey: null is empty\./);
+});
+
 installTest("partner experiences come only from the module record GetRecordSign reads", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const assets = dirname(installRoot);

@@ -733,9 +733,21 @@ export class ModuleChecks {
         break;
       case "GamePlayEvent.Record.SaveTaskChainOption":
         rows(row.taskList).forEach((task, i) => {
-          // Close/Delete operate on saved records. New/Complete/Change reference nodes.
-          if (![0, 1, 2].includes(Number(task.TaskDataType ?? 0))) return;
           const where = source + ".taskList[" + i + "]";
+          const kind = Number(task.TaskDataType ?? 0);
+          // Run checks the keys of every task before it changes any saved
+          // record, and Delete/Close require ChainKey alone: the editor hides
+          // NodeKey for both, and an empty ChainKey returns from the whole list.
+          // These two kinds match saved records, so a chain missing from the
+          // current module's TaskChainConfigs is not an error.
+          if (kind === 3 || kind === 4) {
+            if (task.ChainKey === null || task.ChainKey === undefined || task.ChainKey === "")
+              this.report.errors.push(where + ".ChainKey: " + JSON.stringify(task.ChainKey ?? null) +
+                " is empty. SaveTaskChainOption.Run checks every task first, so one Delete or Close task with an empty ChainKey returns before any saved task record changes. Delete and Close require ChainKey only; NodeKey and SubTaskDataNodeKey may be empty.");
+            return;
+          }
+          // New/Complete/Change reference nodes.
+          if (![0, 1, 2].includes(kind)) return;
           const chain = this.chains.find(c => c.ChainKey === task.ChainKey);
           if (!chain) this.report.errors.push(where + ": unknown ChainKey " + JSON.stringify(task.ChainKey) + " in " + this.formPath);
           else if (!rows(chain.Nodes).some(node => node.NodeKey === task.NodeKey))

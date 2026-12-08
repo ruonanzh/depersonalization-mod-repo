@@ -672,6 +672,19 @@ test("text command lines and the actions OptLines executes stay in step", async 
   branchOption.OptLines = [dice([narrator("你根本无法理解这个疯子")], [dialogue("他好像在指卫生间？", true), record("潘多拉之盒")])];
   const syncedBranch = await validate(branchOption);
   assert.equal(syncedBranch.details.ok, true, output(syncedBranch));
+
+  // Removing the source line that stored the record leaves the stored branch with
+  // an action the current source no longer produces.
+  branchOption.Content = ["骰子检定->", "感知检定-消耗幸运", "成功事件", "主人公：", "他好像在指卫生间？",
+    "失败事件", "旁白：", "你根本无法理解这个疯子", "骰子检定-<"].join("\r\n");
+  branchOption.List = [diceLine(branchOption.Content.split("\r\n").slice(1, -1))];
+  branchOption.OptLines = [dice([dialogue("他好像在指卫生间？", true), record("潘多拉之盒")], [narrator("你根本无法理解这个疯子")])];
+  const leftoverBranch = await validate(branchOption);
+  assert.equal(leftoverBranch.details.errors.length, 1, output(leftoverBranch));
+  assert.match(output(leftoverBranch), /ConfigResultFuncs\.SuccessOpts: the source's 成功事件 block now holds \"主人公\"'s dialogue "他好像在指卫生间？", but the executed branch still executes the record key "潘多拉之盒" that the source no longer produces/);
+  branchOption.OptLines = [dice([dialogue("他好像在指卫生间？", true)], [narrator("你根本无法理解这个疯子")])];
+  const trimmedBranch = await validate(branchOption);
+  assert.equal(trimmedBranch.details.ok, true, output(trimmedBranch));
 });
 
 installTest("character, inventory and story actions follow their active fields and module scope", async t => {

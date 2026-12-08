@@ -197,7 +197,7 @@ export type Expected =
   | { family: "dialog"; narrator: boolean; text: string; role?: string }
   | { family: "item"; spec: string }
   | { family: "record"; key: string }
-  | { family: "dice"; branches: { field: string; expected: Expected[] }[] };
+  | { family: "dice"; branches: { field: string; expected: Expected[]; complete: boolean }[] };
 
 interface Unit {
   readonly kind: TextParserKind;
@@ -500,11 +500,19 @@ function diceExpected(unit: Unit, config: TextParserConfigData): Expected | unde
   const branches: { field: string; expected: Expected[] }[] = [];
   for (const block of diceBranches(contents.slice(1), config)) {
     const inner: Expected[] = [];
-    for (const child of scanLines(block.lines, config)) {
+    const units = scanLines(block.lines, config);
+    // Only a block whose every line compiled to an action can prove an extra
+    // stored action is stale; an unconverted line may own it.
+    let complete = units.reduce((sum, unit) => sum + unit.lines.length, 0) === block.lines.length;
+    for (const child of units) {
       const expected = expectedOf(child, config);
-      if (expected && expected.family !== "none") inner.push(expected);
+      if (!expected || expected.family === "none") {
+        complete = false;
+        continue;
+      }
+      inner.push(expected);
     }
-    branches.push({ field: block.field, expected: inner });
+    branches.push({ field: block.field, expected: inner, complete });
   }
   return { family: "dice", branches };
 }
@@ -845,7 +853,7 @@ export class TextCommandChecks {
         const stored = actual.branches.find((entry) => entry.field === branch.field);
         if (!stored) return false;
         const actions = stored.actions.map((row) => actualOf(row)).filter((entry): entry is Actual => !!entry);
-        return this.branchProblem(branch.expected, actions, items) === undefined;
+        return this.branchProblem(branch.expected, actions, items, branch.complete) === undefined;
       });
     }
     return false;
@@ -975,7 +983,7 @@ export class TextCommandChecks {
       const storedActions = stored.actions
         .map((row) => actualOf(row))
         .filter((entry): entry is Actual => !!entry);
-      const problem = this.branchProblem(branch.expected, storedActions, items);
+      const problem = this.branchProblem(branch.expected, storedActions, items, branch.complete);
       if (!problem) continue;
       const expectedText = joinList(branch.expected.map((entry) => describe(entry))) || "no action";
       const storedText = joinList(storedActions.map((entry) => describeActual(entry))) || "no action";
@@ -988,12 +996,14 @@ export class TextCommandChecks {
     }
   }
 
-  private branchProblem(wanted: Expected[], stored: Actual[], items: ItemNames) {
+  private branchProblem(wanted: Expected[], stored: Actual[], items: ItemNames, complete: boolean) {
     let cursor = 0;
+    const matched = new Set<number>();
     for (const entry of wanted) {
       const index = stored.findIndex((actual, offset) => offset >= cursor && actual.family === entry.family);
       if (index < 0) return "holds no action for " + describe(entry);
       const actual = stored[index];
+      matched.add(index);
       cursor = index + 1;
       if (entry.family === "dialog" && actual.family === "dialog") {
         if (entry.narrator !== actual.narrator || !sameText(entry.text, actual.text, entry.narrator))
@@ -1011,6 +1021,12 @@ export class TextCommandChecks {
         // A nested check is not compared here; its own fields stay unverified.
         continue;
       }
+    }
+    // The game runs every stored action, so an action the current source no
+    // longer produces is stale even when each source line still has a match.
+    if (complete) {
+      const leftover = stored.findIndex((_, index) => !matched.has(index));
+      if (leftover >= 0) return "still executes " + describeActual(stored[leftover]) + " that the source no longer produces";
     }
     return undefined;
   }

@@ -2,6 +2,7 @@ import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
+import { eventActionFields, eventActionRoots } from "./native-element-types";
 import { ModuleChecks, TableChecks, visitRecords, type PartnerEnding, type TableReference } from "./native-references";
 import {
   editorTransliterates,
@@ -190,6 +191,62 @@ function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
 
 const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 
+const enterRoomOption = "GamePlayEvent.Transfer.EnterRoomOption";
+
+interface RoomTarget {
+  key: string;
+  source: string;
+}
+
+function es3TypeName(row: Es3Object, declared: string): string {
+  // ES3ObjectType.Read inspects the first property of an object: a leading
+  // "__type" selects that reader, otherwise the declared type's reader reads the
+  // value. Following __type in any other position would invent a reader chain.
+  if (Object.keys(row)[0] === "__type" && typeof row.__type === "string" && row.__type.trim()) {
+    return row.__type.split(",")[0].trim();
+  }
+  return declared;
+}
+
+function collectEventRoomTargets(
+  row: Es3Object,
+  source: string,
+  rooms: RoomTarget[],
+) {
+  const eventData = object(row.EventData);
+  if (!eventData) return;
+  const visit = (value: Es3Object, path: string, declared: string) => {
+    const fields = eventActionFields.get(es3TypeName(value, declared));
+    if (!fields) return;
+    for (const [field, target, list, slot] of fields) {
+      const child = value[field];
+      if (child === null || child === undefined) continue;
+      const elements = list ? (Array.isArray(child) ? child : undefined) : [child];
+      if (!elements) continue;
+      elements.forEach((element, index) => {
+        if (!element || typeof element !== "object" || Array.isArray(element)) return;
+        const elementRow = element as Es3Object;
+        const location = path + "." + field + (list ? "[" + index + "]" : "");
+        if (slot) {
+          // EnterRoomOption.Run enters Target_Node's room when that resolves;
+          // otherwise it looks up a door and then a room by RoomKey.
+          if (es3TypeName(elementRow, "GamePlayEvent.BaseOption") === enterRoomOption) {
+            const node = object(elementRow.Target_Node);
+            if (typeof elementRow.RoomKey === "string" && elementRow.RoomKey &&
+                !node?.IsUseTriggerElement && !node?.TargetNodeKey && !node?.TargetNpcKey && !node?.IsHero) {
+              rooms.push({ key: elementRow.RoomKey, source: location + ".RoomKey" });
+            }
+          }
+          visit(elementRow, location, "GamePlayEvent.BaseOption");
+          return;
+        }
+        visit(elementRow, location, target);
+      });
+    }
+  };
+  visit(eventData, source + ".EventData", "MOD_EventData");
+}
+
 async function checkItemIconSize(root: string, path: string, report: Report) {
   const handle = await open(join(root, path), "r");
   try {
@@ -294,7 +351,8 @@ export async function validateProject(
   let registry: Es3Object | undefined;
   let opaqueRegistry = false;
   const moduleActions = new Map<string, { row: Es3Object; source: string }[]>();
-  const mapRooms = new Map<string, { key: string; source: string }[]>();
+  const mapRooms = new Map<string, RoomTarget[]>();
+  const eventRooms = new Map<string, RoomTarget[]>();
   async function inspectFile(path: string) {
     const doc = await readEs3(root, path, report);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
@@ -302,13 +360,14 @@ export async function validateProject(
     const folder = path.startsWith(modulePrefix) ? path.slice(modulePrefix.length).split("/")[0] : undefined;
     if (loaded) visitRecords(loaded, "", (row, field) => {
       if (typeof row.__type !== "string") return;
+      const typeName = row.__type.split(",")[0];
       const location = path + ": " + field.slice(1);
       tables.inspectAction(row, location);
       // UIMapViewPanel.EnterClick runs EnterRoomOpt as soon as RoomKey is
       // non-empty and EnterRoomOption.Run then takes the direct room branch; the
       // node type is read only by UIMapViewPanel.UpdataNodeDec for the caption,
       // so a ShopNode or MoveNode can carry the same direct room target.
-      if (folder && row.__type.split(",")[0] === "MOD_Data_MapNode") {
+      if (folder && typeName === "MOD_Data_MapNode") {
         const opt = object(row.EnterRoomOpt);
         const target = object(opt?.Target_Node);
         if (typeof opt?.RoomKey === "string" && opt.RoomKey && !target?.IsUseTriggerElement &&
@@ -317,6 +376,15 @@ export async function validateProject(
           rooms.push({ key: opt.RoomKey, source: location + ".EnterRoomOpt.RoomKey" });
           mapRooms.set(folder, rooms);
         }
+      }
+      // A room event reaches its actions through MOD_EventData, which each
+      // BaseUnit component reader reads from EventData. Only reader-listed fields
+      // and reader-listed action slots are followed, so an object of the same
+      // shape inside a skipped field is not an action.
+      if (folder && eventActionRoots.has(typeName)) {
+        const rooms = eventRooms.get(folder) ?? [];
+        collectEventRoomTargets(row, location, rooms);
+        eventRooms.set(folder, rooms);
       }
       if (folder && /^(GamePlayEvent\.ModuleClearOption|GamePlayEvent\.Record\.SaveTaskChainOption)(,|$)/.test(row.__type)) {
         const actions = moduleActions.get(folder) ?? [];
@@ -452,49 +520,59 @@ export async function validateProject(
     // used on this path, so the check follows the registration and the file name
     // ModuleManager.GetRoomSavePath builds from it.
     const registrations = roomRegistrations(module);
-    for (const { key, source } of mapRooms.get(folder) ?? []) {
-      const owners = registrations.get(key);
-      if (!owners) {
-        report.errors.push(
-          source + ": map target room " + JSON.stringify(key) + " is not registered in " + formPath +
-          " (Stages[].Rooms[].DataKey or TransferMap.List[].MapDataKey), so GetRoomSavePath cannot find a room file.",
-        );
-        continue;
-      }
-      const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
-      if (foreign) {
-        report.partial = true;
-        report.warnings.push(
-          source + ": could not verify that map target room " + JSON.stringify(key) +
-          " has a room file, because its registration names module " + JSON.stringify(foreign) +
-          "; this check did not read that module's room files.",
-        );
-        continue;
-      }
-      let fileName: string | undefined = key;
-      if (editorTransliterates(key)) {
-        if (!pinyin.ok) {
-          notePinyinUnavailable(report, pinyin);
-          continue;
-        }
-        fileName = toPinYin(pinyin.first, key);
-        if (fileName === undefined) {
-          report.partial = true;
-          report.warnings.push(
-            source + ": could not verify that map target room " + JSON.stringify(key) +
-            " has a room file, because the game's pinyin converter has no entry for " +
-            JSON.stringify(unconvertibleCharacter(pinyin.first, key) ?? key) + ".",
+    const checkRoomTargets = (targets: readonly RoomTarget[], label: string) => {
+      for (const { key, source } of targets) {
+        const owners = registrations.get(key);
+        if (!owners) {
+          report.errors.push(
+            source + ": " + label + " " + JSON.stringify(key) + " is not registered in " + formPath +
+            " (Stages[].Rooms[].DataKey or TransferMap.List[].MapDataKey), so GetRoomSavePath cannot find a room file.",
           );
           continue;
         }
+        const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
+        if (foreign) {
+          report.partial = true;
+          report.warnings.push(
+            source + ": could not verify that " + label + " " + JSON.stringify(key) +
+            " has a room file, because its registration names module " + JSON.stringify(foreign) +
+            "; this check did not read that module's room files.",
+          );
+          continue;
+        }
+        let fileName: string | undefined = key;
+        if (editorTransliterates(key)) {
+          if (!pinyin.ok) {
+            notePinyinUnavailable(report, pinyin);
+            continue;
+          }
+          fileName = toPinYin(pinyin.first, key);
+          if (fileName === undefined) {
+            report.partial = true;
+            report.warnings.push(
+              source + ": could not verify that " + label + " " + JSON.stringify(key) +
+              " has a room file, because the game's pinyin converter has no entry for " +
+              JSON.stringify(unconvertibleCharacter(pinyin.first, key) ?? key) + ".",
+            );
+            continue;
+          }
+        }
+        if (!knownRoomFiles.has(fileName + ".txt")) {
+          report.errors.push(
+            source + ": " + label + " " + JSON.stringify(key) + " is registered, but " +
+            base + "/Room/" + fileName + ".txt does not exist.",
+          );
+        }
       }
-      if (!knownRoomFiles.has(fileName + ".txt")) {
-        report.errors.push(
-          source + ": map target room " + JSON.stringify(key) + " is registered, but " +
-          base + "/Room/" + fileName + ".txt does not exist.",
-        );
-      }
-    }
+    };
+    checkRoomTargets(mapRooms.get(folder) ?? [], "map target room");
+    // EnterRoomOption.Run first enters Target_Node's room when that resolves; the
+    // event check skips RoomKey in that case. Otherwise it looks up the target
+    // room for a connecting door (MapContent.GetDoor(currentRoomKey,
+    // targetRoomKey) finds the target room first) and then GetRoom(RoomKey). Both
+    // branches need the room registered and loaded, so the same registration and
+    // GetRoomSavePath file rules apply.
+    checkRoomTargets(eventRooms.get(folder) ?? [], "event target room");
     for (const [key, owners] of roomRegistrations(module)) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);

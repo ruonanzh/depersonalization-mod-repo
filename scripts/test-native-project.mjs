@@ -120,6 +120,32 @@ function mapRoomText(roomKey, targetKeys, nodeTypes = 1) {
   });
 }
 
+// A room whose one MOD_Data_Node carries EventData tags. The tags hold the
+// action slots the TouchTriggerConfig reader loads; `doors` are MOD_Data_Door
+// components of the same room, which Run searches for a connecting door after
+// it has resolved RoomKey to a loaded target room.
+function eventRoomText(roomKey, tags, doors = []) {
+  return JSON.stringify({
+    Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+      __type: "TextRoomConfig,Assembly-CSharp", ModuleKey: "Station", RoomKey: roomKey,
+      DoorKeys: doors,
+    } },
+    Design: { __type: "GameObject", value: {
+      name: "DesignRoot",
+      children: [{ name: "Nodes", children: [{
+        name: "EventNode",
+        children: [],
+        components: [
+          { __type: "Transform,UnityEngine" },
+          { __type: "MOD_Data_Node,Assembly-CSharp", Key: "EventNode",
+            EventData: { Tags: { Tags: tags } } },
+          ...doors.map(Key => ({ __type: "MOD_Data_Door,Assembly-CSharp", Key })),
+        ],
+      }] }],
+    } },
+  });
+}
+
 function fixture(t, { populate = true, modName = "night_train" } = {}) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "depersonal-native-")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -1383,6 +1409,94 @@ test("a map target is checked on shop and move nodes, which run the same room en
   const restored = await validate();
   assert.equal(restored.details.ok, true, output(restored));
   assert.deepEqual(restored.details.warnings, [], output(restored));
+});
+
+test("a room event action's direct room target follows registration and room files", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  const register = (...entries) => write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: entries.map(([DataKey, ModuleKey = "Station"]) => ({
+        __type: "LevelRoomData,Assembly-CSharp", ModuleKey, DataKey,
+      })) }],
+    } },
+  }));
+  const selection = (over = {}) => ({
+    IsHero: false, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 1, ...over,
+  });
+  // Run enters Target_Node's room first; the first key decides the reader.
+  const enterRoom = (RoomKey, over = {}) => ({
+    __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
+    Target_Role: { IsHero: true, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 2 },
+    RoomKey,
+    Target_Node: selection(),
+    ...over,
+  });
+  const tag = (...Opts) => ({
+    TipTitle: "Door", Tag: 14,
+    Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts },
+  });
+  const validate = (tags, doors = []) => {
+    write(parent, join(station, "Gate.txt"), eventRoomText("Gate", tags, doors));
+    write(parent, join(station, "Office.txt"), eventRoomText("Office", []));
+    return run("validate_mod", cwd, parent);
+  };
+  const prefix = "Gate.txt: Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0].Config.Opts";
+
+  // Reader-read fields only: the skipped fields, a nested object that decides the
+  // destination and an object whose __type is not the first property are not
+  // direct room targets.
+  register(["Gate"], ["Office"]);
+  const touch = tag(
+    enterRoom("Office"),
+    enterRoom("NotARoom", { Target_Node: selection({ TargetNodeKey: "SomeNode" }) }),
+    { RoomKey: "Ghost", Target_Node: selection(), __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp" },
+  );
+  touch.Config.UnknownFutureField = [enterRoom("Ghost")];
+  touch.Config.NeedItems = { Type: 7, Ids: [], Extra: enterRoom("Ghost") };
+  touch.Config.Opts.push({ __type: "GamePlayEvent.NPC.EnterFightOption,Assembly-CSharp", ConfigSuc_Opt: [], UnknownFutureField: [enterRoom("Ghost")] });
+  const bounded = await validate([touch]);
+  assert.equal(bounded.details.ok, true, output(bounded));
+  assert.deepEqual(bounded.details.errors, [], output(bounded));
+  assert.deepEqual(bounded.details.warnings, [], output(bounded));
+
+  // A direct target that is not a registered room. MapContent.GetDoor(current,
+  // target) looks the target room up before it searches doors, so a door's own
+  // key is not a room target on this path.
+  const missing = await validate([tag(enterRoom("Missing"))]);
+  assert.equal(missing.details.errors.length, 1, output(missing));
+  assert.ok(missing.details.errors[0].includes(
+    prefix + "[0].RoomKey: event target room \"Missing\" is not registered in "), output(missing));
+  const doorKey = await validate([tag(enterRoom("SideDoor"))], ["SideDoor"]);
+  assert.equal(doorKey.details.errors.length, 1, output(doorKey));
+  assert.ok(doorKey.details.errors[0].includes(
+    "event target room \"SideDoor\" is not registered in "), output(doorKey));
+  const restored = await validate([tag(enterRoom("Office"))]);
+  assert.equal(restored.details.ok, true, output(restored));
+
+  // A nested action slot is still a room event action (the EnterFightOption
+  // success callback the game runs after the fight).
+  const nested = await validate([tag({ __type: "GamePlayEvent.NPC.EnterFightOption,Assembly-CSharp",
+    ConfigSuc_Opt: [enterRoom("Missing2")] })]);
+  assert.equal(nested.details.errors.length, 1, output(nested));
+  assert.match(nested.details.errors[0], /Config\.Opts\[0\]\.ConfigSuc_Opt\[0\]\.RoomKey: event target room "Missing2"/);
+
+  // The registered key decides the file GetRoomSavePath opens.
+  register(["Gate"], ["Gone"]);
+  const gone = await validate([tag(enterRoom("Gone"))]);
+  assert.ok(gone.details.errors.some(error =>
+    error.includes("event target room \"Gone\" is registered, but ") && error.includes("/Room/Gone.txt does not exist.")),
+    output(gone));
+
+  // A registration that names another module keeps the target unverified.
+  register(["Gate"], ["Second", "Original"]);
+  const foreign = await validate([tag(enterRoom("Second"))]);
+  assert.deepEqual(foreign.details.errors, [], output(foreign));
+  assert.equal(foreign.details.ok, false, output(foreign));
+  assert.equal(foreign.details.warnings.filter(warning => warning.includes("event target room")).length, 1, output(foreign));
+  assert.match(output(foreign),
+    /event target room "Second" has a room file, because its registration names module "Original"; this check did not read that module's room files/);
 });
 
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {

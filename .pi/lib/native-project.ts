@@ -3,7 +3,7 @@ import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
-import { ModuleChecks, TableChecks, visitRecords, type CharacterReference, type PartnerEnding, type TableReference } from "./native-references";
+import { ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
 import {
   editorTransliterates,
   loadPinyinTable,
@@ -34,7 +34,7 @@ interface Report {
   errors: string[];
   warnings: string[];
   partial: boolean;
-  references: (TableReference | PartnerEnding | CharacterReference)[];
+  references: (TableReference | PartnerEnding | CharacterReference | MonsterSkillReference)[];
 }
 
 async function statIfPresent(path: string) {
@@ -666,7 +666,7 @@ export async function validateProject(
     }
   }
   await tables.resolve(gameAssets, report, signal);
-  report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences];
+  report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;
 }
 

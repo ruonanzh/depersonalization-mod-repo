@@ -10,7 +10,7 @@ import {
   splitTypeName,
   type SlotIssue,
 } from "./native-element-types";
-import { shippedConfigs } from "../../tools/shipped-configs.ts";
+import { buildInConfigs, shippedConfigs } from "../../tools/shipped-configs.ts";
 import {
   editorTransliterates,
   notePinyinUnavailable,
@@ -47,6 +47,13 @@ export type PartnerEnding = { source: string; moduleKey: string; endingKey: stri
 // compares ResloadFileData.FileName to id.ToString(). LoadDataFile takes that
 // name from Path.GetFileNameWithoutExtension.
 export type CharacterReference = { source: string; table: "Charator"; id: number; target?: string };
+// RoleData.LoadConfigData walks MonsterSkillList.Ids and installs the first
+// MonsterBattleSkill record whose Data.value.Id matches, unless that record's
+// IsCover is true. BaseFactory<BattleSkillTableData>.All holds UGC before
+// CloudStorage before BuildIn and keeps only the first record of each
+// GetConfigName (= Id), so a project record shadows a same-id installed record
+// instead of joining it.
+export type MonsterSkillReference = { source: string; table: "MonsterBattleSkill"; id: number; target?: string };
 
 // Build 21475384: ordinary GetAllFactoryConfig records use Data. SceneTemplate,
 // RoleModel and TextModule also have specialized loaders and are handled separately.
@@ -120,6 +127,13 @@ export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
   readonly characterReferences: CharacterReference[] = [];
+  readonly monsterSkillReferences: MonsterSkillReference[] = [];
+  // Project battle-skill records by Data.value.Id, with the IsCover flag the
+  // role loader tests.
+  private monsterSkills = new Map<number, { file: string; cover: boolean }>();
+  // Project battle-skill files this check could not parse. A wanted id may sit in
+  // one of them, so an unresolved reference stays unverified.
+  private monsterSkillUnreadable: string[] = [];
   // Project character records by file name, by their CharacterId, and by file
   // name when the load key could not be read.
   private characterFiles = new Map<string, string>();
@@ -177,6 +191,8 @@ export class TableChecks {
       // file name; record it so the reference is reported unverified instead of
       // missing.
       if (table === "Charator") this.characterUnreadable.set(basename(file).replace(/\.txt$/i, ""), file);
+      // A battle-skill file that cannot be parsed may still hold the wanted id.
+      if (table === "MonsterBattleSkill") this.monsterSkillUnreadable.push(file);
       this.opaque.add(table);
       return;
     }
@@ -189,6 +205,15 @@ export class TableChecks {
         const id = record.CharacterId;
         if (typeof id === "number" && Number.isSafeInteger(id)) this.characterIds.set(id, file);
       }
+      // LoadConfigData reads MonsterSkillList.Ids in both character-type
+      // branches, so no character type skips this list.
+      const skillList = object(record?.MonsterSkillList);
+      if (Array.isArray(skillList?.Ids)) {
+        skillList.Ids.forEach((id, i) => {
+          if (typeof id === "number" && Number.isSafeInteger(id))
+            this.monsterSkillReferences.push({ table: "MonsterBattleSkill", id, source: file + ": Data.value.MonsterSkillList.Ids[" + i + "]" });
+        });
+      }
     }
     if (!record) {
       report.errors.push(file + ": missing required ES3 load key Data or its value object.");
@@ -197,6 +222,14 @@ export class TableChecks {
     if (table === "Magic" || table === "Item" || table === "PartnerData") {
       const id = recordId(table, record);
       if (id !== undefined) this.local[table].set(id, file);
+    }
+    if (table === "MonsterBattleSkill") {
+      // The role loader matches Data.value.Id, not the file name. UGC is read
+      // before BuildIn, so the first project record of an id is the one the
+      // factory keeps.
+      const id = record.Id;
+      if (typeof id === "number" && Number.isSafeInteger(id) && !this.monsterSkills.has(id))
+        this.monsterSkills.set(id, { file, cover: record.IsCover === true });
     }
     if (table === "Career" && Array.isArray(record.BaseItems)) {
       record.BaseItems.forEach((id, i) => this.add("Item", id, file + ": Data.value.BaseItems[" + i + "]"));
@@ -352,6 +385,102 @@ export class TableChecks {
     }
   }
 
+  // RoleData.LoadConfigData walks MonsterSkillList.Ids and installs the first
+  // record whose Data.value.Id matches, unless that record's IsCover is true; a
+  // missing record is skipped without a message. BaseFactory<BattleSkillTableData>
+  // .All holds UGC before CloudStorage before BuildIn and keeps only the first
+  // record of each GetConfigName (= Id), so the project's UGC record decides even
+  // when the installed game has a record with the same id.
+  private async resolveMonsterSkills(assets: string | undefined, report: Findings, signal?: AbortSignal) {
+    if (!this.monsterSkillReferences.length) return;
+    const pending = new Map<number, MonsterSkillReference[]>();
+    for (const ref of this.monsterSkillReferences) {
+      const list = pending.get(ref.id) ?? [];
+      list.push(ref);
+      pending.set(ref.id, list);
+    }
+    const found = new Map<number, { file: string; cover: boolean }>();
+    const settle = (id: number, file: string, cover: boolean) => {
+      if (!found.has(id)) found.set(id, { file, cover });
+    };
+    for (const id of pending.keys()) {
+      const record = this.monsterSkills.get(id);
+      if (record) settle(id, record.file, record.cover);
+    }
+    // A folder that is not there has no such record; a denied read leaves that
+    // source unchecked. A file that does not parse may hold the wanted id.
+    const unreadable: string[] = [...this.monsterSkillUnreadable];
+    let incomplete = !assets;
+    for (const root of assets ? buildInConfigs(assets) : []) {
+      if ([...pending.keys()].every((id) => found.has(id))) break;
+      const dir = join(root, "Game", "MonsterBattleSkill");
+      let names: string[];
+      try {
+        names = (await readdir(dir, { withFileTypes: true }))
+          .filter((entry) => entry.isFile() && /\.txt$/i.test(entry.name))
+          .map((entry) => entry.name);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? "";
+        if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
+        if (code !== "ENOENT" && code !== "ENOTDIR") incomplete = true;
+        continue;
+      }
+      for (const name of names) {
+        signal?.throwIfAborted();
+        const file = join(dir, name);
+        let doc: Row | undefined;
+        try {
+          doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          const code = (error as NodeJS.ErrnoException).code ?? "";
+          if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
+          unreadable.push(file);
+          continue;
+        }
+        if (!doc) {
+          unreadable.push(file);
+          continue;
+        }
+        const record = dataRecord(doc);
+        const id = record?.Id;
+        if (record && typeof id === "number" && Number.isSafeInteger(id) && pending.has(id))
+          settle(id, file, record.IsCover === true);
+      }
+    }
+    for (const [id, refs] of pending) {
+      const record = found.get(id);
+      if (record) {
+        for (const ref of refs) ref.target = record.file;
+        if (!record.cover) continue;
+        // The id resolves, but the role loader rejects the record itself.
+        for (const ref of refs)
+          report.errors.push(
+            ref.source + ": monster battle skill " + id + " resolves to " + record.file +
+            ", whose Data.value.IsCover is true, so RoleData.LoadConfigData skips this MonsterSkillList entry and the character does not get the skill.",
+          );
+        continue;
+      }
+      if (incomplete) {
+        report.partial = true;
+        for (const ref of refs)
+          report.warnings.push(ref.source + ": could not verify monster battle skill " + id + " because the installed game's Game/MonsterBattleSkill records could not be read.");
+        continue;
+      }
+      if (unreadable.length) {
+        report.partial = true;
+        for (const ref of refs)
+          report.warnings.push(ref.source + ": could not verify monster battle skill " + id + " because " + unreadable[0] + " could not be read as a battle skill record.");
+        continue;
+      }
+      for (const ref of refs)
+        report.errors.push(
+          ref.source + ": monster battle skill " + id + " has no Game/MonsterBattleSkill record with Data.value.Id " + id +
+          " in this project or the installed game, so ResManager.MonsterBattleSkillData.Find returns null and RoleData.LoadConfigData skips this MonsterSkillList entry; the character does not get the skill.",
+        );
+    }
+  }
+
   async resolve(assets: string | undefined, report: Findings, signal?: AbortSignal) {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
@@ -398,6 +527,7 @@ export class TableChecks {
     }
     await this.resolvePartnerEndings(assets, report, signal);
     await this.resolveCharacters(assets, report, signal);
+    await this.resolveMonsterSkills(assets, report, signal);
   }
 
   private moduleFormPath(source: ModuleSource, folder: string) {

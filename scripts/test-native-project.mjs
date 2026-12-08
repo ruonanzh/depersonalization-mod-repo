@@ -1741,6 +1741,117 @@ installTest("character configs resolve against the installed game and the projec
   assert.equal(restored.details.ok, true, output(restored));
 });
 
+test("a character's monster skill list reads the enemy skill table by record id", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const data = (value) => JSON.stringify({ Data: { value } });
+  const character = (id, ids) => write(parent, join(config, "Game/Charator", id + ".txt"),
+    data({ CharacterId: id, ...(ids ? { MonsterSkillList: { Type: 9, Ids: ids } } : {}) }));
+  character(9001, [7701, 7702, 7703]);
+  // Only the enemy table answers MonsterSkillList; a same-id record in the
+  // player's BattleSkill table is a different collection.
+  write(parent, join(config, "Game/MonsterBattleSkill/7701.txt"),
+    data({ __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 7701, IsCover: false }));
+  write(parent, join(config, "Game/BattleSkill/7702.txt"),
+    data({ __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 7702, IsCover: false }));
+  // A list with no entries and a record without the field are legal.
+  character(9002, []);
+  character(9003);
+  // Without a recorded game directory no installed source was read, so the two
+  // unresolved ids stay unverified instead of being reported as absent.
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  assert.deepEqual(result.details.errors, [], output(result));
+  const refs = result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
+  assert.deepEqual(refs.map((ref) => [ref.id, ref.source, basename(ref.target ?? "")]), [
+    [7701, "Assets/Resources/Config/Game/Charator/9001.txt: Data.value.MonsterSkillList.Ids[0]", "7701.txt"],
+    [7702, "Assets/Resources/Config/Game/Charator/9001.txt: Data.value.MonsterSkillList.Ids[1]", ""],
+    [7703, "Assets/Resources/Config/Game/Charator/9001.txt: Data.value.MonsterSkillList.Ids[2]", ""],
+  ]);
+  assert.match(output(result), /PARTIAL:/);
+  for (const id of [7702, 7703]) {
+    assert.equal(result.details.warnings.filter((warning) =>
+      warning.includes("could not verify monster battle skill " + id)).length, 1, output(result));
+  }
+  assert.match(output(result),
+    /could not verify monster battle skill 7702 because the installed game's Game\/MonsterBattleSkill records could not be read/);
+});
+
+installTest("monster skill lists resolve against the project and the installed game", async (t) => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = (value) => JSON.stringify({ Data: { value } });
+  const skill = (id, cover = false) =>
+    data({ __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: id, IsCover: cover });
+  const character = (id, ids) => write(parent, join(config, "Game/Charator", id + ".txt"),
+    data({ CharacterId: id, MonsterSkillList: { Type: 9, Ids: ids } }));
+  const enemy = (parent, directory, id, cover = false) =>
+    write(parent, join(directory, "Game/MonsterBattleSkill", id + ".txt"), skill(id, cover));
+  const validate = () => run("validate_mod", cwd, parent);
+  const monsterRefs = (result) => result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
+
+  enemy(parent, config, 7701);
+  character(9001, [7701]);
+  const project = await validate();
+  assert.equal(project.details.ok, true, output(project));
+  assert.deepEqual(monsterRefs(project).map((ref) => ref.target),
+    ["Assets/Resources/Config/Game/MonsterBattleSkill/7701.txt"], output(project));
+
+  // The player's BattleSkill table cannot answer this list even with the same id.
+  write(parent, join(config, "Game/BattleSkill/7702.txt"), skill(7702));
+  character(9001, [7701, 7702]);
+  const playerOnly = await validate();
+  assert.equal(playerOnly.details.ok, false, output(playerOnly));
+  assert.equal(playerOnly.details.errors.filter((error) => error.includes("monster battle skill 7702")).length, 1, output(playerOnly));
+  assert.match(playerOnly.details.errors[0], /Data\.value\.MonsterSkillList\.Ids\[1\]: monster battle skill 7702 has no Game\/MonsterBattleSkill record/);
+  assert.match(playerOnly.details.errors[0], /ResManager\.MonsterBattleSkillData\.Find returns null/);
+
+  // The installed game's record answers the same id.
+  enemy(assets, "", 7702);
+  const installed = await validate();
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.deepEqual(monsterRefs(installed).map((ref) => basename(ref.target)), ["7701.txt", "7702.txt"]);
+  assert.equal(monsterRefs(installed)[1].target, join(assets, "Game", "MonsterBattleSkill", "7702.txt"));
+
+  // A project record is UGC, which BaseFactory.All reads before BuildIn, so the
+  // project's cover record decides and the role loader drops the skill.
+  enemy(parent, config, 7702, true);
+  const cover = await validate();
+  assert.equal(cover.details.ok, false, output(cover));
+  const coverError = cover.details.errors.filter((error) => error.includes("monster battle skill 7702"));
+  assert.equal(coverError.length, 1, output(cover));
+  assert.match(coverError[0], /resolves to Assets\/Resources\/Config\/Game\/MonsterBattleSkill\/7702\.txt, whose Data\.value\.IsCover is true/);
+  assert.match(coverError[0], /RoleData\.LoadConfigData skips this MonsterSkillList entry/);
+  rmSync(join(parent, config, "Game/MonsterBattleSkill/7702.txt"));
+  assert.equal((await validate()).details.ok, true);
+
+  // A project record that does not parse may hold the wanted id, so the entry
+  // stays unverified rather than being reported as absent.
+  write(parent, join(config, "Game/Charator/9002.txt"),
+    data({ CharacterId: 9002, MonsterSkillList: { Type: 9, Ids: [7706] } }));
+  write(parent, join(config, "Game/MonsterBattleSkill/7706.txt"), "{ this is not ES3");
+  const broken = await validate();
+  assert.equal(broken.details.ok, false, output(broken));
+  assert.deepEqual(broken.details.errors.filter((error) => error.includes("monster battle skill 7706")), [], output(broken));
+  assert.match(output(broken),
+    /could not verify monster battle skill 7706 because Assets\/Resources\/Config\/Game\/MonsterBattleSkill\/7706\.txt could not be read as a battle skill record/);
+  rmSync(join(parent, config, "Game/MonsterBattleSkill/7706.txt"));
+  rmSync(join(parent, config, "Game/Charator/9002.txt"));
+  assert.equal((await validate()).details.ok, true);
+
+  // A record in the installed game that does not parse leaves the id unverified
+  // in the same way; the two unchecked sources keep their own messages.
+  write(assets, "Game/MonsterBattleSkill/broken.txt", "{ this is not ES3");
+  character(9003, [7707]);
+  const brokenBase = await validate();
+  assert.equal(brokenBase.details.ok, false, output(brokenBase));
+  assert.deepEqual(brokenBase.details.errors.filter((error) => error.includes("monster battle skill 7707")), [], output(brokenBase));
+  assert.match(output(brokenBase),
+    /could not verify monster battle skill 7707 because .*Game[\\/]MonsterBattleSkill[\\/]broken\.txt could not be read as a battle skill record/);
+  rmSync(join(assets, "Game/MonsterBattleSkill/broken.txt"));
+  rmSync(join(parent, config, "Game/Charator/9003.txt"));
+  assert.equal((await validate()).details.ok, true);
+});
+
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, '{"Room":{"value":{"RoomKey":"WaitingRoom"}}}');

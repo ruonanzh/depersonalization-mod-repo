@@ -2,8 +2,9 @@ import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
+import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
-import { ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
+import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
 import {
   editorTransliterates,
   loadPinyinTable,
@@ -145,16 +146,21 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
   return object(object(es3[key])?.value);
 }
 
+// The parsed document plus a reader of the original text of any property or
+// array item. Reference fields that the game reads as an Int32 are checked on
+// that text, never on the parsed JavaScript value.
 async function readEs3(root: string, path: string, report: Report) {
   let stringError: string | undefined;
-  const es3 = parseEs3(await readFile(join(root, path), "utf8"), message => { stringError = message; });
+  const text = await readFile(join(root, path), "utf8");
+  const properties: Es3PropertyRanges = new WeakMap();
+  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties);
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
   } else if (!es3) {
     report.warnings.push(`Could not inspect the ES3 keys in ${path}.`);
     report.partial = true;
   }
-  return es3;
+  return { es3, raw: fieldText(text, properties) };
 }
 
 function referenceAssetSections(path: string): readonly string[] {
@@ -286,19 +292,37 @@ function collectSceneNpcConfigs(
   scenePath: string,
   source: string,
   configs: NpcConfigTarget[],
+  report: Report,
+  raw: Es3FieldText,
 ) {
   for (const [index, component] of array(node.components).entries()) {
     const row = object(component);
     if (!row || typeof row.__type !== "string") continue;
     if (row.__type.split(",")[0].trim() !== "MOD_Data_Npc") continue;
+    const location = source + ": " + scenePath + ".components[" + index + "].RoleConfigId";
+    // ES3UserType_MOD_Data_Npc.ReadObject reads RoleConfigId for every component
+    // it loads, so a token the game's Int32 reader rejects breaks the load even
+    // on the hero, partner and zero branches whose id is not looked up here.
+    const token = raw(row, "RoleConfigId");
+    if (token !== undefined) {
+      const spelling = readEs3Int32(token);
+      if (!spelling.ok) {
+        report.errors.push(int32TokenError(location, spelling) +
+          "; the game cannot read this component's RoleConfigId, so MOD_Data_Npc.CreateComponent cannot create this NPC.");
+        continue;
+      }
+      if (row.IsHeroNpc || row.IsPartner || spelling.value === 0) continue;
+      configs.push({ id: spelling.value, source: location });
+      continue;
+    }
     if (row.IsHeroNpc || row.IsPartner) continue;
     const id = row.RoleConfigId;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id === 0) continue;
-    configs.push({ id, source: source + ": " + scenePath + ".components[" + index + "].RoleConfigId" });
+    configs.push({ id, source: location });
   }
   for (const [index, child] of array(node.children).entries()) {
     const next = object(child);
-    if (next) collectSceneNpcConfigs(next, scenePath + ".children[" + index + "]", source, configs);
+    if (next) collectSceneNpcConfigs(next, scenePath + ".children[" + index + "]", source, configs, report, raw);
   }
 }
 
@@ -410,9 +434,9 @@ export async function validateProject(
   const eventRooms = new Map<string, RoomTarget[]>();
   const npcConfigs = new Map<string, NpcConfigTarget[]>();
   async function inspectFile(path: string) {
-    const doc = await readEs3(root, path, report);
+    const { es3: doc, raw } = await readEs3(root, path, report);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
-    const loaded = table ? tables.inspectTable(table[1], path, doc, report) : doc;
+    const loaded = table ? tables.inspectTable(table[1], path, doc, report, raw) : doc;
     const folder = path.startsWith(modulePrefix) ? path.slice(modulePrefix.length).split("/")[0] : undefined;
     if (loaded) visitRecords(loaded, "", (row, field) => {
       if (typeof row.__type !== "string") return;
@@ -462,7 +486,7 @@ export async function validateProject(
         eventRooms.set(folder, rooms);
         if (key !== "Design") continue;
         const configs = npcConfigs.get(folder) ?? [];
-        collectSceneNpcConfigs(scene, key + ".value", path, configs);
+        collectSceneNpcConfigs(scene, key + ".value", path, configs, report, raw);
         npcConfigs.set(folder, configs);
       }
     }

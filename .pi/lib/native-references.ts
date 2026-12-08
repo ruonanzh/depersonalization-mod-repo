@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { object, parseEs3 } from "./room-design";
+import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { itemEffectiveId } from "./item-id";
 import {
   declaredElementTypes,
@@ -116,6 +117,22 @@ function dataRecord(es3?: Row) {
   return object(object(es3?.Data)?.value);
 }
 
+type Int32Failure = Extract<Es3Int32, { ok: false }>;
+
+const int32Reasons = {
+  quoted: "it is quoted, and ES3JSONReader.Read_int passes the quotation marks to int.Parse, which throws a FormatException",
+  format: "it is not a decimal integer, and ES3JSONReader.Read_int passes it to int.Parse, which throws a FormatException",
+  overflow: "it is outside the Int32 range -2147483648..2147483647, and ES3JSONReader.Read_int passes it to int.Parse, which throws an OverflowException",
+} as const;
+
+// Assembly-CSharp-firstpass, build 21475384: ES3JSONReader.Read_int calls
+// int.Parse(GetValueString()), so a token int.Parse rejects makes ES3 throw while
+// it reads the record. The field then holds no id at all, which is not a missing
+// record in the lookup the game would have performed.
+export function int32TokenError(location: string, issue: Int32Failure) {
+  return location + ": the value " + JSON.stringify(issue.token) + " cannot be read as an Int32 because " + int32Reasons[issue.kind];
+}
+
 // Consumers look records up by GetUniqueId. Only ItemData overrides it with a key.
 function recordId(table: TargetTable, record: Row | undefined) {
   if (table === "Item") return itemEffectiveId(record);
@@ -180,7 +197,7 @@ export class TableChecks {
     }
   }
 
-  inspectTable(table: string, file: string, es3: Row | undefined, report: Findings) {
+  inspectTable(table: string, file: string, es3: Row | undefined, report: Findings, raw?: Es3FieldText) {
     // The built-in interlude corpus also uses a dedicated TextModule section.
     if (table === "TextModule" && es3 && !object(object(es3.TextModule)?.value) && !dataRecord(es3)) {
       report.errors.push(file + ": missing TextModule.value or Data.value for the interlude record.");
@@ -208,12 +225,10 @@ export class TableChecks {
       // LoadConfigData reads MonsterSkillList.Ids in both character-type
       // branches, so no character type skips this list.
       const skillList = object(record?.MonsterSkillList);
-      if (Array.isArray(skillList?.Ids)) {
-        skillList.Ids.forEach((id, i) => {
-          if (typeof id === "number" && Number.isSafeInteger(id))
-            this.monsterSkillReferences.push({ table: "MonsterBattleSkill", id, source: file + ": Data.value.MonsterSkillList.Ids[" + i + "]" });
-        });
-      }
+      const skillIds = this.int32Items(skillList?.Ids, file, "Data.value.MonsterSkillList.Ids", report, raw,
+        "; RoleData.LoadConfigData cannot install this MonsterSkillList entry, so the character does not get this skill.");
+      for (const item of skillIds ?? [])
+        this.monsterSkillReferences.push({ table: "MonsterBattleSkill", ...item });
     }
     if (!record) {
       report.errors.push(file + ": missing required ES3 load key Data or its value object.");
@@ -231,8 +246,10 @@ export class TableChecks {
       if (typeof id === "number" && Number.isSafeInteger(id) && !this.monsterSkills.has(id))
         this.monsterSkills.set(id, { file, cover: record.IsCover === true });
     }
-    if (table === "Career" && Array.isArray(record.BaseItems)) {
-      record.BaseItems.forEach((id, i) => this.add("Item", id, file + ": Data.value.BaseItems[" + i + "]"));
+    if (table === "Career") {
+      const baseItems = this.int32Items(record.BaseItems, file, "Data.value.BaseItems", report, raw,
+        "; the game cannot read this career record's BaseItems, so HallWorld.GenerateCareerItemsList cannot grant this starting item.");
+      for (const item of baseItems ?? []) this.add("Item", item.id, item.source);
     }
     if (table === "PartnerData") {
       // PartnerLibraryData.Init reads EndingKeys[j] by its position in the list,
@@ -252,6 +269,38 @@ export class TableChecks {
 
   private add(table: TargetTable, id: unknown, source: string) {
     if (typeof id === "number" && Number.isSafeInteger(id)) this.references.push({ table, id, source });
+  }
+
+  // ES3UserType_MOD_NameToIdList and ES3UserType_MOD_CareerData read each list
+  // item as an Int32, so the raw token decides whether an id exists at all. An
+  // unreadable token throws while the game reads that record, which is not the
+  // missing record the lookup would report.
+  private int32Items(
+    ids: unknown,
+    file: string,
+    field: string,
+    report: Findings,
+    raw: Es3FieldText | undefined,
+    effect: string,
+  ): { id: number; source: string }[] | undefined {
+    if (!Array.isArray(ids)) return undefined;
+    const items: { id: number; source: string }[] = [];
+    ids.forEach((id, i) => {
+      const source = file + ": " + field + "[" + i + "]";
+      const token = raw?.(ids, String(i));
+      if (token === undefined) {
+        // Without the original span, keep the previous parsed-number rule.
+        if (typeof id === "number" && Number.isSafeInteger(id)) items.push({ id, source });
+        return;
+      }
+      const spelling = readEs3Int32(token);
+      if (!spelling.ok) {
+        report.errors.push(int32TokenError(source, spelling) + effect);
+        return;
+      }
+      items.push({ id: spelling.value, source });
+    });
+    return items;
   }
 
   inspectAction(row: Row, location: string) {

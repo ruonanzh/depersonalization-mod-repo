@@ -1852,6 +1852,194 @@ installTest("monster skill lists resolve against the project and the installed g
   assert.equal((await validate()).details.ok, true);
 });
 
+// ES3JSONReader.Read_int calls int.Parse(GetValueString()), so the game reads an
+// Int32 from the raw token: a quoted number, a fraction and a value outside the
+// Int32 range throw while the record is read, and the field has no readable id.
+// The check runs on that token before the lookup, never on the parsed number.
+test("a character's monster skill ids are read as Int32 spellings before the lookup", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const skill = (id) => write(parent, join(config, "Game/MonsterBattleSkill", id + ".txt"),
+    JSON.stringify({ Data: { value: { __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: id, IsCover: false } } }));
+  const character = (ids) => write(parent, join(config, "Game/Charator/9001.txt"),
+    `{"Data":{"value":{"CharacterId":9001,"MonsterSkillList":{"Type":9,"Ids":[${ids}]}}}}`);
+  const validate = () => run("validate_mod", cwd, parent);
+  const refs = (result) => result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
+  const placement = (result) => refs(result).map((ref) => [ref.id, basename(ref.target ?? "")]);
+  const int32Errors = (result) => result.details.errors.filter((error) => /cannot be read as an Int32/.test(error));
+  skill(7701);
+  skill(7702);
+  character("7701,7702");
+  const bare = await validate();
+  assert.deepEqual(placement(bare), [[7701, "7701.txt"], [7702, "7702.txt"]], output(bare));
+  assert.deepEqual(int32Errors(bare), [], output(bare));
+  // A fraction: the JSON parser reads 7702, the game's Int32 reader throws.
+  character("7701,7702.0");
+  const decimal = await validate();
+  assert.equal(decimal.details.ok, false, output(decimal));
+  assert.deepEqual(placement(decimal), [[7701, "7701.txt"]], output(decimal));
+  const decimalErrors = int32Errors(decimal);
+  assert.equal(decimalErrors.length, 1, output(decimal));
+  assert.match(decimalErrors[0], /Game\/Charator\/9001\.txt: Data\.value\.MonsterSkillList\.Ids\[1\]: the value "7702\.0" cannot be read as an Int32/);
+  assert.match(decimalErrors[0], /int\.Parse/);
+  assert.match(output(decimal), /FAIL: .*Ids\[1\]: the value "7702\.0"/);
+  // The unreadable entry is not misdiagnosed as a missing skill record.
+  assert.deepEqual(decimal.details.errors.filter((error) => /monster battle skill 7702 has no/.test(error)), [], output(decimal));
+  // A quoted number: int.Parse receives the quotation marks.
+  character('7701,"7702"');
+  const quoted = await validate();
+  assert.equal(quoted.details.ok, false, output(quoted));
+  assert.deepEqual(placement(quoted), [[7701, "7701.txt"]], output(quoted));
+  const quotedErrors = int32Errors(quoted);
+  assert.equal(quotedErrors.length, 1, output(quoted));
+  assert.match(quotedErrors[0], /Ids\[1\]: the value "\\"7702\\"" cannot be read as an Int32 because it is quoted/);
+  assert.deepEqual(quoted.details.errors.filter((error) => /monster battle skill 7702 has no/.test(error)), [], output(quoted));
+  // The original token restores every diagnostic and reference.
+  character("7701,7702");
+  const restored = await validate();
+  assert.deepEqual(int32Errors(restored), [], output(restored));
+  assert.deepEqual(restored.details.errors, [], output(restored));
+  assert.deepEqual(placement(restored), placement(bare));
+});
+
+test("a career's starting item ids are read as Int32 spellings before the item lookup", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const item = (id) => write(parent, join(config, "Game/Item", id + ".txt"),
+    JSON.stringify({ Data: { value: { __type: "MOD.ItemData,Assembly-CSharp", ItemId: id } } }));
+  const career = (items) => write(parent, join(config, "Game/Career/720001.txt"),
+    `{"Data":{"value":{"Id":720001,"BaseItems":[${items}]}}}`);
+  const validate = () => run("validate_mod", cwd, parent);
+  const refs = (result) => result.details.references.filter((ref) => ref.table === "Item");
+  const placement = (result) => refs(result).map((ref) => [ref.id, basename(ref.target ?? "")]);
+  const int32Errors = (result) => result.details.errors.filter((error) => /cannot be read as an Int32/.test(error));
+  item(720893);
+  item(720928);
+  career("720893,720928");
+  const bare = await validate();
+  assert.deepEqual(placement(bare), [[720893, "720893.txt"], [720928, "720928.txt"]], output(bare));
+  assert.deepEqual(int32Errors(bare), [], output(bare));
+  career("720893,720928.0");
+  const decimal = await validate();
+  assert.equal(decimal.details.ok, false, output(decimal));
+  assert.deepEqual(placement(decimal), [[720893, "720893.txt"]], output(decimal));
+  const errors = int32Errors(decimal);
+  assert.equal(errors.length, 1, output(decimal));
+  assert.match(errors[0], /Game\/Career\/720001\.txt: Data\.value\.BaseItems\[1\]: the value "720928\.0" cannot be read as an Int32/);
+  assert.match(errors[0], /HallWorld\.GenerateCareerItemsList/);
+  assert.deepEqual(decimal.details.errors.filter((error) => /Item ID 720928/.test(error)), [], output(decimal));
+  // A quoted id is unreadable in the same way.
+  career('720893,"720928"');
+  const quoted = await validate();
+  assert.deepEqual(placement(quoted), [[720893, "720893.txt"]], output(quoted));
+  assert.equal(int32Errors(quoted).length, 1, output(quoted));
+  assert.match(int32Errors(quoted)[0], /BaseItems\[1\]: the value "\\"720928\\"" cannot be read as an Int32 because it is quoted/);
+  // The original token restores the reference and removes the diagnostic.
+  career("720893,720928");
+  const restored = await validate();
+  assert.deepEqual(restored.details.errors, [], output(restored));
+  assert.deepEqual(placement(restored), placement(bare));
+});
+
+test("a room NPC's RoleConfigId is read as an Int32 spelling before the character lookup", async (t) => {
+  const { cwd, parent } = fixture(t);
+  write(parent, join(config, "Game/Charator/20726.txt"), JSON.stringify({ Data: { value: { CharacterId: 20726 } } }));
+  const roomWith = (rawId, extra = "") => `{
+  "Room": {"__type": "BaseRoomConfig,Assembly-CSharp", "value": {"__type": "TextRoomConfig,Assembly-CSharp", "ModuleKey": "Station", "RoomKey": "WaitingRoom"}},
+  "Design": {"__type": "GameObject", "value": {"name": "DesignRoot", "children": [
+    {"name": "Nina", "children": [], "components": [
+      {"__type": "Transform,UnityEngine"},
+      {"__type": "MOD_Data_Npc,Assembly-CSharp", "RoleKey": "Nina", "RoleConfigId": ${rawId}${extra}}
+    ]}
+  ]}}
+}`;
+  const validate = async (rawId, extra) => {
+    write(parent, room, roomWith(rawId, extra));
+    return run("validate_mod", cwd, parent);
+  };
+  const characterRefs = (result) => result.details.references.filter((ref) => ref.table === "Charator");
+  const int32Errors = (result) => result.details.errors.filter((error) => /cannot be read as an Int32/.test(error));
+  const valid = await validate("20726");
+  assert.equal(valid.details.ok, true, output(valid));
+  assert.deepEqual(characterRefs(valid).map((ref) => [ref.id, basename(ref.target ?? "")]), [[20726, "20726.txt"]], output(valid));
+  // Every NPC component is read as a whole, so a quoted id breaks the load even
+  // when the field would otherwise be skipped.
+  const quoted = await validate('"20726"');
+  assert.equal(quoted.details.ok, false, output(quoted));
+  assert.deepEqual(characterRefs(quoted), [], output(quoted));
+  const quotedErrors = int32Errors(quoted);
+  assert.equal(quotedErrors.length, 1, output(quoted));
+  assert.match(quotedErrors[0], /\.components\[1\]\.RoleConfigId: the value "\\"20726\\"" cannot be read as an Int32 because it is quoted/);
+  assert.match(quotedErrors[0], /MOD_Data_Npc\.CreateComponent/);
+  assert.deepEqual(quoted.details.errors.filter((error) => /character config/.test(error)), [], output(quoted));
+  const decimal = await validate("20726.0");
+  assert.equal(decimal.details.ok, false, output(decimal));
+  assert.deepEqual(characterRefs(decimal), [], output(decimal));
+  assert.equal(int32Errors(decimal).length, 1, output(decimal));
+  assert.match(int32Errors(decimal)[0], /\.components\[1\]\.RoleConfigId: the value "20726\.0"/);
+  // A partner component's id is looked up in PartnerFactory, not CharaFactory,
+  // but its RoleConfigId is still read, so an unreadable token is reported.
+  const partnerBad = await validate('"20726"', ', "IsPartner": true');
+  assert.equal(int32Errors(partnerBad).length, 1, output(partnerBad));
+  assert.deepEqual(characterRefs(partnerBad), [], output(partnerBad));
+  const partnerOk = await validate("20726", ', "IsPartner": true');
+  assert.deepEqual(int32Errors(partnerOk), [], output(partnerOk));
+  assert.deepEqual(characterRefs(partnerOk), [], output(partnerOk));
+  // A readable id whose record is missing still goes through the character check.
+  const missing = await validate("2147483176");
+  assert.deepEqual(int32Errors(missing), [], output(missing));
+  assert.equal(missing.details.warnings.filter((warning) =>
+    warning.includes("could not verify character config 2147483176")).length, 1, output(missing));
+  // The original token restores the reference.
+  const restored = await validate("20726");
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.deepEqual(characterRefs(restored).map((ref) => ref.id), [20726], output(restored));
+});
+
+installTest("the Int32 reader's spelling and range limits gate the reference fields", async (t) => {
+  const { cwd, parent } = installFixture(t);
+  const character = (ids) => write(parent, join(config, "Game/Charator/9001.txt"),
+    `{"Data":{"value":{"CharacterId":9001,"MonsterSkillList":{"Type":9,"Ids":[${ids}]}}}}`);
+  const validate = () => run("validate_mod", cwd, parent);
+  const refs = (result) => result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
+  const int32Errors = (result) => result.details.errors.filter((error) => /cannot be read as an Int32/.test(error));
+  // A negative integer and both Int32 ends are readable; the installed game has
+  // no record for any of them, and the existing lookup reports that separately.
+  character("-7,2147483647,-2147483648");
+  const legal = await validate();
+  assert.deepEqual(int32Errors(legal), [], output(legal));
+  assert.deepEqual(refs(legal).map((ref) => ref.id), [-7, 2147483647, -2147483648], output(legal));
+  assert.deepEqual(refs(legal).map((ref) => ref.target), [undefined, undefined, undefined], output(legal));
+  for (const id of [-7, 2147483647, -2147483648]) {
+    assert.equal(legal.details.errors.filter((error) => error.includes("monster battle skill " + id + " has no")).length, 1, output(legal));
+  }
+  // Each unreadable token is reported on its own entry, with its own reason.
+  const unreadable = [
+    ["2147483648", /outside the Int32 range/, /OverflowException/],
+    ["-2147483649", /outside the Int32 range/, /OverflowException/],
+    ["1.5", /not a decimal integer/, /FormatException/],
+    ['"1"', /it is quoted/, /FormatException/],
+    ["null", /not a decimal integer/, /FormatException/],
+  ];
+  for (const [token, reason, exception] of unreadable) {
+    character("1," + token);
+    const result = await validate();
+    const errors = int32Errors(result);
+    assert.equal(errors.length, 1, output(result));
+    assert.match(errors[0], /Data\.value\.MonsterSkillList\.Ids\[1\]: /);
+    assert.match(errors[0], reason);
+    assert.match(errors[0], exception);
+    assert.deepEqual(refs(result).map((ref) => ref.id), [1], output(result));
+    // The id the token would have produced is never looked up.
+    assert.deepEqual(result.details.errors.filter((error) => /monster battle skill 1 has no/.test(error)).length, 1, output(result));
+  }
+  // The reader skips unknown members and reads these two fields as text, so they
+  // add no Int32 diagnostic.
+  rmSync(join(parent, config, "Game/Charator/9001.txt"));
+  write(parent, join(config, "Game/Charator/9002.txt"),
+    '{"Data":{"value":{"CharacterId":9002,"RoleModeName":"20512","UnknownFutureField":{"Ids":["1.5"]}}}}');
+  const strings = await validate();
+  assert.deepEqual(int32Errors(strings), [], output(strings));
+});
+
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, '{"Room":{"value":{"RoomKey":"WaitingRoom"}}}');

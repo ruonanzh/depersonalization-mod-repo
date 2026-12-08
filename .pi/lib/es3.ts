@@ -39,6 +39,35 @@ export function readEs3String(text: string, start: number): { value: string; end
 
 export type Es3PropertyRanges = WeakMap<object, Map<string, [number, number, number?]>>;
 
+// The original text of one property or array item. Readers that consume the
+// token itself (such as an Int32 reader) must not reverse it from the parsed
+// JavaScript value.
+export type Es3FieldText = (owner: object, key: string) => string | undefined;
+
+export function fieldText(text: string, properties: Es3PropertyRanges): Es3FieldText {
+  return (owner, key) => {
+    const span = properties.get(owner)?.get(key);
+    return span ? text.slice(span[0], span[1]) : undefined;
+  };
+}
+
+// Assembly-CSharp-firstpass, build 21475384: ES3JSONReader.Read_int calls
+// int.Parse(GetValueString()). GetValueString copies the raw token up to a JSON
+// delimiter, so a quoted value keeps its quotation marks, and int.Parse with the
+// default NumberStyles.Integer accepts a sign and decimal digits only.
+export type Es3Int32 =
+  | { ok: true; value: number }
+  | { ok: false; kind: "quoted" | "format" | "overflow"; token: string };
+
+export function readEs3Int32(token: string): Es3Int32 {
+  if (/^[+-]?\d+$/.test(token)) {
+    const value = BigInt(token);
+    if (value < -2147483648n || value > 2147483647n) return { ok: false, kind: "overflow", token };
+    return { ok: true, value: Number(value) };
+  }
+  return { ok: false, kind: isQuote(token[0]) ? "quoted" : "format", token };
+}
+
 // Parse the text ES3 structures used by native projects. A confirmed string error
 // has a location; callers keep their existing partial result for opaque structures.
 export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges): Record<string, unknown> | undefined {

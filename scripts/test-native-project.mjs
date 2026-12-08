@@ -2684,6 +2684,37 @@ installTest("one install directory file with two spellings is placed once", asyn
   assert.deepEqual(readFileSync(join(targetDir, lower)), next);
 });
 
+installTest("a parent directory spelling that names one install directory places one file", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const lower = "Resources/Texture/Item/t9pd_icon";
+  const upper = "Resources/Texture/ITEM/t9pd_icon";
+  const icon = Buffer.from("parent case icon");
+  write(parent, join(config, "Game", "Item", "990341.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990341, IconPathReference: { ReferenceType: 1004, Key: "t9pd_lower" } } },
+  }));
+  write(parent, join(config, "Game", "Item", "990342.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990342, IconPathReference: { ReferenceType: 1004, Key: "t9pd_upper" } } },
+  }));
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
+      { Key: "t9pd_lower", Path: lower, Ext: ".png" },
+      { Key: "t9pd_upper", Path: upper, Ext: ".png" },
+    ] } } },
+  }));
+  write(parent, lower, icon);
+  if (!existsSync(join(parent, upper))) {
+    t.skip("case-sensitive volume");
+    return;
+  }
+  // One copy into the install directory succeeds; a second one would fail.
+  const installed = await failPackageCopy(t, targetDir, "fixture parent case copy", () =>
+    run("install_mod", cwd, parent, parent),
+  );
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.deepEqual(readdirSync(join(targetDir, "Resources", "Texture", "Item")), ["t9pd_icon"]);
+  assert.deepEqual(readFileSync(join(targetDir, lower)), icon);
+});
+
 installTest("a failed package icon copy restores the icons installed before the update", async (t) => {
   const { cwd, parent, targetDir } = installFixture(t);
   const icons = [

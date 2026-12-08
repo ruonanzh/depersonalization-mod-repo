@@ -90,25 +90,30 @@ function placePackageFiles(
   const placed = new Set<string>();
   for (const relativePath of files) {
     const parts = relativePath.split("/");
+    // The install directory decides what each path segment names. A segment that
+    // exists keeps its spelling; a missing one takes the source spelling.
     let directory = destination;
     for (const part of parts.slice(0, -1)) {
-      directory = join(directory, part);
-      const existing = lstatSync(directory, { throwIfNoEntry: false });
-      if (!existing) {
-        mkdirSync(directory);
-        placement.directories.push(directory);
+      const next = join(directory, part);
+      const actual = onDiskName(next);
+      if (!actual) {
+        mkdirSync(next);
+        placement.directories.push(next);
+        directory = next;
         continue;
       }
+      const existing = join(directory, actual);
       // Do not write through a link or a file that occupies a package directory.
-      if (!existing.isDirectory())
-        throw new InvalidInstallTarget(`Expected a real directory at ${directory}.`);
+      if (!lstatSync(existing).isDirectory())
+        throw new InvalidInstallTarget(`Expected a real directory at ${existing}.`);
+      directory = existing;
     }
-    // The installed file keeps the name the source package holds. Two
-    // registrations that differ only in case then name one file on a
-    // case-insensitive volume, so the file is placed and backed up once.
-    const declared = join(destination, ...parts);
-    const name = onDiskName(join(source, ...parts)) ?? parts[parts.length - 1];
-    const target = join(dirname(declared), onDiskName(declared) ?? name);
+    // The file keeps the source spelling unless the install directory already
+    // holds it. Two registrations that differ only in case then name one file,
+    // so it is written and backed up once.
+    const name = onDiskName(join(source, ...parts));
+    const actual = onDiskName(join(directory, parts[parts.length - 1]));
+    const target = join(directory, actual ?? name ?? parts[parts.length - 1]);
     if (placed.has(target)) continue;
     placed.add(target);
     // Set the installed copy aside until every file is written, so a later

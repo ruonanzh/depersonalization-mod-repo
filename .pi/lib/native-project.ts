@@ -36,6 +36,9 @@ interface Report {
   warnings: string[];
   partial: boolean;
   references: (TableReference | PartnerEnding | CharacterReference | MonsterSkillReference)[];
+  // Files under the package root, outside Project_Depersonal, that the player
+  // loads for this project. Installation copies these beside the project.
+  packageFiles: string[];
 }
 
 async function statIfPresent(path: string) {
@@ -415,12 +418,20 @@ async function checkItemIconRegistrations(
         );
         continue;
       }
-      if (entryMap.get(path) === false) {
+      // The game opens this file by name, so this check uses the same file system
+      // lookup instead of the project's exact spellings: a volume that answers to
+      // another case can load the icon, and one that cannot reports it missing.
+      if ((await statIfPresent(join(root, ...path.split("/"))))?.isFile() === true) {
         if (!checked.has(path)) {
           await checkItemIconSize(root, path, report);
           checked.add(path);
         }
         continue;
+      }
+      // _LoadResByExtra then reads <package root>/<Path> with no Ext appended, so
+      // that copy has to travel with the package root during installation.
+      if (rowNormalized && !report.packageFiles.includes(rowNormalized)) {
+        report.packageFiles.push(rowNormalized);
       }
       const fallback = (await statIfPresent(join(packageRoot, ...rowNormalized.split("/"))))?.isFile() === true;
       if (!fallback) {
@@ -461,7 +472,7 @@ export async function validateProject(
   const pinyin = loadPinyinTable(gameManagedDir);
   const tables = new TableChecks(pinyin);
   tables.registerModuleDir(modulesDir);
-  const report: Report = { errors: [], warnings: [], partial: false, references: [] };
+  const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
 
   if (entryMap.get(configDir) !== true) {
     report.errors.push(`Missing ${PROJECT_NAME}/${configDir}.`);

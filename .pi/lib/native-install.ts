@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   createReadStream,
   lstatSync,
   mkdirSync,
   realpathSync,
   renameSync,
+  rmSync,
+  rmdirSync,
   type Stats,
 } from "node:fs";
 import { cp, mkdtemp, rm, rmdir } from "node:fs/promises";
@@ -37,6 +40,66 @@ function isRealDirectory(path: string, allowMissing = false): boolean {
   if (!stat?.isDirectory())
     throw new InvalidInstallTarget(`Expected a real directory at ${path}.`);
   return true;
+}
+
+// Files the player loads from the package root beside Project_Depersonal. They
+// are staged into the same package layout, so the project is checked against the
+// tree the player sees after installation.
+function stagePackageFiles(source: string, destination: string, files: readonly string[]) {
+  for (const relativePath of files) {
+    const parts = relativePath.split("/");
+    const path = join(source, ...parts);
+    const target = join(destination, ...parts);
+    // A project that names a missing file is reported by the check, not here, and
+    // a copy already in the staged package needs no second one.
+    if (lstatSync(target, { throwIfNoEntry: false })) continue;
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(path, target);
+  }
+}
+
+interface Placement {
+  files: string[];
+  directories: string[];
+}
+
+function placePackageFiles(
+  source: string,
+  destination: string,
+  files: readonly string[],
+  placement: Placement,
+) {
+  for (const relativePath of files) {
+    const parts = relativePath.split("/");
+    let directory = destination;
+    for (const part of parts.slice(0, -1)) {
+      directory = join(directory, part);
+      const existing = lstatSync(directory, { throwIfNoEntry: false });
+      if (!existing) {
+        mkdirSync(directory);
+        placement.directories.push(directory);
+        continue;
+      }
+      // Do not write through a link or a file that occupies a package directory.
+      if (!existing.isDirectory())
+        throw new InvalidInstallTarget(`Expected a real directory at ${directory}.`);
+    }
+    const target = join(destination, ...parts);
+    copyFileSync(join(source, ...parts), target);
+    placement.files.push(target);
+  }
+}
+
+function removePlacement(placement: Placement) {
+  for (const file of placement.files.reverse()) rmSync(file, { force: true });
+  for (const directory of placement.directories.reverse()) {
+    try {
+      rmdirSync(directory);
+    } catch {
+      // Keep a directory another process filled again.
+    }
+  }
 }
 
 function sameDirectory(
@@ -168,7 +231,17 @@ export async function installProject(
     });
     const manifest = await projectTree(staging, signal);
     report = await validateProject(staging, manifest, signal, game.streamingAssets, game.managedDir);
+    // The player loads these files from the package root beside Project_Depersonal.
+    // Stage the copies the check named and check the staged package again, so the
+    // validated tree is the tree this installation promotes.
+    const packageFiles = [...new Set(report.packageFiles)];
+    if (packageFiles.length) {
+      stagePackageFiles(parent, staging, packageFiles);
+      report = await validateProject(staging, manifest, signal, game.streamingAssets, game.managedDir);
+    }
     if (report.errors.length) return { report };
+    // A staged copy inside Project_Depersonal is promoted with the project itself.
+    const placedFiles = packageFiles.filter((path) => path.split("/")[0] !== PROJECT_NAME);
     signal?.throwIfAborted();
 
     const inspected = checkDestination().previous;
@@ -189,16 +262,28 @@ export async function installProject(
           `Another project occupies ${targetProject}.`,
         );
       }
+      const placement: Placement = { files: [], directories: [] };
+      try {
+        placePackageFiles(staging, targetDir, placedFiles, placement);
+      } catch (error) {
+        removePlacement(placement);
+        throw error;
+      }
       writeInstallRecord(parent, record, installRoot, modName);
     } else {
       if (current) renameSync(targetProject, previous);
       let promoted = false;
+      const placement: Placement = { files: [], directories: [] };
       try {
         renameSync(stagedProject, targetProject);
         promoted = true;
+        // The installed mod folder is the player's package root, so the icon
+        // copies travel beside the renamed project.
+        placePackageFiles(staging, targetDir, placedFiles, placement);
         if (!owned) writeInstallRecord(parent, record, installRoot, modName);
       } catch (error) {
         try {
+          removePlacement(placement);
           if (promoted) renameSync(targetProject, stagedProject);
           if (current) renameSync(previous, targetProject);
         } catch (restoreError) {
@@ -215,7 +300,8 @@ export async function installProject(
     return {
       report,
       targetDir,
-      files: manifest.filter((entry) => !entry.directory).length,
+      files:
+        manifest.filter((entry) => !entry.directory).length + placedFiles.length,
     };
   } finally {
     if (staging && !preservePrevious) {

@@ -1152,6 +1152,50 @@ test("an internal or non-PNG icon registration is not read as a missing external
   assert.deepEqual(result.details.errors, []);
 });
 
+test("a registered item icon Path follows the file system's own lookup", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const key = "t9_case_icon";
+  const rowPath = "Resources/Texture/Item/t9_case_icon";
+  const icon = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAYAAADE6YVjAAAANklEQVR4nO3QMQ0AMAzEwKb8gT2rRIXgIUvlI2DJlaTPsrsdeIwg7kLchbgLcRfiLsRdyD+7BurQA4lqUxHXAAAAAElFTkSuQmCC", "base64");
+  write(parent, join(project, "Assets", rowPath + ".png"), icon);
+  write(parent, join(config, "Game", "Item", "990302.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990302, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  const putRegistry = (path) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: path, Ext: ".png" }] } } },
+  }));
+  const validate = () => run("validate_mod", cwd, parent);
+  // The registration only differs from the file name in case. Open the file by
+  // that spelling first: the check must agree with what this volume can load.
+  const spelled = "Resources/Texture/Item/T9_CASE_ICON";
+  putRegistry(spelled);
+  let openable = true;
+  try {
+    readFileSync(join(parent, project, "Assets", spelled + ".png"));
+  } catch {
+    openable = false;
+  }
+  const result = await validate();
+  assert.equal(result.details.ok, openable, output(result));
+  assert.equal(result.details.errors.length, openable ? 0 : 1);
+  // With the project's PNG gone, neither of the player's two candidates exists.
+  rmSync(join(parent, project, "Assets", rowPath + ".png"));
+  const missing = await validate();
+  assert.equal(missing.details.ok, false);
+  assert.match(missing.details.errors[0], /\(Path "Resources\/Texture\/Item\/T9_CASE_ICON", Ext "\.png"\)/);
+  // A name that exists under no spelling is still reported as missing.
+  write(parent, join(project, "Assets", rowPath + ".png"), icon);
+  putRegistry("Resources/Texture/Item/t9_case_absent");
+  const absent = await validate();
+  assert.equal(absent.details.ok, false);
+  assert.match(absent.details.errors[0], /t9_case_absent/);
+  // The exact spelling passes without a reminder.
+  putRegistry(rowPath);
+  const restored = await validate();
+  assert.equal(restored.details.ok, true, output(restored));
+  assert.deepEqual(restored.details.warnings, []);
+});
+
 test("ES3 writer and reader preserve the game's escape rules for keys, values and arrays", () => {
   const plain = '"“”/\\\b\f\n\r\t「啪」\0😀';
   const encoded = String.raw`"\"\“\”\/\\\b\f\n\r\t「啪」` + '\0😀"';
@@ -2536,6 +2580,49 @@ installTest("install_mod adopts an identical manually installed project without 
   assert.equal(update.details.targetDir, targetDir);
   assert.equal(readFileSync(join(targetDir, room), "utf8"), revised);
   assert.deepEqual(readdirSync(targetDir).sort(), [project, "local-notes.txt"].sort());
+});
+
+installTest("install_mod ships a package-root fallback icon the player loads", async (t) => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const key = "t9fb_icon";
+  const rowPath = "Resources/Texture/Item/" + key;
+  const icon = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAYAAADE6YVjAAAANklEQVR4nO3QMQ0AMAzEwKb8gT2rRIXgIUvlI2DJlaTPsrsdeIwg7kLchbgLcRfiLsRdyD+7BurQA4lqUxHXAAAAAElFTkSuQmCC", "base64");
+  write(parent, join(config, "Game", "Item", "990301.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990301, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: rowPath, Ext: ".png" }] } } },
+  }));
+  // Only the package-root copy exists, and the player's second candidate is the
+  // package root plus Path with no Ext appended.
+  write(parent, rowPath, icon);
+  // A file at the same package root that no registration names does not ship.
+  write(parent, "Resources/Texture/Item/t9fb_unused", "not shipped");
+  const validate = () => run("validate_mod", cwd, parent);
+  const first = await validate();
+  assert.equal(first.details.ok, true, output(first));
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.equal(installed.details.targetDir, targetDir);
+  assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
+  assert.equal(existsSync(join(targetDir, "Resources", "Texture", "Item", "t9fb_unused")), false);
+  assert.equal(existsSync(join(targetDir, project, "Assets", rowPath + ".png")), false);
+  // Moving the icon out of the source package makes both paths report it.
+  rmSync(join(parent, rowPath));
+  const missing = await validate();
+  assert.equal(missing.details.ok, false);
+  assert.match(missing.details.errors[0], /item icon "t9fb_icon" in Data\.value\.IconPathReference has no PNG file/);
+  const refused = await run("install_mod", cwd, parent, parent);
+  assert.equal(refused.details.ok, false);
+  assert.equal(refused.details.reason, "INVALID_PROJECT");
+  assert.match(output(refused), /has no PNG file/);
+  // Restoring the icon restores both the check and the installed copy.
+  write(parent, rowPath, icon);
+  const restored = await validate();
+  assert.equal(restored.details.ok, true, output(restored));
+  const again = await run("install_mod", cwd, parent, parent);
+  assert.equal(again.details.ok, true, output(again));
+  assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
 });
 
 installTest("ownership stays with the recorded game root after the game path changes", async (t) => {

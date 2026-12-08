@@ -247,6 +247,28 @@ function collectEventRoomTargets(
   visit(eventData, source + ".EventData", "MOD_EventData");
 }
 
+// A room's Design value is the scene tree the game loads. Components sit in
+// children[].components[]; an object of the same shape elsewhere in the file is
+// not a loaded component, so its event data is not read.
+function collectSceneEventTargets(
+  node: Es3Object,
+  scenePath: string,
+  source: string,
+  rooms: RoomTarget[],
+) {
+  for (const [index, component] of array(node.components).entries()) {
+    const row = object(component);
+    if (!row || typeof row.__type !== "string") continue;
+    const typeName = row.__type.split(",")[0].trim();
+    if (!eventActionRoots.has(typeName)) continue;
+    collectEventRoomTargets(row, source + ": " + scenePath + ".components[" + index + "]", rooms);
+  }
+  for (const [index, child] of array(node.children).entries()) {
+    const next = object(child);
+    if (next) collectSceneEventTargets(next, scenePath + ".children[" + index + "]", source, rooms);
+  }
+}
+
 async function checkItemIconSize(root: string, path: string, report: Report) {
   const handle = await open(join(root, path), "r");
   try {
@@ -377,15 +399,6 @@ export async function validateProject(
           mapRooms.set(folder, rooms);
         }
       }
-      // A room event reaches its actions through MOD_EventData, which each
-      // BaseUnit component reader reads from EventData. Only reader-listed fields
-      // and reader-listed action slots are followed, so an object of the same
-      // shape inside a skipped field is not an action.
-      if (folder && eventActionRoots.has(typeName)) {
-        const rooms = eventRooms.get(folder) ?? [];
-        collectEventRoomTargets(row, location, rooms);
-        eventRooms.set(folder, rooms);
-      }
       if (folder && /^(GamePlayEvent\.ModuleClearOption|GamePlayEvent\.Record\.SaveTaskChainOption)(,|$)/.test(row.__type)) {
         const actions = moduleActions.get(folder) ?? [];
         actions.push({ row, source: location });
@@ -399,6 +412,22 @@ export async function validateProject(
         report.warnings.push(location + ": " + issue.message);
       }
     });
+    if (loaded && folder) {
+      // MODHelper.LoadRoom loads Design always, Art/BattleRoot/Light when the key
+      // exists, and PathFind only for ExploreRoomConfig rooms. Components hang
+      // off children[].components[]; walking those entries keeps a root-typed
+      // object in any other field from counting as a loaded component.
+      const scenes = ["Design", "Art", "BattleRoot"];
+      if (es3TypeName(object(loaded.Room?.value) ?? {}, "") === "ExploreRoomConfig") scenes.push("PathFind");
+      scenes.push("Light");
+      for (const key of scenes) {
+        const scene = object(loaded[key]?.value);
+        if (!scene) continue;
+        const rooms = eventRooms.get(folder) ?? [];
+        collectSceneEventTargets(scene, key + ".value", path, rooms);
+        eventRooms.set(folder, rooms);
+      }
+    }
     return doc;
   }
 

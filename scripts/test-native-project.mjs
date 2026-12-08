@@ -1499,6 +1499,124 @@ test("a room event action's direct room target follows registration and room fil
     /event target room "Second" has a room file, because its registration names module "Original"; this check did not read that module's room files/);
 });
 
+test("an event tag action in a loaded scene is checked", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: ["Gate", "Office"].map(DataKey => ({
+        __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey,
+      })) }],
+    } },
+  }));
+  const enterRoom = (RoomKey) => ({
+    __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
+    Target_Role: { IsHero: true, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 2 },
+    RoomKey,
+    Target_Node: { IsHero: false, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 1 },
+  });
+  const tagComponent = (Key, RoomKey) => ({
+    __type: "MOD_Data_Node,Assembly-CSharp", Key,
+    EventData: { Tags: { Tags: [{ TipTitle: "Door", Tag: 14, Config: {
+      __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [enterRoom(RoomKey)],
+    } }] } },
+  });
+  const scene = (...components) => ({ name: "Root", children: [{
+    name: "Nodes", children: [{ name: "EventNode", children: [], components }],
+  }] });
+  const room = (RoomKey, valueType, parts) => JSON.stringify({
+    Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+      __type: valueType + ",Assembly-CSharp", ModuleKey: "Station", RoomKey,
+    } },
+    ...parts,
+  });
+  // Design is always loaded; PathFind only for ExploreRoomConfig. The component
+  // left outside components[] is not a loaded component.
+  write(parent, join(station, "Gate.txt"), room("Gate", "ExploreRoomConfig", {
+    Design: { __type: "GameObject", value: {
+      name: "DesignRoot",
+      children: [{
+        name: "Nodes",
+        children: [{ name: "EventNode", children: [], components: [
+          { __type: "Transform,UnityEngine" }, tagComponent("EventNode", "MissingDesign"),
+        ] }],
+        stray: tagComponent("StrayNode", "MissingStray"),
+      }],
+    } },
+    PathFind: { __type: "GameObject", value: scene({ __type: "Transform,UnityEngine" }, tagComponent("PathNode", "MissingPath")) },
+  }));
+  write(parent, join(station, "Office.txt"), room("Office", "TextRoomConfig", {
+    Design: { __type: "GameObject", value: { name: "DesignRoot", children: [] } },
+    PathFind: { __type: "GameObject", value: scene({ __type: "Transform,UnityEngine" }, tagComponent("PathNode", "MissingIgnored")) },
+  }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  assert.equal(result.details.errors.length, 2, output(result));
+  assert.match(result.details.errors[0],
+    /Gate\.txt: Design\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EventData\.Tags\.Tags\[0\]\.Config\.Opts\[0\]\.RoomKey: event target room "MissingDesign" is not registered/);
+  assert.match(result.details.errors[1],
+    /Gate\.txt: PathFind\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EventData\.Tags\.Tags\[0\]\.Config\.Opts\[0\]\.RoomKey: event target room "MissingPath" is not registered/);
+  assert.doesNotMatch(output(result), /MissingStray|MissingIgnored/);
+});
+
+test("an event trigger action in a loaded scene is checked", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  write(parent, modulePath, JSON.stringify({
+    Module: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "ModuleConfig,Assembly-CSharp", ModuleKey: "Station",
+      Stages: [{ __type: "MOD_Pack_Stage,Assembly-CSharp", Rooms: ["Gate", "Office"].map(DataKey => ({
+        __type: "LevelRoomData,Assembly-CSharp", ModuleKey: "Station", DataKey,
+      })) }],
+    } },
+  }));
+  const enterRoom = (RoomKey) => ({
+    __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
+    Target_Role: { IsHero: true, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 2 },
+    RoomKey,
+    Target_Node: { IsHero: false, IsUseTriggerElement: false, TargetNodeKey: null, TargetNpcKey: null, ShowType: 1 },
+  });
+  const tagComponent = (Key, RoomKey) => ({
+    __type: "MOD_Data_Node,Assembly-CSharp", Key,
+    EventData: { Tags: { Tags: [{ TipTitle: "Door", Tag: 14, Config: {
+      __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [enterRoom(RoomKey)],
+    } }] } },
+  });
+  const triggerComponent = (Key, RoomKey) => ({
+    __type: "MOD_Data_Node,Assembly-CSharp", Key,
+    EventData: { Triggers: [{ __type: "GamePlayEvent.TriggerEvent,Assembly-CSharp", ConfigFuncs: [
+      { __type: "GamePlayEvent.Helper.ListOption,Assembly-CSharp", ConfigBaseOpts: [enterRoom(RoomKey)] },
+    ] }] },
+  });
+  const scene = (...components) => ({ name: "Root", children: [{
+    name: "Nodes", children: [{ name: "EventNode", children: [], components }],
+  }] });
+  const room = (RoomKey, valueType, parts) => JSON.stringify({
+    Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
+      __type: valueType + ",Assembly-CSharp", ModuleKey: "Station", RoomKey,
+    } },
+    ...parts,
+  });
+  // Art is loaded when its key exists; PathFind is not loaded for a TextRoomConfig.
+  write(parent, join(station, "Gate.txt"), room("Gate", "TextRoomConfig", {
+    Design: { __type: "GameObject", value: scene({ __type: "Transform,UnityEngine" }, triggerComponent("TriggerNode", "MissingTrigger")) },
+    Art: { __type: "GameObject", value: scene({ __type: "Transform,UnityEngine" }, tagComponent("ArtNode", "MissingArt")) },
+    PathFind: { __type: "GameObject", value: scene({ __type: "Transform,UnityEngine" }, tagComponent("PathNode", "MissingPath")) },
+  }));
+  write(parent, join(station, "Office.txt"), room("Office", "TextRoomConfig", {
+    Design: { __type: "GameObject", value: { name: "DesignRoot", children: [] } },
+  }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  assert.equal(result.details.errors.length, 2, output(result));
+  assert.match(result.details.errors[0],
+    /Gate\.txt: Design\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EventData\.Triggers\[0\]\.ConfigFuncs\[0\]\.ConfigBaseOpts\[0\]\.RoomKey: event target room "MissingTrigger" is not registered/);
+  assert.match(result.details.errors[1],
+    /Gate\.txt: Art\.value\.children\[0\]\.children\[0\]\.components\[1\]\.EventData\.Tags\.Tags\[0\]\.Config\.Opts\[0\]\.RoomKey: event target room "MissingArt" is not registered/);
+  assert.doesNotMatch(output(result), /MissingPath/);
+});
+
 test("a room with a readable ES3 object requires Room and Design payloads", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, room, '{"Room":{"value":{"RoomKey":"WaitingRoom"}}}');

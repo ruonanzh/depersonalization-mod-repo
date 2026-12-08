@@ -473,6 +473,193 @@ test("action and condition slots follow the two ES3 readers", async (t) => {
     /Design\.value\.Search\.Results\[0\]\.ConfigChecks\[0\]: element __type "GamePlayEvent\.Drop\.AddItemOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck/);
 });
 
+// GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed
+// command lines in List and the converted actions in OptLines, and Run executes
+// OptLines. These cases edit only Content first, so the two stored lists stay on
+// the old text, then update them to show the diagnostic disappears.
+test("text command lines and the actions OptLines executes stay in step", async (t) => {
+  const { cwd, parent, installRoot } = installFixture(t, { populate: false });
+  const assets = dirname(installRoot);
+  const data = value => JSON.stringify({ Data: { value } });
+  write(parent, modulePath, JSON.stringify({ Module: { value: { ModuleKey: "Station" } } }));
+  write(parent, join(config, "Game/Item/720001.txt"), data({ ItemId: 720001, ItemName: { InputText: "核电池" } }));
+  write(parent, join(config, "Game/Item/720002.txt"), data({ ItemId: 720002, ItemName: { InputText: "高性能电池" } }));
+  write(assets, "Game/Item/900.txt", data({ ItemId: 900, ItemName: { InputText: "Sample" } }));
+  // The bindings MODHelper.LoadTextParserConfig reads, copied from the shipped
+  // shape: four text parsers, the two conversions these cases use, the dice-check
+  // range command and the keywords the check reads.
+  write(assets, "Game/MOD_TextParserSaveData.txt", JSON.stringify({
+    TextParserSaveData: { __type: "TextParserSaveData,Assembly-CSharp", value: {
+      TextParsers: [
+        ["ActionCommandParser", ["^\\[(.*?)\\]$"]],
+        ["DialogTextParser", ["^.*[:]$"]],
+        ["RangeTextParser", ["->$"]],
+        ["CheckTextParser", ["^<(.*?)>$"]],
+      ].map(([name, patterns]) => ({ Patterns: patterns, MatchTypeName: name,
+        MatchType: { __type: "Game.TextParser." + name + ",Assembly-CSharp" } })),
+      Commands: [
+        ["RoleGetItemCommandConversion", ["(.*?)获得道具(.+)"]],
+        ["SaveRecordCommandConversion", ["存储全局记录:(.+)"]],
+      ].map(([name, patterns]) => ({ Patterns: patterns, MatchTypeName: name,
+        MatchType: { __type: "Game.TextParser." + name + ",Assembly-CSharp" } })),
+      RangeCommands: [{ Keys: ["骰子检定"], TargetLineTypeName: "DiceCheckCommandLine",
+        Target: { __type: "Game.TextParser.DiceCheckCommandLine,Assembly-CSharp" } }],
+      CheckCommands: [], ParamCommands: [],
+      KeywordCommands: ["旁白", "成功事件", "失败事件"].map(Key => ({ Key, Searchs: [Key] })),
+    } },
+  }));
+
+  const narrator = text => ({ __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp", Localization_Des: { InputText: text } });
+  const dialogue = (text, hero = false, npc = null) => ({ __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: text }, Target_Role: { IsHero: hero, TargetNpcKey: npc, TargetNodeKey: null } } }] });
+  const grant = ids => ({ __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Id: 0, Ids: ids });
+  const record = key => ({ __type: "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp", RecordType: 1, WorldKey: key });
+  const dice = (success, fail) => ({ __type: "GamePlayEvent.DiceCheckOption,Assembly-CSharp", CheckSkillId: 301,
+    ConfigResultFuncs: { SuccessOpts: success, FailOpts: fail } });
+  const commandLine = command => ({ __type: "Game.TextParser.ActionCommandLine,Assembly-CSharp", Command: command });
+  const dialogLine = (role, text) => ({ __type: "Game.TextParser.DialogueCommandLine,Assembly-CSharp", RoleCommand: role, Text: text });
+  const diceLine = contents => ({ __type: "Game.TextParser.DiceCheckCommandLine,Assembly-CSharp", StartLine: "骰子检定->", Contents: contents });
+
+  const validate = async option => {
+    write(parent, room, eventRoomText("WaitingRoom", [{ __type: "GamePlayTag.GameTag,Assembly-CSharp",
+      Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [option] } }]));
+    return run("validate_mod", cwd, parent);
+  };
+  const action = "Assets/Resources/Config/GameModules/Station/Room/WaitingRoom.txt: Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0].Config.Opts[0]";
+
+  // --- Dialogue: only Content changes; List and OptLines keep the old line.
+  const speech = (content, text, role = "影山姬") => ({
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: content,
+    List: [dialogLine(role + "：", text)], OptLines: [dialogue(text, false, role)],
+  });
+  const speechOption = speech("影山姬：\r\n核电池？", "核电池？");
+  const alignedSpeech = await validate(speechOption);
+  assert.equal(alignedSpeech.details.ok, true, output(alignedSpeech));
+  speechOption.Content = "影山姬：\r\n核电池在哪里？";
+  const staleLine = await validate(speechOption);
+  assert.equal(staleLine.details.errors.length, 1, output(staleLine));
+  assert.match(output(staleLine), /OptLines\[0\]\.Dialogs\[0\]\.Data\.Localization_DesKey\.InputText: Content line 1 \("影山姬："\) reads "核电池在哪里？", but the executed action still holds "核电池？"/);
+  assert.match(output(staleLine), /List\[0\] still holds/);
+  // Rebuild the command record as well and leave only the executed action stale.
+  // ParseScript writes List and OptLines in one pass and Run plays OptLines only,
+  // so the difference stands whether or not the two stored lists agree.
+  speechOption.List = [dialogLine("影山姬：", "核电池在哪里？")];
+  const staleAction = await validate(speechOption);
+  assert.equal(staleAction.details.errors.length, 1, output(staleAction));
+  assert.match(output(staleAction), /reads "核电池在哪里？", but the executed action still holds "核电池？"/);
+  assert.doesNotMatch(output(staleAction), /List\[0\] still holds/);
+  speechOption.OptLines = [dialogue("核电池在哪里？", false, "影山姬")];
+  const syncedSpeech = await validate(speechOption);
+  assert.equal(syncedSpeech.details.ok, true, output(syncedSpeech));
+
+  // A trailing blank source line adds an empty line to the parsed text. Both
+  // display paths drop empty lines before showing text (GetDialogGroupStr for
+  // dialogues, CleanCellLines for the narrator panel), so that alone is not a
+  // difference the player sees.
+  const blankLine = await validate(speech("影山姬：\r\n核电池？\r\n", "核电池？"));
+  assert.equal(blankLine.details.ok, true, output(blankLine));
+
+  // The shipped workshop project already holds records written that way: the
+  // command record carries the blank line and the executed action does not. A
+  // normal Content edit there must still be reported.
+  const drifted = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "影山姬：\r\n核电池？\r\n",
+    List: [dialogLine("影山姬：", "核电池？\n")], OptLines: [dialogue("核电池？", false, "影山姬")],
+  };
+  assert.deepEqual((await validate(drifted)).details.errors, []);
+  drifted.Content = "影山姬：\r\n核电池在哪里？\r\n";
+  const driftedEdit = await validate(drifted);
+  assert.equal(driftedEdit.details.errors.length, 1, output(driftedEdit));
+  assert.match(output(driftedEdit), /reads "核电池在哪里？\\n", but the executed action still holds "核电池？"/);
+
+  // A line that is only a rich-text tag matches CheckTextParser, so it ends the
+  // dialogue body; CheckCommandLine implements CheckParseCommand and not
+  // ParseCommand, so GetParserList records the line in List and adds no action to
+  // OptLines. The source therefore compiles to an empty dialogue, and Run still
+  // plays the stored one.
+  const colored = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp",
+    Content: "影山姬：\r\n<color=#FF0000>所有人反对所有人</color>",
+    List: [
+      dialogLine("影山姬：", ""),
+      { __type: "Game.TextParser.CheckCommandLine,Assembly-CSharp", CommonContent: "<color=#FF0000>所有人反对所有人</color>" },
+    ],
+    OptLines: [dialogue("<color=#FF0000>所有人反对所有人</color>", false, "影山姬")],
+  };
+  const coloredLine = await validate(colored);
+  assert.equal(coloredLine.details.errors.length, 1, output(coloredLine));
+  assert.match(output(coloredLine), /reads "", but the executed action still holds "<color=#FF0000>所有人反对所有人<\/color>"/);
+
+  // Narrator text is paged before empty lines are dropped, so a trailing blank
+  // line is invisible while the text fits one page of two lines and adds an empty
+  // page once it does not.
+  const narration = (content, text) => ({
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: content,
+    List: [dialogLine("旁白：", text)], OptLines: [narrator(text)],
+  });
+  assert.equal((await validate(narration("旁白：\r\n一句话\r\n", "一句话"))).details.ok, true);
+  const pagedNarration = await validate(narration("旁白：\r\n第一句\r\n第二句\r\n", "第一句\n第二句"));
+  assert.equal(pagedNarration.details.errors.length, 1, output(pagedNarration));
+  assert.match(output(pagedNarration), /The narrator panel groups lines into pages of two before it drops empty ones, so the extra blank line adds an empty page/);
+
+  // --- Item grant: the source names one item, the stored action grants another.
+  const grantOption = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "【主人公获得道具:核电池】",
+    List: [commandLine("【主人公获得道具:核电池】")], OptLines: [grant([720001])],
+  };
+  const alignedGrant = await validate(grantOption);
+  assert.equal(alignedGrant.details.ok, true, output(alignedGrant));
+  grantOption.Content = "【主人公获得道具:高性能电池】";
+  const staleGrant = await validate(grantOption);
+  assert.equal(staleGrant.details.errors.length, 1, output(staleGrant));
+  assert.match(output(staleGrant), /OptLines\[0\]\.Ids: the source command "【主人公获得道具:高性能电池】" \(Content line 1\) asks for item \[720002\], but the executed AddItemOption still grants \[720001\]/);
+  grantOption.List = [commandLine("【主人公获得道具:高性能电池】")];
+  const staleGrantAction = await validate(grantOption);
+  assert.equal(staleGrantAction.details.errors.length, 1, output(staleGrantAction));
+  assert.match(output(staleGrantAction), /asks for item \[720002\], but the executed AddItemOption still grants \[720001\]/);
+  assert.doesNotMatch(output(staleGrantAction), /List\[0\] still holds/);
+  grantOption.OptLines = [grant([720002])];
+  const syncedGrant = await validate(grantOption);
+  assert.equal(syncedGrant.details.ok, true, output(syncedGrant));
+
+  // A name the editor list cannot resolve leaves Id 0; the existing item check
+  // reports that field, and the same line explains why ParseScript kept it.
+  const unknown = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "【主人公获得道具:过载升级】",
+    List: [commandLine("【主人公获得道具:过载升级】")], OptLines: [grant([])],
+  };
+  const unresolved = await validate(unknown);
+  assert.equal(unresolved.details.errors.length, 1, output(unresolved));
+  assert.match(output(unresolved), /OptLines\[0\]\.Id: Item ID 0 was not found/);
+  assert.match(output(unresolved), /no item record in this project or the installed game has that name, so ParseScript keeps the action's default Id 0 and adds no Ids entry/);
+
+  // --- Dice check: swapping the two source blocks keeps the top-level count.
+  const branchContent = ["骰子检定->", "感知检定-消耗幸运", "成功事件", "主人公：", "他好像在指卫生间？",
+    "【存储全局记录：潘多拉之盒】", "失败事件", "旁白：", "你根本无法理解这个疯子", "骰子检定-<"];
+  const branchOption = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: branchContent.join("\r\n"),
+    List: [diceLine(branchContent.slice(1, -1))],
+    OptLines: [dice([dialogue("他好像在指卫生间？", true), record("潘多拉之盒")], [narrator("你根本无法理解这个疯子")])],
+  };
+  const alignedBranch = await validate(branchOption);
+  assert.equal(alignedBranch.details.ok, true, output(alignedBranch));
+  branchOption.Content = ["骰子检定->", "感知检定-消耗幸运", "成功事件", "旁白：", "你根本无法理解这个疯子",
+    "失败事件", "主人公：", "他好像在指卫生间？", "【存储全局记录：潘多拉之盒】", "骰子检定-<"].join("\r\n");
+  const staleBranch = await validate(branchOption);
+  assert.equal(staleBranch.details.errors.length, 2, output(staleBranch));
+  assert.match(output(staleBranch), /OptLines\[0\]\.ConfigResultFuncs\.SuccessOpts: the source's 成功事件 block now holds the narration "你根本无法理解这个疯子", but the executed branch starts with the 主人公 dialogue "他好像在指卫生间？"/);
+  assert.match(output(staleBranch), /OptLines\[0\]\.ConfigResultFuncs\.FailOpts: the source's 失败事件 block now holds/);
+  assert.match(output(staleBranch), /the number of top-level actions in OptLines is unchanged/);
+  branchOption.List = [diceLine(branchOption.Content.split("\r\n").slice(1, -1))];
+  const staleBranchAction = await validate(branchOption);
+  assert.equal(staleBranchAction.details.errors.length, 2, output(staleBranchAction));
+  assert.match(output(staleBranchAction), /OptLines\[0\]\.ConfigResultFuncs\.SuccessOpts: the source's 成功事件 block now holds the narration "你根本无法理解这个疯子"/);
+  assert.doesNotMatch(output(staleBranchAction), /List\[0\] still holds/);
+  branchOption.OptLines = [dice([narrator("你根本无法理解这个疯子")], [dialogue("他好像在指卫生间？", true), record("潘多拉之盒")])];
+  const syncedBranch = await validate(branchOption);
+  assert.equal(syncedBranch.details.ok, true, output(syncedBranch));
+});
+
 installTest("character, inventory and story actions follow their active fields and module scope", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const data = value => JSON.stringify({ Data: { value } });

@@ -5,6 +5,7 @@ import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./r
 import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
+import { TextCommandChecks } from "./native-text-parser";
 import {
   editorTransliterates,
   loadPinyinTable,
@@ -473,6 +474,7 @@ export async function validateProject(
   const tables = new TableChecks(pinyin);
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
+  const textChecks = new TextCommandChecks(root, report);
 
   if (entryMap.get(configDir) !== true) {
     report.errors.push(`Missing ${PROJECT_NAME}/${configDir}.`);
@@ -504,6 +506,9 @@ export async function validateProject(
       const typeName = row.__type.split(",")[0];
       const location = path + ": " + field.slice(1);
       tables.inspectAction(row, location);
+      // TextParserOption keeps Content, the command records List and the actions
+      // OptLines in one record; Run executes OptLines and never re-reads Content.
+      if (typeName === "GamePlayEvent.TextParserOption") textChecks.inspect(row, location);
       // UIMapViewPanel.EnterClick runs EnterRoomOpt as soon as RoomKey is
       // non-empty and EnterRoomOption.Run then takes the direct room branch; the
       // node type is read only by UIMapViewPanel.UpdataNodeDec for the caption,
@@ -750,6 +755,7 @@ export async function validateProject(
       }
     }
   }
+  await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
   await tables.resolve(gameAssets, report, signal);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;

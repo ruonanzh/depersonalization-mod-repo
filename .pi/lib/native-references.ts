@@ -161,9 +161,24 @@ export class TableChecks {
   private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
   private opaque = new Set<string>();
   private pinyin: PinyinTableState;
+  // Extra sentences for a reference diagnostic, keyed by the same source string.
+  // A text-command check adds one when the source parameter it could not convert
+  // belongs to the action this reference points at.
+  private notes = new Map<string, string[]>();
 
   constructor(pinyin: PinyinTableState) {
     this.pinyin = pinyin;
+  }
+
+  note(source: string, message: string) {
+    const list = this.notes.get(source) ?? [];
+    if (!list.includes(message)) list.push(message);
+    this.notes.set(source, list);
+  }
+
+  private withNotes(source: string, message: string) {
+    const notes = this.notes.get(source);
+    return notes?.length ? message + " " + notes.join(" ") : message;
   }
 
   registerModuleDir(directory: string) {
@@ -570,8 +585,8 @@ export class TableChecks {
         const diagnostic = ref.source + ": " + table + " ID " + ref.id;
         if (incomplete) {
           report.partial = true;
-          report.warnings.push(diagnostic + " could not be verified against the project and installed game.");
-        } else report.errors.push(diagnostic + " was not found in this project or the original Game/" + table + " records.");
+          report.warnings.push(this.withNotes(ref.source, diagnostic + " could not be verified against the project and installed game."));
+        } else report.errors.push(this.withNotes(ref.source, diagnostic + " was not found in this project or the original Game/" + table + " records."));
       }
     }
     await this.resolvePartnerEndings(assets, report, signal);

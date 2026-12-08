@@ -199,6 +199,8 @@ export type Expected =
   | { family: "record"; key: string }
   | { family: "dice"; branches: { field: string; expected: Expected[]; complete: boolean }[] };
 
+type DiceBranch = Extract<Expected, { family: "dice" }>["branches"][number];
+
 interface Unit {
   readonly kind: TextParserKind;
   readonly lines: string[];
@@ -497,7 +499,7 @@ function diceExpected(unit: Unit, config: TextParserConfigData): Expected | unde
   // DiceCheckCommandLine.ParseCommand reads the check parameters from Contents[0]
   // and returns no action when that header holds no usable attribute.
   if (!contents.length) return { family: "none" };
-  const branches: { field: string; expected: Expected[] }[] = [];
+  const branches: DiceBranch[] = [];
   for (const block of diceBranches(contents.slice(1), config)) {
     const inner: Expected[] = [];
     const units = scanLines(block.lines, config);

@@ -356,14 +356,21 @@ const branchCheckTypes: readonly string[] = [
   "UnionCheck",
 ];
 
-// The two element hierarchies the Buff and battle-skill readers declare. The
-// generated readers read MOD.BuffEventData.Funcs as List<MOD.BaseBuffOption>
-// and MOD.BattleSkillEffectData.EffectOption as
-// List<BattleSkillEvent.BattleSkillBaseOption>, so each element must be a type
-// of the named hierarchy. Derived with the repo api-probe (ICSharpCode.Decompiler)
-// against build 21475384: walk every type of Assembly-CSharp to its direct base
-// and keep the transitive subclasses of each root. Both roots derive MOD_ES3Data
-// and the two sets are disjoint; neither type has a base in another assembly.
+// The four element hierarchies the Buff and battle-skill readers declare. The
+// generated readers read MOD.BuffEventData.Funcs as List<MOD.BaseBuffOption>,
+// MOD.BattleSkillEffectData.EffectOption as
+// List<BattleSkillEvent.BattleSkillBaseOption>, MOD.BuffEventData.Checks as
+// List<MOD.BaseBuffCheck> and MOD.BattleSkillEffectData.EffectChecks as
+// List<BattleSkillEvent.BattleSkillBaseCheck>, so each element must be a type of
+// the named hierarchy. Derived against build 21475384 by walking every type of
+// Assembly-CSharp to its direct base and keeping the transitive subclasses of
+// each root (ICSharpCode.Decompiler 11.1.0.9782, the library the repo api-probe
+// links; the probe has no subtype action). Each root derives MOD_ES3Data, every
+// other base is a type of its own list, and the four sets share no name; no type
+// of any set has a base in another assembly. The two condition lists were
+// cross-checked against the probe's whole-assembly dump: the classes declared
+// `: MOD.BaseBuffCheck` and `: BattleSkillEvent.BattleSkillBaseCheck` and their
+// own subclasses are exactly the 61 and 35 names below.
 const buffOptionTypes: readonly string[] = [
   "MOD.BaseBuffOption",
   "MOD.BUff_AdrenalineOption",
@@ -599,7 +606,118 @@ const battleSkillOptionTypes: readonly string[] = [
   "BattleSkillEvent.TriggerWeaponThrowEffect",
 ];
 
-export type ElementBase = "BaseOption" | "BaseBranchCheck" | "BaseBuffOption" | "BattleSkillBaseOption";
+// The two condition hierarchies. MOD.BaseBuffCheck has 60 subclasses in this
+// build and BattleSkillEvent.BattleSkillBaseCheck has 34; nothing outside MOD.*
+// and BattleSkillEvent.* is in either set.
+const buffCheckTypes: readonly string[] = [
+  "MOD.BaseBuffCheck",
+  "MOD.BuffRecordCheck",
+  "MOD.Buff_AICheck",
+  "MOD.Buff_BaseWeaponIDCheck",
+  "MOD.Buff_BattleCanEscapeCheck",
+  "MOD.Buff_BattleRecordCheck",
+  "MOD.Buff_BattleResultCheck",
+  "MOD.Buff_BattleRoundCheck",
+  "MOD.Buff_BattleTriggerKeyCheck",
+  "MOD.Buff_BuffChangeCheck",
+  "MOD.Buff_BulletOrChargeCheck",
+  "MOD.Buff_ChanceCheck",
+  "MOD.Buff_CheckBattleActionOption",
+  "MOD.Buff_CheckUseSameSkillWithLast",
+  "MOD.Buff_ConvertToGameBranchCheck",
+  "MOD.Buff_CurrentTargetTypeCheck",
+  "MOD.Buff_CurrentWeapon",
+  "MOD.Buff_DamageCheck",
+  "MOD.Buff_DiceGoodAtSkillCheck",
+  "MOD.Buff_DiceValueCheck",
+  "MOD.Buff_EffectRoundCheck",
+  "MOD.Buff_EnemyBuffCheck",
+  "MOD.Buff_ExploreRelationSkillCheck",
+  "MOD.Buff_FilterCheck",
+  "MOD.Buff_GetStorageItemCheck",
+  "MOD.Buff_HaveActionCheck",
+  "MOD.Buff_HaveMarkedRoleCheck",
+  "MOD.Buff_HaveRoleCheck",
+  "MOD.Buff_HeroHaveEnterModuleMythicalItemCheck",
+  "MOD.Buff_HitTypeCheck",
+  "MOD.Buff_InSceneCheck",
+  "MOD.Buff_ItemChargingCheck",
+  "MOD.Buff_LayerCheck",
+  "MOD.Buff_MagicGetTypeCheck",
+  "MOD.Buff_NotCheck",
+  "MOD.Buff_OtherBuffLayerAddCheck",
+  "MOD.Buff_ProcessItemCheck",
+  "MOD.Buff_RoleAttrResultCheck",
+  "MOD.Buff_RoleBattleBehaviorCompleteCheck",
+  "MOD.Buff_RuleModuleClueCountCheck",
+  "MOD.Buff_RuleModuleStageCheck",
+  "MOD.Buff_SelfBuffCheck",
+  "MOD.Buff_SelfBuffTypeNumCheck",
+  "MOD.Buff_SelfCharacterIdCheck",
+  "MOD.Buff_SelfCheckEscape",
+  "MOD.Buff_SelfHeroCheck",
+  "MOD.Buff_SelfIsAllyCheck",
+  "MOD.Buff_SelfLastActionCheck",
+  "MOD.Buff_SelfLifeStateCheck",
+  "MOD.Buff_SelfSanStateCheck",
+  "MOD.Buff_SelfValueCheck",
+  "MOD.Buff_SkipMagicCostCheck",
+  "MOD.Buff_StealOrTransferItemCheck",
+  "MOD.Buff_TargetCharacterIdCheck",
+  "MOD.Buff_TargetRoleTypeheck",
+  "MOD.Buff_TraitStateChangeCheck",
+  "MOD.Buff_TraitStateCheck",
+  "MOD.Buff_WeaponIDCheck",
+  "MOD.Buff_WeaponTypeCheck",
+  "MOD.DiceResultCheck",
+  "MOD.TeammatesCountCheck",
+];
+
+const battleSkillCheckTypes: readonly string[] = [
+  "BattleSkillEvent.BattleSkillBaseCheck",
+  "BattleSkillEvent.AIStrategyKeyCheck",
+  "BattleSkillEvent.BattleCanEscapeCheck",
+  "BattleSkillEvent.BattleRecordCheck",
+  "BattleSkillEvent.BattleRoleImmuneBuffCheck",
+  "BattleSkillEvent.BattleTriggerKeyCheck",
+  "BattleSkillEvent.BuffCheck",
+  "BattleSkillEvent.Buff_RoleBehaviourCheck",
+  "BattleSkillEvent.BulletOrChargeCheck",
+  "BattleSkillEvent.CareerSpecialSkillUnlockCheck",
+  "BattleSkillEvent.CheckBattleActionOption",
+  "BattleSkillEvent.CheckListOption",
+  "BattleSkillEvent.ConvertToGameBranchCheck",
+  "BattleSkillEvent.FilterCheck",
+  "BattleSkillEvent.HaveNotInTeamUnlockPartnerCheck",
+  "BattleSkillEvent.HaveSuccessBattleInModel",
+  "BattleSkillEvent.ItemChargingCheck",
+  "BattleSkillEvent.ItemToAbominationCheck",
+  "BattleSkillEvent.RoleHitTypeCheck",
+  "BattleSkillEvent.RuleModuleStageCheck",
+  "BattleSkillEvent.SelfAllyCheck",
+  "BattleSkillEvent.SelfHaveGrabRoleCheck",
+  "BattleSkillEvent.SelfHeroCheck",
+  "BattleSkillEvent.SelfInStateCheck",
+  "BattleSkillEvent.SelfValueCheck",
+  "BattleSkillEvent.SkillTargetTypeCheck",
+  "BattleSkillEvent.TargetAttrCheck",
+  "BattleSkillEvent.TargetBehaviorCheck",
+  "BattleSkillEvent.TargetLifeStateCheck",
+  "BattleSkillEvent.TargetRoleCheck",
+  "BattleSkillEvent.TargetRoleSideCheck",
+  "BattleSkillEvent.TargetRoleTypeCheck",
+  "BattleSkillEvent.TargetSanStateCheck",
+  "BattleSkillEvent.TeammatesCountCheck",
+  "BattleSkillEvent.WeaponThrowTypeCheck",
+];
+
+export type ElementBase =
+  | "BaseOption"
+  | "BaseBranchCheck"
+  | "BaseBuffOption"
+  | "BattleSkillBaseOption"
+  | "BaseBuffCheck"
+  | "BattleSkillBaseCheck";
 
 export interface ElementSlot {
   readonly field: string;
@@ -618,8 +736,8 @@ export interface ReaderSchema {
   readonly slots: readonly ElementSlot[];
 }
 
-// Build 21475384: every type of the four hierarchies above is declared in
-// Assembly-CSharp. All 567 names resolve there (148 + 81 + 252 + 86) and none in
+// Build 21475384: every type of the six hierarchies above is declared in
+// Assembly-CSharp. All 663 names resolve there (148 + 81 + 252 + 86 + 61 + 35) and none in
 // Assembly-CSharp-firstpass, which has no GamePlayEvent namespace even though it
 // carries the ES3 runtime and the generated reader base classes. The assembly is
 // therefore part of a verdict, not a detail of where the readers live:
@@ -632,6 +750,8 @@ const elementHierarchies: readonly (readonly [ElementBase, readonly string[]])[]
   ["BaseBranchCheck", branchCheckTypes],
   ["BaseBuffOption", buffOptionTypes],
   ["BattleSkillBaseOption", battleSkillOptionTypes],
+  ["BaseBuffCheck", buffCheckTypes],
+  ["BattleSkillBaseCheck", battleSkillCheckTypes],
 ];
 
 const declaredTypes = new Map<string, { base: ElementBase; assembly: string }>();
@@ -777,11 +897,11 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
     {
       // One trigger of a buff. Its generated reader reads exactly the six case
       // labels below and skips every other property; ES3Properties names the same
-      // six, so the row has no __type or _baseKey case. Funcs is read as
-      // List<BaseBuffOption>, so each element must be a MOD.BaseBuffOption.
-      // Checks is List<BaseBuffCheck>, a third hierarchy this check does not
-      // cover yet; DiceCheckElements is a plain data list. Both are walked for
-      // references but are not element slots here.
+      // six, so the row has no __type or _baseKey case. Checks is read as
+      // List<BaseBuffCheck>, so each element must be a MOD.BaseBuffCheck, and
+      // Funcs as List<BaseBuffOption>, so each element must be a
+      // MOD.BaseBuffOption. DiceCheckElements is a plain data list; it is walked
+      // for references but is not an element slot here.
       method: "ES3UserType_MOD_BuffEventData.ReadObject",
       fields: new Set([
         "EBuffTrigger",
@@ -791,7 +911,10 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
         "Funcs",
         "CanBeDisabled",
       ]),
-      slots: [{ field: "Funcs", base: "BaseBuffOption" }],
+      slots: [
+        { field: "Checks", base: "BaseBuffCheck" },
+        { field: "Funcs", base: "BaseBuffOption" },
+      ],
     },
   ],
   [
@@ -801,12 +924,15 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
       // case labels below and skips every other property; ES3Properties names the
       // same four, so the row has no __type or _baseKey case. EffectOption is read
       // as List<BattleSkillBaseOption>, so each element must be a
-      // BattleSkillEvent.BattleSkillBaseOption. EffectChecks is
-      // List<BattleSkillBaseCheck>, a different hierarchy this check does not
-      // cover yet; it is walked for references but is not an element slot here.
+      // BattleSkillEvent.BattleSkillBaseOption, and EffectChecks as
+      // List<BattleSkillBaseCheck>, so each element must be a
+      // BattleSkillEvent.BattleSkillBaseCheck.
       method: "ES3UserType_MOD_BattleSkillEffectData.ReadObject",
       fields: new Set(["Trigger", "EffectChecks", "EffectOption", "AnyCheckReach"]),
-      slots: [{ field: "EffectOption", base: "BattleSkillBaseOption" }],
+      slots: [
+        { field: "EffectChecks", base: "BattleSkillBaseCheck" },
+        { field: "EffectOption", base: "BattleSkillBaseOption" },
+      ],
     },
   ],
 ]);
@@ -1038,6 +1164,100 @@ const nestedListRows: readonly (readonly [string, NestedListSchema])[] = [
 
 export const nestedListSchemas: ReadonlyMap<string, NestedListSchema> = new Map(nestedListRows);
 
+// The conditions of the two condition hierarchies, build 21475384. The four
+// Buff lists and the seven battle-skill lists below plus the two outer slots in
+// readerSchemas (MOD.BuffEventData.Checks, MOD.BattleSkillEffectData.EffectChecks)
+// are the eleven fields this check covers. A whole-assembly decompile this
+// session found no other field read as List<BaseBuffCheck> or
+// List<BattleSkillBaseCheck>; the two single-object fields of the second
+// hierarchy (BattleSkillEvent.CheckOption.Check and
+// MOD.OverrideBattleSkillNameData.Check, both read with an explicit
+// ES3UserType_BattleSkillEvent_BattleSkillBaseCheck instance and no __type
+// lookup) are not lists and stay with the reference walk.
+//
+// Every row is a generated ES3UserType_*.ReadObject decompiled this session;
+// each reads its field with reader.Read<List<...>>() and calls reader.Skip() for
+// every other property. The element type reaches ES3Reader.ReadObject, so the
+// same null/element/__type rules as every other slot apply. Keying by parent
+// type matters here for the same reason as in the action table: the same field
+// name carries different bases on different parents, as MOD.TraitEvent.CheckOption
+// reads Checks as List<BaseTraitCheck> while MOD.TargetSelectData reads Checks as
+// List<BattleSkillBaseCheck>, and MOD.Buff_CheckOption reads CheckList as
+// List<BaseBuffCheck> while MOD.MagicData reads CheckList as
+// List<BattleSkillBaseCheck>.
+const nestedCheckRows: readonly (readonly [string, NestedListSchema])[] = [
+  [
+    "BattleSkillEvent.CheckListOption",
+    {
+      // The reader reads AnyReach and Checks; a check-list condition that holds
+      // further conditions, so it is itself a BattleSkillBaseCheck.
+      method: "ES3UserType_BattleSkillEvent_CheckListOption.ReadObject",
+      slots: [{ field: "Checks", base: "BattleSkillBaseCheck" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.ReselectTargetOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_ReselectTargetOption.ReadObject",
+      slots: [{ field: "Checks", base: "BattleSkillBaseCheck" }],
+    },
+  ],
+  [
+    "MOD.BattleSkillTableData",
+    {
+      method: "ES3UserType_MOD_BattleSkillTableData.ReadObject",
+      slots: [{ field: "ShowCheck", base: "BattleSkillBaseCheck" }],
+    },
+  ],
+  [
+    "MOD.Buff_CheckOption",
+    {
+      // A Buff action that runs its two action lists when the conditions hold.
+      method: "ES3UserType_MOD_Buff_CheckOption.ReadObject",
+      slots: [{ field: "CheckList", base: "BaseBuffCheck" }],
+    },
+  ],
+  [
+    "MOD.Buff_NotCheck",
+    {
+      // The reader reads NotChecks only; a nested condition whose own list is the
+      // only field the game loads from it.
+      method: "ES3UserType_MOD_Buff_NotCheck.ReadObject",
+      slots: [{ field: "NotChecks", base: "BaseBuffCheck" }],
+    },
+  ],
+  [
+    "MOD.Buff_WhileOption",
+    {
+      method: "ES3UserType_MOD_Buff_WhileOption.ReadObject",
+      slots: [{ field: "WhileChecks", base: "BaseBuffCheck" }],
+    },
+  ],
+  [
+    "MOD.MagicData",
+    {
+      // One reader reads both condition lists of a magic record.
+      method: "ES3UserType_MOD_MagicData.ReadObject",
+      slots: [
+        { field: "CheckList", base: "BattleSkillBaseCheck" },
+        { field: "ShowCheckList", base: "BattleSkillBaseCheck" },
+      ],
+    },
+  ],
+  [
+    "MOD.TargetSelectData",
+    {
+      // One target selector of a battle skill or magic record. The workshop
+      // writes these rows without __type, so the declaring field supplies this
+      // reader; declaredElementTypes below carries that hop.
+      method: "ES3UserType_MOD_TargetSelectData.ReadObject",
+      slots: [{ field: "Checks", base: "BattleSkillBaseCheck" }],
+    },
+  ],
+];
+
+export const nestedCheckListSchemas: ReadonlyMap<string, NestedListSchema> = new Map(nestedCheckRows);
+
 // In this build the only field declared with GamePlayEvent.Check.CheckOption is
 // SearchRuleModuleRoomOption.Results (List<GamePlayEvent.Check.CheckOption>).
 // An element there without __type is still read by the CheckOption reader, so
@@ -1105,8 +1325,13 @@ const declaredElementRows: readonly (readonly [string, Readonly<Record<string, s
   // List<BattleSkillEffectData>. The editor writes the rows of both effect lists
   // without __type, so only the declaring field can supply their reader.
   ["MOD.BuffTableData", { Events: "MOD.BuffEventData" }],
-  ["MOD.BattleSkillTableData", { EffectList: "MOD.BattleSkillEffectData" }],
-  ["MOD.MagicData", { MagicEffectList: "MOD.BattleSkillEffectData" }],
+  // ES3UserType_MOD_BattleSkillTableData reads TargetSelectDatas as
+  // List<TargetSelectData> and ES3UserType_MOD_MagicData reads it the same way;
+  // no other reader of Assembly-CSharp reads a List<TargetSelectData>. The
+  // workshop writes those rows without __type, so only the declaring field can
+  // supply the reader that owns Checks.
+  ["MOD.BattleSkillTableData", { EffectList: "MOD.BattleSkillEffectData", TargetSelectDatas: "MOD.TargetSelectData" }],
+  ["MOD.MagicData", { MagicEffectList: "MOD.BattleSkillEffectData", TargetSelectDatas: "MOD.TargetSelectData" }],
   // ES3UserType_MOD_Buff_CustomRandomOption reads ConfigData as
   // List<BuffRandomData>; ES3UserType_BattleSkillEvent_BattleSkillRandom reads its
   // ConfigData as List<BattleSkillRandomData>. One probe over every field of
@@ -1148,6 +1373,10 @@ function baseName(base: ElementBase): string {
       return "BattleSkillEvent.BattleSkillBaseOption";
     case "BaseBranchCheck":
       return "BaseBranchCheck";
+    case "BaseBuffCheck":
+      return "MOD.BaseBuffCheck";
+    case "BattleSkillBaseCheck":
+      return "BattleSkillEvent.BattleSkillBaseCheck";
   }
 }
 

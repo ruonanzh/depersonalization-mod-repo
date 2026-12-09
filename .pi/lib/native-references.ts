@@ -8,6 +8,7 @@ import {
   actionSlotReader,
   declaredElementTypes,
   eventActionFields,
+  nestedCheckListSchemas,
   nestedListSchemas,
   readerSchemas,
   slotElementIssue,
@@ -103,6 +104,9 @@ export function visitRecords(
     // name can carry two different bases on two different parents, so only the
     // parent type selects the rule.
     const nested = rowType ? nestedListSchemas.get(rowType) : undefined;
+    // Lists this row type's own reader reads as List<BaseBuffCheck> or
+    // List<BattleSkillBaseCheck>, keyed the same way.
+    const nestedCheck = rowType ? nestedCheckListSchemas.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
       // Skip the entire subtree before either slot checks or the reference visitor can see it.
       if (schema ? !schema.fields.has(key) : children && !children.includes(key)) continue;
@@ -157,6 +161,22 @@ export function visitRecords(
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
             const issue = slotElementIssue(element, nestedSlot, nested.method);
+            if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
+          });
+        }
+      }
+      // A nested List<BaseBuffCheck>/List<BattleSkillBaseCheck> of a parent type
+      // whose reader declares it. Same rules and the same reason for keying by
+      // parent type; the fields are distinct from the action lists above.
+      const checkSlot = nestedCheck && !schema?.slots.some((entry) => entry.field === key)
+        ? nestedCheck.slots.find((entry) => entry.field === key)
+        : undefined;
+      if (checkSlot && nestedCheck) {
+        const shape = slotShapeIssue(child, checkSlot, nestedCheck.method);
+        if (shape) onSlotIssue?.(shape, path + "." + key);
+        if (Array.isArray(child)) {
+          child.forEach((element, i) => {
+            const issue = slotElementIssue(element, checkSlot, nestedCheck.method);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         }

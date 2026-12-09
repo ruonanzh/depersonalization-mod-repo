@@ -1285,6 +1285,280 @@ test("every registered nested buff and battle-skill action list is checked at it
   assert.equal(otherOwner.details.ok, true, output(otherOwner));
 });
 
+// Every List<MOD.BaseBuffCheck>/List<BattleSkillEvent.BattleSkillBaseCheck> field
+// in native-element-types.ts is checked against its own hierarchy. One typed row
+// per parent holds one wrong element in every registered field, so the sweep
+// reads the table itself: a field that stops being checked, a row whose reader
+// name is wrong, or a new field without a test fails here. The 11 fields and the
+// 10 parent types are fixed by build 21475384: four Buff lists and seven
+// battle-skill lists, two of them the outer slots in readerSchemas.
+test("every registered buff and battle-skill condition list is checked at its own field", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const { readerSchemas, nestedCheckListSchemas } = await import("../.pi/lib/native-element-types.ts");
+  const wrong = {
+    BaseBuffCheck: { __type: "BattleSkillEvent.FilterCheck,Assembly-CSharp" },
+    BattleSkillBaseCheck: { __type: "MOD.Buff_LayerCheck,Assembly-CSharp" },
+  };
+  const expectedName = {
+    BaseBuffCheck: "MOD.BaseBuffCheck",
+    BattleSkillBaseCheck: "BattleSkillEvent.BattleSkillBaseCheck",
+  };
+  const actualBase = {
+    BaseBuffCheck: "BattleSkillBaseCheck",
+    BattleSkillBaseCheck: "BaseBuffCheck",
+  };
+  const design = { name: "Root" };
+  const expected = [];
+  let index = 0;
+  // The two outer lists belong to a readerSchemas row; the other nine to rows of
+  // the nested table.
+  for (const [type, schema] of readerSchemas) {
+    const slots = schema.slots.filter((slot) => slot.base === "BaseBuffCheck" || slot.base === "BattleSkillBaseCheck");
+    if (!slots.length) continue;
+    const key = "Case" + index++;
+    const row = { __type: type + ",Assembly-CSharp" };
+    design[key] = row;
+    for (const slot of slots) {
+      row[slot.field] = [wrong[slot.base]];
+      expected.push({ path: "Design.value." + key + "." + slot.field + "[0]", base: slot.base, reader: schema.method });
+    }
+  }
+  for (const [type, schema] of nestedCheckListSchemas) {
+    const key = "Case" + index++;
+    const row = { __type: type + ",Assembly-CSharp" };
+    design[key] = row;
+    for (const slot of schema.slots) {
+      row[slot.field] = [wrong[slot.base]];
+      expected.push({ path: "Design.value." + key + "." + slot.field + "[0]", base: slot.base, reader: schema.method });
+    }
+  }
+  assert.equal(expected.length, 11);
+  assert.equal(nestedCheckListSchemas.size, 8);
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  const typeErrors = result.details.errors.filter((error) => error.includes(": Design.value.Case"));
+  assert.equal(typeErrors.length, expected.length, output(result));
+  for (const { path, base, reader } of expected) {
+    const hit = typeErrors.find((error) => error.includes(": " + path + ": "));
+    assert.ok(hit, path + " is not reported: " + output(result));
+    assert.ok(hit.includes("is a " + actualBase[base] + " type, not the expected " + expectedName[base]), path + " names its base: " + hit);
+    assert.ok(hit.includes("(" + reader + ")"), path + " names " + reader + ": " + hit);
+  }
+  // An empty list of either hierarchy is a legal value and reports nothing.
+  for (const key of Object.keys(design)) {
+    if (key === "name") continue;
+    for (const field of Object.keys(design[key])) {
+      if (field !== "__type") design[key][field] = [];
+    }
+  }
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+  const empty = await run("validate_mod", cwd, parent);
+  assert.equal(empty.details.ok, true, output(empty));
+  // The same field name on a parent whose own reader declares a different
+  // element base is not checked here: the rule is keyed by parent type, and the
+  // trait reader's Checks holds MOD.TraitEvent.BaseTraitCheck elements.
+  rmSync(join(parent, room));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Plain: { __type: "MOD.TraitEvent.CheckOption,Assembly-CSharp", Checks: [wrong.BattleSkillBaseCheck] },
+  } } }));
+  const otherOwner = await run("validate_mod", cwd, parent);
+  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+});
+
+// The seven condition lists the workshop fills keep the reading path of the real
+// package: Buff events and battle-skill effects carry no __type (their parent
+// field declares the type), so does every target selector, and the Magic reader
+// holds two of the lists itself. File names and indices below are the fixture's;
+// every case swaps one element of the valid project and restores it.
+test("the seven workshop condition shapes report one swapped type at their own path", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const game = join(config, "Game");
+  const buffCheck = () => ({ __type: "MOD.Buff_LayerCheck,Assembly-CSharp", IsSelf: true, BuffId: 1, CompareType: 1, Value: 1 });
+  const skillCheck = () => ({ __type: "BattleSkillEvent.FilterCheck,Assembly-CSharp" });
+  const buffLayer = { __type: "MOD.Buff_LayerCheck,Assembly-CSharp" };
+  const targetBehavior = { __type: "BattleSkillEvent.TargetBehaviorCheck,Assembly-CSharp" };
+  const target = (checks) => ({
+    Checks: checks, TargetType: 1, TargetId: 0,
+    UseWeaponTargetType: false, RandomSelectTarget: false, CanChooseDeathRole: false,
+  });
+  const writeTables = (model) => {
+    write(parent, join(game, "Buff/201.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.BuffTableData,Assembly-CSharp", Id: 201,
+      Events: [
+        { EBuffTrigger: 1, DiceCheckElements: [], Checks: [], SatisfyAny: false, Funcs: [{
+          __type: "MOD.Buff_CheckOption,Assembly-CSharp", CheckList: model.buffCheckList,
+          SatisfyAny: false, SuccessList: [], FailList: [],
+        }] },
+        { EBuffTrigger: 1, DiceCheckElements: [], Checks: model.buffChecks, SatisfyAny: false, Funcs: [] },
+      ],
+    } } }));
+    write(parent, join(game, "MonsterBattleSkill/202.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 202, ShowCheck: [], TargetSelectDatas: [],
+      EffectList: [{ Trigger: 1, EffectChecks: model.effectChecks, EffectOption: [], AnyCheckReach: false }],
+    } } }));
+    write(parent, join(game, "BattleSkill/203.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 203,
+      ShowCheck: model.showCheck, EffectList: [], TargetSelectDatas: [target(model.battleTarget)],
+    } } }));
+    write(parent, join(game, "Magic/720.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.MagicData,Assembly-CSharp", Id: 720,
+      CheckList: model.magicCheck, ShowCheckList: model.magicShow, MagicEffectList: [],
+      TargetSelectDatas: [target([]), target(model.magicTarget)],
+    } } }));
+  };
+  const model = () => ({
+    buffChecks: [buffCheck(), buffCheck()],
+    buffCheckList: [buffCheck(), buffCheck()],
+    effectChecks: [skillCheck()],
+    showCheck: [skillCheck(), skillCheck()],
+    magicShow: [skillCheck()],
+    magicCheck: [skillCheck(), skillCheck()],
+    magicTarget: [skillCheck(), skillCheck()],
+    battleTarget: [skillCheck()],
+  });
+  writeTables(model());
+  const original = await run("validate_mod", cwd, parent);
+  assert.equal(original.details.ok, true, output(original));
+
+  const buffWrong = /is a BattleSkillBaseCheck type, not the expected MOD\.BaseBuffCheck\./;
+  const skillWrong = (field, reader) => new RegExp(
+    "is a BaseBuffCheck type, not the expected BattleSkillEvent\\.BattleSkillBaseCheck\\. " +
+    field + " reads List<BattleSkillBaseCheck> elements \\(" + reader + "\\).");
+  const swaps = [
+    ["Buff event Checks", "Game/Buff/201.txt: Data.value.Events[1].Checks[1]", buffWrong, (m) => {
+      m.buffChecks[1] = targetBehavior;
+    }],
+    ["Buff check-option CheckList", "Game/Buff/201.txt: Data.value.Events[0].Funcs[0].CheckList[1]", buffWrong, (m) => {
+      m.buffCheckList[1] = targetBehavior;
+    }],
+    ["battle-skill effect EffectChecks", "Game/MonsterBattleSkill/202.txt: Data.value.EffectList[0].EffectChecks[0]", skillWrong("EffectChecks", "ES3UserType_MOD_BattleSkillEffectData\\.ReadObject"), (m) => {
+      m.effectChecks[0] = buffLayer;
+    }],
+    ["battle-skill ShowCheck", "Game/BattleSkill/203.txt: Data.value.ShowCheck[1]", skillWrong("ShowCheck", "ES3UserType_MOD_BattleSkillTableData\\.ReadObject"), (m) => {
+      m.showCheck[1] = buffLayer;
+    }],
+    ["magic ShowCheckList", "Game/Magic/720.txt: Data.value.ShowCheckList[0]", skillWrong("ShowCheckList", "ES3UserType_MOD_MagicData\\.ReadObject"), (m) => {
+      m.magicShow[0] = buffLayer;
+    }],
+    ["magic CheckList", "Game/Magic/720.txt: Data.value.CheckList[1]", skillWrong("CheckList", "ES3UserType_MOD_MagicData\\.ReadObject"), (m) => {
+      m.magicCheck[1] = buffLayer;
+    }],
+    ["magic target selector", "Game/Magic/720.txt: Data.value.TargetSelectDatas[1].Checks[1]", skillWrong("Checks", "ES3UserType_MOD_TargetSelectData\\.ReadObject"), (m) => {
+      m.magicTarget[1] = buffLayer;
+    }],
+    // The same target-selector hop on the battle-skill side, so both declaring
+    // fields of build 21475384 reach the TargetSelectData reader.
+    ["battle-skill target selector", "Game/BattleSkill/203.txt: Data.value.TargetSelectDatas[0].Checks[0]", skillWrong("Checks", "ES3UserType_MOD_TargetSelectData\\.ReadObject"), (m) => {
+      m.battleTarget[0] = buffLayer;
+    }],
+  ];
+  for (const [label, location, pattern, mutate] of swaps) {
+    const changed = model();
+    mutate(changed);
+    writeTables(changed);
+    const swapped = await run("validate_mod", cwd, parent);
+    assert.equal(swapped.details.ok, false, label + ": " + output(swapped));
+    assert.equal(swapped.details.errors.length, 1, label + ": " + output(swapped));
+    assert.ok(swapped.details.errors[0].includes(location + ": "), label + " is reported at its path: " + output(swapped));
+    assert.match(swapped.details.errors[0], pattern, label);
+    assert.deepEqual(swapped.details.warnings, original.details.warnings, label);
+    assert.deepEqual(swapped.details.references, original.details.references, label);
+    writeTables(model());
+    const restored = await run("validate_mod", cwd, parent);
+    assert.deepEqual(restored.details.errors, original.details.errors, label);
+    assert.deepEqual(restored.details.warnings, original.details.warnings, label);
+    assert.deepEqual(restored.details.references, original.details.references, label);
+  }
+});
+
+// The four condition lists that only exist when a condition or action nests
+// another one: a Buff event's Checks can hold a Buff_NotCheck, its Funcs a
+// Buff_WhileOption, a battle-skill effect's EffectChecks a CheckListOption and
+// its EffectOption a ReselectTargetOption. Each case holds a legal condition, a
+// condition of the other hierarchy (reported once, at the inner index), an empty
+// list and the restored value.
+test("nested conditions check their own condition lists", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const game = join(config, "Game");
+  const buffLegal = () => ({ __type: "MOD.Buff_LayerCheck,Assembly-CSharp" });
+  const skillLegal = () => ({ __type: "BattleSkillEvent.FilterCheck,Assembly-CSharp" });
+  const writeTables = (inner) => {
+    write(parent, join(game, "Buff/201.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.BuffTableData,Assembly-CSharp", Id: 201,
+      Events: [{
+        EBuffTrigger: 1, DiceCheckElements: [], SatisfyAny: false,
+        Checks: [{ __type: "MOD.Buff_NotCheck,Assembly-CSharp", NotChecks: inner.notChecks }],
+        Funcs: [{ __type: "MOD.Buff_WhileOption,Assembly-CSharp", WhileChecks: inner.whileChecks, WhileOpts: [] }],
+      }],
+    } } }));
+    write(parent, join(game, "BattleSkill/201.txt"), JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 201, ShowCheck: [], TargetSelectDatas: [],
+      EffectList: [{
+        Trigger: 1, AnyCheckReach: false,
+        EffectChecks: [{ __type: "BattleSkillEvent.CheckListOption,Assembly-CSharp", Checks: inner.checkListOption }],
+        EffectOption: [{ __type: "BattleSkillEvent.ReselectTargetOption,Assembly-CSharp", Checks: inner.reselect }],
+      }],
+    } } }));
+  };
+  const legal = () => ({
+    notChecks: [buffLegal()], whileChecks: [buffLegal()],
+    checkListOption: [skillLegal()], reselect: [skillLegal()],
+  });
+  writeTables(legal());
+  const original = await run("validate_mod", cwd, parent);
+  assert.equal(original.details.ok, true, output(original));
+
+  const cases = [
+    { key: "notChecks", field: "NotChecks", buff: true,
+      location: "Game/Buff/201.txt: Data.value.Events[0].Checks[0].NotChecks[0]",
+      reader: "ES3UserType_MOD_Buff_NotCheck\\.ReadObject",
+      foreign: { __type: "BattleSkillEvent.FilterCheck,Assembly-CSharp" } },
+    { key: "whileChecks", field: "WhileChecks", buff: true,
+      location: "Game/Buff/201.txt: Data.value.Events[0].Funcs[0].WhileChecks[0]",
+      reader: "ES3UserType_MOD_Buff_WhileOption\\.ReadObject",
+      foreign: { __type: "BattleSkillEvent.FilterCheck,Assembly-CSharp" } },
+    { key: "checkListOption", field: "Checks", buff: false,
+      location: "Game/BattleSkill/201.txt: Data.value.EffectList[0].EffectChecks[0].Checks[0]",
+      reader: "ES3UserType_BattleSkillEvent_CheckListOption\\.ReadObject",
+      foreign: { __type: "MOD.Buff_LayerCheck,Assembly-CSharp" } },
+    { key: "reselect", field: "Checks", buff: false,
+      location: "Game/BattleSkill/201.txt: Data.value.EffectList[0].EffectOption[0].Checks[0]",
+      reader: "ES3UserType_BattleSkillEvent_ReselectTargetOption\\.ReadObject",
+      foreign: { __type: "MOD.Buff_LayerCheck,Assembly-CSharp" } },
+  ];
+  for (const { key, field, buff, location, reader, foreign } of cases) {
+    const label = location + " (" + field + ")";
+    const inner = legal();
+    inner[key] = [foreign];
+    writeTables(inner);
+    const swapped = await run("validate_mod", cwd, parent);
+    assert.equal(swapped.details.ok, false, label + ": " + output(swapped));
+    assert.equal(swapped.details.errors.length, 1, label + ": " + output(swapped));
+    assert.ok(swapped.details.errors[0].includes(location + ": "), label + " is reported at its path: " + output(swapped));
+    assert.match(swapped.details.errors[0], new RegExp(
+      "element __type .* is a " + (buff ? "BattleSkillBaseCheck" : "BaseBuffCheck") +
+      " type, not the expected " + (buff ? "MOD\\.BaseBuffCheck" : "BattleSkillEvent\\.BattleSkillBaseCheck") +
+      "\\. " + field + " reads List<" + (buff ? "BaseBuffCheck" : "BattleSkillBaseCheck") +
+      "> elements \\(" + reader + "\\)."), label);
+    assert.deepEqual(swapped.details.warnings, original.details.warnings, label);
+    assert.deepEqual(swapped.details.references, original.details.references, label);
+    // A legal empty list is the boundary case: the reader accepts null and an
+    // empty collection without reaching ES3Reader.ReadObject.
+    const empty = legal();
+    empty[key] = [];
+    writeTables(empty);
+    const emptied = await run("validate_mod", cwd, parent);
+    assert.equal(emptied.details.ok, true, label + " empty list: " + output(emptied));
+    writeTables(legal());
+    const restored = await run("validate_mod", cwd, parent);
+    assert.deepEqual(restored.details.errors, original.details.errors, label);
+    assert.deepEqual(restored.details.warnings, original.details.warnings, label);
+    assert.deepEqual(restored.details.references, original.details.references, label);
+  }
+});
+
 // Every ordinary action list in native-element-types.ts is read by the generated
 // ES3 reader of its parent type as List<BaseOption> (a single BaseOption for the
 // list = 0 fields), so an element of the other hierarchy is reported at its own

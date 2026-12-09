@@ -33,6 +33,7 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ["BaseStoryData", ["Opts"]],
   ["BattleSkillEvent.BattleSkillRandom", ["ConfigData"]],
   ["BattleSkillEvent.BattleSkillRandomData", ["SkillOpts"]],
+  ["BattleSkillEvent.CheckListOption", ["AnyReach", "Checks"]],
   ["BattleSkillEvent.CheckOption", ["Check", "FailOpts", "Opts"]],
   ["BattleSkillEvent.ConvertToGameOption", ["Opts"]],
   ["BattleSkillEvent.CthughaEmberSkillEffect", ["TargetCheckFailOpts", "TargetCheckSuccessOpts"]],
@@ -148,6 +149,7 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ["MOD.Buff_DiceCheckOption", [
     "DiceConfig", "FailOptions", "GreatFailOptions", "GreatSuccessOptions", "SuccessOptions",
   ]],
+  ["MOD.Buff_NotCheck", ["NotChecks"]],
   ["MOD.Buff_RandomOption", ["Opts"]],
   ["MOD.Buff_ShowConfirmPopup", ["CancelLoc", "CancelOpts", "ConfirmLoc", "ConfirmOpts", "ContentLoc"]],
   ["MOD.Buff_TriggerBattleActionEffect", ["Opts", "TargetAddData"]],
@@ -166,6 +168,9 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ]],
   ["MOD.ResultTraitFuncData", ["FailOpts", "GreatFailOpts", "GreatSuccessOpts", "SuccessOpts"]],
   ["MOD.SearchConfig", ["SearchTags"]],
+  ["MOD.TargetSelectData", [
+    "CanChooseDeathRole", "Checks", "RandomSelectTarget", "TargetId", "TargetType", "UseWeaponTargetType",
+  ]],
   ["MOD.TraitEvent.AddConceptTraitOverrideEffectOption", ["OverrideData"]],
   ["MOD.TraitEvent.BuffTriggerCheckOption", ["Effects"]],
   ["MOD.TraitEvent.CheckOption", ["Checks", "FailOpts", "SuccessOpts"]],

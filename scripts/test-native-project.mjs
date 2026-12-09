@@ -690,6 +690,116 @@ test("branch rows check their conditions as BaseBranchCheck", async (t) => {
   assert.deepEqual(restored.details.references, original.details.references, output(restored));
 });
 
+// MOD.ResultFuncData holds the four result branches of a check. Its generated
+// reader reads all four lists as List<BaseOption>, and Assembly-CSharp declares it
+// on four fields whose readers name it directly: DiceCheckOption.ConfigResultFuncs,
+// Event.CheckSelectOption.ResultData, SkillContent.ConfigResultFuncs and
+// RoleSkillOverrideNode.ConfigResultFuncs. The editor writes the result row without
+// __type, so only the declaring field can supply its reader. The four field names
+// also exist on sibling result types with other element bases, which keep their
+// own reading rule.
+test("check result branches read their actions as BaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
+  const dialog = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const damage = { __type: "GamePlayEvent.DamageOption,Assembly-CSharp" };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const branches = () => ({
+    IgnoreGreatResult: true,
+    GreatSuccessOpts: [show],
+    SuccessOpts: [show],
+    FailOpts: [dialog],
+    GreatFailOpts: [show, damage],
+  });
+  const dice = () => ({ __type: "GamePlayEvent.DiceCheckOption,Assembly-CSharp", ConfigResultFuncs: branches() });
+  const validate = async (make) => {
+    const design = { name: "Root", Dice: dice() };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  // The original actions pass. The result row carries no __type in real files.
+  const original = await validate();
+  assert.equal(original.details.ok, true, output(original));
+
+  // One swap per branch: the condition takes the action's place. The report names
+  // the branch, the element's own index and the reader that produced it, and
+  // putting the original action back restores the first report.
+  const swaps = [["SuccessOpts", 0], ["FailOpts", 0], ["GreatSuccessOpts", 0], ["GreatFailOpts", 1]];
+  for (const [field, index] of swaps) {
+    const swapped = await validate((design) => { design.Dice.ConfigResultFuncs[field][index] = check; });
+    assert.equal(swapped.details.ok, false, field + ": " + output(swapped));
+    assert.equal(swapped.details.errors.length, 1, field + ": " + output(swapped));
+    assert.match(output(swapped), new RegExp(
+      "Design\\.value\\.Dice\\.ConfigResultFuncs\\." + field + "\\[" + index + "\\]: element __type \"RecordCheck,Assembly-CSharp\" is a BaseBranchCheck type, " +
+      "not the expected GamePlayEvent\\.BaseOption\\. " + field +
+      " reads List<BaseOption> elements \\(ES3UserType_MOD_ResultFuncData\\.ReadObject\\)"), field);
+    const restored = await validate();
+    assert.deepEqual(restored.details.errors, original.details.errors, field);
+    assert.deepEqual(restored.details.warnings, original.details.warnings, field);
+    assert.deepEqual(restored.details.references, original.details.references, field);
+  }
+
+  // The index follows the bad element's position in its own list.
+  const placed = await validate((design) => {
+    design.Dice.ConfigResultFuncs.SuccessOpts = [show, show, check];
+  });
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Design\.value\.Dice\.ConfigResultFuncs\.SuccessOpts\[2\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type/);
+
+  // The other three declaring fields supply the same reader to an untyped result
+  // row, and a result row that carries __type resolves the same reader by name.
+  // Each declaring field gets its own bad element, so dropping any single hop
+  // makes this case fail instead of passing silently.
+  const others = await validate((design) => {
+    design.Select = { __type: "GamePlayEvent.Event.CheckSelectOption,Assembly-CSharp",
+      ResultData: { ...branches(), FailOpts: [dialog, check] } };
+    design.Skill = { __type: "GamePlayEvent.SkillContent,Assembly-CSharp",
+      ConfigResultFuncs: { ...branches(), SuccessOpts: [check] } };
+    design.Override = { __type: "RoleSkillOverrideNode,Assembly-CSharp",
+      ConfigResultFuncs: { ...branches(), GreatFailOpts: [show, check] } };
+    design.Typed = { __type: "MOD.ResultFuncData,Assembly-CSharp", ...branches(), GreatSuccessOpts: [check] };
+  });
+  assert.equal(others.details.errors.length, 4, output(others));
+  assert.match(output(others),
+    /Design\.value\.Select\.ResultData\.FailOpts\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. FailOpts reads List<BaseOption> elements \(ES3UserType_MOD_ResultFuncData\.ReadObject\)/);
+  assert.match(output(others),
+    /Design\.value\.Skill\.ConfigResultFuncs\.SuccessOpts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption/);
+  assert.match(output(others),
+    /Design\.value\.Override\.ConfigResultFuncs\.GreatFailOpts\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption/);
+  assert.match(output(others),
+    /Design\.value\.Typed\.GreatSuccessOpts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type/);
+
+  // The same four field names on sibling result types read other element bases:
+  // a trait result row and an item result row keep their own reader, so their
+  // elements are not judged as BaseOption. A bare object with those field names
+  // has no reader at all.
+  const siblings = await validate((design) => {
+    design.Trait = { __type: "MOD.TraitEvent.DiceResultCheckOption,Assembly-CSharp",
+      ConfigResultFuncs: { SuccessOpts: [{ __type: "MOD.TraitEvent.ActiveBuffOption,Assembly-CSharp" }] } };
+    design.Item = { __type: "MOD.ItemInfoData,Assembly-CSharp",
+      ConfigResultFuncs: { SuccessOpts: [{ __type: "MOD.Item_AddBuffOption,Assembly-CSharp" }] } };
+    design.Unrelated = { SuccessOpts: [check] };
+  });
+  assert.equal(siblings.details.ok, true, output(siblings));
+
+  // An element without __type reads as the declared base instance. A slot that
+  // holds an object instead of a list fails StartReadCollection.
+  const base = await validate((design) => {
+    design.Dice.ConfigResultFuncs.SuccessOpts = [{ _baseKey: null }];
+  });
+  assert.equal(base.details.ok, true, output(base));
+  const shape = await validate((design) => {
+    design.Dice.ConfigResultFuncs.SuccessOpts = show;
+  });
+  assert.equal(shape.details.ok, false, output(shape));
+  assert.match(output(shape),
+    /Design\.value\.Dice\.ConfigResultFuncs\.SuccessOpts: SuccessOpts is a JSON object, not a JSON array\. .*ES3JSONReader\.StartReadCollection accepts only "\[" or null/s);
+});
+
 // GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed
 // command lines in List and the converted actions in OptLines, and Run executes
 // OptLines. These cases edit only Content first, so the two stored lists stay on

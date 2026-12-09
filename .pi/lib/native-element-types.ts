@@ -8,8 +8,10 @@
 // ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject (Opts, TagChecks),
 // ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject (ConfigChecks,
 // ConfigSuccessOpts, ConfigFailOpts), ES3UserType_GamePlayEvent_OptionData.ReadObject
-// (Checks, ConfigFuncs) and ES3UserType_GamePlayEvent_BranchContent.ReadObject
-// (ConfigChecks). BaseBranchCheck has no namespace in this build.
+// (Checks, ConfigFuncs), ES3UserType_GamePlayEvent_BranchContent.ReadObject
+// (ConfigChecks) and ES3UserType_MOD_ResultFuncData.ReadObject (GreatSuccessOpts,
+// SuccessOpts, FailOpts, GreatFailOpts). BaseBranchCheck has no namespace in this
+// build.
 const optionTypes: readonly string[] = [
   "GamePlayEvent.ActiveTargetSelectOption",
   "GamePlayEvent.ActiveTutorialTipPanelOption",
@@ -460,6 +462,34 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
     },
   ],
   [
+    "MOD.ResultFuncData",
+    {
+      // The four result branches of a check. Its generated reader reads exactly
+      // the five case labels below and skips every other property; ES3Properties
+      // names the same five, so the row has no __type or _baseKey case. All four
+      // lists are read as List<BaseOption>, so each element must be a
+      // GamePlayEvent.BaseOption. The sibling result readers reuse the same four
+      // field names with other element bases (MOD.ResultItemFuncData reads
+      // List<ItemBaseOption>, MOD.ResultTraitFuncData reads List<BaseTraitOption>,
+      // InitiativeResultFuncData reads List<BaseInitiativeSkillOption>), so this
+      // schema applies to rows whose reader is MOD.ResultFuncData only.
+      method: "ES3UserType_MOD_ResultFuncData.ReadObject",
+      fields: new Set([
+        "IgnoreGreatResult",
+        "GreatSuccessOpts",
+        "SuccessOpts",
+        "FailOpts",
+        "GreatFailOpts",
+      ]),
+      slots: [
+        { field: "GreatSuccessOpts", base: "BaseOption" },
+        { field: "SuccessOpts", base: "BaseOption" },
+        { field: "FailOpts", base: "BaseOption" },
+        { field: "GreatFailOpts", base: "BaseOption" },
+      ],
+    },
+  ],
+  [
     "GamePlayEvent.OptionData",
     {
       // One button of a selection panel. Its generated reader reads exactly the
@@ -521,8 +551,25 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
 // Contents as List<ShowContent>. No other serialized field of Assembly-CSharp
 // declares ShowContent. A Data row without __type is read by the BranchContent
 // reader, so its ConfigChecks slot follows that reader and not this table.
+//
+// Four serialized fields of Assembly-CSharp are declared MOD.ResultFuncData, and
+// the generated reader of each one names that type directly:
+// GamePlayEvent.DiceCheckOption.ConfigResultFuncs,
+// GamePlayEvent.Event.CheckSelectOption.ResultData,
+// GamePlayEvent.SkillContent.ConfigResultFuncs and
+// RoleSkillOverrideNode.ConfigResultFuncs all run
+// reader.Read<ResultFuncData>(ES3UserType_MOD_ResultFuncData.Instance). The editor
+// writes the result row without __type, so the declared type supplies the reader.
+// Fields with the same names and a sibling result type are not listed here:
+// MOD.ItemInfoData.ConfigResultFuncs is MOD.ResultItemFuncData and
+// MOD.TraitEvent.DiceResultCheckOption.ConfigResultFuncs is
+// MOD.ResultTraitFuncData, each read with its own element base.
 export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
+  ["GamePlayEvent.DiceCheckOption", { ConfigResultFuncs: "MOD.ResultFuncData" }],
+  ["GamePlayEvent.Event.CheckSelectOption", { ResultData: "MOD.ResultFuncData" }],
+  ["GamePlayEvent.SkillContent", { ConfigResultFuncs: "MOD.ResultFuncData" }],
+  ["RoleSkillOverrideNode", { ConfigResultFuncs: "MOD.ResultFuncData" }],
   ["GamePlayEvent.ModuleGamePlay.SearchRuleModuleRoomOption", { Results: "GamePlayEvent.Check.CheckOption" }],
   ["GamePlayEvent.ShowContent", { Options: "GamePlayEvent.OptionData" }],
   ["GamePlayEvent.ShowContentOption", { Data: "GamePlayEvent.BranchContent" }],

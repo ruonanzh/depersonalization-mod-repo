@@ -458,11 +458,10 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
 // In this build the only field declared with GamePlayEvent.Check.CheckOption is
 // SearchRuleModuleRoomOption.Results (List<GamePlayEvent.Check.CheckOption>).
 // An element there without __type is still read by the CheckOption reader, so
-// its slots and skipped fields follow that reader. TouchTriggerConfig needs no
-// entry here: its only data field in Assembly-CSharp is
-// MOD.SearchConfig.SearchTags (List<TouchTriggerConfig>), no project file holds
-// a MOD.SearchConfig row, and every touch-trigger row of the workshop project
-// carries __type. GameTag.Config is declared BaseTagConfig, so a Config row
+// its slots and skipped fields follow that reader. In the workshop project,
+// EventData.Search objects have empty SearchTags lists; MOD.SearchConfig reads
+// those lists as List<TouchTriggerConfig>. Every touch-trigger row in this
+// project carries __type. GameTag.Config is declared BaseTagConfig, so a Config row
 // without __type is a base instance and its slots are never read.
 //
 // Five of the fourteen fields Assembly-CSharp declares with

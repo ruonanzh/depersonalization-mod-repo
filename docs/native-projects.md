@@ -19,7 +19,7 @@
 
 `validate_mod` 按表检查原生加载键。法术和特质需要 `Data.value`。查职业起始物品、发放或扣除物品、特质习得法术和解锁伙伴时，工具按对应表的记录 ID 核对当前工程、游戏本体和已识别的随包工程。匹配的引用方和目标文件在结果的 `details.references` 中。原件无法读取且当前工程也无法确认目标时，结果为 `PARTIAL`。
 
-动作槽和条件槽按游戏读取器核对元素基类。读取方法为 `ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject` 和 `ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject`。前者把 `Opts` 读成 `List<BaseOption>`，把 `TagChecks` 读成 `List<BaseBranchCheck>`；后者把 `ConfigChecks` 读成 `List<BaseBranchCheck>`，把 `ConfigSuccessOpts` 和 `ConfigFailOpts` 读成 `List<BaseOption>`。元素类型放错时报工程文件、完整字段路径和下标、实际 `__type` 和预期基类。读取器跳过的字段不按动作或引用处理。省略 `__type` 的元素由声明基类读取，因此通过。
+动作槽和条件槽按游戏读取器核对元素基类。读取方法为 `ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject`、`ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject`、`ES3UserType_GamePlayEvent_OptionData.ReadObject` 和 `ES3UserType_GamePlayEvent_BranchContent.ReadObject`。前者把 `Opts` 读成 `List<BaseOption>`，把 `TagChecks` 读成 `List<BaseBranchCheck>`；第二个把 `ConfigChecks` 读成 `List<BaseBranchCheck>`，把 `ConfigSuccessOpts` 和 `ConfigFailOpts` 读成 `List<BaseOption>`；第三个把 `ConfigFuncs` 读成 `List<BaseOption>`，把 `Checks` 读成 `List<BaseBranchCheck>`；第四个把 `ConfigChecks` 读成 `List<BaseBranchCheck>`。元素类型放错时报工程文件、完整字段路径和下标、实际 `__type` 和预期基类。读取器跳过的字段不按动作或引用处理。省略 `__type` 的元素由声明基类读取，因此通过。
 
 `__type` 先按声明的程序集解析，再核对元素基类。本构建的 338 个层级类型全部声明在 `Assembly-CSharp`。`ES3Reflection.GetType` 把整串 `__type` 交给 `Type.GetType`，只在字符串声明的程序集内查找，因此该类名配上另一个已核对程序集时读取失败，工具报错并写出类名、声明程序集和该类的实际程序集。程序集不在已核对范围内时，该项记为未核对并返回 `PARTIAL`。
 

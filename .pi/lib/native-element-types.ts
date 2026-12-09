@@ -5,10 +5,11 @@
 // Derived with the repo's api-probe (ICSharpCode.Decompiler): walk every type's
 // direct base and keep the transitive subclasses of GamePlayEvent.BaseOption and
 // BaseBranchCheck. The readers that consume these hierarchies are
-// ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject (Opts, TagChecks) and
+// ES3UserType_GamePlayTag_TouchTriggerConfig.ReadObject (Opts, TagChecks),
 // ES3UserType_GamePlayEvent_Check_CheckOption.ReadObject (ConfigChecks,
-// ConfigSuccessOpts, ConfigFailOpts). BaseBranchCheck has no namespace in this
-// build.
+// ConfigSuccessOpts, ConfigFailOpts), ES3UserType_GamePlayEvent_OptionData.ReadObject
+// (Checks, ConfigFuncs) and ES3UserType_GamePlayEvent_BranchContent.ReadObject
+// (ConfigChecks). BaseBranchCheck has no namespace in this build.
 const optionTypes: readonly string[] = [
   "GamePlayEvent.ActiveTargetSelectOption",
   "GamePlayEvent.ActiveTutorialTipPanelOption",
@@ -430,6 +431,35 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
     },
   ],
   [
+    "GamePlayEvent.BranchContent",
+    {
+      // The branches a ShowContentOption carries. Its generated reader reads the
+      // twelve case labels below and skips every other property, including the
+      // obsolete Checks property. __type and _baseKey are listed for parity with
+      // the other readers in this table. ConfigChecks holds the conditions that
+      // gate the branch; Contents is declared in declaredElementTypes instead,
+      // because ShowContent is not an element of either hierarchy here.
+      method: "ES3UserType_GamePlayEvent_BranchContent.ReadObject",
+      fields: new Set([
+        "__type",
+        "_baseKey",
+        "IsNoMoveCamera",
+        "ConfigChecks",
+        "Localization_Name",
+        "Contents",
+        "IsUseRealScene",
+        "Speaker",
+        "CharaSprite",
+        "CharaSpriteReference",
+        "CharaObj",
+        "CharaObjReference",
+        "SceneSprite",
+        "SceneBgObj",
+      ]),
+      slots: [{ field: "ConfigChecks", base: "BaseBranchCheck" }],
+    },
+  ],
+  [
     "GamePlayEvent.OptionData",
     {
       // One button of a selection panel. Its generated reader reads exactly the
@@ -437,8 +467,8 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
       // private _cachFuncs, so only these can reach the object. __type selects
       // the reader in ES3ObjectType.Read and _baseKey is written as null; both
       // are listed for parity with the other readers in this table. ConfigFuncs
-      // holds the actions the button runs; Checks is a BaseBranchCheck slot this
-      // table leaves unchecked.
+      // holds the actions the button runs and Checks the conditions that hide or
+      // show it; both are read as element lists of their base class.
       method: "ES3UserType_GamePlayEvent_OptionData.ReadObject",
       fields: new Set([
         "__type",
@@ -450,7 +480,10 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
         "Checks",
         "ConfigFuncs",
       ]),
-      slots: [{ field: "ConfigFuncs", base: "BaseOption" }],
+      slots: [
+        { field: "Checks", base: "BaseBranchCheck" },
+        { field: "ConfigFuncs", base: "BaseOption" },
+      ],
     },
   ],
 ]);
@@ -486,8 +519,8 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
 // fields: ES3UserType_GamePlayEvent_ShowContentOption.ReadObject reads Data as
 // BranchContent, and ES3UserType_GamePlayEvent_BranchContent.ReadObject reads
 // Contents as List<ShowContent>. No other serialized field of Assembly-CSharp
-// declares ShowContent. BranchContent.ConfigChecks stays unchecked, as does
-// OptionData.Checks: both hold BaseBranchCheck elements.
+// declares ShowContent. A Data row without __type is read by the BranchContent
+// reader, so its ConfigChecks slot follows that reader and not this table.
 export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.ModuleGamePlay.SearchRuleModuleRoomOption", { Results: "GamePlayEvent.Check.CheckOption" }],

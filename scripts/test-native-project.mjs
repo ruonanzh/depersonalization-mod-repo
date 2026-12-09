@@ -588,14 +588,106 @@ test("a ShowContent row written without __type still checks its buttons", async 
   assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
   assert.deepEqual(restored.details.references, original.details.references, output(restored));
 
-  // Out-of-scope fields stay silent: Checks is a List<BaseBranchCheck> slot this
-  // check does not read, so a BaseOption action there is no verdict, and a
-  // TriggerEvent's ConfigFuncs list is not an OptionData slot at all.
+  // A condition in the button's own Checks list passes, and a TriggerEvent's
+  // ConfigFuncs list is not an OptionData slot at all.
   const outOfScope = await validate((design) => {
-    design.Trigger.Data.Contents[0].Options[0].Checks = [dialogue];
+    design.Trigger.Data.Contents[0].Options[0].Checks = [check];
     design.Event = { __type: "GamePlayEvent.TriggerEvent,Assembly-CSharp", ConfigFuncs: [check] };
   });
   assert.equal(outOfScope.details.ok, true, output(outOfScope));
+});
+
+// OptionData.Checks is List<BaseBranchCheck> in build 21475384, and the OptionData
+// reader reads it: the conditions that hide or show a selection panel button. A
+// real button carries no __type, so the declared NOptions hop supplies the reader
+// that names the slot. The index follows the element's own position in the list.
+test("selection panel buttons check their display conditions as BaseBranchCheck", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const dialogue = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const button = (checks) => ({ Localization_Description: { InputText: "这把刀在这里啊" }, Checks: checks });
+  const validate = async (make) => {
+    const design = { name: "Root",
+      Panel: { __type: "GamePlayEvent.ShowSelectPanelOption,Assembly-CSharp", NOptions: [button([check])] } };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  // The original condition passes, an action placed second is reported at index
+  // 1 with the actual type and the expected base, and putting the condition back
+  // restores the same report.
+  const original = await validate();
+  assert.equal(original.details.ok, true, output(original));
+  const swapped = await validate((design) => { design.Panel.NOptions[0].Checks = [check, dialogue]; });
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Design\.value\.Panel\.NOptions\[0\]\.Checks\[1\]: element __type "GamePlayEvent\.TimeLine\.NpcEachDialogOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck\. Checks reads List<BaseBranchCheck> elements \(ES3UserType_GamePlayEvent_OptionData\.ReadObject\)/);
+  const restored = await validate((design) => { design.Panel.NOptions[0].Checks = [check]; });
+  assert.deepEqual(restored.details.errors, original.details.errors, output(restored));
+  assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
+  assert.deepEqual(restored.details.references, original.details.references, output(restored));
+
+  // The list itself is read as a collection, so an object there fails to load.
+  const shape = await validate((design) => { design.Panel.NOptions[0].Checks = { __type: "RecordCheck,Assembly-CSharp" }; });
+  assert.match(output(shape), /Design\.value\.Panel\.NOptions\[0\]\.Checks: Checks is a JSON object, not a JSON array/);
+
+  // An element without __type reads as the declared base instance, so it is not
+  // a verdict.
+  const base = await validate((design) => { design.Panel.NOptions[0].Checks = [{ _baseKey: null }]; });
+  assert.equal(base.details.ok, true, output(base));
+});
+
+// BranchContent.ConfigChecks is List<BaseBranchCheck> too, and its reader reads
+// it. The editor writes the Data row of a ShowContentOption without __type, so the
+// declared ShowContentOption.Data hop supplies the reader; a row that carries
+// __type resolves the same reader by name.
+test("branch rows check their conditions as BaseBranchCheck", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const dialogue = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const branch = (checks, typed = false) => ({
+    __type: "GamePlayEvent.ShowContentOption,Assembly-CSharp",
+    Data: {
+      ...(typed ? { __type: "GamePlayEvent.BranchContent,Assembly-CSharp" } : {}),
+      ConfigChecks: checks,
+      Contents: [{ Options: [{ Localization_Description: { InputText: "这把刀在这里啊" } }] }],
+    },
+  });
+  const validate = async (make) => {
+    const design = { name: "Root", Trigger: branch([check]) };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  const original = await validate();
+  assert.equal(original.details.ok, true, output(original));
+
+  // The untyped Data row still reaches the BranchContent reader.
+  const swapped = await validate((design) => { design.Trigger.Data.ConfigChecks = [dialogue]; });
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Design\.value\.Trigger\.Data\.ConfigChecks\[0\]: element __type "GamePlayEvent\.TimeLine\.NpcEachDialogOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck\. ConfigChecks reads List<BaseBranchCheck> elements \(ES3UserType_GamePlayEvent_BranchContent\.ReadObject\)/);
+
+  // A row that carries __type resolves the same reader by name, at the index the
+  // bad element occupies.
+  const placed = await validate((design) => {
+    design.Trigger = branch([check, dialogue], true);
+  });
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Design\.value\.Trigger\.Data\.ConfigChecks\[1\]: element __type "GamePlayEvent\.TimeLine\.NpcEachDialogOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck/);
+
+  // Putting the condition back restores the first report.
+  const restored = await validate((design) => { design.Trigger.Data.ConfigChecks = [check]; });
+  assert.deepEqual(restored.details.errors, original.details.errors, output(restored));
+  assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
+  assert.deepEqual(restored.details.references, original.details.references, output(restored));
 });
 
 // GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed

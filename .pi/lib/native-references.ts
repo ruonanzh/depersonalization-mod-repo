@@ -8,6 +8,7 @@ import {
   actionSlotReader,
   declaredElementTypes,
   eventActionFields,
+  nestedListSchemas,
   readerSchemas,
   slotElementIssue,
   slotShapeIssue,
@@ -97,6 +98,11 @@ export function visitRecords(
     // native-element-types.ts. The table is the same one the room-target
     // collection walks, so a field that holds actions is a slot here as well.
     const actionFields = rowType ? eventActionFields.get(rowType) : undefined;
+    // Lists this row type's own reader reads as List<BaseBuffOption> or
+    // List<BattleSkillBaseOption>, keyed by parent type and field. The same field
+    // name can carry two different bases on two different parents, so only the
+    // parent type selects the rule.
+    const nested = rowType ? nestedListSchemas.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
       // Skip the entire subtree before either slot checks or the reference visitor can see it.
       if (schema ? !schema.fields.has(key) : children && !children.includes(key)) continue;
@@ -135,6 +141,24 @@ export function visitRecords(
         } else if (!action[2] && child && typeof child === "object" && !Array.isArray(child)) {
           const issue = slotElementIssue(child, actionSlot, method);
           if (issue) onSlotIssue?.(issue, path + "." + key);
+        }
+      }
+      // A nested List<BaseBuffOption>/List<BattleSkillBaseOption> of a parent
+      // type whose reader declares it. Its own reader supplies the method, so a
+      // report names the reader of the parent that owns the list. A field a
+      // readerSchemas row already checks is skipped so one element never produces
+      // two reports.
+      const nestedSlot = nested && !schema?.slots.some((entry) => entry.field === key)
+        ? nested.slots.find((entry) => entry.field === key)
+        : undefined;
+      if (nestedSlot && nested) {
+        const shape = slotShapeIssue(child, nestedSlot, nested.method);
+        if (shape) onSlotIssue?.(shape, path + "." + key);
+        if (Array.isArray(child)) {
+          child.forEach((element, i) => {
+            const issue = slotElementIssue(element, nestedSlot, nested.method);
+            if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
+          });
         }
       }
       if (child && typeof child === "object") {

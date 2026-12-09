@@ -811,6 +811,233 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
   ],
 ]);
 
+// Nested action lists of the two specialization hierarchies, build 21475384.
+// Both readerSchemas rows above check the two outer lists (MOD.BuffEventData.Funcs
+// and MOD.BattleSkillEffectData.EffectOption). Every other serialized field that
+// the generated ES3 readers read as List<MOD.BaseBuffOption> or
+// List<BattleSkillEvent.BattleSkillBaseOption> is registered here, keyed by the
+// type whose reader declares it. Derived with the repo api-probe by decompiling
+// every ES3UserType_*.ReadObject of Assembly-CSharp and keeping the reads whose
+// generic argument is one of the two bases: 22 fields of List<BaseBuffOption> and
+// 17 of List<BattleSkillBaseOption>, the two outer slots above among them, so the
+// table below holds the remaining 37 field entries over 23 parent types. The same
+// probe found no other serialized field of either list type; the four
+// List<BaseBuffOption> locals of the BattleHelper iterators are compiler-generated
+// and carry no reader. Each row's method is the reader that runs the read, so a
+// diagnostic names the reader of the parent that owns the field, not the reader of
+// the record the action sits in. The shared field names
+// DiceCheckOption.SuccessOptions/GreatSuccessOptions and CheckOption.Opts mean two
+// different bases depending on the parent type, which is why the parent type and
+// the reader are part of the key.
+//
+// The element type of each list is read by ES3Reader.ReadObject(elementType), so
+// the same null/element/__type rules as the two outer slots apply
+// (slotShapeIssue and slotElementIssue), and an element that omits __type reads
+// as the declared base instance, as it does in every other slot.
+export interface NestedListSchema {
+  /** Generated reader that reads these fields. */
+  readonly method: string;
+  readonly slots: readonly ElementSlot[];
+}
+
+const nestedListRows: readonly (readonly [string, NestedListSchema])[] = [
+  [
+    "BattleSkillEvent.BattleSkillRandomData",
+    {
+      method: "ES3UserType_BattleSkillEvent_BattleSkillRandomData.ReadObject",
+      slots: [{ field: "SkillOpts", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.CheckOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_CheckOption.ReadObject",
+      slots: [
+        { field: "Opts", base: "BattleSkillBaseOption" },
+        { field: "FailOpts", base: "BattleSkillBaseOption" },
+      ],
+    },
+  ],
+  [
+    "BattleSkillEvent.CthughaEmberSkillEffect",
+    {
+      method: "ES3UserType_BattleSkillEvent_CthughaEmberSkillEffect.ReadObject",
+      slots: [
+        { field: "TargetCheckSuccessOpts", base: "BattleSkillBaseOption" },
+        { field: "TargetCheckFailOpts", base: "BattleSkillBaseOption" },
+      ],
+    },
+  ],
+  [
+    "BattleSkillEvent.DiceCheckOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_DiceCheckOption.ReadObject",
+      slots: [
+        { field: "SuccessOptions", base: "BattleSkillBaseOption" },
+        { field: "DiffSuccessOptions", base: "BattleSkillBaseOption" },
+        { field: "GreatSuccessOptions", base: "BattleSkillBaseOption" },
+        { field: "FailOptions", base: "BattleSkillBaseOption" },
+        { field: "GreatFailOptions", base: "BattleSkillBaseOption" },
+      ],
+    },
+  ],
+  [
+    "BattleSkillEvent.GetRoleValueCompareResultOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_GetRoleValueCompareResultOption.ReadObject",
+      slots: [{ field: "Opts", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.ListOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_ListOption.ReadObject",
+      slots: [{ field: "List", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.NyarlathotepAvatarSkillOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_NyarlathotepAvatarSkillOption.ReadObject",
+      slots: [{ field: "SuccessOpts", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.RandomOption",
+    {
+      method: "ES3UserType_BattleSkillEvent_RandomOption.ReadObject",
+      slots: [{ field: "RandomList", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "BattleSkillEvent.TriggerSelectItemEffect",
+    {
+      method: "ES3UserType_BattleSkillEvent_TriggerSelectItemEffect.ReadObject",
+      slots: [{ field: "Effects", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "GamePlayEvent.Battle.ConvertToBattleSkillOption",
+    {
+      method: "ES3UserType_GamePlayEvent_Battle_ConvertToBattleSkillOption.ReadObject",
+      slots: [{ field: "List", base: "BattleSkillBaseOption" }],
+    },
+  ],
+  [
+    "MOD.BuffRandomData",
+    {
+      method: "ES3UserType_MOD_BuffRandomData.ReadObject",
+      slots: [{ field: "BuffOpts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_CauseAttrChangeEffect",
+    {
+      method: "ES3UserType_MOD_Buff_CauseAttrChangeEffect.ReadObject",
+      slots: [
+        { field: "SuccessOpts", base: "BaseBuffOption" },
+        { field: "FailOpts", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_CauseBuffChangeEffect",
+    {
+      method: "ES3UserType_MOD_Buff_CauseBuffChangeEffect.ReadObject",
+      slots: [
+        { field: "SuccessOpts", base: "BaseBuffOption" },
+        { field: "FailOpts", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_CheckOption",
+    {
+      method: "ES3UserType_MOD_Buff_CheckOption.ReadObject",
+      slots: [
+        { field: "SuccessList", base: "BaseBuffOption" },
+        { field: "FailList", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_ClearActionTargetOption",
+    {
+      method: "ES3UserType_MOD_Buff_ClearActionTargetOption.ReadObject",
+      slots: [{ field: "Opts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_DamageEffectOption",
+    {
+      method: "ES3UserType_MOD_Buff_DamageEffectOption.ReadObject",
+      slots: [
+        { field: "HitTargetOptions", base: "BaseBuffOption" },
+        { field: "AttackerOptions", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_DiceCheckOption",
+    {
+      method: "ES3UserType_MOD_Buff_DiceCheckOption.ReadObject",
+      slots: [
+        { field: "SuccessOptions", base: "BaseBuffOption" },
+        { field: "GreatSuccessOptions", base: "BaseBuffOption" },
+        { field: "FailOptions", base: "BaseBuffOption" },
+        { field: "GreatFailOptions", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_RandomOption",
+    {
+      method: "ES3UserType_MOD_Buff_RandomOption.ReadObject",
+      slots: [{ field: "Opts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_ShowConfirmPopup",
+    {
+      method: "ES3UserType_MOD_Buff_ShowConfirmPopup.ReadObject",
+      slots: [
+        { field: "ConfirmOpts", base: "BaseBuffOption" },
+        { field: "CancelOpts", base: "BaseBuffOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.Buff_TriggerBattleActionEffect",
+    {
+      method: "ES3UserType_MOD_Buff_TriggerBattleActionEffect.ReadObject",
+      slots: [{ field: "Opts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_TriggerItemLastMagicOption",
+    {
+      method: "ES3UserType_MOD_Buff_TriggerItemLastMagicOption.ReadObject",
+      slots: [{ field: "Opts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_UnBlockOption",
+    {
+      method: "ES3UserType_MOD_Buff_UnBlockOption.ReadObject",
+      slots: [{ field: "Opts", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.Buff_WhileOption",
+    {
+      method: "ES3UserType_MOD_Buff_WhileOption.ReadObject",
+      slots: [{ field: "WhileOpts", base: "BaseBuffOption" }],
+    },
+  ],
+];
+
+export const nestedListSchemas: ReadonlyMap<string, NestedListSchema> = new Map(nestedListRows);
+
 // In this build the only field declared with GamePlayEvent.Check.CheckOption is
 // SearchRuleModuleRoomOption.Results (List<GamePlayEvent.Check.CheckOption>).
 // An element there without __type is still read by the CheckOption reader, so
@@ -880,6 +1107,15 @@ const declaredElementRows: readonly (readonly [string, Readonly<Record<string, s
   ["MOD.BuffTableData", { Events: "MOD.BuffEventData" }],
   ["MOD.BattleSkillTableData", { EffectList: "MOD.BattleSkillEffectData" }],
   ["MOD.MagicData", { MagicEffectList: "MOD.BattleSkillEffectData" }],
+  // ES3UserType_MOD_Buff_CustomRandomOption reads ConfigData as
+  // List<BuffRandomData>; ES3UserType_BattleSkillEvent_BattleSkillRandom reads its
+  // ConfigData as List<BattleSkillRandomData>. One probe over every field of
+  // Assembly-CSharp found no other field with either list type. The editor writes
+  // those random-group rows without __type, so only the declaring field can supply
+  // the reader that owns BuffOpts/SkillOpts. The battle-skill hop is already the
+  // declared target of BattleSkillEvent.BattleSkillRandom in eventActionFields
+  // below, so it is not repeated here.
+  ["MOD.Buff_CustomRandomOption", { ConfigData: "MOD.BuffRandomData" }],
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.DiceCheckOption", { ConfigResultFuncs: "MOD.ResultFuncData" }],
   ["GamePlayEvent.Event.CheckSelectOption", { ResultData: "MOD.ResultFuncData" }],

@@ -1052,6 +1052,239 @@ test("magic effect lists read their rows and elements as BattleSkillEffectData",
     /Data\.value\.MagicEffectList\[0\]\.EffectOption\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_BattleSkillEvent_ConvertToGameOption\.ReadObject\)/);
 });
 
+// Build 21475384: the generated readers of the buff action types read their own
+// action lists as List<BaseBuffOption>: ES3UserType_MOD_Buff_DiceCheckOption reads
+// SuccessOptions, GreatSuccessOptions, FailOptions and GreatFailOptions that way,
+// ES3UserType_MOD_Buff_CheckOption reads SuccessList and FailList, and so on for
+// 21 fields of 13 MOD.Buff_* types plus MOD.BuffRandomData.BuffOpts. Each element
+// must be a MOD.BaseBuffOption. The parent row is reached through the buff event
+// action list, and the report names the reader of the parent that owns the list.
+test("buff action lists nested in a buff action read BaseBuffOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Buff/201.txt");
+  const validate = async (funcs) => {
+    write(parent, file, JSON.stringify({ Data: { value: {
+      __type: "MOD.BuffTableData,Assembly-CSharp", Id: 201,
+      Events: [{ EBuffTrigger: 1, DiceCheckElements: [], Checks: [], SatisfyAny: false, Funcs: funcs, CanBeDisabled: false }],
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const damage = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const battleSkillAction = { __type: "BattleSkillEvent.BuffChangeOption,Assembly-CSharp", ChangeType: 1 };
+  const dice = (great) => ({ __type: "MOD.Buff_DiceCheckOption,Assembly-CSharp",
+    SuccessOptions: [], GreatSuccessOptions: great, FailOptions: [], GreatFailOptions: [] });
+
+  // The original rows pass. Empty lists and a row that omits all four lists load
+  // as empty or null lists and are not reported.
+  const original = await validate([dice([damage])]);
+  assert.equal(original.details.ok, true, output(original));
+  assert.equal((await validate([dice([])])).details.ok, true);
+  assert.equal((await validate([{ __type: "MOD.Buff_DiceCheckOption,Assembly-CSharp" }])).details.ok, true);
+
+  // One swap puts the battle-skill action in the buff list. The report names the
+  // element's own index, the expected base and the reader of the parent row.
+  const swapped = await validate([dice([damage, battleSkillAction])]);
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Game\/Buff\/201\.txt: Data\.value\.Events\[0\]\.Funcs\[0\]\.GreatSuccessOptions\[1\]: element __type "BattleSkillEvent\.BuffChangeOption,Assembly-CSharp" is a BattleSkillBaseOption type, not the expected MOD\.BaseBuffOption\. GreatSuccessOptions reads List<BaseBuffOption> elements \(ES3UserType_MOD_Buff_DiceCheckOption\.ReadObject\)/);
+  assert.deepEqual(swapped.details.warnings, original.details.warnings);
+  assert.deepEqual(swapped.details.references, original.details.references);
+
+  // The index follows the bad element's position in its own list.
+  const placed = await validate([dice([battleSkillAction, damage])]);
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]\.GreatSuccessOptions\[0\]: element __type "BattleSkillEvent\.BuffChangeOption/);
+
+  // A sibling list on another parent keeps its own field name and reader.
+  const sibling = await validate([{ __type: "MOD.Buff_CheckOption,Assembly-CSharp",
+    CheckList: [], SuccessList: [damage], FailList: [battleSkillAction] }]);
+  assert.equal(sibling.details.errors.length, 1, output(sibling));
+  assert.match(output(sibling),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]\.FailList\[0\]: element __type "BattleSkillEvent\.BuffChangeOption,Assembly-CSharp" is a BattleSkillBaseOption type, not the expected MOD\.BaseBuffOption\. FailList reads List<BaseBuffOption> elements \(ES3UserType_MOD_Buff_CheckOption\.ReadObject\)/);
+
+  // The list itself must be an array, as ES3JSONReader.StartReadCollection needs.
+  const shape = await validate([{ ...dice([damage]), SuccessOptions: damage }]);
+  assert.equal(shape.details.ok, false, output(shape));
+  assert.match(output(shape),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]\.SuccessOptions: SuccessOptions is a JSON object, not a JSON array\. .*Expected an array of MOD\.BaseBuffOption\./s);
+
+  // A property the DiceCheckOption reader does not read is skipped, as the game
+  // skips it, and it reaches no list check.
+  const skipped = await validate([{ ...dice([damage]), UnknownFutureGreatSuccessOptions: [battleSkillAction] }]);
+  assert.equal(skipped.details.ok, true, output(skipped));
+
+  // A deeper subclass of the same hierarchy is legal, and its own list is checked
+  // at its own path.
+  const deep = await validate([dice([{ __type: "MOD.Buff_WhileOption,Assembly-CSharp", WhileOpts: [damage] }])]);
+  assert.equal(deep.details.ok, true, output(deep));
+  const deeper = await validate([dice([{ __type: "MOD.Buff_WhileOption,Assembly-CSharp", WhileOpts: [battleSkillAction] }])]);
+  assert.equal(deeper.details.errors.length, 1, output(deeper));
+  assert.match(output(deeper),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]\.GreatSuccessOptions\[0\]\.WhileOpts\[0\]: element __type "BattleSkillEvent\.BuffChangeOption,Assembly-CSharp" is a BattleSkillBaseOption type, not the expected MOD\.BaseBuffOption\. WhileOpts reads List<BaseBuffOption> elements \(ES3UserType_MOD_Buff_WhileOption\.ReadObject\)/);
+});
+
+// The same list name reads the other base on a battle-skill parent:
+// ES3UserType_BattleSkillEvent_DiceCheckOption reads GreatSuccessOptions as
+// List<BattleSkillBaseOption>, so a buff action in that list is reported there.
+// The verdict therefore follows the parent type and its reader, not the name.
+test("the same list name on a battle-skill parent reads BattleSkillBaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/BattleSkill/201.txt");
+  const validate = async (effects) => {
+    write(parent, file, JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 201, EffectList: effects,
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const effect = (options) => ({ Trigger: 1, EffectChecks: [], EffectOption: options, AnyCheckReach: false });
+  const change = { __type: "BattleSkillEvent.ChangeValueOption,Assembly-CSharp", ChangeType: 1 };
+  const damage = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const dice = (great) => ({ __type: "BattleSkillEvent.DiceCheckOption,Assembly-CSharp",
+    SuccessOptions: [], DiffSuccessOptions: [], GreatSuccessOptions: great, FailOptions: [], GreatFailOptions: [] });
+
+  const original = await validate([effect([change, dice([change])])]);
+  assert.equal(original.details.ok, true, output(original));
+  assert.equal((await validate([effect([dice([])])])).details.ok, true);
+
+  // The second effect carries the dice row, so the bad element sits at [1] of that
+  // effect's own list and is reported with the battle-skill reader.
+  const swapped = await validate([effect([change, dice([change, damage])])]);
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Game\/BattleSkill\/201\.txt: Data\.value\.EffectList\[0\]\.EffectOption\[1\]\.GreatSuccessOptions\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. GreatSuccessOptions reads List<BattleSkillBaseOption> elements \(ES3UserType_BattleSkillEvent_DiceCheckOption\.ReadObject\)/);
+  assert.deepEqual(swapped.details.warnings, original.details.warnings);
+  assert.deepEqual(swapped.details.references, original.details.references);
+
+  // A second list of the same row keeps its own name and index.
+  const placed = await validate([effect([{ ...dice([]), FailOptions: [change, damage] }])]);
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Data\.value\.EffectList\[0\]\.EffectOption\[0\]\.FailOptions\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type/);
+
+  // GamePlayEvent.Battle.ConvertToBattleSkillOption is an ordinary action of the
+  // room hierarchy whose own reader declares List as List<BattleSkillBaseOption>.
+  rmSync(join(parent, file));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Convert: { __type: "GamePlayEvent.Battle.ConvertToBattleSkillOption,Assembly-CSharp", List: [change, damage] },
+  } } }));
+  const converted = await run("validate_mod", cwd, parent);
+  assert.equal(converted.details.errors.length, 1, output(converted));
+  assert.match(output(converted),
+    /Design\.value\.Convert\.List\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. List reads List<BattleSkillBaseOption> elements \(ES3UserType_GamePlayEvent_Battle_ConvertToBattleSkillOption\.ReadObject\)/);
+});
+
+// Build 21475384: ES3UserType_MOD_Buff_CustomRandomOption reads ConfigData as
+// List<BuffRandomData> and ES3UserType_BattleSkillEvent_BattleSkillRandom reads
+// ConfigData as List<BattleSkillRandomData>. The editor writes those random-group
+// rows without __type, so only the declaring field supplies the reader, and that
+// reader in turn owns BuffOpts/SkillOpts.
+test("random groups read their BuffOpts and SkillOpts through the declared ConfigData field", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const buff = join(config, "Game/Buff/201.txt");
+  const skill = join(config, "Game/BattleSkill/201.txt");
+  const damage = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const change = { __type: "BattleSkillEvent.ChangeValueOption,Assembly-CSharp", ChangeType: 1 };
+
+  // Buff side: BuffOpts is List<BaseBuffOption>.
+  const validateBuff = async (groups) => {
+    write(parent, buff, JSON.stringify({ Data: { value: {
+      __type: "MOD.BuffTableData,Assembly-CSharp", Id: 201,
+      Events: [{ EBuffTrigger: 1, DiceCheckElements: [], Checks: [], SatisfyAny: false, CanBeDisabled: false, Funcs: [
+        { __type: "MOD.Buff_CustomRandomOption,Assembly-CSharp", ConfigData: groups },
+      ] }],
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const originalBuff = await validateBuff([{ TarRandomValue: 1, BuffOpts: [damage] }]);
+  assert.equal(originalBuff.details.ok, true, output(originalBuff));
+  assert.equal((await validateBuff([])).details.ok, true);
+  assert.equal((await validateBuff([{ TarRandomValue: 1, BuffOpts: [] }])).details.ok, true);
+
+  const swappedBuff = await validateBuff([{ TarRandomValue: 1, BuffOpts: [damage, change] }]);
+  assert.equal(swappedBuff.details.ok, false, output(swappedBuff));
+  assert.equal(swappedBuff.details.errors.length, 1, output(swappedBuff));
+  assert.match(output(swappedBuff),
+    /Game\/Buff\/201\.txt: Data\.value\.Events\[0\]\.Funcs\[0\]\.ConfigData\[0\]\.BuffOpts\[1\]: element __type "BattleSkillEvent\.ChangeValueOption,Assembly-CSharp" is a BattleSkillBaseOption type, not the expected MOD\.BaseBuffOption\. BuffOpts reads List<BaseBuffOption> elements \(ES3UserType_MOD_BuffRandomData\.ReadObject\)/);
+  assert.deepEqual(swappedBuff.details.warnings, originalBuff.details.warnings);
+  assert.deepEqual(swappedBuff.details.references, originalBuff.details.references);
+
+  // Battle-skill side: SkillOpts is List<BattleSkillBaseOption>.
+  rmSync(join(parent, buff));
+  const validateSkill = async (groups) => {
+    write(parent, skill, JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 201,
+      EffectList: [{ Trigger: 1, EffectChecks: [], AnyCheckReach: false, EffectOption: [
+        { __type: "BattleSkillEvent.BattleSkillRandom,Assembly-CSharp", ConfigData: groups },
+      ] }],
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const originalSkill = await validateSkill([{ TarRandomValue: 0, SkillOpts: [change] }]);
+  assert.equal(originalSkill.details.ok, true, output(originalSkill));
+  assert.equal((await validateSkill([{ TarRandomValue: 0, SkillOpts: [] }])).details.ok, true);
+
+  const swappedSkill = await validateSkill([{ TarRandomValue: 0, SkillOpts: [change, damage] }]);
+  assert.equal(swappedSkill.details.ok, false, output(swappedSkill));
+  assert.equal(swappedSkill.details.errors.length, 1, output(swappedSkill));
+  assert.match(output(swappedSkill),
+    /Game\/BattleSkill\/201\.txt: Data\.value\.EffectList\[0\]\.EffectOption\[0\]\.ConfigData\[0\]\.SkillOpts\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. SkillOpts reads List<BattleSkillBaseOption> elements \(ES3UserType_BattleSkillEvent_BattleSkillRandomData\.ReadObject\)/);
+});
+
+// Every nested List<BaseBuffOption>/List<BattleSkillBaseOption> field in
+// native-element-types.ts is checked. This sweep builds one typed row per parent,
+// puts one wrong element in every registered field, and reads the table itself: a
+// field that stops being checked, a row whose reader name is wrong, or a new field
+// added without a test fails here. The 37 fields are the build's serialized lists
+// of the two hierarchies minus the two outer slots T17 checks.
+test("every registered nested buff and battle-skill action list is checked at its own field", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const { nestedListSchemas } = await import("../.pi/lib/native-element-types.ts");
+  const wrong = {
+    BaseBuffOption: { __type: "BattleSkillEvent.DirectDamageOption,Assembly-CSharp" },
+    BattleSkillBaseOption: { __type: "MOD.Buff_DamageOption,Assembly-CSharp" },
+  };
+  const design = { name: "Root" };
+  const expected = [];
+  let index = 0;
+  for (const [type, schema] of nestedListSchemas) {
+    const row = { __type: type + ",Assembly-CSharp" };
+    const key = "Case" + index++;
+    design[key] = row;
+    for (const slot of schema.slots) {
+      row[slot.field] = [wrong[slot.base]];
+      expected.push({ path: "Design.value." + key + "." + slot.field + "[0]", base: slot.base, reader: schema.method });
+    }
+  }
+  // 37 fields over 23 parent types: fixed by build 21475384, so a new entry must
+  // arrive with its reader and its place here.
+  assert.equal(nestedListSchemas.size, 23);
+  assert.equal(expected.length, 37);
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  const typeErrors = result.details.errors.filter((error) => error.includes(": Design.value.Case"));
+  assert.equal(typeErrors.length, expected.length, output(result));
+  for (const { path, base, reader } of expected) {
+    const hit = typeErrors.find((error) => error.includes(": " + path + ": "));
+    assert.ok(hit, path + " is not reported: " + output(result));
+    assert.ok(hit.includes("the expected " + (base === "BaseBuffOption" ? "MOD.BaseBuffOption" : "BattleSkillEvent.BattleSkillBaseOption")), path + " names its base: " + hit);
+    assert.ok(hit.includes("(" + reader + ")"), path + " names " + reader + ": " + hit);
+  }
+  // A row of another type that happens to carry the same field name is not read
+  // by any of these readers, so it stays unchecked.
+  rmSync(join(parent, room));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Plain: { __type: "MOD.Buff_ClearCurrentAction,Assembly-CSharp", SuccessOptions: [wrong.BaseBuffOption] },
+  } } }));
+  const otherOwner = await run("validate_mod", cwd, parent);
+  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+});
+
 // Every ordinary action list in native-element-types.ts is read by the generated
 // ES3 reader of its parent type as List<BaseOption> (a single BaseOption for the
 // list = 0 fields), so an element of the other hierarchy is reported at its own
@@ -1253,14 +1486,24 @@ test("ordinary action lists check their elements as BaseOption", async (t) => {
     /Design\.value\.Storage\.ConfigFirstOpt: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFirstOpt is declared BaseOption \(ES3UserType_GamePlayTag_StorageConfig\.ReadObject\)/);
 
   // The same field name on another hierarchy keeps its own reader: the battle
-  // skill Opts and the trait Funcs are not BaseOption lists.
-  const foreign = await validate((() => {
+  // skill Opts and the trait Funcs are not BaseOption lists. Opts is checked
+  // against BattleSkillBaseOption since T18, so a condition there is reported;
+  // Funcs is List<MOD.TraitEvent.BaseTraitOption>, a hierarchy this check does
+  // not cover yet, so it stays unchecked.
+  const foreignBattle = await validate((() => {
     const design = others();
     design.Battle = { __type: "BattleSkillEvent.CheckOption,Assembly-CSharp", Opts: [check] };
+    return design;
+  })());
+  assert.equal(foreignBattle.details.errors.length, 1, output(foreignBattle));
+  assert.match(output(foreignBattle),
+    /Design\.value\.Battle\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. Opts reads List<BattleSkillBaseOption> elements \(ES3UserType_BattleSkillEvent_CheckOption\.ReadObject\)/);
+  const foreignTrait = await validate((() => {
+    const design = others();
     design.Trait = { __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: [check] };
     return design;
   })());
-  assert.equal(foreign.details.ok, true, output(foreign));
+  assert.equal(foreignTrait.details.ok, true, output(foreignTrait));
 
   // MOD.ResultFuncData's four branches stay on the reader schema path: one report
   // per bad element, named after that reader, not repeated by the action table.

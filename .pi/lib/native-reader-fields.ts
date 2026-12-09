@@ -171,6 +171,14 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ["MOD.TargetSelectData", [
     "CanChooseDeathRole", "Checks", "RandomSelectTarget", "TargetId", "TargetType", "UseWeaponTargetType",
   ]],
+  // ES3UserType_MOD_TraitData reads these object-valued fields; the three event
+  // fields are the ones that reach a trait action or condition list, and its
+  // declaredElementTypes row names their type. BuffsLink, Terms, EditorSheetKey
+  // and the scalar fields hold no records.
+  ["MOD.TraitData", [
+    "ActiveToHideCustom", "ConceptTraitTriggerDatas", "CrazyTraitTriggerDatas", "CreateEvent",
+    "HideToActiveCustom", "Localization_Des", "Localization_Name", "SleepyEvent", "WakeEvent",
+  ]],
   ["MOD.TraitEvent.AddConceptTraitOverrideEffectOption", ["OverrideData"]],
   ["MOD.TraitEvent.BuffTriggerCheckOption", ["Effects"]],
   ["MOD.TraitEvent.CheckOption", ["Checks", "FailOpts", "SuccessOpts"]],

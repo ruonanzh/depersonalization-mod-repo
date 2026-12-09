@@ -875,14 +875,19 @@ test("buff event actions read their elements as BaseBuffOption", async (t) => {
     /Data\.value\.Events\[0\]\.Funcs\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_MOD_Buff_ConvertToGameOption\.ReadObject\)/);
 
   // The field name alone is not a verdict: MOD.TraitEvent.RoleAttrResultOption
-  // also declares Funcs, with its own element base, so this rule does not apply.
+  // also declares Funcs, but reads List<MOD.TraitEvent.BaseTraitOption>, so a
+  // battle-skill action is reported there instead of accepted.
   rmSync(join(parent, file));
   write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
     name: "Root",
     Trait: { __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: [battleSkillAction] },
   } } }));
   const otherOwner = await run("validate_mod", cwd, parent);
-  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+  assert.equal(otherOwner.details.errors.length, 1, output(otherOwner));
+  assert.ok(otherOwner.details.errors[0].includes(
+    "Design.value.Trait.Funcs[0]: element __type \"BattleSkillEvent.BuffChangeOption,Assembly-CSharp\" is a BattleSkillBaseOption type, not the expected MOD.TraitEvent.BaseTraitOption."),
+    output(otherOwner));
+  assert.ok(otherOwner.details.errors[0].includes("(ES3UserType_MOD_TraitEvent_RoleAttrResultOption.ReadObject)"), output(otherOwner));
 });
 
 // Build 21475384: ES3UserType_MOD_BattleSkillTableData.ReadObject reads EffectList
@@ -1251,17 +1256,20 @@ test("every registered nested buff and battle-skill action list is checked at it
   const expected = [];
   let index = 0;
   for (const [type, schema] of nestedListSchemas) {
+    // The table also holds the trait action lists, which have their own test.
+    const slots = schema.slots.filter((slot) => slot.base === "BaseBuffOption" || slot.base === "BattleSkillBaseOption");
+    if (!slots.length) continue;
     const row = { __type: type + ",Assembly-CSharp" };
     const key = "Case" + index++;
     design[key] = row;
-    for (const slot of schema.slots) {
+    for (const slot of slots) {
       row[slot.field] = [wrong[slot.base]];
       expected.push({ path: "Design.value." + key + "." + slot.field + "[0]", base: slot.base, reader: schema.method });
     }
   }
-  // 37 fields over 23 parent types: fixed by build 21475384, so a new entry must
-  // arrive with its reader and its place here.
-  assert.equal(nestedListSchemas.size, 23);
+  // 37 fields over 23 Buff and battle-skill parent types; the six trait parents
+  // below them are fixed by build 21475384 and have their own test.
+  assert.equal(nestedListSchemas.size, 29);
   assert.equal(expected.length, 37);
   write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
   const result = await run("validate_mod", cwd, parent);
@@ -1324,16 +1332,19 @@ test("every registered buff and battle-skill condition list is checked at its ow
     }
   }
   for (const [type, schema] of nestedCheckListSchemas) {
+    // The table also holds the trait condition list, whose base has its own test.
+    const slots = schema.slots.filter((slot) => slot.base === "BaseBuffCheck" || slot.base === "BattleSkillBaseCheck");
+    if (!slots.length) continue;
     const key = "Case" + index++;
     const row = { __type: type + ",Assembly-CSharp" };
     design[key] = row;
-    for (const slot of schema.slots) {
+    for (const slot of slots) {
       row[slot.field] = [wrong[slot.base]];
       expected.push({ path: "Design.value." + key + "." + slot.field + "[0]", base: slot.base, reader: schema.method });
     }
   }
   assert.equal(expected.length, 11);
-  assert.equal(nestedCheckListSchemas.size, 8);
+  assert.equal(nestedCheckListSchemas.size, 9);
   write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
   const result = await run("validate_mod", cwd, parent);
   assert.equal(result.details.ok, false, output(result));
@@ -1355,16 +1366,20 @@ test("every registered buff and battle-skill condition list is checked at its ow
   write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
   const empty = await run("validate_mod", cwd, parent);
   assert.equal(empty.details.ok, true, output(empty));
-  // The same field name on a parent whose own reader declares a different
-  // element base is not checked here: the rule is keyed by parent type, and the
-  // trait reader's Checks holds MOD.TraitEvent.BaseTraitCheck elements.
+  // The same field name on another parent keeps that parent's own base: the trait
+  // reader's Checks holds MOD.TraitEvent.BaseTraitCheck elements, so this parent
+  // does not accept a battle-skill condition. The trait test covers the positive
+  // shape of that list.
   rmSync(join(parent, room));
   write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
     name: "Root",
     Plain: { __type: "MOD.TraitEvent.CheckOption,Assembly-CSharp", Checks: [wrong.BattleSkillBaseCheck] },
   } } }));
   const otherOwner = await run("validate_mod", cwd, parent);
-  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+  assert.equal(otherOwner.details.errors.length, 1, output(otherOwner));
+  assert.ok(otherOwner.details.errors[0].includes(
+    "Checks[0]: element __type \"MOD.Buff_LayerCheck,Assembly-CSharp\" is a BaseBuffCheck type, not the expected MOD.TraitEvent.BaseTraitCheck."),
+    output(otherOwner));
 });
 
 // The seven condition lists the workshop fills keep the reading path of the real
@@ -1471,6 +1486,134 @@ test("the seven workshop condition shapes report one swapped type at their own p
     assert.deepEqual(restored.details.warnings, original.details.warnings, label);
     assert.deepEqual(restored.details.references, original.details.references, label);
   }
+});
+
+// Trait records read their three event fields as MOD.TraitEventData, and each
+// event reads Inherent and a trigger's Options as List<MOD.TraitEvent.BaseTraitOption>.
+// A trait result row reads its four branches the same way, and a trait check
+// reads Checks as List<MOD.TraitEvent.BaseTraitCheck>. The rows below carry no
+// __type, as the editor writes them, so the declaring fields supply the readers.
+// The three positions the task card runs on workshop data come first, then the
+// seven other action lists and the condition list.
+test("trait records check their action and condition lists", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Trait/301.txt");
+  const action = (id = 1) => ({ __type: "MOD.TraitEvent.ActiveBuffOption,Assembly-CSharp", BuffId: id });
+  const condition = () => ({ __type: "MOD.TraitEvent.RecordCheck,Assembly-CSharp" });
+  const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
+  const traitFile = (value) => write(parent, file, JSON.stringify({ Data: { value } }));
+  const validate = async (value) => {
+    traitFile(value);
+    return run("validate_mod", cwd, parent);
+  };
+  const expectOk = async (value, label) => {
+    const result = await validate(value);
+    assert.equal(result.details.ok, true, label + ": " + output(result));
+    return result;
+  };
+  // One report at the inner path, naming the actual hierarchy, the expected base
+  // and the reader of the parent that owns the list.
+  const expectOne = async (value, path, actual, expected, reader) => {
+    const result = await validate(value);
+    assert.equal(result.details.errors.length, 1, path + ": " + output(result));
+    const error = result.details.errors[0];
+    assert.ok(error.includes(": " + path + ": "), path + " is reported at its path: " + error);
+    assert.ok(error.includes("is a " + actual + " type, not the expected " + expected + "."), path + " names both bases: " + error);
+    assert.ok(error.includes("(" + reader + ")"), path + " names " + reader + ": " + error);
+    return result;
+  };
+
+  // The three outer positions, in the shape the workshop writes them: the table
+  // row carries MOD.TraitData, the event rows carry no __type, and only the leaf
+  // actions are typed.
+  const dice = () => ({ __type: "MOD.TraitEvent.DiceResultCheckOption,Assembly-CSharp",
+    ConfigResultFuncs: { IgnoreGreatResult: false, GreatSuccessOpts: [], SuccessOpts: [action()], FailOpts: [], GreatFailOpts: [] } });
+  const workshop = () => ({ __type: "MOD.TraitData,Assembly-CSharp", Id: 301,
+    CreateEvent: { Inherent: [action(1), action(2)], Triggers: [{ TriggerType: 201, Options: [dice()] }] },
+    WakeEvent: { Inherent: [action(3)], Triggers: [{ TriggerType: 203, Options: [action(4), action(5)] }] } });
+  const original = await expectOk(workshop(), "original");
+  const traitRecord = "MOD.TraitEvent.RecordCheck,Assembly-CSharp";
+  const outer = [
+    ["Data.value.CreateEvent.Inherent[1]", (value) => { value.CreateEvent.Inherent[1].__type = traitRecord; },
+      "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_TraitEventData.ReadObject"],
+    ["Data.value.WakeEvent.Triggers[0].Options[1]",
+      (value) => { value.WakeEvent.Triggers[0].Options[1].__type = traitRecord; },
+      "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_TriggerFunctionData.ReadObject"],
+    ["Data.value.CreateEvent.Triggers[0].Options[0].ConfigResultFuncs.SuccessOpts[0]",
+      (value) => { value.CreateEvent.Triggers[0].Options[0].ConfigResultFuncs.SuccessOpts[0].__type = traitRecord; },
+      "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_ResultTraitFuncData.ReadObject"],
+  ];
+  for (const [path, mutate, actual, expected, reader] of outer) {
+    const value = workshop();
+    mutate(value);
+    const swapped = await expectOne(value, path, actual, expected, reader);
+    assert.deepEqual(swapped.details.warnings, original.details.warnings, path);
+    assert.deepEqual(swapped.details.references, original.details.references, path);
+    await expectOk(workshop(), path + " restored");
+  }
+
+  // A trait check holds the action branches and the condition list of the same
+  // parent. The condition list rejects an action, and each branch rejects a
+  // condition; an empty list of either is legal.
+  const checkRow = (row) => ({ __type: "MOD.TraitData,Assembly-CSharp", Id: 302,
+    CreateEvent: { Inherent: [row] } });
+  const checkOption = (overrides) => ({ __type: "MOD.TraitEvent.CheckOption,Assembly-CSharp",
+    Checks: [condition()], SuccessOpts: [], FailOpts: [], AnyReach: false, ...overrides });
+  await expectOk(checkRow(checkOption({})), "Checks positive");
+  await expectOk(checkRow(checkOption({ Checks: [] })), "Checks empty");
+  await expectOne(checkRow(checkOption({ Checks: [action()] })), "Data.value.CreateEvent.Inherent[0].Checks[0]",
+    "BaseTraitOption", "MOD.TraitEvent.BaseTraitCheck", "ES3UserType_MOD_TraitEvent_CheckOption.ReadObject");
+  for (const branch of ["SuccessOpts", "FailOpts"]) {
+    await expectOk(checkRow(checkOption({ [branch]: [] })), branch + " empty");
+    await expectOk(checkRow(checkOption({ [branch]: [action()] })), branch + " positive");
+    await expectOne(checkRow(checkOption({ [branch]: [condition()] })),
+      "Data.value.CreateEvent.Inherent[0]." + branch + "[0]",
+      "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_TraitEvent_CheckOption.ReadObject");
+  }
+
+  // The two other parents that own a trait action list.
+  const effects = (list) => ({ __type: "MOD.TraitEvent.BuffTriggerCheckOption,Assembly-CSharp", BuffId: 1, Effects: list });
+  await expectOk(checkRow(effects([])), "Effects empty");
+  await expectOk(checkRow(effects([action()])), "Effects positive");
+  await expectOne(checkRow(effects([condition()])), "Data.value.CreateEvent.Inherent[0].Effects[0]",
+    "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_TraitEvent_BuffTriggerCheckOption.ReadObject");
+  const funcs = (list) => ({ __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: list });
+  await expectOk(checkRow(funcs([])), "Funcs empty");
+  await expectOk(checkRow(funcs([action()])), "Funcs positive");
+  await expectOne(checkRow(funcs([condition()])), "Data.value.CreateEvent.Inherent[0].Funcs[0]",
+    "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_TraitEvent_RoleAttrResultOption.ReadObject");
+
+  // The three result branches the workshop leaves empty. Each takes a legal action,
+  // rejects a condition at the inner index, and accepts the empty list again.
+  const resultRow = (overrides) => ({ __type: "MOD.TraitData,Assembly-CSharp", Id: 303,
+    CreateEvent: { Triggers: [{ TriggerType: 201, Options: [{
+      __type: "MOD.TraitEvent.DiceResultCheckOption,Assembly-CSharp",
+      ConfigResultFuncs: { IgnoreGreatResult: false, GreatSuccessOpts: [], SuccessOpts: [], FailOpts: [], GreatFailOpts: [], ...overrides },
+    }] }] } });
+  for (const branch of ["GreatSuccessOpts", "FailOpts", "GreatFailOpts"]) {
+    await expectOk(resultRow({ [branch]: [] }), branch + " empty");
+    await expectOk(resultRow({ [branch]: [action()] }), branch + " filled");
+    await expectOne(resultRow({ [branch]: [condition()] }),
+      "Data.value.CreateEvent.Triggers[0].Options[0].ConfigResultFuncs." + branch + "[0]",
+      "BaseTraitCheck", "MOD.TraitEvent.BaseTraitOption", "ES3UserType_MOD_ResultTraitFuncData.ReadObject");
+    await expectOk(resultRow({ [branch]: [] }), branch + " restored empty");
+  }
+
+  // The same field names on the sibling result readers keep their own base: a
+  // trait result row rejects an ordinary action, an ordinary result row rejects a
+  // trait action.
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Trait: { __type: "MOD.TraitEvent.DiceResultCheckOption,Assembly-CSharp",
+      ConfigResultFuncs: { SuccessOpts: [show] } },
+    Plain: { __type: "MOD.ResultFuncData,Assembly-CSharp", SuccessOpts: [action()] },
+  } } }));
+  const siblings = await run("validate_mod", cwd, parent);
+  assert.equal(siblings.details.errors.length, 2, output(siblings));
+  assert.ok(siblings.details.errors[0].includes(": Design.value.Trait.ConfigResultFuncs.SuccessOpts[0]: "), output(siblings));
+  assert.ok(siblings.details.errors[0].includes("is a BaseOption type, not the expected MOD.TraitEvent.BaseTraitOption."), output(siblings));
+  assert.ok(siblings.details.errors[1].includes(": Design.value.Plain.SuccessOpts[0]: "), output(siblings));
+  assert.ok(siblings.details.errors[1].includes("is a BaseTraitOption type, not the expected GamePlayEvent.BaseOption."), output(siblings));
 });
 
 // The four condition lists that only exist when a condition or action nests
@@ -1761,9 +1904,9 @@ test("ordinary action lists check their elements as BaseOption", async (t) => {
 
   // The same field name on another hierarchy keeps its own reader: the battle
   // skill Opts and the trait Funcs are not BaseOption lists. Opts is checked
-  // against BattleSkillBaseOption since T18, so a condition there is reported;
-  // Funcs is List<MOD.TraitEvent.BaseTraitOption>, a hierarchy this check does
-  // not cover yet, so it stays unchecked.
+  // against BattleSkillBaseOption since T18, and Funcs against
+  // MOD.TraitEvent.BaseTraitOption since T20, so a branch condition is reported
+  // in either list.
   const foreignBattle = await validate((() => {
     const design = others();
     design.Battle = { __type: "BattleSkillEvent.CheckOption,Assembly-CSharp", Opts: [check] };
@@ -1777,7 +1920,9 @@ test("ordinary action lists check their elements as BaseOption", async (t) => {
     design.Trait = { __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: [check] };
     return design;
   })());
-  assert.equal(foreignTrait.details.ok, true, output(foreignTrait));
+  assert.equal(foreignTrait.details.errors.length, 1, output(foreignTrait));
+  assert.match(output(foreignTrait),
+    /Design\.value\.Trait\.Funcs\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected MOD\.TraitEvent\.BaseTraitOption\. Funcs reads List<BaseTraitOption> elements \(ES3UserType_MOD_TraitEvent_RoleAttrResultOption\.ReadObject\)/);
 
   // MOD.ResultFuncData's four branches stay on the reader schema path: one report
   // per bad element, named after that reader, not repeated by the action table.

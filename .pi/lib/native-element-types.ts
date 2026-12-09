@@ -711,13 +711,94 @@ const battleSkillCheckTypes: readonly string[] = [
   "BattleSkillEvent.WeaponThrowTypeCheck",
 ];
 
+// The trait action and trait condition hierarchies, build 21475384. The
+// generated readers read MOD.TraitEventData.Inherent, a trigger record's
+// Options, the four MOD.ResultTraitFuncData branches, a buff trigger's Effects,
+// a role-attribute result's Funcs and a trait check's two branches as
+// List<MOD.TraitEvent.BaseTraitOption>, and MOD.TraitEvent.CheckOption.Checks as
+// List<MOD.TraitEvent.BaseTraitCheck>, so each element must be a type of the
+// named hierarchy. Derived with the repo api-probe by walking every type of
+// Assembly-CSharp to its direct base and keeping the transitive subclasses of
+// each root: 45 names under BaseTraitOption and 13 under BaseTraitCheck. Both
+// roots derive MOD_ES3Data, the two sets share no name, neither shares a name
+// with the six hierarchies above, and no type of either set has a base in
+// another assembly. A whole-assembly decompile of every ES3UserType_* reader
+// found no other serialized List field of either base; the
+// MOD.TraitEvent.DiceResultCheckOption.ResultFuncs value is a Dictionary value
+// and stays with the dictionary check.
+const traitOptionTypes: readonly string[] = [
+  "MOD.TraitEvent.ActiveBuffOption",
+  "MOD.TraitEvent.AddConceptTraitOverrideEffectOption",
+  "MOD.TraitEvent.AddItemOption",
+  "MOD.TraitEvent.AddMagicOption",
+  "MOD.TraitEvent.AddRandomItemOption",
+  "MOD.TraitEvent.AddRandomTraitOption",
+  "MOD.TraitEvent.AddTraitOption",
+  "MOD.TraitEvent.BaseTraitOption",
+  "MOD.TraitEvent.BuffTriggerCheckOption",
+  "MOD.TraitEvent.ChangeBuffLayer",
+  "MOD.TraitEvent.ChangeHpToFixValue",
+  "MOD.TraitEvent.ChangeMaxRoleValueDataOption",
+  "MOD.TraitEvent.ChangeMpToFixValue",
+  "MOD.TraitEvent.ChangeRandomAttrOption",
+  "MOD.TraitEvent.ChangeRandomSkillOption",
+  "MOD.TraitEvent.ChangeRoleValueDataOption",
+  "MOD.TraitEvent.ChangeSanToFixValue",
+  "MOD.TraitEvent.CheckOption",
+  "MOD.TraitEvent.CounterOption",
+  "MOD.TraitEvent.DeleteRecordOption",
+  "MOD.TraitEvent.DiceResultCheckOption",
+  "MOD.TraitEvent.EventSelectLimitOption",
+  "MOD.TraitEvent.GrowUpOption",
+  "MOD.TraitEvent.OverrideMaxHpOption",
+  "MOD.TraitEvent.RecoverLibRoleOption",
+  "MOD.TraitEvent.RecoverOption",
+  "MOD.TraitEvent.RemoveBuffOption",
+  "MOD.TraitEvent.RoleAttrResultOption",
+  "MOD.TraitEvent.SaveMaxSanLimitOption",
+  "MOD.TraitEvent.SaveRecordOption",
+  "MOD.TraitEvent.SetCharacterFixedValueOption",
+  "MOD.TraitEvent.SetLifeStateOption",
+  "MOD.TraitEvent.SetNeedUnlockAllOption",
+  "MOD.TraitEvent.TraitToGameOption",
+  "MOD.TraitEvent.Trait_AddAttrMaxValueOption",
+  "MOD.TraitEvent.Trait_AdditionalBattleSuccessGetItemOption",
+  "MOD.TraitEvent.Trait_ChangeSpacePointOption",
+  "MOD.TraitEvent.Trait_ComeByDayAndComeOutByNightEffectOption",
+  "MOD.TraitEvent.Trait_ImmuneBuffOption",
+  "MOD.TraitEvent.Trait_ItemChargeChangeOption",
+  "MOD.TraitEvent.Trait_TriggerSpecificBuffsOption",
+  "MOD.TraitEvent.TransforLibRoleOption",
+  "MOD.TraitEvent.TriggerCrazyTraitEffectOption",
+  "MOD.TraitEvent.UnequipItemOption",
+  "MOD.TraitEvent.WakeOrSleepOption",
+];
+
+const traitCheckTypes: readonly string[] = [
+  "MOD.TraitEvent.AddTeammateCheck",
+  "MOD.TraitEvent.BaseTraitCheck",
+  "MOD.TraitEvent.BattleResultCheck",
+  "MOD.TraitEvent.BuffCheck",
+  "MOD.TraitEvent.CounterCheck",
+  "MOD.TraitEvent.CurrentStateCheck",
+  "MOD.TraitEvent.RecordCheck",
+  "MOD.TraitEvent.RoleCheck",
+  "MOD.TraitEvent.RoleValueCompareCheck",
+  "MOD.TraitEvent.TraitCountCheck",
+  "MOD.TraitEvent.TraitExitCheck",
+  "MOD.TraitEvent.TraitRepeateCountCheck",
+  "MOD.TraitEvent.Trait_FilterCheck",
+];
+
 export type ElementBase =
   | "BaseOption"
   | "BaseBranchCheck"
   | "BaseBuffOption"
   | "BattleSkillBaseOption"
   | "BaseBuffCheck"
-  | "BattleSkillBaseCheck";
+  | "BattleSkillBaseCheck"
+  | "BaseTraitOption"
+  | "BaseTraitCheck";
 
 export interface ElementSlot {
   readonly field: string;
@@ -736,8 +817,8 @@ export interface ReaderSchema {
   readonly slots: readonly ElementSlot[];
 }
 
-// Build 21475384: every type of the six hierarchies above is declared in
-// Assembly-CSharp. All 663 names resolve there (148 + 81 + 252 + 86 + 61 + 35) and none in
+// Build 21475384: every type of the eight hierarchies above is declared in
+// Assembly-CSharp. All 721 names resolve there (148 + 81 + 252 + 86 + 61 + 35 + 45 + 13) and none in
 // Assembly-CSharp-firstpass, which has no GamePlayEvent namespace even though it
 // carries the ES3 runtime and the generated reader base classes. The assembly is
 // therefore part of a verdict, not a detail of where the readers live:
@@ -752,6 +833,8 @@ const elementHierarchies: readonly (readonly [ElementBase, readonly string[]])[]
   ["BattleSkillBaseOption", battleSkillOptionTypes],
   ["BaseBuffCheck", buffCheckTypes],
   ["BattleSkillBaseCheck", battleSkillCheckTypes],
+  ["BaseTraitOption", traitOptionTypes],
+  ["BaseTraitCheck", traitCheckTypes],
 ];
 
 const declaredTypes = new Map<string, { base: ElementBase; assembly: string }>();
@@ -937,16 +1020,20 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
   ],
 ]);
 
-// Nested action lists of the two specialization hierarchies, build 21475384.
+// Nested action lists of the three specialization hierarchies, build 21475384.
 // Both readerSchemas rows above check the two outer lists (MOD.BuffEventData.Funcs
 // and MOD.BattleSkillEffectData.EffectOption). Every other serialized field that
-// the generated ES3 readers read as List<MOD.BaseBuffOption> or
-// List<BattleSkillEvent.BattleSkillBaseOption> is registered here, keyed by the
-// type whose reader declares it. Derived with the repo api-probe by decompiling
+// the generated ES3 readers read as List<MOD.BaseBuffOption>,
+// List<BattleSkillEvent.BattleSkillBaseOption> or
+// List<MOD.TraitEvent.BaseTraitOption> is registered here, keyed by the type
+// whose reader declares it. Derived with the repo api-probe by decompiling
 // every ES3UserType_*.ReadObject of Assembly-CSharp and keeping the reads whose
-// generic argument is one of the two bases: 22 fields of List<BaseBuffOption> and
-// 17 of List<BattleSkillBaseOption>, the two outer slots above among them, so the
-// table below holds the remaining 37 field entries over 23 parent types. The same
+// generic argument is one of the three bases: 22 fields of List<BaseBuffOption>,
+// 17 of List<BattleSkillBaseOption> and 10 of List<BaseTraitOption>, the two
+// outer slots above among them, so the table below holds the remaining 37 field
+// entries over 23 parent types plus 10 trait field entries over six parent types.
+// The trait condition's ResultFuncs is a Dictionary value, not a list field, and
+// stays with the dictionary check. The same
 // probe found no other serialized field of either list type; the four
 // List<BaseBuffOption> locals of the BattleHelper iterators are compiler-generated
 // and carry no reader. Each row's method is the reader that runs the read, so a
@@ -1160,17 +1247,80 @@ const nestedListRows: readonly (readonly [string, NestedListSchema])[] = [
       slots: [{ field: "WhileOpts", base: "BaseBuffOption" }],
     },
   ],
+  [
+    "MOD.ResultTraitFuncData",
+    {
+      // The four result branches of a trait check. The reader reads exactly these
+      // four lists and IgnoreGreatResult; every other property is skipped.
+      method: "ES3UserType_MOD_ResultTraitFuncData.ReadObject",
+      slots: [
+        { field: "GreatSuccessOpts", base: "BaseTraitOption" },
+        { field: "SuccessOpts", base: "BaseTraitOption" },
+        { field: "FailOpts", base: "BaseTraitOption" },
+        { field: "GreatFailOpts", base: "BaseTraitOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.TraitEvent.BuffTriggerCheckOption",
+    {
+      // A trait condition that runs its actions when the role carries the buff.
+      method: "ES3UserType_MOD_TraitEvent_BuffTriggerCheckOption.ReadObject",
+      slots: [{ field: "Effects", base: "BaseTraitOption" }],
+    },
+  ],
+  [
+    "MOD.TraitEvent.CheckOption",
+    {
+      // A trait action that runs its two action lists when the conditions hold.
+      // Its Checks list is the one trait condition list; it lives in the check
+      // table, this row covers the two action branches.
+      method: "ES3UserType_MOD_TraitEvent_CheckOption.ReadObject",
+      slots: [
+        { field: "SuccessOpts", base: "BaseTraitOption" },
+        { field: "FailOpts", base: "BaseTraitOption" },
+      ],
+    },
+  ],
+  [
+    "MOD.TraitEvent.RoleAttrResultOption",
+    {
+      method: "ES3UserType_MOD_TraitEvent_RoleAttrResultOption.ReadObject",
+      slots: [{ field: "Funcs", base: "BaseTraitOption" }],
+    },
+  ],
+  [
+    "MOD.TraitEventData",
+    {
+      // The inherent actions of a trait event. The reader also reads Triggers as
+      // List<TriggerFunctionData>; that row owns its own Options list.
+      method: "ES3UserType_MOD_TraitEventData.ReadObject",
+      slots: [{ field: "Inherent", base: "BaseTraitOption" }],
+    },
+  ],
+  [
+    "MOD.TraitEventData.TriggerFunctionData",
+    {
+      // One trigger record of a trait event. The generated reader reads five
+      // case labels and skips every other property; ES3Properties names the same
+      // five, so the row has no __type or _baseKey case.
+      method: "ES3UserType_MOD_TriggerFunctionData.ReadObject",
+      slots: [{ field: "Options", base: "BaseTraitOption" }],
+    },
+  ],
 ];
 
 export const nestedListSchemas: ReadonlyMap<string, NestedListSchema> = new Map(nestedListRows);
 
-// The conditions of the two condition hierarchies, build 21475384. The four
+// The conditions of the three condition hierarchies, build 21475384. The four
 // Buff lists and the seven battle-skill lists below plus the two outer slots in
 // readerSchemas (MOD.BuffEventData.Checks, MOD.BattleSkillEffectData.EffectChecks)
-// are the eleven fields this check covers. A whole-assembly decompile this
-// session found no other field read as List<BaseBuffCheck> or
-// List<BattleSkillBaseCheck>; the two single-object fields of the second
-// hierarchy (BattleSkillEvent.CheckOption.Check and
+// are the eleven Buff and battle-skill fields this check covers; the trait row at
+// the end adds the single trait condition list, MOD.TraitEvent.CheckOption.Checks,
+// read as List<MOD.TraitEvent.BaseTraitCheck>. A whole-assembly decompile this
+// session found no other field read as List<BaseBuffCheck>,
+// List<BattleSkillBaseCheck> or List<BaseTraitCheck>; the two single-object fields
+// of the battle-skill hierarchy (BattleSkillEvent.CheckOption.Check and
 // MOD.OverrideBattleSkillNameData.Check, both read with an explicit
 // ES3UserType_BattleSkillEvent_BattleSkillBaseCheck instance and no __type
 // lookup) are not lists and stay with the reference walk.
@@ -1252,6 +1402,16 @@ const nestedCheckRows: readonly (readonly [string, NestedListSchema])[] = [
       // reader; declaredElementTypes below carries that hop.
       method: "ES3UserType_MOD_TargetSelectData.ReadObject",
       slots: [{ field: "Checks", base: "BattleSkillBaseCheck" }],
+    },
+  ],
+  [
+    "MOD.TraitEvent.CheckOption",
+    {
+      // A trait action whose two branches run when its conditions hold. The
+      // reader reads Checks, SuccessOpts, FailOpts and AnyReach; the two action
+      // branches are in the action table, keyed by this same parent type.
+      method: "ES3UserType_MOD_TraitEvent_CheckOption.ReadObject",
+      slots: [{ field: "Checks", base: "BaseTraitCheck" }],
     },
   ],
 ];
@@ -1352,6 +1512,14 @@ const declaredElementRows: readonly (readonly [string, Readonly<Record<string, s
   ["GamePlayEvent.ShowEventSelectOption", { Opts: "GamePlayEvent.OptionData" }],
   ["GamePlayEvent.ShowSelectPanelOption", { Options: "GamePlayEvent.OptionData", NOptions: "GamePlayEvent.OptionData" }],
   ["GamePlayEvent.ShopSelectOption", { ShopSelects: "GamePlayEvent.OptionData" }],
+  // ES3UserType_MOD_TraitData reads CreateEvent, WakeEvent and SleepyEvent with
+  // an explicit ES3UserType_MOD_TraitEventData instance, and the workshop writes
+  // those rows without __type, so only the declaring field supplies the reader
+  // that owns Inherent and Triggers. The other two readers of TraitEventData
+  // (OverrideConceptTraitEffectRecord and
+  // MOD.TraitEvent.AddConceptTraitOverrideEffectOption) already carry that hop in
+  // eventActionFields.
+  ["MOD.TraitData", { CreateEvent: "MOD.TraitEventData", WakeEvent: "MOD.TraitEventData", SleepyEvent: "MOD.TraitEventData" }],
 ];
 
 export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map(declaredElementRows);
@@ -1377,6 +1545,10 @@ function baseName(base: ElementBase): string {
       return "MOD.BaseBuffCheck";
     case "BattleSkillBaseCheck":
       return "BattleSkillEvent.BattleSkillBaseCheck";
+    case "BaseTraitOption":
+      return "MOD.TraitEvent.BaseTraitOption";
+    case "BaseTraitCheck":
+      return "MOD.TraitEvent.BaseTraitCheck";
   }
 }
 

@@ -473,6 +473,131 @@ test("action and condition slots follow the two ES3 readers", async (t) => {
     /Design\.value\.Search\.Results\[0\]\.ConfigChecks\[0\]: element __type "GamePlayEvent\.Drop\.AddItemOption,Assembly-CSharp" is a BaseOption type, not the expected BaseBranchCheck/);
 });
 
+// A selection panel button is a GamePlayEvent.OptionData read from a field that
+// declares it: List<OptionData> for NOptions and ShopSelects, OptionData[] for
+// Options and Opts. The button itself carries no __type, so the declared type
+// supplies the reader, and its ConfigFuncs list is a List<BaseOption> action slot.
+test("selection panel buttons read their actions as BaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const dialogue = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  // ES3UserType_GamePlayEvent_OptionData.ReadObject reads these seven properties
+  // only; every other property of the button is skipped.
+  const button = (funcs) => ({ Localization_Description: { InputText: "这把刀在这里啊" }, ConfigFuncs: funcs });
+  const validate = async (make) => {
+    const design = {
+      name: "Root",
+      Panel: { __type: "GamePlayEvent.ShowSelectPanelOption,Assembly-CSharp", NOptions: [button([dialogue])] },
+    };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  // The original action passes, the condition in the action slot names the file,
+  // the field path, the element index, the actual type and the expected base,
+  // and putting the original action back restores the same report.
+  const original = await validate();
+  assert.equal(original.details.ok, true, output(original));
+  const swapped = await validate((design) => { design.Panel.NOptions[0].ConfigFuncs[0] = check; });
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Design\.value\.Panel\.NOptions\[0\]\.ConfigFuncs\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFuncs reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_OptionData\.ReadObject\)/);
+  const restored = await validate((design) => {
+    design.Panel.NOptions[0].ConfigFuncs[0] = check;
+    design.Panel.NOptions[0].ConfigFuncs[0] = dialogue;
+  });
+  assert.deepEqual(restored.details.errors, original.details.errors, output(restored));
+  assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
+  assert.deepEqual(restored.details.references, original.details.references, output(restored));
+
+  // Every field this build declares with OptionData supplies the same reader, at
+  // the index the bad element occupies.
+  const others = await validate((design) => {
+    const pair = [button([dialogue]), button([check])];
+    design.Panel.Options = pair;
+    design.Content = { __type: "GamePlayEvent.ShowContent,Assembly-CSharp", Options: pair };
+    design.Select = { __type: "GamePlayEvent.ShowEventSelectOption,Assembly-CSharp", Opts: pair };
+    design.Shop = { __type: "GamePlayEvent.ShopSelectOption,Assembly-CSharp", ShopSelects: pair };
+  });
+  assert.equal(others.details.errors.length, 4, output(others));
+  for (const path of ["Panel.Options[1]", "Content.Options[1]", "Select.Opts[1]", "Shop.ShopSelects[1]"]) {
+    assert.match(output(others), new RegExp("Design\\.value\\." + path.replaceAll("[", "\\[").replaceAll("]", "\\]") +
+      "\\.ConfigFuncs\\[0\\]: element __type \"RecordCheck,Assembly-CSharp\" is a BaseBranchCheck type"), path);
+  }
+
+  // An element without __type reads as the declared base instance, and the button
+  // reader skips properties that are not in its switch, so neither is a verdict.
+  const base = await validate((design) => {
+    design.Panel.NOptions[0].ConfigFuncs = [{ _baseKey: null }];
+    design.Panel.NOptions[0]._cachFuncs = [check];
+  });
+  assert.equal(base.details.ok, true, output(base));
+
+  // A button-shaped object in a field that declares no element type has no reader
+  // of its own, so its ConfigFuncs list is not an action slot.
+  const outside = await validate((design) => { design.Other = { ConfigFuncs: [check] }; });
+  assert.equal(outside.details.ok, true, output(outside));
+});
+
+// The editor writes the rows between a room file and a selection panel button
+// without __type: the Config.Opts[i] ShowContentOption carries one, but its Data
+// (BranchContent) and Data.Contents[j] (ShowContent) do not, and all 41 real
+// ShowContent rows of the workshop project sit on that path. Without the two
+// declared hops no reader type reaches a real button, so its ConfigFuncs list is
+// never read.
+test("a ShowContent row written without __type still checks its buttons", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const dialogue = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const button = (funcs) => ({ Localization_Description: { InputText: "这把刀在这里啊" }, ConfigFuncs: funcs });
+  // ShowContentOption carries __type in real files; its Data and the Contents
+  // rows below it do not, so only the declared types can supply their readers.
+  const panel = () => ({
+    __type: "GamePlayEvent.ShowContentOption,Assembly-CSharp",
+    Data: { Contents: [{ Options: [button([dialogue]), button([dialogue])] }] },
+  });
+  const validate = async (make) => {
+    const design = { name: "Root", Trigger: panel() };
+    make?.(design);
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  const original = await validate();
+  assert.equal(original.details.ok, true, output(original));
+
+  // The untyped rows still resolve to their declared readers: the bad element is
+  // reported at its own index, and the second button stays silent.
+  const swapped = await validate((design) => {
+    design.Trigger.Data.Contents[0].Options[0].ConfigFuncs[0] = check;
+  });
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Design\.value\.Trigger\.Data\.Contents\[0\]\.Options\[0\]\.ConfigFuncs\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFuncs reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_OptionData\.ReadObject\)/);
+
+  // Putting the original action back restores the first report.
+  const restored = await validate((design) => {
+    design.Trigger.Data.Contents[0].Options[0].ConfigFuncs[0] = dialogue;
+  });
+  assert.deepEqual(restored.details.errors, original.details.errors, output(restored));
+  assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
+  assert.deepEqual(restored.details.references, original.details.references, output(restored));
+
+  // Out-of-scope fields stay silent: Checks is a List<BaseBranchCheck> slot this
+  // check does not read, so a BaseOption action there is no verdict, and a
+  // TriggerEvent's ConfigFuncs list is not an OptionData slot at all.
+  const outOfScope = await validate((design) => {
+    design.Trigger.Data.Contents[0].Options[0].Checks = [dialogue];
+    design.Event = { __type: "GamePlayEvent.TriggerEvent,Assembly-CSharp", ConfigFuncs: [check] };
+  });
+  assert.equal(outOfScope.details.ok, true, output(outOfScope));
+});
+
 // GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed
 // command lines in List and the converted actions in OptLines, and Run executes
 // OptLines. These cases edit only Content first, so the two stored lists stay on

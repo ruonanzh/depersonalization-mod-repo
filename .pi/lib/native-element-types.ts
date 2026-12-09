@@ -429,16 +429,74 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
       ],
     },
   ],
+  [
+    "GamePlayEvent.OptionData",
+    {
+      // One button of a selection panel. Its generated reader reads exactly the
+      // seven case labels below and skips every other property, including the
+      // private _cachFuncs, so only these can reach the object. __type selects
+      // the reader in ES3ObjectType.Read and _baseKey is written as null; both
+      // are listed for parity with the other readers in this table. ConfigFuncs
+      // holds the actions the button runs; Checks is a BaseBranchCheck slot this
+      // table leaves unchecked.
+      method: "ES3UserType_GamePlayEvent_OptionData.ReadObject",
+      fields: new Set([
+        "__type",
+        "Localization_Description",
+        "Localization_OptionTip",
+        "Button_IconTip",
+        "TraitLocks",
+        "TraitAwards",
+        "Checks",
+        "ConfigFuncs",
+      ]),
+      slots: [{ field: "ConfigFuncs", base: "BaseOption" }],
+    },
+  ],
 ]);
 
 // In this build the only field declared with GamePlayEvent.Check.CheckOption is
 // SearchRuleModuleRoomOption.Results (List<GamePlayEvent.Check.CheckOption>).
 // An element there without __type is still read by the CheckOption reader, so
-// its slots and skipped fields follow that reader. No field is declared with
-// TouchTriggerConfig: GameTag.Config is declared BaseTagConfig, so an element
+// its slots and skipped fields follow that reader. TouchTriggerConfig needs no
+// entry here: its only data field in Assembly-CSharp is
+// MOD.SearchConfig.SearchTags (List<TouchTriggerConfig>), no project file holds
+// a MOD.SearchConfig row, and every touch-trigger row of the workshop project
+// carries __type. GameTag.Config is declared BaseTagConfig, so a Config row
 // without __type is a base instance and its slots are never read.
+//
+// Five of the fourteen fields Assembly-CSharp declares with
+// GamePlayEvent.OptionData carry the buttons: ShowContent.Options,
+// ShowSelectPanelOption.Options and ShowEventSelectOption.Opts are OptionData[],
+// ShowSelectPanelOption.NOptions and ShopSelectOption.ShopSelects are
+// List<OptionData>. The other nine belong to runtime state and to
+// compiler-generated closures (UIMapEventPanel.CurrentOptData,
+// UISelectBoxElement.OptData, OperationViewData.OptionViewData.OptData, and the
+// locals of AvgPresenterHelper.<AddOptionData>d__20,
+// GameHelper.<>c__DisplayClass20_1, UIMapEventPanel.<_ShowOrginOption>d__28 and
+// UIShopPanel.<ShowShopSelect>d__117). None of those types has an ES3UserType
+// reader, so none is deserialized and none can carry a button from the project.
+// An element without __type is read by the OptionData reader, so its ConfigFuncs
+// slot follows that reader.
+//
+// The editor writes a button and the rows above it without __type. A real room
+// file holds a ShowContentOption in a TouchTriggerConfig Opts list; that option
+// carries __type, but its Data (BranchContent) and Data.Contents[j]
+// (ShowContent) do not. These two hops are therefore declared here as well;
+// without them no reader type reaches a real button. The readers name the
+// fields: ES3UserType_GamePlayEvent_ShowContentOption.ReadObject reads Data as
+// BranchContent, and ES3UserType_GamePlayEvent_BranchContent.ReadObject reads
+// Contents as List<ShowContent>. No other serialized field of Assembly-CSharp
+// declares ShowContent. BranchContent.ConfigChecks stays unchecked, as does
+// OptionData.Checks: both hold BaseBranchCheck elements.
 export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
+  ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.ModuleGamePlay.SearchRuleModuleRoomOption", { Results: "GamePlayEvent.Check.CheckOption" }],
+  ["GamePlayEvent.ShowContent", { Options: "GamePlayEvent.OptionData" }],
+  ["GamePlayEvent.ShowContentOption", { Data: "GamePlayEvent.BranchContent" }],
+  ["GamePlayEvent.ShowEventSelectOption", { Opts: "GamePlayEvent.OptionData" }],
+  ["GamePlayEvent.ShowSelectPanelOption", { Options: "GamePlayEvent.OptionData", NOptions: "GamePlayEvent.OptionData" }],
+  ["GamePlayEvent.ShopSelectOption", { ShopSelects: "GamePlayEvent.OptionData" }],
 ]);
 
 export function splitTypeName(typeText: string): { name: string; assembly: string } {

@@ -356,7 +356,250 @@ const branchCheckTypes: readonly string[] = [
   "UnionCheck",
 ];
 
-export type ElementBase = "BaseOption" | "BaseBranchCheck";
+// The two element hierarchies the Buff and battle-skill readers declare. The
+// generated readers read MOD.BuffEventData.Funcs as List<MOD.BaseBuffOption>
+// and MOD.BattleSkillEffectData.EffectOption as
+// List<BattleSkillEvent.BattleSkillBaseOption>, so each element must be a type
+// of the named hierarchy. Derived with the repo api-probe (ICSharpCode.Decompiler)
+// against build 21475384: walk every type of Assembly-CSharp to its direct base
+// and keep the transitive subclasses of each root. Both roots derive MOD_ES3Data
+// and the two sets are disjoint; neither type has a base in another assembly.
+const buffOptionTypes: readonly string[] = [
+  "MOD.BaseBuffOption",
+  "MOD.BUff_AdrenalineOption",
+  "MOD.Buff_ActiveBattleAcion",
+  "MOD.Buff_ActiveBottomSkillButtonsOption",
+  "MOD.Buff_ActiveHUDElementsOption",
+  "MOD.Buff_AddAttrMaxValueOption",
+  "MOD.Buff_AddDamageValueOption",
+  "MOD.Buff_AddExtraDiceBuff",
+  "MOD.Buff_AddMagicEffectRound",
+  "MOD.Buff_AddMarkRoleByCharacterIdOption",
+  "MOD.Buff_AddMarkRoleInBattleOption",
+  "MOD.Buff_AddRelationSkillPassDataOption",
+  "MOD.Buff_AddRuleModuleLogOption",
+  "MOD.Buff_AddSummonRoleOption",
+  "MOD.Buff_AddTraitOption",
+  "MOD.Buff_AddTraitTriggerCount",
+  "MOD.Buff_AdditionalDamageOption",
+  "MOD.Buff_BattleBehaviorDamageAddDataOption",
+  "MOD.Buff_BattleRecordOption",
+  "MOD.Buff_BattleSkillFixedResultOption",
+  "MOD.Buff_BattleSkillSkipDiceOption",
+  "MOD.Buff_BuffChangeOption",
+  "MOD.Buff_BuffLayerOption",
+  "MOD.Buff_CauseAttrChangeEffect",
+  "MOD.Buff_CauseBuffChangeEffect",
+  "MOD.Buff_ChangeAIStrategyOption",
+  "MOD.Buff_ChangeAddOrReducePercentOption",
+  "MOD.Buff_ChangeBattleDiceElementDataBuff",
+  "MOD.Buff_ChangeBattleRoomCamBuff",
+  "MOD.Buff_ChangeDiceBorderValueOption",
+  "MOD.Buff_ChangeHpBottomLimitOption",
+  "MOD.Buff_ChangeItemChargeOption",
+  "MOD.Buff_ChangeItemOption",
+  "MOD.Buff_ChangePassiveCheckSkillInBattleOption",
+  "MOD.Buff_ChangeRatioAttrValueOption",
+  "MOD.Buff_ChangeRatioSkillValueOption",
+  "MOD.Buff_ChangeRoleModelAlpha",
+  "MOD.Buff_ChangeRolePositionInBattleOption",
+  "MOD.Buff_ChangeRoleTag",
+  "MOD.Buff_ChangeSanBottomLimitOption",
+  "MOD.Buff_ChangeSelfBaseWeapon",
+  "MOD.Buff_ChangeWeaponAttackCount",
+  "MOD.Buff_CheckOption",
+  "MOD.Buff_ClearActionTargetOption",
+  "MOD.Buff_ClearCurrentAction",
+  "MOD.Buff_ClearDeathRoleImmediately",
+  "MOD.Buff_ComaBuff",
+  "MOD.Buff_ConvertToGameOption",
+  "MOD.Buff_CoverBattleSkillOption",
+  "MOD.Buff_CustomRandomOption",
+  "MOD.Buff_DamageEffectOption",
+  "MOD.Buff_DamageOption",
+  "MOD.Buff_DamageWithRestMana",
+  "MOD.Buff_DelayOption",
+  "MOD.Buff_DiceCheckOption",
+  "MOD.Buff_DisableBuffOption",
+  "MOD.Buff_DisableOverlayBuff",
+  "MOD.Buff_DisableRewardAndPunishDiceOption",
+  "MOD.Buff_DisasterDelusionEffectOption",
+  "MOD.Buff_EnableLuckAtkNoCostEffectOption",
+  "MOD.Buff_EnemyTargetBuff",
+  "MOD.Buff_EnterHideStateOption",
+  "MOD.Buff_EquipFreedomOption",
+  "MOD.Buff_EscapeBattleOption",
+  "MOD.Buff_ExchangeOption",
+  "MOD.Buff_ExploreSkillFixedResultOption",
+  "MOD.Buff_FirstAidOption",
+  "MOD.Buff_FixedDamageTypeOption",
+  "MOD.Buff_FixedDiceResult",
+  "MOD.Buff_FlashLightEffectOption",
+  "MOD.Buff_ForgetBuff",
+  "MOD.Buff_FortitudeTraitEffectOption",
+  "MOD.Buff_FractureBuff",
+  "MOD.Buff_GrabRoleOption",
+  "MOD.Buff_HideBattleSkillOption",
+  "MOD.Buff_HpChangeBuff",
+  "MOD.Buff_HumanDirectDeathInBattleOption",
+  "MOD.Buff_IgnoreMagicSanCostOption",
+  "MOD.Buff_ImmuneBuffOption",
+  "MOD.Buff_ImmuneDamageOption",
+  "MOD.Buff_ImmuneDeathInBattleOption",
+  "MOD.Buff_ImmuneSkillOption",
+  "MOD.Buff_ItemChargeChangeOption",
+  "MOD.Buff_LightBuff",
+  "MOD.Buff_LionCheckMindBuff",
+  "MOD.Buff_LionViolentBuff",
+  "MOD.Buff_MadnessEffectOption",
+  "MOD.Buff_MagicCostChangeOption",
+  "MOD.Buff_MagicMaxDamageOption",
+  "MOD.Buff_OpenUpEffectOption",
+  "MOD.Buff_OralLiquidEffectOption",
+  "MOD.Buff_ParasitismBuff",
+  "MOD.Buff_PlayEffectShowOption",
+  "MOD.Buff_PlaySoundOption",
+  "MOD.Buff_PurityOfBodyOption",
+  "MOD.Buff_RandomOption",
+  "MOD.Buff_RandomSelectSkillAndTargetOption",
+  "MOD.Buff_RemoveGrabRoleOption",
+  "MOD.Buff_RemoveRecordOption",
+  "MOD.Buff_RemoveRole",
+  "MOD.Buff_RemoveSummonRoleInBattleOption",
+  "MOD.Buff_RestoreBattleRoleOption",
+  "MOD.Buff_ReversalExtraDiceBuff",
+  "MOD.Buff_RewardAndPunishDiceOption",
+  "MOD.Buff_RoleAttrOption",
+  "MOD.Buff_RoleGoodSkillOption",
+  "MOD.Buff_SaveRecordOption",
+  "MOD.Buff_SetBattleSkill",
+  "MOD.Buff_SetCanReduceSanInExploreState",
+  "MOD.Buff_SetChangeAttrDataOption",
+  "MOD.Buff_SetExtraAttackCount",
+  "MOD.Buff_SetItemLastMagicOption",
+  "MOD.Buff_SetLibRoleLockBuff",
+  "MOD.Buff_SetRoleLifeState",
+  "MOD.Buff_SetRoleToValueOption",
+  "MOD.Buff_ShatteredMemorieOption",
+  "MOD.Buff_ShatteredMemoryEffectOption",
+  "MOD.Buff_ShowConfirmPopup",
+  "MOD.Buff_ShowDialogOption",
+  "MOD.Buff_ShowHUDAttValueOption",
+  "MOD.Buff_ShowHUDTextOption",
+  "MOD.Buff_SkipNextAction",
+  "MOD.Buff_SleepOrWakeCrazyTraitOption",
+  "MOD.Buff_SongofHasturOption",
+  "MOD.Buff_StopSoundOption",
+  "MOD.Buff_StrickBackOption",
+  "MOD.Buff_SuckBloodByDamageOption",
+  "MOD.Buff_SwitchRoleModelOption",
+  "MOD.Buff_TarotCardOption",
+  "MOD.Buff_TheKingInYellowSkillOption",
+  "MOD.Buff_TimeFluctuationBuff",
+  "MOD.Buff_TriggerBattleActionEffect",
+  "MOD.Buff_TriggerCrazyTraitEffectOption",
+  "MOD.Buff_TriggerItemLastMagicOption",
+  "MOD.Buff_TriggerRandomConceptTraitEffect",
+  "MOD.Buff_TriggerRandomMagicSkillWihtNoCost",
+  "MOD.Buff_TriggerRoleConceptTraitEffect",
+  "MOD.Buff_TriggerRuleModuleActionCostOption",
+  "MOD.Buff_TriggerSpecificBuffsOption",
+  "MOD.Buff_TruthBuff",
+  "MOD.Buff_UnBlockOption",
+  "MOD.Buff_UnEquipWeaponBuff",
+  "MOD.Buff_UpdateCrazyBuffStateOption",
+  "MOD.Buff_VampirismBuff",
+  "MOD.Buff_WhileOption",
+  "MOD.Buff_WhistleBuff",
+  "MOD.Buff_WildMaskEffectOption",
+  "MOD.Buff__ChangeAttackRewardDiceCountOption",
+];
+
+const battleSkillOptionTypes: readonly string[] = [
+  "BattleSkillEvent.BattleSkillBaseOption",
+  "BattleSkillEvent.AIRandomUseItemOption",
+  "BattleSkillEvent.ActiveHUDElementsOption",
+  "BattleSkillEvent.AddRoleToTeammateOption",
+  "BattleSkillEvent.AddSummonRoleOption",
+  "BattleSkillEvent.AncientIncantationEffectOption",
+  "BattleSkillEvent.BattleRecordOption",
+  "BattleSkillEvent.BattleResultOption",
+  "BattleSkillEvent.BattleSkillRandom",
+  "BattleSkillEvent.BattleSkill_DisableBuffOption",
+  "BattleSkillEvent.BuffChangeOption",
+  "BattleSkillEvent.BuffLayerDamageOption",
+  "BattleSkillEvent.BulletSparyOption",
+  "BattleSkillEvent.ChangeAIStrategyOption",
+  "BattleSkillEvent.ChangeLifeStateOption",
+  "BattleSkillEvent.ChangeMagicSkipCostCountOption",
+  "BattleSkillEvent.ChangeModelAlphaOption",
+  "BattleSkillEvent.ChangePassiveCheckSkillInBattleOption",
+  "BattleSkillEvent.ChangeRoleTagOption",
+  "BattleSkillEvent.ChangeValueOption",
+  "BattleSkillEvent.CheckOption",
+  "BattleSkillEvent.ChooseItemOption",
+  "BattleSkillEvent.ClearCurrentActionOption",
+  "BattleSkillEvent.ConfusionEffectOption",
+  "BattleSkillEvent.ConvertToGameOption",
+  "BattleSkillEvent.CreateShowModelOption",
+  "BattleSkillEvent.CrimsonImprintEffectOption",
+  "BattleSkillEvent.CriticalAttackOption",
+  "BattleSkillEvent.CthughaEmberSkillEffect",
+  "BattleSkillEvent.DelayOption",
+  "BattleSkillEvent.DialogOption",
+  "BattleSkillEvent.DiceCheckOption",
+  "BattleSkillEvent.DirectDamageOption",
+  "BattleSkillEvent.DisarmOption",
+  "BattleSkillEvent.DrawRandomEventOption",
+  "BattleSkillEvent.EscapeBattleOption",
+  "BattleSkillEvent.ExecutionerHookEffectOption",
+  "BattleSkillEvent.FeelPainEffectOption",
+  "BattleSkillEvent.FirstAidOption",
+  "BattleSkillEvent.ForceUnarmedOption",
+  "BattleSkillEvent.GetRandomItemOption",
+  "BattleSkillEvent.GetRoleValueCompareResultOption",
+  "BattleSkillEvent.GetTargetWeaponOption",
+  "BattleSkillEvent.GrabRoleOption",
+  "BattleSkillEvent.InsertRoleToPositionOption",
+  "BattleSkillEvent.InterceptOption",
+  "BattleSkillEvent.ItemChangeOption",
+  "BattleSkillEvent.LightUpSurroundEffectOption",
+  "BattleSkillEvent.ListOption",
+  "BattleSkillEvent.NyarlathotepAvatarSkillOption",
+  "BattleSkillEvent.OpenItemSelectOption",
+  "BattleSkillEvent.PlayAudioOption",
+  "BattleSkillEvent.PlayEffectShowOption",
+  "BattleSkillEvent.PlayRoleAnimationOption",
+  "BattleSkillEvent.PsychicDominationOption",
+  "BattleSkillEvent.PuppetControlOption",
+  "BattleSkillEvent.RandomOption",
+  "BattleSkillEvent.RecoverOption",
+  "BattleSkillEvent.ReduceRuleModuleActionCostOption",
+  "BattleSkillEvent.RemoveBattleRoleOption",
+  "BattleSkillEvent.ReselectTargetOption",
+  "BattleSkillEvent.RestoreBattleRole",
+  "BattleSkillEvent.RewardAndPunishDiceOption",
+  "BattleSkillEvent.ScareMagicEffectOption",
+  "BattleSkillEvent.SearchBodyOption",
+  "BattleSkillEvent.SetRoleLayerOption",
+  "BattleSkillEvent.SetSecondaryAttributeOption",
+  "BattleSkillEvent.ShowFXSreenOption",
+  "BattleSkillEvent.ShowHUDTextOption",
+  "BattleSkillEvent.StealOption",
+  "BattleSkillEvent.StrickBackOption",
+  "BattleSkillEvent.SummonFireVampireSkillOption",
+  "BattleSkillEvent.SwitchRoleModelOption",
+  "BattleSkillEvent.TransformRolePostionOption",
+  "BattleSkillEvent.TriggerBattleActionEffect",
+  "BattleSkillEvent.TriggerDeathOption",
+  "BattleSkillEvent.TriggerRandomEventOption",
+  "BattleSkillEvent.TriggerRoleConceptTraitEffect",
+  "BattleSkillEvent.TriggerSelectItemEffect",
+  "BattleSkillEvent.TriggerThrowItemEffect",
+  "BattleSkillEvent.TriggerWeaponThrowEffect",
+];
+
+export type ElementBase = "BaseOption" | "BaseBranchCheck" | "BaseBuffOption" | "BattleSkillBaseOption";
 
 export interface ElementSlot {
   readonly field: string;
@@ -375,8 +618,8 @@ export interface ReaderSchema {
   readonly slots: readonly ElementSlot[];
 }
 
-// Build 21475384: every type of both hierarchies above is declared in
-// Assembly-CSharp. All 338 names resolve there and none in
+// Build 21475384: every type of the four hierarchies above is declared in
+// Assembly-CSharp. All 567 names resolve there (148 + 81 + 252 + 86) and none in
 // Assembly-CSharp-firstpass, which has no GamePlayEvent namespace even though it
 // carries the ES3 runtime and the generated reader base classes. The assembly is
 // therefore part of a verdict, not a detail of where the readers live:
@@ -384,9 +627,17 @@ export interface ReaderSchema {
 // searches only the assembly named in that string.
 const hierarchyAssembly = "Assembly-CSharp";
 
+const elementHierarchies: readonly (readonly [ElementBase, readonly string[]])[] = [
+  ["BaseOption", optionTypes],
+  ["BaseBranchCheck", branchCheckTypes],
+  ["BaseBuffOption", buffOptionTypes],
+  ["BattleSkillBaseOption", battleSkillOptionTypes],
+];
+
 const declaredTypes = new Map<string, { base: ElementBase; assembly: string }>();
-for (const name of optionTypes) declaredTypes.set(name, { base: "BaseOption", assembly: hierarchyAssembly });
-for (const name of branchCheckTypes) declaredTypes.set(name, { base: "BaseBranchCheck", assembly: hierarchyAssembly });
+for (const [base, names] of elementHierarchies) {
+  for (const name of names) declaredTypes.set(name, { base, assembly: hierarchyAssembly });
+}
 
 // Only these two assemblies were enumerated for the hierarchies above; a __type
 // that names any other assembly stays unverified instead of passing.
@@ -521,6 +772,43 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
       ],
     },
   ],
+  [
+    "MOD.BuffEventData",
+    {
+      // One trigger of a buff. Its generated reader reads exactly the six case
+      // labels below and skips every other property; ES3Properties names the same
+      // six, so the row has no __type or _baseKey case. Funcs is read as
+      // List<BaseBuffOption>, so each element must be a MOD.BaseBuffOption.
+      // Checks is List<BaseBuffCheck>, a third hierarchy this check does not
+      // cover yet; DiceCheckElements is a plain data list. Both are walked for
+      // references but are not element slots here.
+      method: "ES3UserType_MOD_BuffEventData.ReadObject",
+      fields: new Set([
+        "EBuffTrigger",
+        "DiceCheckElements",
+        "Checks",
+        "SatisfyAny",
+        "Funcs",
+        "CanBeDisabled",
+      ]),
+      slots: [{ field: "Funcs", base: "BaseBuffOption" }],
+    },
+  ],
+  [
+    "MOD.BattleSkillEffectData",
+    {
+      // One effect of a battle skill. Its generated reader reads exactly the four
+      // case labels below and skips every other property; ES3Properties names the
+      // same four, so the row has no __type or _baseKey case. EffectOption is read
+      // as List<BattleSkillBaseOption>, so each element must be a
+      // BattleSkillEvent.BattleSkillBaseOption. EffectChecks is
+      // List<BattleSkillBaseCheck>, a different hierarchy this check does not
+      // cover yet; it is walked for references but is not an element slot here.
+      method: "ES3UserType_MOD_BattleSkillEffectData.ReadObject",
+      fields: new Set(["Trigger", "EffectChecks", "EffectOption", "AnyCheckReach"]),
+      slots: [{ field: "EffectOption", base: "BattleSkillBaseOption" }],
+    },
+  ],
 ]);
 
 // In this build the only field declared with GamePlayEvent.Check.CheckOption is
@@ -582,6 +870,16 @@ const declaredElementRows: readonly (readonly [string, Readonly<Record<string, s
   ["MOD_Data_Npc", { Trans_Nodes: "UnityEngine.GameObject" }],
   ["MOD_Data_TransferMapNode", { Trans_Nodes: "UnityEngine.GameObject" }],
   ["UnityEngine.GameObject", { children: "UnityEngine.GameObject" }],
+  // ES3UserType_MOD_BuffTableData reads Events as List<BuffEventData>,
+  // ES3UserType_MOD_BattleSkillTableData reads EffectList as
+  // List<BattleSkillEffectData>, and ES3UserType_MOD_MagicData reads
+  // MagicEffectList as List<BattleSkillEffectData>. Those are the only three
+  // generated readers of Assembly-CSharp that declare List<BuffEventData> or
+  // List<BattleSkillEffectData>. The editor writes the rows of both effect lists
+  // without __type, so only the declaring field can supply their reader.
+  ["MOD.BuffTableData", { Events: "MOD.BuffEventData" }],
+  ["MOD.BattleSkillTableData", { EffectList: "MOD.BattleSkillEffectData" }],
+  ["MOD.MagicData", { MagicEffectList: "MOD.BattleSkillEffectData" }],
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.DiceCheckOption", { ConfigResultFuncs: "MOD.ResultFuncData" }],
   ["GamePlayEvent.Event.CheckSelectOption", { ResultData: "MOD.ResultFuncData" }],
@@ -605,7 +903,16 @@ export function splitTypeName(typeText: string): { name: string; assembly: strin
 }
 
 function baseName(base: ElementBase): string {
-  return base === "BaseOption" ? "GamePlayEvent.BaseOption" : "BaseBranchCheck";
+  switch (base) {
+    case "BaseOption":
+      return "GamePlayEvent.BaseOption";
+    case "BaseBuffOption":
+      return "MOD.BaseBuffOption";
+    case "BattleSkillBaseOption":
+      return "BattleSkillEvent.BattleSkillBaseOption";
+    case "BaseBranchCheck":
+      return "BaseBranchCheck";
+  }
 }
 
 export interface SlotIssue {

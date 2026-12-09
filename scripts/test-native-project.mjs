@@ -806,6 +806,252 @@ test("check result branches read their actions as BaseOption", async (t) => {
     /Design\.value\.Dice\.ConfigResultFuncs\.SuccessOpts: SuccessOpts is a JSON object, not a JSON array\. .*ES3JSONReader\.StartReadCollection accepts only "\[" or null/s);
 });
 
+// Build 21475384: ES3UserType_MOD_BuffTableData.ReadObject reads Events as
+// List<BuffEventData>, and ES3UserType_MOD_BuffEventData.ReadObject reads Funcs as
+// List<BaseBuffOption>, so each element of Funcs must be a MOD.BaseBuffOption. The
+// editor writes the event row without __type, so only the declaring field supplies
+// its reader. Function actions of the other battle-skill hierarchy do not belong in
+// a buff event and are reported at their own index.
+test("buff event actions read their elements as BaseBuffOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Buff/201.txt");
+  const validate = async (events) => {
+    write(parent, file, JSON.stringify({ Data: { value: {
+      __type: "MOD.BuffTableData,Assembly-CSharp", Id: 201, Events: events,
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const event = (funcs) => ({
+    EBuffTrigger: 1, DiceCheckElements: [], Checks: [], SatisfyAny: false, Funcs: funcs, CanBeDisabled: false,
+  });
+  const damage = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const convert = { __type: "MOD.Buff_ConvertToGameOption,Assembly-CSharp",
+    Opts: [{ __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" }] };
+  const battleSkillAction = { __type: "BattleSkillEvent.BuffChangeOption,Assembly-CSharp", ChangeType: 1 };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+
+  // The original buff actions pass. An empty Events list and an empty Funcs list
+  // load as empty lists and are not reported.
+  const original = await validate([event([convert, damage])]);
+  assert.equal(original.details.ok, true, output(original));
+  assert.equal((await validate([event([]), event([])])).details.ok, true);
+  assert.equal((await validate([])).details.ok, true);
+
+  // One swap puts the battle-skill action in the buff slot. The report names the
+  // element's own index and the reader that reads the list.
+  const swapped = await validate([event([convert, battleSkillAction])]);
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Game\/Buff\/201\.txt: Data\.value\.Events\[0\]\.Funcs\[1\]: element __type "BattleSkillEvent\.BuffChangeOption,Assembly-CSharp" is a BattleSkillBaseOption type, not the expected MOD\.BaseBuffOption\. Funcs reads List<BaseBuffOption> elements \(ES3UserType_MOD_BuffEventData\.ReadObject\)/);
+  assert.deepEqual(swapped.details.warnings, original.details.warnings);
+  assert.deepEqual(swapped.details.references, original.details.references);
+
+  // The index follows the bad element's position in its own list.
+  const placed = await validate([event([battleSkillAction, damage])]);
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]: element __type "BattleSkillEvent\.BuffChangeOption,Assembly-CSharp" is a BattleSkillBaseOption type/);
+
+  // An event row that carries its own __type resolves the same reader, and a
+  // deeper subclass of the same hierarchy is legal.
+  const typed = await validate([{
+    __type: "MOD.BuffEventData,Assembly-CSharp", ...event([damage, battleSkillAction]),
+  }]);
+  assert.equal(typed.details.errors.length, 1, output(typed));
+  assert.match(output(typed), /Data\.value\.Events\[0\]\.Funcs\[1\]: element __type "BattleSkillEvent\.BuffChangeOption/);
+  const deep = await validate([event([{ __type: "MOD.Buff_WhileOption,Assembly-CSharp" }, damage])]);
+  assert.equal(deep.details.ok, true, output(deep));
+
+  // A property the BuffEventData reader does not read is skipped, as the game
+  // skips it, and it reaches no action slot.
+  const skipped = await validate([{ ...event([damage]), UnknownFutureFuncs: [check] }]);
+  assert.equal(skipped.details.ok, true, output(skipped));
+
+  // Ordinary actions nested inside a buff action keep their own check.
+  const nested = await validate([event([{ ...convert, Opts: [check] }, damage])]);
+  assert.equal(nested.details.errors.length, 1, output(nested));
+  assert.match(output(nested),
+    /Data\.value\.Events\[0\]\.Funcs\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_MOD_Buff_ConvertToGameOption\.ReadObject\)/);
+
+  // The field name alone is not a verdict: MOD.TraitEvent.RoleAttrResultOption
+  // also declares Funcs, with its own element base, so this rule does not apply.
+  rmSync(join(parent, file));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Trait: { __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: [battleSkillAction] },
+  } } }));
+  const otherOwner = await run("validate_mod", cwd, parent);
+  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+});
+
+// Build 21475384: ES3UserType_MOD_BattleSkillTableData.ReadObject reads EffectList
+// as List<BattleSkillEffectData>, and ES3UserType_MOD_BattleSkillEffectData.ReadObject
+// reads EffectOption as List<BattleSkillBaseOption>. The editor writes the effect row
+// without __type, so only the declaring field supplies its reader. A buff action of
+// the other hierarchy does not belong in a battle-skill effect.
+test("battle skill effect actions read their elements as BattleSkillBaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/BattleSkill/201.txt");
+  const validate = async (effects) => {
+    write(parent, file, JSON.stringify({ Data: { value: {
+      __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 201, EffectList: effects,
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const effect = (options) => ({ Trigger: 1, EffectChecks: [], EffectOption: options, AnyCheckReach: false });
+  const change = { __type: "BattleSkillEvent.ChangeValueOption,Assembly-CSharp", ChangeType: 1 };
+  const buffChange = { __type: "BattleSkillEvent.BuffChangeOption,Assembly-CSharp", ChangeType: 1 };
+  const buffAction = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+
+  // The original battle-skill effects pass. An empty EffectList list and an empty
+  // EffectOption list load as empty lists and are not reported.
+  const original = await validate([effect([change, buffChange])]);
+  assert.equal(original.details.ok, true, output(original));
+  assert.equal((await validate([effect([])])).details.ok, true);
+  assert.equal((await validate([])).details.ok, true);
+
+  // One swap puts the buff action in the battle-skill slot. The report names the
+  // element's own index and the reader that reads the list.
+  const swapped = await validate([effect([change, buffAction])]);
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Game\/BattleSkill\/201\.txt: Data\.value\.EffectList\[0\]\.EffectOption\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. EffectOption reads List<BattleSkillBaseOption> elements \(ES3UserType_MOD_BattleSkillEffectData\.ReadObject\)/);
+  assert.deepEqual(swapped.details.warnings, original.details.warnings);
+  assert.deepEqual(swapped.details.references, original.details.references);
+
+  // The index follows the bad element's position in its own list.
+  const placed = await validate([effect([buffAction, change])]);
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Data\.value\.EffectList\[0\]\.EffectOption\[0\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type/);
+
+  // An effect row that carries its own __type resolves the same reader, and a
+  // deeper subclass of the same hierarchy is legal.
+  const typed = await validate([{
+    __type: "MOD.BattleSkillEffectData,Assembly-CSharp", ...effect([change, buffAction]),
+  }]);
+  assert.equal(typed.details.errors.length, 1, output(typed));
+  assert.match(output(typed), /Data\.value\.EffectList\[0\]\.EffectOption\[1\]: element __type "MOD\.Buff_DamageOption/);
+  const deep = await validate([effect([{ __type: "BattleSkillEvent.AncientIncantationEffectOption,Assembly-CSharp" }])]);
+  assert.equal(deep.details.ok, true, output(deep));
+
+  // A property the effect reader does not read is skipped, as the game skips it.
+  const skipped = await validate([{ ...effect([change]), UnknownFutureOptions: [check] }]);
+  assert.equal(skipped.details.ok, true, output(skipped));
+
+  // Ordinary actions nested inside a battle-skill action keep their own check.
+  const nested = await validate([effect([
+    { __type: "BattleSkillEvent.ConvertToGameOption,Assembly-CSharp", Opts: [check] },
+  ])]);
+  assert.equal(nested.details.errors.length, 1, output(nested));
+  assert.match(output(nested),
+    /Data\.value\.EffectList\[0\]\.EffectOption\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_BattleSkillEvent_ConvertToGameOption\.ReadObject\)/);
+
+  // The field name alone is not a verdict: a row of another type that happens to
+  // carry an EffectOption property is not read by the effect reader.
+  rmSync(join(parent, file));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Plain: { __type: "MOD.Buff_DamageOption,Assembly-CSharp", EffectOption: [buffAction] },
+  } } }));
+  const otherOwner = await run("validate_mod", cwd, parent);
+  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+});
+
+// Build 21475384: ES3UserType_MOD_MagicData.ReadObject reads MagicEffectList as
+// List<BattleSkillEffectData>, the same declared type the battle-skill table uses
+// in EffectList. The editor writes those rows without __type, so the magic field
+// is the second declared parent of the same EffectOption slot, and the magic
+// reader also names the object children it reads.
+test("magic effect lists read their rows and elements as BattleSkillEffectData", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Magic/201.txt");
+  const validate = async (value) => {
+    write(parent, file, JSON.stringify({ Data: { value: {
+      __type: "MOD.MagicData,Assembly-CSharp", Id: 201, ...value,
+    } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const effect = (options) => ({ Trigger: 1, EffectChecks: [], EffectOption: options, AnyCheckReach: false });
+  const change = { __type: "BattleSkillEvent.ChangeValueOption,Assembly-CSharp", ChangeType: 1 };
+  const buffChange = { __type: "BattleSkillEvent.BuffChangeOption,Assembly-CSharp", ChangeType: 1 };
+  const buffAction = { __type: "MOD.Buff_DamageOption,Assembly-CSharp", IsDirectDamage: false };
+  const magicCost = { DataType: 0, Count: "1" };
+  const showEffect = { Duration: 0.5, EffectShows: [] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+
+  // The magic row loads with its effect list; the costs and the effect show data
+  // the reader declares are walked without a verdict of their own.
+  const original = await validate({ Costs: [magicCost], EffectShow: showEffect,
+    MagicEffectList: [effect([change, buffChange])] });
+  assert.equal(original.details.ok, true, output(original));
+  assert.equal((await validate({ MagicEffectList: [] })).details.ok, true);
+  assert.equal((await validate({})).details.ok, true);
+
+  // One swap puts the buff action in the slot the magic reader reaches. The
+  // report names the full path, the element's own index and the reader that
+  // reads the list, which is the effect reader and not the magic reader.
+  const swapped = await validate({ MagicEffectList: [effect([change, buffAction])] });
+  assert.equal(swapped.details.ok, false, output(swapped));
+  assert.equal(swapped.details.errors.length, 1, output(swapped));
+  assert.match(output(swapped),
+    /Game\/Magic\/201\.txt: Data\.value\.MagicEffectList\[0\]\.EffectOption\[1\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. EffectOption reads List<BattleSkillBaseOption> elements \(ES3UserType_MOD_BattleSkillEffectData\.ReadObject\)/);
+  assert.deepEqual(swapped.details.warnings, original.details.warnings);
+  assert.deepEqual(swapped.details.references, original.details.references);
+
+  // The index follows the bad element's position in its own list.
+  const placed = await validate({ MagicEffectList: [effect([buffAction, change])] });
+  assert.equal(placed.details.errors.length, 1, output(placed));
+  assert.match(output(placed),
+    /Data\.value\.MagicEffectList\[0\]\.EffectOption\[0\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type/);
+
+  // A row that carries its own __type resolves the same reader, and a deeper
+  // subclass of the same hierarchy is legal.
+  const typed = await validate({ MagicEffectList: [{
+    __type: "MOD.BattleSkillEffectData,Assembly-CSharp", ...effect([buffAction]),
+  }] });
+  assert.equal(typed.details.errors.length, 1, output(typed));
+  assert.match(output(typed),
+    /Data\.value\.MagicEffectList\[0\]\.EffectOption\[0\]: element __type "MOD\.Buff_DamageOption,Assembly-CSharp" is a BaseBuffOption type, not the expected BattleSkillEvent\.BattleSkillBaseOption\. EffectOption reads List<BattleSkillBaseOption> elements \(ES3UserType_MOD_BattleSkillEffectData\.ReadObject\)/);
+  const typedOk = await validate({ MagicEffectList: [{
+    __type: "MOD.BattleSkillEffectData,Assembly-CSharp", ...effect([change, buffChange]),
+  }] });
+  assert.equal(typedOk.details.ok, true, output(typedOk));
+  const deep = await validate({ MagicEffectList: [effect([
+    { __type: "BattleSkillEvent.AncientIncantationEffectOption,Assembly-CSharp" },
+  ])] });
+  assert.equal(deep.details.ok, true, output(deep));
+
+  // A property the magic reader does not read is skipped, as the game skips it,
+  // even when it holds a row of the declared effect type with a bad element.
+  const skipped = await validate({ UnknownFutureEffectList: [{
+    __type: "MOD.BattleSkillEffectData,Assembly-CSharp", ...effect([buffAction]),
+  }], MagicEffectList: [effect([change])] });
+  assert.equal(skipped.details.ok, true, output(skipped));
+
+  // The same list name on another row type is not magic data.
+  rmSync(join(parent, file));
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    name: "Root",
+    Plain: { __type: "MOD.Buff_DamageOption,Assembly-CSharp", MagicEffectList: [effect([buffAction])] },
+  } } }));
+  const otherOwner = await run("validate_mod", cwd, parent);
+  assert.equal(otherOwner.details.ok, true, output(otherOwner));
+
+  // Ordinary actions nested inside an effect of a magic row keep their own check.
+  write(parent, file, JSON.stringify({ Data: { value: {
+    __type: "MOD.MagicData,Assembly-CSharp", Id: 201,
+    MagicEffectList: [effect([{ __type: "BattleSkillEvent.ConvertToGameOption,Assembly-CSharp", Opts: [check] }])],
+  } } }));
+  const nested = await run("validate_mod", cwd, parent);
+  assert.equal(nested.details.errors.length, 1, output(nested));
+  assert.match(output(nested),
+    /Data\.value\.MagicEffectList\[0\]\.EffectOption\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_BattleSkillEvent_ConvertToGameOption\.ReadObject\)/);
+});
+
 // Every ordinary action list in native-element-types.ts is read by the generated
 // ES3 reader of its parent type as List<BaseOption> (a single BaseOption for the
 // list = 0 fields), so an element of the other hierarchy is reported at its own

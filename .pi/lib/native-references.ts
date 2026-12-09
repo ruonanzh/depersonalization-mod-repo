@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import type { EndingLocalization } from "./ending-localization";
 import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { itemEffectiveId } from "./item-id";
@@ -813,9 +814,9 @@ export class TableChecks {
   }
 }
 
-type Ending = { key: string; text: string; source: string };
+type Ending = { key: string; text: string; source: string; name: Row };
 export class ModuleChecks {
-  private endings = new Map<string, Ending>();
+  private endings: Ending[] = [];
   private definitions: Row[];
   private chains: Row[];
 
@@ -869,19 +870,36 @@ export class ModuleChecks {
       this.report.errors.push(source + ": EndingKey " + JSON.stringify(key) + " is missing from " + this.formPath + " ModuleRecord.value.EndingConfig.");
       return;
     }
+    // Only the ordinary calculation modes reach HallWorld.AddModuleEnding.
+    // The action changes None to Normal before opening the clear panel.
+    const mode = action.ClearMode === undefined ? 0 : action.ClearMode;
+    if (mode !== 0 && mode !== 1 && mode !== 3 && mode !== 4) return;
     const name = object(definition ? definition.Name : action.Localization_Name);
-    if (typeof name?.InputText !== "string" || !name.InputText || name.Characteristic) return;
-    const title = name.InputText;
+    if (!name) return;
     const lines = rows(object((definition ?? action).ClearText)?.Datas);
     const text = lines.length ? lines : (definition ? [] : [object(action.Localization_Des)]);
     // Shipped endings may split exactly the same prose across different dialogue pages.
     const prose = text.map(line => line?.InputText ?? "").join("").replace(/\s+/gu, "");
-    const current = { key: String(key || title), text: prose, source };
-    // Different translation keys may resolve to different titles at run time.
-    const identity = JSON.stringify([name.TarKey || "", title]);
-    const previous = this.endings.get(identity);
-    if (previous && (previous.key !== current.key || previous.text !== current.text)) {
-      this.report.errors.push(source + ": distinct endings share the collection title " + JSON.stringify(title) + " with " + previous.source + "; the lobby retains only one.");
-    } else if (!previous) this.endings.set(identity, current);
+    this.endings.push({ key: String(key || name.InputText || ""), text: prose, source, name });
+  }
+
+  async checkEndingCollisions(loadLocalization: () => Promise<EndingLocalization>, unverifiedFiles: Set<string>) {
+    if (this.endings.length < 2) return;
+    const resolveTitle = await loadLocalization();
+    const seen = new Map<string, Ending>();
+    for (const current of this.endings) {
+      const { titles, unverified } = resolveTitle(current.name);
+      for (const file of unverified) unverifiedFiles.add(file);
+      let collision: { title: string; source: string } | undefined;
+      for (const [language, title] of titles) {
+        const identity = JSON.stringify([language, title]);
+        const previous = seen.get(identity);
+        if (!previous) seen.set(identity, current);
+        else if (previous.key !== current.key || previous.text !== current.text) {
+          collision ??= { title, source: previous.source };
+        }
+      }
+      if (collision) this.report.errors.push(current.source + ": distinct endings share the collection title " + JSON.stringify(collision.title) + " with " + collision.source + "; the lobby retains only one.");
+    }
   }
 }

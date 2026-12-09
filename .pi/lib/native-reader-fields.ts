@@ -29,6 +29,8 @@ const unitChildren = [
   "EventData", "InteractivePosDatas", "InteractiveTip", "NodeName", "PosData", "Trans_Nodes",
 ];
 
+const equipmentConfigChildren = ["Arrts", "ConfirmEquipDesc", "Def", "InfoDatas", "OverrideDesc", "Skills"];
+
 export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map([
   ["BaseStoryData", ["Opts"]],
   ["BattleSkillEvent.BattleSkillRandom", ["ConfigData"]],
@@ -131,6 +133,7 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ["Initiative_ConvertToGameOption", ["Opts"]],
   ["ItemOptionData", ["Checks", "options"]],
   ["ItemStorageData", ["ConfigGetCallBack", "Golds", "Item2NodeIndexMaps", "Item2NodeIndexsMaps", "ItemHideDatas"]],
+  ["MOD.BaseEquipmentConfigData", equipmentConfigChildren],
   ["MOD.BattleSkillEffectData", ["EffectChecks", "EffectOption"]],
   ["MOD.BattleSkillTableData", [
     "BattleSkillIconReference", "BindingDataList", "CustomDamage", "CustomSkillElementIconReference",
@@ -160,6 +163,12 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
     "Arrts", "Des", "EffectClip", "EndClip", "Events", "IconPathReference", "LayerCount", "Name",
     "UseFxPrefab",
   ]],
+  ["MOD.EquipConfigData", equipmentConfigChildren],
+  ["MOD.ItemData", [
+    "ConfigData", "Disassemble", "EndingOpts", "EquipmentConfigData", "GetItemOpts", "IconPathReference",
+    "ItemDes", "ItemDynamicAffixList", "ItemEffectDes", "ItemName", "ItemStaticAffixList",
+    "ReplaceChargingConfig", "ThrowConfigData",
+  ]],
   ["MOD.Item_ConvertToGameOption", ["Opts"]],
   ["MOD.Item_ToGameFuntionOption", ["Opts"]],
   ["MOD.MagicData", [
@@ -188,6 +197,7 @@ export const readerChildFields: ReadonlyMap<string, readonly string[]> = new Map
   ["MOD.TraitEvent.Trait_FilterCheck", ["RoleFilter", "SceneAddFilter", "SelfItemFilter", "SelfTraitFilter"]],
   ["MOD.TraitEventData", ["Inherent", "Localization_Functin", "Triggers"]],
   ["MOD.TraitEventData.TriggerFunctionData", ["Options"]],
+  ["MOD.WeaponConfigData", [...equipmentConfigChildren, "Damage"]],
   ["MOD_Data_BaseUnit", unitChildren],
   ["MOD_Data_Door", [
     ...unitChildren, "ActionCostLimit", "Button_IconTip", "ConfigAfterOpts", "ConfigBeforeOpts",

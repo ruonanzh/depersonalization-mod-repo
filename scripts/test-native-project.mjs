@@ -295,6 +295,169 @@ test("ending collection uses the scoped definition and allows several routes to 
   assert.equal((await clear(cold, ending("遗嘱", [], "warm"), ending("遗嘱", [], "warm"))).details.ok, true);
 });
 
+async function endingDiagnostics(cwd, parent, ...actions) {
+  write(parent, room, eventRoomText("WaitingRoom", [{
+    __type: "GamePlayTag.GameTag,Assembly-CSharp",
+    Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: actions },
+  }]).replace(/[“”]/gu, "\\$&"));
+  return (await run("validate_mod", cwd, parent)).details.errors;
+}
+
+function clearAction(InputText, prose, ClearMode = 1, TarKey = "") {
+  return {
+    __type: "GamePlayEvent.ModuleClearOption,Assembly-CSharp", ClearMode,
+    Localization_Name: { InputText, TarKey },
+    ClearText: { Datas: [{ InputText: prose }] },
+  };
+}
+
+test("ending collection only compares modes that register in the lobby", async t => {
+  const { cwd, parent } = fixture(t);
+  const first = clearAction("遗嘱", "工钱到账。");
+  const second = clearAction("遗嘱", "雨停了。");
+  const errors = (...actions) => endingDiagnostics(cwd, parent, ...actions);
+  assert.equal((await errors(first, second)).length, 1);
+  assert.deepEqual(await errors(first, { ...second, ClearMode: 2 }), []);
+  const broken = await errors(first, { ...second, ClearMode: 2, EndingKey: "bad" });
+  assert.equal(broken.length, 1);
+  assert.match(broken[0], /EndingKey "bad"/);
+  for (const ClearMode of [0, 3, 4]) {
+    const registered = await errors(first, { ...second, ClearMode });
+    assert.equal(registered.length, 1);
+    assert.match(registered[0], /collection title "遗嘱"/);
+  }
+});
+
+test("ending collection uses the raw title when the localization key is missing", async t => {
+  const { cwd, parent } = fixture(t);
+  const first = clearAction("遗嘱", "工钱到账。");
+  const second = clearAction("遗嘱", "雨停了。");
+  const errors = (...actions) => endingDiagnostics(cwd, parent, ...actions);
+  assert.equal((await errors(first, second)).length, 1);
+  const missingKey = await errors(first, clearAction("遗嘱", "雨停了。", 1, "missing-ending-key"));
+  assert.equal(missingKey.length, 1);
+  assert.match(missingKey[0], /collection title "遗嘱"/);
+  assert.deepEqual(await errors(first, clearAction("雨停了", "雨停了。")), []);
+  assert.equal((await errors(first, second)).length, 1);
+  const punctuation = await errors(clearAction('"密室"...', "工钱到账。"), clearAction("“密室。”……", "雨停了。"));
+  assert.equal(punctuation.length, 1);
+  assert.match(punctuation[0], /collection title "“密室。”……"/);
+});
+
+async function endingWorkbook(translations) {
+  const { crc32, deflateRawSync } = await import("node:zlib");
+  const rows = translations.map((values, row) => `<row r="${row + 1}">` + values.map((value, col) => {
+    const address = `${"ABC"[col]}${row + 1}`;
+    return value === "共同结局"
+      ? `<c r="${address}" t="s"><v>0</v></c>`
+      : `<c r="${address}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  }).join("") + "</row>").join("");
+  const entries = {
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Titles" sheetId="2" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet2.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
+    "xl/worksheets/sheet2.xml": `<worksheet><sheetData>${rows}</sheetData></worksheet>`,
+    "xl/sharedStrings.xml": '<sst><si><r><t>共同</t></r><r><t>结局</t></r></si></sst>',
+  };
+  const members = [];
+  const directory = [];
+  let offset = 0;
+  for (const [path, xml] of Object.entries(entries)) {
+    const name = Buffer.from(path);
+    const data = Buffer.from(xml);
+    const compressed = deflateRawSync(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc32(data), 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    local.copy(central, 6, 4, 28);
+    central.writeUInt32LE(offset, 42);
+    members.push(local, name, compressed);
+    directory.push(central, name);
+    offset += local.length + name.length + compressed.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(directory.reduce((length, member) => length + member.length, 0), 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...members, ...directory, end]);
+}
+
+test("ending collection compares workbook translations within the same language", async t => {
+  const { cwd, parent } = fixture(t);
+  const translations = [
+    ["Key", "Chinese", "English"],
+    ["a", "共同结局", "A"],
+    ["b", "共同结局", "B"],
+    ["english", "另一个结局", "A"],
+    ["separate", "A", "共同结局"],
+    [createHash("md5").update(Buffer.from("遗嘱", "utf8").toString("base64")).digest("hex"), "共同结局", "E"],
+  ];
+  write(parent, join(config, "GameModules", "Localization_Station.xlsx"), await endingWorkbook(translations));
+  const first = clearAction("原题一", "工钱到账。", 1, "a");
+  const errorsWith = second => endingDiagnostics(cwd, parent, first, second);
+  const sameChinese = await errorsWith(clearAction("原题二", "雨停了。", 1, "b"));
+  assert.equal(sameChinese.length, 1);
+  assert.match(sameChinese[0], /collection title "共同结局"/);
+  const sameEnglish = await errorsWith(clearAction("原题一", "雨停了。", 1, "english"));
+  assert.equal(sameEnglish.length, 1);
+  assert.match(sameEnglish[0], /collection title "A"/);
+  assert.deepEqual(await errorsWith(clearAction("原题一", "雨停了。", 1, "separate")), []);
+  const generatedKey = await errorsWith(clearAction("遗嘱", "雨停了。"));
+  assert.equal(generatedKey.length, 1);
+  assert.match(generatedKey[0], /collection title "共同结局"/);
+});
+
+test("ending collection leaves unreadable workbooks unverified only when titles need comparing", async t => {
+  const { cwd, parent } = fixture(t);
+  write(parent, join(config, "GameModules", "Localization_Station.xlsx"), "not a ZIP archive");
+  const first = clearAction("遗嘱", "工钱到账。");
+  const second = clearAction("遗嘱", "雨停了。");
+  assert.deepEqual(await endingDiagnostics(cwd, parent, first, second), []);
+  assert.match(output(await run("validate_mod", cwd, parent)), /PARTIAL:/);
+  assert.deepEqual(await endingDiagnostics(cwd, parent, first, { ...second, ClearMode: 2 }), []);
+  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+});
+
+test("ending collection takes the game localization cache before its workbook", async t => {
+  const { cwd, parent } = fixture(t);
+  write(parent, join(config, "GameModules", "Localization_Station.xlsx"), "not a ZIP archive");
+  write(parent, join(config, "GameModules", "Localization_Station_OnlyLoad.txt"), JSON.stringify({
+    LocalizationData: { value: ["a", "b"].map(Key => ({
+      Key,
+      Values: [{ LanguageKey: "Chinese", Value: "缓存译名" }],
+    })) },
+  }));
+  const errors = await endingDiagnostics(cwd, parent,
+    clearAction("原题一", "工钱到账。", 1, "a"), clearAction("原题二", "雨停了。", 1, "b"));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /collection title "缓存译名"/);
+});
+
+test("ending collection leaves conflicting workbooks in one folder group unverified", async t => {
+  const { cwd, parent } = fixture(t);
+  const header = ["Key", "Chinese"];
+  const same = ["a", "共同结局"];
+  const dir = join(config, "GameModules");
+  write(parent, join(dir, "Localization_Station.xlsx"), await endingWorkbook([header, same, ["b", "共同结局"]]));
+  write(parent, join(dir, "Localization_Second.xlsx"), await endingWorkbook([header, ["a", "另一个结局"]]));
+  const first = clearAction("原题一", "工钱到账。", 1, "a");
+  const second = clearAction("原题二", "雨停了。", 1, "b");
+  assert.deepEqual(await endingDiagnostics(cwd, parent, first, second), []);
+  assert.match(output(await run("validate_mod", cwd, parent)), /PARTIAL:/);
+  write(parent, join(dir, "Localization_Second.xlsx"), await endingWorkbook([header, same]));
+  const errors = await endingDiagnostics(cwd, parent, first, second);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /collection title "共同结局"/);
+});
+
 test("action and condition slots follow the two ES3 readers", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, join(config, "Game/Item/777.txt"), JSON.stringify({ Data: { value: { ItemId: 777 } } }));
@@ -1978,6 +2141,76 @@ test("conversion records in buff, item and magic tables check their Opts as Base
   }
 });
 
+test("equipment trigger actions read their elements as ItemBaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Item/220.txt");
+  const wrongType = "MOD.TraitEvent.RecordCheck,Assembly-CSharp";
+  const action = { __type: "MOD.Item_AddBuffOption,Assembly-CSharp", BuffList: [100] };
+  const trigger = {
+    DisableTrigger: false,
+    TriggerType: 12,
+    ItemCheckList: [],
+    BaseOptions: [action, { __type: "MOD.Item_ChargingOption,Assembly-CSharp", IsSelf: true }],
+  };
+  const equipment = { __type: "MOD.EquipConfigData,Assembly-CSharp", InfoDatas: [trigger] };
+  const item = { __type: "MOD.ItemData,Assembly-CSharp", ItemId: 220, EquipmentConfigData: equipment };
+  const document = { Data: { __type: "BaseSheetData,Assembly-CSharp", value: item } };
+  const validate = async () => {
+    write(parent, file, JSON.stringify(document));
+    return (await run("validate_mod", cwd, parent)).details;
+  };
+  const original = await validate();
+  assert.equal(original.ok, true, original.errors.join("\n"));
+
+  const correctType = action.__type;
+  action.__type = wrongType;
+  const wrong = await validate();
+  assert.equal(wrong.errors.length, 1, wrong.errors.join("\n"));
+  assert.match(wrong.errors[0],
+    /Game\/Item\/220\.txt: Data\.value\.EquipmentConfigData\.InfoDatas\[0\]\.BaseOptions\[0\]: element __type "MOD\.TraitEvent\.RecordCheck,Assembly-CSharp"/);
+  assert.match(wrong.errors[0], /is a BaseTraitCheck type, not the expected MOD\.ItemBaseOption\. BaseOptions reads List<ItemBaseOption> elements \(ES3UserType_MOD_ItemConfigInfoData\.ReadObject\)/);
+  item.EquipmentConfigData = { __type: "MOD.WeaponConfigData,Assembly-CSharp", InfoDatas: [trigger] };
+  assert.deepEqual((await validate()).errors, wrong.errors);
+  item.EquipmentConfigData = { InfoDatas: [trigger] };
+  assert.deepEqual((await validate()).errors, wrong.errors);
+  item.EquipmentConfigData = equipment;
+
+  action.__type = "MOD.UnknownAction,Assembly-CSharp";
+  const unknown = await validate();
+  assert.equal(unknown.errors.length, 1, unknown.errors.join("\n"));
+  assert.match(unknown.errors[0], /\.InfoDatas\[0\]\.BaseOptions\[0\]: unknown element __type "MOD\.UnknownAction,Assembly-CSharp"/);
+  action.__type = correctType;
+  assert.deepEqual(await validate(), original);
+
+  const unreadTrigger = {
+    __type: "MOD.ItemConfigInfoData,Assembly-CSharp",
+    BaseOptions: [{ __type: wrongType }],
+  };
+  item.Ignored = { EquipmentConfigData: equipment, ItemConfig: unreadTrigger };
+  equipment.Ignored = unreadTrigger;
+  trigger.Ignored = unreadTrigger;
+  assert.deepEqual(await validate(), original);
+});
+
+test("replacement charging triggers read the inherited ItemBaseOption list", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "Game/Item/210.txt");
+  const action = { __type: "MOD.Item_ChargingOption,Assembly-CSharp", IsSelf: true };
+  const item = { __type: "MOD.ItemData,Assembly-CSharp", ItemId: 210, ReplaceChargingConfig: [{ BaseOptions: [action] }] };
+  const validate = async () => {
+    write(parent, file, JSON.stringify({ Data: { value: item } }));
+    return (await run("validate_mod", cwd, parent)).details;
+  };
+  const original = await validate();
+  assert.equal(original.ok, true, original.errors.join("\n"));
+  action.__type = "GamePlayEvent.ShowNarratorOption,Assembly-CSharp";
+  const wrong = await validate();
+  assert.equal(wrong.errors.length, 1, wrong.errors.join("\n"));
+  assert.match(wrong.errors[0], /Data\.value\.ReplaceChargingConfig\[0\]\.BaseOptions\[0\]: .*is a BaseOption type, not the expected MOD\.ItemBaseOption\..*ES3UserType_MOD_ReplaceChargingConfigData\.ReadObject/);
+  action.__type = "MOD.Item_ChargingOption,Assembly-CSharp";
+  assert.deepEqual(await validate(), original);
+});
+
 test("skipped fields hide references but Trans_Nodes children expose their component actions", async (t) => {
   const { cwd, parent } = fixture(t);
   const grant = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Ids: [2147483175] };
@@ -2021,6 +2254,7 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const { cwd, parent, installRoot } = installFixture(t, { populate: false });
   const assets = dirname(installRoot);
   const data = value => JSON.stringify({ Data: { value } });
+  write(parent, join(project, "Project.rtmeta"), Buffer.from([0, 255, 0, 120]));
   write(parent, modulePath, JSON.stringify({ Module: { value: { ModuleKey: "Station" } } }));
   write(parent, join(config, "Game/Item/720001.txt"), data({ ItemId: 720001, ItemName: { InputText: "核电池" } }));
   write(parent, join(config, "Game/Item/720002.txt"), data({ ItemId: 720002, ItemName: { InputText: "高性能电池" } }));
@@ -2061,8 +2295,9 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const diceLine = contents => ({ __type: "Game.TextParser.DiceCheckCommandLine,Assembly-CSharp", StartLine: "骰子检定->", Contents: contents });
 
   const validate = async option => {
-    write(parent, room, eventRoomText("WaitingRoom", [{ __type: "GamePlayTag.GameTag,Assembly-CSharp",
-      Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [option] } }]));
+    const design = eventRoomText("WaitingRoom", [{ __type: "GamePlayTag.GameTag,Assembly-CSharp",
+      Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [option] } }]);
+    write(parent, room, design.replace(/"([^"\\]|\\[\s\S])*"/g, token => quoteEs3String(JSON.parse(token))));
     return run("validate_mod", cwd, parent);
   };
   const action = "Assets/Resources/Config/GameModules/Station/Room/WaitingRoom.txt: Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0].Config.Opts[0]";
@@ -2111,12 +2346,11 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const syncedSpeech = await validate(speechOption);
   assert.equal(syncedSpeech.details.ok, true, output(syncedSpeech));
 
-  // A trailing blank source line adds an empty line to the parsed text. Both
-  // display paths drop empty lines before showing text (GetDialogGroupStr for
-  // dialogues, CleanCellLines for the narrator panel), so that alone is not a
-  // difference the player sees.
+  // In the AVG dialogue path, GetDialogGroupStr drops empty lines before
+  // displaying the text.
   const blankLine = await validate(speech("影山姬：\r\n核电池？\r\n", "核电池？"));
   assert.equal(blankLine.details.ok, true, output(blankLine));
+  assert.deepEqual(blankLine.details.warnings, []);
 
   // The shipped workshop project already holds records written that way: the
   // command record carries the blank line and the executed action does not. A
@@ -2131,23 +2365,59 @@ test("text command lines and the actions OptLines executes stay in step", async 
   assert.equal(driftedEdit.details.errors.length, 1, output(driftedEdit));
   assert.match(output(driftedEdit), /reads "核电池在哪里？\\n", but the executed action still holds "核电池？"/);
 
-  // A line that is only a rich-text tag matches CheckTextParser, so it ends the
-  // dialogue body; CheckCommandLine implements CheckParseCommand and not
-  // ParseCommand, so GetParserList records the line in List and adds no action to
-  // OptLines. The source therefore compiles to an empty dialogue, and Run still
-  // plays the stored one.
-  const colored = {
-    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp",
-    Content: "影山姬：\r\n<color=#FF0000>所有人反对所有人</color>",
-    List: [
-      dialogLine("影山姬：", ""),
-      { __type: "Game.TextParser.CheckCommandLine,Assembly-CSharp", CommonContent: "<color=#FF0000>所有人反对所有人</color>" },
-    ],
-    OptLines: [dialogue("<color=#FF0000>所有人反对所有人</color>", false, "影山姬")],
-  };
-  const coloredLine = await validate(colored);
-  assert.equal(coloredLine.details.errors.length, 1, output(coloredLine));
-  assert.match(output(coloredLine), /reads "", but the executed action still holds "<color=#FF0000>所有人反对所有人<\/color>"/);
+  // CheckTextParser claims an entire line delimited by angle brackets. The
+  // stored action can still contain exactly that text or independently differ.
+  const checkLine = content => ({ __type: "Game.TextParser.CheckCommandLine,Assembly-CSharp", CommonContent: content });
+  const rebuildRisk = /Rebuilding OptLines from this Content can change the displayed text or how the narrator advances\./;
+  const colored = (role, line, stored) => ({
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: role + "：\r\n" + line,
+    List: [dialogLine(role + "：", ""), checkLine(line)],
+    OptLines: [stored],
+  });
+
+  await t.test("standalone color lines matching stored text warn without shifting later actions", async () => {
+    for (const [role, line, stored] of [
+      ["影山姬", "<color=#FF0000>核电池？</color>", dialogue("<color=#FF0000>核电池？</color>", false, "影山姬")],
+      ["主人公", "<color=#CD7F32>蒂林哈斯特机器</color>", dialogue("<color=#CD7F32>蒂林哈斯特机器</color>", true)],
+      ["旁白", "<color=#CD7F32>二十年后，我成为了怎样的人？</color>", narrator("<color=#CD7F32>二十年后，我成为了怎样的人？</color>")],
+    ]) {
+      const option = colored(role, line, stored);
+      option.Content += "\r\n旁白：\r\n后文已更新。";
+      option.List.push(dialogLine("旁白：", "后文已更新。"));
+      option.OptLines.push(narrator("后文未更新。"));
+      const result = await validate(option);
+      assert.equal(result.details.errors.length, 1, output(result));
+      assert.match(result.details.errors[0], /OptLines\[1\]\.Localization_Des\.InputText: Content line 3 .* reads "后文已更新。"/);
+      assert.equal(result.details.warnings.length, 1, output(result));
+      assert.match(result.details.warnings[0], /OptLines\[0\].*Content line 1/);
+      assert.ok(result.details.warnings[0].includes(JSON.stringify(line)), output(result));
+      assert.match(result.details.warnings[0], rebuildRisk);
+    }
+  });
+
+  await t.test("standalone color lines cannot hide stored text or speaker differences", async () => {
+    const line = "<color=#CD7F32>“二十年后，我会成为怎样的人？”</color>";
+    const result = await validate(colored("旁白", line, narrator("<color=#CD7F32>二十年后，我成为了怎样的人？</color>")));
+    assert.equal(result.details.errors.length, 1, output(result));
+    assert.match(result.details.errors[0], /OptLines\[0\]\.Localization_Des\.InputText: Content line 1/);
+    assert.deepEqual(result.details.warnings, []);
+
+    const colorChange = await validate(colored("旁白", line, narrator(line.replace("CD7F32", "FF0000"))));
+    assert.equal(colorChange.details.errors.length, 1, output(colorChange));
+    assert.deepEqual(colorChange.details.warnings, []);
+    const blankBeforeColor = colored("旁白", line, narrator("序言"));
+    blankBeforeColor.Content = "旁白：\n序言\n\n" + line;
+    blankBeforeColor.List[0] = dialogLine("旁白：", "序言\n");
+    const detachedAfterBlank = await validate(blankBeforeColor);
+    assert.equal(detachedAfterBlank.details.errors.length, 1, output(detachedAfterBlank));
+    assert.deepEqual(detachedAfterBlank.details.warnings, []);
+    const differentRole = await validate(colored("主人公", line, dialogue(line, false, "影山姬")));
+    assert.equal(differentRole.details.errors.length, 1, output(differentRole));
+    assert.deepEqual(differentRole.details.warnings, []);
+    const ordinaryCheck = await validate(colored("旁白", "<状态检定>", narrator("<状态检定>")));
+    assert.equal(ordinaryCheck.details.errors.length, 1, output(ordinaryCheck));
+    assert.deepEqual(ordinaryCheck.details.warnings, []);
+  });
 
   // A dialogue record with an empty Text serialises as one trailing empty line,
   // and the current Content compiles to the same empty dialogue, so the record is
@@ -2163,17 +2433,36 @@ test("text command lines and the actions OptLines executes stay in step", async 
   assert.match(output(emptyTextLine), /Content line 1 \("影山姬："\) reads "", but the executed action still holds "核电池？"/);
   assert.doesNotMatch(output(emptyTextLine), /List\[0\] still holds/);
 
-  // Narrator text is paged before empty lines are dropped, so a trailing blank
-  // line is invisible while the text fits one page of two lines and adds an empty
-  // page once it does not.
+  // The installed standard narrator panel groups one raw line per step and
+  // retains earlier text when it advances.
   const narration = (content, text) => ({
     __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: content,
     List: [dialogLine("旁白：", text)], OptLines: [narrator(text)],
   });
-  assert.equal((await validate(narration("旁白：\r\n一句话\r\n", "一句话"))).details.ok, true);
-  const pagedNarration = await validate(narration("旁白：\r\n第一句\r\n第二句\r\n", "第一句\n第二句"));
-  assert.equal(pagedNarration.details.errors.length, 1, output(pagedNarration));
-  assert.match(output(pagedNarration), /The narrator panel groups lines into pages of two before it drops empty ones, so the extra blank line adds an empty page/);
+
+  await t.test("standard narration warns when rebuilding adds a blank step at either line count", async () => {
+    for (const text of ["一句话", "第一句\n第二句"]) {
+      const content = "旁白：\r\n" + text.replaceAll("\n", "\r\n");
+      const result = await validate(narration(content + "\r\n", text));
+      assert.deepEqual(result.details.errors, [], output(result));
+      assert.equal(result.details.warnings.length, 1, output(result));
+      assert.match(result.details.warnings[0], rebuildRisk);
+      assert.doesNotMatch(result.details.warnings[0], /pages of two|empty page/);
+      assert.equal((await validate(narration(content, text))).details.ok, true);
+    }
+  });
+
+  await t.test("standard narration preserves storage-only step and wording errors", async () => {
+    const reversed = await validate(narration("旁白：\r\n一句话", "一句话\n"));
+    assert.equal(reversed.details.errors.length, 1, output(reversed));
+    assert.match(reversed.details.errors[0], /reads "一句话", but the executed action still holds "一句话\\n"/);
+    assert.doesNotMatch(reversed.details.errors[0], /pages of two|empty page/);
+    assert.deepEqual(reversed.details.warnings, []);
+    const wording = await validate(narration("旁白：\r\n档案室权限卡\r\n", "实验室权限卡"));
+    assert.equal(wording.details.errors.length, 1, output(wording));
+    assert.match(wording.details.errors[0], /reads "档案室权限卡\\n", but the executed action still holds "实验室权限卡"/);
+    assert.deepEqual(wording.details.warnings, []);
+  });
 
   // --- Item grant: the source names one item, the stored action grants another.
   const grantOption = {
@@ -2846,7 +3135,7 @@ test("a referenced local fuse PNG needs a type-1004 registration, even with a re
     putRegistry(registry);
     const result = await validate();
     assert.equal(result.details.ok, true);
-    assert.match(output(result), /WARN: .*icon_item_baoxiansi\.png: item icon is 1x1 pixels/);
+    assert.deepEqual(result.details.warnings, []);
   }
   rmSync(join(parent, pngPath));
   write(parent, join(project, "Assets/Resources/Texture/Item/parts", key + ".png"), png);
@@ -2859,15 +3148,15 @@ test("a referenced local fuse PNG needs a type-1004 registration, even with a re
   assert.equal((await validate()).details.ok, true);
 });
 
-test("inventory icon size warnings follow effective references and report a shared PNG once", async (t) => {
+test("registered inventory icons accept external PNG dimensions and warn once for a shared unreadable header", async (t) => {
   const { cwd, parent } = fixture(t);
   const correct = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAYAAADE6YVjAAAANklEQVR4nO3QMQ0AMAzEwKb8gT2rRIXgIUvlI2DJlaTPsrsdeIwg7kLchbgLcRfiLsRdyD+7BurQA4lqUxHXAAAAAElFTkSuQmCC", "base64");
-  const tall = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAaCAYAAABCfffNAAAANUlEQVR4nO3QQQ0AQAjEQDj/wtYV5CT0wa9joEk7ydSxdx34jCDuQtyFuAtxF+IuxF2Iu4pYUMUDi+PBU88AAAAASUVORK5CYII=", "base64");
+  const square32 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAQAAAABbAUdZAAAADElEQVR4nGNgGNwAAACgAAGwBmIYAAAAAElFTkSuQmCC", "base64");
+  const rectangle35x36 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACMAAAAkAQAAAAArp75MAAAADElEQVR4nGNgGJ4AAADYAAE5cD+gAAAAAElFTkSuQmCC", "base64");
   const selected = { Key: "fuse", Path: "Resources/Art/equipment", Ext: ".png" };
   const unused = { Key: "unused", Path: "Resources/Texture/Item/unused", Ext: ".png" };
   const selectedFile = join(project, "Assets", selected.Path + ".png");
-  write(parent, selectedFile, tall);
-  write(parent, join(project, "Assets", unused.Path + ".png"), tall);
+  write(parent, join(project, "Assets", unused.Path + ".png"), Buffer.alloc(0));
   for (const [id, type, key] of [[1, 1004, "fuse"], [2, 1004, "fuse"], [3, 1021, "unused"], [4, 1004, "icon_item_yinguan"]]) {
     write(parent, join(config, "Game/Item", id + ".txt"), JSON.stringify({
       Data: { value: { ItemId: id, IconPathReference: { ReferenceType: type, Key: key } } },
@@ -2876,13 +3165,16 @@ test("inventory icon size warnings follow effective references and report a shar
   write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [unused, selected] } } },
   }));
-  const result = await run("validate_mod", cwd, parent);
-  assert.equal(result.details.ok, true);
-  assert.deepEqual(result.details.warnings, [
-    "Assets/Resources/Art/equipment.png: item icon is 25x26 pixels. Original inventory icons are 25x25 pixels.",
+  for (const image of [correct, square32, rectangle35x36]) {
+    write(parent, selectedFile, image);
+    const result = await run("validate_mod", cwd, parent);
+    assert.equal(result.details.ok, true);
+    assert.deepEqual(result.details.warnings, []);
+  }
+  write(parent, selectedFile, correct.subarray(0, 16));
+  assert.deepEqual((await run("validate_mod", cwd, parent)).details.warnings, [
+    "Assets/Resources/Art/equipment.png: could not read the item icon's PNG dimensions.",
   ]);
-  write(parent, selectedFile, correct);
-  assert.deepEqual((await run("validate_mod", cwd, parent)).details.warnings, []);
 });
 
 test("a registered external item icon PNG must exist at the player's two load paths", async (t) => {
@@ -2918,13 +3210,11 @@ test("a registered external item icon PNG must exist at the player's two load pa
   assert.deepEqual(fallback.details.warnings, []);
   rmSync(join(parent, rowPath));
   assert.equal((await validate()).details.ok, false);
-  // The project's own PNG answers the first candidate; the size reminder still runs.
+  // Restoring the project's PNG satisfies the first candidate.
   write(parent, primary, icon);
   const restored = await validate();
   assert.equal(restored.details.ok, true, output(restored));
-  assert.deepEqual(restored.details.warnings, [
-    "Assets/Resources/Texture/Item/t9_phone.png: item icon is 1x1 pixels. Original inventory icons are 25x25 pixels.",
-  ]);
+  assert.deepEqual(restored.details.warnings, []);
 });
 
 test("the last type-1004 registration for an icon key decides which PNG must exist", async (t) => {

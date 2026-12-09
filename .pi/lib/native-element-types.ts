@@ -790,6 +790,59 @@ const traitCheckTypes: readonly string[] = [
   "MOD.TraitEvent.Trait_FilterCheck",
 ];
 
+// Build 21475384: the root and its 47 subclasses come from the installed
+// assemblies' base-type metadata. All 48 types are in Assembly-CSharp.
+const itemOptionTypes: readonly string[] = [
+  "MOD.ItemBaseOption",
+  "MOD.Item_AIReselectTargetOption",
+  "MOD.Item_AddAttrMaxValueOption",
+  "MOD.Item_AddBuffOption",
+  "MOD.Item_AddItemExtraDamage",
+  "MOD.Item_AddItemOption",
+  "MOD.Item_AddMagicOption",
+  "MOD.Item_AddTraitOption",
+  "MOD.Item_BattleRecordOption",
+  "MOD.Item_Bringback",
+  "MOD.Item_BurningGemstoneEffet",
+  "MOD.Item_BurningGemstoneThrowEffet",
+  "MOD.Item_ChangeAttackCount",
+  "MOD.Item_ChangeAttackRewardDiceCountOption",
+  "MOD.Item_ChangeBattleDiceResult",
+  "MOD.Item_ChangeBuffLayerOption",
+  "MOD.Item_ChangeExploreDiceResult",
+  "MOD.Item_ChangeFixedDamageTypeOption",
+  "MOD.Item_ChangeLifeState",
+  "MOD.Item_ChangeNoConsumeLuckCount",
+  "MOD.Item_ChargingOption",
+  "MOD.Item_CheckOption",
+  "MOD.Item_ClearBattleActionOption",
+  "MOD.Item_ConvertToGameOption",
+  "MOD.Item_CoverBattleSkillOption",
+  "MOD.Item_DamageOption",
+  "MOD.Item_DestoryItemOption",
+  "MOD.Item_DiceCheckOption",
+  "MOD.Item_EnableExtraStrick",
+  "MOD.Item_ExtraAttrOption",
+  "MOD.Item_GrowUpCheck",
+  "MOD.Item_HideBattleSkillOption",
+  "MOD.Item_ImmuneBuffOption",
+  "MOD.Item_ImmuneDamageOption",
+  "MOD.Item_PlayEffectShowOption",
+  "MOD.Item_PursueAttack",
+  "MOD.Item_RandomAddMagicOption",
+  "MOD.Item_RandomEnemyBuff",
+  "MOD.Item_RemoveBuffOption",
+  "MOD.Item_RemoveRecordOption",
+  "MOD.Item_RoleAttrOption",
+  "MOD.Item_SaveRecordOption",
+  "MOD.Item_ToGameFuntionOption",
+  "MOD.Item_UnEquipItemOption",
+  "MOD.Item_WakeOrSleepCrazyTraitOption",
+  "MOD.Item_WrenchEffectOption",
+  "MOD.TriggerRoleConceptTraitEffect",
+  "MOD.WakeCrazyTraitOption",
+];
+
 export type ElementBase =
   | "BaseOption"
   | "BaseBranchCheck"
@@ -798,7 +851,8 @@ export type ElementBase =
   | "BaseBuffCheck"
   | "BattleSkillBaseCheck"
   | "BaseTraitOption"
-  | "BaseTraitCheck";
+  | "BaseTraitCheck"
+  | "ItemBaseOption";
 
 export interface ElementSlot {
   readonly field: string;
@@ -817,9 +871,8 @@ export interface ReaderSchema {
   readonly slots: readonly ElementSlot[];
 }
 
-// Build 21475384: every type of the eight hierarchies above is declared in
-// Assembly-CSharp. All 721 names resolve there (148 + 81 + 252 + 86 + 61 + 35 + 45 + 13) and none in
-// Assembly-CSharp-firstpass, which has no GamePlayEvent namespace even though it
+// Build 21475384: all 769 types in the nine hierarchies above are declared in
+// Assembly-CSharp. Assembly-CSharp-firstpass has no GamePlayEvent namespace even though it
 // carries the ES3 runtime and the generated reader base classes. The assembly is
 // therefore part of a verdict, not a detail of where the readers live:
 // ES3Reflection.GetType hands the whole __type text to Type.GetType, which
@@ -835,6 +888,7 @@ const elementHierarchies: readonly (readonly [ElementBase, readonly string[]])[]
   ["BattleSkillBaseCheck", battleSkillCheckTypes],
   ["BaseTraitOption", traitOptionTypes],
   ["BaseTraitCheck", traitCheckTypes],
+  ["ItemBaseOption", itemOptionTypes],
 ];
 
 const declaredTypes = new Map<string, { base: ElementBase; assembly: string }>();
@@ -848,6 +902,13 @@ export const checkedAssemblies: ReadonlySet<string> = new Set([
   "Assembly-CSharp",
   "Assembly-CSharp-firstpass",
 ]);
+
+// Both generated readers have the same four cases, including the inherited
+// BaseOptions field on ReplaceChargingConfigData.
+const itemConfigActions: Pick<ReaderSchema, "fields" | "slots"> = {
+  fields: new Set(["DisableTrigger", "TriggerType", "ItemCheckList", "BaseOptions"]),
+  slots: [{ field: "BaseOptions", base: "ItemBaseOption" }],
+};
 
 export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
   [
@@ -1000,6 +1061,8 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
       ],
     },
   ],
+  ["MOD.ItemConfigInfoData", { ...itemConfigActions, method: "ES3UserType_MOD_ItemConfigInfoData.ReadObject" }],
+  ["MOD.ReplaceChargingConfigData", { ...itemConfigActions, method: "ES3UserType_MOD_ReplaceChargingConfigData.ReadObject" }],
   [
     "MOD.BattleSkillEffectData",
     {
@@ -1464,9 +1527,11 @@ export const nestedCheckListSchemas: ReadonlyMap<string, NestedListSchema> = new
 // MOD.ItemInfoData.ConfigResultFuncs is MOD.ResultItemFuncData and
 // MOD.TraitEvent.DiceResultCheckOption.ConfigResultFuncs is
 // MOD.ResultTraitFuncData, each read with its own element base.
-// The entries are typed here, not inferred: the literal below would otherwise
-// narrow the map value to the union of the eleven objects and stop matching
-// Readonly<Record<string, string>> (TS2322).
+// The base equipment reader and the two generated subclass readers each read
+// InfoDatas as List<ItemConfigInfoData>. The editor omits __type on its rows.
+const equipmentTriggerFields = { InfoDatas: "MOD.ItemConfigInfoData" };
+
+// The annotation gives each row a common value type for the Map constructor.
 const declaredElementRows: readonly (readonly [string, Readonly<Record<string, string>>])[] = [
   // These component readers load Trans_Nodes as List<GameObject>. The GameObject
   // reader reads children recursively and chooses each component by its own type.
@@ -1492,6 +1557,10 @@ const declaredElementRows: readonly (readonly [string, Readonly<Record<string, s
   // supply the reader that owns Checks.
   ["MOD.BattleSkillTableData", { EffectList: "MOD.BattleSkillEffectData", TargetSelectDatas: "MOD.TargetSelectData" }],
   ["MOD.MagicData", { MagicEffectList: "MOD.BattleSkillEffectData", TargetSelectDatas: "MOD.TargetSelectData" }],
+  ["MOD.ItemData", { EquipmentConfigData: "MOD.BaseEquipmentConfigData", ReplaceChargingConfig: "MOD.ReplaceChargingConfigData" }],
+  ["MOD.BaseEquipmentConfigData", equipmentTriggerFields],
+  ["MOD.EquipConfigData", equipmentTriggerFields],
+  ["MOD.WeaponConfigData", equipmentTriggerFields],
   // ES3UserType_MOD_Buff_CustomRandomOption reads ConfigData as
   // List<BuffRandomData>; ES3UserType_BattleSkillEvent_BattleSkillRandom reads its
   // ConfigData as List<BattleSkillRandomData>. One probe over every field of
@@ -1549,6 +1618,8 @@ function baseName(base: ElementBase): string {
       return "MOD.TraitEvent.BaseTraitOption";
     case "BaseTraitCheck":
       return "MOD.TraitEvent.BaseTraitCheck";
+    case "ItemBaseOption":
+      return "MOD.ItemBaseOption";
   }
 }
 

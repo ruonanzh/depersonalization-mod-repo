@@ -294,17 +294,11 @@ function trimColons(value: string) {
   return value.replace(/^[：:]+/u, "").replace(/[：:]+$/u, "");
 }
 
-// Dialogue text reaches the player through two panels with different rules.
-// UIAvgTextContentElement.ShowDialogElement splits the value with
-// AvgPresenterHelper.GetDialogGroupStr, which keeps only the non-empty lines and
-// shows each one as its own dialog element, so a blank source line adds nothing
-// the player reads. UINarratorPanel.Open splits the raw text on '\n' first and
-// groups it into pages of MaxShowLineCount (= 2) lines, and only then runs
-// GameHelper.CleanCellLines (CR/LF with RemoveEmptyEntries, each line trimmed) on
-// each page, so a blank line can still add or move a page there. Text is compared
-// the way each panel builds it. ParseScript already trims every Content line.
-const narratorPageLines = 2;
-
+// AVG dialogue keeps the non-empty lines. Standard narration groups raw LF
+// lines before cleaning them, and an empty group still advances the panel.
+// Build 21475384 sets MaxShowLineCount to 1 in the installed UINarratorPanel
+// prefab (resources.assets pathID 269437). Narration may also take the AVG
+// path at runtime, depending on game state.
 function shownLines(value: string) {
   return value
     .split(/\r\n|\r|\n/u)
@@ -312,25 +306,45 @@ function shownLines(value: string) {
     .filter((line) => line.length > 0);
 }
 
-function narratorPages(value: string) {
-  const lines = value.split("\n");
-  const pages: string[] = [];
-  for (let start = 0; start < lines.length; start += narratorPageLines) {
-    pages.push(
-      lines
-        .slice(start, start + narratorPageLines)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0)
-        .join("\n"),
-    );
+function narratorSteps(value: string) {
+  return value === "" ? [] : value.split("\n").map((step) => shownLines(step).join("\n"));
+}
+
+function addsBlankNarratorSteps(source: string, stored: string) {
+  const compiled = narratorSteps(source);
+  const executed = narratorSteps(stored);
+  if (compiled.length <= executed.length) return false;
+  let next = 0;
+  for (const step of compiled) {
+    if (step === executed[next]) next++;
+    else if (step !== "") return false;
   }
-  return pages;
+  return next === executed.length;
+}
+
+function detachedColorText(units: readonly Unit[], dialogIndex: number, body: string) {
+  const colorLines: string[] = [];
+  for (let index = dialogIndex + 1; index < units.length; index++) {
+    const unit = units[index];
+    const line = unit.lines[0];
+    if (unit.kind !== "check" || !/^<color=[^<>]+>.+<\/color>$/iu.test(line)) break;
+    colorLines.push(line);
+  }
+  // The game consumes these lines as checks and leaves them out of the
+  // compiled dialogue. Compare the full marked-up lines at this position.
+  return colorLines.length ? [body, ...colorLines].filter(Boolean).join("\n") : undefined;
 }
 
 function sameText(left: string, right: string, narrator: boolean) {
-  const first = narrator ? narratorPages(left) : shownLines(left);
-  const second = narrator ? narratorPages(right) : shownLines(right);
+  const first = narrator ? narratorSteps(left) : shownLines(left);
+  const second = narrator ? narratorSteps(right) : shownLines(right);
   return first.length === second.length && first.every((line, index) => line === second[index]);
+}
+
+function matchesSpeaker(expected: Extract<Expected, { family: "dialog" }>, actual: Extract<Actual, { family: "dialog" }>) {
+  const role = expected.role ?? "";
+  if (expected.narrator || !role || role === "自身" || role === "无") return true;
+  return role === "主人公" ? actual.hero : actual.npc === role || actual.node === role;
 }
 
 // Two compiled command lines describe the same action when the fields Run reads
@@ -816,7 +830,8 @@ export class TextCommandChecks {
       if (wanted.family === "dice" && found.actual.family === "dice") {
         this.compareDice(wanted, found.actual, at, unit, evidence, items);
       } else if (wanted.family !== "dice" && found.actual.family !== "dice") {
-        this.compareAction(wanted, found.actual, at, unit, evidence, found.row, items, note);
+        const detachedText = wanted.family === "dialog" ? detachedColorText(units, index, wanted.text) : undefined;
+        this.compareAction(wanted, found.actual, at, unit, evidence, found.row, items, note, detachedText);
       }
       cursor = found.index + 1;
     }
@@ -838,10 +853,8 @@ export class TextCommandChecks {
   private sameAs(expected: Expected, actual: Actual, items: ItemNames): boolean {
     if (expected.family !== actual.family) return false;
     if (expected.family === "dialog" && actual.family === "dialog") {
-      if (expected.narrator !== actual.narrator || !sameText(expected.text, actual.text, expected.narrator)) return false;
-      const role = expected.role ?? "";
-      if (expected.narrator || !role || role === "自身" || role === "无") return true;
-      return role === "主人公" ? actual.hero : actual.npc === role || actual.node === role;
+      return expected.narrator === actual.narrator && sameText(expected.text, actual.text, expected.narrator) &&
+        matchesSpeaker(expected, actual);
     }
     if (expected.family === "item" && actual.family === "item") {
       const resolved = items.resolve(expected.spec);
@@ -887,6 +900,7 @@ export class TextCommandChecks {
     row: Row,
     items: ItemNames,
     note: (source: string, message: string) => void,
+    detachedText: string | undefined,
   ) {
     if (expected.family === "dialog" && actual.family === "dialog") {
       const where = at + actual.field;
@@ -899,31 +913,28 @@ export class TextCommandChecks {
         return;
       }
       if (!sameText(expected.text, actual.text, expected.narrator)) {
-        // Narrator text that differs only in blank lines leaves the visible lines
-        // alone, but UINarratorPanel.Open groups the raw lines into pages of two
-        // before it drops empty ones, so the extra blank line still adds a page.
-        const blankLinePage =
-          expected.narrator && shownLines(expected.text).join("\n") === shownLines(actual.text).join("\n")
-            ? " The narrator panel groups lines into pages of two before it drops empty ones, so the extra blank line adds an empty page."
-            : "";
-        this.report.errors.push(
+        const sourceMatchesStored = detachedText !== undefined
+          ? detachedText === actual.text
+          : expected.narrator && addsBlankNarratorSteps(expected.text, actual.text);
+        const rebuildRisk = matchesSpeaker(expected, actual) && sourceMatchesStored;
+        const report = rebuildRisk ? this.report.warnings : this.report.errors;
+        const consequence = rebuildRisk
+          ? " Rebuilding OptLines from this Content can change the displayed text or how the narrator advances."
+          : " TextParserOption.Run plays OptLines, so the player still reads the stored text.";
+        report.push(
           where + ": Content line " + unit.line + " (" + JSON.stringify(unit.lines[0]) + ") reads " +
           JSON.stringify(expected.text) + ", but the executed action still holds " + JSON.stringify(actual.text) +
-          ". TextParserOption.Run plays OptLines, so the player still reads the stored text." + blankLinePage + evidence,
+          "." + consequence + evidence,
         );
         return;
       }
-      const role = expected.role ?? "";
-      if (!expected.narrator && role && role !== "自身" && role !== "无") {
-        const matches = role === "主人公" ? actual.hero : actual.npc === role || actual.node === role;
-        if (!matches) {
-          this.report.errors.push(
-            at + ".Dialogs[0].Data.Target_Role: Content line " + unit.line + " (" + JSON.stringify(unit.lines[0]) +
-            ") speaks as " + JSON.stringify(role) + ", but the executed dialogue is addressed through " +
-            JSON.stringify(actual.hero ? "主人公" : actual.node || actual.npc || null) +
-            ". TextParserOption.Run plays OptLines, so the player still sees the stored speaker." + evidence,
-          );
-        }
+      if (!matchesSpeaker(expected, actual)) {
+        this.report.errors.push(
+          at + ".Dialogs[0].Data.Target_Role: Content line " + unit.line + " (" + JSON.stringify(unit.lines[0]) +
+          ") speaks as " + JSON.stringify(expected.role) + ", but the executed dialogue is addressed through " +
+          JSON.stringify(actual.hero ? "主人公" : actual.node || actual.npc || null) +
+          ". TextParserOption.Run plays OptLines, so the player still sees the stored speaker." + evidence,
+        );
       }
       return;
     }

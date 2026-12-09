@@ -4,6 +4,7 @@ import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
+import { loadEndingLocalization, type EndingLocalization } from "./ending-localization";
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
 import { TextCommandChecks } from "./native-text-parser";
 import {
@@ -330,19 +331,13 @@ function collectSceneNpcConfigs(
   }
 }
 
-async function checkItemIconSize(root: string, path: string, report: Report) {
+async function checkItemIconHeader(root: string, path: string, report: Report) {
   const handle = await open(join(root, path), "r");
   try {
     const header = Buffer.alloc(24);
     const { bytesRead } = await handle.read(header, 0, header.length, 0);
     if (bytesRead !== header.length || !header.subarray(0, 16).equals(pngHeader)) {
       report.warnings.push(`${path}: could not read the item icon's PNG dimensions.`);
-      return;
-    }
-    const width = header.readUInt32BE(16);
-    const height = header.readUInt32BE(20);
-    if (width !== 25 || height !== 25) {
-      report.warnings.push(`${path}: item icon is ${width}x${height} pixels. Original inventory icons are 25x25 pixels.`);
     }
   } finally {
     await handle.close();
@@ -424,7 +419,7 @@ async function checkItemIconRegistrations(
       // another case can load the icon, and one that cannot reports it missing.
       if ((await statIfPresent(join(root, ...path.split("/"))))?.isFile() === true) {
         if (!checked.has(path)) {
-          await checkItemIconSize(root, path, report);
+          await checkItemIconHeader(root, path, report);
           checked.add(path);
         }
         continue;
@@ -542,10 +537,10 @@ export async function validateProject(
       // off children[].components[]; walking those entries keeps a root-typed
       // object in any other field from counting as a loaded component.
       const scenes = ["Design", "Art", "BattleRoot"];
-      if (es3TypeName(object(loaded.Room?.value) ?? {}, "") === "ExploreRoomConfig") scenes.push("PathFind");
+      if (es3TypeName(object(object(loaded.Room)?.value) ?? {}, "") === "ExploreRoomConfig") scenes.push("PathFind");
       scenes.push("Light");
       for (const key of scenes) {
-        const scene = object(loaded[key]?.value);
+        const scene = object(object(loaded[key])?.value);
         if (!scene) continue;
         const rooms = eventRooms.get(folder) ?? [];
         collectSceneEventTargets(scene, key + ".value", path, rooms);
@@ -604,6 +599,10 @@ export async function validateProject(
 
   if (!opaqueRegistry && itemIcons.length) await checkItemIconRegistrations(root, itemIcons, entryMap, registry, report, signal);
   if (!modules.length) report.warnings.push("No playable module form was found in Config/GameModules.");
+  let endingLocalization: Promise<EndingLocalization> | undefined;
+  const loadEndings = () => endingLocalization ??= loadEndingLocalization(root, configDir,
+    new Set(entries.filter(entry => !entry.directory).map(entry => entry.path)), signal);
+  const unverifiedEndingFiles = new Set<string>();
   for (const folder of new Set([...modules, ...roomFiles.keys()])) {
     signal?.throwIfAborted();
     const base = `${modulePrefix}${folder}`;
@@ -671,6 +670,7 @@ export async function validateProject(
     if (!form || !module) continue;
     const checks = new ModuleChecks(form, formPath, report);
     for (const { row, source } of moduleActions.get(folder) ?? []) checks.inspect(row, source);
+    await checks.checkEndingCollisions(loadEndings, unverifiedEndingFiles);
     // EnterRoomOption.Run matches its direct target against BattleRoom.Data.DataKey
     // (MapContent.GetRoom) or the paired door's DataKey, and CreateRoom loads the
     // room by that registered key. The room file's own Room.value.RoomKey is not
@@ -755,6 +755,7 @@ export async function validateProject(
       }
     }
   }
+  if (unverifiedEndingFiles.size) report.partial = true;
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
   await tables.resolve(gameAssets, report, signal);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];

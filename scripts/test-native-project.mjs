@@ -588,13 +588,18 @@ test("a ShowContent row written without __type still checks its buttons", async 
   assert.deepEqual(restored.details.warnings, original.details.warnings, output(restored));
   assert.deepEqual(restored.details.references, original.details.references, output(restored));
 
-  // A condition in the button's own Checks list passes, and a TriggerEvent's
-  // ConfigFuncs list is not an OptionData slot at all.
+  // A condition in the button's own Checks list passes. TriggerEvent.ConfigFuncs
+  // is not an OptionData slot, but its elements are ordinary actions: the game
+  // reads the list with the TriggerEvent reader, so a condition there is now
+  // reported against that reader instead of passing silently.
   const outOfScope = await validate((design) => {
     design.Trigger.Data.Contents[0].Options[0].Checks = [check];
     design.Event = { __type: "GamePlayEvent.TriggerEvent,Assembly-CSharp", ConfigFuncs: [check] };
   });
-  assert.equal(outOfScope.details.ok, true, output(outOfScope));
+  assert.equal(outOfScope.details.errors.length, 1, output(outOfScope));
+  assert.match(output(outOfScope),
+    /Design\.value\.Event\.ConfigFuncs\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFuncs reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_TriggerEvent\.ReadObject\)/);
+  assert.doesNotMatch(output(outOfScope), /OptionData\.ReadObject/);
 });
 
 // OptionData.Checks is List<BaseBranchCheck> in build 21475384, and the OptionData
@@ -798,6 +803,270 @@ test("check result branches read their actions as BaseOption", async (t) => {
   assert.equal(shape.details.ok, false, output(shape));
   assert.match(output(shape),
     /Design\.value\.Dice\.ConfigResultFuncs\.SuccessOpts: SuccessOpts is a JSON object, not a JSON array\. .*ES3JSONReader\.StartReadCollection accepts only "\[" or null/s);
+});
+
+// Every ordinary action list in native-element-types.ts is read by the generated
+// ES3 reader of its parent type as List<BaseOption> (a single BaseOption for the
+// list = 0 fields), so an element of the other hierarchy is reported at its own
+// path and index. The parent rows of a real room file often carry no __type; the
+// declared type of the action field supplies the reader. The three positions the
+// task card runs first come first; the other fields follow as independent rows.
+test("ordinary action lists check their elements as BaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
+  const dialog = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+    Dialogs: [{ Data: { Localization_DesKey: { InputText: "这把刀在这里啊" } } }] };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const validate = async (design) => {
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+    return run("validate_mod", cwd, parent);
+  };
+
+  // One typed component holds the three card positions. The TriggerEvent row, the
+  // SwitchOption row and the text parser's OptLines are written without __type, as
+  // the editor writes them, so only the declared action fields reach their readers.
+  const node = () => ({
+    name: "Root",
+    Node: {
+      __type: "MOD_Data_MapNode,Assembly-CSharp",
+      OptionsDatas: [{ Options: [{
+        __type: "GamePlayEvent.RandomOption,Assembly-CSharp",
+        ConfigOpts: [{ __type: "GamePlayEvent.Check.CheckSwitchOption,Assembly-CSharp",
+          CheckOptions: [{ Checks: [check], Options: [show, dialog] }] }],
+      }] }],
+      EventData: {
+        Triggers: [{ ConfigFuncs: [show, dialog] }],
+        Tags: { Tags: [{ __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+          Opts: [{ __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", OptLines: [show, dialog] }] }] },
+      },
+    },
+  });
+  const original = await validate(node());
+  assert.equal(original.details.ok, true, output(original));
+
+  const swaps = [
+    ["OptLines", (design) => { design.Node.EventData.Tags.Tags[0].Opts[0].OptLines[1] = check; },
+      /Design\.value\.Node\.EventData\.Tags\.Tags\[0\]\.Opts\[0\]\.OptLines\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. OptLines reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_TextParserOption\.ReadObject\)/],
+    ["TriggerEvent.ConfigFuncs", (design) => { design.Node.EventData.Triggers[0].ConfigFuncs[1] = check; },
+      /Design\.value\.Node\.EventData\.Triggers\[0\]\.ConfigFuncs\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFuncs reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_TriggerEvent\.ReadObject\)/],
+    ["SwitchOption.Options", (design) => { design.Node.OptionsDatas[0].Options[0].ConfigOpts[0].CheckOptions[0].Options[1] = check; },
+      /Design\.value\.Node\.OptionsDatas\[0\]\.Options\[0\]\.ConfigOpts\[0\]\.CheckOptions\[0\]\.Options\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Options reads List<BaseOption> elements \(ES3UserType_GamePlayEvent_Check_SwitchOption\.ReadObject\)/],
+  ];
+  for (const [label, mutate, pattern] of swaps) {
+    const design = node();
+    mutate(design);
+    const swapped = await validate(design);
+    assert.equal(swapped.details.ok, false, label + ": " + output(swapped));
+    assert.equal(swapped.details.errors.length, 1, label + ": " + output(swapped));
+    assert.match(output(swapped), pattern, label);
+    assert.deepEqual(swapped.details.warnings, original.details.warnings, label);
+    assert.deepEqual(swapped.details.references, original.details.references, label);
+    const restored = await validate(node());
+    assert.deepEqual(restored.details.errors, original.details.errors, label);
+    assert.deepEqual(restored.details.warnings, original.details.warnings, label);
+    assert.deepEqual(restored.details.references, original.details.references, label);
+  }
+
+  // A slot the handwritten reader already checks must not produce a second
+  // report: the action table and readerSchemas name the same Opts field.
+  const shared = node();
+  shared.Node.EventData.Tags.Tags[0].Opts[0] = check;
+  const sharedRun = await validate(shared);
+  assert.equal(sharedRun.details.errors.length, 1, output(sharedRun));
+  assert.match(output(sharedRun),
+    /Tags\[0\]\.Opts\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. Opts reads List<BaseOption> elements \(ES3UserType_GamePlayTag_TouchTriggerConfig\.ReadObject\)/);
+
+  // The remaining ordinary action fields, one typed row each. Every row holds two
+  // valid actions; the second becomes the condition, so the report names index 1
+  // and the reader of that row's type.
+  const others = () => ({
+    name: "Root",
+    List: { __type: "GamePlayEvent.Helper.ListOption,Assembly-CSharp", ConfigBaseOpts: [show, show] },
+    Fight: { __type: "GamePlayEvent.NPC.EnterFightOption,Assembly-CSharp",
+      ConfigSuc_Opt: [show, show], ConfigFail_Opt: [show, show] },
+    Dark: { __type: "GamePlayEvent.DarkDiceCheckOption,Assembly-CSharp", ConfigFailOpts: [show, show] },
+    Skill: { __type: "GamePlayEvent.Skill.SkillCompareOption,Assembly-CSharp", ConfigFailOpt: [show, show] },
+    Black: { __type: "GamePlayEvent.TimeLine.ShowBlackScreenOption,Assembly-CSharp", Opts: [show, show] },
+    Random: { __type: "GamePlayEvent.WorkShopExtra.CustomRandomOption,Assembly-CSharp",
+      AllDatas: [{ Opts: [show, show] }] },
+    Story: { __type: "GamePlayEvent.TimeLine.ShowStorySwitchOption,Assembly-CSharp", Nodes: [{ Opts: [show, show] }] },
+    StoryText: { __type: "TextStoryData,Assembly-CSharp", Opts: [show, show] },
+    Buff: { __type: "MOD.Buff_ConvertToGameOption,Assembly-CSharp", Opts: [show, show] },
+    Item: { __type: "MOD.Item_ConvertToGameOption,Assembly-CSharp", Opts: [show, show] },
+    ItemUse: { __type: "MOD.Item_ToGameFuntionOption,Assembly-CSharp", Opts: [show, show] },
+    Initiative: { __type: "Initiative_ConvertToGameOption,Assembly-CSharp", Opts: [show, show] },
+    Door: { __type: "MOD_Data_Door,Assembly-CSharp", ConfigBeforeOpts: [show, show] },
+    Content: { __type: "GamePlayEvent.ShowContentOption,Assembly-CSharp",
+      Data: { Contents: [{ ConfigTriggerContents: [show, show] }] } },
+  });
+  const otherFields = [
+    ["Design.value.List.ConfigBaseOpts", (d) => { d.List.ConfigBaseOpts[1] = check; },
+      "ES3UserType_GamePlayEvent_Helper_ListOption.ReadObject"],
+    ["Design.value.Fight.ConfigSuc_Opt", (d) => { d.Fight.ConfigSuc_Opt[1] = check; },
+      "ES3UserType_GamePlayEvent_NPC_EnterFightOption.ReadObject"],
+    ["Design.value.Fight.ConfigFail_Opt", (d) => { d.Fight.ConfigFail_Opt[1] = check; },
+      "ES3UserType_GamePlayEvent_NPC_EnterFightOption.ReadObject"],
+    ["Design.value.Dark.ConfigFailOpts", (d) => { d.Dark.ConfigFailOpts[1] = check; },
+      "ES3UserType_GamePlayEvent_DarkDiceCheckOption.ReadObject"],
+    ["Design.value.Skill.ConfigFailOpt", (d) => { d.Skill.ConfigFailOpt[1] = check; },
+      "ES3UserType_GamePlayEvent_Skill_SkillCompareOption.ReadObject"],
+    ["Design.value.Black.Opts", (d) => { d.Black.Opts[1] = check; },
+      "ES3UserType_GamePlayEvent_TimeLine_ShowBlackScreenOption.ReadObject"],
+    ["Design.value.Random.AllDatas[0].Opts", (d) => { d.Random.AllDatas[0].Opts[1] = check; },
+      "ES3UserType_GamePlayEvent_WorkShopExtra_RandomOptionData.ReadObject"],
+    ["Design.value.Story.Nodes[0].Opts", (d) => { d.Story.Nodes[0].Opts[1] = check; },
+      "ES3UserType_BaseStoryData.ReadObject"],
+    ["Design.value.StoryText.Opts", (d) => { d.StoryText.Opts[1] = check; },
+      "ES3UserType_TextStoryData.ReadObject"],
+    ["Design.value.Buff.Opts", (d) => { d.Buff.Opts[1] = check; },
+      "ES3UserType_MOD_Buff_ConvertToGameOption.ReadObject"],
+    ["Design.value.Item.Opts", (d) => { d.Item.Opts[1] = check; },
+      "ES3UserType_MOD_Item_ConvertToGameOption.ReadObject"],
+    ["Design.value.ItemUse.Opts", (d) => { d.ItemUse.Opts[1] = check; },
+      "ES3UserType_MOD_Item_ToGameFuntionOption.ReadObject"],
+    ["Design.value.Initiative.Opts", (d) => { d.Initiative.Opts[1] = check; },
+      "ES3UserType_Initiative_ConvertToGameOption.ReadObject"],
+    ["Design.value.Door.ConfigBeforeOpts", (d) => { d.Door.ConfigBeforeOpts[1] = check; },
+      "ES3UserType_MOD_Data_Door.ReadComponent"],
+    ["Design.value.Content.Data.Contents[0].ConfigTriggerContents",
+      (d) => { d.Content.Data.Contents[0].ConfigTriggerContents[1] = check; },
+      "ES3UserType_GamePlayEvent_ShowContent.ReadObject"],
+  ];
+  const otherBase = await validate(others());
+  assert.equal(otherBase.details.ok, true, output(otherBase));
+  for (const [path, mutate, reader] of otherFields) {
+    const design = others();
+    mutate(design);
+    const bad = await validate(design);
+    assert.equal(bad.details.errors.length, 1, path + ": " + output(bad));
+    const prefix = path + "[1]: element __type \"RecordCheck,Assembly-CSharp\" is a BaseBranchCheck type, " +
+      "not the expected GamePlayEvent.BaseOption. ";
+    assert.ok(bad.details.errors[0].includes(prefix), path + ": " + bad.details.errors[0]);
+    assert.ok(bad.details.errors[0].includes("(" + reader + ")"), path + ": " + bad.details.errors[0]);
+    const restored = await validate(others());
+    assert.deepEqual(restored.details.errors, otherBase.details.errors, path);
+  }
+
+  // Empty lists are legal, and a null single slot loads as null.
+  const empty = others();
+  empty.List.ConfigBaseOpts = [];
+  empty.Fight.ConfigSuc_Opt = [];
+  empty.Fight.ConfigFail_Opt = [];
+  empty.Dark.ConfigFailOpts = [];
+  empty.Skill.ConfigFailOpt = [];
+  empty.Black.Opts = [];
+  empty.Random.AllDatas[0].Opts = [];
+  empty.Story.Nodes[0].Opts = [];
+  empty.StoryText.Opts = [];
+  empty.Buff.Opts = [];
+  empty.Item.Opts = [];
+  empty.ItemUse.Opts = [];
+  empty.Initiative.Opts = [];
+  empty.Door.ConfigBeforeOpts = [];
+  empty.Content.Data.Contents[0].ConfigTriggerContents = [];
+  const emptyRun = await validate(empty);
+  assert.equal(emptyRun.details.ok, true, output(emptyRun));
+
+  // An element without __type is read as the declared base instance, the same
+  // rule the handwritten readers follow.
+  const baseInstance = others();
+  baseInstance.List.ConfigBaseOpts = [{ _baseKey: null }];
+  baseInstance.Black.Opts = [{}, show];
+  const baseRun = await validate(baseInstance);
+  assert.equal(baseRun.details.ok, true, output(baseRun));
+
+  // A single-object slot is read with Read<BaseOption>, so the same base check
+  // applies and a list or scalar fails StartReadObject.
+  const single = () => ({
+    name: "Root",
+    Record: { __type: "GamePlayEvent.Record.RecordSwitchOption.RecordSwitchData,Assembly-CSharp", TarOpt: show },
+    Storage: { __type: "GamePlayTag.StorageConfig,Assembly-CSharp", ConfigFirstOpt: show },
+  });
+  const singleBase = await validate(single());
+  assert.equal(singleBase.details.ok, true, output(singleBase));
+  const tarOpt = single();
+  tarOpt.Record.TarOpt = check;
+  const tarOptRun = await validate(tarOpt);
+  assert.equal(tarOptRun.details.errors.length, 1, output(tarOptRun));
+  assert.match(output(tarOptRun),
+    /Design\.value\.Record\.TarOpt: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. TarOpt is declared BaseOption \(ES3UserType_GamePlayEvent_Record_RecordSwitchData\.ReadObject\)/);
+  const tarShape = single();
+  tarShape.Record.TarOpt = [show];
+  const tarShapeRun = await validate(tarShape);
+  assert.match(output(tarShapeRun),
+    /Design\.value\.Record\.TarOpt: TarOpt is a JSON array, not a JSON object\. .*StartReadObject accepts only "\{" or null/s);
+  const nullSingle = single();
+  nullSingle.Record.TarOpt = null;
+  nullSingle.Storage.ConfigFirstOpt = null;
+  const nullSingleRun = await validate(nullSingle);
+  assert.equal(nullSingleRun.details.ok, true, output(nullSingleRun));
+  const storage = single();
+  storage.Storage.ConfigFirstOpt = check;
+  assert.match(output(await validate(storage)),
+    /Design\.value\.Storage\.ConfigFirstOpt: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. ConfigFirstOpt is declared BaseOption \(ES3UserType_GamePlayTag_StorageConfig\.ReadObject\)/);
+
+  // The same field name on another hierarchy keeps its own reader: the battle
+  // skill Opts and the trait Funcs are not BaseOption lists.
+  const foreign = await validate((() => {
+    const design = others();
+    design.Battle = { __type: "BattleSkillEvent.CheckOption,Assembly-CSharp", Opts: [check] };
+    design.Trait = { __type: "MOD.TraitEvent.RoleAttrResultOption,Assembly-CSharp", Funcs: [check] };
+    return design;
+  })());
+  assert.equal(foreign.details.ok, true, output(foreign));
+
+  // MOD.ResultFuncData's four branches stay on the reader schema path: one report
+  // per bad element, named after that reader, not repeated by the action table.
+  const result = await validate((() => {
+    const design = others();
+    design.Dice = { __type: "GamePlayEvent.DiceCheckOption,Assembly-CSharp",
+      ConfigResultFuncs: { SuccessOpts: [show, check] } };
+    return design;
+  })());
+  assert.equal(result.details.errors.length, 1, output(result));
+  assert.match(output(result),
+    /Design\.value\.Dice\.ConfigResultFuncs\.SuccessOpts\[1\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption\. SuccessOpts reads List<BaseOption> elements \(ES3UserType_MOD_ResultFuncData\.ReadObject\)/);
+});
+
+// Buff, item and magic records carry the conversions from their own hierarchies
+// into ordinary actions. MOD.Buff_ConvertToGameOption, MOD.Item_ConvertToGameOption,
+// MOD.Item_ToGameFuntionOption and BattleSkillEvent.ConvertToGameOption all declare
+// Opts as List<BaseOption>, so the same check applies to the records themselves.
+test("conversion records in buff, item and magic tables check their Opts as BaseOption", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const records = [
+    ["Game/Buff/100.txt", (opts) => ({ Data: { value: { __type: "MOD.BuffTableData,Assembly-CSharp", Id: 100,
+      Events: [{ Funcs: [{ __type: "MOD.Buff_ConvertToGameOption,Assembly-CSharp", Opts: opts }] }] } } }),
+      "Data.value.Events[0].Funcs[0].Opts[1]", "ES3UserType_MOD_Buff_ConvertToGameOption.ReadObject"],
+    ["Game/Item/200.txt", (opts) => ({ Data: { value: { __type: "MOD.ItemData,Assembly-CSharp", ItemId: 200,
+      ConfigData: [{ ConfigResultFuncs: { SuccessOpts: [
+        { __type: "MOD.Item_ConvertToGameOption,Assembly-CSharp", Opts: opts },
+        { __type: "MOD.Item_ToGameFuntionOption,Assembly-CSharp", Opts: [show, show] },
+      ] } }] } } }),
+      "Data.value.ConfigData[0].ConfigResultFuncs.SuccessOpts[0].Opts[1]",
+      "ES3UserType_MOD_Item_ConvertToGameOption.ReadObject"],
+    ["Game/Magic/300.txt", (opts) => ({ Data: { value: { __type: "MOD.MagicTableData,Assembly-CSharp", Id: 300,
+      MagicEffectList: [{ EffectOption: [
+        { __type: "BattleSkillEvent.ConvertToGameOption,Assembly-CSharp", Opts: opts },
+      ] }] } } }),
+      "Data.value.MagicEffectList[0].EffectOption[0].Opts[1]",
+      "ES3UserType_BattleSkillEvent_ConvertToGameOption.ReadObject"],
+  ];
+  for (const [file, document, path, reader] of records) {
+    write(parent, join(config, file), JSON.stringify(document([show, show])));
+    const original = await run("validate_mod", cwd, parent);
+    assert.equal(original.details.ok, true, file + ": " + output(original));
+    write(parent, join(config, file), JSON.stringify(document([show, check])));
+    const bad = await run("validate_mod", cwd, parent);
+    assert.equal(bad.details.errors.length, 1, file + ": " + output(bad));
+    assert.ok(bad.details.errors[0].includes(": " + path + ": element __type \"RecordCheck,Assembly-CSharp\""), output(bad));
+    assert.ok(bad.details.errors[0].includes("(" + reader + ")"), output(bad));
+    write(parent, join(config, file), JSON.stringify(document([show, show])));
+    const restored = await run("validate_mod", cwd, parent);
+    assert.equal(restored.details.ok, true, file + ": " + output(restored));
+  }
 });
 
 // GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed
@@ -3720,3 +3989,46 @@ test(
     assert.throws(() => JSON.parse(readFileSync(realRoom, "utf8")), SyntaxError);
   },
 );
+
+// Every slot the action table registers is checked, not just the ones a real
+// project happens to use. This sweep builds one typed row per slot-owning type,
+// puts one wrong element in every slot field, and reads the table itself: a field
+// that stops being checked, a slot with no reader name, or a new field added
+// without a test fails here.
+test("every registered ordinary action slot is checked at its own field", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const { eventActionFields, actionSlotReaders, readerSchemas } =
+    await import("../.pi/lib/native-element-types.ts");
+  const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
+  const design = { name: "Root" };
+  const expected = [];
+  let index = 0;
+  for (const [type, fields] of eventActionFields) {
+    const slots = fields.filter((entry) => entry[3] === 1);
+    if (slots.length === 0) continue;
+    const row = { __type: type + ",Assembly-CSharp" };
+    for (const [field, , list] of slots) row[field] = list ? [check] : check;
+    const key = "Case" + index++;
+    design[key] = row;
+    for (const [field, , list] of slots) {
+      expected.push({
+        path: "Design.value." + key + "." + field + (list ? "[0]" : ""),
+        reader: actionSlotReaders.get(type) ?? readerSchemas.get(type).method,
+      });
+    }
+  }
+  // 94 slots over 63 types: the count is fixed by the build, so a new entry must
+  // arrive with its reader and its place here.
+  assert.equal(expected.length, 94);
+  write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, false, output(result));
+  const typeErrors = result.details.errors.filter((error) =>
+    error.includes("is a BaseBranchCheck type, not the expected GamePlayEvent.BaseOption"));
+  assert.equal(typeErrors.length, expected.length, output(result));
+  for (const { path, reader } of expected) {
+    const hit = typeErrors.find((error) => error.includes(": " + path + ": "));
+    assert.ok(hit, path + " is not reported: " + output(result));
+    assert.ok(hit.includes("(" + reader + ")"), path + " names " + reader + ": " + hit);
+  }
+});

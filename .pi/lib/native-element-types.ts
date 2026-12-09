@@ -361,6 +361,11 @@ export type ElementBase = "BaseOption" | "BaseBranchCheck";
 export interface ElementSlot {
   readonly field: string;
   readonly base: ElementBase;
+  // "list" (the default) is a List<Base> field: the reader takes it with
+  // ES3JSONReader.StartReadCollection. "single" is a Base field: the reader
+  // takes one object with StartReadObject, as the action table records with
+  // EventActionField.list = 0.
+  readonly read?: "list" | "single";
 }
 
 export interface ReaderSchema {
@@ -564,7 +569,10 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
 // MOD.ItemInfoData.ConfigResultFuncs is MOD.ResultItemFuncData and
 // MOD.TraitEvent.DiceResultCheckOption.ConfigResultFuncs is
 // MOD.ResultTraitFuncData, each read with its own element base.
-export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
+// The entries are typed here, not inferred: the literal below would otherwise
+// narrow the map value to the union of the eleven objects and stop matching
+// Readonly<Record<string, string>> (TS2322).
+const declaredElementRows: readonly (readonly [string, Readonly<Record<string, string>>])[] = [
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.DiceCheckOption", { ConfigResultFuncs: "MOD.ResultFuncData" }],
   ["GamePlayEvent.Event.CheckSelectOption", { ResultData: "MOD.ResultFuncData" }],
@@ -576,7 +584,9 @@ export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, s
   ["GamePlayEvent.ShowEventSelectOption", { Opts: "GamePlayEvent.OptionData" }],
   ["GamePlayEvent.ShowSelectPanelOption", { Options: "GamePlayEvent.OptionData", NOptions: "GamePlayEvent.OptionData" }],
   ["GamePlayEvent.ShopSelectOption", { ShopSelects: "GamePlayEvent.OptionData" }],
-]);
+];
+
+export const declaredElementTypes: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map(declaredElementRows);
 
 export function splitTypeName(typeText: string): { name: string; assembly: string } {
   const comma = typeText.indexOf(",");
@@ -615,8 +625,19 @@ function jsonShape(value: unknown): string {
 // "[" or null. A slot that holds an object or a scalar fails to load; null
 // loads as a null list and is reported nowhere.
 export function slotShapeIssue(value: unknown, slot: ElementSlot, method: string): SlotIssue | undefined {
-  if (value === null || value === undefined || Array.isArray(value)) return undefined;
+  if (value === null || value === undefined) return undefined;
   const expected = baseName(slot.base);
+  if (slot.read === "single") {
+    if (typeof value === "object" && !Array.isArray(value)) return undefined;
+    return {
+      checked: true,
+      message:
+        `${slot.field} is ${jsonShape(value)}, not a JSON object. The reader runs ` +
+        `${slot.field} = reader.Read<${slot.base}>(...) (${method}), whose StartReadObject ` +
+        `accepts only "{" or null, so this value fails to load. Expected an object of ${expected}.`,
+    };
+  }
+  if (Array.isArray(value)) return undefined;
   return {
     checked: true,
     message:
@@ -632,7 +653,10 @@ export function slotElementIssue(
   method: string,
 ): SlotIssue | undefined {
   const expected = baseName(slot.base);
-  const slotText = `${slot.field} reads List<${slot.base}> elements (${method})`;
+  const slotText =
+    slot.read === "single"
+      ? `${slot.field} is declared ${slot.base} (${method})`
+      : `${slot.field} reads List<${slot.base}> elements (${method})`;
   // ES3ListType.Read takes each element with reader.Read<object>(elementType),
   // which runs ES3Reader.ReadObject<T>. ReadObject calls StartReadObject() first;
   // ES3JSONReader.StartReadObject is ReadNullOrCharIgnoreWhitespace('{'), which
@@ -710,8 +734,21 @@ export function slotElementIssue(
 // leading "__type" selects that reader, otherwise the declared type's reader
 // reads the value. The table therefore must follow the declared type only when no
 // __type comes first.
+//
+// visitRecords checks every slot list (list = 1) and single slot (list = 0) this
+// table names, except where readerSchemas already checks the same field. The
+// workshop project of build 21475384 also uses three ordinary action fields that
+// the first derivation missed, all decompiled for this check:
+// MOD.Item_ToGameFuntionOption.Opts, MOD.Buff_ConvertToGameOption.Opts and
+// MOD.Item_ConvertToGameOption.Opts are List<BaseOption> in items and buffs, and
+// MOD_Data_Door has ConfigFailOpts, ConfigAfterOpts and ConfigBeforeOpts next to
+// the inherited EventData. MOD_Data_Door is read by
+// ES3UserType_MOD_Data_Door.ReadComponent, which reads the three lists as
+// List<BaseOption>.
 // Components whose ES3 reader reads MOD_EventData. Each subclass reader lists
-// the inherited EventData field (ES3UserType_MOD_Data_BaseUnit).
+// the inherited EventData field (ES3UserType_MOD_Data_BaseUnit), and the table
+// below carries that hop for each of them; the room-target collection starts
+// from the same set.
 export const eventActionRoots: ReadonlySet<string> = new Set([
   "MOD_Data_BaseUnit",
   "MOD_Data_Node",
@@ -739,6 +776,7 @@ export const eventActionFields: ReadonlyMap<string, readonly EventActionField[]>
   ["BattleSkillEvent.ReselectTargetOption", [["Checks", "BattleSkillEvent.BattleSkillBaseCheck", 1, 0]]],
   ["BattleSkillEvent.SummonFireVampireSkillOption", [["Opt", "BattleSkillEvent.BattleSkillBaseOption", 0, 0]]],
   ["BattleSkillEvent.TriggerSelectItemEffect", [["Effects", "BattleSkillEvent.BattleSkillBaseOption", 1, 0]]],
+  ["BeforeModuleStartConfig", [["ConfigOpts", "GamePlayEvent.BaseOption", 1, 1], ["ConfigAfterOpts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["CGPrefabData", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["CGStoryData", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["Game.BattleNpcRole", [["Data", "RoleData", 0, 0]]],
@@ -810,7 +848,12 @@ export const eventActionFields: ReadonlyMap<string, readonly EventActionField[]>
   ["GamePlayTag.TouchTriggerConfig", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["GamePlayTag.UseSkillConfig", [["Skill", "GamePlayEvent.DiceCheckOption", 0, 0]]],
   ["HeroRoleData", [["AI", "Game.Role.AI.BattleBaseAI", 0, 0], ["BattleSkills", "Game.SkillData.BattleSkillData", 1, 0], ["StrikeBackSkill", "Game.SkillData.BattleSkillData", 0, 0], ["OverrideConceptTraitEffect", "OverrideConceptTraitEffectData", 0, 0]]],
+  ["Initiative_ConvertToGameOption", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
+  ["ItemOptionData", [["options", "GamePlayEvent.BaseOption", 1, 1]]],
   ["ItemStorageData", [["ConfigGetCallBack", "GamePlayEvent.BaseOption", 1, 1]]],
+  ["MOD.Buff_ConvertToGameOption", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
+  ["MOD.Item_ConvertToGameOption", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
+  ["MOD.Item_ToGameFuntionOption", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["MOD.ResultFuncData", [["GreatSuccessOpts", "GamePlayEvent.BaseOption", 1, 1], ["SuccessOpts", "GamePlayEvent.BaseOption", 1, 1], ["FailOpts", "GamePlayEvent.BaseOption", 1, 1], ["GreatFailOpts", "GamePlayEvent.BaseOption", 1, 1]]],
   ["MOD.ResultTraitFuncData", [["GreatSuccessOpts", "MOD.TraitEvent.BaseTraitOption", 1, 0], ["SuccessOpts", "MOD.TraitEvent.BaseTraitOption", 1, 0], ["FailOpts", "MOD.TraitEvent.BaseTraitOption", 1, 0], ["GreatFailOpts", "MOD.TraitEvent.BaseTraitOption", 1, 0]]],
   ["MOD.SearchConfig", [["SearchTags", "GamePlayTag.TouchTriggerConfig", 1, 0]]],
@@ -823,7 +866,19 @@ export const eventActionFields: ReadonlyMap<string, readonly EventActionField[]>
   ["MOD.TraitEvent.Trait_FilterCheck", [["SceneAddFilter", "Game.BattleRole", 1, 0]]],
   ["MOD.TraitEventData", [["Inherent", "MOD.TraitEvent.BaseTraitOption", 1, 0], ["Triggers", "MOD.TraitEventData.TriggerFunctionData", 1, 0]]],
   ["MOD.TraitEventData.TriggerFunctionData", [["Options", "MOD.TraitEvent.BaseTraitOption", 1, 0]]],
+  ["MOD_Data_BaseUnit", [["EventData", "MOD_EventData", 0, 0]]],
+  ["MOD_Data_Door", [["ConfigFailOpts", "GamePlayEvent.BaseOption", 1, 1], ["ConfigAfterOpts", "GamePlayEvent.BaseOption", 1, 1], ["ConfigBeforeOpts", "GamePlayEvent.BaseOption", 1, 1], ["EventData", "MOD_EventData", 0, 0]]],
+  ["MOD_Data_MapNode", [["EventData", "MOD_EventData", 0, 0], ["OptionsDatas", "MapOptionsData", 1, 0]]],
+  ["MOD_Data_MapNodeUnit", [["OptionsDatas", "MapOptionsData", 1, 0]]],
+  ["MOD_Data_Node", [["EventData", "MOD_EventData", 0, 0]]],
+  ["MOD_Data_Npc", [["EventData", "MOD_EventData", 0, 0]]],
+  ["MOD_Data_TransferMapNode", [["EventData", "MOD_EventData", 0, 0]]],
   ["MOD_EventData", [["Search", "MOD.SearchConfig", 0, 0], ["RelationEvent", "RoleRelationEvent", 0, 0], ["Triggers", "GamePlayEvent.TriggerEvent", 1, 0], ["Tags", "GamePlayTag.TagsConfig", 0, 0]]],
+  ["MOD_Pack_Shop", [["OpenOpt", "GamePlayEvent.BaseOption", 1, 1], ["CloseOpt", "GamePlayEvent.BaseOption", 1, 1], ["TouchRoleOpt", "GamePlayEvent.BaseOption", 1, 1], ["PriceSucOpt", "ShopCheckOptonData", 0, 0], ["PriceFailOpt", "ShopCheckOptonData", 0, 0], ["ItemOptDatas", "ItemOptionData", 1, 0]]],
+  ["MapOptionsData", [["Options", "GamePlayEvent.BaseOption", 1, 1]]],
+  ["ModuleConfig", [["IntroduceConfig", "ModuleIntroduceConfig", 0, 0], ["Shop", "MOD_Pack_Shop", 1, 0]]],
+  ["ModuleIntroduceConfig", [["BeforeStartConfig", "BeforeModuleStartConfig", 0, 0]]],
+  ["ShopCheckOptonData", [["options", "GamePlayEvent.BaseOption", 1, 1]]],
   ["NpcRoleData", [["AI", "Game.Role.AI.BattleBaseAI", 0, 0], ["BattleSkills", "Game.SkillData.BattleSkillData", 1, 0], ["StrikeBackSkill", "Game.SkillData.BattleSkillData", 0, 0], ["OverrideConceptTraitEffect", "OverrideConceptTraitEffectData", 0, 0]]],
   ["OverrideConceptTraitEffectData", [["Records", "OverrideConceptTraitEffectData.OverrideConceptTraitEffectRecord", 1, 0]]],
   ["OverrideConceptTraitEffectData.OverrideConceptTraitEffectRecord", [["OverrideData", "MOD.TraitEventData", 0, 0]]],
@@ -836,3 +891,79 @@ export const eventActionFields: ReadonlyMap<string, readonly EventActionField[]>
   ["RoleSkillOverrideNode", [["ConfigResultFuncs", "MOD.ResultFuncData", 0, 0]]],
   ["TextStoryData", [["Opts", "GamePlayEvent.BaseOption", 1, 1]]],
 ]);
+
+// The reader behind each ordinary action slot above. Each value is the generated
+// ES3 reader class whose ReadObject (or ReadComponent, for the component types)
+// was decompiled to confirm the slot: the switch reads the field as
+// List<BaseOption>, and as BaseOption for the single-object slots (EventActionField
+// list = 0). Types whose reader is already in readerSchemas are absent: that
+// table supplies the same name. Names follow the build, not the type: the nested
+// GamePlayEvent.Check.CheckSwitchOption.SwitchOption is read by
+// ES3UserType_GamePlayEvent_Check_SwitchOption and
+// GamePlayEvent.Record.RecordSwitchOption.RecordSwitchData by
+// ES3UserType_GamePlayEvent_Record_RecordSwitchData.
+export const actionSlotReaders: ReadonlyMap<string, string> = new Map([
+  ["BaseStoryData", "ES3UserType_BaseStoryData.ReadObject"],
+  ["BattleSkillEvent.ConvertToGameOption", "ES3UserType_BattleSkillEvent_ConvertToGameOption.ReadObject"],
+  ["CGPrefabData", "ES3UserType_CGPrefabData.ReadObject"],
+  ["CGStoryData", "ES3UserType_CGStoryData.ReadObject"],
+  ["GamePlayEvent.Check.CheckSwitchOption.SwitchOption", "ES3UserType_GamePlayEvent_Check_SwitchOption.ReadObject"],
+  ["GamePlayEvent.CreateRoleOption", "ES3UserType_GamePlayEvent_CreateRoleOption.ReadObject"],
+  ["GamePlayEvent.DarkDiceCheckOption", "ES3UserType_GamePlayEvent_DarkDiceCheckOption.ReadObject"],
+  ["GamePlayEvent.ExploreOpenAVGOption", "ES3UserType_GamePlayEvent_ExploreOpenAVGOption.ReadObject"],
+  ["GamePlayEvent.Hall.DeleteModuleSaveData", "ES3UserType_GamePlayEvent_Hall_DeleteModuleSaveData.ReadObject"],
+  ["GamePlayEvent.Helper.ListOption", "ES3UserType_GamePlayEvent_Helper_ListOption.ReadObject"],
+  ["GamePlayEvent.Hero.OpenTransferMapPanelOption", "ES3UserType_GamePlayEvent_Hero_OpenTransferMapPanelOption.ReadObject"],
+  ["GamePlayEvent.ModuleClearOption", "ES3UserType_GamePlayEvent_ModuleClearOption.ReadObject"],
+  ["GamePlayEvent.ModuleGamePlay.LookAtRuleModuleMapNode", "ES3UserType_GamePlayEvent_ModuleGamePlay_LookAtRuleModuleMapNode.ReadObject"],
+  ["GamePlayEvent.ModuleGamePlay.SetLightByDistanceTrigger", "ES3UserType_GamePlayEvent_ModuleGamePlay_SetLightByDistanceTrigger.ReadObject"],
+  ["GamePlayEvent.NPC.EnterFightOption", "ES3UserType_GamePlayEvent_NPC_EnterFightOption.ReadObject"],
+  ["GamePlayEvent.NPC.RoleMoveByWayOption", "ES3UserType_GamePlayEvent_NPC_RoleMoveByWayOption.ReadObject"],
+  ["GamePlayEvent.NPC.RoleMoveToRoomOption", "ES3UserType_GamePlayEvent_NPC_RoleMoveToRoomOption.ReadObject"],
+  ["GamePlayEvent.OrderLoopOption", "ES3UserType_GamePlayEvent_OrderLoopOption.ReadObject"],
+  ["GamePlayEvent.RandomOption", "ES3UserType_GamePlayEvent_RandomOption.ReadObject"],
+  ["GamePlayEvent.Record.RecordSwitchOption.RecordSwitchData", "ES3UserType_GamePlayEvent_Record_RecordSwitchData.ReadObject"],
+  ["GamePlayEvent.Record.SaveStageOption", "ES3UserType_GamePlayEvent_Record_SaveStageOption.ReadObject"],
+  ["GamePlayEvent.RoleUsePerformanceStatus", "ES3UserType_GamePlayEvent_RoleUsePerformanceStatus.ReadObject"],
+  ["GamePlayEvent.ShowContent", "ES3UserType_GamePlayEvent_ShowContent.ReadObject"],
+  ["GamePlayEvent.ShowMsgInfoOption", "ES3UserType_GamePlayEvent_ShowMsgInfoOption.ReadObject"],
+  ["GamePlayEvent.Skill.SkillCompareOption", "ES3UserType_GamePlayEvent_Skill_SkillCompareOption.ReadObject"],
+  ["GamePlayEvent.TextParserOption", "ES3UserType_GamePlayEvent_TextParserOption.ReadObject"],
+  ["GamePlayEvent.TimeLine.NpcEachDialogOption.EachData", "ES3UserType_GamePlayEvent_TimeLine_EachData.ReadObject"],
+  ["GamePlayEvent.TimeLine.ScreenBlackSwitchOption", "ES3UserType_GamePlayEvent_TimeLine_ScreenBlackSwitchOption.ReadObject"],
+  ["GamePlayEvent.TimeLine.ShowBlackScreenOption", "ES3UserType_GamePlayEvent_TimeLine_ShowBlackScreenOption.ReadObject"],
+  ["GamePlayEvent.TimeLine.ShowStoryTimePanelOption", "ES3UserType_GamePlayEvent_TimeLine_ShowStoryTimePanelOption.ReadObject"],
+  ["GamePlayEvent.TimeLine.UnBlockOptions", "ES3UserType_GamePlayEvent_TimeLine_UnBlockOptions.ReadObject"],
+  ["GamePlayEvent.TrackInfoData", "ES3UserType_GamePlayEvent_TrackInfoData.ReadObject"],
+  ["GamePlayEvent.TriggerEvent", "ES3UserType_GamePlayEvent_TriggerEvent.ReadObject"],
+  ["GamePlayEvent.WorkShopExtra.CommonWhileOption", "ES3UserType_GamePlayEvent_WorkShopExtra_CommonWhileOption.ReadObject"],
+  ["GamePlayEvent.WorkShopExtra.RandomOptionData", "ES3UserType_GamePlayEvent_WorkShopExtra_RandomOptionData.ReadObject"],
+  ["GamePlayTag.BaseContentData", "ES3UserType_GamePlayTag_BaseContentData.ReadObject"],
+  ["GamePlayTag.ItemTagConfig.UseItemActionData", "ES3UserType_GamePlayTag_UseItemActionData.ReadObject"],
+  ["GamePlayTag.JudgeTagConfig", "ES3UserType_GamePlayTag_JudgeTagConfig.ReadObject"],
+  ["GamePlayTag.LoopDialogConfig", "ES3UserType_GamePlayTag_LoopDialogConfig.ReadObject"],
+  ["GamePlayTag.MoveTagConfig", "ES3UserType_GamePlayTag_MoveTagConfig.ReadObject"],
+  ["GamePlayTag.OnlyTriggerConfig", "ES3UserType_GamePlayTag_OnlyTriggerConfig.ReadObject"],
+  ["GamePlayTag.StorageConfig", "ES3UserType_GamePlayTag_StorageConfig.ReadObject"],
+  ["BeforeModuleStartConfig", "ES3UserType_BeforeModuleStartConfig.ReadObject"],
+  ["Initiative_ConvertToGameOption", "ES3UserType_Initiative_ConvertToGameOption.ReadObject"],
+  ["ItemOptionData", "ES3UserType_ItemOptionData.ReadObject"],
+  ["ItemStorageData", "ES3UserType_ItemStorageData.ReadObject"],
+  ["MapOptionsData", "ES3UserType_MapOptionsData.ReadObject"],
+  ["MOD_Pack_Shop", "ES3UserType_MOD_Pack_Shop.ReadObject"],
+  ["MOD.Buff_ConvertToGameOption", "ES3UserType_MOD_Buff_ConvertToGameOption.ReadObject"],
+  ["MOD.Item_ConvertToGameOption", "ES3UserType_MOD_Item_ConvertToGameOption.ReadObject"],
+  ["MOD.Item_ToGameFuntionOption", "ES3UserType_MOD_Item_ToGameFuntionOption.ReadObject"],
+  ["MOD.TraitEvent.TraitToGameOption", "ES3UserType_MOD_TraitEvent_TraitToGameOption.ReadObject"],
+  ["MOD_Data_Door", "ES3UserType_MOD_Data_Door.ReadComponent"],
+  ["RoleCommonSkillOverrideNode", "ES3UserType_RoleCommonSkillOverrideNode.ReadObject"],
+  ["RoleRelationEvent", "ES3UserType_RoleRelationEvent.ReadObject"],
+  ["RoleRelationNode", "ES3UserType_RoleRelationNode.ReadObject"],
+  ["RoleRelationTransition", "ES3UserType_RoleRelationTransition.ReadObject"],
+  ["ShopCheckOptonData", "ES3UserType_ShopCheckOptonData.ReadObject"],
+  ["TextStoryData", "ES3UserType_TextStoryData.ReadObject"],
+]);
+
+export function actionSlotReader(type: string): string {
+  return actionSlotReaders.get(type) ?? readerSchemas.get(type)?.method ?? `the ES3 reader of ${type}`;
+}

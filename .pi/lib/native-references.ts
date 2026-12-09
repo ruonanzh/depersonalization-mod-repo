@@ -4,11 +4,14 @@ import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { itemEffectiveId } from "./item-id";
 import {
+  actionSlotReader,
   declaredElementTypes,
+  eventActionFields,
   readerSchemas,
   slotElementIssue,
   slotShapeIssue,
   splitTypeName,
+  type ElementSlot,
   type SlotIssue,
 } from "./native-element-types";
 import { buildInConfigs, shippedConfigs } from "../../tools/shipped-configs.ts";
@@ -88,6 +91,10 @@ export function visitRecords(
     const rowType = typeof row.__type === "string" ? splitTypeName(row.__type).name : declaredType;
     const schema = rowType ? readerSchemas.get(rowType) : undefined;
     const declaredFields = rowType ? declaredElementTypes.get(rowType) : undefined;
+    // Ordinary action fields of this row type, from the reader graph in
+    // native-element-types.ts. The table is the same one the room-target
+    // collection walks, so a field that holds actions is a slot here as well.
+    const actionFields = rowType ? eventActionFields.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
       if (schema && !schema.fields.has(key)) continue;
       const slot = schema?.slots.find((entry) => entry.field === key);
@@ -105,8 +112,32 @@ export function visitRecords(
           continue;
         }
       }
+      // A slot the generated reader of this type reads but readerSchemas does
+      // not: its element base is the same GamePlayEvent.BaseOption, and the
+      // declared types below lead the walk into the actions it holds. A field
+      // that readerSchemas already checks is skipped so one element never
+      // produces two reports.
+      const action = actionFields?.find((entry) => entry[0] === key);
+      const checkedBySchema = schema?.slots.some((entry) => entry.field === key && entry.base === "BaseOption");
+      if (action?.[3] === 1 && !checkedBySchema) {
+        const actionSlot: ElementSlot = { field: key, base: "BaseOption", read: action[2] ? "list" : "single" };
+        const method = actionSlotReader(rowType!);
+        const shape = slotShapeIssue(child, actionSlot, method);
+        if (shape) onSlotIssue?.(shape, path + "." + key);
+        if (action[2] && Array.isArray(child)) {
+          child.forEach((element, i) => {
+            const issue = slotElementIssue(element, actionSlot, method);
+            if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
+          });
+        } else if (!action[2] && child && typeof child === "object" && !Array.isArray(child)) {
+          const issue = slotElementIssue(child, actionSlot, method);
+          if (issue) onSlotIssue?.(issue, path + "." + key);
+        }
+      }
       if (child && typeof child === "object") {
-        walk(child, path + "." + key, declaredFields?.[key]);
+        // The action table names the declared type of the fields it reads, so a
+        // row the editor wrote without __type still reaches its own reader.
+        walk(child, path + "." + key, declaredFields?.[key] ?? action?.[1]);
       }
     }
   }

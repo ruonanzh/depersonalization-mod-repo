@@ -573,6 +573,15 @@ export const readerSchemas: ReadonlyMap<string, ReaderSchema> = new Map([
 // narrow the map value to the union of the eleven objects and stop matching
 // Readonly<Record<string, string>> (TS2322).
 const declaredElementRows: readonly (readonly [string, Readonly<Record<string, string>>])[] = [
+  // These component readers load Trans_Nodes as List<GameObject>. The GameObject
+  // reader reads children recursively and chooses each component by its own type.
+  ["MOD_Data_BaseUnit", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["MOD_Data_Door", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["MOD_Data_MapNode", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["MOD_Data_Node", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["MOD_Data_Npc", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["MOD_Data_TransferMapNode", { Trans_Nodes: "UnityEngine.GameObject" }],
+  ["UnityEngine.GameObject", { children: "UnityEngine.GameObject" }],
   ["GamePlayEvent.BranchContent", { Contents: "GamePlayEvent.ShowContent" }],
   ["GamePlayEvent.DiceCheckOption", { ConfigResultFuncs: "MOD.ResultFuncData" }],
   ["GamePlayEvent.Event.CheckSelectOption", { ResultData: "MOD.ResultFuncData" }],

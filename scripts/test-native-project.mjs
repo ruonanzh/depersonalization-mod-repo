@@ -278,9 +278,10 @@ test("ending collection uses the scoped definition and allows several routes to 
     ClearText: { Datas: prose.map(loc) },
   });
   const clear = async (...actions) => {
-    const doc = parseEs3(roomText);
-    doc.Design.value.Opts = actions;
-    write(parent, room, JSON.stringify(doc).replaceAll("“", "\\“").replaceAll("”", "\\”"));
+    write(parent, room, eventRoomText("WaitingRoom", [{
+      __type: "GamePlayTag.GameTag,Assembly-CSharp",
+      Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: actions },
+    }]));
     return run("validate_mod", cwd, parent);
   };
   const cold = ending("遗嘱", ["工钱", "到账。"]);
@@ -1067,6 +1068,41 @@ test("conversion records in buff, item and magic tables check their Opts as Base
     const restored = await run("validate_mod", cwd, parent);
     assert.equal(restored.details.ok, true, file + ": " + output(restored));
   }
+});
+
+test("skipped fields hide references but Trans_Nodes children expose their component actions", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const grant = { __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp", Ids: [2147483175] };
+  const condition = { __type: "RecordCheck,Assembly-CSharp" };
+  const parser = { __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "", List: [], OptLines: [] };
+  const doc = JSON.parse(eventRoomText("WaitingRoom", [{
+    __type: "GamePlayTag.GameTag,Assembly-CSharp",
+    Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [parser] },
+  }]));
+  const node = doc.Design.value.children[0].children[0].components[1];
+  const actions = [];
+  const component = {
+    __type: "MOD_Data_Node,Assembly-CSharp", EventData: { Triggers: [{ ConfigFuncs: actions }] },
+  };
+  node.Trans_Nodes = [{ children: [{ children: [{ components: [component] }] }] }];
+  const validate = async () => {
+    write(parent, room, JSON.stringify(doc));
+    return (await run("validate_mod", cwd, parent)).details;
+  };
+  const baseline = await validate();
+  doc.Design.value.Opts = [grant];
+  const text = node.EventData.Tags.Tags[0].Config.Opts[0];
+  text.Ignored = { __type: "GamePlayEvent.RandomOption,Assembly-CSharp", ConfigOpts: [condition, grant] };
+  assert.deepEqual(await validate(), baseline);
+  actions.push(condition, grant);
+  const result = await validate();
+  const field = "Trans_Nodes[0].children[0].children[0].components[0].EventData.Triggers[0].ConfigFuncs";
+  assert.ok(result.errors.some(error => error.includes(field + "[0]") && error.includes("RecordCheck")));
+  const grants = result.references.filter(ref => ref.id === grant.Ids[0]);
+  assert.equal(grants.length, 1);
+  assert.ok(grants[0].source.endsWith("." + field + "[1].Ids[0]"));
+  actions.length = 0;
+  assert.deepEqual(await validate(), baseline);
 });
 
 // GamePlayEvent.TextParserOption.ParseScript splits Content, stores the parsed

@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { itemEffectiveId } from "./item-id";
+import { readerChildFields } from "./native-reader-fields";
 import {
   actionSlotReader,
   declaredElementTypes,
@@ -78,32 +79,29 @@ export function visitRecords(
   visit: (row: Row, path: string) => void,
   onSlotIssue?: (issue: SlotIssue, path: string) => void,
 ) {
-  // The two readers in native-element-types.ts skip properties that are not in
-  // their switch, so actions behind those properties never reach the game.
-  function walk(value: unknown, path: string, declaredType?: string, readable = true) {
+  function walk(value: unknown, path: string, declaredType?: string) {
     if (!value || typeof value !== "object") return;
     if (Array.isArray(value)) {
-      value.forEach((child, i) => walk(child, path + "[" + i + "]", declaredType, readable));
+      value.forEach((child, i) => walk(child, path + "[" + i + "]", declaredType));
       return;
     }
     const row = value as Row;
     visit(row, path);
-    const rowType = typeof row.__type === "string" ? splitTypeName(row.__type).name : declaredType;
+    const type = typeof row.__type === "string" ? splitTypeName(row.__type).name : declaredType;
+    // Room load keys store UnityEngine.GameObject under its short ES3 type name.
+    const rowType = type === "GameObject" ? "UnityEngine.GameObject" : type;
     const schema = rowType ? readerSchemas.get(rowType) : undefined;
+    const children = rowType ? readerChildFields.get(rowType) : undefined;
     const declaredFields = rowType ? declaredElementTypes.get(rowType) : undefined;
     // Ordinary action fields of this row type, from the reader graph in
     // native-element-types.ts. The table is the same one the room-target
     // collection walks, so a field that holds actions is a slot here as well.
     const actionFields = rowType ? eventActionFields.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
-      if (schema && !schema.fields.has(key)) continue;
-      // A field the reader does not declare never reaches the game, so an
-      // action behind it is not executed and must not be checked.
-      const read = readable && (schema ? true : actionFields
-        ? actionFields.some((entry) => entry[0] === key) || declaredFields?.[key] !== undefined
-        : true);
+      // Skip the entire subtree before either slot checks or the reference visitor can see it.
+      if (schema ? !schema.fields.has(key) : children && !children.includes(key)) continue;
       const slot = schema?.slots.find((entry) => entry.field === key);
-      if (slot && read) {
+      if (slot) {
         // The list itself first, then each element the reader takes from it.
         const shape = slotShapeIssue(child, slot, schema!.method);
         if (shape) onSlotIssue?.(shape, path + "." + key);
@@ -112,7 +110,7 @@ export function visitRecords(
             const location = path + "." + key + "[" + i + "]";
             const issue = slotElementIssue(element, slot, schema!.method);
             if (issue) onSlotIssue?.(issue, location);
-            walk(element, location, undefined, read);
+            walk(element, location);
           });
           continue;
         }
@@ -124,7 +122,7 @@ export function visitRecords(
       // produces two reports.
       const action = actionFields?.find((entry) => entry[0] === key);
       const checkedBySchema = schema?.slots.some((entry) => entry.field === key && entry.base === "BaseOption");
-      if (action?.[3] === 1 && !checkedBySchema && read) {
+      if (action?.[3] === 1 && !checkedBySchema) {
         const actionSlot: ElementSlot = { field: key, base: "BaseOption", read: action[2] ? "list" : "single" };
         const method = actionSlotReader(rowType!);
         const shape = slotShapeIssue(child, actionSlot, method);
@@ -142,11 +140,21 @@ export function visitRecords(
       if (child && typeof child === "object") {
         // The action table names the declared type of the fields it reads, so a
         // row the editor wrote without __type still reaches its own reader.
-        walk(child, path + "." + key, declaredFields?.[key] ?? action?.[1], read);
+        walk(child, path + "." + key, declaredFields?.[key] ?? action?.[1]);
       }
     }
   }
-  walk(value, path);
+  // At the document root, ES3 stores the declared type on the load-key wrapper.
+  // Only its value is an instance of that type.
+  for (const [key, entry] of Object.entries(object(value) ?? {})) {
+    const wrapper = object(entry);
+    if (wrapper && Object.hasOwn(wrapper, "value")) {
+      const type = typeof wrapper.__type === "string" ? splitTypeName(wrapper.__type).name : undefined;
+      walk(wrapper.value, path + "." + key + ".value", type);
+    } else {
+      walk(entry, path + "." + key);
+    }
+  }
 }
 
 function dataRecord(es3?: Row) {

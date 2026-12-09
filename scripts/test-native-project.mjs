@@ -1131,6 +1131,25 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const speechOption = speech("影山姬：\r\n核电池？", "核电池？");
   const alignedSpeech = await validate(speechOption);
   assert.equal(alignedSpeech.details.ok, true, output(alignedSpeech));
+
+  // A field the reader does not declare never reaches the game, so an action
+  // there is not executed and must not be reported. The same element in the
+  // reader's OptLines is reported.
+  const skippedAction = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "影山姬：\r\n核电池？",
+    List: [dialogLine("影山姬：", "核电池？")], OptLines: [dialogue("核电池？", false, "影山姬")],
+    Ignored: { __type: "GamePlayEvent.DiceCheckOption,Assembly-CSharp",
+      ConfigResultFuncs: { SuccessOpts: [{ __type: "RecordCheck,Assembly-CSharp" }] } },
+  };
+  const skipped = await validate(skippedAction);
+  assert.equal(skipped.details.ok, true, output(skipped));
+  const badOptLine = {
+    __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "", List: [],
+    OptLines: [{ __type: "RecordCheck,Assembly-CSharp" }],
+  };
+  const reportedBadAction = await validate(badOptLine);
+  assert.equal(reportedBadAction.details.errors.length, 1, output(reportedBadAction));
+  assert.match(output(reportedBadAction), /OptLines\[0\]: element __type "RecordCheck,Assembly-CSharp" is a BaseBranchCheck type, not the expected GamePlayEvent\.BaseOption/);
   speechOption.Content = "影山姬：\r\n核电池在哪里？";
   const staleLine = await validate(speechOption);
   assert.equal(staleLine.details.errors.length, 1, output(staleLine));

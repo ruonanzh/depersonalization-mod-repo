@@ -9,7 +9,7 @@
 | 任务链与房间事件 | 原版 `GameModules/KASENDELADEHEISEJIANIANHUA/ModuleForm.txt` 的 `TaskChainConfigs`；同一模组的 `Room/BENZHAIDIWAIJING.txt` 以 `ChainKey`、`NodeKey` 引用任务节点 |
 | 参考工程 | `ExtraUGCProject/3149119351`（《诡舰迷踪》）和 `ExtraUGCProject/3098816861`（《天空尽头的来客》） |
 
-**打开工程。** 在游戏内置编辑器里选择包含 `Project_Depersonal` 的文件夹。模块配置位于工程内的 `Assets/Resources/Config/GameModules/<模块键>/ModuleForm.txt`。房间位于同一模块的 `Room/` 下。单独添加表数据的作品可以没有剧情模块。
+**打开工程。** 在游戏内置编辑器里选择包含 `Project_Depersonal` 的文件夹。模块配置位于 `Project_Depersonal/Assets/Resources/Config/GameModules/<模块目录>/ModuleForm.txt`。中文模块键可能对应拼音目录，查找时核对实际目录和表单里的 `Module.value.ModuleKey`。房间位于表单同级的 `Room/` 下。单独添加表数据的作品可以没有剧情模块。
 
 **读取对白。** 房间保存为 Easy Save 3（ES3）文本。随包《诡舰迷踪》的 `Room/CHUANSUOJICANGNEI.txt` 含带反斜杠的中文引号。查看或修改对白时，保留未知字段、类型信息和已有转义。严格 JSON 解析器报错时用游戏读取结果核对。
 
@@ -17,13 +17,13 @@
 
 ## 按制作问题查原件
 
-`validate_mod` 按表检查原生加载键。法术和特质需要 `Data.value`。查职业起始物品、发放或扣除物品、特质习得法术和解锁伙伴时，工具按对应表的记录 ID 核对当前工程、游戏本体和已识别的随包工程。匹配的引用方和目标文件在结果的 `details.references` 中。原件无法读取且当前工程也无法确认目标时，结果为 `PARTIAL`。
+调用 `validate_mod` 时，`modDir` 填包含 `Project_Depersonal` 的父目录，例如 `your_mods/night_train`。工具按表检查原生加载键，法术和特质等表使用 `Data.value`。查物品和法术引用时，工具按各表的有效 ID 核对工程、本体和已识别的随包记录。工具结果的 `details.references` 列出引用位置和已匹配的目标文件。
 
 **读校验结果。** `FAIL` 表示找到可定位的问题。动作或条件放错位置时，工具写出文件、字段路径、下标和预期类型。`PARTIAL` 表示有项目未核对。先按工具提示检查资料和游戏路径，再重跑。
 
 **核对引用。** 任务节点、房间和结算动作按所属模块核对。伙伴解锁使用模块键和结局键。改结局的显示标题时，保留已有结局键，再核对引用与本地化。
 
-**结局收录。** 工具在同一语言下比较可收录结局的解析标题。结局文本或键不同、标题相同时，工具指出两处位置。仅供读档的结算不参与标题比较。相同结局从多个入口触发、或同一段文字分成不同页，均可通过这一项。
+**结局收录冲突。** 按诊断中的两处动作检查同一语言下的实际显示标题。若两条路线各自收录不同结局，把其中一个标题改成可区分的名称，并保留原结局键。
 
 排查读取器规则、拼音表和回归基线时，见[校验器维护](../scripts/validator-maintenance.md)。
 

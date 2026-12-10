@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Write } from "./copy-room";
+import { readAssetConfig, registeredResource } from "./editor-assets";
 import { fieldText, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
@@ -9,27 +10,6 @@ type Change = { field: string; expectedValue: string; newValue: string };
 type Field = "name" | "portrait" | "model";
 type Resource = { type: number } | "named-model";
 const binding = /^investigator\.(0|[1-9][0-9]{0,9})\.(name|portrait|model)$/;
-const legacyLists: Record<number, string> = { 1001: "HeadIconResUnitDatas", 10002: "RoleModelUnitDatas" };
-
-async function readConfig(file: string) {
-  try {
-    return parseEs3(await readFile(file, "utf8"));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-}
-
-async function registeredResource(roots: string[], type: number, key: string) {
-  for (const root of roots) {
-    const contents = await readConfig(join(root, "InternalConfigure.txt"));
-    const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
-    const map = object(registry?.ResourceMap);
-    const list = map && Object.keys(map).length ? map[type] : registry?.[legacyLists[type]];
-    if (Array.isArray(list) && list.some(entry => object(entry)?.Key === key && typeof object(entry)?.Path === "string"))
-      return true;
-  }
-  return false;
-}
 
 async function registeredModel(roots: string[], key: string) {
   for (const root of roots) {
@@ -45,7 +25,7 @@ async function registeredModel(roots: string[], key: string) {
     const preferred = `${key}.txt`;
     filenames.sort((left, right) => Number(right === preferred) - Number(left === preferred));
     for (const filename of filenames) {
-      const data = await readConfig(join(table, filename));
+      const data = await readAssetConfig(join(table, filename));
       if (object(object(data?.Data)?.value)?.ModelName === key) return true;
     }
   }

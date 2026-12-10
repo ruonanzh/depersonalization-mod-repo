@@ -250,13 +250,15 @@ const makeField = (field, value, expectedValue, binding = "") => ({
 const nameField = makeField(directField, "老太太\n", prefill);
 const descriptionField = makeField("npc.900301.description", "Original description", undefined, "true");
 const portraitField = { ...makeField("investigator.420.portrait", "portrait-a"), type: "select-one" };
-panel.querySelectorAll = (selector) => selector.includes("input[name]") ? [nameField, descriptionField, portraitField] : [];
+const partnerPortrait = { ...makeField("partner.720103.portrait", "portrait-a"), type: "select-one" };
+panel.querySelectorAll = (selector) => selector.includes("input[name]") ? [nameField, descriptionField, portraitField, partnerPortrait] : [];
 message({ type: "editor:init", writable: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
 const annotatedOverview = host.withBlock(originalPage, [note], { demo: "old feedback" });
 await respond(annotatedOverview, "home-npc-v1");
 assert.equal(nameField.button?.textContent, "Check and save", "the field is saved with its own button");
 assert.equal(descriptionField.button?.textContent, "Check and save");
 assert.equal(portraitField.button?.textContent, "Check and save", "the investigator portrait selection has its own save button");
+assert.equal(partnerPortrait.button?.textContent, "Check and save", "the partner portrait selection has its own save button");
 nameField.value = exact;
 descriptionField.value = "Local unsent draft";
 const saveField = nameField.button.listeners.get("click");

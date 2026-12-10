@@ -1,7 +1,7 @@
 import { copyFile, link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { planInvestigatorFields } from "./apply-investigator-fields";
-import { planNpcFields, type NpcFieldChange } from "./apply-npc-fields";
+import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { readState } from "./game-paths";
@@ -39,7 +39,7 @@ function readPageState(source: string, id: string) {
     const json = JSON.stringify(next).replaceAll("<", "\\u003c");
     return Buffer.from(source.slice(0, start) + json + source.slice(end));
   }
-  return { data, saved, encode, changes: request.changes as NpcFieldChange[] };
+  return { data, saved, encode, changes: request.changes as ProfileFieldChange[] };
 }
 
 async function stageProject(parent: string, lock: string, entries: ProjectEntry[], writes: Write[]) {
@@ -109,14 +109,15 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
       const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
       const firstField = state.changes?.[0]?.field;
+      const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const plan = typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
-        : await planNpcFields(parent, paths, state.changes);
+        : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       for (const { file, rows } of plan.workbookChecks) {
-        const [, ...actual] = await readEndingWorkbook(join(stage, file));
-        if (actual.length !== rows.size || actual.some(([key, value]) => rows.get(key) !== value))
-          throw new Error("NPC_VALIDATION_FAILED: Chinese localization does not round-trip.");
+        const actual = await readEndingWorkbook(join(stage, file));
+        if (JSON.stringify(actual) !== JSON.stringify(rows))
+          throw new Error(`${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
       }
       const report = await validateProject(lock, await projectTree(lock), undefined,
         game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);

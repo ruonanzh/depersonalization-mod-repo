@@ -10,12 +10,18 @@ function xmlText(value: string) {
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\r", "&#13;");
 }
 
-// This writer only creates the simple two-column workbook owned by the NPC tool.
-export function npcLocalizationWorkbook(translations: ReadonlyMap<string, string>): Buffer {
-  const rows = [["Key", "Chinese"], ...translations];
-  const sheet = rows.map((_, index) => {
+function columnName(index: number): string {
+  const letter = String.fromCharCode(65 + index % 26);
+  return index < 26 ? letter : columnName(Math.floor(index / 26) - 1) + letter;
+}
+
+// Workbooks owned by the editor use a single rectangular worksheet.
+export function profileLocalizationWorkbook(rows: readonly (readonly string[])[]): Buffer {
+  const columns = rows[0].length;
+  const sheet = rows.map((values, index) => {
     const row = index + 1;
-    return `<row r="${row}"><c r="A${row}" t="s"><v>${2 * index}</v></c><c r="B${row}" t="s"><v>${2 * index + 1}</v></c></row>`;
+    const cells = values.map((_, col) => `<c r="${columnName(col)}${row}" t="s"><v>${columns * index + col}</v></c>`).join("");
+    return `<row r="${row}">${cells}</row>`;
   }).join("");
   const strings = rows.flat().map(value => `<si><t xml:space="preserve">${xmlText(value)}</t></si>`).join("");
   const parts = {
@@ -23,7 +29,7 @@ export function npcLocalizationWorkbook(translations: ReadonlyMap<string, string
     "_rels/.rels": `<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${officeRelationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `<workbook xmlns="${main}" xmlns:r="${officeRelationships}"><sheets><sheet name="Chinese" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${officeRelationships}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${officeRelationships}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": `<worksheet xmlns="${main}"><dimension ref="A1:B${rows.length}"/><sheetData>${sheet}</sheetData></worksheet>`,
+    "xl/worksheets/sheet1.xml": `<worksheet xmlns="${main}"><dimension ref="A1:${columnName(columns - 1)}${rows.length}"/><sheetData>${sheet}</sheetData></worksheet>`,
     "xl/sharedStrings.xml": `<sst xmlns="${main}">${strings}</sst>`,
   };
 

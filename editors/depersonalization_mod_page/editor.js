@@ -14,6 +14,7 @@ const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_
 const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/\\]+\/(?:name|description)|clue\/[^/\\]+\/(?:name|description))$/u;
 const MODULE_FIELD = /^module\/[^/\\]+\/(?:name|description|ending\/[^/\\]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
+const CAREER_FIELD = /^career\.(?:0|[1-9]\d{0,9})\.(?:name|description|baseItems)$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -234,6 +235,8 @@ async function showPage(name, status, readBound = false) {
 function isFieldControl(element, field) {
   if (element.getAttribute("data-field-binding") === null) return false;
   if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
+  if (CAREER_FIELD.test(field)) return field.endsWith(".baseItems") ? element.type === "select-multiple" || element.type === "select-one"
+    : element.type === "textarea" || element.type === "text";
   if (MAP_FIELD.test(field)) return /\/[xy]$/.test(field)
     ? element.type === "number" || element.type === "text" : element.type === "select-one";
   if (!BOUND_FIELD.test(field)) return false;
@@ -265,12 +268,19 @@ function setFieldValue(control, value) {
     return;
   }
   try {
-    const pairs = JSON.parse(value);
-    if (!Array.isArray(pairs)) return;
-    const selected = new Set(pairs.map(pair => JSON.stringify(pair)));
+    const values = JSON.parse(value);
+    if (!Array.isArray(values)) return;
+    const selected = new Map();
+    for (const entry of values) {
+      const key = JSON.stringify(entry);
+      selected.set(key, (selected.get(key) ?? 0) + 1);
+    }
     for (const option of control.options) {
       try {
-        option.selected = selected.has(JSON.stringify(JSON.parse(option.value)));
+        const key = JSON.stringify(JSON.parse(option.value));
+        const remaining = selected.get(key) ?? 0;
+        option.selected = remaining > 0;
+        if (option.selected) selected.set(key, remaining - 1);
       } catch {
         option.selected = false;
       }
@@ -284,10 +294,10 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field)) continue;
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
-    if (field.endsWith(".endings") && control.type === "select-one") {
+    if ((field.endsWith(".endings") || CAREER_FIELD.test(field) && field.endsWith(".baseItems")) && control.type === "select-one") {
       control.multiple = true;
       // A single select can auto-select the first option without a selected attribute.
       for (const option of control.options) option.selected = option.defaultSelected;
@@ -329,6 +339,10 @@ function syncFieldValues(edits) {
   }
   for (const label of page.querySelectorAll("[data-module-label]")) {
     const item = boundFields.get(label.dataset.moduleLabel);
+    if (item) label.textContent = item.expectedValue;
+  }
+  for (const label of page.querySelectorAll("[data-career-label]")) {
+    const item = boundFields.get(label.dataset.careerLabel);
     if (item) label.textContent = item.expectedValue;
   }
 }

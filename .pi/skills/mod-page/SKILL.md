@@ -57,6 +57,7 @@ description: '玩家选择或比较方案、需要机制说明，以及模组制
 - **NPC。** 总页涉及 NPC 时，按 [character-design](../character-design/SKILL.md) 制作人物区。
 - **可选调查员形象。** 涉及可选调查员形象时，按 [investigator-design](../investigator-design/SKILL.md) 制作编辑区。
 - **伙伴。** 涉及伙伴时，按 [partner-design](../partner-design/SKILL.md) 制作编辑区。
+- **职业。** 涉及职业时，按 [career-design](../career-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **任务与线索。** 涉及任务与线索时，按 [quest-design](../quest-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **道具。** 有道具时，逐个列出可编辑的名字、描述和类型。提供「普通／神话」选择，按 `ItemData.IsMythical` 从 `ItemAttrValue` 是否含 `EItemAttr.Mythical` 取当前值。切换时只增删这一个属性。道具、武器、装备属于另一字段 `ItemType`，需要展示时单列。
 - **事件流程图。** 从开场画到每个结局，用箭头连接房间、互动与条件分支。标出可选路线、重复互动和各分支汇合的位置。只有一个结局就画一个。用离线可见的静态图，逐条核对分支能从开场走到对应节点。成品缺少开场或结局时标明未完成。

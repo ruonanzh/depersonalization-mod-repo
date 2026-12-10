@@ -1,0 +1,62 @@
+import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { basename, dirname, join, resolve } from "node:path";
+
+const [filename, streamingAssets, ...extra] = process.argv.slice(2);
+const file = filename && resolve(filename);
+if (!file || !file.endsWith(".txt") || basename(dirname(file)) !== "Career" || basename(dirname(dirname(file))) !== "Game") {
+  console.error("Usage: node tools/list-career-fields.mjs <Game/Career/record.txt> [StreamingAssets] [item-id ...]");
+  process.exit(1);
+}
+
+const hooks = registerHooks({ resolve(specifier, context, next) {
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
+} });
+const { careerDefinitions } = await import("../.pi/lib/apply-career-fields.ts");
+const { readAssetConfig } = await import("../.pi/lib/editor-assets.ts");
+const { readEs3Int32 } = await import("../.pi/lib/es3.ts");
+const { itemEffectiveId } = await import("../.pi/lib/item-id.ts");
+const { recordPath, tableRecordPaths } = await import("../.pi/lib/native-data.ts");
+hooks.deregister();
+
+const data = careerDefinitions(await readFile(file, "utf8"));
+const config = dirname(dirname(dirname(file)));
+const roots = [[config, "project"], ...(streamingAssets ? [[resolve(streamingAssets), "game"]] : [])];
+const itemIds = new Set(data.baseItems ?? []);
+for (const arg of extra) {
+  const id = readEs3Int32(arg);
+  if (!id.ok) throw new Error(`CAREER_ITEM_ID_INVALID: ${arg}.`);
+  itemIds.add(id.value);
+}
+const items = new Map();
+for (const [root, source] of roots) {
+  const remaining = new Set([...itemIds].filter(id => !items.has(id)));
+  if (!remaining.size) break;
+  const seen = new Set();
+  async function add(candidate) {
+    if (!candidate || seen.has(candidate)) return;
+    seen.add(candidate);
+    const entry = (await readAssetConfig(candidate))?.Data;
+    const item = entry?.value;
+    if (!item || (item.__type ?? entry.__type) !== "MOD.ItemData,Assembly-CSharp") return;
+    const id = itemEffectiveId(item);
+    if (remaining.delete(id)) items.set(id, { id, name: item.ItemName?.InputText ?? "", source });
+  }
+  for (const id of remaining) await add(recordPath(root, "Item", String(id)));
+  if (remaining.size) for (const candidate of tableRecordPaths(root, "Item")) {
+    await add(candidate);
+    if (!remaining.size) break;
+  }
+}
+
+const skillNames = new Map();
+for (const [root] of roots) {
+  const global = await readAssetConfig(join(root, "Game/MOD_GlobalData.txt"));
+  for (const skill of global?.GlobalData?.value?.Skills ?? [])
+    if (!skillNames.has(skill.Id)) skillNames.set(skill.Id, skill.Name?.InputText ?? "");
+}
+const skills = ids => ids?.map(id => ({ id, name: skillNames.get(id) ?? "" }));
+console.log(JSON.stringify({ ...data,
+  itemOptions: [...itemIds].map(id => items.get(id) ?? { id, name: "", source: null }),
+  skillMinimums: skills(data.skillIdsAtLeast), careerSpecialities: skills(data.skillIdsAtMost),
+}, null, 2));

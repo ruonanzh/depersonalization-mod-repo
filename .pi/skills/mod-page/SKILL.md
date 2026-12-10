@@ -51,7 +51,9 @@ description: '玩家选择或比较方案、需要机制说明，以及模组制
 
 ## 探索团的方案页和成品页
 
-方案页用当前设计稿，成品页从本次工程读取。总页保留作品信息、开场到结局的流程图和房间目录。探索房按 [room-design](../room-design/SKILL.md) 制作独立 HTML。文字房按 [text-room-design](../text-room-design/SKILL.md) 制作独立 HTML。区域地图按 [map-design](../map-design/SKILL.md) 制作独立 HTML。目录逐房写房名、玩法摘要和可点击的房间页链接。总页与房间页放在同一 .preview 目录，链接用相对文件名，例如 href="room-TailorShop.modpage.html"。交付前核对每个链接的文件和返回入口。房间字段只在对应房间页编辑。
+全新方案用当前设计稿。已有工程或参考工程时，从本次采用的房间记录读取流程图上的按钮文字，有简体中文本地化时取当前译文。流程图和房间页复用同一次读取的文字，交付前逐项核对。成品页从本次工程读取。
+
+总页保留作品信息、开场到结局的流程图和房间目录。探索房按 [room-design](../room-design/SKILL.md) 制作独立 HTML。文字房按 [text-room-design](../text-room-design/SKILL.md) 制作独立 HTML。区域地图按 [map-design](../map-design/SKILL.md) 制作独立 HTML。目录逐房写房名、玩法摘要和可点击的房间页链接。总页与房间页放在同一 .preview 目录，链接用相对文件名，例如 href="room-TailorShop.modpage.html"。交付前核对每个链接的文件和返回入口。房间字段只在对应房间页编辑。
 
 - **模块与结局。** 涉及模块与结局时，按 [module-design](../module-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **NPC。** 总页涉及 NPC 时，按 [character-design](../character-design/SKILL.md) 制作人物区。
@@ -110,7 +112,7 @@ description: '玩家选择或比较方案、需要机制说明，以及模组制
 
 在聊天中发送页面前，从工作区根目录按准备发送的路径回读文件。把回读成功的实际路径原样用作 Markdown 链接目标，保留开头的 `your_mods/`、本次绑定的目录名、`.preview/` 和实际文件名。总页与房间页互相跳转、房间页之间跳转时，HTML 的 `href` 使用同目录的相对文件名。
 
-- 交付方案页时，请玩家在 app 面板里选择或批注，再点击「发送给 Agent」。
+- 第一次交付方案页，就把已回读的实际文件路径写成普通 Markdown 链接，链接文字用「查看方案」。保留 `your_mods/`，再请玩家打开页面选择或批注，并点击「发送给 Agent」。
 - 交付成品时，直接链接刚核对的成品小结，链接文字写明作品名称和「成品小结」。保留原方案页供回看。
 
 ## 读取反馈并修改页面

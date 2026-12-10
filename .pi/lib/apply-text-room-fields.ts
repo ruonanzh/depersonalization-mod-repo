@@ -1,19 +1,15 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
-import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
-import { readEndingWorkbook } from "./ending-xlsx";
+import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
-import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 import { object } from "./room-design";
 
 type Row = Record<string, unknown>;
 type FieldKind = "button" | "dialogue" | "narration";
-type Translation = Map<string, string>;
 const textRoom = "TextRoomConfig,Assembly-CSharp";
 const fieldPattern = /^textroom\/([^/]+)\/([^/]+)\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+$/u;
 
@@ -72,10 +68,8 @@ export async function planTextRoomFields(parent: string, paths: Set<string>, cha
   }
 
   const writes: Write[] = [];
-  const workbookChecks: { file: string; rows: string[][] }[] = [];
-  const additions = new Map<string, Map<string, Translation>>();
+  const localization = localizedPageWorkbooks(root, paths, "text-room");
   const receipts: { field: string; after: string }[] = [];
-  let translations: Awaited<ReturnType<typeof loadLocalizationIndex>> | undefined;
   for (const [path, room] of rooms) {
     const file = join(root, path);
     const previous = await readFile(file);
@@ -92,26 +86,8 @@ export async function planTextRoomFields(parent: string, paths: Set<string>, cha
       receipts.push({ field: change.field, after: change.newValue });
       if (field.text === change.newValue) continue;
 
-      const key = change.newValue ? "dp_text_room_" + createHash("sha256")
-        .update(JSON.stringify([change.field, change.newValue])).digest("hex").slice(0, 32) : "";
-      if (key) {
-        translations ??= await loadLocalizationIndex(root, configDir, paths);
-        if (translations.unreadable.length)
-          throw new Error(`TEXT_ROOM_LOCALIZATION_UNREADABLE: ${translations.unreadable.join(", ")}.`);
-        const oldKey = typeof field.slot.TarKey === "string" && field.slot.TarKey || inputTextKey(field.text);
-        const old = translations.rowIndex.get(translationIdentity(oldKey, ""));
-        const values = new Map(old?.values ?? []);
-        values.delete("Characteristic");
-        values.set("Chinese", change.newValue);
-        const saved = translations.rowIndex.get(translationIdentity(key, ""));
-        if (old?.ambiguous || saved?.ambiguous || (saved && [...values].some(([lang, value]) => (saved.values.get(lang) ?? "") !== value)))
-          throw new Error(`TEXT_ROOM_LOCALIZATION_CONFLICT: ${change.field}.`);
-        if (!saved) {
-          const workbook = `${configDir}/GameModules/Localization_TextRoom_${room.module}.xlsx`;
-          if (!additions.has(workbook)) additions.set(workbook, new Map());
-          additions.get(workbook)!.set(key, values);
-        }
-      }
+      const workbook = `${configDir}/GameModules/Localization_TextRoom_${room.module}.xlsx`;
+      const key = await localization.add(workbook, change.field, field.text, change.newValue, field.slot.TarKey);
       const updated = document.revise(field.slot, { InputText: change.newValue, TarKey: key });
       patches.push({ span, patch: document.encode(updated) });
     }
@@ -124,21 +100,6 @@ export async function planTextRoomFields(parent: string, paths: Set<string>, cha
     writes.push({ file, bytes: Buffer.from(next), previous });
   }
 
-  for (const [path, rowsToAdd] of additions) {
-    const cache = posix.basename(path, ".xlsx") + "_OnlyLoad.txt";
-    if (paths.has(posix.join(configDir, cache)) || paths.has(posix.join(posix.dirname(path), cache)))
-      throw new Error("TEXT_ROOM_LOCALIZATION_UNSUPPORTED: The text-room workbook has an active localization cache.");
-    const file = join(root, path);
-    const previous = paths.has(path) ? await readFile(file) : undefined;
-    const rows = previous ? await readEndingWorkbook(file) : [["Key", "Chinese"]];
-    if (previous && (rows[0]?.[0] !== "Key" || rows[0][1] !== "Chinese" || !profileLocalizationWorkbook(rows).equals(previous)))
-      throw new Error("TEXT_ROOM_LOCALIZATION_UNSUPPORTED: The text-room workbook contains external changes.");
-    const [oldHeader, ...oldRows] = rows;
-    const header = [...new Set([...oldHeader, ...Array.from(rowsToAdd.values()).flatMap(values => [...values.keys()])])];
-    const next = [header, ...oldRows.map(row => header.map((_, i) => row[i] ?? "")),
-      ...Array.from(rowsToAdd, ([key, values]) => [key, ...header.slice(1).map(lang => values.get(lang) ?? "")])];
-    writes.push({ file, bytes: profileLocalizationWorkbook(next), previous });
-    workbookChecks.push({ file: path, rows: next });
-  }
-  return { changes: receipts, writes, overrides: [], workbookChecks };
+  const localized = await localization.plan();
+  return { changes: receipts, writes: [...writes, ...localized.writes], overrides: [], workbookChecks: localized.workbookChecks };
 }

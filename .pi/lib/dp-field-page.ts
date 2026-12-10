@@ -4,6 +4,7 @@ import { isAreaMapField, planAreaMapFields } from "./apply-area-map-fields";
 import { planInvestigatorFields } from "./apply-investigator-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
+import { isQuestField, planQuestFields } from "./apply-quest-fields";
 import { isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
@@ -139,21 +140,24 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const firstField = state.changes?.[0]?.field;
       const textRoom = isTextRoomField(firstField);
       const areaMap = isAreaMapField(firstField);
-      if (state.sourcePage !== undefined && ((!textRoom && !areaMap) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
+      const quest = isQuestField(firstField);
+      if (state.sourcePage !== undefined && ((!textRoom && !areaMap && !quest) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
+        : quest ? await planQuestFields(parent, paths, state.changes)
         : typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : isPartnerUnlockField(firstField)
           ? await planPartnerUnlocks(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
           : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
-      const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
+      const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED"
+        : quest ? "QUEST_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));
         if (JSON.stringify(actual) !== JSON.stringify(rows))
-          throw new Error(textRoom ? `${validation}: Room localization does not round-trip.` :
+          throw new Error(textRoom || quest ? `${validation}: ${textRoom ? "Room" : "Quest"} localization does not round-trip.` :
             `${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
       }
       const report = await validateProject(lock, await projectTree(lock), undefined,

@@ -19,6 +19,7 @@ const ITEM_FIELD = /^item\.(?:0|-?[1-9]\d{0,9})\.(?:name|description|icon)$/u;
 const SHOP_FIELD = /^shop\/[^/\\]+\/[^/\\]+\/(?:money|item\/(?:0|[1-9]\d*)\/(?:0|-?[1-9]\d{0,9})\/(?:price|count))$/u;
 const BATTLE_FIELD = /^battle\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+\/(?:escape|enemy\/(?:0|[1-9]\d*))$/u;
 const TRAIT_FIELD = /^(?:trait\.(?:0|[1-9]\d{0,9})\.(?:name|description|canCreate)|buff\.(?:0|[1-9]\d{0,9})\.(?:name|description|duration|deathClear))$/u;
+const MAGIC_FIELD = /^magic\.(?:0|[1-9]\d{0,9})\.(?:name|description|effectDescription|icon)$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -241,7 +242,7 @@ function isFieldControl(element, field) {
   if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
   if (CAREER_FIELD.test(field)) return field.endsWith(".baseItems") ? element.type === "select-multiple" || element.type === "select-one"
     : element.type === "textarea" || element.type === "text";
-  if (ITEM_FIELD.test(field)) return field.endsWith(".icon") ? element.type === "select-one" : element.type === "textarea" || element.type === "text";
+  if (ITEM_FIELD.test(field) || MAGIC_FIELD.test(field)) return field.endsWith(".icon") ? element.type === "select-one" : element.type === "textarea" || element.type === "text";
   if (SHOP_FIELD.test(field)) return element.type === "number" || element.type === "text";
   if (BATTLE_FIELD.test(field)) return element.type === "select-one";
   if (TRAIT_FIELD.test(field)) {
@@ -307,7 +308,7 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field) && !ITEM_FIELD.test(field) && !SHOP_FIELD.test(field) && !BATTLE_FIELD.test(field) && !TRAIT_FIELD.test(field)) continue;
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field) && !ITEM_FIELD.test(field) && !SHOP_FIELD.test(field) && !BATTLE_FIELD.test(field) && !TRAIT_FIELD.test(field) && !MAGIC_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if ((field.endsWith(".endings") || CAREER_FIELD.test(field) && field.endsWith(".baseItems")) && control.type === "select-one") {
@@ -325,7 +326,7 @@ function mountFieldButtons(edits, fieldRequest) {
     const renderedValue = fieldValue(control);
     const expectedValue = expected === null ? renderedValue : mapValue(control, expected);
     boundFields.set(field, { control, button, expectedValue, renderedValue });
-    if (ITEM_FIELD.test(field) && field.endsWith(".icon")) control.addEventListener("change", refreshItemPreviews);
+    if ((ITEM_FIELD.test(field) || MAGIC_FIELD.test(field)) && field.endsWith(".icon")) control.addEventListener("change", refreshIconPreviews);
   }
   syncFieldValues(edits);
   const changes = fieldRequest?.changes;
@@ -333,7 +334,7 @@ function mountFieldButtons(edits, fieldRequest) {
     const field = boundFields.get(change?.field);
     if (field && typeof change.newValue === "string") setFieldValue(field.control, change.newValue);
   }
-  refreshItemPreviews();
+  refreshIconPreviews();
 }
 
 function syncFieldValues(edits) {
@@ -364,16 +365,17 @@ function syncFieldValues(edits) {
     const item = boundFields.get(label.dataset.itemLabel);
     if (item) label.textContent = item.expectedValue;
   }
-  refreshItemPreviews();
+  refreshIconPreviews();
 }
 
-function refreshItemPreviews() {
-  for (const image of page.querySelectorAll("img[data-item-icon]")) {
-    const field = image.dataset.itemIcon;
-    if (!ITEM_FIELD.test(field) || !field.endsWith(".icon")) continue;
+function refreshIconPreviews() {
+  for (const image of page.querySelectorAll("img[data-item-icon], img[data-magic-icon]")) {
+    const magic = image.hasAttribute("data-magic-icon");
+    const field = magic ? image.dataset.magicIcon : image.dataset.itemIcon;
+    if (!(magic ? MAGIC_FIELD : ITEM_FIELD).test(field) || !field.endsWith(".icon")) continue;
     const item = boundFields.get(field);
     if (!item) continue;
-    const url = item.control.selectedOptions[0]?.dataset.itemPreview;
+    const url = item.control.selectedOptions[0]?.dataset[magic ? "magicPreview" : "itemPreview"];
     if (/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(url ?? "")) {
       image.setAttribute("src", url);
       image.hidden = false;

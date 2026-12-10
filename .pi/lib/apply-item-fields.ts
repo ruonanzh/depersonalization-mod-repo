@@ -1,8 +1,8 @@
-import { readFile, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { resourceRegistration } from "./editor-assets";
+import { resolveEditorTexture } from "./editor-assets";
 import { es3Document } from "./es3-document";
 import { itemEffectiveId } from "./item-id";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
@@ -40,27 +40,8 @@ function iconType(slot: Row | undefined) {
   return typeof type === "number" && Number.isInteger(type) && type > 0 ? type : itemIconType;
 }
 
-async function existingFile(file: string) {
-  try { return (await stat(file)).isFile(); }
-  catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
-    throw error;
-  }
-}
-
 export async function resolveItemIcon(project: string, type: number, key: string, gameAssets?: string) {
-  const config = join(project, configDir);
-  const row = await resourceRegistration([config, ...(gameAssets ? [gameAssets] : [])], type, key);
-  if (!row) return undefined;
-  if (row.root !== config) return { source: "game", previewFile: null };
-  if (!/^\.png$/i.test(row.extension)) return { source: "project", previewFile: null };
-  const parts = row.path.split(/[/\\]/);
-  if (parts.some(part => !part || part === "." || part === ".." || /[:\x00-\x1f]/.test(part))) return undefined;
-  const image = join(project, "Assets", ...parts) + row.extension;
-  if (await existingFile(image)) return { source: "project", previewFile: image };
-  // The regular inventory icon check also handles the game's package-root fallback.
-  if (type === itemIconType && await existingFile(join(dirname(project), ...parts)))
-    return { source: "project", previewFile: null };
+  return resolveEditorTexture(project, join(project, configDir), type, key, gameAssets);
 }
 
 export function itemDefinitions(source: string) {

@@ -65,6 +65,10 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
       return elements.get(id);
     },
     querySelectorAll: () => [...bindings, bodyContent],
+    createElement: () => {
+      const listeners = new Map();
+      return { listeners, setAttribute() {}, addEventListener: (event, callback) => listeners.set(event, callback) };
+    },
     addEventListener() {},
     createTreeWalker: () => ({ nextNode: () => null }),
   },
@@ -74,6 +78,7 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
     getSelection: () => null,
   },
   NodeFilter: { SHOW_TEXT: 4 },
+  crypto: { randomUUID: () => "117549fa-759b-4fd9-83fd-f36c110f7df7" },
   DOMParser: class {
     parseFromString() {
       return { querySelector: () => null, querySelectorAll: () => [], head: { querySelectorAll: () => [] }, body: { childNodes: [] } };
@@ -234,4 +239,74 @@ await submitRoom;
 go("home.modpage.html");
 assert.equal(outgoing.at(-1).path, undefined);
 await respond("updated overview content", "home-v3");
+
+const directField = "npc.900301.name";
+const prefill = "老太太\r\n";
+const makeField = (field, value, expectedValue, binding = "") => ({
+  value, type: "textarea",
+  getAttribute: (name) => ({ name: field, "data-field-binding": binding, "data-expected-value": expectedValue })[name] ?? null,
+  after(button) { this.button = button; },
+});
+const nameField = makeField(directField, "老太太\n", prefill);
+const descriptionField = makeField("npc.900301.description", "Original description", undefined, "true");
+panel.querySelectorAll = (selector) => selector.includes("input[name]") ? [nameField, descriptionField] : [];
+message({ type: "editor:init", writable: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
+const annotatedOverview = host.withBlock(originalPage, [note], { demo: "old feedback" });
+await respond(annotatedOverview, "home-npc-v1");
+assert.equal(nameField.button?.textContent, "Check and save", "the field is saved with its own button");
+assert.equal(descriptionField.button?.textContent, "Check and save");
+nameField.value = exact;
+descriptionField.value = "Local unsent draft";
+const saveField = nameField.button.listeners.get("click");
+const applyField = saveField();
+const fieldWrite = outgoing.at(-1);
+assert.equal(fieldWrite.type, "editor:save");
+assert.equal(fieldWrite.baseRevision, "home-npc-v1");
+assert.deepEqual(JSON.parse(JSON.stringify(host.readBlock(fieldWrite.data).comments)), [note]);
+const fieldBlock = (html) => JSON.parse(/<script[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1]);
+const fieldRequest = fieldBlock(fieldWrite.data).request;
+assert.deepEqual(fieldRequest.changes, [{ field: directField, expectedValue: prefill, newValue: exact }]);
+message({ type: "editor:saved", revision: "home-npc-v2", requestId: fieldWrite.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).type, "editor:sendPrompt");
+assert.equal(outgoing.at(-1).text, `/dp-apply-fields your_mods/Old Shop/.preview/home.modpage.html ${fieldRequest.id}`);
+message({ type: "editor:error", code: "AGENT_BUSY", requestId: outgoing.at(-1).requestId });
+await applyField;
+assert.match(get("state").textContent, /AGENT_BUSY/);
+const beforeFieldRetry = outgoing.length;
+const fieldRetry = saveField();
+assert.equal(outgoing.length, beforeFieldRetry + 1, "transport retry reuses the persisted request");
+assert.equal(outgoing.at(-1).text, `/dp-apply-fields your_mods/Old Shop/.preview/home.modpage.html ${fieldRequest.id}`);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await fieldRetry;
+assert.match(get("state").textContent, /pending/i, "sending a command is not a saved receipt");
+const receiptHtml = fieldWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
+  `${open}${JSON.stringify({ version: 1, saved: { [directField]: exact }, result: { id: fieldRequest.id, status: "saved" } }).replace(/</g, "\\u003c")}${close}`);
+message({ type: "editor:fileChanged" });
+await respond(receiptHtml, "home-npc-v3");
+assert.equal(get("state").textContent, "Field saved.");
+assert.equal(nameField.value, exact);
+assert.equal(descriptionField.value, "Local unsent draft", "a receipt does not discard another field's draft");
+nameField.value = "stale HTML";
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond(receiptHtml, "home-npc-v3");
+assert.equal(nameField.value, exact, "reopening uses the verified saved value instead of the static HTML");
+const nextValue = "Another edit";
+nameField.value = nextValue;
+const conflictSave = nameField.button.listeners.get("click")();
+const conflictWrite = outgoing.at(-1);
+assert.equal(fieldBlock(conflictWrite.data).request.changes[0].expectedValue, exact);
+message({ type: "editor:saved", revision: "home-npc-v4", requestId: conflictWrite.requestId });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await conflictSave;
+const failed = fieldBlock(conflictWrite.data);
+failed.result = { id: failed.request.id, status: "error", message: "NPC_FIELD_CONFLICT" };
+const failedHtml = conflictWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
+  `${open}${JSON.stringify(failed).replace(/</g, "\\u003c")}${close}`);
+message({ type: "editor:fileChanged" });
+await respond(failedHtml, "home-npc-v5");
+assert.match(get("state").textContent, /NPC_FIELD_CONFLICT/);
+assert.equal(nameField.value, nextValue, "an engineering conflict preserves the typed draft");
+assert.equal(fieldBlock(failedHtml).saved[directField], exact);
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

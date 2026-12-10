@@ -16,8 +16,12 @@ const languageAliases = new Map([
   ["한국어-User Developed", "한국어(창작마당)"],
 ]);
 
-function identity(key: string, characteristic: string) {
+export function translationIdentity(key: string, characteristic: string) {
   return JSON.stringify([key, characteristic]);
+}
+
+export function inputTextKey(raw: string) {
+  return createHash("md5").update(Buffer.from(raw, "utf8").toString("base64")).digest("hex");
 }
 
 function text(value: unknown): string {
@@ -76,7 +80,7 @@ function displayTitle(title: string): string {
 
 // Replay MODLocalizationData.LoadExcelByPath for the supplied project. Loading
 // order between files in a single directory group is not declared by the game.
-export async function loadEndingLocalization(root: string, configDir: string, files: Set<string>, signal?: AbortSignal): Promise<EndingLocalization> {
+export async function loadLocalizationIndex(root: string, configDir: string, files: Set<string>, signal?: AbortSignal) {
   const rowIndex = new Map<string, TranslationSource>();
   const languages = new Set(["Chinese"]);
   const unreadable: string[] = [];
@@ -99,7 +103,7 @@ export async function loadEndingLocalization(root: string, configDir: string, fi
         continue;
       }
       for (const { key, characteristic, values } of translations) {
-        const id = identity(key, characteristic);
+        const id = translationIdentity(key, characteristic);
         const entry = rowIndex.get(id);
         if (!entry) rowIndex.set(id, { group, files: new Set([source]), values, ambiguous: false });
         else {
@@ -117,11 +121,16 @@ export async function loadEndingLocalization(root: string, configDir: string, fi
       }
     }
   }
+  return { rowIndex, languages, unreadable };
+}
+
+export async function loadEndingLocalization(root: string, configDir: string, files: Set<string>, signal?: AbortSignal): Promise<EndingLocalization> {
+  const { rowIndex, languages, unreadable } = await loadLocalizationIndex(root, configDir, files, signal);
   return name => {
     if (unreadable.length) return { titles: [], unverified: unreadable };
     const raw = text(name.InputText);
-    const key = text(name.TarKey) || (raw && createHash("md5").update(Buffer.from(raw, "utf8").toString("base64")).digest("hex"));
-    const row = rowIndex.get(identity(key, text(name.Characteristic)));
+    const key = text(name.TarKey) || (raw && inputTextKey(raw));
+    const row = rowIndex.get(translationIdentity(key, text(name.Characteristic)));
     if (row && (row.ambiguous || !row.values.size)) return { titles: [], unverified: row.files };
     const titles = [...languages].map(language => [language, displayTitle(titleForLanguage(row?.values, language, key, raw))] as [string, string]);
     return { titles, unverified: [] };

@@ -9,9 +9,10 @@ import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 
 type Translation = Map<string, string>;
 
-export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest") {
-  const code = kind === "text-room" ? "TEXT_ROOM" : "QUEST";
-  const prefix = kind === "text-room" ? "dp_text_room_" : "dp_quest_";
+export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest" | "module") {
+  const suffix = kind.replaceAll("-", "_");
+  const code = suffix.toUpperCase();
+  const prefix = `dp_${suffix}_`;
   const additions = new Map<string, Map<string, Translation>>();
   let translations: Awaited<ReturnType<typeof loadLocalizationIndex>> | undefined;
 

@@ -13,6 +13,7 @@ const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investiga
 const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+$/u;
 const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/\\]+\/(?:name|description)|clue\/[^/\\]+\/(?:name|description))$/u;
+const MODULE_FIELD = /^module\/[^/\\]+\/(?:name|description|ending\/[^/\\]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -232,7 +233,7 @@ async function showPage(name, status, readBound = false) {
 
 function isFieldControl(element, field) {
   if (element.getAttribute("data-field-binding") === null) return false;
-  if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
+  if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
   if (MAP_FIELD.test(field)) return /\/[xy]$/.test(field)
     ? element.type === "number" || element.type === "text" : element.type === "select-one";
   if (!BOUND_FIELD.test(field)) return false;
@@ -283,7 +284,7 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field)) continue;
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if (field.endsWith(".endings") && control.type === "select-one") {
@@ -324,6 +325,10 @@ function syncFieldValues(edits) {
   refreshMapPreview();
   for (const label of page.querySelectorAll("[data-quest-label]")) {
     const item = boundFields.get(label.dataset.questLabel);
+    if (item) label.textContent = item.expectedValue;
+  }
+  for (const label of page.querySelectorAll("[data-module-label]")) {
+    const item = boundFields.get(label.dataset.moduleLabel);
     if (item) label.textContent = item.expectedValue;
   }
 }
@@ -721,7 +726,9 @@ async function saveField(field) {
     say("fieldPending");
     return;
   }
-  if (!pending && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
+  const recovering = edits.result?.status === "error" && edits.result.id === edits.request?.id &&
+    (edits.request?.sourcePage ?? "") === shownSibling && edits.request?.changes?.[0]?.field === field;
+  if (!pending && !recovering && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
   const fieldRequest = pending ?? { id: crypto.randomUUID(), ...(shownSibling ? { sourcePage: shownSibling } : {}), changes: [change] };
   saving = true;
   updateBar();

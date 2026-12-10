@@ -58,5 +58,5 @@ export function es3Document(source: string, editable = false) {
     originals.set(next, originals.get(original) ?? original);
     return next;
   }
-  return { data, encode, ranges, revise, reviseArray, readFragment };
+  return { data, encode, ranges, fields, revise, reviseArray, readFragment };
 }

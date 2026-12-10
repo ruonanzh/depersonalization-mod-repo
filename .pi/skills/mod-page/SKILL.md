@@ -51,7 +51,7 @@ description: '玩家选择或比较方案、需要机制说明，以及模组制
 
 ## 探索团的方案页和成品页
 
-方案页用当前设计稿，成品页从本次工程读取。总页保留作品信息、开场到结局的流程图和房间目录。按 [room-design](../room-design/SKILL.md) 给每个房间制作独立 HTML。目录逐房写房名、玩法摘要和可点击的房间页链接。总页与房间页放在同一 .preview 目录，链接用相对文件名，例如 href="room-TailorShop.modpage.html"。交付前核对每个链接的文件和返回入口。房间字段只在对应房间页编辑。
+方案页用当前设计稿，成品页从本次工程读取。总页保留作品信息、开场到结局的流程图和房间目录。探索房按 [room-design](../room-design/SKILL.md) 制作独立 HTML。文字房按 [text-room-design](../text-room-design/SKILL.md) 制作独立 HTML。目录逐房写房名、玩法摘要和可点击的房间页链接。总页与房间页放在同一 .preview 目录，链接用相对文件名，例如 href="room-TailorShop.modpage.html"。交付前核对每个链接的文件和返回入口。房间字段只在对应房间页编辑。
 
 - **作品与结局。** 模组标题、简介、每个结局的显示标题和各段结算正文分别预填为可编辑字段。按对应模块、房间、结算动作和段落定位。显示文字相同也要分开。保留模块键、房间键、结局键和段落顺序。
   按 `ModuleClearOption.Run` 定位生效的结局文本。有 `EndingKey` 时修改 `ModuleRecord.value.EndingConfig` 中同键的 `Name` 和 `ClearText`。没有显式键时，游戏把原来的 `Localization_Name.InputText` 当结局键。改这种结局的标题时，按随包工程格式用原显示名登记结局、让该动作引用原键，保留正文各段；核对最终生效的标题、正文与结局键。

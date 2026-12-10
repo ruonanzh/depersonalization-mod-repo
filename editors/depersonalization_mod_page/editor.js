@@ -10,6 +10,7 @@ const SCRIPT_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>[\\s\\S]*?</s
 const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</script>`, "i");
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
+const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -31,6 +32,7 @@ let source = "";
 // original controls; its filename travels with feedback in the bound file.
 let shownSibling = "";
 let shownRevision = null;
+let shownContent = "";
 let viewRequest = 0;
 let saving = false;
 let baselineComments = "[]";
@@ -199,6 +201,7 @@ async function showPage(name, status, readBound = false) {
   }
   page.inert = false;
   shownSibling = name;
+  shownContent = content;
   const envelope = readBlock(source);
   const block = (envelope.sourcePage || "") === name ? envelope : name ? readBlock(content) : {};
   comments = block.comments || [];
@@ -209,14 +212,16 @@ async function showPage(name, status, readBound = false) {
   closePrompt();
   renderPage(content);
   const fieldEdits = readFieldEdits(content);
-  mountFieldButtons(fieldEdits);
+  const activeEdits = name ? readFieldEdits(source) : fieldEdits;
+  const fieldRequest = (activeEdits.request?.sourcePage ?? "") === name ? activeEdits.request : undefined;
+  mountFieldButtons(fieldEdits, fieldRequest);
   applyControls(block.controls);
   baseline = readControls();
   paintComments();
   scroll.scrollTop = 0;
-  if (!name && fieldEdits.request && fieldEdits.result?.id === fieldEdits.request.id && fieldEdits.result.status === "error") {
-    say("fieldError", fieldEdits.result);
-  } else if (!name && fieldEdits.request) {
+  if (fieldRequest && activeEdits.result?.id === fieldRequest.id && activeEdits.result.status === "error") {
+    say("fieldError", activeEdits.result);
+  } else if (fieldRequest) {
     say("fieldPending");
   } else {
     say(status || (comments.length ? "previous" : "ready"));
@@ -224,7 +229,9 @@ async function showPage(name, status, readBound = false) {
 }
 
 function isFieldControl(element, field) {
-  if (!BOUND_FIELD.test(field) || element.getAttribute("data-field-binding") === null) return false;
+  if (element.getAttribute("data-field-binding") === null) return false;
+  if (TEXT_ROOM_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
+  if (!BOUND_FIELD.test(field)) return false;
   if (field.endsWith(".endings")) return element.type === "select-multiple" || element.type === "select-one";
   if (field.endsWith(".defaultUnlock")) return element.type === "select-one";
   return element.type === "textarea" || element.type === "text" || element.type === "select-one";
@@ -256,11 +263,11 @@ function setFieldValue(control, value) {
   }
 }
 
-function mountFieldButtons(edits) {
+function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
-  if (shownSibling) return;
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if (field.endsWith(".endings") && control.type === "select-one") {
@@ -280,7 +287,7 @@ function mountFieldButtons(edits) {
     boundFields.set(field, { control, button, expectedValue, renderedValue });
   }
   syncFieldValues(edits);
-  const changes = edits.request?.changes;
+  const changes = fieldRequest?.changes;
   for (const change of Array.isArray(changes) ? changes : []) {
     const field = boundFields.get(change?.field);
     if (field && typeof change.newValue === "string") setFieldValue(field.control, change.newValue);
@@ -298,6 +305,11 @@ function syncFieldValues(edits) {
     item.renderedValue = fieldValue(item.control);
     if (dirty) setFieldValue(item.control, draft);
   }
+}
+
+function staleSibling(result) {
+  return result.revision !== shownRevision &&
+    result.data.replace(FIELD_BLOCK_RE, "") !== shownContent.replace(FIELD_BLOCK_RE, "");
 }
 
 /** Read every named control so choices survive in the feedback block. */
@@ -652,24 +664,32 @@ removeButton.addEventListener("click", () => {
 /* ---------- Save ---------- */
 
 async function saveField(field) {
-  if (saving || !writable || shownSibling || page.inert) return;
+  if (saving || !writable || page.inert) return;
   const relativePath = /(?:^|\/)(your_mods\/[^/\r\n]+\/\.preview\/[^/\r\n]+\.modpage\.html)$/i.exec(pagePath.replace(/\\/g, "/"))?.[1];
   if (!relativePath) { say("writeDenied"); return; }
   const item = boundFields.get(field);
   const edits = readFieldEdits(source);
   const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
   const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
-  if (pending && (pending.id === sentFieldId || pending.changes?.[0]?.field !== field ||
+  if (pending && (pending.id === sentFieldId || (pending.sourcePage ?? "") !== shownSibling || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
     say("fieldPending");
     return;
   }
   if (!pending && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
-  const fieldRequest = pending ?? { id: crypto.randomUUID(), changes: [change] };
+  const fieldRequest = pending ?? { id: crypto.randomUUID(), ...(shownSibling ? { sourcePage: shownSibling } : {}), changes: [change] };
   saving = true;
   updateBar();
   try {
     if (!pending) {
+      if (shownSibling) {
+        const current = await request("editor:readFile", { path: shownSibling });
+        if (current?.type !== "editor:fileContent") {
+          sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
+          return;
+        }
+        if (staleSibling(current)) { say("conflict"); return; }
+      }
       const next = withFieldEdits(source, { version: 1, saved: edits.saved, request: fieldRequest });
       const result = await request("editor:save", { data: next, baseRevision: revision });
       if (result?.type !== "editor:saved") {
@@ -714,11 +734,11 @@ saveButton.addEventListener("click", async () => {
   if (next !== feedbackToSend) {
     if (shownSibling) {
       const current = await request("editor:readFile", { path: shownSibling });
-      if (current?.type !== "editor:fileContent" || current.revision !== shownRevision || BLOCK_RE.test(current.data)) {
+      if (current?.type !== "editor:fileContent" || staleSibling(current) || BLOCK_RE.test(current.data)) {
         saving = false;
         updateBar();
         if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
-        else say(current.revision !== shownRevision ? "conflict" : "pendingPage");
+        else say(staleSibling(current) ? "conflict" : "pendingPage");
         return;
       }
     }
@@ -810,13 +830,14 @@ window.addEventListener("message", (event) => {
     const previousEdit = readFieldEdits(source).request;
     const fieldEdits = readFieldEdits(next);
     const fieldResult = fieldEdits.result;
-    if (reload === "changed" && !shownSibling && previousEdit && fieldResult?.id === previousEdit.id &&
+    if (reload === "changed" && previousEdit && (previousEdit.sourcePage ?? "") === shownSibling && fieldResult?.id === previousEdit.id &&
         source.replace(FIELD_BLOCK_RE, "") === next.replace(FIELD_BLOCK_RE, "")) {
       revision = incoming;
       source = next;
       sentFieldId = null;
       if (feedbackToSend !== null) feedbackToSend = next;
-      syncFieldValues(fieldEdits);
+      syncFieldValues(shownSibling ? { saved: Object.fromEntries((previousEdit.changes ?? [])
+        .map(change => [change.field, fieldEdits.saved[change.field]])) } : fieldEdits);
       if (fieldResult.status === "saved" && Array.isArray(previousEdit.changes) && previousEdit.changes.length === 1 &&
           previousEdit.changes.every((change) => typeof change?.newValue === "string" && fieldEdits.saved[change.field] === change.newValue)) {
         say("fieldSaved");

@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { planInvestigatorFields } from "./apply-investigator-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
+import { isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { readState } from "./game-paths";
@@ -14,9 +15,10 @@ const requestPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const pagePattern = /^your_mods\/([^/]+)\/\.preview\/([^/]+\.modpage\.html)$/;
 const inProgress = new Map<string, Promise<void>>();
 
-function readPageState(source: string, id: string) {
+function fieldBlock(source: string) {
   const blocks = [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter(block =>
     /\s+id\s*=\s*(?:"pi-field-edits"|'pi-field-edits'|pi-field-edits(?=\s|$))/i.test(block[1]));
+  if (!blocks.length) return undefined;
   if (blocks.length !== 1 || !/\s+type\s*=\s*(?:"application\/json"|'application\/json'|application\/json(?=\s|$))/i.test(blocks[0][1]))
     throw new Error("PAGE_FIELDS_INVALID");
   const block = blocks[0];
@@ -30,17 +32,41 @@ function readPageState(source: string, id: string) {
   const saved = data.saved === undefined ? {} : object(data.saved);
   if (!saved || Object.values(saved).some(value => typeof value !== "string"))
     throw new Error("PAGE_FIELDS_INVALID");
-  const result = object(data.result);
-  if (result?.id === id && (result.status === "saved" || result.status === "error")) return;
-  const request = object(data.request);
-  if (request?.id !== id) throw new Error("PAGE_REQUEST_MISMATCH");
   const start = block.index! + block[0].indexOf(">") + 1;
   const end = start + block[2].length;
   function encode(next: Record<string, unknown>) {
     const json = JSON.stringify(next).replaceAll("<", "\\u003c");
     return Buffer.from(source.slice(0, start) + json + source.slice(end));
   }
-  return { data, saved, encode, changes: request.changes as ProfileFieldChange[] };
+  return { data, saved, encode };
+}
+
+function readPageState(source: string, id: string) {
+  const state = fieldBlock(source);
+  if (!state) throw new Error("PAGE_FIELDS_INVALID");
+  const result = object(state.data.result);
+  if (result?.id === id && (result.status === "saved" || result.status === "error")) return;
+  const request = object(state.data.request);
+  if (request?.id !== id) throw new Error("PAGE_REQUEST_MISMATCH");
+  return { ...state, sourcePage: request.sourcePage, changes: request.changes as ProfileFieldChange[] };
+}
+
+async function siblingReceipt(preview: string, name: unknown, changes: Record<string, string>): Promise<Write> {
+  if (typeof name !== "string" || !isSafeSegment(name) || !name.endsWith(".modpage.html"))
+    throw new Error("PAGE_PATH_INVALID");
+  const file = join(preview, name);
+  if (!(await lstat(file)).isFile()) throw new Error("PAGE_PATH_INVALID");
+  const previous = await readFile(file);
+  const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
+  const state = fieldBlock(source);
+  if (state?.data.request) throw new Error("PAGE_REQUEST_MISMATCH");
+  const data = { ...state?.data, version: 1, saved: { ...state?.saved, ...changes } };
+  const insert = source.toLowerCase().lastIndexOf("</body>");
+  const index = insert < 0 ? source.length : insert;
+  const json = JSON.stringify(data).replaceAll("<", "\\u003c");
+  const bytes = state ? state.encode(data) : Buffer.from(source.slice(0, index) +
+    `<script type="application/json" id="pi-field-edits">${json}</script>` + source.slice(index));
+  return { file, previous, bytes };
 }
 
 async function stageProject(parent: string, lock: string, entries: ProjectEntry[], writes: Write[]) {
@@ -110,26 +136,33 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
       const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
       const firstField = state.changes?.[0]?.field;
+      const textRoom = isTextRoomField(firstField);
+      if (state.sourcePage !== undefined && (!textRoom || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
-      const plan = typeof firstField === "string" && firstField.startsWith("investigator.")
+      const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes)
+        : typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : isPartnerUnlockField(firstField)
           ? await planPartnerUnlocks(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
           : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
+      const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));
         if (JSON.stringify(actual) !== JSON.stringify(rows))
-          throw new Error(`${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
+          throw new Error(textRoom ? `${validation}: Room localization does not round-trip.` :
+            `${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
       }
       const report = await validateProject(lock, await projectTree(lock), undefined,
         game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
       if (report.errors.length)
-        throw new Error("NPC_VALIDATION_FAILED: " + report.errors.join("\n"));
+        throw new Error(validation + ": " + report.errors.join("\n"));
       if (report.partial)
-        throw new Error("NPC_VALIDATION_FAILED: PARTIAL\n" + report.warnings.join("\n"));
+        throw new Error(validation + ": PARTIAL\n" + report.warnings.join("\n"));
       const { request: _applied, ...data } = state.data;
-      const saved = { ...state.saved, ...Object.fromEntries(plan.changes.map(change => [change.field, change.after])) };
+      const updated = Object.fromEntries(plan.changes.map(change => [change.field, change.after]));
+      if (state.sourcePage !== undefined) plan.writes.push(await siblingReceipt(preview, state.sourcePage, updated));
+      const saved = { ...state.saved, ...updated };
       const bytes = state.encode({ ...data, saved, result: { id, status: "saved", overrides: plan.overrides } });
       await applyWrites([...plan.writes, { file, previous, bytes }]);
     } catch (error) {

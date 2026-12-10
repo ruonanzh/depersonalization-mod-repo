@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { isAreaMapField, planAreaMapFields } from "./apply-area-map-fields";
 import { isCareerField, planCareerFields } from "./apply-career-fields";
 import { planInvestigatorFields } from "./apply-investigator-fields";
+import { isItemField, planItemFields } from "./apply-item-fields";
 import { isModuleField, planModuleFields } from "./apply-module-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
@@ -145,13 +146,15 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const quest = isQuestField(firstField);
       const module = isModuleField(firstField);
       const career = isCareerField(firstField);
-      if (state.sourcePage !== undefined && ((!textRoom && !areaMap && !quest && !module && !career) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
+      const item = isItemField(firstField);
+      if (state.sourcePage !== undefined && ((!textRoom && !areaMap && !quest && !module && !career && !item) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)
         : module ? await planModuleFields(parent, paths, state.changes)
         : career ? await planCareerFields(parent, paths, state.changes)
+        : item ? await planItemFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : isPartnerUnlockField(firstField)
@@ -159,11 +162,12 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
           : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED"
-        : quest ? "QUEST_VALIDATION_FAILED" : module ? "MODULE_VALIDATION_FAILED" : career ? "CAREER_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
+        : quest ? "QUEST_VALIDATION_FAILED" : module ? "MODULE_VALIDATION_FAILED" : career ? "CAREER_VALIDATION_FAILED"
+        : item ? "ITEM_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));
         if (JSON.stringify(actual) !== JSON.stringify(rows))
-          throw new Error(textRoom || quest || module || career ? `${validation}: ${textRoom ? "Room" : quest ? "Quest" : module ? "Module" : "Career"} localization does not round-trip.` :
+          throw new Error(textRoom || quest || module || career || item ? `${validation}: ${textRoom ? "Room" : quest ? "Quest" : module ? "Module" : career ? "Career" : "Item"} localization does not round-trip.` :
             `${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
       }
       const report = await validateProject(lock, await projectTree(lock), undefined,

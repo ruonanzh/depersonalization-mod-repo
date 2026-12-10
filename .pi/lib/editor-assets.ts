@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { parseEs3 } from "./es3";
 import { object } from "./room-design";
 
-const legacyLists: Record<number, string> = { 1001: "HeadIconResUnitDatas", 10002: "RoleModelUnitDatas" };
+const legacyLists: Record<number, string> = {
+  1001: "HeadIconResUnitDatas", 1004: "ItemIconResUnitDaras", 1005: "MythologicalResUnitDatas", 10002: "RoleModelUnitDatas",
+};
 
 export async function readAssetConfig(file: string) {
   try {
@@ -13,14 +15,18 @@ export async function readAssetConfig(file: string) {
   }
 }
 
-export async function registeredResource(roots: string[], type: number, key: string) {
+export async function resourceRegistration(roots: string[], type: number, key: string) {
   for (const root of roots) {
     const contents = await readAssetConfig(join(root, "InternalConfigure.txt"));
     const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
     const map = object(registry?.ResourceMap);
     const list = map && Object.keys(map).length ? map[type] : registry?.[legacyLists[type]];
-    if (Array.isArray(list) && list.some(entry => object(entry)?.Key === key && typeof object(entry)?.Path === "string"))
-      return true;
+    const entry = Array.isArray(list) ? object(list.findLast(row => object(row)?.Key === key)) : undefined;
+    if (typeof entry?.Path === "string" && entry.Path)
+      return { root, path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };
   }
-  return false;
+}
+
+export async function registeredResource(roots: string[], type: number, key: string) {
+  return !!await resourceRegistration(roots, type, key);
 }

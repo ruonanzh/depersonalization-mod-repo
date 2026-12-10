@@ -56,6 +56,7 @@ description: '玩家选择或比较方案、需要机制说明，以及模组制
 - **作品与结局。** 模组标题、简介、每个结局的显示标题和各段结算正文分别预填为可编辑字段。按对应模块、房间、结算动作和段落定位。显示文字相同也要分开。保留模块键、房间键、结局键和段落顺序。
   按 `ModuleClearOption.Run` 定位生效的结局文本。有 `EndingKey` 时修改 `ModuleRecord.value.EndingConfig` 中同键的 `Name` 和 `ClearText`。没有显式键时，游戏把原来的 `Localization_Name.InputText` 当结局键。改这种结局的标题时，按随包工程格式用原显示名登记结局、让该动作引用原键，保留正文各段；核对最终生效的标题、正文与结局键。
 - **NPC。** 总页涉及 NPC 时，按 [character-design](../character-design/SKILL.md) 制作人物区。
+- **可选调查员形象。** 涉及可选调查员形象时，按 [investigator-design](../investigator-design/SKILL.md) 制作编辑区。
 - **道具。** 有道具时，逐个列出可编辑的名字、描述和类型。提供「普通／神话」选择，按 `ItemData.IsMythical` 从 `ItemAttrValue` 是否含 `EItemAttr.Mythical` 取当前值。切换时只增删这一个属性。道具、武器、装备属于另一字段 `ItemType`，需要展示时单列。
 - **事件流程图。** 从开场画到每个结局，用箭头连接房间、互动与条件分支。标出可选路线、重复互动和各分支汇合的位置。只有一个结局就画一个。用离线可见的静态图，逐条核对分支能从开场走到对应节点。成品缺少开场或结局时标明未完成。
 

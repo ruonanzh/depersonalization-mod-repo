@@ -1,5 +1,6 @@
 import { copyFile, link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import { planInvestigatorFields } from "./apply-investigator-fields";
 import { planNpcFields, type NpcFieldChange } from "./apply-npc-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
@@ -106,14 +107,17 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
     try {
       const projectEntries = await projectTree(parent);
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
-      const plan = await planNpcFields(parent, paths, state.changes);
+      const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
+      const firstField = state.changes?.[0]?.field;
+      const plan = typeof firstField === "string" && firstField.startsWith("investigator.")
+        ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : await planNpcFields(parent, paths, state.changes);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       for (const { file, rows } of plan.workbookChecks) {
         const [, ...actual] = await readEndingWorkbook(join(stage, file));
         if (actual.length !== rows.size || actual.some(([key, value]) => rows.get(key) !== value))
           throw new Error("NPC_VALIDATION_FAILED: Chinese localization does not round-trip.");
       }
-      const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
       const report = await validateProject(lock, await projectTree(lock), undefined,
         game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
       if (report.errors.length)

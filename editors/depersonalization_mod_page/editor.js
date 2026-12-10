@@ -16,6 +16,7 @@ const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/
 const MODULE_FIELD = /^module\/[^/\\]+\/(?:name|description|ending\/[^/\\]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
 const CAREER_FIELD = /^career\.(?:0|[1-9]\d{0,9})\.(?:name|description|baseItems)$/u;
 const ITEM_FIELD = /^item\.(?:0|-?[1-9]\d{0,9})\.(?:name|description|icon)$/u;
+const SHOP_FIELD = /^shop\/[^/\\]+\/[^/\\]+\/(?:money|item\/(?:0|[1-9]\d*)\/(?:0|-?[1-9]\d{0,9})\/(?:price|count))$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -239,6 +240,7 @@ function isFieldControl(element, field) {
   if (CAREER_FIELD.test(field)) return field.endsWith(".baseItems") ? element.type === "select-multiple" || element.type === "select-one"
     : element.type === "textarea" || element.type === "text";
   if (ITEM_FIELD.test(field)) return field.endsWith(".icon") ? element.type === "select-one" : element.type === "textarea" || element.type === "text";
+  if (SHOP_FIELD.test(field)) return element.type === "number" || element.type === "text";
   if (MAP_FIELD.test(field)) return /\/[xy]$/.test(field)
     ? element.type === "number" || element.type === "text" : element.type === "select-one";
   if (!BOUND_FIELD.test(field)) return false;
@@ -254,8 +256,9 @@ function fieldValue(control) {
 
 function mapValue(control, value) {
   const field = control.getAttribute("name");
-  if (!MAP_FIELD.test(field)) return value;
-  if (/\/[xy]$/.test(field)) {
+  const shopField = SHOP_FIELD.test(field);
+  if (!shopField && !MAP_FIELD.test(field)) return value;
+  if (shopField || /\/[xy]$/.test(field)) {
     const number = Number(value);
     return value.trim() && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Math.fround(number)) ? String(number) : value;
   }
@@ -296,7 +299,7 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field) && !ITEM_FIELD.test(field)) continue;
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field) && !ITEM_FIELD.test(field) && !SHOP_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if ((field.endsWith(".endings") || CAREER_FIELD.test(field) && field.endsWith(".baseItems")) && control.type === "select-one") {

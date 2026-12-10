@@ -3,7 +3,7 @@ import { applyFieldPage } from "../lib/dp-field-page";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("dp-apply-fields", {
-    description: "Save bound character, text-room, area-map, quest, module, career, or item fields in the current mod.",
+    description: "Save bound character, text-room, area-map, quest, module, career, item, or shop fields in the current mod.",
     async handler(args, ctx) {
       await applyFieldPage(ctx.cwd, ctx.sessionManager.getEntries(), args);
     },

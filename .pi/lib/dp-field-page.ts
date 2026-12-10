@@ -1,5 +1,6 @@
 import { copyFile, link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import { isAreaMapField, planAreaMapFields } from "./apply-area-map-fields";
 import { planInvestigatorFields } from "./apply-investigator-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
@@ -137,16 +138,18 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
       const firstField = state.changes?.[0]?.field;
       const textRoom = isTextRoomField(firstField);
-      if (state.sourcePage !== undefined && (!textRoom || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
+      const areaMap = isAreaMapField(firstField);
+      if (state.sourcePage !== undefined && ((!textRoom && !areaMap) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes)
+        : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : isPartnerUnlockField(firstField)
           ? await planPartnerUnlocks(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
           : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
-      const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
+      const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));
         if (JSON.stringify(actual) !== JSON.stringify(rows))

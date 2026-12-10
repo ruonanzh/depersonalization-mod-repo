@@ -386,4 +386,26 @@ go("room-text.modpage.html");
 roomText.value = "Room original";
 await respond(`room body<script id="pi-field-edits">${JSON.stringify({ version: 1, saved: { [roomField]: exact } }).replace(/</g, "\\u003c")}</script>`, "room-text-v2");
 assert.equal(roomText.value, exact);
+const mapX = "map/Harbor/Chart/1002/x";
+const mapY = "map/Harbor/Chart/1002/y";
+const mapTarget = "map/Harbor/Chart/1002/target";
+const x = { ...makeField(mapX, "100.00"), type: "number" };
+const y = { ...makeField(mapY, "-50"), type: "number" };
+const target = {
+  ...makeField(mapTarget, '["Pier", 0]'), type: "select-one",
+  options: [{ value: '["Pier", 0]' }, { value: '["Depot", 1]' }],
+};
+const marker = { style: {}, dataset: { mapX, mapY } };
+panel.querySelectorAll = () => [];
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond("overview content", "home-map-v1");
+go("chart.modpage.html");
+panel.querySelectorAll = selector => selector.includes("input[name]") ? [x, y, target] : selector === "[data-map-x][data-map-y]" ? [marker] : [];
+const chartHtml = '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [mapX]: "160", [mapTarget]: '["Depot",1]' } }) + '</script>';
+await respond(chartHtml, "map-v1");
+assert.equal(x.button?.textContent, "Check and save");
+assert.equal(target.button?.textContent, "Check and save");
+assert.equal(target.value, '["Depot", 1]');
+assert.equal(marker.style.left, "75%");
+assert.equal(marker.style.top, `${50 + 50 / 3.6}%`);
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

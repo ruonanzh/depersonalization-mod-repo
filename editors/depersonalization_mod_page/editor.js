@@ -11,6 +11,7 @@ const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
 const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+$/u;
+const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -231,6 +232,8 @@ async function showPage(name, status, readBound = false) {
 function isFieldControl(element, field) {
   if (element.getAttribute("data-field-binding") === null) return false;
   if (TEXT_ROOM_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
+  if (MAP_FIELD.test(field)) return /\/[xy]$/.test(field)
+    ? element.type === "number" || element.type === "text" : element.type === "select-one";
   if (!BOUND_FIELD.test(field)) return false;
   if (field.endsWith(".endings")) return element.type === "select-multiple" || element.type === "select-one";
   if (field.endsWith(".defaultUnlock")) return element.type === "select-one";
@@ -238,13 +241,25 @@ function isFieldControl(element, field) {
 }
 
 function fieldValue(control) {
-  if (control.type !== "select-multiple") return control.value;
+  if (control.type !== "select-multiple") return mapValue(control, control.value);
   return `[${Array.from(control.selectedOptions, option => option.value).join(",")}]`;
+}
+
+function mapValue(control, value) {
+  const field = control.getAttribute("name");
+  if (!MAP_FIELD.test(field)) return value;
+  if (/\/[xy]$/.test(field)) {
+    const number = Number(value);
+    return value.trim() && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Math.fround(number)) ? String(number) : value;
+  }
+  try { return JSON.stringify(JSON.parse(value)); }
+  catch { return value; }
 }
 
 function setFieldValue(control, value) {
   if (control.type !== "select-multiple") {
-    control.value = value;
+    const mapSelect = control.type === "select-one" && MAP_FIELD.test(control.getAttribute("name"));
+    control.value = mapSelect ? Array.from(control.options).find(option => mapValue(control, option.value) === value)?.value ?? value : value;
     return;
   }
   try {
@@ -267,7 +282,7 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field)) continue;
+    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if (field.endsWith(".endings") && control.type === "select-one") {
@@ -283,7 +298,7 @@ function mountFieldButtons(edits, fieldRequest) {
     button.addEventListener("click", () => saveField(field));
     (control.closest?.("label") ?? control).after(button);
     const renderedValue = fieldValue(control);
-    const expectedValue = expected ?? renderedValue;
+    const expectedValue = expected === null ? renderedValue : mapValue(control, expected);
     boundFields.set(field, { control, button, expectedValue, renderedValue });
   }
   syncFieldValues(edits);
@@ -304,6 +319,31 @@ function syncFieldValues(edits) {
     setFieldValue(item.control, value);
     item.renderedValue = fieldValue(item.control);
     if (dirty) setFieldValue(item.control, draft);
+  }
+  refreshMapPreview();
+}
+
+function refreshMapPreview() {
+  for (const marker of page.querySelectorAll("[data-map-x][data-map-y]")) {
+    const x = boundFields.get(marker.dataset.mapX), y = boundFields.get(marker.dataset.mapY);
+    if (!x || !y) continue;
+    const left = 50 + Number(x.expectedValue) / 6.4;
+    const top = 50 - Number(y.expectedValue) / 3.6;
+    if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
+    marker.dataset.mapOutside = String(left < 0 || left > 100 || top < 0 || top > 100);
+    marker.style.left = `${Math.max(0, Math.min(100, left))}%`;
+    marker.style.top = `${Math.max(0, Math.min(100, top))}%`;
+  }
+  for (const link of page.querySelectorAll("a[data-map-target]")) {
+    const field = boundFields.get(link.dataset.mapTarget);
+    if (!field) continue;
+    const option = Array.from(field.control.options).find(candidate => mapValue(field.control, candidate.value) === field.expectedValue);
+    const name = siblingName(option?.getAttribute("data-room-page"));
+    link.hidden = !name;
+    if (name) {
+      link.setAttribute("href", name);
+      link.textContent = option.textContent;
+    } else link.removeAttribute("href");
   }
 }
 

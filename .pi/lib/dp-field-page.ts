@@ -1,6 +1,7 @@
 import { copyFile, link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { planInvestigatorFields } from "./apply-investigator-fields";
+import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
@@ -112,7 +113,9 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const plan = typeof firstField === "string" && firstField.startsWith("investigator.")
         ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
-        : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
+        : isPartnerUnlockField(firstField)
+          ? await planPartnerUnlocks(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
+          : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));

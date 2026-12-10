@@ -176,7 +176,7 @@ function referenceAssetSections(path: string): readonly string[] {
   return [];
 }
 
-function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
+export function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
   // ModuleManager.CreateModulePackageData indexes these two collections, and
   // GameWorldInstance.SetStage installs a BattleRoom for each entry. A stage
   // entry also names the module that holds the room file; a transfer-map key

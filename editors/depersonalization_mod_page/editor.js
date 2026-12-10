@@ -9,7 +9,7 @@ const FEEDBACK_ID = "pi-page-feedback";
 const SCRIPT_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>[\\s\\S]*?</script>\\s*`, "i");
 const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</script>`, "i");
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
-const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait))$/;
+const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -173,7 +173,7 @@ function siblingName(href) {
 
 function hasDraft() {
   return JSON.stringify(comments) !== baselineComments || !sameControls(readControls(), baseline) ||
-    [...boundFields.values()].some(({ control, renderedValue }) => control.value !== renderedValue);
+    [...boundFields.values()].some(({ control, renderedValue }) => fieldValue(control) !== renderedValue);
 }
 
 async function showPage(name, status, readBound = false) {
@@ -224,8 +224,36 @@ async function showPage(name, status, readBound = false) {
 }
 
 function isFieldControl(element, field) {
-  return BOUND_FIELD.test(field) && element.getAttribute("data-field-binding") !== null &&
-    (element.type === "textarea" || element.type === "text" || element.type === "select-one");
+  if (!BOUND_FIELD.test(field) || element.getAttribute("data-field-binding") === null) return false;
+  if (field.endsWith(".endings")) return element.type === "select-multiple" || element.type === "select-one";
+  if (field.endsWith(".defaultUnlock")) return element.type === "select-one";
+  return element.type === "textarea" || element.type === "text" || element.type === "select-one";
+}
+
+function fieldValue(control) {
+  if (control.type !== "select-multiple") return control.value;
+  return `[${Array.from(control.selectedOptions, option => option.value).join(",")}]`;
+}
+
+function setFieldValue(control, value) {
+  if (control.type !== "select-multiple") {
+    control.value = value;
+    return;
+  }
+  try {
+    const pairs = JSON.parse(value);
+    if (!Array.isArray(pairs)) return;
+    const selected = new Set(pairs.map(pair => JSON.stringify(pair)));
+    for (const option of control.options) {
+      try {
+        option.selected = selected.has(JSON.stringify(JSON.parse(option.value)));
+      } catch {
+        option.selected = false;
+      }
+    }
+  } catch {
+    // Retain the form selection if the saved value cannot be read.
+  }
 }
 
 function mountFieldButtons(edits) {
@@ -234,20 +262,28 @@ function mountFieldButtons(edits) {
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
+    const expected = control.getAttribute("data-expected-value");
+    if (field.endsWith(".endings") && control.type === "select-one") {
+      control.multiple = true;
+      // A single select can auto-select the first option without a selected attribute.
+      for (const option of control.options) option.selected = option.defaultSelected;
+      if (expected !== null) setFieldValue(control, expected);
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("data-save-field", field);
     button.textContent = t("saveField");
     button.addEventListener("click", () => saveField(field));
     (control.closest?.("label") ?? control).after(button);
-    const expectedValue = control.getAttribute("data-expected-value") ?? control.value;
-    boundFields.set(field, { control, button, expectedValue, renderedValue: control.value });
+    const renderedValue = fieldValue(control);
+    const expectedValue = expected ?? renderedValue;
+    boundFields.set(field, { control, button, expectedValue, renderedValue });
   }
   syncFieldValues(edits);
   const changes = edits.request?.changes;
   for (const change of Array.isArray(changes) ? changes : []) {
     const field = boundFields.get(change?.field);
-    if (field && typeof change.newValue === "string") field.control.value = change.newValue;
+    if (field && typeof change.newValue === "string") setFieldValue(field.control, change.newValue);
   }
 }
 
@@ -255,12 +291,12 @@ function syncFieldValues(edits) {
   for (const [field, item] of boundFields) {
     const value = edits.saved[field];
     if (typeof value !== "string" || value === item.expectedValue) continue;
-    const draft = item.control.value;
+    const draft = fieldValue(item.control);
     const dirty = draft !== item.renderedValue;
     item.expectedValue = value;
-    item.control.value = value;
-    item.renderedValue = item.control.value;
-    if (dirty) item.control.value = draft;
+    setFieldValue(item.control, value);
+    item.renderedValue = fieldValue(item.control);
+    if (dirty) setFieldValue(item.control, draft);
   }
 }
 
@@ -622,13 +658,13 @@ async function saveField(field) {
   const item = boundFields.get(field);
   const edits = readFieldEdits(source);
   const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
-  const change = { field, expectedValue: item.expectedValue, newValue: item.control.value };
+  const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
   if (pending && (pending.id === sentFieldId || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
     say("fieldPending");
     return;
   }
-  if (!pending && item.control.value === item.renderedValue) { say("fieldUnchanged"); return; }
+  if (!pending && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
   const fieldRequest = pending ?? { id: crypto.randomUUID(), changes: [change] };
   saving = true;
   updateBar();

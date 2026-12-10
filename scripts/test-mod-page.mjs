@@ -251,7 +251,23 @@ const nameField = makeField(directField, "老太太\n", prefill);
 const descriptionField = makeField("npc.900301.description", "Original description", undefined, "true");
 const portraitField = { ...makeField("investigator.420.portrait", "portrait-a"), type: "select-one" };
 const partnerPortrait = { ...makeField("partner.720103.portrait", "portrait-a"), type: "select-one" };
-panel.querySelectorAll = (selector) => selector.includes("input[name]") ? [nameField, descriptionField, portraitField, partnerPortrait] : [];
+const defaultUnlock = { ...makeField("partner.720103.defaultUnlock", "false"), type: "select-one" };
+const endingsField = "partner.720103.endings";
+const endingOne = JSON.stringify(["港口", "初见"]);
+const endingTwo = JSON.stringify(["港口", "归来"]);
+const endings = {
+  ...makeField(endingsField), type: "select-multiple",
+  options: [{ value: endingOne, selected: true }, { value: endingTwo, selected: false }],
+  get selectedOptions() { return this.options.filter(option => option.selected); },
+};
+const generatedSingleEnding = {
+  ...makeField("partner.900001.endings"), multiple: false,
+  get type() { return this.multiple ? "select-multiple" : "select-one"; },
+  options: [{ value: endingOne, selected: true, defaultSelected: false }],
+  get selectedOptions() { return this.options.filter(option => option.selected); },
+};
+const testControls = [nameField, descriptionField, portraitField, partnerPortrait, defaultUnlock, endings, generatedSingleEnding];
+panel.querySelectorAll = (selector) => selector.includes("input[name]") ? testControls : [];
 message({ type: "editor:init", writable: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
 const annotatedOverview = host.withBlock(originalPage, [note], { demo: "old feedback" });
 await respond(annotatedOverview, "home-npc-v1");
@@ -259,6 +275,11 @@ assert.equal(nameField.button?.textContent, "Check and save", "the field is save
 assert.equal(descriptionField.button?.textContent, "Check and save");
 assert.equal(portraitField.button?.textContent, "Check and save", "the investigator portrait selection has its own save button");
 assert.equal(partnerPortrait.button?.textContent, "Check and save", "the partner portrait selection has its own save button");
+assert.equal(defaultUnlock.button?.textContent, "Check and save");
+assert.equal(endings.button?.textContent, "Check and save");
+assert.equal(generatedSingleEnding.button?.textContent, "Check and save");
+assert.equal(generatedSingleEnding.multiple, true);
+assert.deepEqual(generatedSingleEnding.selectedOptions, [], "do not carry over the browser's automatic single selection");
 nameField.value = exact;
 descriptionField.value = "Local unsent draft";
 const saveField = nameField.button.listeners.get("click");
@@ -313,4 +334,23 @@ await respond(failedHtml, "home-npc-v5");
 assert.match(get("state").textContent, /NPC_FIELD_CONFLICT/);
 assert.equal(nameField.value, nextValue, "an engineering conflict preserves the typed draft");
 assert.equal(fieldBlock(failedHtml).saved[directField], exact);
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond(receiptHtml, "home-unlocks-v1");
+endings.options[0].selected = false;
+endings.options[1].selected = true;
+const saveEndings = endings.button.listeners.get("click")();
+const endingsWrite = outgoing.at(-1);
+const endingsRequest = fieldBlock(endingsWrite.data).request;
+assert.deepEqual(endingsRequest.changes, [{ field: endingsField, expectedValue: `[${endingOne}]`, newValue: `[${endingTwo}]` }]);
+message({ type: "editor:saved", revision: "home-unlocks-v2", requestId: endingsWrite.requestId });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await saveEndings;
+const endingsReceipt = endingsWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
+  `${open}${JSON.stringify({ version: 1, saved: { [endingsField]: `[${endingTwo}]` }, result: { id: endingsRequest.id, status: "saved" } })}${close}`);
+endings.options[0].selected = true;
+endings.options[1].selected = false;
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond(endingsReceipt, "home-unlocks-v3");
+assert.deepEqual(endings.selectedOptions.map(option => option.value), [endingTwo]);
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

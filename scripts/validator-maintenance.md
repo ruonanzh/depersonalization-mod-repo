@@ -23,6 +23,10 @@
 
 槽位本身和列表元素分别校验形状。列表槽位必须是数组或 `null`：`ES3JSONReader.StartReadCollection` 只接受 `[` 或 `null`。槽位为 `null` 时 `ES3ListType.Read` 返回 `null`，本项检查通过；消费侧先判 `null`（`BattleHelper.TriggerOpts`、`BattleHelper.TriggerChecks`），`null` 与空列表不是同一个值；对象或标量代替数组时报出该槽位。元素按 `ES3Reader.ReadObject` 读取：它先调 `StartReadObject`，该方法只接受 `{` 或 `null`。`null` 元素在此返回默认值，不进入 `ES3ObjectType.Read`，因此通过本项检查；标量或数组在此读取失败。元素的诊断给出槽位路径和元素下标。单个 `BaseOption` 的槽位以同一方式读一个对象：数组或标量时报出该字段。
 
+## 房间跳转落点
+
+`EnterRoomOption.Run` 先解析 `Target_Node`。找到节点后，动作使用节点所在的房间及坐标。用 `TargetNodeKey` 选择落点时，若同一阶段两个已核对的本模组房间在各自的 `Common` 中使用相同的节点键，工具报出跳转动作和冲突位置。测试以《夜班仓库》的两房往返为例。各房使用唯一的落点键后，诊断消失。[实现](../.pi/lib/native-project.ts) · [回归](test-native-project.mjs)
+
 ## 伙伴引用与拼音表
 
 任务推进动作、地图节点的固定目标房间和结算动作按所属剧情查。伙伴经历按 `PartnerLibraryData.Init` 的读取路径查：`MODHelper.GetRecordSign` 先把模块键交给 `GameHelper.ToPinYin` 得到目录名，再读游戏本体的 `GameModules/<目录名>/ModuleForm.txt`，本体表单没有 `ModuleRecord` 时，再查当前工程的同一路径。

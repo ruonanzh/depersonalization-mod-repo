@@ -209,6 +209,10 @@ interface RoomTarget {
   source: string;
 }
 
+interface RoomNodeTarget extends RoomTarget {
+  roomFile: string;
+}
+
 interface NpcConfigTarget {
   id: number;
   source: string;
@@ -228,6 +232,8 @@ function collectEventRoomTargets(
   row: Es3Object,
   source: string,
   rooms: RoomTarget[],
+  nodeTargets: RoomNodeTarget[] | undefined,
+  roomFile: string,
 ) {
   const eventData = object(row.EventData);
   if (!eventData) return;
@@ -248,6 +254,14 @@ function collectEventRoomTargets(
           // otherwise it looks up a door and then a room by RoomKey.
           if (es3TypeName(elementRow, "GamePlayEvent.BaseOption") === enterRoomOption) {
             const node = object(elementRow.Target_Node);
+            const nodeKey = string(node?.TargetNodeKey);
+            if (nodeTargets && !node?.IsHero && !node?.IsUseTriggerElement && nodeKey) {
+              nodeTargets.push({
+                key: nodeKey,
+                source: location + ".Target_Node.TargetNodeKey",
+                roomFile,
+              });
+            }
             if (typeof elementRow.RoomKey === "string" && elementRow.RoomKey &&
                 !node?.IsUseTriggerElement && !node?.TargetNodeKey && !node?.TargetNpcKey && !node?.IsHero) {
               rooms.push({ key: elementRow.RoomKey, source: location + ".RoomKey" });
@@ -271,17 +285,85 @@ function collectSceneEventTargets(
   scenePath: string,
   source: string,
   rooms: RoomTarget[],
+  nodeTargets?: RoomNodeTarget[],
 ) {
   for (const [index, component] of array(node.components).entries()) {
     const row = object(component);
     if (!row || typeof row.__type !== "string") continue;
     const typeName = row.__type.split(",")[0].trim();
     if (!eventActionRoots.has(typeName)) continue;
-    collectEventRoomTargets(row, source + ": " + scenePath + ".components[" + index + "]", rooms);
+    collectEventRoomTargets(row, source + ": " + scenePath + ".components[" + index + "]", rooms, nodeTargets, posix.basename(source));
   }
   for (const [index, child] of array(node.children).entries()) {
     const next = object(child);
-    if (next) collectSceneEventTargets(next, scenePath + ".children[" + index + "]", source, rooms);
+    if (next) collectSceneEventTargets(next, scenePath + ".children[" + index + "]", source, rooms, nodeTargets);
+  }
+}
+
+function commonRoomNodes(design: Es3Object | undefined, source: string) {
+  const nodes = new Map<string, string>();
+  const root = array(design?.components).map(object).find(row => row && es3TypeName(row, "") === "MapRoomDesignRoot");
+  const commonRef = object(root?.Common)?._ES3Ref;
+  if (typeof commonRef !== "string" && typeof commonRef !== "number") return nodes;
+  const children = array(design?.children);
+  const index = children.findIndex(child => String(object(child)?.transformID) === String(commonRef));
+  const common = object(children[index]);
+  if (!common) return nodes;
+
+  // GetArtMapNode includes Common for every active branch. A branch-only node
+  // may never coexist with the jump's target when the player takes that route.
+  function visit(node: Es3Object, at: string) {
+    for (const [index, component] of array(node.components).entries()) {
+      const row = object(component);
+      if (!row || es3TypeName(row, "") !== "MOD_Data_Node") continue;
+      const key = string(row.Key);
+      if (key && !nodes.has(key)) nodes.set(key, `${source}: ${at}.components[${index}].Key`);
+    }
+    for (const [index, child] of array(node.children).entries()) {
+      const next = object(child);
+      if (next) visit(next, `${at}.children[${index}]`);
+    }
+  }
+  visit(common, `Design.value.children[${index}]`);
+  return nodes;
+}
+
+function checkEventNodeTargets(
+  targets: readonly RoomNodeTarget[],
+  module: Es3Object,
+  moduleKey: string,
+  nodesByRoom: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  pinyin: ReturnType<typeof loadPinyinTable>,
+  report: Report,
+) {
+  if (!targets.length) return;
+  const mapRooms = array(object(module.TransferMap)?.List).map(entry => ({
+    DataKey: object(entry)?.MapDataKey,
+  }));
+  const reported = new Set<RoomNodeTarget>();
+  for (const stage of array(module.Stages)) {
+    const files = new Set<string>();
+    const seenKeys = new Set<string>();
+    // SetStage takes the first stage registration for a key, then adds the
+    // module's transfer-map rooms. Restrict evidence to readable local rooms.
+    for (const entry of [...array(object(stage)?.Rooms), ...mapRooms]) {
+      const row = object(entry);
+      const key = string(row?.DataKey);
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      if (row?.ModuleKey && row.ModuleKey !== moduleKey) continue;
+      const name = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;
+      if (name && nodesByRoom.has(name + ".txt")) files.add(name + ".txt");
+    }
+    for (const target of targets) {
+      if (reported.has(target) || !files.has(target.roomFile)) continue;
+      const candidates = [...files].flatMap(file => nodesByRoom.get(file)?.get(target.key) ?? []);
+      if (candidates.length < 2) continue;
+      reported.add(target);
+      report.errors.push(
+        `${target.source}: event target node ${JSON.stringify(target.key)} is defined in more than one room of the same stage: ${candidates.join(", ")}. Use a unique node key for the intended room.`,
+      );
+    }
   }
 }
 
@@ -490,6 +572,7 @@ export async function validateProject(
   const moduleActions = new Map<string, { row: Es3Object; source: string }[]>();
   const mapRooms = new Map<string, RoomTarget[]>();
   const eventRooms = new Map<string, RoomTarget[]>();
+  const eventNodes = new Map<string, RoomNodeTarget[]>();
   const npcConfigs = new Map<string, NpcConfigTarget[]>();
   async function inspectFile(path: string) {
     const { es3: doc, raw } = await readEs3(root, path, report);
@@ -543,8 +626,10 @@ export async function validateProject(
         const scene = object(object(loaded[key])?.value);
         if (!scene) continue;
         const rooms = eventRooms.get(folder) ?? [];
-        collectSceneEventTargets(scene, key + ".value", path, rooms);
+        const nodeTargets = key === "Design" ? eventNodes.get(folder) ?? [] : undefined;
+        collectSceneEventTargets(scene, key + ".value", path, rooms, nodeTargets);
         eventRooms.set(folder, rooms);
+        if (nodeTargets) eventNodes.set(folder, nodeTargets);
         if (key !== "Design") continue;
         const configs = npcConfigs.get(folder) ?? [];
         collectSceneNpcConfigs(scene, key + ".value", path, configs, report, raw);
@@ -647,6 +732,7 @@ export async function validateProject(
     const knownRoomKeys = new Set<string>();
     const filenames = roomFiles.get(folder) ?? [];
     const knownRoomFiles = new Set(filenames);
+    const nodesByRoom = new Map<string, Map<string, string>>();
     let opaqueRoom = false;
     for (const file of filenames) {
       signal?.throwIfAborted();
@@ -659,6 +745,7 @@ export async function validateProject(
       const room = payload(es3, "Room");
       if (!room) report.errors.push(`${path}: missing Room.value.`);
       for (const issue of roomReferenceErrors(es3)) report.errors.push(`${path}: ${issue}`);
+      nodesByRoom.set(file, commonRoomNodes(payload(es3, "Design"), path));
       // For non-ASCII keys the engine converts Chinese characters with its
       // own pinyin table. Match the stored RoomKey, not a guessed romanization.
       const roomKey = string(room?.RoomKey);
@@ -730,6 +817,7 @@ export async function validateProject(
     // branches need the room registered and loaded, so the same registration and
     // GetRoomSavePath file rules apply.
     checkRoomTargets(eventRooms.get(folder) ?? [], "event target room");
+    checkEventNodeTargets(eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, pinyin, report);
     // MOD_Data_Npc.RoleConfigId reaches CharaFactory only on the ordinary NPC
     // branch; see collectSceneNpcConfigs for the branches this skips.
     for (const { id, source } of npcConfigs.get(folder) ?? []) tables.checkCharacter(source, id);

@@ -3778,6 +3778,58 @@ test("a room event action's direct room target follows registration and room fil
     /event target room "Second" has a room file, because its registration names module "Original"; this check did not read that module's room files/);
 });
 
+test("event room jumps reject a shared common node key in rooms loaded in the same stage", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const station = join(config, "GameModules", "Station", "Room");
+  const staged = (...rooms) => rooms.map(DataKey => ({ DataKey, ModuleKey: "Station" }));
+  const register = stages => write(parent, modulePath, JSON.stringify({
+    Module: { value: { ModuleKey: "Station", Stages: stages.map(Rooms => ({ Rooms })) } },
+  }));
+  const putRoom = (key, spawn, target, { isHero = false, common = true } = {}) => {
+    const tags = target ? [{
+      __type: "GamePlayTag.GameTag,Assembly-CSharp",
+      Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [{
+        __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
+        RoomKey: key === "Gate" ? "Office" : "Gate",
+        Target_Node: { TargetNodeKey: target, IsHero: isHero },
+        Target_Role: { IsHero: true },
+      }] },
+    }] : [];
+    const room = JSON.parse(eventRoomText(key, tags));
+    const design = room.Design.value;
+    design.children[0].transformID = "10";
+    design.components = [{ __type: "MapRoomDesignRoot,Assembly-CSharp", Common: { _ES3Ref: "10" } }];
+    const node = {
+      name: "Spawn",
+      components: [{ __type: "MOD_Data_Node,Assembly-CSharp", Key: spawn, IsBornNode: true }],
+    };
+    if (common) design.children[0].children.push(node);
+    else design.children.push(node);
+    write(parent, join(station, key + ".txt"), JSON.stringify(room));
+  };
+  const validate = () => run("validate_mod", cwd, parent);
+  register([staged("Gate", "Office"), staged("Workshop")]);
+  putRoom("Gate", "GateSpawn", "OfficeSpawn");
+  putRoom("Office", "OfficeSpawn", "GateSpawn");
+  putRoom("Workshop", "OfficeSpawn");
+  const baseline = await validate();
+  assert.equal(baseline.details.ok, true, output(baseline));
+
+  putRoom("Gate", "OfficeSpawn", "OfficeSpawn");
+  const ambiguous = await validate();
+  assert.equal(ambiguous.details.errors.length, 1, output(ambiguous));
+  assert.match(ambiguous.details.errors[0], /Gate\.txt: .*Opts\[0\]\.Target_Node\.TargetNodeKey: event target node "OfficeSpawn"/);
+  assert.match(ambiguous.details.errors[0], /Gate\.txt: .*\.Key, .*Office\.txt: .*\.Key\./);
+  assert.doesNotMatch(ambiguous.details.errors[0], /Workshop\.txt/);
+
+  putRoom("Gate", "OfficeSpawn", "OfficeSpawn", { isHero: true });
+  assert.equal((await validate()).details.ok, true);
+  putRoom("Gate", "OfficeSpawn", "OfficeSpawn", { common: false });
+  assert.equal((await validate()).details.ok, true);
+  putRoom("Gate", "GateSpawn", "OfficeSpawn");
+  assert.deepEqual((await validate()).details, baseline.details);
+});
+
 test("an event tag action in a loaded scene is checked", async (t) => {
   const { cwd, parent } = fixture(t);
   const station = join(config, "GameModules", "Station", "Room");

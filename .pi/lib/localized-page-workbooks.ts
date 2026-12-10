@@ -9,7 +9,7 @@ import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 
 type Translation = Map<string, string>;
 
-export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest" | "module" | "career" | "item") {
+export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff") {
   const suffix = kind.replaceAll("-", "_");
   const code = suffix.toUpperCase();
   const prefix = `dp_${suffix}_`;

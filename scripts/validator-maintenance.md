@@ -56,3 +56,5 @@ node --test .pi/lib/native-tools.test.mjs scripts/test-character-item.mjs script
 ```
 
 第三部分结案时，提交 `0876a95` 的 138 项回归全部通过。《逆转召唤》条目 `3252047536`、manifest `6721415395787461924` 的只读整包基线为 **12 FAIL、4 WARN、669 条引用记录**。改规则后，逐项核对新增、消失或变动的诊断。测试坏值和还原时使用临时副本。
+
+逐条定位、整包复跑命令和《雾港灯亭》的编辑器验收见[结案验收与回归基线](validator-acceptance-baseline.md)。

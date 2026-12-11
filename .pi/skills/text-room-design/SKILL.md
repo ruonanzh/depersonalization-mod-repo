@@ -5,8 +5,30 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 # 文字房编辑页
 
+制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+
+## 编写文字房
+
+在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改文字房。核对 `Room.value` 的 `TextRoomConfig`，在 `Design.value` 下按实际组件写分场、按钮、条件、对白和跳转。由文本命令生成的对白和旁白同步核对 `Content`、`List` 和游戏执行的 `OptLines`。新增房间时按 `module-design` 登记。
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"ZHITOUDEXINGYUNER"})`，从随包工程的 `ModuleForm.txt` 同级打开 `Room/CHUANSHANGZOULANG.txt`，查 `TextRoomConfig`、`Localization_ButtonName` 和 `EnterRoomOption`。
+
+**按需求找样例。** 先用 `TextRoomConfig` 筛文字房。普通按钮、对白或旁白按 `Localization_ButtonName`、`Dialogs` 查；有检定时追条件或检定动作的成功和失败分支；改文字命令时找同一条动作同时含 `Content`、`List` 和 `OptLines` 的例子。需要跨房时再追 `EnterRoomOption` 的目标房和进入分场。
+
+直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
+
+## 制作文字房编辑页
+
+交付新增或修改的文字房时，生成或更新对应的独立文字房编辑页。
+
 制作文字房时，从成品总页链接到同目录的独立房间页，并提供返回总页的链接。按分场和分支显示按钮、对白和旁白。
 
-用 `node tools/list-text-room-fields.mjs <房间文件>` 取得可保存字段。把返回的 `field` 用作控件 `name`，预填 `text`，加 `data-field-binding`。玩家在字段旁点「检查并保存」，同步工程和简体中文本地化。
+用 `node tools/list-text-room-fields.mjs <房间文件>` 取得可保存字段。按清单里的 `location` 匹配记录并分组。把 `IsBornNode` 为真的节点对应的 `NodeName` 放在「开场」，标为「出生点名称」。NPC 实例称呼随对应角色展示。空白的可选提示可放在折叠区。
 
-检定条件、跳转和文本命令生成的对白通过「发送给 Agent」处理。改文本命令时核对 `Content`、`List` 和执行用的 `OptLines`。
+把清单中的完整 `field` 用作控件 `name`，预填 `text`，加 `data-field-binding`。找不到匹配行时，用普通文字展示已知原文。交付前双向核对。每个绑定控件有非空的清单字段作为 `name`，清单中本页负责的可编辑字段都有控件。玩家在字段旁点「检查并保存」，同步工程和简体中文本地化。
+
+生成的对白和旁白用 `node tools/list-text-room-fields.mjs <房间文件> --game <StreamingAssets>` 读取。只为清单列出的正文提供「检查并保存」，同步 `Content`、`List`、`OptLines` 和简体中文本地化。修改命令本身、检定条件、跳转或清单未列出的生成文字时用「发送给 Agent」。
+
+场景展示、黑屏字幕和特殊提示等事件文字用 `node tools/list-event-text-fields.mjs <记录文件>` 读取。用清单中的 `field` 绑定，预填 `text`，加 `data-field-binding`。用「检查并保存」同步工程和简体中文本地化。清单未列出的文本经「发送给 Agent」处理。
+
+按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对分支条件、选项和对白的播放顺序。用一个字段验保存及重开。

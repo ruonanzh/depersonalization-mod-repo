@@ -17,7 +17,7 @@ if (!form || basename(form) !== "ModuleForm.txt" || basename(dirname(dirname(for
 
   const row = await readAssetConfig(form);
   if (!row) throw new Error("QUEST_MODULE_UNREADABLE: Cannot read the module form.");
-  const { module, tasks, clues, records } = questDefinitions(row, basename(dirname(form)));
+  const { module, tasks, clues, categories, records } = questDefinitions(row, basename(dirname(form)));
   const filter = process.argv[3];
   if (filter && !tasks.some(task => task.key === filter)) throw new Error(`QUEST_CHAIN_NOT_FOUND: ${JSON.stringify(filter)}.`);
   const nodesByChain = new Map(tasks.map(task => [task.key, new Map(task.nodes.map(node => [node.key, node]))]));
@@ -66,5 +66,5 @@ if (!form || basename(form) !== "ModuleForm.txt" || basename(dirname(dirname(for
       }
     });
   }
-  console.log(JSON.stringify({ module, tasks: filter ? tasks.filter(task => task.key === filter) : tasks, clues, records, ...index }, null, 2));
+  console.log(JSON.stringify({ module, tasks: filter ? tasks.filter(task => task.key === filter) : tasks, clues, categories, records, ...index }, null, 2));
 }

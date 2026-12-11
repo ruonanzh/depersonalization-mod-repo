@@ -3,7 +3,7 @@ import { applyFieldPage } from "../lib/dp-field-page";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("dp-apply-fields", {
-    description: "Save bound character, text-room, area-map, quest, module, career, item, shop, battle, trait, status, or magic fields in the current mod.",
+    description: "Save supported fields in the current mod and synchronize bound display text with Chinese localization.",
     async handler(args, ctx) {
       await applyFieldPage(ctx.cwd, ctx.sessionManager.getEntries(), args);
     },

@@ -56,9 +56,10 @@ function recordValues(source: string, id: string, kind: Profile) {
 function readSlot(record: Record<string, unknown>, binding: Binding, prefix: string) {
   const data = object(record[binding.property]);
   const property = binding.property === "HeadCoverIcon" ? "Key" : "InputText";
-  if (!data || (typeof data[property] !== "string" && !(property === "Key" && data.Key === null)))
+  const current = data?.[property];
+  if (!data || (typeof current !== "string" && (current !== null || binding.property === "CharacterName")))
     throw new Error(`${prefix}_FIELD_MISSING: Cannot find ${binding.field} in the profile record.`);
-  return { data, property, current: data[property] as string | null };
+  return { data, property, current };
 }
 
 async function readOverrides(root: string, projectPath: string, paths: Set<string>, records: Set<number>, signal?: AbortSignal) {
@@ -131,16 +132,16 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
         continue;
       }
 
-      if (slot.data.SheetKey || slot.data.Characteristic || (kind === "npc" && slot.data.TarKey))
+      if (slot.data.SheetKey || slot.data.Characteristic)
         throw new Error(`${prefix}_LOCALIZATION_UNSUPPORTED: ${binding.field} uses a custom localization binding.`);
       if (kind === "npc" && binding.property === "CharacterName") nameRecords.add(Number(id));
 
-      // An explicitly keyed partner field gets its own row. The old row can
+      // An explicitly keyed profile field gets its own row. The old row can
       // still be in use by other game records or by a second workbook.
       const originalKey = typeof slot.data.TarKey === "string" ? slot.data.TarKey : "";
       const hash = binding.newValue === "" ? "" : inputTextKey(binding.newValue);
       const key = originalKey && !changed ? originalKey : originalKey && hash
-        ? `dp_partner_${id}_${binding.property}_${hash}` : hash;
+        ? `dp_${kind}_${id}_${binding.property}_${hash}` : hash;
       if (originalKey && changed) {
         const keySpan = ranges.get(slot.data)?.get("TarKey");
         if (!keySpan) throw new Error(`${prefix}_FIELD_MISSING: Cannot locate the translation key for ${binding.field}.`);
@@ -153,9 +154,9 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
         const existing = localization.rowIndex.get(translationIdentity(key, ""));
         const pending = registeredKeys.get(key);
         const values: Translation = new Map([["Chinese", binding.newValue]]);
-        if (kind === "partner" && changed && before) {
+        if (changed && (kind === "partner" ? before : originalKey)) {
           const oldRow = localization.rowIndex.get(translationIdentity(originalKey || inputTextKey(before), ""));
-          if (oldRow?.ambiguous) throw new Error(`PARTNER_LOCALIZATION_CONFLICT: The old translation for ${binding.field} is ambiguous.`);
+          if (oldRow?.ambiguous) throw new Error(`${prefix}_LOCALIZATION_CONFLICT: The old translation for ${binding.field} is ambiguous.`);
           for (const [language, text] of oldRow?.values ?? [])
             if (language !== "Chinese" && language !== "Characteristic" && text) values.set(language, text);
         }
@@ -189,8 +190,7 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
       if (prior) {
         priorRows = await readEndingWorkbook(workbook, signal);
         const header = priorRows[0];
-        if (header?.[0] !== "Key" || header[1] !== "Chinese" ||
-            (kind === "npc" && header.length !== 2) || !profileLocalizationWorkbook(priorRows).equals(prior))
+        if (header?.[0] !== "Key" || header[1] !== "Chinese" || !profileLocalizationWorkbook(priorRows).equals(prior))
           throw new Error(`${prefix}_LOCALIZATION_UNSUPPORTED: The profile workbook contains external changes.`);
       }
       const [oldHeader, ...oldRows] = priorRows;

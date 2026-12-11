@@ -5,10 +5,30 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 # 战斗与敌人编辑页
 
+制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+
+## 编写遭遇、敌人与战技
+
+在 `GameModules/<模块目录>/Room/<房间文件>.txt` 中定位对应的 `NPC.EnterFightOption`，写遭遇的敌人、逃脱、战场和胜负去向。敌人战斗字段写在 `Game/Charator/<角色ID>.txt`。我方和敌方战技分别写 `Game/BattleSkill/<ID>.txt` 和 `Game/MonsterBattleSkill/<ID>.txt`，按各自 `Id` 定位。房间触发条件按所属房间 SKILL 处理。
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`，从 `ModuleForm.txt` 同级读取 `Room/JIAOTANGRUKOU.txt`，查 `GamePlayEvent.NPC.EnterFightOption`、`MonsterCfgIds` 和 `ConfigSuc_Opt`。用 `inspect_game_data({"action":"record","table":"MonsterBattleSkill","id":"1"})` 另看原版敌方战技的结构。
+
+**按需求找样例。** 在房间中筛 `EnterFightOption`，按玩家所需的单波、多波、可逃脱与胜负结果核对实际赋值。单波找 `MonsterCfgIds`，多波查非空的 `CustomWaveMonsters`。需要战后剧情时读 `ConfigSuc_Opt`、`ConfigFail_Opt` 或 `ConfigEscape_Opt` 中对应的分支。改敌人技能时再按其角色记录追到实际战技。
+
+直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
+
+## 制作战斗编辑页
+
+交付新增或修改的遭遇时，为涉及的遭遇生成或更新战斗编辑页，并从成品总页链接。
+
 从成品总页或房间页进入独立战斗页。页面放在同一 `.preview` 目录，用相对链接返回总页和已有的房间页。用 `node tools/list-battle-fields.mjs <房间文件> [筛选] [--game <StreamingAssets>] [候选角色ID...]` 读取遭遇、战斗场景、敌人技能引用和胜负去向。筛选可用触发文字或动作位置。
 
 用 `escapeField` 绑定「能否逃脱」下拉框。选项值用 `true`、`false`，按 `canEscape` 预选。自定义单波遭遇使用角色配置生成敌人时，给每个位置单独放一个下拉框。用 `enemies[].field` 绑定，选项值用角色 ID，只提供 `characters` 中已核对来源的角色。按当前位置预选，保留顺序和重复条目。没有返回字段的内容只展示。
 
 把字段用作控件名，再加 `data-field-binding`。当前值只在控件里显示。点「检查并保存」局部写回房间。回读时核对敌人位置、战技引用和胜利、失败、逃脱动作，再从总页重开战斗页。
 
-多波、场内角色、战斗场景、战技和胜败动作只展示，变更通过「发送给 Agent」。没有配置结果动作时，按实际记录说明。房间页维护触发条件和按钮。成品总页提供战斗页入口和可编辑范围。
+多波、场内角色、战斗场景、战技引用和胜败动作只展示，变更通过「发送给 Agent」。没有配置结果动作时，按实际记录说明。房间页维护触发条件和按钮。成品总页提供战斗页入口和可编辑范围。
+
+我方和敌方战技的名称、说明和效果说明用 `node tools/list-catalog-text-fields.mjs <战技文件>` 读取。用清单中的 `field` 绑定，预填 `text`，加 `data-field-binding`。用「检查并保存」同步工程和简体中文本地化。
+
+按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对敌人顺序、重复条目、战技引用和胜负或逃脱去向。保存后核对重开和其他房间动作。

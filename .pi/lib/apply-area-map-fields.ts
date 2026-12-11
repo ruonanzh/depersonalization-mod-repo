@@ -4,6 +4,7 @@ import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { readAssetConfig } from "./editor-assets";
 import { es3Document } from "./es3-document";
+import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { editorTransliterates, loadPinyinTable, toPinYin } from "./pinyin";
@@ -15,7 +16,7 @@ type Gate = "DisplayChecks" | "TriggerChecks";
 const pointType = "MOD_Data_MapNode,Assembly-CSharp";
 const switchType = "GamePlayEvent.Transfer.SwitchRoomIndexOption,Assembly-CSharp";
 const enter = 3; // EMapTrigger.Enter
-const fieldPattern = /^map\/([^/]+)\/([^/]+)\/(\d{1,20})\/(x|y|target|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
+const fieldPattern = /^map\/([^/]+)\/([^/]+)\/(\d{1,20})\/(x|y|target|description|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const rows = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const payload = (data: Row | undefined, name: string) => object(object(data?.[name])?.value);
 const isIndex = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
@@ -53,6 +54,11 @@ function route(point: Row) {
   return { target, group, action, value: JSON.stringify([target.RoomKey, action.Index]) };
 }
 
+function pointDescription(point: Row) {
+  const slot = object(point.AddExtraTips);
+  if (slot && !slot.SheetKey && !slot.Characteristic && (slot.InputText == null || typeof slot.InputText === "string")) return slot;
+}
+
 function pointFields(point: Row, prefix: string) {
   const fields: { field: string; kind: string; value: string }[] = [];
   const position = object(point.TarUIPos);
@@ -63,6 +69,8 @@ function pointFields(point: Row, prefix: string) {
   }
   const destination = route(point);
   if (destination) fields.push({ field: `${prefix}/target`, kind: "target", value: destination.value });
+  const description = pointDescription(point);
+  if (description) fields.push({ field: `${prefix}/description`, kind: "description", value: String(description.InputText ?? "") });
   for (const gate of ["DisplayChecks", "TriggerChecks"])
     for (const [index, value] of rows(point[gate]).entries()) {
       const row = object(value), slot = row && gateText(row);
@@ -156,12 +164,14 @@ export async function planAreaMapFields(parent: string, paths: Set<string>, chan
     throw new Error("AREA_MAP_FIELDS_INVALID: Provide between 1 and 32 map edits.");
   const root = join(parent, PROJECT_NAME);
   const writes = new Map<string, Write>();
+  const localization = localizedPageWorkbooks(root, paths, "text-room");
   const seen = new Set<string>();
   const receipts: { field: string; after: string }[] = [];
   for (const change of changes) {
     const [, directory, stem, ref, slot] = typeof change?.field === "string" ? fieldPattern.exec(change.field) ?? [] : [];
     if (!directory || !isSafeSegment(directory) || !isSafeSegment(stem) || seen.has(change.field) ||
-        typeof change.expectedValue !== "string" || typeof change.newValue !== "string" || change.newValue.length > 1024)
+        typeof change.expectedValue !== "string" || typeof change.newValue !== "string" || change.newValue.length > (slot === "description" ? 32767 : 1024) ||
+        (slot === "description" && /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(change.newValue)))
       throw new Error("AREA_MAP_FIELDS_INVALID: Use unique map fields and supported values.");
     seen.add(change.field);
     const path = `${configDir}/GameModules/${directory}/Room/${stem}.txt`;
@@ -184,6 +194,15 @@ export async function planAreaMapFields(parent: string, paths: Set<string>, chan
       if (!change.newValue.trim() || !Number.isFinite(Math.fround(value)) || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(change.newValue))
         throw new Error("AREA_MAP_VALUE_INVALID: Use a finite coordinate.");
       next = document.revise(point, { TarUIPos: document.revise(object(point.TarUIPos)!, { [slot]: value }) });
+    } else if (slot === "description") {
+      if (change.newValue === displayed.value) {
+        receipts.push({ field: change.field, after: displayed.value });
+        continue;
+      }
+      const current = pointDescription(point)!;
+      const workbook = `${configDir}/GameModules/Localization_TextRoom_${directory}.xlsx`;
+      const TarKey = await localization.add(workbook, change.field, displayed.value, change.newValue, current.TarKey);
+      next = document.revise(point, { AddExtraTips: document.revise(current, { InputText: change.newValue, TarKey }) });
     } else {
       const [key, index] = pair(change.newValue);
       if (typeof key !== "string" || !key) throw new Error("AREA_MAP_VALUE_INVALID: Choose a key.");
@@ -206,9 +225,11 @@ export async function planAreaMapFields(parent: string, paths: Set<string>, chan
     const body = source.slice(0, span[0]) + document.encode(next) + source.slice(span[1]);
     const updated = areaMapPoints(es3Document(body).data, directory, stem).points.find(item => item.ref === ref);
     const value = updated?.fields.find(item => item.field === change.field)?.value;
-    if (value === undefined) throw new Error("AREA_MAP_FIELDS_INVALID: The updated map field could not be read back.");
+    if (value === undefined || (slot === "description" && value !== change.newValue))
+      throw new Error("AREA_MAP_FIELDS_INVALID: The updated map field could not be read back.");
     writes.set(file, { file, previous, bytes: Buffer.from(body) });
     receipts.push({ field: change.field, after: value });
   }
-  return { changes: receipts, writes: [...writes.values()], overrides: [], workbookChecks: [] };
+  const localized = await localization.plan();
+  return { changes: receipts, writes: [...writes.values(), ...localized.writes], overrides: [], workbookChecks: localized.workbookChecks };
 }

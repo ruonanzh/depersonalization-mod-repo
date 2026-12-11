@@ -94,7 +94,8 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon hacker r
     assert.deepEqual(listed.itemOptions, [{ id: 720918, name: "破译算法", source: "project" },
       { id: 720919, name: "泰瑟枪", source: "project" }, { id: 1002, name: "螺丝刀", source: "game" }]);
     assert.equal(listed.skillMinimums[0].name, "隐匿");
-    assert.deepEqual(listed.fields.map(row => row.field), ["name", "description", "baseItems"].map(field));
+    assert.deepEqual(listed.fields.map(row => row.field), ["name", "description", "baseItems", ...[1, 2, 3].flatMap(index =>
+      ["Condition", "Effect", "AdvancedEffect"].map(kind => `focus${index}${kind}`))].map(field));
   }
   const name = "夜班黑客", description = "  先核对〈潮标〉。\n再检查记录与 <图例>。  ";
   const edits = [change("name", original.Name.InputText, name), change("description", original.Des.InputText, description),

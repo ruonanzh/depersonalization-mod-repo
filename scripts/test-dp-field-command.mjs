@@ -3,17 +3,95 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { readEndingWorkbook } from "../.pi/lib/ending-xlsx.ts";
 import { parseEs3, quoteEs3String } from "../.pi/lib/es3.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts"))
+    if (context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.(?:ts|cjs)$/.test(specifier))
       return nextResolve(specifier + ".ts", context);
     return nextResolve(specifier, context);
   },
+});
+const { planProfileFields } = await import("../.pi/lib/apply-profile-fields.ts");
+
+const workshop = process.env.DP_INVESTIGATOR_REFERENCE;
+test("write the first localized description for Reversal Summon's target NPC", {
+  skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
+}, async t => {
+  const parent = await mkdtemp(join(tmpdir(), "dp-npc-first-description-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const relative = "Game/Charator/20763.txt";
+  const file = `Assets/Resources/Config/${relative}`;
+  const project = join(parent, "Project_Depersonal");
+  const target = join(project, file);
+  const original = await readFile(join(workshop, relative));
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, original);
+  const before = parseEs3(original.toString());
+  assert.equal(before.Data.value.CharacterDes.InputText, null);
+  const field = "npc.20763.description";
+  const newValue = "用于射击训练。";
+  const changes = [{ field, expectedValue: "", newValue }];
+  const paths = new Set([file]);
+  const result = await planProfileFields(parent, paths, changes, "npc");
+  assert.equal(result.writes.length, 2);
+  const next = parseEs3(result.writes[0].bytes.toString());
+  before.Data.value.CharacterDes.InputText = newValue;
+  assert.deepEqual(next, before, "the NPC name, shared key and all other fields stay the same");
+  const key = result.changes[0].localizationKey;
+  assert.match(key, /^[a-f0-9]{32}$/u);
+  const workbook = result.writes[1];
+  await mkdir(dirname(workbook.file), { recursive: true });
+  await writeFile(workbook.file, workbook.bytes);
+  assert.deepEqual(await readEndingWorkbook(workbook.file), [["Key", "Chinese"], [key, newValue]]);
+  assert.deepEqual(await readFile(target), original);
+  await writeFile(target, result.writes[0].bytes);
+  await assert.rejects(planProfileFields(parent, paths, changes, "npc"), /NPC_FIELD_CONFLICT/);
+  assert.deepEqual(await readFile(workbook.file), workbook.bytes);
+  assert.deepEqual(await readFile(join(workshop, relative)), original);
+});
+
+test("an explicitly keyed NPC edit leaves the other target and its shared translation intact", {
+  skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
+}, async t => {
+  const parent = await mkdtemp(join(tmpdir(), "dp-npc-shared-key-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const config = "Assets/Resources/Config";
+  const root = join(parent, "Project_Depersonal", config);
+  const files = ["Game/Charator/20763.txt", "Game/Charator/20789.txt", "Game/Charator/20769.txt", "GameModules/Localization_CharacterDataKey.xlsx"];
+  for (const file of files) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await cp(join(workshop, file), join(root, file));
+  }
+  const [raw, sibling, atlas, workbook] = await Promise.all(files.map(file => readFile(join(root, file))));
+  const [original, other, atlasRecord] = [raw, sibling, atlas].map(bytes => parseEs3(bytes.toString()).Data.value);
+  const oldKey = original.CharacterName.TarKey;
+  assert.ok(oldKey);
+  assert.equal(other.CharacterName.TarKey, oldKey);
+  const oldRow = (await readEndingWorkbook(join(root, files[3]))).find(row => row[0] === oldKey);
+  assert.equal(oldRow[1], "靶标");
+  const edits = [{ field: "npc.20763.name", expectedValue: "靶标", newValue: "训练用靶标" },
+    { field: "npc.20769.description", expectedValue: atlasRecord.CharacterDes.InputText, newValue: "在此驻守的实验型军用机器人。" }];
+  const paths = new Set(files.map(file => `${config}/${file}`));
+  const plan = await planProfileFields(parent, paths, edits, "npc");
+  assert.equal(plan.writes.length, 4);
+  for (const [index, [file, record, property]] of [[files[0], original, "CharacterName"], [files[2], atlasRecord, "CharacterDes"]].entries()) {
+    const write = plan.writes.find(entry => entry.file === join(root, file));
+    const saved = parseEs3(write.bytes.toString()).Data.value;
+    const slot = saved[property];
+    assert.equal(slot.InputText, edits[index].newValue);
+    assert.notEqual(slot.TarKey, record[property].TarKey);
+    assert.deepEqual(plan.workbookChecks[index].rows, [["Key", "Chinese"], [slot.TarKey, edits[index].newValue]]);
+    record[property] = slot;
+    assert.deepEqual(saved, record);
+    await writeFile(write.file, write.bytes);
+  }
+  assert.deepEqual(await readFile(join(root, files[1])), sibling);
+  assert.deepEqual(await readFile(join(root, files[3])), workbook);
+  await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
 test("the local page command commits validated NPC text and receipts without rewriting the rest of the page", async t => {

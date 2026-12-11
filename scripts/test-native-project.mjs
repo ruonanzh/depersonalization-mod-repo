@@ -3461,6 +3461,53 @@ test("validate_mod checks signed Int64 limits on quoted and bare IDs throughout 
   }
 });
 
+test("single-file and project validation locate a room parent's invalid decimal ID", async (t) => {
+  const { cwd, parent } = fixture(t);
+  const candidate = join(cwd, "candidate.txt");
+  const roomPath = "GameModules/Station/Room/WaitingRoom.txt";
+  const source = ref => JSON.stringify({
+    Room: { value: { RoomKey: "WaitingRoom" } },
+    Design: { value: {
+      _ES3Ref: "10", transformID: "20",
+      components: [{ __type: "Transform", _ES3Ref: "20", goID: "10" }],
+      children: [{
+        _ES3Ref: "30", transformID: "40",
+        components: [{ __type: "Transform", _ES3Ref: "40", goID: "30", parent: { _ES3Ref: ref } }],
+      }],
+    } },
+  });
+  const cli = fileURLToPath(new URL("../tools/check-es3-file.mjs", import.meta.url));
+  const check = (file, ...args) => spawnSync(process.execPath, [cli, file, ...args], { encoding: "utf8" });
+  const original = readFileSync(join(parent, room), "utf8");
+  const bad = source("PA_PARENT");
+  writeFileSync(candidate, bad);
+  const single = check(candidate, "--as", roomPath);
+  write(parent, room, bad);
+  const entire = await run("validate_mod", cwd, parent);
+  const diagnostic = /Design\.value\.children\[0\]\.components\[0\]\.parent\._ES3Ref = "PA_PARENT" is not a signed Int64 decimal reference/;
+  assert.match(output(entire), diagnostic);
+  assert.equal(single.status, 1);
+  assert.match(single.stdout, diagnostic);
+  assert.equal(readFileSync(candidate, "utf8"), bad);
+
+  write(parent, room, source("20"));
+  const existing = check(join(parent, room));
+  assert.equal(existing.status, 0, existing.stdout + existing.stderr);
+  assert.match(existing.stdout, /PASS: Single-file ES3 checks passed/);
+  write(parent, room, original);
+  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+
+  writeFileSync(candidate, '{"Design":{"value":');
+  const opaque = check(candidate, "--as", roomPath);
+  assert.equal(opaque.status, 2);
+  assert.match(opaque.stdout, /PARTIAL: Some single-file ES3 checks could not run/);
+
+  writeFileSync(candidate, '{"Magic":{"value":{"Id":100}}}');
+  const magic = check(candidate, "--as", "Game/Magic/100.txt");
+  assert.equal(magic.status, 1);
+  assert.match(magic.stdout, /Game\/Magic\/100\.txt: missing required ES3 load key Data/);
+});
+
 installTest("reinstall preserves the installed room when its replacement contains an overflowing ID", async (t) => {
   const { cwd, parent, targetDir } = installFixture(t);
   const installed = await run("install_mod", cwd, parent, parent);

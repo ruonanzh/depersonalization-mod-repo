@@ -11,17 +11,23 @@ assert.equal(manifest.apiVersion, 1);
 assert.equal(manifest.id, "depersonalization_mod_page");
 assert.equal(manifest.entry, "index.html");
 assert.equal(manifest.readScope, "siblings");
+assert.equal(manifest.applyCommand, "dp-apply-fields");
 assert.deepEqual(manifest.match, ["your_mods/*/.preview/*.modpage.html"]);
 
 const editor = read("editors/depersonalization_mod_page/editor.js");
 const translations = read("editors/depersonalization_mod_page/editor-i18n.js");
+const mapProjection = read("editors/depersonalization_mod_page/map-projection.js");
 assert.ok(editor.includes('pagePath = typeof data.file?.path === "string"'));
 assert.ok(editor.includes("`/page-annotated ${JSON.stringify(pagePath)}`"));
 
 const prompt = read(".pi/prompts/page-annotated.md");
 assert.ok(prompt.includes("${1:-not supplied}"));
-assert.ok(prompt.includes("只有一个候选页面"));
-assert.ok(prompt.includes("方案、模组内容或说明"));
+const steps = prompt.split(/\r?\n/).filter(line => /^\d+\. /.test(line));
+assert.equal(steps.length, 3);
+assert.match(steps[0], /pi-page-feedback.*无法唯一定位.*sourcePage/);
+assert.match(steps[1], /控件原值和提交值.*对应的 SKILL.*修改前先打开并读取/);
+assert.match(steps[2], /核对成功后清理已处理的反馈/);
+assert.match(read(".pi/skills/mod-creator/SKILL.md"), /共享键若还供未修改的文本使用.*模组专用键/);
 
 const pageSkill = read(".pi/skills/mod-page/SKILL.md");
 assert.ok(pageSkill.includes("data:image/png;base64"));
@@ -46,8 +52,9 @@ const marks = [];
 const elements = new Map();
 const callbacks = new Map();
 const outgoing = [];
+const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
+const host = runInNewContext(`${translations}\n${mapProjection}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
     documentElement,
@@ -67,7 +74,9 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
     querySelectorAll: () => [...bindings, bodyContent],
     createElement: () => {
       const listeners = new Map();
-      return { listeners, setAttribute() {}, addEventListener: (event, callback) => listeners.set(event, callback) };
+      const attributes = new Map();
+      return { listeners, setAttribute: (name, value) => attributes.set(name, value),
+        getAttribute: (name) => attributes.get(name) ?? null, addEventListener: (event, callback) => listeners.set(event, callback) };
     },
     addEventListener() {},
     createTreeWalker: () => ({ nextNode: () => null }),
@@ -78,6 +87,16 @@ const host = runInNewContext(`${translations}\n${editor}\n({ say, renderCount, c
     getSelection: () => null,
   },
   NodeFilter: { SHOW_TEXT: 4 },
+  atob,
+  Blob,
+  URL: {
+    createObjectURL(blob) {
+      const url = `blob:preview-${previewUrls.size}`;
+      previewUrls.set(url, blob);
+      return url;
+    },
+    revokeObjectURL: (url) => previewUrls.delete(url),
+  },
   crypto: { randomUUID: () => "117549fa-759b-4fd9-83fd-f36c110f7df7" },
   DOMParser: class {
     parseFromString() {
@@ -191,7 +210,7 @@ const panel = get("page");
 panel.replaceChildren = () => {};
 panel.querySelectorAll = () => [];
 const go = (href) => panel.listeners.get("click")({
-  target: { closest: () => ({ getAttribute: () => href }) }, preventDefault() {},
+  target: { closest: (selector) => selector === "a[href]" ? { getAttribute: () => href } : null }, preventDefault() {},
 });
 const respond = async (data, revision) => {
   const read = outgoing.at(-1);
@@ -204,6 +223,34 @@ await respond("overview content", "home-v1");
 go("room-one.modpage.html");
 assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
 await respond("first room body", "room1-v1");
+const candidate = `asset-candidate-${"a".repeat(64)}.png`;
+const imageDialog = get("asset-preview");
+const previewImage = get("asset-preview-image");
+previewImage.removeAttribute = (name) => delete previewImage[name];
+imageDialog.showModal = () => { imageDialog.open = true; };
+imageDialog.close = () => {
+  imageDialog.open = false;
+  imageDialog.listeners.get("close")();
+};
+const beforeImage = outgoing.length;
+for (const path of [`../${candidate}`, `https://example.com/${candidate}`, "other.png"]) go(path);
+assert.equal(outgoing.length, beforeImage, "only same-directory candidate links use the read bridge");
+go(`./${candidate}`);
+assert.equal(outgoing.at(-1).type, "editor:readFile");
+assert.equal(outgoing.at(-1).path, candidate);
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
+await new Promise(setImmediate);
+assert.equal(imageDialog.open, true);
+assert.deepEqual(Buffer.from(await previewUrls.get(previewImage.src).arrayBuffer()), Buffer.from(png, "base64"));
+get("asset-preview-close").listeners.get("click")();
+assert.equal(imageDialog.open, false);
+assert.equal(previewUrls.size, 0);
+go(candidate);
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "READ_FAILED" });
+await new Promise(setImmediate);
+assert.equal(imageDialog.open, false, "a missing image leaves the room open");
+assert.ok(host.messages.assetPreviewFailed.includes(get("state").textContent));
 go("room-two.modpage.html");
 assert.equal(outgoing.at(-1).path, "room-two.modpage.html");
 await respond("second room body", "room2-v1");
@@ -247,6 +294,38 @@ const makeField = (field, value, expectedValue, binding = "") => ({
   getAttribute: (name) => ({ name: field, "data-field-binding": binding, "data-expected-value": expectedValue })[name] ?? null,
   after(button) { this.button = button; },
 });
+
+const newTextFields = [
+  "catalogtext/BattleSkill/20206/name", "catalogtext/MonsterBattleSkill/20203/effectDescription",
+  "catalogtext/ExploreInitiativeSkill/720901/description", "catalogtext/MythicalItem/420/name",
+  "career.720002.focus1Condition", "trait.720003.createDescription", "quest/Workshop/category/list/name",
+  "map/Workshop/City/3432041578618857656/description", "item.720941.equipConfirm", "item.720851.useDescription.0",
+  "item.720839.throwDescription", "eventtext/GameModules/Workshop/ModuleForm.txt/Module.value.IntroduceConfig.RuleDes",
+  "eventtext/GameModules/Workshop/Room/City.txt/Design.value.children[0].Localization_Des",
+  "eventtext/Game/Magic/720407.txt/Data.value.MagicEffectList[0].LocalizationKey_Des",
+];
+const newTextControls = newTextFields.map(field => makeField(field, '"旧正文"'));
+panel.querySelectorAll = () => [];
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond("overview content", "home-localized-v1");
+go("localized-fields.modpage.html");
+panel.querySelectorAll = selector => selector.includes("input[name]") ? newTextControls : [];
+await respond("localized sections", "section-localized-v1");
+for (const [i, control] of newTextControls.entries()) assert.equal(control.button?.textContent, "Check and save", newTextFields[i]);
+const mapDescription = newTextControls[newTextFields.indexOf("map/Workshop/City/3432041578618857656/description")];
+mapDescription.value = '  "新地图说明"\n尾行 ';
+const saveMapDescription = mapDescription.button.listeners.get("click")();
+await respond("localized sections", "section-localized-v1");
+const mapDescriptionWrite = outgoing.at(-1);
+const mapDescriptionRequest = JSON.parse(/<script[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/.exec(mapDescriptionWrite.data)[1]).request;
+assert.deepEqual(mapDescriptionRequest.changes, [{
+  field: "map/Workshop/City/3432041578618857656/description", expectedValue: '"旧正文"', newValue: mapDescription.value,
+}]);
+message({ type: "editor:saved", revision: "home-localized-v2", requestId: mapDescriptionWrite.requestId });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await saveMapDescription;
+
 const nameField = makeField(directField, "老太太\n", prefill);
 const descriptionField = makeField("npc.900301.description", "Original description", undefined, "true");
 const portraitField = { ...makeField("investigator.420.portrait", "portrait-a"), type: "select-one" };
@@ -268,7 +347,7 @@ const generatedSingleEnding = {
 };
 const testControls = [nameField, descriptionField, portraitField, partnerPortrait, defaultUnlock, endings, generatedSingleEnding];
 panel.querySelectorAll = (selector) => selector.includes("input[name]") ? testControls : [];
-message({ type: "editor:init", writable: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
+message({ type: "editor:init", writable: true, canApply: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
 const annotatedOverview = host.withBlock(originalPage, [note], { demo: "old feedback" });
 await respond(annotatedOverview, "home-npc-v1");
 assert.equal(nameField.button?.textContent, "Check and save", "the field is saved with its own button");
@@ -280,8 +359,20 @@ assert.equal(endings.button?.textContent, "Check and save");
 assert.equal(generatedSingleEnding.button?.textContent, "Check and save");
 assert.equal(generatedSingleEnding.multiple, true);
 assert.deepEqual(generatedSingleEnding.selectedOptions, [], "do not carry over the browser's automatic single selection");
+const dirty = field => field.button.getAttribute("data-field-dirty");
+const input = field => panel.listeners.get("input")({ target: field });
+assert.equal(dirty(nameField), "false");
+const originalName = nameField.value;
 nameField.value = exact;
+input(nameField);
+assert.equal(dirty(nameField), "true");
+nameField.value = originalName;
+input(nameField);
+assert.equal(dirty(nameField), "false");
+nameField.value = exact;
+input(nameField);
 descriptionField.value = "Local unsent draft";
+input(descriptionField);
 const saveField = nameField.button.listeners.get("click");
 const applyField = saveField();
 const fieldWrite = outgoing.at(-1);
@@ -293,31 +384,36 @@ const fieldRequest = fieldBlock(fieldWrite.data).request;
 assert.deepEqual(fieldRequest.changes, [{ field: directField, expectedValue: prefill, newValue: exact }]);
 message({ type: "editor:saved", revision: "home-npc-v2", requestId: fieldWrite.requestId });
 await new Promise(setImmediate);
-assert.equal(outgoing.at(-1).type, "editor:sendPrompt");
-assert.equal(outgoing.at(-1).text, `/dp-apply-fields your_mods/Old Shop/.preview/home.modpage.html ${fieldRequest.id}`);
+assert.equal(outgoing.at(-1).type, "editor:apply");
+assert.equal(outgoing.at(-1).changeId, fieldRequest.id);
 message({ type: "editor:error", code: "AGENT_BUSY", requestId: outgoing.at(-1).requestId });
 await applyField;
 assert.match(get("state").textContent, /AGENT_BUSY/);
+assert.equal(dirty(nameField), "true");
 const beforeFieldRetry = outgoing.length;
 const fieldRetry = saveField();
 assert.equal(outgoing.length, beforeFieldRetry + 1, "transport retry reuses the persisted request");
-assert.equal(outgoing.at(-1).text, `/dp-apply-fields your_mods/Old Shop/.preview/home.modpage.html ${fieldRequest.id}`);
-message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+assert.equal(outgoing.at(-1).type, "editor:apply");
+assert.equal(outgoing.at(-1).changeId, fieldRequest.id);
+message({ type: "editor:applied", requestId: outgoing.at(-1).requestId });
 await fieldRetry;
-assert.match(get("state").textContent, /pending/i, "sending a command is not a saved receipt");
+assert.equal(outgoing.at(-1).type, "editor:readFile", "check the persisted receipt after the command returns");
+assert.match(get("state").textContent, /pending/i, "the command response is not a saved receipt");
 const receiptHtml = fieldWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
   `${open}${JSON.stringify({ version: 1, saved: { [directField]: exact }, result: { id: fieldRequest.id, status: "saved" } }).replace(/</g, "\\u003c")}${close}`);
-message({ type: "editor:fileChanged" });
 await respond(receiptHtml, "home-npc-v3");
 assert.equal(get("state").textContent, "Field saved.");
 assert.equal(nameField.value, exact);
+assert.equal(dirty(nameField), "false");
 assert.equal(descriptionField.value, "Local unsent draft", "a receipt does not discard another field's draft");
+assert.equal(dirty(descriptionField), "true");
 nameField.value = "stale HTML";
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(receiptHtml, "home-npc-v3");
 assert.equal(nameField.value, exact, "reopening uses the verified saved value instead of the static HTML");
 const nextValue = "Another edit";
 nameField.value = nextValue;
+input(nameField);
 const conflictSave = nameField.button.listeners.get("click")();
 const conflictWrite = outgoing.at(-1);
 assert.equal(fieldBlock(conflictWrite.data).request.changes[0].expectedValue, exact);
@@ -333,6 +429,7 @@ message({ type: "editor:fileChanged" });
 await respond(failedHtml, "home-npc-v5");
 assert.match(get("state").textContent, /NPC_FIELD_CONFLICT/);
 assert.equal(nameField.value, nextValue, "an engineering conflict preserves the typed draft");
+assert.equal(dirty(nameField), "true");
 assert.equal(fieldBlock(failedHtml).saved[directField], exact);
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(receiptHtml, "home-unlocks-v1");
@@ -408,6 +505,18 @@ assert.equal(target.button?.textContent, "Check and save");
 assert.equal(target.value, '["Depot", 1]');
 assert.equal(marker.style.left, "75%");
 assert.equal(marker.style.top, `${50 + 50 / 3.6}%`);
+assert.equal(marker.dataset.mapOutside, "false");
+go("chart.modpage.html");
+const outsideChart = '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [mapX]: "480" } }) + '</script>';
+await respond(outsideChart, "map-v2");
+assert.equal(marker.style.left, "125%");
+assert.equal(marker.dataset.mapOutside, "true");
+marker.closest = () => ({ dataset: { mapImageProjection: "320,180,-0.5,-0.5" } });
+go("chart.modpage.html");
+await respond(outsideChart, "map-v3");
+assert.equal(marker.style.left, "12.5%");
+assert.equal(marker.dataset.mapOutside, "false");
+assert.equal(x.button.title, "Check and save");
 const questField = "quest/Harbor/node/Delivery/Find/name";
 const questTitle = makeField(questField, "Find manifest");
 const questLabel = { dataset: { questLabel: questField }, textContent: "Find manifest" };

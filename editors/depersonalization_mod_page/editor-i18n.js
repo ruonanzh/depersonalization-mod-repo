@@ -22,6 +22,8 @@ const messages = {
   replacementText: ["替换为", "Replace with", "取代為"],
   add: ["添加批注", "Add annotation", "新增註解"],
   cancel: ["取消", "Cancel", "取消"],
+  close: ["关闭", "Close", "關閉"],
+  assetPreviewFailed: ["无法打开图片。", "Could not open the image.", "無法開啟圖片。"],
   annotations: ["{count} 条批注", "{count} annotations", "{count} 則註解"],
   annotation: ["{count} 条批注", "{count} annotation", "{count} 則註解"],
   selected: ["{kind}：{text}", "{kind}: {text}", "{kind}：{text}"],

@@ -10,16 +10,18 @@ const SCRIPT_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>[\\s\\S]*?</s
 const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</script>`, "i");
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
-const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+$/u;
-const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
-const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/\\]+\/(?:name|description)|clue\/[^/\\]+\/(?:name|description))$/u;
+const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/(?:Room\.value\.Localization_RoomName|Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+)$/u;
+const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|description|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
+const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/\\]+\/(?:name|description|guide\/(?:0|[1-9]\d*))|clue\/[^/\\]+\/(?:name|description)|category\/[^/\\]+\/name)$/u;
 const MODULE_FIELD = /^module\/[^/\\]+\/(?:name|description|ending\/[^/\\]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
-const CAREER_FIELD = /^career\.(?:0|[1-9]\d{0,9})\.(?:name|description|baseItems)$/u;
-const ITEM_FIELD = /^item\.(?:0|-?[1-9]\d{0,9})\.(?:name|description|icon)$/u;
+const CAREER_FIELD = /^career\.(?:0|[1-9]\d{0,9})\.(?:name|description|baseItems|focus[1-3](?:Condition|Effect|AdvancedEffect))$/u;
+const ITEM_FIELD = /^item\.(?:0|-?[1-9]\d{0,9})\.(?:name|description|icon|effectDescription|equipConfirm|throwDescription|useDescription\.(?:0|[1-9]\d*))$/u;
 const SHOP_FIELD = /^shop\/[^/\\]+\/[^/\\]+\/(?:money|item\/(?:0|[1-9]\d*)\/(?:0|-?[1-9]\d{0,9})\/(?:price|count))$/u;
 const BATTLE_FIELD = /^battle\/[^/\\]+\/[^/\\]+\/Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+\/(?:escape|enemy\/(?:0|[1-9]\d*))$/u;
-const TRAIT_FIELD = /^(?:trait\.(?:0|[1-9]\d{0,9})\.(?:name|description|canCreate)|buff\.(?:0|[1-9]\d{0,9})\.(?:name|description|duration|deathClear))$/u;
+const TRAIT_FIELD = /^(?:trait\.(?:0|[1-9]\d{0,9})\.(?:name|description|canCreate|createDescription|wakeDescription|sleepDescription)|buff\.(?:0|[1-9]\d{0,9})\.(?:name|description|duration|deathClear))$/u;
 const MAGIC_FIELD = /^magic\.(?:0|[1-9]\d{0,9})\.(?:name|description|effectDescription|icon)$/u;
+const CATALOG_TEXT_FIELD = /^catalogtext\/(?:BattleSkill|MonsterBattleSkill|ExploreInitiativeSkill|MythicalItem)\/(?:0|-?[1-9]\d{0,9})\/(?:name|description|effectDescription)$/u;
+const EVENT_TEXT_FIELD = /^eventtext\/(?:Game\/[^/\\]+|GameModules\/[^/\\]+(?:\/Room)?)\/[^/\\]+\.txt\/[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_0-9-]+|\[\d+\])+$/u;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 
 const state = document.getElementById("state");
@@ -33,6 +35,8 @@ const toolbar = document.getElementById("toolbar");
 const promptForm = document.getElementById("prompt");
 const promptLabel = document.getElementById("promptLabel");
 const promptText = document.getElementById("promptText");
+const assetPreview = document.getElementById("asset-preview");
+const assetPreviewImage = document.getElementById("asset-preview-image");
 
 let pagePath = "";
 let revision = null;
@@ -43,9 +47,11 @@ let shownSibling = "";
 let shownRevision = null;
 let shownContent = "";
 let viewRequest = 0;
+let assetPreviewRequest = 0;
 let saving = false;
 let baselineComments = "[]";
 let writable = false;
+let canApply = false;
 let comments = [];
 let baseline = {};
 let pending = null;
@@ -182,6 +188,31 @@ function siblingName(href) {
   }
 }
 
+async function showAssetPreview(name, label) {
+  const ticket = ++assetPreviewRequest;
+  const pageTicket = viewRequest;
+  const result = await request("editor:readFile", { path: name });
+  if (ticket !== assetPreviewRequest || pageTicket !== viewRequest) return;
+  if (result?.type !== "editor:fileContent" || result.encoding !== "base64" || result.mime !== "image/png") {
+    say("assetPreviewFailed");
+    return;
+  }
+  const bytes = Uint8Array.from(atob(result.data), (byte) => byte.charCodeAt(0));
+  assetPreviewImage.alt = label || name;
+  assetPreviewImage.src = URL.createObjectURL(new Blob([bytes], { type: result.mime }));
+  assetPreview.showModal();
+}
+
+document.getElementById("asset-preview-close").addEventListener("click", () => assetPreview.close());
+assetPreview.addEventListener("close", () => {
+  URL.revokeObjectURL(assetPreviewImage.src);
+  assetPreviewImage.removeAttribute("src");
+});
+assetPreviewImage.addEventListener("error", () => {
+  if (assetPreview.open) assetPreview.close();
+  say("assetPreviewFailed");
+});
+
 function hasDraft() {
   return JSON.stringify(comments) !== baselineComments || !sameControls(readControls(), baseline) ||
     [...boundFields.values()].some(({ control, renderedValue }) => fieldValue(control) !== renderedValue);
@@ -239,7 +270,8 @@ async function showPage(name, status, readBound = false) {
 
 function isFieldControl(element, field) {
   if (element.getAttribute("data-field-binding") === null) return false;
-  if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field)) return element.type === "textarea" || element.type === "text";
+  if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field) || CATALOG_TEXT_FIELD.test(field) || EVENT_TEXT_FIELD.test(field))
+    return element.type === "textarea" || element.type === "text";
   if (CAREER_FIELD.test(field)) return field.endsWith(".baseItems") ? element.type === "select-multiple" || element.type === "select-one"
     : element.type === "textarea" || element.type === "text";
   if (ITEM_FIELD.test(field) || MAGIC_FIELD.test(field)) return field.endsWith(".icon") ? element.type === "select-one" : element.type === "textarea" || element.type === "text";
@@ -250,8 +282,10 @@ function isFieldControl(element, field) {
     if (field.endsWith(".duration")) return element.type === "number" || element.type === "text";
     return element.type === "textarea" || element.type === "text";
   }
-  if (MAP_FIELD.test(field)) return /\/[xy]$/.test(field)
-    ? element.type === "number" || element.type === "text" : element.type === "select-one";
+  if (MAP_FIELD.test(field)) {
+    if (field.endsWith("/description")) return element.type === "textarea" || element.type === "text";
+    return /\/[xy]$/.test(field) ? element.type === "number" || element.type === "text" : element.type === "select-one";
+  }
   if (!BOUND_FIELD.test(field)) return false;
   if (field.endsWith(".endings")) return element.type === "select-multiple" || element.type === "select-one";
   if (field.endsWith(".defaultUnlock")) return element.type === "select-one";
@@ -266,7 +300,7 @@ function fieldValue(control) {
 function mapValue(control, value) {
   const field = control.getAttribute("name");
   const numberField = SHOP_FIELD.test(field) || TRAIT_FIELD.test(field) && field.endsWith(".duration");
-  if (!numberField && !MAP_FIELD.test(field)) return value;
+  if (!numberField && (!MAP_FIELD.test(field) || field.endsWith("/description"))) return value;
   if (numberField || /\/[xy]$/.test(field)) {
     const number = Number(value);
     return value.trim() && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Math.fround(number)) ? String(number) : value;
@@ -308,7 +342,7 @@ function mountFieldButtons(edits, fieldRequest) {
   boundFields.clear();
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && !TEXT_ROOM_FIELD.test(field) && !MAP_FIELD.test(field) && !QUEST_FIELD.test(field) && !MODULE_FIELD.test(field) && !CAREER_FIELD.test(field) && !ITEM_FIELD.test(field) && !SHOP_FIELD.test(field) && !BATTLE_FIELD.test(field) && !TRAIT_FIELD.test(field) && !MAGIC_FIELD.test(field)) continue;
+    if (shownSibling && BOUND_FIELD.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field)) continue;
     const expected = control.getAttribute("data-expected-value");
     if ((field.endsWith(".endings") || CAREER_FIELD.test(field) && field.endsWith(".baseItems")) && control.type === "select-one") {
@@ -320,9 +354,17 @@ function mountFieldButtons(edits, fieldRequest) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("data-save-field", field);
-    button.textContent = t("saveField");
+    labelSaveField(button);
     button.addEventListener("click", () => saveField(field));
-    (control.closest?.("label") ?? control).after(button);
+    const label = control.closest?.("label");
+    if (label) {
+      const group = document.createElement("span");
+      group.className = "field-save-group";
+      label.after(group);
+      group.append(label, button);
+    } else {
+      control.after(button);
+    }
     const renderedValue = fieldValue(control);
     const expectedValue = expected === null ? renderedValue : mapValue(control, expected);
     boundFields.set(field, { control, button, expectedValue, renderedValue });
@@ -334,7 +376,12 @@ function mountFieldButtons(edits, fieldRequest) {
     const field = boundFields.get(change?.field);
     if (field && typeof change.newValue === "string") setFieldValue(field.control, change.newValue);
   }
+  for (const item of boundFields.values()) refreshFieldSaveButton(item);
   refreshIconPreviews();
+}
+
+function refreshFieldSaveButton({ button, control, renderedValue }) {
+  button.setAttribute("data-field-dirty", String(fieldValue(control) !== renderedValue));
 }
 
 function syncFieldValues(edits) {
@@ -347,8 +394,14 @@ function syncFieldValues(edits) {
     setFieldValue(item.control, value);
     item.renderedValue = fieldValue(item.control);
     if (dirty) setFieldValue(item.control, draft);
+    refreshFieldSaveButton(item);
   }
   refreshMapPreview();
+  for (const label of page.querySelectorAll("[data-room-text-label]")) {
+    const field = label.dataset.roomTextLabel;
+    const value = edits.saved[field];
+    if (TEXT_ROOM_FIELD.test(field) && typeof value === "string") label.textContent = value;
+  }
   for (const label of page.querySelectorAll("[data-quest-label]")) {
     const item = boundFields.get(label.dataset.questLabel);
     if (item) label.textContent = item.expectedValue;
@@ -390,12 +443,12 @@ function refreshMapPreview() {
   for (const marker of page.querySelectorAll("[data-map-x][data-map-y]")) {
     const x = boundFields.get(marker.dataset.mapX), y = boundFields.get(marker.dataset.mapY);
     if (!x || !y) continue;
-    const left = 50 + Number(x.expectedValue) / 6.4;
-    const top = 50 - Number(y.expectedValue) / 3.6;
-    if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
-    marker.dataset.mapOutside = String(left < 0 || left > 100 || top < 0 || top > 100);
-    marker.style.left = `${Math.max(0, Math.min(100, left))}%`;
-    marker.style.top = `${Math.max(0, Math.min(100, top))}%`;
+    const projection = marker.closest?.("[data-map-image-projection]")?.dataset.mapImageProjection;
+    const position = projectMapPoint(Number(x.expectedValue), Number(y.expectedValue), parseMapImageProjection(projection));
+    if (!position) continue;
+    marker.dataset.mapOutside = String(!position.inside);
+    marker.style.left = `${position.leftPercent}%`;
+    marker.style.top = `${position.topPercent}%`;
   }
   for (const link of page.querySelectorAll("a[data-map-target]")) {
     const field = boundFields.get(link.dataset.mapTarget);
@@ -731,7 +784,15 @@ document.addEventListener("selectionchange", () => {
   showToolbar();
 });
 
+function refreshEditedField(control) {
+  const item = boundFields.get(control.getAttribute("name"));
+  if (item?.control === control) refreshFieldSaveButton(item);
+}
+
+page.addEventListener("input", (event) => refreshEditedField(event.target));
+
 page.addEventListener("change", (event) => {
+  refreshEditedField(event.target);
   updateBar();
   if (isFieldControl(event.target, event.target.getAttribute("name"))) return;
   if (comments.length === 0) say("changedControl");
@@ -739,7 +800,13 @@ page.addEventListener("change", (event) => {
 
 page.addEventListener("click", (event) => {
   const link = event.target.closest?.("a[href]");
-  const name = siblingName(link?.getAttribute("href"));
+  const href = link?.getAttribute("href");
+  if (/^(?:\.\/)?asset-candidate-[a-f0-9]{64}\.png$/.test(href ?? "")) {
+    event.preventDefault();
+    void showAssetPreview(href.replace(/^\.\//, ""), link.textContent?.trim());
+    return;
+  }
+  const name = siblingName(href);
   if (name) {
     event.preventDefault();
     if (saving) return;
@@ -806,9 +873,14 @@ async function saveField(field) {
       if (feedbackToSend !== null) feedbackToSend = next;
     }
     say("fieldPending");
-    const result = await request("editor:sendPrompt", { text: `/dp-apply-fields ${relativePath} ${fieldRequest.id}` });
+    const result = canApply
+      ? await request("editor:apply", { changeId: fieldRequest.id })
+      : await request("editor:sendPrompt", { text: `/dp-apply-fields ${relativePath} ${fieldRequest.id}` });
     if (readFieldEdits(source).result?.id === fieldRequest.id) return;
-    if (result?.type === "editor:sent") sentFieldId = fieldRequest.id;
+    if (result?.type === "editor:applied") {
+      sentFieldId = fieldRequest.id;
+      reloadFromDisk("changed");
+    } else if (result?.type === "editor:sent") sentFieldId = fieldRequest.id;
     else say("fieldTransportError", { code: result?.code ?? "NO_REPLY" });
   } finally {
     saving = false;
@@ -888,13 +960,19 @@ function renderSaveTitle() {
   saveButton.title = writable ? "" : t("readOnly");
 }
 
+function labelSaveField(button) {
+  const label = t("saveField");
+  button.textContent = label;
+  button.title = label;
+}
+
 function updateLanguage(language) {
   if (!setEditorLanguage(language)) return;
   renderStatus();
   renderCount();
   renderPromptLabel();
   renderSaveTitle();
-  for (const { button } of boundFields.values()) button.textContent = t("saveField");
+  for (const { button } of boundFields.values()) labelSaveField(button);
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
   for (const mark of page.querySelectorAll("mark[data-comment]")) {
     const comment = byId.get(mark.dataset.comment);
@@ -910,6 +988,7 @@ window.addEventListener("message", (event) => {
   }
   if (data.type === "editor:init") {
     writable = data.writable === true;
+    canApply = data.canApply === true;
     pagePath = typeof data.file?.path === "string" ? data.file.path : "";
     sentFieldId = null;
     setTheme(data);
@@ -968,7 +1047,7 @@ window.addEventListener("message", (event) => {
     reloadFromDisk("changed");
     return;
   }
-  if (data.type === "editor:saved" || data.type === "editor:sent" || data.type === "editor:error") {
+  if (data.type === "editor:saved" || data.type === "editor:sent" || data.type === "editor:applied" || data.type === "editor:error") {
     if (data.type === "editor:error" && readRequestId !== null && data.requestId === readRequestId) {
       readRequestId = null;
       pendingReload = null;

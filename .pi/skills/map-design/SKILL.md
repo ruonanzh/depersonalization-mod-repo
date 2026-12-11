@@ -5,10 +5,34 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 # 区域地图编辑页
 
+制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+
+## 编写地图房
+
+在 `GameModules/<模块目录>/Room/<地图房文件>.txt` 新建或修改区域地图。用 `Room.value` 的 `MapRoomConfig` 配底图及画布，在 `Design.value` 中按 `MOD_Data_MapNode` 定位图钉。分别核对 `DisplayChecks`、`TriggerChecks`、`EnterRoomOpt` 和分场动作，并按 `module-design` 核对地图及目标房登记。底图资源替换按 `asset-design` 处理。
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"MOWUGUIYIZHE"})`，从 `ModuleForm.txt` 同级读取 `Room/PULUOWEISIDENGCHENGOU.txt`，查 `MapBgTrigger`、`TarUIPos`、`DisplayChecks`、`TriggerChecks` 和 `EnterRoomOpt`。
+
+**按需求找样例。** 用 `MapRoomConfig` 筛地图房。无条件点位看 `EnterRoomOpt`，按线索或记录解锁的点位查非空的 `DisplayChecks` 或 `TriggerChecks`，进入指定分场时查点位动作并到目标房核对分场。选有相同点位行为的记录。
+
+直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
+
+## 制作地图编辑页
+
+交付新增或修改的地图房时，生成或更新对应的区域地图编辑页。
+
 从成品总页进入独立区域地图页。用 `node tools/list-map-fields.mjs <地图房文件>` 读取底图、点位、显示条件、进入条件和目标。用当前底图叠加点位，逐项列出目标房间及分场，并链接到已有房间页。底图文件缺失时说明缺失的资源键。
 
 清单给出的字段用 `field` 作控件名，预填 `value`，加 `data-field-binding`。首版可直接保存已有的自定义坐标、线索或记录的存在条件，以及普通目标房和单一的无条件分场切换。新增条件或处理多分支动作时用「发送给 Agent」。显示条件和进入条件分别说明。
 
-在地图叠加图旁预览当前底图。在本页收到换图反馈时，读取 [asset-design](../asset-design/SKILL.md) 的替换步骤。把标明「待确认」的候选底图放在同一地图页的当前底图旁，保留原图和点位。玩家确认后再保存，保留点位和跳转。
+区域地图的房间名和点位名用 `node tools/list-text-room-fields.mjs <地图房文件>` 读取。按位置匹配，用 `field` 绑定，预填 `text` 并加 `data-field-binding`。「检查并保存」会同步本地化。
 
-坐标用数字输入框。底图按清单的画布比例显示。点位标记加 `data-map-x` 和 `data-map-y`，值为对应坐标字段名。画布外的点位标在边缘，在列表中显示原坐标。目标和条件用下拉框。目标值用 `[房间键,分场索引]`，沿用房间当前分场时用 `[房间键,null]`。条件值用 `[键,状态]`，`0` 为存在，`1` 为不存在。目标选项有对应房间页时，加 `data-room-page`，值为该页相对文件名。目标链接加 `data-map-target`，值为该目标字段名。
+点位的补充说明从 `list-map-fields.mjs` 的 `description` 字段读取。预填返回的 `value`。保存说明时同步简体中文本地化，保留点位和导航。
+
+在地图叠加图旁预览当前底图。在本页收到换图反馈时，读取 [asset-design](../asset-design/SKILL.md) 的替换步骤。在当前底图旁放置「查看待确认图片」链接，保留原图和点位。玩家确认后再保存，保留点位和跳转。
+
+坐标用数字输入框。底图按 CLI 返回的 `canvas` 比例显示。图钉位置直接使用 `previewPosition.leftPercent` 和 `.topPercent`，把 `.inside` 的相反值填入 `data-map-outside`。点位标记保留 `data-map-x` 和 `data-map-y`，值为对应坐标字段名，供保存后刷新。底图范围外的点位在列表中标明「底图外」，保留原坐标和编辑控件。底图上只绘制范围内的点位。
+
+目标和条件用下拉框。目标值用 `[房间键,分场索引]`，沿用房间当前分场时用 `[房间键,null]`。条件值用 `[键,状态]`，`0` 为存在，`1` 为不存在。目标选项有对应房间页时，加 `data-room-page`，值为该页相对文件名。目标链接加 `data-map-target`，值为该目标字段名。
+
+按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对底图、CLI 计算的图钉位置、底图外标记、目标页链接和重开后的值。

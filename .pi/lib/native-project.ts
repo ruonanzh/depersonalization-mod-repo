@@ -43,6 +43,8 @@ interface Report {
   packageFiles: string[];
 }
 
+type FileFindings = Pick<Report, "errors" | "warnings" | "partial">;
+
 async function statIfPresent(path: string) {
   try {
     return await lstat(path);
@@ -104,6 +106,13 @@ export function isSafeSegment(name: string): boolean {
   return Boolean(name && !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(name) && !winDevices.test(name));
 }
 
+export function es3ConfigRelativePath(path: string | undefined): string | undefined {
+  const normalized = path?.replaceAll("\\", "/");
+  return normalized && /[^/]+[._]txt$/.test(normalized) && normalized.split("/").every(isSafeSegment)
+    ? normalized
+    : undefined;
+}
+
 export async function projectTree(parent: string, signal?: AbortSignal): Promise<ProjectEntry[]> {
   const root = join(parent, PROJECT_NAME);
   if (!(await statIfPresent(root))?.isDirectory()) {
@@ -154,9 +163,8 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
 // The parsed document plus a reader of the original text of any property or
 // array item. Reference fields that the game reads as an Int32 are checked on
 // that text, never on the parsed JavaScript value.
-async function readEs3(root: string, path: string, report: Report) {
+function parseFileEs3(text: string, path: string, report: FileFindings) {
   let stringError: string | undefined;
-  const text = await readFile(join(root, path), "utf8");
   const properties: Es3PropertyRanges = new WeakMap();
   const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties);
   if (stringError) {
@@ -168,12 +176,70 @@ async function readEs3(root: string, path: string, report: Report) {
   return { es3, raw: fieldText(text, properties) };
 }
 
+async function readEs3(root: string, path: string, report: Report) {
+  return parseFileEs3(await readFile(join(root, path), "utf8"), path, report);
+}
+
 function referenceAssetSections(path: string): readonly string[] {
   // Some exported scene templates use a literal "_txt" suffix.
   if (/^Game\/SceneTemplate\/[^/]+[._]txt$/.test(path)) return ["SceneTemplate"];
   if (/^Game\/RoleModel\/[^/]+\.txt$/.test(path)) return ["RoleModel", "Data"];
   if (/^GameModules\/[^/]+\/BigMap\/[^/]+\.txt$/.test(path)) return ["BigMap"];
   return [];
+}
+
+function checkReferenceAsset(es3: Es3Object, path: string, sections: readonly string[], report: FileFindings) {
+  if (sections.includes("SceneTemplate") && !payload(es3, "SceneTemplate"))
+    report.errors.push(path + ": missing SceneTemplate.value required by LoadSceneTemplate.");
+  if (sections.includes("RoleModel") && !payload(es3, "Data"))
+    report.errors.push(path + ": missing Data.value for the role model record.");
+  for (const issue of referenceRangeErrors(es3, sections)) report.errors.push(`${path}: ${issue}`);
+}
+
+function checkRoomRecord(es3: Es3Object, path: string, report: FileFindings) {
+  const room = payload(es3, "Room");
+  if (!room) report.errors.push(`${path}: missing Room.value.`);
+  for (const issue of roomReferenceErrors(es3)) report.errors.push(`${path}: ${issue}`);
+  const roomKey = string(room?.RoomKey);
+  if (roomKey && !isSafeSegment(roomKey)) {
+    report.errors.push(`${path}: unsafe Room.value.RoomKey ${JSON.stringify(roomKey)}.`);
+  }
+  return roomKey;
+}
+
+function moduleRecordKey(form: Es3Object, path: string, report: FileFindings) {
+  const moduleKey = string(payload(form, "Module")?.ModuleKey);
+  if (!isSafeSegment(moduleKey)) {
+    report.errors.push(`${path}: missing or unsafe Module.value.ModuleKey ${JSON.stringify(moduleKey)}.`);
+    return "";
+  }
+  return moduleKey;
+}
+
+function slotFinding(report: FileFindings, path: string, field: string, issue: { checked: boolean; message: string }) {
+  const location = path + ": " + field.slice(1);
+  if (issue.checked) report.errors.push(location + ": " + issue.message);
+  else {
+    report.partial = true;
+    report.warnings.push(location + ": " + issue.message);
+  }
+}
+
+// The candidate is classified by its intended Config path. No project or game
+// lookup is needed for these file-local checks.
+export function checkEs3File(path: string, text: string): FileFindings {
+  const report: FileFindings = { errors: [], warnings: [], partial: false };
+  const { es3, raw } = parseFileEs3(text, path, report);
+  if (!es3) return report;
+  const configPath = path.slice(configDir.length + 1);
+  const sections = referenceAssetSections(configPath);
+  const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(configPath);
+  if (sections.length) checkReferenceAsset(es3, path, sections, report);
+  if (/^GameModules\/[^/]+\/Room\/[^/]+\.txt$/.test(configPath)) checkRoomRecord(es3, path, report);
+  if (/^GameModules\/[^/]+\/ModuleForm\.txt$/.test(configPath)) moduleRecordKey(es3, path, report);
+  const loaded = table ? new TableChecks().inspectTable(table[1], path, es3, report, raw) : es3;
+  if (loaded) visitRecords(loaded, "", () => {}, (issue, field) => slotFinding(report, path, field, issue));
+  return report;
 }
 
 export function roomRegistrations(module: Es3Object): Map<string, Set<string>> {
@@ -548,7 +614,7 @@ export async function validateProject(
   // loaded here and handed to both folder-name checks. Missing or stale data is
   // reported once, when a check needs it.
   const pinyin = loadPinyinTable(gameManagedDir);
-  const tables = new TableChecks(pinyin);
+  const tables = new TableChecks();
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
   const textChecks = new TextCommandChecks(root, report);
@@ -606,14 +672,7 @@ export async function validateProject(
         actions.push({ row, source: location });
         moduleActions.set(folder, actions);
       }
-    }, (issue, field) => {
-      const location = path + ": " + field.slice(1);
-      if (issue.checked) report.errors.push(location + ": " + issue.message);
-      else {
-        report.partial = true;
-        report.warnings.push(location + ": " + issue.message);
-      }
-    });
+    }, (issue, field) => slotFinding(report, path, field, issue));
     if (loaded && folder) {
       // MODHelper.LoadRoom loads Design always, Art/BattleRoot/Light when the key
       // exists, and PathFind only for ExploreRoomConfig rooms. Components hang
@@ -645,13 +704,7 @@ export async function validateProject(
     if (sections.length) {
       signal?.throwIfAborted();
       const es3 = await inspectFile(entry.path);
-      if (es3) {
-        if (sections.includes("SceneTemplate") && !payload(es3, "SceneTemplate"))
-          report.errors.push(entry.path + ": missing SceneTemplate.value required by LoadSceneTemplate.");
-        if (sections.includes("RoleModel") && !payload(es3, "Data"))
-          report.errors.push(entry.path + ": missing Data.value for the role model record.");
-        for (const issue of referenceRangeErrors(es3, sections)) report.errors.push(`${entry.path}: ${issue}`);
-      }
+      if (es3) checkReferenceAsset(es3, entry.path, sections, report);
       continue;
     }
     if (!entry.path.startsWith(modulePrefix)) {
@@ -695,10 +748,8 @@ export async function validateProject(
     const form = entryMap.get(formPath) === false ? await inspectFile(formPath) : undefined;
     if (entryMap.get(formPath) === false) tables.registerForm(form, formPath);
     const module = form && payload(form, "Module");
-    const moduleKey = string(module?.ModuleKey);
-    if (form && !isSafeSegment(moduleKey)) {
-      report.errors.push(`${formPath}: missing or unsafe Module.value.ModuleKey ${JSON.stringify(moduleKey)}.`);
-    } else if (moduleKey && editorTransliterates(moduleKey)) {
+    const moduleKey = form ? moduleRecordKey(form, formPath, report) : "";
+    if (moduleKey && editorTransliterates(moduleKey)) {
       // The editor names a module folder after ToPinYin(moduleKey): the pinyin of a
       // key that starts with a CJK ideograph. GetRecordSign reads the same name, so
       // a folder under another name never answers a lookup.
@@ -742,16 +793,10 @@ export async function validateProject(
         opaqueRoom = true;
         continue;
       }
-      const room = payload(es3, "Room");
-      if (!room) report.errors.push(`${path}: missing Room.value.`);
-      for (const issue of roomReferenceErrors(es3)) report.errors.push(`${path}: ${issue}`);
+      const roomKey = checkRoomRecord(es3, path, report);
       nodesByRoom.set(file, commonRoomNodes(payload(es3, "Design"), path));
       // For non-ASCII keys the engine converts Chinese characters with its
       // own pinyin table. Match the stored RoomKey, not a guessed romanization.
-      const roomKey = string(room?.RoomKey);
-      if (roomKey && !isSafeSegment(roomKey)) {
-        report.errors.push(`${path}: unsafe Room.value.RoomKey ${JSON.stringify(roomKey)}.`);
-      }
       if (roomKey) knownRoomKeys.add(roomKey);
     }
     if (!form || !module) continue;
@@ -845,15 +890,22 @@ export async function validateProject(
   }
   if (unverifiedEndingFiles.size) report.partial = true;
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
-  await tables.resolve(gameAssets, report, signal);
+  await tables.resolve(gameAssets, report, pinyin, signal);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;
 }
 
-export function reportText(report: Report, ending: string): string {
+export function reportText(report: Pick<Report, "errors" | "warnings">, ending: string): string {
   const findings = [
     ...report.errors.map((error) => `FAIL: ${error}`),
     ...report.warnings.map((warning) => `WARN: ${warning}`),
   ];
   return findings.length ? boundedText(findings.join("\n"), ending, 190) : ending;
+}
+
+export function es3FileReportText(report: FileFindings): string {
+  const next = "\nNEXT: Review the reported locations and recheck the file.";
+  if (report.errors.length) return reportText(report, "FAIL: Single-file ES3 checks failed." + next);
+  if (report.partial) return reportText(report, "PARTIAL: Some single-file ES3 checks could not run." + next);
+  return reportText(report, "PASS: Single-file ES3 checks passed.");
 }

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
@@ -27,6 +29,44 @@ function fixture(t) {
   const run = (kind, ...terms) => findCharacterItem(assets, kind, terms);
   return { assets, project, run, write };
 }
+
+test("TailorShop preview stays within the asset worker budget with or without its template", {
+  skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+}, async t => {
+  const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
+  const cwd = mkdtempSync(join(tmpdir(), "dp-tailor-preview-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = join(cwd, "Config");
+  const original = new URL("../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/", import.meta.url);
+  cpSync(fileURLToPath(original), cwd, { recursive: true });
+  const workerFile = new URL("../tools/find-game-asset-worker.ts", import.meta.url);
+  async function render() {
+    const worker = new Worker(workerFile, {
+      resourceLimits: { maxOldGenerationSizeMb: 384 },
+      workerData: { kind: "project-room", assets, root, moduleKey: "OldTailorShop", roomKey: "TailorShop", branchId: 0 },
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        worker.once("error", reject);
+        worker.once("exit", code => reject(new Error("Preview worker exited with code " + code)));
+        worker.once("message", resolve);
+      });
+    } finally {
+      await worker.terminate();
+    }
+  }
+  const complete = await render();
+  assert.deepEqual(complete.missing, []);
+  assert.equal(complete.rendered, 9);
+  const image = readFileSync(complete.image);
+  assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [1200, 860]);
+
+  unlinkSync(join(root, "Game/SceneTemplate/TailorWorkroom.txt"));
+  const partial = await render();
+  assert.deepEqual(partial.missing, ["TailorWorkroom"]);
+  assert(partial.image);
+  assert(partial.rendered > 0 && partial.rendered < complete.rendered);
+});
 
 test("NPC search joins a room alias to its scoped definition and separates model from portrait", async t => {
   const { assets, project, run, write } = fixture(t);

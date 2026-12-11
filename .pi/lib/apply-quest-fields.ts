@@ -9,7 +9,7 @@ import { object } from "./room-design";
 
 type Row = Record<string, unknown>;
 type Slot = { field: string; text: string; slot: Row };
-const fieldPattern = /^quest\/([^/]+)\/(?:chain\/[^/]+\/name|node\/[^/]+\/[^/]+\/(?:name|description)|clue\/[^/]+\/(?:name|description))$/u;
+const fieldPattern = /^quest\/([^/]+)\/(?:(?:chain|category)\/[^/]+\/name|node\/[^/]+\/[^/]+\/(?:name|description|guide\/(?:0|[1-9]\d*))|clue\/[^/]+\/(?:name|description))$/u;
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object).filter((row): row is Row => row !== undefined) : [];
 const text = (value: unknown) => typeof value === "string" ? value : "";
 const key = (value: unknown) => typeof value === "string" && value.isWellFormed() ? value : "";
@@ -53,14 +53,26 @@ export function questDefinitions(form: Row, directory: string) {
     return { key: chainKey, name: title(chain.ChainName), fields: name ? [name] : [], nodes: nodes.map(node => {
       const nodeKey = key(node.NodeKey);
       const base = `${prefix}/node/${binding}/${encodeURIComponent(nodeKey)}`;
-      const slots = ownsChain && nodeKeys.has(nodeKey)
+      const ownsNode = ownsChain && nodeKeys.has(nodeKey);
+      const slots = ownsNode
         ? [bind(`${base}/name`, node.NodeName), bind(`${base}/description`, node.Description)].filter(Boolean) : [];
-      const guides = rows(node.GuideRooms).map(guide => ({ room: text(guide.RoomKey), text: title(guide.Localization_Tip) }));
+      const guides = (Array.isArray(node.GuideRooms) ? node.GuideRooms : []).flatMap((value, index) => {
+        const guide = object(value);
+        if (!guide) return [];
+        const tip = ownsNode ? bind(`${base}/guide/${index}`, guide.Localization_Tip) : undefined;
+        return [{ room: text(guide.RoomKey), text: title(guide.Localization_Tip), field: tip?.field }];
+      });
       return { key: nodeKey, name: title(node.NodeName), description: title(node.Description),
         endpoint: node.IsEndpoint === true, next: Array.isArray(node.TargetNodeKeys)
           ? node.TargetNodeKeys.filter((item: unknown): item is string => typeof item === "string" && !!item) : [],
         guides, fields: slots };
     }) };
+  });
+  const categories = rows(record?.ChaptClueClassifies), categoryKeys = uniqueKeys(categories, "ClassifyKey");
+  const categoriesWithFields = categories.map(category => {
+    const id = key(category.ClassifyKey);
+    const name = categoryKeys.has(id) ? bind(`${prefix}/category/${encodeURIComponent(id)}/name`, category.Name) : undefined;
+    return { key: id, name: title(category.Name), fields: name ? [name] : [] };
   });
   const clues = rows(record?.ChaptClueConfigs), clueKeys = uniqueKeys(clues, "ClueKey");
   const cluesWithFields = clues.map(clue => {
@@ -70,7 +82,7 @@ export function questDefinitions(form: Row, directory: string) {
     return { key: clueKey, name: title(clue.Localization_Name), description: title(clue.Localization_Des),
       stage: text(clue.StageKey), link: text(clue.LinkKey), achievement: clue.IsAchievement === true, fields: slots };
   });
-  return { module: text(module?.ModuleKey), tasks, clues: cluesWithFields, fields,
+  return { module: text(module?.ModuleKey), tasks, clues: cluesWithFields, categories: categoriesWithFields, fields,
     records: rows(record?.ChaptRecordConfigs).map(row => text(row.RecordKey)).filter(Boolean) };
 }
 

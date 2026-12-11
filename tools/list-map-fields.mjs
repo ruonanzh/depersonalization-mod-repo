@@ -1,11 +1,14 @@
 import { lstat } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import mapProjection from "../editors/depersonalization_mod_page/map-projection.js";
+
+const { mapPreviewCanvas, parseMapImageProjection, projectMapPoint } = mapProjection;
 
 const filename = process.argv[2] && resolve(process.argv[2]);
 const match = filename && /\/GameModules\/([^/]+)\/Room\/([^/]+)\.txt$/.exec(filename.replaceAll("\\", "/"));
 if (!match) {
-  console.error("Usage: node tools/list-map-fields.mjs <GameModules/.../Room/...txt> [point name]");
+  console.error("Usage: node tools/list-map-fields.mjs <GameModules/.../Room/...txt> [point name] [--image-projection originX,originY,scaleX,scaleY]");
   process.exitCode = 1;
 } else {
   const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -38,8 +41,15 @@ if (!match) {
     if (regularFile?.isFile()) return relative(process.cwd(), file).split(sep).join("/");
   }
   const mapKey = map.background?.Key;
-  const query = process.argv[3] ?? "";
-  const points = map.points.flatMap(({ point, ...item }) => String(item.name ?? item.key).includes(query) ? [item] : []);
+  const args = process.argv.slice(3);
+  const projectionIndex = args.indexOf("--image-projection");
+  const imageProjection = projectionIndex === -1 ? undefined : parseMapImageProjection(args.splice(projectionIndex, 2)[1]);
+  if (projectionIndex !== -1 && !imageProjection) throw new TypeError("Invalid --image-projection. Use four finite numbers and nonzero scales.");
+  const query = args[0] ?? "";
+  const points = map.points.filter(item => String(item.name ?? item.key).includes(query)).map(({ point, ...item }) => ({
+    ...item,
+    previewPosition: projectMapPoint(item.coordinates?.x, item.coordinates?.y, imageProjection),
+  }));
   console.log(JSON.stringify({ roomKey: map.roomKey, background: { key: mapKey, file: await backgroundFile() },
-    canvas: { width: 640, height: 360 }, targets, clues: context.clues, records: context.records, points }, null, 2));
+    canvas: mapPreviewCanvas, imageProjection, targets, clues: context.clues, records: context.records, points }, null, 2));
 }

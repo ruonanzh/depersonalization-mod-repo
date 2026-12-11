@@ -11,18 +11,21 @@ import { object } from "./room-design";
 type Row = Record<string, unknown>;
 type Document = ReturnType<typeof es3Document>;
 type Kind = "trait" | "buff";
-type Editable = { property: string; format: "text" | "boolean" | "duration" };
+type Editable = { property: string; owner?: string; format: "text" | "boolean" | "duration" };
 const tables = {
   trait: { table: "Trait", type: "MOD.TraitData,Assembly-CSharp", keys: {
     name: { property: "Localization_Name", format: "text" }, description: { property: "Localization_Des", format: "text" },
     canCreate: { property: "IsCanCreateGet", format: "boolean" },
+    createDescription: { owner: "CreateEvent", property: "Localization_Functin", format: "text" },
+    wakeDescription: { owner: "WakeEvent", property: "Localization_Functin", format: "text" },
+    sleepDescription: { owner: "SleepyEvent", property: "Localization_Functin", format: "text" },
   } },
   buff: { table: "Buff", type: "MOD.BuffTableData,Assembly-CSharp", keys: {
     name: { property: "Name", format: "text" }, description: { property: "Des", format: "text" },
     duration: { property: "Duration", format: "duration" }, deathClear: { property: "IsDeathClear", format: "boolean" },
   } },
 } as const satisfies Record<Kind, { table: string; type: string; keys: Record<string, Editable> }>;
-const fieldPattern = /^(trait|buff)\.(0|[1-9]\d{0,9})\.(name|description|canCreate|duration|deathClear)$/;
+const fieldPattern = /^(trait|buff)\.(0|[1-9]\d{0,9})\.(name|description|canCreate|duration|deathClear|createDescription|wakeDescription|sleepDescription)$/;
 
 export function isTraitField(field: unknown) {
   return typeof field === "string" && /^(?:trait|buff)\./.test(field);
@@ -33,12 +36,17 @@ function configRecord(document: Document, kind: Kind) {
   return (record?.__type ?? data?.__type) === tables[kind].type ? record : undefined;
 }
 
-function currentValue(record: Row, { property, format }: Editable): string | undefined {
-  const current = record[property];
+function fieldOwner(record: Row, binding: Editable) {
+  return binding.owner ? object(record[binding.owner]) : record;
+}
+
+function currentValue(record: Row, binding: Editable): string | undefined {
+  const { property, format } = binding;
+  const current = fieldOwner(record, binding)?.[property];
   if (format === "boolean") return typeof current === "boolean" ? String(current) : undefined;
   if (format === "duration") return typeof current === "number" && Number.isInteger(current) ? String(current) : undefined;
   const slot = object(current);
-  if (slot && !slot.Characteristic && (slot.InputText == null || typeof slot.InputText === "string"))
+  if (slot && !slot.Characteristic && (!binding.owner || !slot.SheetKey) && (slot.InputText == null || typeof slot.InputText === "string"))
     return slot.InputText ?? "";
 }
 
@@ -108,14 +116,15 @@ export async function planTraitFields(parent: string, paths: Set<string>, reques
       for (const { change, binding } of fields) {
         const { field, expectedValue, newValue } = change;
         const before = currentValue(record, binding);
-        const span = document.fields?.get(record)?.get(binding.property);
+        const owner = fieldOwner(record, binding);
+        const span = owner && document.fields?.get(owner)?.get(binding.property);
         if (before === undefined || !span) throw new Error(`TRAIT_FIELD_NOT_FOUND: ${field}.`);
         if (before !== expectedValue) throw new Error(`TRAIT_FIELD_CONFLICT: ${field} now contains ${JSON.stringify(before)}.`);
         changes.push({ field, after: newValue });
         if (before === newValue) continue;
         let value = newValue;
         if (binding.format === "text") {
-          const slot = object(record[binding.property])!;
+          const slot = object(owner?.[binding.property])!;
           const workbook = `${configDir}/GameModules/Localization_${table}_${id}.xlsx`;
           const TarKey = await localization.add(workbook, field, before, newValue, slot.TarKey);
           value = document.encode(document.revise(slot, { InputText: newValue, TarKey }));

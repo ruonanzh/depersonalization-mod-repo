@@ -11,6 +11,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
 const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
+const { itemDefinitions, planItemFields } = await import("../.pi/lib/apply-item-fields.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 const { readEndingWorkbook } = await import("../.pi/lib/ending-xlsx.ts");
 hooks.deregister();
@@ -34,6 +35,49 @@ async function put(dir, name, content) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, typeof content === "string" || Buffer.isBuffer(content) ? content : JSON.stringify(content));
 }
+
+test("the silver thimble field list resolves the registered game icon to a PNG", { skip: !assets }, async () => {
+  const cli = fileURLToPath(new URL("../tools/list-item-fields.mjs", import.meta.url));
+  const path = fileURLToPath(new URL("../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/Game/Item/906001.txt", import.meta.url));
+  const list = JSON.parse(execFileSync(process.execPath, [cli, path, assets, "__unknown_icon__"], { encoding: "utf8" }));
+  const [current, missing] = list.icons;
+  assert.equal(current.key, "icon_item_xiongzhen");
+  assert.equal(current.source, "game");
+  const bytes = await readFile(current.previewFile);
+  assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [25, 25]);
+  assert.deepEqual(missing, { key: "__unknown_icon__", source: null, previewFile: null });
+});
+
+test("edit the enabled machine gun description while preserving equipment rules", {
+  skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
+}, async t => {
+  const parent = await mkdtemp(join(tmpdir(), "dp-item-effect-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = join(parent, "Project_Depersonal", "Assets", "Resources", "Config");
+  const files = [table(720834), table(720919), "GameModules/Localization_ItemKey.xlsx"];
+  for (const file of files) await put(root, file, await readFile(join(workshop, file)));
+  const raw = await readFile(join(root, files[0]), "utf8");
+  const before = parseEs3(raw);
+  const { OverrideDesc } = before.Data.value.EquipmentConfigData;
+  const field = itemDefinitions(raw).fields.find(row => row.field === "item.720834.effectDescription");
+  assert.equal(field?.value, OverrideDesc.InputText);
+  assert.match(field.value, /过热/);
+  const newValue = field.value.replace("装备：", "过热说明：");
+  const paths = new Set(files.map(file => `Assets/Resources/Config/${file}`));
+  const plan = await planItemFields(parent, paths, [change(720834, "effectDescription", field.value, newValue)]);
+  assert.equal(plan.writes.length, 2);
+  const after = parseEs3(plan.writes[0].bytes.toString());
+  const slot = after.Data.value.EquipmentConfigData.OverrideDesc;
+  assert.equal(slot.InputText, newValue);
+  assert.deepEqual(plan.workbookChecks[0].rows.map(row => row.slice(0, 2)), [["Key", "Chinese"], [slot.TarKey, newValue]]);
+  Object.assign(OverrideDesc, slot);
+  assert.deepEqual(after, before);
+  assert(!itemDefinitions(await readFile(join(root, files[1]), "utf8")).fields.some(row => row.field.endsWith(".effectDescription")));
+  await assert.rejects(planItemFields(parent, paths, [change(720919, "effectDescription", "", "不能保存")]), /ITEM_FIELD_NOT_FOUND/);
+  await writeFile(join(root, files[0]), plan.writes[0].bytes);
+  await assert.rejects(planItemFields(parent, paths, [change(720834, "effectDescription", field.value, newValue)]), /ITEM_FIELD_CONFLICT/);
+});
 
 for (const authentic of [false, true]) test(authentic ? "Reverse Summon equipment, weapon and mythical item save display fields only"
   : "item saves supported bindings and rolls back invalid icon and read-only field requests", async t => {

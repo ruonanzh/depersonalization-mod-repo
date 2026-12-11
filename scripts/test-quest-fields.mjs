@@ -96,6 +96,36 @@ test("legacy nodes use their enclosing chain, and duplicate IDs cannot be edited
 });
 
 const workshop = process.env.DP_INVESTIGATOR_REFERENCE;
+test("save the East Island guide tip without changing another tip, its conditions, or the task route", {
+  skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
+}, async t => {
+  const parent = await mkdtemp(join(tmpdir(), "dp-quest-guide-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const project = join(parent, "Project_Depersonal");
+  const directory = "NIZHUAISHAOHUAN";
+  const path = `${config}/${directory}/ModuleForm.txt`;
+  const original = await readFile(join(workshop, "GameModules", directory, "ModuleForm.txt"), "utf8");
+  await put(project, path, original);
+  const before = parseEs3(original);
+  const definitions = questDefinitions(before, directory);
+  const chain = definitions.tasks.find(task => task.key === "东岛研究所之秘");
+  const guide = chain.nodes.find(node => node.key === "东岛01").guides[0];
+  const expectedValue = "第二天白天前往东岛研究所";
+  const newValue = "第二天白天，前往东岛研究所报到。";
+  assert.equal(guide.text, expectedValue);
+  assert.match(guide.field, /\/guide\/0$/);
+  const plan = await planQuestFields(parent, new Set([path]), [{ field: guide.field, expectedValue, newValue }]);
+  assert.equal(plan.writes.length, 2);
+  const after = parseEs3(plan.writes[0].bytes.toString());
+  const slot = questDefinitions(after, directory).fields.get(guide.field).slot;
+  assert.equal(slot.InputText, newValue);
+  assert.deepEqual(plan.workbookChecks[0].rows, [["Key", "Chinese"], [slot.TarKey, newValue]]);
+  Object.assign(definitions.fields.get(guide.field).slot, slot);
+  assert.deepEqual(after, before);
+  await writeFile(join(project, path), plan.writes[0].bytes);
+  await assert.rejects(planQuestFields(parent, new Set([path]), [{ field: guide.field, expectedValue, newValue }]), /QUEST_FIELD_CONFLICT/);
+});
+
 test("Reversal Summon links the east-wing task actions to the same keys after editing display text", {
   skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
 }, async t => {

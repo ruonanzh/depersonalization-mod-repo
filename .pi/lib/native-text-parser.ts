@@ -652,6 +652,85 @@ function recordLines(record: Row): string[] | undefined {
   return undefined;
 }
 
+export type GeneratedDialogue = {
+  index: number;
+  line: number;
+  kind: "dialogue" | "narration";
+  record: Row;
+  slot: Row;
+  speaker?: Row;
+  blackScreen?: boolean;
+};
+
+function sameLines(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((line, index) => line === right[index]);
+}
+
+export function generatedDialogues(option: Row, config: TextParserConfigData, includeBlackScreen = false): GeneratedDialogue[] {
+  const lines = contentLines(option.Content);
+  const units = scanLines(lines, config);
+  const records = array(option.List), actions = array(option.OptLines);
+  // GetParserList emits at most one action per List entry. Missing actions make
+  // positional correspondence unsafe, even if some display strings match.
+  if (units.length !== records.length || records.length !== actions.length ||
+      lines.slice(units.reduce((count, unit) => count + unit.lines.length, 0)).some(Boolean)) return [];
+  const result: GeneratedDialogue[] = [];
+  for (const [index, unit] of units.entries()) {
+    const record = object(records[index]), action = object(actions[index]);
+    if (!record || !action) return [];
+    const actual = actualOf(action);
+    if (unit.kind !== "dialog") {
+      const stored = recordLines(record);
+      if (!stored || !sameLines(unit.lines, stored) || actual?.family === "dialog") return [];
+      continue;
+    }
+    if (text(record.__type).split(",")[0] !== "Game.TextParser.DialogueCommandLine" ||
+        record.RoleCommand !== unit.roleLine || (record.Text ?? "") !== unit.body) return [];
+    const expected = dialogExpected(unit, config);
+    if (expected.family === "none" && text(action.__type).split(",")[0] === "GamePlayEvent.TimeLine.ShowBlackScreenOption") {
+      const slot = object(action.Localization_Des);
+      if (!slot || slot.InputText !== unit.body) return [];
+      if (includeBlackScreen && typeof record.Text === "string" && unit.lines.length > 1)
+        result.push({ index, line: unit.line, kind: "narration", record, slot, blackScreen: true });
+      continue;
+    }
+    if (expected.family !== "dialog" || actual?.family !== "dialog" || expected.narrator !== actual.narrator ||
+        expected.text !== actual.text || !matchesSpeaker(expected, actual)) return [];
+    const dialogs = array(action.Dialogs);
+    const data = object(object(dialogs[0])?.Data);
+    if (!expected.narrator && (dialogs.length !== 1 || data?.IsNarrator === true)) return [];
+    const slot = object(expected.narrator ? action.Localization_Des : data?.Localization_DesKey);
+    if (slot && typeof slot.InputText === "string" && typeof record.Text === "string" && unit.lines.length > 1) {
+      result.push({ index, line: unit.line, kind: expected.narrator ? "narration" : "dialogue", record, slot,
+        speaker: expected.narrator ? undefined : object(data?.Target_Role) });
+    }
+  }
+  return result;
+}
+
+export function rewriteGeneratedDialogue(content: string, edits: ReadonlyMap<number, string>, config: TextParserConfigData) {
+  const units = scanLines(contentLines(content), config);
+  const breaks = [...content.matchAll(/\r\n|\r|\n/gu)];
+  let next = content;
+  for (const [index, body] of [...edits].sort(([a], [b]) => b - a)) {
+    const unit = units[index];
+    const newline = unit && breaks[unit.line - 1];
+    if (unit?.kind !== "dialog" || unit.lines.length < 2 || !newline) return undefined;
+    const start = newline.index + newline[0].length;
+    const end = breaks[unit.line + unit.lines.length - 2]?.index ?? content.length;
+    next = next.slice(0, start) + body.replaceAll("\n", newline[0]) + next.slice(end);
+  }
+  const parsed = scanLines(contentLines(next), config);
+  if (parsed.length !== units.length) return undefined;
+  const unchanged = units.every((unit, index) => {
+    const after = parsed[index];
+    const body = edits.get(index);
+    return body === undefined ? unit.kind === after.kind && sameLines(unit.lines, after.lines)
+      : after.kind === "dialog" && unit.roleLine === after.roleLine && after.body === body;
+  });
+  return unchanged ? next : undefined;
+}
+
 // MODHelper.EditorConfigItemList holds ItemName.InputText + "_" + the record's
 // config name; GetIds compares a source name with that first part and returns the
 // item's unique id. Anything the source cannot name is reported as unconvertible.

@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
 import { roomStructure } from "./room-structure.ts";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
+import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
 
 export interface ProjectRoom {
   assets: string;
@@ -15,7 +16,10 @@ export interface ProjectRoom {
 }
 
 function readRecord(file: string, key: string): Record<string, any> | undefined {
-  const data = parseEs3(readFileSync(file, "utf8"));
+  return recordValue(parseEs3(readFileSync(file, "utf8")), key);
+}
+
+function recordValue(data: Record<string, unknown> | undefined, key: string) {
   return (data?.[key] as { value?: Record<string, any> })?.value;
 }
 
@@ -24,17 +28,20 @@ function records(directory: string) {
 }
 
 // The editor transliterates some filenames. Resolve the saved keys in the ES3 records.
-function findRecord(directory: string, section: string, field: string, key: string) {
+async function findRecord(directory: string, section: "Room" | "Data", field: string, key: string) {
   const files = records(directory).filter((f) => f.isFile() && /[._]txt$/i.test(f.name));
   files.sort((a, b) => Number(b.name === key + ".txt") - Number(a.name === key + ".txt"));
   for (const entry of files) {
     const file = join(directory, entry.name);
-    const value = readRecord(file, section);
-    if (value?.[field] === key) return { file, value };
+    const summaryOnly = statSync(file).size > maxDetailBytes;
+    const value = summaryOnly
+      ? recordValue(await readLargeRoomSection(file, section), section)
+      : readRecord(file, section);
+    if (value?.[field] === key) return { file, value, summaryOnly };
   }
 }
 
-export function findProjectRoom(root: string, moduleKey: string, roomKey: string) {
+export async function findProjectRoom(root: string, moduleKey: string, roomKey: string) {
   const modules = join(root, "GameModules");
   const mod = records(modules).find((entry) => {
     if (!entry.isDirectory()) return false;
@@ -45,8 +52,9 @@ export function findProjectRoom(root: string, moduleKey: string, roomKey: string
 }
 
 export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId, edits }: ProjectRoom) {
-  const room = findProjectRoom(root, moduleKey, roomKey);
+  const room = await findProjectRoom(root, moduleKey, roomKey);
   if (!room) return { missing: [moduleKey + "/" + roomKey] };
+  if (room.summaryOnly) return { missing: [relative(root, room.file)] };
   const branches = room.value.ArtBranchConfig;
   const branch = (branches?.length ? branches : [{ BranchId: 0 }]).find((b) => b.BranchId === branchId);
   if (!branch) return { missing: [roomKey + "#" + branchId] };
@@ -54,9 +62,9 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
   let sceneFile: string | undefined;
   if (scene) {
     for (const config of [root, assets]) {
-      const template = findRecord(join(config, "Game", "SceneTemplate"), "Data", "TemplateName", scene);
+      const template = await findRecord(join(config, "Game", "SceneTemplate"), "Data", "TemplateName", scene);
       if (template) {
-        sceneFile = template.file;
+        if (!template.summaryOnly) sceneFile = template.file;
         break;
       }
     }

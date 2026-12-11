@@ -450,7 +450,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   const entriesInProject = await projectTree(parent, signal);
   const root = join(parent, PROJECT_NAME, configDir);
-  const location = findProjectRoom(root, moduleKey, roomKey);
+  const location = await findProjectRoom(root, moduleKey, roomKey);
   if (!location) throw new Error("ROOM_NOT_FOUND: Provide the saved module and room keys.");
   const file = relative(cwd, location.file).split("\\").join("/");
   if (!operations?.length) {

@@ -249,15 +249,10 @@ export class TableChecks {
   private moduleDir = "Assets/Resources/Config/GameModules";
   private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
   private opaque = new Set<string>();
-  private pinyin: PinyinTableState;
   // Extra sentences for a reference diagnostic, keyed by the same source string.
   // A text-command check adds one when the source parameter it could not convert
   // belongs to the action this reference points at.
   private notes = new Map<string, string[]>();
-
-  constructor(pinyin: PinyinTableState) {
-    this.pinyin = pinyin;
-  }
 
   note(source: string, message: string) {
     const list = this.notes.get(source) ?? [];
@@ -634,7 +629,7 @@ export class TableChecks {
     }
   }
 
-  async resolve(assets: string | undefined, report: Findings, signal?: AbortSignal) {
+  async resolve(assets: string | undefined, report: Findings, pinyin: PinyinTableState, signal?: AbortSignal) {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
         if (ref.table !== table) return false;
@@ -678,7 +673,7 @@ export class TableChecks {
         } else report.errors.push(this.withNotes(ref.source, diagnostic + " was not found in this project or the original Game/" + table + " records."));
       }
     }
-    await this.resolvePartnerEndings(assets, report, signal);
+    await this.resolvePartnerEndings(assets, report, pinyin, signal);
     await this.resolveCharacters(assets, report, signal);
     await this.resolveMonsterSkills(assets, report, signal);
   }
@@ -720,7 +715,7 @@ export class TableChecks {
     return { forms, complete };
   }
 
-  private async resolvePartnerEndings(assets: string | undefined, report: Findings, signal?: AbortSignal) {
+  private async resolvePartnerEndings(assets: string | undefined, report: Findings, pinyin: PinyinTableState, signal?: AbortSignal) {
     // PartnerLibraryData.Init reads each EndingKeys entry through
     // MODHelper.GetRecordSign(moduleKey), which checks the installed game first and
     // the current project second. Each check is FileExists plus KeyExists on
@@ -735,7 +730,7 @@ export class TableChecks {
       complete = read.complete;
     }
     const project: ModuleSource = { forms: this.localForms, dir: undefined };
-    const table = this.pinyin.ok ? this.pinyin.first : undefined;
+    const table = pinyin.ok ? pinyin.first : undefined;
     for (const ref of this.partnerEndings) {
       // GetRecordSign builds the folder name with ToPinYin: the key itself, or the
       // pinyin of a key that starts with a CJK ideograph. Undefined means the
@@ -794,7 +789,7 @@ export class TableChecks {
         report.partial = true;
         report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
       } else if (folderName === undefined && !table) {
-        if (!this.pinyin.ok) notePinyinUnavailable(report, this.pinyin);
+        if (!pinyin.ok) notePinyinUnavailable(report, pinyin);
       } else if (!complete) {
         report.partial = true;
         report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");

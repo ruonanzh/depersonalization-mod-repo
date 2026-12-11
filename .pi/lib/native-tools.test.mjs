@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -91,6 +91,46 @@ test("room preview requires the bound project and returns no image link for a mi
   assert.match(result.content[0].text, /^FAIL: No room preview was generated\./);
   assert.doesNotMatch(result.content[0].text, /!\[/);
   assert.equal(existsSync(join(parent, ".preview")), false);
+});
+
+test("check_es3_file reads one bound configuration or candidate and rejects paths outside it", async t => {
+  const f = fixture(t, false);
+  const modDir = "your_mods/night_garden", parent = join(f.cwd, modDir);
+  const file = "GameModules/NightGarden/Room/Garden.txt";
+  const installed = join(parent, "Project_Depersonal/Assets/Resources/Config", file);
+  const candidate = ".preview/candidate.txt";
+  const clean = '{"Room":{"value":{"RoomKey":"Garden"}},"Design":{"value":{"name":"Root"}}}';
+  const broken = clean.replace('"name":"Root"', '"name":"Root","children":[{"components":[{"parent":{"_ES3Ref":"PA_PARENT"}}]}]');
+  f.put(installed, clean);
+  f.put(join(parent, candidate), broken);
+  const other = join(parent, "Project_Depersonal/Assets/Resources/Config/GameModules/NightGarden/Room/Other.txt");
+  f.put(other, '{"Design":');
+  const entries = [{ type: "custom", customType: "mod", data: { modPath: parent } }];
+  const tool = await loadTool("check-es3-file");
+  assert.equal(tool.name, "check_es3_file");
+  const run = (args = {}, binding = entries) => tool.execute("check", { modDir, file, ...args }, undefined, undefined,
+    { cwd: f.cwd, sessionManager: { getEntries: () => binding } });
+
+  const saved = await run();
+  assert.equal(saved.details.ok, true);
+  assert.match(saved.content[0].text, /^PASS: Single-file ES3 checks passed\.$/);
+  const rejected = await run({ candidate, file: file.replace("Garden.txt", "NewRoom.txt") });
+  assert.equal(rejected.details.ok, false);
+  assert.match(rejected.content[0].text, /NewRoom\.txt: Design\.value\.children\[0\]\.components\[0\]\.parent\._ES3Ref = "PA_PARENT"/);
+  assert.equal(readFileSync(installed, "utf8"), clean);
+  assert.equal(readFileSync(join(parent, candidate), "utf8"), broken);
+  const partial = await run({ file: file.replace("Garden.txt", "Other.txt") });
+  assert.equal(partial.details.partial, true);
+  assert.match(partial.content[0].text, /^PARTIAL: Some single-file ES3 checks could not run\./m);
+  await assert.rejects(run({}, []), /MOD_DIRECTORY_REQUIRED/);
+  await assert.rejects(run({ file: "../candidate.txt" }), /INVALID_ES3_PATH/);
+  await assert.rejects(run({ candidate: "../outside.txt" }), /INVALID_ES3_PATH/);
+  await assert.rejects(run({ candidate: installed }), /INVALID_ES3_PATH/);
+  await assert.rejects(run({ candidate: ".preview/missing.txt" }), /ES3_FILE_READ_FAILED/);
+  const outside = join(f.cwd, "outside");
+  f.put(join(outside, "candidate.txt"), clean);
+  symlinkSync(outside, join(parent, "external"), process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(run({ candidate: "external/candidate.txt" }), /INVALID_ES3_PATH/);
 });
 
 test("path state is idempotent and read-only checks see a removed and restored marker", async (t) => {

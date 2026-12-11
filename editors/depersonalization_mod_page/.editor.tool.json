@@ -5,6 +5,7 @@
   "match": ["your_mods/*/.preview/*.modpage.html"],
   "entry": "index.html",
   "mode": "edit",
+  "applyCommand": "dp-apply-fields",
   "readScope": "siblings",
   "description": "查看方案、批注对白和玩法，并把选择发回当前模组会话。"
 }

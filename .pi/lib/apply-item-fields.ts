@@ -10,13 +10,13 @@ import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
 
 const table = `${configDir}/Game/Item/`;
-const fieldPattern = /^item\.(0|-?[1-9]\d{0,9})\.(name|description|icon)$/;
+const fieldPattern = /^item\.(0|-?[1-9]\d{0,9})\.(name|description|icon|effectDescription|equipConfirm|throwDescription|useDescription\.(?:0|[1-9]\d*))$/;
 const properties = { name: "ItemName", description: "ItemDes", icon: "IconPathReference" } as const;
-type FieldKind = keyof typeof properties;
 type Row = Record<string, unknown>;
 type Document = ReturnType<typeof es3Document>;
 const itemIconType = 1004;
 const mythicalAttr = 3;
+const canThrowAttr = 5;
 
 export function isItemField(field: unknown) {
   return typeof field === "string" && field.startsWith("item.");
@@ -28,10 +28,38 @@ function itemRecord(document: Document) {
   return (record?.__type ?? data?.__type) === "MOD.ItemData,Assembly-CSharp" ? record : undefined;
 }
 
-function boundValue(record: Row, kind: FieldKind): string | undefined {
-  const slot = object(record[properties[kind]]);
+function descriptionEquipment(record: Row) {
+  const equipment = object(record.EquipmentConfigData);
+  if (equipment?.EnableOverrideDesc === true &&
+      (equipment.__type === "MOD.EquipConfigData,Assembly-CSharp" || equipment.__type === "MOD.WeaponConfigData,Assembly-CSharp"))
+    return equipment;
+}
+
+function descriptionOverride(row: Row | undefined) {
+  if (row?.EnableOverrideDesc === true && row.IgnoreInfoDesc !== true) return row;
+}
+
+function fieldTarget(record: Row, kind: string) {
+  if (kind === "name" || kind === "description" || kind === "icon") return { owner: record, property: properties[kind] };
+  if (kind === "effectDescription") return { owner: descriptionEquipment(record), property: "OverrideDesc" };
+  if (kind === "equipConfirm") {
+    const equipment = object(record.EquipmentConfigData);
+    return { owner: equipment?.ShowConfirmEquipPopup === true ? equipment : undefined, property: "ConfirmEquipDesc" };
+  }
+  if (kind === "throwDescription") {
+    const enabled = Array.isArray(record.ItemAttrValue) && record.ItemAttrValue.includes(canThrowAttr);
+    return { owner: enabled ? descriptionOverride(object(record.ThrowConfigData)) : undefined, property: "OverrideDesc" };
+  }
+  const index = Number(kind.split(".")[1]);
+  const rows = Array.isArray(record.ConfigData) ? record.ConfigData : [];
+  return { owner: descriptionOverride(object(rows[index])), property: "OverrideDesc" };
+}
+
+function boundValue(record: Row, kind: string): string | undefined {
+  const { owner, property } = fieldTarget(record, kind);
+  const slot = object(owner?.[property]);
   if (kind === "icon") return typeof slot?.Key === "string" ? slot.Key : "";
-  if (!slot || slot.Characteristic) return undefined;
+  if (!slot || slot.Characteristic || (owner !== record && slot.SheetKey)) return undefined;
   return typeof slot.InputText === "string" ? slot.InputText : slot.InputText == null ? "" : undefined;
 }
 
@@ -49,7 +77,10 @@ export function itemDefinitions(source: string) {
   const id = itemEffectiveId(record);
   if (!record || id === undefined || !Number.isInteger(id) || id < -2147483648 || id > 2147483647)
     throw new Error("ITEM_RECORD_INVALID: Expected MOD.ItemData with an effective Int32 item ID.");
-  const fields = (Object.keys(properties) as FieldKind[]).flatMap(kind => {
+  const uses = Array.isArray(record.ConfigData) ? record.ConfigData : [];
+  const kinds = [...Object.keys(properties), "effectDescription", "equipConfirm", "throwDescription",
+    ...Array.from(uses, (_, index) => `useDescription.${index}`)];
+  const fields = kinds.flatMap(kind => {
     const value = boundValue(record, kind);
     return value === undefined ? [] : [{ field: `item.${id}.${kind}`, value }];
   });
@@ -63,7 +94,7 @@ export async function planItemFields(parent: string, paths: Set<string>, changes
   if (!Array.isArray(changes) || !changes.length || changes.length > 32)
     throw new Error("ITEM_FIELDS_INVALID: Provide between 1 and 32 item edits.");
   const root = join(parent, PROJECT_NAME);
-  const grouped = new Map<number, { change: ProfileFieldChange; kind: FieldKind }[]>();
+  const grouped = new Map<number, { change: ProfileFieldChange; kind: string }[]>();
   const seen = new Set<string>();
   for (const change of changes) {
     const [, id, kind] = typeof change?.field === "string" ? fieldPattern.exec(change.field) ?? [] : [];
@@ -74,7 +105,7 @@ export async function planItemFields(parent: string, paths: Set<string>, changes
       throw new Error("ITEM_FIELDS_INVALID: Use unique item field IDs and valid values.");
     seen.add(change.field);
     const edits = grouped.get(key) ?? [];
-    edits.push({ change, kind: kind as FieldKind });
+    edits.push({ change, kind });
     grouped.set(key, edits);
   }
 
@@ -98,7 +129,7 @@ export async function planItemFields(parent: string, paths: Set<string>, changes
     const sourceRecord = records.get(id);
     if (!sourceRecord) throw new Error(`ITEM_RECORD_NOT_FOUND: ${id}.`);
     const { file, previous, source, document, record } = sourceRecord;
-    const updates: Row = {};
+    const patches: { start: number; end: number; value: string }[] = [];
     for (const { change, kind } of edits) {
       const before = boundValue(record, kind);
       if (before === undefined) throw new Error(`ITEM_FIELD_NOT_FOUND: ${change.field}.`);
@@ -107,22 +138,31 @@ export async function planItemFields(parent: string, paths: Set<string>, changes
       const after = change.newValue;
       receipts.push({ field: change.field, after });
       if (before === after) continue;
-      const property = properties[kind], slot = object(record[property]);
+      const { owner, property } = fieldTarget(record, kind);
+      const slot = object(owner?.[property]);
+      const span = owner && document.fields?.get(owner)?.get(property);
       if (kind === "icon") {
         const ReferenceType = iconType(slot);
         if (!after || !await resolveItemIcon(root, ReferenceType, after, gameAssets))
           throw new Error(`ITEM_ICON_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(after)}.`);
-        updates[property] = slot ? document.revise(slot, { ReferenceType, Key: after }) : { ReferenceType, Key: after };
-      } else if (slot) {
+        const icon = slot ? document.revise(slot, { ReferenceType, Key: after }) : { ReferenceType, Key: after };
+        if (span) patches.push({ start: span[0], end: span[1], value: document.encode(icon) });
+        else {
+          const recordSpan = document.ranges.get(record);
+          if (!recordSpan) throw new Error(`ITEM_RECORD_INVALID: Cannot locate item ${id}.`);
+          const start = recordSpan[0] + 1;
+          patches.push({ start, end: start, value: `\n\t\t\t"IconPathReference": ${document.encode(icon)},` });
+        }
+      } else if (slot && span) {
         const workbook = `${configDir}/GameModules/Localization_Item_${id}.xlsx`;
         const TarKey = await localization.add(workbook, change.field, before, after, slot.TarKey);
-        updates[property] = document.revise(slot, { InputText: after, TarKey });
-      }
+        const translated = document.revise(slot, { InputText: after, TarKey });
+        patches.push({ start: span[0], end: span[1], value: document.encode(translated) });
+      } else throw new Error(`ITEM_FIELD_NOT_FOUND: ${change.field}.`);
     }
-    if (!Object.keys(updates).length) continue;
-    const span = document.ranges.get(record);
-    if (!span) throw new Error(`ITEM_RECORD_INVALID: Cannot locate item ${id}.`);
-    const output = source.slice(0, span[0]) + document.encode(document.revise(record, updates)) + source.slice(span[1]);
+    if (!patches.length) continue;
+    const output = patches.sort((first, second) => second.start - first.start).reduce((text, { start, end, value }) =>
+      text.slice(0, start) + value + text.slice(end), source);
     const saved = itemRecord(es3Document(output));
     if (!saved || itemEffectiveId(saved) !== id || edits.some(({ change, kind }) => boundValue(saved, kind) !== change.newValue))
       throw new Error(`ITEM_FIELDS_INVALID: Cannot read back item ${id}.`);

@@ -14,15 +14,20 @@ function checkIdRange(value: unknown, path: string, errors: string[]) {
   }
   if (!value || typeof value !== "object") return;
   for (const [key, entry] of Object.entries(value)) {
-    if (entry && typeof entry === "object") {
-      checkIdRange(entry, path + "." + key, errors);
-    } else if (key === "_ES3Ref" || key === "goID" || key === "transformID") {
+    const location = path + "." + key;
+    if (key === "_ES3Ref" || key === "goID" || key === "transformID") {
       // parseEs3 preserves quoted and bare decimal IDs as strings.
-      if (typeof entry !== "string" || !/^[+-]?\d+$/.test(entry.trim())) continue;
+      if (entry === null) continue;
+      if (typeof entry !== "string" || !/^[+-]?\d+$/.test(entry.trim())) {
+        errors.push(location + " = " + JSON.stringify(entry) + " is not a signed Int64 decimal reference.");
+        continue;
+      }
       const number = BigInt(entry);
       if (number < -9223372036854775808n || number > 9223372036854775807n) {
-        errors.push(path + "." + key + " = " + entry + " is outside the signed Int64 range.");
+        errors.push(location + " = " + entry + " is outside the signed Int64 range.");
       }
+    } else if (entry && typeof entry === "object") {
+      checkIdRange(entry, location, errors);
     }
   }
 }

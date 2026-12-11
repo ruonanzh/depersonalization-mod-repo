@@ -3,6 +3,8 @@ import { dirname, join, relative } from "node:path";
 import { isAreaMapField, planAreaMapFields } from "./apply-area-map-fields";
 import { isBattleField, planBattleFields } from "./apply-battle-fields";
 import { isCareerField, planCareerFields } from "./apply-career-fields";
+import { isCatalogTextField, planCatalogTextFields } from "./apply-catalog-text-fields";
+import { isEventTextField, isGeneratedEventTextField, planEventTextFields } from "./apply-event-text-fields";
 import { planInvestigatorFields } from "./apply-investigator-fields";
 import { isItemField, planItemFields } from "./apply-item-fields";
 import { isMagicField, planMagicFields } from "./apply-magic-fields";
@@ -11,12 +13,13 @@ import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlock
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
 import { isQuestField, planQuestFields } from "./apply-quest-fields";
 import { isShopField, planShopFields } from "./apply-shop-fields";
-import { isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
+import { isGeneratedRoomTextField, isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
 import { isTraitField, planTraitFields } from "./apply-trait-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { readState } from "./game-paths";
 import { boundProjectParent, isSafeSegment, PROJECT_NAME, projectParent, projectTree, validateProject, type ProjectEntry } from "./native-project";
+import { loadTextParserConfig } from "./native-text-parser";
 import { recordedGame } from "./native-runtime";
 import { object } from "./room-design";
 
@@ -150,18 +153,27 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const quest = isQuestField(firstField);
       const module = isModuleField(firstField);
       const career = isCareerField(firstField);
+      const catalogText = isCatalogTextField(firstField);
+      const eventText = isEventTextField(firstField);
       const item = isItemField(firstField);
       const shop = isShopField(firstField);
       const battle = isBattleField(firstField);
       const trait = isTraitField(firstField);
       const magic = isMagicField(firstField);
-      if (state.sourcePage !== undefined && ((!textRoom && !areaMap && !quest && !module && !career && !item && !shop && !battle && !trait && !magic) || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
+      const allowsSibling = textRoom || areaMap || quest || module || career || catalogText || eventText || item || shop || battle || trait || magic;
+      if (state.sourcePage !== undefined && (!allowsSibling || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
-      const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes)
+      const generated = (eventText || textRoom) && state.changes.some(change =>
+        eventText ? isGeneratedEventTextField(change?.field) : isGeneratedRoomTextField(change?.field));
+      const parser = game?.ok && generated
+        ? await loadTextParserConfig(game.streamingAssets) : undefined;
+      const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)
         : module ? await planModuleFields(parent, paths, state.changes)
         : career ? await planCareerFields(parent, paths, state.changes)
+        : catalogText ? await planCatalogTextFields(parent, paths, state.changes)
+        : eventText ? await planEventTextFields(parent, paths, state.changes, parser)
         : item ? await planItemFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : shop ? await planShopFields(parent, paths, state.changes)
         : battle ? await planBattleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
@@ -175,13 +187,18 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED"
         : quest ? "QUEST_VALIDATION_FAILED" : module ? "MODULE_VALIDATION_FAILED" : career ? "CAREER_VALIDATION_FAILED"
+        : catalogText ? "CATALOG_TEXT_VALIDATION_FAILED" : eventText ? "EVENT_TEXT_VALIDATION_FAILED"
         : item ? "ITEM_VALIDATION_FAILED" : shop ? "SHOP_VALIDATION_FAILED" : battle ? "BATTLE_VALIDATION_FAILED"
         : trait ? "TRAIT_VALIDATION_FAILED" : magic ? "MAGIC_VALIDATION_FAILED" : "NPC_VALIDATION_FAILED";
       for (const { file, rows } of plan.workbookChecks) {
         const actual = await readEndingWorkbook(join(stage, file));
-        if (JSON.stringify(actual) !== JSON.stringify(rows))
+        if (JSON.stringify(actual) !== JSON.stringify(rows)) {
+          if (catalogText || eventText)
+            throw new Error(`${validation}: ${catalogText ? "Catalog text" : "Event text"} localization does not round-trip.`);
+          if (areaMap) throw new Error(`${validation}: Room localization does not round-trip.`);
           throw new Error(textRoom || quest || module || career || item || trait || magic ? `${validation}: ${textRoom ? "Room" : quest ? "Quest" : module ? "Module" : career ? "Career" : item ? "Item" : trait ? "Trait or status" : "Spell"} localization does not round-trip.` :
             `${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
+        }
       }
       const report = await validateProject(lock, await projectTree(lock), undefined,
         game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);

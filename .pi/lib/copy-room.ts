@@ -18,7 +18,7 @@ import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
 type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string; author?: string };
-const defaultCover = { ReferenceType: 1009, Key: "ModAgentCover" };
+export const defaultCover = { ReferenceType: 1009, Key: "ModAgentCover" };
 export type Write = { file: string; bytes: Buffer; previous?: Buffer };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 

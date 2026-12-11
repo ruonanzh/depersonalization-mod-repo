@@ -3,9 +3,15 @@ import { dirname, join } from "node:path";
 import { parseEs3 } from "./es3";
 import { object } from "./room-design";
 
-const legacyLists: Record<number, string> = {
-  1001: "HeadIconResUnitDatas", 1004: "ItemIconResUnitDaras", 1005: "MythologicalResUnitDatas",
-  1008: "MagicIconResUnitDatas", 10002: "RoleModelUnitDatas",
+export const legacyResourceLists: Record<number, string> = {
+  1001: "HeadIconResUnitDatas", 1002: "CGResUnitDatas", 1003: "CloseUpResUnitDatas",
+  1004: "ItemIconResUnitDaras", 1005: "MythologicalResUnitDatas", 1006: "SkillIconResUnitDatas",
+  1007: "BuffIconResUnitDatas", 1008: "MagicIconResUnitDatas", 1009: "ModuleCoverResUnitDatas",
+  1010: "RelationSkillIconDatas", 1011: "CharaSprUnitDatas", 1012: "MeshMapNodeIconResUnitDatas",
+  1013: "TextModSceneDatas", 1014: "ExploreSkillDatas", 1015: "LogoDatas",
+  1016: "OptionTipDatas", 1017: "GameAchievementDatas", 1018: "RoleModelAnimDatas",
+  1019: "ShopRoleTextureDatas", 1020: "MapBgDatas", 1021: "SceneTextureDatas",
+  1022: "ScenePreviewDatas", 1023: "ExtraAndEffectDatas", 10002: "RoleModelUnitDatas",
 };
 
 export async function readAssetConfig(file: string) {
@@ -21,7 +27,7 @@ export async function resourceRegistration(roots: string[], type: number, key: s
     const contents = await readAssetConfig(join(root, "InternalConfigure.txt"));
     const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
     const map = object(registry?.ResourceMap);
-    const list = map && Object.keys(map).length ? map[type] : registry?.[legacyLists[type]];
+    const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];
     const entry = Array.isArray(list) ? object(list.findLast(row => object(row)?.Key === key)) : undefined;
     if (typeof entry?.Path === "string" && entry.Path)
       return { root, path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };

@@ -25,7 +25,7 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 制作文字房时，从成品总页链接到同目录的独立房间页，并提供返回总页的链接。按分场和分支显示按钮、对白和旁白。
 
-按 [asset-design](../asset-design/SKILL.md) 在房间页预览工程当前使用的背景。不同分场有自己的背景时，在对应分场旁展示。替换从本页发起，位置和分支按现有记录核对。
+用 `preview_mod_room` 取得文字房背景，将当前默认背景标为 `data-room-preview="text-room-background"`。人物模型单独展示。背景无法读取时说明原因。按条件切换的背景随对应条件展示。换图按 [asset-design](../asset-design/SKILL.md) 从本页发起。
 
 用 `node tools/list-text-room-fields.mjs <房间文件>` 取得可保存字段。按清单里的 `location` 匹配记录并分组。把 `IsBornNode` 为真的节点对应的 `NodeName` 放在「开场」，标为「出生点名称」。NPC 实例称呼随对应角色展示。空白的可选提示可放在折叠区。
 

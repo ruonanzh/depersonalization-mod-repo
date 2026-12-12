@@ -8,6 +8,7 @@ type Location = { source: string; path: Path };
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[], sourceRoom = false) {
   const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
+  const mapNodes: { ref?: string; name?: string; key?: string; coordinates?: { x?: number; y?: number } }[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
   const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
@@ -55,6 +56,9 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
         if (type === "MOD_Data_Npc") npcs.push({ ...component, key: c.Key || c.RoleKey, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
           modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
+        if (path[0] === "Design" && type === "MOD_Data_MapNode")
+          mapNodes.push({ ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
+            coordinates: c.UseCustomPoint === true ? c.TarUIPos : undefined });
         const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];
         if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || tags.length || triggers.length)
           interactions.push({ ...component, key: c.Key, bindNpc: c.BindNpc, isBornNode: c.IsBornNode,
@@ -70,5 +74,5 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false, false);
     }
   }
-  return { nodes, art, props, pathfinding, npcs, interactions };
+  return { nodes, art, props, pathfinding, npcs, interactions, ...(mapNodes.length ? { mapNodes } : {}) };
 }

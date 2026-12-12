@@ -48,6 +48,7 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   mkdirSync(origin);
   cpSync(join(repo, ".pi"), join(origin, ".pi"), { recursive: true });
   cpSync(join(repo, "tools"), join(origin, "tools"), { recursive: true, filter: path => !path.endsWith("api-probe") });
+  cpSync(join(repo, "editors"), join(origin, "editors"), { recursive: true });
   copyFileSync(join(repo, "mod-repo.json"), join(origin, "mod-repo.json"));
   git(["init", "-b", "main"], origin);
   function commit(message) {

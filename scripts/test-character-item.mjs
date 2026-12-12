@@ -56,6 +56,7 @@ test("TailorShop preview stays within the asset worker budget with or without it
     }
   }
   const complete = await render();
+  assert.equal(complete.previewKind, "exploration-panorama");
   assert.deepEqual(complete.missing, []);
   assert.equal(complete.rendered, 9);
   const image = readFileSync(complete.image);
@@ -272,7 +273,7 @@ test("a finished room renders its own registered sprite and refreshes the panora
   const resources = join(dirname(assets), "your_mods", "museum", "Project_Depersonal/Assets/Resources");
   const root = join(resources, "Config"), module = join(root, "GameModules/M");
   write(join(module, "ModuleForm.txt"), { Module: { value: { ModuleKey: "展览" } } });
-  write(join(module, "Room/R.txt"), { Room: { value: { RoomKey: "展厅",
+  write(join(module, "Room/R.txt"), { Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "展厅",
     ArtBranchConfig: [{ BranchId: 2, BranchSceneKey: "Gallery" }] } } });
   write(join(root, "Game/SceneTemplate/T.txt"), {
     Data: { value: { TemplateName: "Gallery" } },
@@ -333,7 +334,7 @@ test("edit frames use each object's sprite bounds before and after the batch", a
   const art = {name:"Sprite",components:[transform(0),{__type:"UnityEngine.SpriteRenderer",size:{x:1,y:1}},
     {Config:{SpriteTexture:{Key:"box",ReferenceType:1021}}}]};
   const actor = x => ({name:"Box",_ES3Ref:"90",components:[transform(x)],children:[art]});
-  const record = children => ({Room:{value:{RoomKey:"R"}},Design:{value:{name:"Root",components:[transform(0)],children}}});
+  const record = children => ({Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"R"}},Design:{value:{name:"Root",components:[transform(0)],children}}});
   const original = JSON.stringify(record([actor(-4)]));
   const params = {root,assets,moduleKey:"M",roomKey:"R",branchId:0};
   const object = {ref:"90",name:"Box",before:true,after:true};
@@ -371,6 +372,68 @@ test("edit frames use each object's sprite bounds before and after the batch", a
   assert.deepEqual(unchanged.unseen,[]);
 });
 
+test("text-room preview uses its configured background even when scenery can render", async t => {
+  const {assets, project, write} = fixture(t);
+  const root = join(project, "Config"), module = join(root, "GameModules/M"), file = join(module, "Room/R.txt");
+  const pixel = Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(177, 90, 31, 255) }));
+  write(join(module, "ModuleForm.txt"), { Module: { value: { ModuleKey: "M" } } });
+  write(join(root, "InternalConfigure.txt"), { ResourceReferenceConfigure: { value: { ResourceMap: {
+    1013: [{ Key: "shore", Path: "Resources/Texture/shore", Ext: ".png" }],
+    1021: [{ Key: "prop", Path: "Resources/Texture/prop", Ext: ".png" }],
+  } } } });
+  write(join(project, "Texture/shore.png"), pixel);
+  write(join(project, "Texture/prop.png"), pixel);
+  const room = { Room: { value: { __type: "TextRoomConfig,Assembly-CSharp", RoomKey: "R",
+    ResTrigger: { DefaultRoomCover: { Key: "shore", ReferenceType: 1013 } } } },
+    Art: { value: { name: "Prop", components: [
+      { __type: "Transform", localPosition: { x: 0, y: 0, z: 0 } },
+      { __type: "UnityEngine.SpriteRenderer", size: { x: 1, y: 1 } },
+      { Config: { SpriteTexture: { Key: "prop", ReferenceType: 1021 } } },
+    ] } },
+  };
+  write(file, room);
+  const args = { assets, root, moduleKey: "M", roomKey: "R", branchId: 0 };
+  const result = await renderProjectRoom(args);
+  assert.equal(result.previewKind, "text-background");
+  assert.deepEqual(result.previewSource, { type: 1013, key: "shore", source: "project" });
+  assert.deepEqual(readFileSync(result.image), pixel);
+  assert.equal(result.editImage, undefined);
+  write(file, { ...room, Room: { value: { ...room.Room.value,
+    ResTrigger: { DefaultRoomCover: { Key: "missing", ReferenceType: 1013 } } } } });
+  const unavailable = await renderProjectRoom(args);
+  assert.equal(unavailable.previewKind, "text-background");
+  assert.equal(unavailable.image, undefined);
+  assert.deepEqual(unavailable.missing, ["1013:missing"]);
+});
+
+test("area-map preview provides the configured background and canonical point positions", async t => {
+  const {assets, project, write} = fixture(t);
+  const root = join(project, "Config"), module = join(root, "GameModules/M");
+  const pixel = Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(19, 233, 51, 255) }));
+  write(join(module, "ModuleForm.txt"), { Module: { value: { ModuleKey: "M" } } });
+  write(join(root, "InternalConfigure.txt"), { ResourceReferenceConfigure: { value: { ResourceMap: {
+    1020: [{ Key: "map", Path: "Resources/Texture/map", Ext: ".png" }],
+  } } } });
+  write(join(project, "Texture/map.png"), pixel);
+  const point = (key, x, y) => ({ __type: "MOD_Data_MapNode,Assembly-CSharp", Key: key, NodeName: { InputText: key },
+    TarUIPos: { x, y }, UseCustomPoint: true });
+  write(join(module, "Room/R.txt"), {
+    Room: { value: { __type: "MapRoomConfig,Assembly-CSharp", RoomKey: "R", MapBgTrigger: { DefaultMapBg: { Key: "map", ReferenceType: 1020 } } } },
+    Design: { value: { name: "Map", children: [
+      { name: "Center", components: [point("center", 0, 0)] }, { name: "Outside", components: [point("outside", 640, 180)] },
+    ] } },
+  });
+  const result = await renderProjectRoom({ assets, root, moduleKey: "M", roomKey: "R", branchId: 0 });
+  assert.equal(result.previewKind, "area-map");
+  assert.deepEqual(result.previewSource, { type: 1020, key: "map", source: "project" });
+  assert.deepEqual(readFileSync(result.image), pixel);
+  assert.deepEqual(result.mapPreview.canvas, { width: 640, height: 360 });
+  assert.deepEqual(result.mapPreview.points.map(point => [point.key, point.previewPosition]), [
+    ["center", { leftPercent: 50, topPercent: 50, inside: true }],
+    ["outside", { leftPercent: 150, topPercent: 0, inside: false }],
+  ]);
+});
+
 test("registered room PNGs use the game's pivot unless the renderer sets a custom pivot", async t => {
   const { assets, project, write } = fixture(t);
   const root = join(project, "Config"), module = join(root, "GameModules/M");
@@ -392,7 +455,7 @@ test("registered room PNGs use the game's pivot unless the renderer sets a custo
     ] };
   }
   async function render(type, pivotY) {
-    write(join(module, "Room/R.txt"), { Room: { value: { RoomKey: "R" } },
+    write(join(module, "Room/R.txt"), { Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "R" } },
       Art: { value: { name: "Room", children: [sprite(-1, 1021, 0.5), sprite(1, type, pivotY)] } } });
     const result = await renderProjectRoom({ assets, root, moduleKey: "M", roomKey: "R", branchId: 0 });
     assert.equal(result.rendered, 2);

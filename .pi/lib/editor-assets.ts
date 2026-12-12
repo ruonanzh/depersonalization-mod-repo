@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { parseEs3 } from "./es3";
-import { object } from "./room-design";
+import { parseEs3 } from "./es3.ts";
+import { object } from "./room-design.ts";
 
 export const legacyResourceLists: Record<number, string> = {
   1001: "HeadIconResUnitDatas", 1002: "CGResUnitDatas", 1003: "CloseUpResUnitDatas",

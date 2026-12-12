@@ -93,6 +93,41 @@ test("room preview requires the bound project and returns no image link for a mi
   assert.equal(existsSync(join(parent, ".preview")), false);
 });
 
+test("preview and edit return text-room background bytes with the matching source", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const modDir = "your_mods/museum", parent = join(f.cwd, modDir);
+  const resources = join(parent, "Project_Depersonal/Assets/Resources");
+  const config = join(resources, "Config"), module = join(config, "GameModules/M");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS14AAAAASUVORK5CYII=", "base64");
+  f.put(join(resources, "Texture/Shore.png"), png);
+  f.put(join(config, "InternalConfigure.txt"), JSON.stringify({ ResourceReferenceConfigure: { value: {
+    ResourceMap: { 1013: [{ Key: "Shore", Path: "Resources/Texture/Shore", Ext: ".png" }] },
+  } } }));
+  f.put(join(module, "ModuleForm.txt"), JSON.stringify({ Module: { value: { ModuleKey: "M" } } }));
+  f.put(join(module, "Room/Hall.txt"), JSON.stringify({ Room: { value: {
+    __type: "TextRoomConfig,Assembly-CSharp", RoomKey: "Hall", ModuleKey: "M",
+    ResTrigger: { DefaultRoomCover: { ReferenceType: 1013, Key: "Shore" }, TriggerDatas: [] },
+    Localization_RoomName: { InputText: "Hall" },
+  } }, Design: { value: { name: "Root" } } }));
+  const entries = [{ type: "custom", customType: "mod", data: { modPath: parent } }];
+  const ctx = { cwd: f.cwd, sessionManager: { getEntries: () => entries } };
+  const params = { modDir, moduleKey: "M", roomKey: "Hall", branchId: 0 };
+  const preview = await loadTool("preview-mod-room");
+  const edit = await loadTool("edit-mod-room");
+  const edited = await edit.execute("edit", { ...params, operations: [
+    { op: "set", path: ["Room", "value", "Localization_RoomName", "InputText"], value: "Updated Hall" },
+  ] }, undefined, undefined, ctx);
+  assert.deepEqual(edited.structuredContent.errors, []);
+  for (const result of [await preview.execute("preview", params, undefined, undefined, ctx), edited]) {
+    assert.equal(result.structuredContent.previewKind, "text-background");
+    assert.deepEqual(result.structuredContent.previewSource, { key: "Shore", type: 1013, source: "project" });
+    assert.deepEqual(Buffer.from(result.structuredContent.preview.data, "base64"), png);
+    assert.deepEqual(readFileSync(join(f.cwd, result.structuredContent.path)), png);
+    assert.doesNotMatch(result.structuredContent.text, /panorama/i);
+  }
+});
+
 test("check_es3_file reads one bound configuration or candidate and rejects paths outside it", async t => {
   const f = fixture(t, false);
   const modDir = "your_mods/night_garden", parent = join(f.cwd, modDir);

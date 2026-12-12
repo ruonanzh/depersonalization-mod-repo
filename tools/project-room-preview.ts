@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
+import { textRoomBackground, textRoomBackgroundAlternatives } from "../.pi/lib/text-room-background.ts";
+import mapProjection from "../editors/depersonalization_mod_page/map-projection.js";
 import { buildRoomPreviews } from "./room-preview.ts";
+import { resolveRoomPreviewTexture, type RoomPreviewReference } from "./room-preview-textures.ts";
 import { roomStructure } from "./room-structure.ts";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
 import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
@@ -13,6 +16,29 @@ export interface ProjectRoom {
   roomKey: string;
   branchId: number;
   edits?: PreviewEdits;
+}
+
+type Structure = ReturnType<typeof roomStructure>;
+export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPreviews>>, "missing"> &
+  Partial<Pick<Awaited<ReturnType<typeof buildRoomPreviews>>, "inactiveNpcs" | "unseen">> & {
+    previewKind?: "exploration-panorama" | "text-background" | "area-map";
+    previewSource?: RoomPreviewReference & { source: "project" | "bundled" | "game" };
+    backgroundAlternatives?: ReturnType<typeof textRoomBackgroundAlternatives>;
+    mapPreview?: ReturnType<typeof mapRoomPreview>;
+    image?: string;
+    editImage?: string;
+    rendered?: number;
+    roomStructure?: Structure;
+  };
+
+function mapRoomPreview(structure: Structure) {
+  return {
+    canvas: mapProjection.mapPreviewCanvas,
+    points: (structure.mapNodes ?? []).map(point => {
+      const position = mapProjection.projectMapPoint(point.coordinates?.x, point.coordinates?.y);
+      return position ? { ...point, previewPosition: position } : point;
+    }),
+  };
 }
 
 function readRecord(file: string, key: string): Record<string, any> | undefined {
@@ -51,13 +77,35 @@ export async function findProjectRoom(root: string, moduleKey: string, roomKey: 
   if (mod) return findRecord(join(modules, mod.name, "Room"), "Room", "RoomKey", roomKey);
 }
 
-export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId, edits }: ProjectRoom) {
+export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId, edits }: ProjectRoom): Promise<RenderedRoomPreview> {
   const room = await findProjectRoom(root, moduleKey, roomKey);
   if (!room) return { missing: [moduleKey + "/" + roomKey] };
   if (room.summaryOnly) return { missing: [relative(root, room.file)] };
+  const roomType = room.value.__type?.split(",")[0];
+  if (roomType === "TextRoomConfig" || roomType === "MapRoomConfig") {
+    const textRoom = roomType === "TextRoomConfig";
+    const previewKind = textRoom ? "text-background" as const : "area-map" as const;
+    const ref = room.value.MapBgTrigger?.DefaultMapBg;
+    const reference = textRoom ? textRoomBackground(room.value)
+      : Number.isSafeInteger(ref?.ReferenceType) && typeof ref.Key === "string" && ref.Key.trim()
+        ? { type: ref.ReferenceType as number, key: ref.Key } : undefined;
+    const texture = reference && await resolveRoomPreviewTexture(root, reference, assets);
+    const record = parseEs3(readFileSync(room.file, "utf8"));
+    const structure = roomStructure(record ? { [relative(root, room.file)]: record } : {}, branchId, []);
+    return {
+      previewKind, image: texture?.previewFile,
+      previewSource: texture && reference ? { ...reference, source: texture.source } : undefined,
+      backgroundAlternatives: textRoom ? textRoomBackgroundAlternatives(room.value) : undefined,
+      mapPreview: textRoom ? undefined : mapRoomPreview(structure), roomStructure: structure,
+      missing: texture ? [] : [reference ? reference.type + ":" + reference.key
+        : textRoom ? "Room.value.ResTrigger.DefaultRoomCover" : "Room.value.MapBgTrigger.DefaultMapBg"],
+    };
+  }
+  if (roomType !== "ExploreRoomConfig") return { missing: [relative(root, room.file) + " Room.value.__type"] };
+  const previewKind = "exploration-panorama" as const;
   const branches = room.value.ArtBranchConfig;
-  const branch = (branches?.length ? branches : [{ BranchId: 0 }]).find((b) => b.BranchId === branchId);
-  if (!branch) return { missing: [roomKey + "#" + branchId] };
+  const branch = (branches?.length ? branches : [{ BranchId: 0 }]).find((b: { BranchId?: number }) => b.BranchId === branchId);
+  if (!branch) return { previewKind, missing: [roomKey + "#" + branchId] };
   const scene = branch.BranchSceneKey;
   let sceneFile: string | undefined;
   if (scene) {
@@ -98,6 +146,7 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
     }),
   );
   return {
+    previewKind,
     image: result.image,
     editImage: result.editImage,
     unseen: result.unseen,

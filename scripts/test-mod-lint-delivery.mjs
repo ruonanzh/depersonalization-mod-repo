@@ -10,7 +10,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
     const code = "export const Type = { String: x => x, Object: x => x, Optional: x => x, Array: (item, options) => ({ item, ...options }) };";
     return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
   }
-  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.[jt]s$/.test(specifier) ? specifier + ".ts" : specifier, context);
 } });
 const { default: register } = await import("../.pi/extensions/mod-lint.ts");
 hooks.deregister();
@@ -19,8 +19,9 @@ const modDir = "your_mods/Demo";
 const configFile = "Game/Item/937106.txt";
 const overview = ".preview/index.modpage.html";
 const itemPage = ".preview/item-937106.modpage.html";
-const itemEditor = '<a href="index.modpage.html">Back</a><input name="item.937106.name" data-field-binding>';
-const summaryWithItem = '<h1>Demo</h1><a href="item-937106.modpage.html">Item</a>';
+const theme = "<style>body{background:#141422;color:#f7f3ee}</style>";
+const itemEditor = theme + '<a href="index.modpage.html">Back</a><input name="item.937106.name" data-field-binding>';
+const summaryWithItem = theme + '<h1>Demo</h1><a href="item-937106.modpage.html">Item</a>';
 const itemRecord = title => JSON.stringify({ Data: { __type: "BaseSheetData,Assembly-CSharp", value: {
   __type: "MOD.ItemData,Assembly-CSharp", ItemId: 937106, ItemName: { InputText: title, TarKey: "" }, ItemType: 1,
 } } });
@@ -56,7 +57,7 @@ test("warnings keep the baseline across messages; only a complete delivery advan
   const f = await fixture(t);
   f.bind();
   await f.write(f.config, itemRecord("Before"));
-  await f.write(overview, "<h1>Demo</h1>");
+  await f.write(overview, theme + "<h1>Demo</h1>");
   await f.hook("before_agent_start");
   await f.write(f.config, itemRecord("After"));
   const standard = await f.lint();
@@ -98,7 +99,7 @@ test("a newly bound mod starts empty, deleted entries warn, and delivery cannot 
   const deleted = await f.lint(overview);
   assert.deepEqual(deleted.details.delivery.changes.deleted, [configFile]);
   assert.match(deleted.content[0].text, /WARN: DELIVERY_LINK_STALE/);
-  await f.write(overview, "<h1>Demo</h1>");
+  await f.write(overview, theme + "<h1>Demo</h1>");
   assert.equal((await f.lint(overview)).details.delivery.ok, true);
 });
 
@@ -121,4 +122,31 @@ test("opt-in localization warnings do not require or retain a delivery baseline"
   assert.equal(delivery.details.delivery.ok, true);
   assert.equal(delivery.details.localization.missing.length, 1);
   assert.deepEqual((await f.lint(overview)).details.delivery.changes.modified, []);
+});
+
+test("checks HTML even when only the page changes or the session baseline is unavailable", async t => {
+  const f = await fixture(t);
+  f.bind();
+  await f.write(f.config, itemRecord("Before"));
+  await f.write(overview, summaryWithItem);
+  await f.write(itemPage, itemEditor);
+  await f.hook("before_agent_start");
+  await f.write(itemPage, itemEditor.replace("<style>", '<style>"') + '<input data-field-binding>');
+  const result = await f.lint(overview);
+  assert.equal(result.details.ok, true);
+  assert.equal(result.details.delivery.ok, false);
+  assert.deepEqual(result.details.delivery.changes, { added: [], modified: [], deleted: [] });
+  assert.match(result.content[0].text, /WARN: DELIVERY_CSS_INVALID:.*item-937106\.modpage\.html/);
+  assert.match(result.content[0].text, /WARN: DELIVERY_BINDING_INVALID:.*item-937106\.modpage\.html/);
+
+  await f.hook("session_shutdown");
+  const untracked = await f.lint(overview);
+  assert.match(untracked.content[0].text, /WARN: DELIVERY_SNAPSHOT_UNAVAILABLE/);
+  assert.match(untracked.content[0].text, /WARN: DELIVERY_CSS_INVALID/);
+
+  await f.hook("before_agent_start");
+  await f.write(itemPage, itemEditor);
+  const corrected = await f.lint(overview);
+  assert.equal(corrected.details.delivery.ok, true);
+  assert.deepEqual(corrected.details.delivery.warnings, []);
 });

@@ -10,6 +10,7 @@ import {
   InvalidProject,
   MOD_DIR_PARAMETER,
   boundProjectParent,
+  configDir,
   isSafeSegment,
   projectParent,
   projectTree,
@@ -27,6 +28,13 @@ function deliveryWarning(issue: DeliveryPageIssue, summary: string): string {
     case "editor-missing": return `DELIVERY_PAGE_MISSING: ${issue.path}`;
     case "entry-missing": return `DELIVERY_LINK_MISSING: ${summary} has no link to the editor for ${issue.path}.`;
     case "entry-deleted": return `DELIVERY_LINK_STALE: ${summary} still links to the editor for deleted ${issue.path}.`;
+    case "broken-link": return `DELIVERY_LINK_BROKEN: ${issue.page} links to ${issue.path}. Use an existing same-directory file.`;
+    case "back-link-missing": return `DELIVERY_BACK_LINK_MISSING: ${issue.page} has no return link to ${issue.path}.`;
+    case "binding-invalid": return `DELIVERY_BINDING_INVALID: ${issue.page}: ${issue.path}. Use a supported field with a unique, nonempty name.`;
+    case "css-invalid": return `DELIVERY_CSS_INVALID: ${issue.page}: ${issue.path}.`;
+    case "room-preview-missing": return `DELIVERY_ROOM_PREVIEW_INVALID: ${issue.page} is missing the configured text-room background for ${issue.path}.`;
+    case "room-preview-mismatch": return `DELIVERY_ROOM_PREVIEW_INVALID: ${issue.page} uses an image other than the configured text-room background for ${issue.path}.`;
+    case "room-preview-unverified": return `DELIVERY_ROOM_PREVIEW_INVALID: Could not verify the configured text-room background for ${issue.path} on ${issue.page}.`;
   }
 }
 
@@ -66,7 +74,7 @@ export default function (pi: ExtensionAPI) {
     name: "validate_mod",
     label: "Validate Mod",
     description:
-      "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. Pass deliveryPage to check editor pages for the configuration files changed in this session. Pass localizationFiles to check simplified Chinese localization for the listed configuration files.",
+      "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. Pass deliveryPage to check page links, field bindings, basic CSS, and room preview sources, and to check editor coverage for changed configuration files. Pass localizationFiles to check simplified Chinese localization for the listed configuration files.",
     promptSnippet: "Check a native Depersonalization project and its room references",
     promptGuidelines: [
       "Use validate_mod after changing the native project. Report gameplay as verified only after the player or a tester observes it in game.",
@@ -114,19 +122,19 @@ export default function (pi: ExtensionAPI) {
             if (signal?.aborted) throw error;
             return null;
           }) : null;
-          if (!before || !current) {
-            delivery = { ok: false, warnings: ["DELIVERY_SNAPSHOT_UNAVAILABLE: The configuration baseline is unavailable."] };
-          } else {
-            const changes = diffDeliverySnapshots(before, current);
-            const issues = await checkDeliveryPages(parent, [
-              ...changes.added.map(path => ({ path, kind: "added" as const })),
-              ...changes.modified.map(path => ({ path, kind: "modified" as const })),
-              ...changes.deleted.map(path => ({ path, kind: "deleted" as const })),
-            ], summary, signal);
-            const warnings = [...new Set(issues.map(issue => deliveryWarning(issue, given)))];
-            delivery = { ok: ok && warnings.length === 0, changes, warnings };
-            if (delivery.ok && baselines.get(id) === baseline) baselines.set(id, { parent: binding, snapshot: current });
-          }
+          const changes = before && current ? diffDeliverySnapshots(before, current) : undefined;
+          const configPrefix = configDir + "/";
+          const configFiles = new Set(entries.filter(entry => !entry.directory && entry.path.startsWith(configPrefix))
+            .map(entry => entry.path.slice(configPrefix.length)));
+          const issues = await checkDeliveryPages(parent, changes ? [
+            ...changes.added.map(path => ({ path, kind: "added" as const })),
+            ...changes.modified.map(path => ({ path, kind: "modified" as const })),
+            ...changes.deleted.map(path => ({ path, kind: "deleted" as const })),
+          ] : [], summary, signal, { configFiles, gameAssets: game?.ok ? game.streamingAssets : undefined });
+          const warnings = [...new Set(issues.map(issue => deliveryWarning(issue, given)))];
+          if (!changes) warnings.unshift("DELIVERY_SNAPSHOT_UNAVAILABLE: The configuration baseline is unavailable.");
+          delivery = { ok: ok && warnings.length === 0, ...(changes ? { changes } : {}), warnings };
+          if (delivery.ok && current && baselines.get(id) === baseline) baselines.set(id, { parent: binding, snapshot: current });
           report.warnings.push(...delivery.warnings);
         }
         const ending = report.errors.length

@@ -36,6 +36,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string> | number)
           ItemIconResUnitDaras?: Entry[];
           RoleModelAnimDatas?: Entry[];
           MapBgDatas?: Entry[];
+          TextModSceneDatas?: Entry[];
           RoleModelUnitDatas?: Entry[];
         };
       }
@@ -49,6 +50,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string> | number)
         1004: data.ItemIconResUnitDaras,
         1018: data.RoleModelAnimDatas,
         1020: data.MapBgDatas,
+        1013: data.TextModSceneDatas,
         10002: data.RoleModelUnitDatas,
       };
   for (const [type, entries] of Object.entries(tables)) {

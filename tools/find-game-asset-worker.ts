@@ -2,6 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { findCharacterItem } from "./find-character-item.ts";
 import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
+import { resolveRoomPreviewTexture } from "./room-preview-textures.ts";
 import { buildRoomCopy } from "./copy-room.ts";
 import { resolveIndexedRoom, searchRoomPage } from "./room-search-index.ts";
 import { readRoomProps } from "./room-props.ts";
@@ -21,6 +22,7 @@ async function execute() {
     return { stage: "detail", ...(await findRoomContent(assets, keywords, roomId, choice)) };
   }
   if (kind === "project-room") return renderProjectRoom(workerData);
+  if (kind === "room-preview-texture") return resolveRoomPreviewTexture(workerData.root, workerData.reference, assets);
   if (kind === "copy-room" || kind === "room-props") {
     const match = await resolveIndexedRoom(assets, roomId);
     if (match.summaryOnly) throw new Error("ROOM_TOO_LARGE: Select a room with full detail.");

@@ -1,7 +1,26 @@
 import { Type } from "typebox";
 import type { previewAfterSave } from "./project-room-preview";
 
+const backgroundReference = { type: Type.Integer(), key: Type.String() };
+export const typedPreviewFields = {
+  previewKind: Type.Optional(Type.Union([Type.Literal("exploration-panorama"), Type.Literal("text-background"), Type.Literal("area-map")])),
+  previewSource: Type.Optional(Type.Object({
+    ...backgroundReference,
+    source: Type.Union([Type.Literal("project"), Type.Literal("bundled"), Type.Literal("game")]),
+  })),
+  backgroundAlternatives: Type.Optional(Type.Array(Type.Object({index: Type.Integer(), reference: Type.Object(backgroundReference)}))),
+  mapPreview: Type.Optional(Type.Object({
+    canvas: Type.Object({ width: Type.Number(), height: Type.Number() }),
+    points: Type.Array(Type.Object({
+      ref: Type.Optional(Type.String()), name: Type.Optional(Type.String()), key: Type.Optional(Type.String()),
+      coordinates: Type.Optional(Type.Object({ x: Type.Optional(Type.Number()), y: Type.Optional(Type.Number()) })),
+      previewPosition: Type.Optional(Type.Object({ leftPercent: Type.Number(), topPercent: Type.Number(), inside: Type.Boolean() })),
+    })),
+  })),
+};
+
 export const previewFields = {
+  ...typedPreviewFields,
   path: Type.Optional(Type.String()),
   preview: Type.Optional(Type.Object({ type: Type.Literal("image"), mimeType: Type.Literal("image/png"), data: Type.String() })),
   missing: Type.Optional(Type.Array(Type.String())),

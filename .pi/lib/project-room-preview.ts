@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runAssetWorker } from "./asset-worker";
-import type { renderProjectRoom } from "../../tools/project-room-preview";
+import type { RenderedRoomPreview } from "../../tools/project-room-preview";
 import type { PreviewEdits } from "../../tools/room-edit-outlines";
 import {
   boundProjectParent,
@@ -47,26 +47,33 @@ interface RoomRequest {
   edits?: PreviewEdits;
 }
 
+type Preview = Omit<RenderedRoomPreview, "image" | "editImage"> & {
+  path?: string;
+  outlined?: boolean;
+  preview?: { type: "image"; mimeType: "image/png"; data: string };
+  gameError?: string;
+};
+
 export async function previewRoom(
   cwd: string,
   entries: readonly unknown[],
   request: RoomRequest,
   signal?: AbortSignal,
-) {
+): Promise<Preview> {
   const { moduleKey, roomKey, branchId } = request;
   if (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey) || !Number.isSafeInteger(branchId)) {
     throw new Error("INVALID_ROOM: Provide valid module and room keys and an integer branch ID.");
   }
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   const game = recordedGame(cwd);
-  if (!game.ok) return { gameError: gameNotReady(game.reason), missing: [] };
+  if (game.ok === false) return { gameError: gameNotReady(game.reason), missing: [] };
   try {
     await projectTree(parent, signal);
   } catch (error) {
     if (error instanceof InvalidProject) return { missing: [error.message] };
     throw error;
   }
-  const result = await runAssetWorker<Awaited<ReturnType<typeof renderProjectRoom>>>(
+  const result = await runAssetWorker<RenderedRoomPreview>(
     {
       kind: "project-room",
       assets: game.streamingAssets,
@@ -78,7 +85,11 @@ export async function previewRoom(
     },
     signal,
   );
-  if (!result.image) return { missing: result.missing, inactiveNpcs: result.inactiveNpcs, unseen:result.unseen };
+  const typedPreview = {
+    previewKind: result.previewKind, previewSource: result.previewSource,
+    backgroundAlternatives: result.backgroundAlternatives, mapPreview: result.mapPreview,
+  };
+  if (!result.image) return { ...typedPreview, missing: result.missing, inactiveNpcs: result.inactiveNpcs, unseen:result.unseen };
   const path = await savePreview(parent, moduleKey, roomKey + "-" + branchId + ".png", result.image, signal);
   const preview = {
     type: "image" as const,
@@ -86,6 +97,7 @@ export async function previewRoom(
     data: (await readFile(result.editImage ?? result.image)).toString("base64"),
   };
   return {
+    ...typedPreview,
     path,
     outlined:Boolean(result.editImage),
     unseen:result.unseen,
@@ -97,16 +109,19 @@ export async function previewRoom(
   };
 }
 
-type Preview = Awaited<ReturnType<typeof previewRoom>>;
-
 export function previewMessage(result: Preview) {
   if (result.gameError) return result.gameError;
   if (!result.path) return boundedText(["FAIL: No room preview was generated.", ...result.missing].join("\n"),
     "NEXT: Check the room, branch, template, and sprite references.");
+  const kind = result.previewKind, source = result.previewSource;
+  const background = kind === "text-background" ? "Text-room background" : kind === "area-map" ? "Area-map background" : undefined;
   const status = result.missing.length ? "PARTIAL: Room preview saved with missing layers."
+    : background ? `PASS: ${background} preview saved.`
     : result.inactiveNpcs?.length ? "WARN: Room preview saved with inactive NPCs." : "PASS: Room preview saved.";
   const href = result.path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
-  return boundedText([status, "![Room preview](" + href + ")", ...(result.inactiveNpcs ?? []).map(
+  return boundedText([status, "![" + (background ?? "Room preview") + "](" + href + ")",
+    ...(background && source ? [`Room type: ${kind}. Preview source: ${JSON.stringify(source.key)}.`] : []),
+    ...(result.inactiveNpcs ?? []).map(
     npc => `NPC ${npc.roleKey} at ${npc.node}: active: false at ${npc.inactiveNode}`), ...result.missing].join("\n"),
     result.missing.length ? "NEXT: Show the preview and tell the player which layers are missing." : undefined);
 }
@@ -119,7 +134,7 @@ export async function previewAfterSave(cwd: string, entries: readonly unknown[],
   } catch (error) {
     result = {missing: [error instanceof Error ? error.message : String(error)]};
   }
-  const {preview, path, missing, rendered, inactiveNpcs, roomStructure} = result;
+  const {preview, path, missing, rendered, inactiveNpcs, roomStructure, previewKind, previewSource, backgroundAlternatives, mapPreview} = result;
   const status = path ? previewMessage(result) : boundedText([
     "PARTIAL: Room preview unavailable.", ...(result.gameError ? [result.gameError.split("\n")[0]] : []), ...missing
   ].join("\n"), "NEXT: Run preview_mod_room to retry the preview.");
@@ -127,5 +142,5 @@ export async function previewAfterSave(cwd: string, entries: readonly unknown[],
     ...(result.outlined ? ["NOTE: Green outlines show added objects or move destinations. Red outlines show removed objects or move origins. The linked panorama has no outlines."] : []),
     ...(result.unseen ?? []).map(o => `NOTE: No visible outline for ${JSON.stringify(o.name)} (${o.ref}).`),
   ].join("\n"));
-  return {message, preview, path, missing, rendered, inactiveNpcs, roomStructure};
+  return {message, preview, path, missing, rendered, inactiveNpcs, roomStructure, previewKind, previewSource, backgroundAlternatives, mapPreview};
 }

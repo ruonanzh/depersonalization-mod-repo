@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
-  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.[jt]s$/.test(specifier) ? specifier + ".ts" : specifier, context);
 } });
 const { checkDeliveryPages } = await import("../.pi/lib/delivery-page-check.ts");
 const { uniqueKeyToInt } = await import("../.pi/lib/item-id.ts");
@@ -19,6 +19,13 @@ const npc = "Game/Charator/937105.txt";
 const changes = (...paths) => paths.map(path => ({ kind: "modified", path }));
 const control = field => `<input name="${field}" data-field-binding>`;
 const roomControl = `<textarea data-field-binding name='textroom/BeaconNight/BeaconPlatform/Room.value.Localization_RoomName'>Room</textarea>`;
+const theme = "<style>:root{--ground:#141422;--text:#f7f3ee}body{background:var(--ground);color:var(--text)}</style>";
+const back = `<a href="${summary}">Back</a>`;
+const itemRecord = { __type: "MOD.ItemData,Assembly-CSharp", ItemId: 937106, ItemName: { InputText: "Item" } };
+const exploreRecord = {
+  Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "BeaconPlatform", Localization_RoomName: { InputText: "Room" } } },
+  Design: { value: { Config: { __type: "GamePlayEvent.NPC.EnterFightOption,Assembly-CSharp", CanEscape: true } } },
+};
 
 async function workspace(t) {
   const parent = await mkdtemp(join(tmpdir(), "dp-delivery-pages-"));
@@ -29,29 +36,33 @@ async function workspace(t) {
     await writeFile(file, text);
   }
   return { parent,
-    page: (name, html) => write(`.preview/${name}`, html),
+    page: (name, html) => write(`.preview/${name}`, name.endsWith(".modpage.html") && !html.includes("<style>") ? theme + html : html),
+    source: (path, record) => write(`Project_Depersonal/Assets/Resources/Config/${path}`, JSON.stringify(record)),
     record: (path, value) => write(`Project_Depersonal/Assets/Resources/Config/${path}`, JSON.stringify({ Data: { value } })),
   };
 }
 
 test("warns about the changed room without mistaking its battle page or overview for the room editor", async t => {
-  const { parent, page, record } = await workspace(t);
+  const { parent, page, record, source } = await workspace(t);
   await record(npc, { CharacterId: 937105 });
-  await record(item, { ItemId: 937106 });
+  await record(item, itemRecord);
+  await source(room, exploreRecord);
   await page(summary, `<a href="battle.modpage.html">Fight</a><a href="item.modpage.html">Item</a>${roomControl}${control("npc.937105.name")}`);
-  await page("battle.modpage.html", `<select name="battle/BeaconNight/BeaconPlatform/Design.value.Config/escape" data-field-binding></select>`);
-  await page("item.modpage.html", control("item.937106.name"));
+  await page("battle.modpage.html", back + `<select name="battle/BeaconNight/BeaconPlatform/Design.value.Config/escape" data-field-binding></select>`);
+  await page("item.modpage.html", back + control("item.937106.name"));
   const findings = await checkDeliveryPages(parent, changes(room, npc, item, "InternalConfigure.txt", "Game/RoleModel/Model_NPC_050.txt"), summary);
   assert.deepEqual(findings, [{ kind: "editor-missing", path: room }]);
 });
 
 test("links to an existing independent editor must work as same-directory document links", async t => {
-  const { parent, page } = await workspace(t);
+  const { parent, page, source } = await workspace(t);
   const name = "潮标台 final.modpage.html";
-  await page(name, roomControl);
+  await source(room, exploreRecord);
+  await page(name, back + roomControl);
   await page(summary, `<!--<a href="${name}">Comment</a>--><a href="../outside/${name}">Other folder</a><script>const fake = '<a href="${name}">Hidden</a>';</script>`);
   assert.deepEqual(await checkDeliveryPages(parent, changes(room), summary), [
     { kind: "entry-missing", path: room, page: name },
+    { kind: "broken-link", path: `../outside/${name}`, page: summary },
   ]);
   await page(summary, `<a href='./${encodeURIComponent(name)}'>Room editor</a>`);
   assert.deepEqual(await checkDeliveryPages(parent, changes(room), summary), []);
@@ -68,33 +79,46 @@ test("bound fields survive ordinary quoted HTML but not comments, scripts or lit
 });
 
 test("understands an effective item ID and area-map room bindings", async t => {
-  const { parent, page, record } = await workspace(t);
+  const { parent, page, record, source } = await workspace(t);
   const UniqueKey = "sewing-kit";
-  await record(item, { ItemId: 937106, UniqueKey });
+  await record(item, { ...itemRecord, UniqueKey });
+  await source(room, {
+    Room: { value: { __type: "MapRoomConfig,Assembly-CSharp", RoomKey: "BeaconPlatform" } },
+    Design: { value: { point: { __type: "MOD_Data_MapNode,Assembly-CSharp", _ES3Ref: "123", UseCustomPoint: true, TarUIPos: { x: 1, y: 2 } } } },
+  });
   await page(summary, '<a href="room.modpage.html">Room</a><a href="kit.modpage.html">Kit</a>');
-  await page("room.modpage.html", control("map/BeaconNight/BeaconPlatform/123/x"));
-  await page("kit.modpage.html", control(`item.${uniqueKeyToInt(UniqueKey)}.name`));
+  await page("room.modpage.html", back + control("map/BeaconNight/BeaconPlatform/123/x"));
+  await page("kit.modpage.html", back + control(`item.${uniqueKeyToInt(UniqueKey)}.name`));
   assert.deepEqual(await checkDeliveryPages(parent, changes(room, item), summary), []);
 });
 
-test("only identifies links or sections attributable to a deleted record", async t => {
+test("distinguishes links for deleted records from unrelated broken links", async t => {
   const { parent, page } = await workspace(t);
   const deleted = [room, item, npc].map(path => ({ kind: "deleted", path }));
   await page(summary, `<a href="room-BeaconPlatform.modpage.html">Removed room</a><a href="preview-bag.modpage.html">Removed item</a>
     <a href="unrelated.modpage.html">Stale from an earlier change</a>${control("npc.937105.name")}`);
-  await page("preview-bag.modpage.html", control("item.937106.name"));
+  await page("preview-bag.modpage.html", back + control("item.937106.name"));
   assert.deepEqual(await checkDeliveryPages(parent, deleted, summary), [
     { kind: "entry-deleted", path: room, page: "room-BeaconPlatform.modpage.html" },
     { kind: "entry-deleted", path: item, page: "preview-bag.modpage.html" },
     { kind: "entry-deleted", path: npc, page: summary },
+    { kind: "broken-link", path: "unrelated.modpage.html", page: summary },
+    { kind: "binding-invalid", path: "npc.937105.name", page: summary },
+    { kind: "binding-invalid", path: "item.937106.name", page: "preview-bag.modpage.html" },
   ]);
   await page(summary, '<a href="unrelated.modpage.html">Stale from an earlier change</a>');
+  assert.deepEqual(await checkDeliveryPages(parent, deleted, summary), [
+    { kind: "broken-link", path: "unrelated.modpage.html", page: summary },
+  ]);
+  await page(summary, "<main>Safe page</main>");
   assert.deepEqual(await checkDeliveryPages(parent, deleted, summary), []);
 });
 
-test("reports a missing overview only when the changed files have editor coverage", async t => {
+test("reports a missing requested overview whether or not changed files have editor coverage", async t => {
   const { parent, page } = await workspace(t);
-  assert.deepEqual(await checkDeliveryPages(parent, changes("InternalConfigure.txt", "GameModules/Localization_Test_OnlyLoad.txt"), summary), []);
+  assert.deepEqual(await checkDeliveryPages(parent, changes("InternalConfigure.txt", "GameModules/Localization_Test_OnlyLoad.txt"), summary), [
+    { kind: "summary-missing", path: summary, page: summary },
+  ]);
   assert.deepEqual(await checkDeliveryPages(parent, changes(room), summary), [
     { kind: "summary-missing", path: room, page: summary },
   ]);
@@ -102,10 +126,90 @@ test("reports a missing overview only when the changed files have editor coverag
   assert.deepEqual(await checkDeliveryPages(parent, changes("../GameModules/BeaconNight/Room/BeaconPlatform.txt"), summary), []);
 });
 
+const linkedRoom = "room.modpage.html";
+
+test("checks linked pages and backlinks even without changed configuration", async t => {
+  const { parent, page } = await workspace(t);
+  await page(summary, theme + '<a href="room.modpage.html">Room</a><a href="https://example.org/elsewhere.modpage.html">Web</a>');
+  await page(linkedRoom, theme + '<a href="missing.modpage.html">Missing</a>');
+  await page("old-plan.modpage.html", '<a href="unused.modpage.html">Unlinked</a>');
+  const findings = await checkDeliveryPages(parent, [], summary);
+  assert.deepEqual(findings, [
+    { kind: "broken-link", path: "missing.modpage.html", page: linkedRoom },
+    { kind: "back-link-missing", path: summary, page: linkedRoom },
+  ]);
+});
+
+test("checks broken candidate PNG links in the page preview directory", async t => {
+  const { parent, page } = await workspace(t);
+  const candidate = "asset-candidate-" + "a".repeat(64) + ".png";
+  await page(summary, theme + '<a href="' + candidate + '">Preview</a>');
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "broken-link", path: candidate, page: summary },
+  ]);
+  await page(candidate, "candidate file");
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
+});
+
+test("reports empty, duplicate and unlisted bindings without scanning template controls", async t => {
+  const { parent, page, record } = await workspace(t);
+  await record(item, { ...itemRecord, ItemDes: { InputText: "Description" } });
+  await page(summary, theme + '<a href="item.modpage.html">Item</a>');
+  await page("item.modpage.html", theme + '<a href="overview.modpage.html">Back</a>'
+    + '<template><input data-field-binding></template>'
+    + '<input id="bad-control" name=" " data-field-binding>'
+    + '<input type="number" name="item.937106.description" data-field-binding>'
+    + control("item.937106.name") + control("item.937106.name") + control("item.937106.misspelled"));
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "binding-invalid", path: "#bad-control", page: "item.modpage.html" },
+    { kind: "binding-invalid", path: "item.937106.description", page: "item.modpage.html" },
+    { kind: "binding-invalid", path: "item.937106.name", page: "item.modpage.html" },
+    { kind: "binding-invalid", path: "item.937106.misspelled", page: "item.modpage.html" },
+  ]);
+});
+
+test("checks the malformed root from the real room page without rejecting quoted CSS values", async t => {
+  const { parent, page } = await workspace(t);
+  await page(summary, theme + '<a href="room.modpage.html">Room</a>');
+  const link = '<a href="overview.modpage.html">Back</a>';
+  await page(linkedRoom, theme.replace(":root", '"\u003aroot') + link);
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "css-invalid", path: "line 1: unclosed string", page: linkedRoom },
+  ]);
+  await page(linkedRoom, theme.replace("background:var", "font-family:\"Songti SC\",serif;background:var") + link);
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
+  await page(linkedRoom, "<style>h1{font-size:28px}</style>" + link);
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "css-invalid", path: "missing page background or text color", page: linkedRoom },
+  ]);
+});
+
 const beacon = process.env.DP_DELIVERY_BEACON;
-test("the retained Beacon Night delivery is missing only the modified platform's room editor", {
+test("the retained Tide Beacon HTML exposes both failures and passes after repairing the same page", {
   skip: !beacon && "Set DP_DELIVERY_BEACON to the preserved finished-copy directory.",
-}, async () => {
-  const findings = await checkDeliveryPages(resolve(beacon), changes(room, npc, item, "Game/Item/937107.txt"), "beacon-night.modpage.html");
-  assert.deepEqual(findings, [{ kind: "editor-missing", path: room }]);
+}, async t => {
+  const { parent } = await workspace(t);
+  const retained = resolve(beacon);
+  const overview = "beacon-night.modpage.html";
+  const roomPage = "room-BeaconPlatform.modpage.html";
+  await cp(join(retained, "Project_Depersonal"), join(parent, "Project_Depersonal"), { recursive: true });
+  await cp(join(retained, ".preview"), join(parent, ".preview"), { recursive: true });
+  const target = join(parent, ".preview", roomPage);
+  await copyFile(join(retained, "..", "as-generated", roomPage), target);
+  const changed = changes(room, npc, item, "Game/Item/937107.txt");
+  const findings = await checkDeliveryPages(parent, changed, overview);
+  assert.deepEqual(findings.map(({ kind, page }) => [kind, page]), [
+    ["binding-invalid", overview], ["css-invalid", roomPage], ["room-preview-mismatch", roomPage],
+  ]);
+  assert.equal(findings[0].path, "partner.937101.endings");
+  const fixed = await readFile(join(retained, ".preview", roomPage), "utf8");
+  assert.match(fixed, /<figure class="room-background">\s*<img /);
+  await writeFile(target, fixed.replace(/(<figure class="room-background">\s*<img )/, '$1data-room-preview="text-room-background" '));
+  const overviewTarget = join(parent, ".preview", overview);
+  const overviewSource = await readFile(overviewTarget, "utf8");
+  const savedEnding = /<input id="zt-end-guide" type="checkbox" name="partner\.937101\.endings" data-field-binding value='([^']+)' checked>/;
+  assert.match(overviewSource, savedEnding);
+  await writeFile(overviewTarget, overviewSource.replace(savedEnding,
+    '<select id="zt-end-guide" multiple name="partner.937101.endings" data-field-binding><option value=\'$1\' selected>引灯入港</option></select>'));
+  assert.deepEqual(await checkDeliveryPages(parent, changed, overview), []);
 });

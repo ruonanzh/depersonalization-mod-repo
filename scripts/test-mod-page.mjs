@@ -17,6 +17,7 @@ assert.deepEqual(manifest.match, ["your_mods/*/.preview/*.modpage.html"]);
 const editor = read("editors/depersonalization_mod_page/editor.js");
 const translations = read("editors/depersonalization_mod_page/editor-i18n.js");
 const mapProjection = read("editors/depersonalization_mod_page/map-projection.js");
+const fieldControls = read("editors/depersonalization_mod_page/field-controls.js");
 assert.ok(editor.includes('pagePath = typeof data.file?.path === "string"'));
 assert.ok(editor.includes("`/page-annotated ${JSON.stringify(pagePath)}`"));
 
@@ -55,7 +56,7 @@ const callbacks = new Map();
 const outgoing = [];
 const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${mapProjection}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
+const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
   syncFieldValues,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {

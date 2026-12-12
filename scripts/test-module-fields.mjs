@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -37,7 +38,72 @@ async function put(dir, file, value) {
 }
 const block = html => JSON.parse(html.match(/id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/)[1]);
 
-test("four module fields save through the overview and a duplicate ending rolls back", async t => {
+test("module cover listing and save support an empty cover, valid PNG and native keys, and stale values", async t => {
+  const parent = await mkdtemp(join(tmpdir(), "dp-module-cover-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = join(parent, "Project_Depersonal"), registry = dirname(config);
+  const original = structuredClone(configForm);
+  original.Module.value.TaskChains = [{ ChainKey: "Lamp" }];
+  original.Module.value.Shop = [{ Key: "Kiosk" }];
+  original.Module.value.IntroduceConfig.ModuleCoverReference = { ReferenceType: 1009, Key: null };
+  const defaultRegistry = new URL("../reference/default-cover/Config/InternalConfigure.txt", import.meta.url);
+  const defaultPng = new URL("../reference/default-cover/Texture/ModuleFrontBg/ModAgentCover.png", import.meta.url);
+  const coverFile = "Assets/Resources/Texture/ModuleFrontBg/ModAgentCover.png";
+  const configFile = `${registry}/InternalConfigure.txt`;
+  const registered = JSON.parse(await readFile(defaultRegistry, "utf8"));
+  registered.ResourceReferenceConfigure.value.ModuleCoverResUnitDatas.push({
+    Key: "Missing PNG", Path: "Resources/Texture/ModuleFrontBg/Missing", Ext: ".png",
+  }, { Key: "Broken PNG", Path: "Resources/Texture/ModuleFrontBg/Broken", Ext: ".png" });
+  await put(root, form, original);
+  await put(root, room, configRoom);
+  await put(root, configFile, registered);
+  await put(root, "Assets/Resources/Texture/ModuleFrontBg/Broken.png", "not a PNG");
+  await mkdir(dirname(join(root, coverFile)), { recursive: true });
+  await cp(defaultPng, join(root, coverFile));
+  const native = join(parent, "StreamingAssets");
+  await put(native, "InternalConfigure.txt", { ResourceReferenceConfigure: { value: { ModuleCoverResUnitDatas: [
+    { Key: "native cover", Path: "ModuleCover/native-cover", Ext: "" },
+  ] } } });
+  const field = "module/Lantern/cover";
+  const list = (...candidates) => JSON.parse(execFileSync(process.execPath, [
+    resolve(import.meta.dirname, "../tools/list-module-fields.mjs"), join(root, form), ...candidates,
+  ], { encoding: "utf8" }));
+  const available = list("ModAgentCover", "Missing PNG", "Broken PNG", "unknown artwork").cover;
+  assert.deepEqual(available, {
+    field, type: 1009, key: "", current: null,
+    options: [{ key: "ModAgentCover", type: 1009, source: "project", previewFile: join(root, coverFile) }],
+    unavailable: ["Missing PNG", "Broken PNG", "unknown artwork"],
+  });
+  const paths = new Set([form, room, configFile, coverFile]);
+  const plan = (expectedValue, newValue) => planModuleFields(parent, paths, [{ field, expectedValue, newValue }], native);
+  const commit = async request => {
+    assert.deepEqual(request.writes.map(write => write.file), [join(root, form)]);
+    assert.deepEqual(request.workbookChecks, []);
+    await writeFile(request.writes[0].file, request.writes[0].bytes);
+  };
+  await assert.rejects(plan("", "unknown artwork"), /MODULE_COVER_NOT_FOUND/);
+  await assert.rejects(plan("", "Missing PNG"), /MODULE_COVER_NOT_FOUND/);
+  await assert.rejects(plan("", "Broken PNG"), /MODULE_COVER_NOT_FOUND/);
+  const first = await plan("", "ModAgentCover");
+  assert.deepEqual(first.changes, [{ field, after: "ModAgentCover" }]);
+  await commit(first);
+  assert.deepEqual(list().cover.current, available.options[0]);
+  await assert.rejects(plan("", "native cover"), /MODULE_FIELD_CONFLICT.*ModAgentCover/);
+  await commit(await plan("ModAgentCover", "native cover"));
+  assert.deepEqual(parseEs3(await readFile(join(root, form), "utf8")), {
+    ...original, Module: { value: { ...original.Module.value, IntroduceConfig: {
+      ...original.Module.value.IntroduceConfig, ModuleCoverReference: { ReferenceType: 1009, Key: "native cover" },
+    } } },
+  });
+  assert.deepEqual(JSON.parse(await readFile(join(root, room), "utf8")), configRoom);
+  delete original.Module.value.IntroduceConfig.ModuleCoverReference;
+  await put(root, form, original);
+  await commit(await plan("", "ModAgentCover"));
+  assert.deepEqual(parseEs3(await readFile(join(root, form), "utf8")).Module.value.IntroduceConfig.ModuleCoverReference,
+    { ReferenceType: 1009, Key: "ModAgentCover" });
+});
+
+test("module text and native cover save through the overview and a duplicate ending rolls back", async t => {
   if (!["win32", "darwin"].includes(process.platform)) return t.skip("Desktop game path fixture");
   const cwd = await mkdtemp(join(tmpdir(), "dp-module-page-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -49,6 +115,9 @@ test("four module fields save through the overview and a duplicate ending rolls 
   await put(game, mac ? "Depersonalization.app/Contents/Info.plist" : "Depersonalization-Release.exe", "fixture");
   await put(game, `${data}/Managed/Assembly-CSharp.dll`, "fixture");
   for (const dir of ["Game", "GameModules"]) await mkdir(join(game, data, "StreamingAssets", dir), { recursive: true });
+  await put(game, `${data}/StreamingAssets/InternalConfigure.txt`, { ResourceReferenceConfigure: { value: { ModuleCoverResUnitDatas: [
+    { Key: "native cover", Path: "ModuleCover/native-cover", Ext: "" },
+  ] } } });
   await put(cwd, "mod-repo.json", await readFile(new URL("../mod-repo.json", import.meta.url), "utf8"));
   await put(cwd, ".gamer-agent.local.json", { gameDir: game });
   await put(cwd, page, '<body><a href="overview.modpage.html">返回</a></body>');
@@ -90,6 +159,12 @@ test("four module fields save through the overview and a duplicate ending rolls 
     assert.equal(slot.InputText, edits[i][2]);
     assert.equal(byKey.get(slot.TarKey), edits[i][2]);
   }
+  const cover = await save("cover", "cover", "", "native cover");
+  assert.equal(cover.result.status, "saved", cover.result.message);
+  assert.equal(cover.saved[field("cover")], "native cover");
+  introduction.ModuleCoverReference = { ReferenceType: 1009, Key: "native cover" };
+  assert.deepEqual(parseEs3(await readFile(join(root, form), "utf8")), actual);
+  assert.deepEqual(await readFile(wb), originalBook);
 });
 
 const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;

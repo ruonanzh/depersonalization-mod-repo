@@ -170,7 +170,7 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)
-        : module ? await planModuleFields(parent, paths, state.changes)
+        : module ? await planModuleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : career ? await planCareerFields(parent, paths, state.changes)
         : catalogText ? await planCatalogTextFields(parent, paths, state.changes)
         : eventText ? await planEventTextFields(parent, paths, state.changes, parser)

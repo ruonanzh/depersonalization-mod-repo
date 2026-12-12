@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
-import type { Write } from "./copy-room";
+import { defaultCover, type Write } from "./copy-room";
+import { resolveEditorTexture } from "./editor-assets";
 import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
+import { pngInfo } from "./mod-asset-image";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { object } from "./room-design";
@@ -14,13 +16,22 @@ type Source = { file: string; previous: Buffer; text: string; document: Document
 type Settlement = { room: string; file: string; location: string; key: string; inline: boolean; action: Row };
 type Field = { field: string; text: string; slot: Row; legacy?: Settlement };
 const clearType = "GamePlayEvent.ModuleClearOption,Assembly-CSharp";
-const fieldPattern = /^module\/([^/]+)\/(?:name|description|ending\/[^/]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
+const fieldPattern = /^module\/([^/]+)\/(?:name|description|cover|ending\/[^/]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object).filter((row): row is Row => row !== undefined) : [];
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const rawText = (value: unknown) => text(object(value)?.InputText);
 
 export function isModuleField(field: unknown): boolean {
   return typeof field === "string" && field.startsWith("module/");
+}
+
+export async function resolveModuleCover(project: string, type: number, key: string, gameAssets?: string) {
+  const texture = await resolveEditorTexture(project, join(project, configDir), type, key, gameAssets);
+  if (texture?.source === "game") return texture;
+  if (!texture?.previewFile) return undefined;
+  try { pngInfo(await readFile(texture.previewFile)); }
+  catch { return undefined; }
+  return texture;
 }
 
 export function settlementActions(data: Row, file: string): Settlement[] {
@@ -58,6 +69,15 @@ export function moduleDefinitions(form: Row, directory: string, settlements: Set
     return { field, text: current };
   }
   const intro = object(module.IntroduceConfig);
+  const coverReference = object(intro?.ModuleCoverReference);
+  const referenceType = coverReference?.ReferenceType;
+  const cover = {
+    field: intro && (intro.ModuleCoverReference == null || coverReference) &&
+      (coverReference?.Key == null || typeof coverReference.Key === "string") ? `${prefix}/cover` : null,
+    type: typeof referenceType === "number" && Number.isInteger(referenceType) && referenceType > 0
+      ? referenceType : defaultCover.ReferenceType,
+    key: text(coverReference?.Key),
+  };
   const introduction = {
     name: rawText(intro?.Localization_Name), description: rawText(intro?.Localization_Des),
     fields: [bind(`${prefix}/name`, intro?.Localization_Name), bind(`${prefix}/description`, intro?.Localization_Des)].filter(Boolean),
@@ -94,7 +114,7 @@ export function moduleDefinitions(form: Row, directory: string, settlements: Set
     if (!inline) continue;
     endings.push(ending(key, inline.action.Localization_Name, inlineBody(inline.action), actions.length === 1, inline));
   }
-  return { moduleKey: module.ModuleKey, introduction, endings, fields, stages: rows(module.Stages).map((stage, index) => ({ index,
+  return { moduleKey: module.ModuleKey, introduction, cover, endings, fields, stages: rows(module.Stages).map((stage, index) => ({ index,
     rooms: rows(stage.Rooms).map(room => ({ room: room.DataKey, module: room.ModuleKey,
       startsHere: room.IsBornRoom === true, branch: room.ActiveBranchId ?? 0 })),
   })) };
@@ -136,7 +156,7 @@ function appendEnding(form: Source, room: Source, legacy: Settlement, moduleKey:
   return form.text.slice(0, end) + `,\n"ModuleRecord": ${encoded}\n` + form.text.slice(end);
 }
 
-export async function planModuleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[]) {
+export async function planModuleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], gameAssets?: string) {
   if (!Array.isArray(changes) || !changes.length || changes.length > 32)
     throw new Error("MODULE_FIELDS_INVALID: Provide between 1 and 32 module edits.");
   const root = join(parent, PROJECT_NAME);
@@ -166,6 +186,26 @@ export async function planModuleFields(parent: string, paths: Set<string>, chang
       }
     }
     const moduleData = moduleDefinitions(form.document.data, directory, actions);
+    if (moduleData.cover.field === change.field) {
+      const { key, type } = moduleData.cover;
+      if (key !== change.expectedValue)
+        throw new Error(`MODULE_FIELD_CONFLICT: ${change.field} now contains ${JSON.stringify(key)}.`);
+      receipts.push({ field: change.field, after: change.newValue });
+      if (key === change.newValue) continue;
+      if (!change.newValue || !await resolveModuleCover(root, type, change.newValue, gameAssets))
+        throw new Error(`MODULE_COVER_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}.`);
+      const intro = object(object(object(form.document.data.Module)?.value)?.IntroduceConfig)!;
+      const reference = object(intro.ModuleCoverReference);
+      const update = { ReferenceType: type, Key: change.newValue };
+      const owner = reference ?? intro;
+      const next = form.document.revise(owner, reference ? update : { ModuleCoverReference: update });
+      const output = replaceDocument(form.text, form.document, owner, next, change.field);
+      const saved = moduleDefinitions(es3Document(output).data, directory, []).cover;
+      if (saved.type !== type || saved.key !== change.newValue)
+        throw new Error(`MODULE_FIELD_INVALID: Cannot read back ${change.field}.`);
+      writes.set(form.file, { file: form.file, previous: form.previous, bytes: Buffer.from(output) });
+      continue;
+    }
     let field = moduleData.fields.get(change.field);
     if (!field) throw new Error(`MODULE_FIELD_NOT_FOUND: ${change.field}.`);
     if (field.text !== change.expectedValue)

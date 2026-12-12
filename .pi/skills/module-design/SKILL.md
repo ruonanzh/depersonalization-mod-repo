@@ -1,6 +1,6 @@
 ---
 name: module-design
-description: 查看模块入口、阶段和结局，或从模组总页修改模块标题、简介、结局显示标题和结算正文时使用。
+description: 查看模块入口、阶段和结局，或修改模块标题、简介、封面、结局显示标题和结算正文时使用。
 ---
 
 # 模块与结局编辑页
@@ -21,7 +21,9 @@ description: 查看模块入口、阶段和结局，或从模组总页修改模�
 
 交付新增或修改的模块或结局时，生成或更新模块与结局编辑页。
 
-从成品总页进入独立模块与结局页。用 `node tools/list-module-fields.mjs <ModuleForm.txt>` 读取四项可编辑文本，以及首房、阶段、进入分场和结算所在房间。用相对链接打开对应房间页和返回总页。
+从成品总页进入独立模块与结局页。用 `node tools/list-module-fields.mjs <ModuleForm.txt> [--game <StreamingAssets>] [候选封面键...]` 读取文本、封面，以及首房、阶段、进入分场和结算所在房间。用相对链接打开对应房间页和返回总页。
+
+封面读取 `Module.value.IntroduceConfig.ModuleCoverReference`。成品总页页首和模块页都内嵌 `cover.current.previewFile` 对应的当前图。模块页有 `cover.field` 时，用它绑定封面下拉框，预选 `cover.key`，从 `cover.options` 取已核实的选择。查原版封面时，例如调用 `inspect_game_data({"action":"resources","query":"icon_module_","limit":10})`，将候选键传给字段清单，再比较返回的预览。按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 让总页和模块页同步同一个保存结果。未设封面时显示「未配置」，新建模块用 [asset-design 的默认封面](../asset-design/SKILL.md#默认素材)。换成本机图片时按素材确认步骤处理。重开两个页面核对新图和工程中的资源键。
 
 按 `field` 绑定控件。把该值用作控件名，预填返回的 `text`，加 `data-field-binding`。用「检查并保存」写回原文与简体中文本地化。把每段结算正文放在单独的文本域。流程图重复显示可编辑标题时，给标题加 `data-module-label`，值为对应的 `field`。
 

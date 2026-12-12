@@ -29,6 +29,8 @@ description: 查看模组内的商店、货架和入口，或编辑已有商品�
 
 店主、立绘、入口条件、议价和商品增删通过「发送给 Agent」。房内的开店动作由所属房间页维护。成品总页只提供商店入口和可编辑范围。当前货架和资金以商店页为准。
 
+已配置店主立绘时，在商店页展示 `RoleImgReference` 对应的现图。商品可以引用 [item-design](../item-design/SKILL.md) 的已核实预览。新选立绘按 [asset-design](../asset-design/SKILL.md) 查身份与场景最接近的原版素材。
+
 店主闲聊和议价事件里的显示文字，按 [text-room-design](../text-room-design/SKILL.md) 的事件文字保存方法读取本模块的 `ModuleForm.txt`。把控件放在所属商店和事件旁。
 
 按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对入口、目标货架和重开后的数值，同时核对共享文件的任务和结局。

@@ -1,16 +1,21 @@
 import { readdir } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
+import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 
-const file = process.argv[2] && resolve(process.argv[2]);
-if (!file || basename(file) !== "ModuleForm.txt" || basename(dirname(dirname(file))) !== "GameModules") {
-  console.error("Usage: node tools/list-module-fields.mjs <GameModules/.../ModuleForm.txt>");
+const [filename, ...keys] = process.argv.slice(2);
+const file = filename && resolve(filename);
+const gameFlag = keys.indexOf("--game");
+const gameArg = gameFlag === -1 ? null : keys.splice(gameFlag, 2)[1];
+if (!file || basename(file) !== "ModuleForm.txt" || basename(dirname(dirname(file))) !== "GameModules" ||
+    gameArg === undefined || gameArg === "--game" || keys.includes("--game")) {
+  console.error("Usage: node tools/list-module-fields.mjs <GameModules/.../ModuleForm.txt> [--game <StreamingAssets>] [cover-key ...]");
   process.exitCode = 1;
 } else {
   const hooks = registerHooks({ resolve(specifier, context, next) {
     return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
   } });
-  const { moduleDefinitions, settlementActions } = await import("../.pi/lib/apply-module-fields.ts");
+  const { moduleDefinitions, resolveModuleCover, settlementActions } = await import("../.pi/lib/apply-module-fields.ts");
   const { readAssetConfig } = await import("../.pi/lib/editor-assets.ts");
   hooks.deregister();
   const form = await readAssetConfig(file);
@@ -27,6 +32,17 @@ if (!file || basename(file) !== "ModuleForm.txt" || basename(dirname(dirname(fil
     if (!room?.Room?.value?.RoomKey) { unreadableRooms.push(entry.name); continue; }
     settlements.push(...settlementActions(room, `Room/${entry.name}`));
   }
-  const { fields, ...result } = moduleDefinitions(form, basename(dirname(file)), settlements);
-  console.log(JSON.stringify({ ...result, fields: [...fields.values()].map(({ field, text }) => ({ field, text })), unreadableRooms }, null, 2));
+  const { cover, fields, ...result } = moduleDefinitions(form, basename(dirname(file)), settlements);
+  const project = resolve(dirname(file), "../../../../..");
+  const game = gameArg ? resolve(gameArg) : undefined;
+  const candidates = [...new Set([cover.key, ...keys].filter(Boolean))];
+  const images = await Promise.all(candidates.map(async key => ({ key, type: cover.type,
+    ...(await resolveModuleCover(project, cover.type, key, game) ?? { source: null, previewFile: null }),
+  })));
+  await fillEditorTexturePreviews(game, images);
+  console.log(JSON.stringify({ ...result, cover: { ...cover,
+    current: images.find(image => image.key === cover.key) ?? null,
+    options: images.filter(image => image.source !== null),
+    unavailable: images.filter(image => image.source === null).map(image => image.key),
+  }, fields: [...fields.values()].map(({ field, text }) => ({ field, text })), unreadableRooms }, null, 2));
 }

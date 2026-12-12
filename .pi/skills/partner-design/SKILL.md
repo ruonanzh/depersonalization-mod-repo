@@ -29,4 +29,6 @@ description: 查看或制作伙伴资料，以及在模组总页编辑伙伴名�
 
 面板为每个字段提供「检查并保存」。名字和简介保存时同步中文本地化。改过的显式翻译键使用独立新键，保留旧键所在的翻译表。头像写 `HeadCoverIcon.Key`。收到保存回执后回读伙伴记录和本地化表，从总页重开核对。
 
+选新头像时按 [asset-design](../asset-design/SKILL.md) 查最接近的原版形象。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--portrait <候选键>]...` 读取当前头像和模型。候选键可先用 `find_game_asset` 查，实际页面用 `portraitOptions` 的 `previewFile`，与当前头像按同一资源类型和键读取。把图放进对应伙伴卡，按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定 `partner.<PartnerId>.portrait`。
+
 按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页伙伴区的资料、本地化，以及结局键与房间解锁动作是否一致。

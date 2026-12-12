@@ -27,4 +27,6 @@ description: 制作、修改或查看建卡时可选的调查员形象，或在�
 
 面板为每个字段提供「检查并保存」。按记录现有格式写回，保留索引和其他字段。收到保存回执后回读记录，从总页重开确认值。两条形象共用模型时，核对另一条形象的记录。
 
+为形象挑选新素材时按 [asset-design](../asset-design/SKILL.md) 查最接近的原版形象。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--portrait <候选键>]...` 取头像和模型的当前预览，头像选项用 `portraitOptions` 的 `previewFile`。把可核实的图片放在形象卡内。可保存选择按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定。候选可从同类原版形象记录核实。
+
 按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页形象区的名称、头像和模型是否对应同一索引。保存一项后重开核对。

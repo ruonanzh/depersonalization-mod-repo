@@ -11,6 +11,8 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改文字房。核对 `Room.value` 的 `TextRoomConfig`，在 `Design.value` 下按实际组件写分场、按钮、条件、对白和跳转。由文本命令生成的对白和旁白同步核对 `Content`、`List` 和游戏执行的 `OptLines`。新增房间时按 `module-design` 登记。
 
+选择文字房背景时，按 [asset-design 的「默认素材」](../asset-design/SKILL.md#默认素材)查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
+
 **查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"ZHITOUDEXINGYUNER"})`，从随包工程的 `ModuleForm.txt` 同级打开 `Room/CHUANSHANGZOULANG.txt`，查 `TextRoomConfig`、`Localization_ButtonName` 和 `EnterRoomOption`。
 
 **按需求找样例。** 先用 `TextRoomConfig` 筛文字房。普通按钮、对白或旁白按 `Localization_ButtonName`、`Dialogs` 查；有检定时追条件或检定动作的成功和失败分支；改文字命令时找同一条动作同时含 `Content`、`List` 和 `OptLines` 的例子。需要跨房时再追 `EnterRoomOption` 的目标房和进入分场。
@@ -22,6 +24,8 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 交付新增或修改的文字房时，生成或更新对应的独立文字房编辑页。
 
 制作文字房时，从成品总页链接到同目录的独立房间页，并提供返回总页的链接。按分场和分支显示按钮、对白和旁白。
+
+按 [asset-design](../asset-design/SKILL.md) 在房间页预览工程当前使用的背景。不同分场有自己的背景时，在对应分场旁展示。替换从本页发起，位置和分支按现有记录核对。
 
 用 `node tools/list-text-room-fields.mjs <房间文件>` 取得可保存字段。按清单里的 `location` 匹配记录并分组。把 `IsBornNode` 为真的节点对应的 `NodeName` 放在「开场」，标为「出生点名称」。NPC 实例称呼随对应角色展示。空白的可选提示可放在折叠区。
 

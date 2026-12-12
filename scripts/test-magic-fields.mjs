@@ -19,6 +19,7 @@ hooks.deregister();
 
 const workshop = process.env.DP_INVESTIGATOR_REFERENCE;
 const frostReference = process.env.DP_BAD_FROST_REFERENCE;
+const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
 const mod = "your_mods/Magic Test";
 const overview = `${mod}/.preview/overview.modpage.html`;
 const page = `${mod}/.preview/fireball.modpage.html`;
@@ -45,6 +46,28 @@ async function put(root, relative, value) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value));
 }
+
+test("the base Wither icon has a PNG preview in both base and project spell reports", { skip: !assets }, async t => {
+  const cli = fileURLToPath(new URL("../tools/list-magic-fields.mjs", import.meta.url));
+  const file = "Game/Magic/1.txt";
+  const direct = join(assets, file);
+  const temp = await mkdtemp(join(tmpdir(), "dp-wither-preview-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const projectConfig = join(temp, "Project_Depersonal/Assets/Resources/Config");
+  await put(projectConfig, file, await readFile(direct));
+  const reports = [direct, join(projectConfig, file)].map(path => JSON.parse(execFileSync(process.execPath,
+    [cli, path, assets, "icon_magic_kuweishu", "__unknown_icon__"], { encoding: "utf8" })));
+  for (const list of reports) {
+    assert.equal(list.id, 1);
+    assert.equal(list.icons.length, 2);
+    const [current, missing] = list.icons;
+    assert.equal(current.key, "icon_magic_kuweishu");
+    assert.equal(current.source, "game");
+    assert.equal((await readFile(current.previewFile)).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.deepEqual(missing, { key: "__unknown_icon__", source: null, previewFile: null });
+  }
+  assert.deepEqual(reports[0].icons, reports[1].icons);
+});
 
 for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball and Thunder retain their spell rules and localization"
   : "spell saves supported fields and rejects invalid icon and load key atomically", async t => {
@@ -134,7 +157,9 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball
   assert.deepEqual(listing.dice.config, before.DiceConfig);
   assert.deepEqual(listing.effects.rows, before.MagicEffectList);
   assert.deepEqual(listing.detailLinks, before.BuffsLink);
-  assert.equal(listing.icons.find(icon => icon.key === "huoqiushu").source, "project");
+  const fireballIcon = listing.icons.find(icon => icon.key === "huoqiushu");
+  assert.equal(fireballIcon.source, "project");
+  assert.deepEqual(await readFile(fireballIcon.previewFile), await readFile(join(resources, "Texture/MagicCard/huoqiushu.png")));
   assert.equal(listing.icons.find(icon => icon.key === "unknown-spell-icon").source, null);
   assert.deepEqual(await read(thunder), Buffer.isBuffer(supplied.get(thunder)) ? supplied.get(thunder) : Buffer.from(JSON.stringify(supplied.get(thunder))));
   assert.deepEqual(await read(originalSheet), supplied.get(originalSheet));

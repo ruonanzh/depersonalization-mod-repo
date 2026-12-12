@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, resolve } from "node:path";
-import { fillGamePreviews } from "./game-sprites.ts";
+import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 
 const [filename, streamingAssets, ...candidates] = process.argv.slice(2);
 const file = filename && resolve(filename);
@@ -24,16 +24,7 @@ const selected = data.fields.find(row => row.field.endsWith(".icon"))?.value;
 const requested = [...new Set([selected, ...candidates].filter(Boolean))];
 const icons = await Promise.all(requested.map(async key => {
   const icon = await resolveItemIcon(project, data.iconType, key, game);
-  return { key, ...(icon ?? { source: null, previewFile: null }) };
+  return { type: data.iconType, key, ...(icon ?? { source: null, previewFile: null }) };
 }));
-const gameIcons = icons.filter(icon => icon.source === "game").map(icon => ({
-  key: icon.key,
-  scene: { resourceType: data.iconType, resourceKey: icon.key },
-  target: { preview: null },
-  icon,
-}));
-if (gameIcons.length) {
-  await fillGamePreviews(game, gameIcons, [], true);
-  for (const { icon, target } of gameIcons) icon.previewFile = target.preview?.image ?? null;
-}
-console.log(JSON.stringify({ ...data, icons }, null, 2));
+await fillEditorTexturePreviews(game, icons);
+console.log(JSON.stringify({ ...data, icons: icons.map(({ type, ...icon }) => icon) }, null, 2));

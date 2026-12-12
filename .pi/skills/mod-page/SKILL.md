@@ -43,7 +43,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 - **战斗与敌人。** 涉及战斗与敌人时，按 [battle-design](../battle-design/SKILL.md) 制作独立战斗页并从总页链接。
 - **特质与状态。** 涉及特质和状态时，按 [trait-design](../trait-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **法术。** 涉及法术时，按 [magic-design](../magic-design/SKILL.md) 制作独立法术页并从总页链接。
-- **素材。** 预览和替换入口放在所属编辑页。房间贴图、地图底图、角色头像、物品和法术图标、模块封面各随对应页面。素材保存和独立素材页的适用场景见 [asset-design](../asset-design/SKILL.md)。
+- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。选用、替换和集中盘点素材按 [asset-design](../asset-design/SKILL.md)。
 
 ## 目录和路径
 
@@ -65,7 +65,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 4. **表单控件。** 用带 `name` 的复选框、单选按钮、下拉列表、输入框和文本域收集选择。
 5. **批注空间。** 玩家要写一句话或更多内容时，用约四行高的文本域。
 6. **页面脚本。** 页面交互使用 HTML 控件和 CSS。编辑器渲染预览时会移除页面脚本。
-7. **游戏素材。** 不得复制游戏标志、官方美术素材或字体文件。
+7. **游戏素材。** 按 [asset-design](../asset-design/SKILL.md) 在本地制作页预览核实过的原版素材，工程中沿用原版资源引用。游戏标志和字体文件不用于页面装饰。
 
 ## 探索团的方案页和成品页
 
@@ -89,13 +89,29 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 同一房间文字在标题、总页链接或地图图钉上重复显示时，用 `data-room-text-label` 关联同一个 `field`，保存回执会同步这些位置。
 
-方案包含角色头像时，把拟用图片内嵌到页面。
+方案包含美术时，内嵌玩家指定或按 [asset-design](../asset-design/SKILL.md) 核实的拟用原版预览，注明为方案用图。
 
 ```html
 <img src="data:image/png;base64,..." alt="拟用角色头像">
 ```
 
-玩家提供 PNG 时，用玩家的图片。否则，展示拟用的占位图。玩家要换图时，通过现有聊天流程接收文件。不得使用文件上传控件接收图片。
+页面换图按 [asset-design](../asset-design/SKILL.md) 接收本机图片路径。页面使用普通文本批注。
+
+### 素材控件
+
+可编辑图片由预览和下拉框组成。把同一个完整字段名分别写进图片的 `data-asset-field` 和下拉框的 `name`。下拉框还要加 `data-field-binding`，编辑器据此提供「检查并保存」。选项用键作为 `value`，用名称和来源作为显示文字。通过 `selected` 表示当前选择。把示例里的键和 PNG 预览换成清单返回的真实值。
+
+```html
+<img data-asset-field="module/BeaconNight/cover" src="data:image/png;base64,..." alt="模块封面">
+<select name="module/BeaconNight/cover" data-field-binding aria-label="模块封面">
+  <option value="ModAgentCover" data-asset-preview="data:image/png;base64,..." selected>Mod Agent（工程）</option>
+  <option value="icon_module_01" data-asset-preview="data:image/png;base64,...">候选封面（原版）</option>
+</select>
+```
+
+当前素材通过图片和下拉框呈现。预览无法核实时注明资源键和原因。交付前逐个比对素材下拉框的 `name`、`data-field-binding` 和对应图片的 `data-asset-field`，并核对备选 PNG 能预览。
+
+模块页提供封面下拉框。成品总页展示封面和模块页入口，用图片的同一个 `data-asset-field`，并在 `<template data-asset-options="完整字段名">` 中放入模块页相同的候选 `option` 和预览。总页从同一字段的保存回执更新封面。总页和模块页复用同一次清单读取结果。每张图都应有说明用途的替代文本。
 
 ## 页面样式
 

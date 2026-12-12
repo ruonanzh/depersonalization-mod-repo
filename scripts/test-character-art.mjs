@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../tools/list-character-art.mjs", import.meta.url));
+const resources = fileURLToPath(new URL("../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/", import.meta.url));
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
+
+function read(file, ...args) {
+  return JSON.parse(execFileSync(process.execPath, [cli, file, ...args], { encoding: "utf8" }));
+}
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "dp-character-art-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, "Project_Depersonal/Assets/Resources");
+  function write(path, data) {
+    const filename = join(root, path);
+    mkdirSync(dirname(filename), { recursive: true });
+    writeFileSync(filename, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+    return filename;
+  }
+  function record(table, id, type, data) {
+    return write(`Config/Game/${table}/${id}.txt`, { Data: { value: { __type: `${type},Assembly-CSharp`, ...data } } });
+  }
+  function registry(ResourceMap) {
+    write("Config/InternalConfigure.txt", { ResourceReferenceConfigure: { value: { ResourceMap } } });
+  }
+  return { write, record, registry };
+}
+
+test("reads the partner portrait and first idle frame from the current project", t => {
+  const { write, record, registry } = fixture(t);
+  const portrait = write("Texture/HeadIcon/partner.png", png);
+  const alternate = write("Texture/HeadIcon/alternate.png", png);
+  const idle = write("Texture/Charator/standing.png", png);
+  registry({ 1001: [{ Key: "custommodel001_head", Path: "Resources/Texture/HeadIcon/partner", Ext: ".png" },
+    { Key: "alternate", Path: "Resources/Texture/HeadIcon/alternate", Ext: ".png" }],
+    1018: [{ Key: "standing", Path: "Resources/Texture/Charator/standing", Ext: ".png" }] });
+  const partner = record("PartnerData", 937101, "PartnerData", { PartnerId: 937101, CharacterName: { InputText: "周汀" },
+    HeadCoverIcon: { ReferenceType: 1001, Key: "custommodel001_head" }, RoleModeName: "Model_Custom_000",
+    ModelPathReference: { ReferenceType: 10002, Key: "not-the-named-model" } });
+  record("RoleModel", "Model_Custom_000", "RoleModelData", { ModelName: "Model_Custom_000",
+    AnimationList: [{ Key: "walk", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "wrong" } }] },
+      { Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "standing" } }] }] });
+
+  const actual = read(partner, "--portrait", "alternate", "--portrait", "alternate", "--portrait", "missing");
+  assert.deepEqual([actual.kind, actual.id, actual.name], ["partner", 937101, "周汀"]);
+  assert.deepEqual([actual.portrait.key, actual.portrait.field, actual.portrait.source, actual.portrait.status, actual.portrait.previewFile],
+    ["custommodel001_head", "HeadCoverIcon", "project", "available", portrait]);
+  assert.deepEqual(actual.portraitOptions.map(({ key, previewFile }) => [key, previewFile]),
+    [["custommodel001_head", portrait], ["alternate", alternate]]);
+  assert.deepEqual([actual.model.key, actual.model.field, actual.model.source, actual.model.status, actual.model.idleFrame, actual.model.previewFile],
+    ["Model_Custom_000", "RoleModeName", "project", "available", "standing", idle]);
+});
+
+test("reports empty, unregistered, and registered but unpreviewable slots distinctly", t => {
+  const { write, record, registry } = fixture(t);
+  write("Prefabs/RoleModel/no_preview.rtprefab", Buffer.from([1, 2, 3]));
+  registry({ 10002: [{ Key: "no_preview", Path: "Resources/Prefabs/RoleModel/no_preview", Ext: ".rtprefab" }] });
+  const investigator = record("CharacterCreation", 2, "CharacterCreationData", { Index: 2, Name: "Shape 2",
+    HeadIconReferenece: { ReferenceType: 1001, Key: "unknown" }, RoleModelReference: { ReferenceType: 10002, Key: "no_preview" } });
+  const actual = read(investigator);
+  assert.equal(actual.kind, "investigator");
+  assert.equal(actual.portrait.status, "unresolved");
+  assert.equal(actual.portrait.previewFile, null);
+  assert.equal(actual.model.status, "unavailable");
+  assert.equal(actual.model.source, "project");
+  assert.equal(actual.model.field, "RoleModelReference");
+  assert.equal(actual.model.previewFile, null);
+
+  const npc = record("Charator", 3, "MOD.CharacterData", { CharacterId: 3, CharacterName: { InputText: "Keeper" },
+    CharacterIconReference: { ReferenceType: 1001, Key: null } });
+  const empty = read(npc);
+  assert.equal(empty.portrait.status, "unconfigured");
+  assert.equal(empty.model.status, "unconfigured");
+});
+
+test("distinguishes a matching room override from the profile and different role IDs", t => {
+  const { write, record, registry } = fixture(t);
+  const idle = write("Texture/Charator/room.png", png);
+  registry({ 1018: [{ Key: "RoomIdle", Path: "Resources/Texture/Charator/room", Ext: ".png" }] });
+  record("RoleModel", "RoomModel", "RoleModelData", { ModelName: "RoomModel",
+    AnimationList: [{ Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "RoomIdle" } }] }] });
+  function component(options) {
+    return { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 7, ...options };
+  }
+  const role = record("Charator", 7, "MOD.CharacterData", { CharacterId: 7, RoleModeName: "Default" });
+  const room = write("Config/GameModules/Demo/Room/Store.txt", { Design: { value: { name: "Store", components: [], children: [
+    { name: "Display", components: [component({ RoleKey: "curator", OverrideModelName: "RoomModel" })] },
+    { name: "Partner", components: [component({ RoleKey: "other-table", IsPartner: true })] },
+    { name: "Other", components: [component({ RoleConfigId: 8 })] },
+    { name: "Hidden", components: [component({ RoleKey: "serialized", Model: { _ES3Ref: "999999999999999999" },
+      OverrideModelName: "RoomModel", IsHideCreate: true })] },
+  ] } } });
+  const actual = read(role, "--room", room);
+  assert.equal(actual.model.key, "Default");
+  assert.deepEqual(actual.roomInstances.map(row => row.roleKey), ["curator", "serialized"]);
+  assert.equal(actual.roomInstances[0].model.field, "OverrideModelName");
+  assert.equal(actual.roomInstances[0].model.previewFile, idle);
+  assert.equal(actual.roomInstances[1].model.status, "unavailable");
+  assert.equal(actual.roomInstances[1].model.key, "999999999999999999");
+  assert.equal(actual.roomInstances[1].hidden, true);
+  assert.equal(actual.roomInstances[1].model.sourceFile, room);
+});
+
+test("resolves a project room override for an original character", t => {
+  const { write, record, registry } = fixture(t);
+  const idle = write("Texture/Charator/room.png", png);
+  registry({ 1018: [{ Key: "RoomIdle", Path: "Resources/Texture/Charator/room", Ext: ".png" }] });
+  record("RoleModel", "RoomModel", "RoleModelData", { ModelName: "RoomModel",
+    AnimationList: [{ Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "RoomIdle" } }] }] });
+  const original = write("../../StreamingAssets/Game/Charator/7.txt", { Data: { __type: "MOD.CharacterData,Assembly-CSharp",
+    value: { CharacterId: 7, RoleModeName: "Default" } } });
+  const room = write("Config/GameModules/Demo/Room/Store.txt", { Design: { value: { name: "Store", components: [
+    { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 7, RoleKey: "curator", OverrideModelName: "RoomModel" },
+  ] } } });
+  const actual = read(original, "--room", room);
+  assert.equal(actual.model.key, "Default");
+  assert.equal(actual.roomInstances[0].model.source, "project");
+  assert.equal(actual.roomInstances[0].model.previewFile, idle);
+});
+
+function assertPng(asset) {
+  assert.equal(asset.status, "available");
+  assert.ok(readFileSync(asset.previewFile).subarray(0, 8).equals(png.subarray(0, 8)));
+}
+
+const game = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
+test("extracts the original investigator and the Old Tailor Shop NPC model from Steam data", { skip: !game }, () => {
+  const investigator = read(join(game, "Game/CharacterCreation/1.txt"), game);
+  assert.equal(investigator.portrait.key, "custommodel000_head");
+  assert.equal(investigator.model.key, "Model_Custom_000");
+  for (const asset of [investigator.portrait, investigator.model]) {
+    assert.equal(asset.source, "game");
+    assertPng(asset);
+  }
+  const tailor = read(join(resources, "Game/Charator/900301.txt"), game,
+    "--room", join(resources, "GameModules/OldTailorShop/Room/TailorShop.txt"));
+  assert.equal(tailor.name, "老太太");
+  assert.equal(tailor.portrait.status, "unconfigured");
+  assert.equal(tailor.model.key, "Model_NPC_050");
+  assertPng(tailor.model);
+  assert.equal(tailor.roomInstances[0].model.field, "ModelRes");
+  assert.equal(tailor.roomInstances[0].model.key, "Model_NPC_050");
+  assertPng(tailor.roomInstances[0].model);
+});
+
+test("reads a battle candidate from an original record with an outer ES3 type", { skip: !game }, () => {
+  const enemy = read(join(game, "Game/Charator/1.txt"), game);
+  assert.equal(enemy.id, 1);
+  assert.equal(enemy.portrait.key, "yog_head");
+  assert.equal(enemy.model.key, "Model_NPC_000");
+  for (const asset of [enemy.portrait, enemy.model]) {
+    assert.equal(asset.source, "game");
+    assertPng(asset);
+  }
+});
+
+const beacon = process.env.DP_BEACON_CHARACTER_REFERENCE;
+test("extracts the retained Beacon Night partner portrait and preserves the training dummy model key", { skip: !game || !beacon }, () => {
+  const partner = read(join(beacon, "Game/PartnerData/937101.txt"), game);
+  assert.equal(partner.name, "周汀");
+  assert.equal(partner.portrait.key, "custommodel001_head");
+  assert.equal(partner.portrait.source, "game");
+  assertPng(partner.portrait);
+  const dummy = read(join(beacon, "Game/Charator/937103.txt"), game);
+  assert.equal(dummy.model.key, "Model_NPC_Chaos_003");
+  assert.equal(dummy.model.field, "RoleModeName");
+  assert.equal(dummy.portrait.status, "unconfigured");
+  if (dummy.model.previewFile) assertPng(dummy.model);
+  else assert.ok(["unresolved", "unavailable"].includes(dummy.model.status));
+});
+
+test("Beacon Night previews the exact Hailinna portrait before and after changing the reference", { skip: !game || !beacon }, t => {
+  const key = "icon_head_hailinna_default";
+  const original = read(join(game, "Game/Charator/502.txt"), game);
+  const file = join(beacon, "Game/PartnerData/937101.txt");
+  const before = read(file, game, "--portrait", key, "--portrait", key);
+  assert.deepEqual(before.portraitOptions.map(option => option.key), ["custommodel001_head", key]);
+  const candidate = before.portraitOptions[1];
+  assert.equal(candidate.source, "game");
+  assert.equal(candidate.type, before.portrait.type);
+  for (const asset of [before.portrait, original.portrait, candidate]) assertPng(asset);
+
+  const { write } = fixture(t);
+  const source = readFileSync(file, "utf8");
+  const changed = source.replace(/("HeadCoverIcon"\s*:\s*\{[^{}]*"Key"\s*:\s*")custommodel001_head"/, `$1${key}"`);
+  assert.notEqual(changed, source);
+  const saved = write("Config/Game/PartnerData/937101.txt", Buffer.from(changed));
+  const after = read(saved, game);
+  assert.equal(after.portrait.key, key);
+  assertPng(after.portrait);
+  const hash = asset => createHash("sha256").update(readFileSync(asset.previewFile)).digest("hex");
+  assert.notEqual(hash(before.portrait), hash(candidate));
+  assert.equal(hash(candidate), hash(original.portrait));
+  assert.equal(hash(candidate), hash(after.portrait));
+});

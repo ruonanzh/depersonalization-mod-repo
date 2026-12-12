@@ -55,6 +55,7 @@ const outgoing = [];
 const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
 const host = runInNewContext(`${translations}\n${mapProjection}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
+  syncFieldValues,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
     documentElement,
@@ -330,6 +331,17 @@ const nameField = makeField(directField, "老太太\n", prefill);
 const descriptionField = makeField("npc.900301.description", "Original description", undefined, "true");
 const portraitField = { ...makeField("investigator.420.portrait", "portrait-a"), type: "select-one" };
 const partnerPortrait = { ...makeField("partner.720103.portrait", "portrait-a"), type: "select-one" };
+const coverField = "module/OldShop/cover";
+const cover = { ...makeField(coverField, "cover-a"), type: "select-one" };
+const pngA = "data:image/png;base64,YQ==";
+const pngB = "data:image/png;base64,Yg==";
+const coverChoices = [{ value: "cover-a", dataset: { assetPreview: pngA } }, { value: "cover-b", dataset: { assetPreview: pngB } }];
+const imageAttributes = new Map([["src", pngA]]);
+const coverImage = {
+  dataset: { assetField: coverField },
+  setAttribute: (key, value) => imageAttributes.set(key, value),
+  removeAttribute: key => imageAttributes.delete(key),
+};
 const defaultUnlock = { ...makeField("partner.720103.defaultUnlock", "false"), type: "select-one" };
 const endingsField = "partner.720103.endings";
 const endingOne = JSON.stringify(["港口", "初见"]);
@@ -345,8 +357,14 @@ const generatedSingleEnding = {
   options: [{ value: endingOne, selected: true, defaultSelected: false }],
   get selectedOptions() { return this.options.filter(option => option.selected); },
 };
-const testControls = [nameField, descriptionField, portraitField, partnerPortrait, defaultUnlock, endings, generatedSingleEnding];
-panel.querySelectorAll = (selector) => selector.includes("input[name]") ? testControls : [];
+const testControls = [nameField, descriptionField, portraitField, partnerPortrait, defaultUnlock, endings, generatedSingleEnding, cover];
+panel.querySelectorAll = (selector) => {
+  if (selector.includes("input[name]")) return testControls;
+  if (selector === "img[data-asset-field]") return [coverImage];
+  if (selector === "template[data-asset-options]") return [{ dataset: { assetOptions: coverField }, content: { querySelectorAll: () => coverChoices } }];
+  return [];
+};
+cover.options = coverChoices;
 message({ type: "editor:init", writable: true, canApply: true, file: { path: "D:\\dev\\your_mods\\Old Shop\\.preview\\home.modpage.html" } });
 const annotatedOverview = host.withBlock(originalPage, [note], { demo: "old feedback" });
 await respond(annotatedOverview, "home-npc-v1");
@@ -354,6 +372,17 @@ assert.equal(nameField.button?.textContent, "Check and save", "the field is save
 assert.equal(descriptionField.button?.textContent, "Check and save");
 assert.equal(portraitField.button?.textContent, "Check and save", "the investigator portrait selection has its own save button");
 assert.equal(partnerPortrait.button?.textContent, "Check and save", "the partner portrait selection has its own save button");
+assert.equal(cover.button?.textContent, "Check and save", "the module cover selector receives a save button");
+host.syncFieldValues({ saved: { [coverField]: "cover-b" } });
+assert.equal(cover.value, "cover-b");
+assert.equal(imageAttributes.get("src"), pngB, "the image follows the saved cover");
+testControls.pop();
+message({ type: "editor:init", writable: true, canApply: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond(annotatedOverview, "home-npc-v1");
+host.syncFieldValues({ saved: { [coverField]: "cover-a" } });
+assert.equal(imageAttributes.get("src"), pngA, "the read-only overview image follows the same saved field");
+host.syncFieldValues({ saved: { [coverField]: "unknown" } });
+assert.equal(imageAttributes.has("src"), false, "a failed preview must not keep an older picture");
 assert.equal(defaultUnlock.button?.textContent, "Check and save");
 assert.equal(endings.button?.textContent, "Check and save");
 assert.equal(generatedSingleEnding.button?.textContent, "Check and save");
@@ -556,4 +585,13 @@ message({ type: "editor:saved", revision: "home-module-v2", requestId: recovery.
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await retryModule;
+cover.value = "cover-a";
+panel.querySelectorAll = () => [];
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [coverField]: "cover-b" } }) + '</script>', 'cover-overview-v1');
+go("module.modpage.html");
+panel.querySelectorAll = selector => selector.includes("input[name]") ? [cover] : selector === "img[data-asset-field]" ? [coverImage] : [];
+await respond(moduleHTML, "cover-module-v1");
+assert.equal(cover.value, "cover-b", "a linked page uses the cover saved on the overview");
+assert.equal(imageAttributes.get("src"), pngB);
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

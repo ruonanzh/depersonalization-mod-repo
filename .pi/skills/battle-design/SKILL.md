@@ -23,6 +23,8 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 从成品总页或房间页进入独立战斗页。页面放在同一 `.preview` 目录，用相对链接返回总页和已有的房间页。用 `node tools/list-battle-fields.mjs <房间文件> [筛选] [--game <StreamingAssets>] [候选角色ID...]` 读取遭遇、战斗场景、敌人技能引用和胜负去向。筛选可用触发文字或动作位置。
 
+敌人卡沿角色 ID 找 `Game/Charator`，按 [character-design](../character-design/SKILL.md) 展示该位置实际使用的头像或模型。场内单位有外观覆盖时按实例核对。新选敌人、战斗场景或战技图标时，按 [asset-design](../asset-design/SKILL.md) 先找同类原版素材；已有图标时沿战技记录核对后展示。
+
 用 `escapeField` 绑定「能否逃脱」下拉框。选项值用 `true`、`false`，按 `canEscape` 预选。自定义单波遭遇使用角色配置生成敌人时，给每个位置单独放一个下拉框。用 `enemies[].field` 绑定，选项值用角色 ID，只提供 `characters` 中已核对来源的角色。按当前位置预选，保留顺序和重复条目。没有返回字段的内容只展示。
 
 把字段用作控件名，再加 `data-field-binding`。当前值只在控件里显示。点「检查并保存」局部写回房间。回读时核对敌人位置、战技引用和胜利、失败、逃脱动作，再从总页重开战斗页。

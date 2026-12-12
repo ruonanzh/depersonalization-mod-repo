@@ -49,6 +49,18 @@ test("the silver thimble field list resolves the registered game icon to a PNG",
   assert.deepEqual(missing, { key: "__unknown_icon__", source: null, previewFile: null });
 });
 
+test("the base screwdriver field list resolves its icon without a project texture", { skip: !assets }, async () => {
+  const cli = fileURLToPath(new URL("../tools/list-item-fields.mjs", import.meta.url));
+  const path = join(assets, table(1002));
+  const list = JSON.parse(execFileSync(process.execPath, [cli, path, assets, "icon_item_luosidao", "__unknown_icon__"], { encoding: "utf8" }));
+  assert.equal(list.id, 1002);
+  const [current, missing] = list.icons;
+  assert.equal(current.key, "icon_item_luosidao");
+  assert.equal(current.source, "game");
+  assert.equal((await readFile(current.previewFile)).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.deepEqual(missing, { key: "__unknown_icon__", source: null, previewFile: null });
+});
+
 test("edit the enabled machine gun description while preserving equipment rules", {
   skip: !workshop && "Set DP_INVESTIGATOR_REFERENCE to the workshop Config directory.",
 }, async t => {

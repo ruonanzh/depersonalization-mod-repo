@@ -7,7 +7,7 @@ import test from "node:test";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   if (specifier === "typebox" && context.parentURL?.includes("/mod-lint.ts")) {
-    const code = "export const Type = { String: x => x, Object: x => x, Optional: x => x };";
+    const code = "export const Type = { String: x => x, Object: x => x, Optional: x => x, Array: (item, options) => ({ item, ...options }) };";
     return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
   }
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -46,7 +46,9 @@ async function fixture(t) {
   return {
     write, config, file, bind: () => { bound = true; },
     hook: name => handlers.get(name)({}, ctx),
-    lint: (deliveryPage, useMod = modDir) => tool.execute("check", { modDir: useMod, ...(deliveryPage === undefined ? {} : { deliveryPage }) }, undefined, undefined, ctx),
+    lint: (deliveryPage, useMod = modDir, localizationFiles) => tool.execute("check", {
+      modDir: useMod, ...(deliveryPage === undefined ? {} : { deliveryPage }), ...(localizationFiles ? { localizationFiles } : {}),
+    }, undefined, undefined, ctx),
   };
 }
 
@@ -98,4 +100,25 @@ test("a newly bound mod starts empty, deleted entries warn, and delivery cannot 
   assert.match(deleted.content[0].text, /WARN: DELIVERY_LINK_STALE/);
   await f.write(overview, "<h1>Demo</h1>");
   assert.equal((await f.lint(overview)).details.delivery.ok, true);
+});
+
+test("opt-in localization warnings do not require or retain a delivery baseline", async t => {
+  const f = await fixture(t);
+  f.bind();
+  await f.write(f.config, itemRecord("巡检记录册"));
+  await f.write(overview, summaryWithItem);
+  await f.write(itemPage, itemEditor);
+  const normal = await f.lint();
+  assert.equal(normal.details.localization, undefined);
+  const warned = await f.lint(undefined, undefined, [configFile]);
+  assert.equal(warned.details.ok, true);
+  assert.match(warned.content[0].text, /WARN: LOCALIZATION_CHINESE_MISSING: Game\/Item\/937106\.txt/);
+  assert.deepEqual(warned.details.localization.missing, [{ file: configFile, fields: ["Data.value.ItemName"] }]);
+  await assert.rejects(f.lint(undefined, undefined, ["../translation.txt"]), /INVALID_LOCALIZATION_FILE/);
+  await f.hook("before_agent_start");
+  await f.write(f.config, itemRecord("新版巡检记录册"));
+  const delivery = await f.lint(overview, undefined, [configFile]);
+  assert.equal(delivery.details.delivery.ok, true);
+  assert.equal(delivery.details.localization.missing.length, 1);
+  assert.deepEqual((await f.lint(overview)).details.delivery.changes.modified, []);
 });

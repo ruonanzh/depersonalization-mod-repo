@@ -70,7 +70,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 新建对象时，自定义 key 用英文，引用处沿用同一拼写。中文原文写在对应对象的配置里：模组标题和简介写在 `ModuleForm.txt`，房间名、交互选项和对白写在房间文件，角色名写在角色表。本地化字段把中文填入 `InputText`，普通字符串字段按原格式填写。
 
-从制作页提交的游戏显示文本，即使只有中文也要写入本地化表。保存后按实际使用的键，回读并逐字核对工程字段和对应语言列，再清理页面反馈。其他制作需求需要多语言时，沿用已有翻译表。新建翻译表时，将它放在 `Project_Depersonal/Assets/Resources/Config/GameModules/`，文件名用 `Localization_<模组英文key>.xlsx`，例如 `Localization_LastLight.xlsx`。第一张工作表每行对应一条文本。`Key` 列填该文本的 `TarKey`；`TarKey` 为空时，使用游戏根据 `InputText` 生成的文本键。译文填入对应语言列，列名沿用当前游戏翻译表。
+从制作页提交的游戏显示文本，即使只有中文也要写入本地化表。保存后按实际使用的键，回读并逐字核对工程字段和对应语言列，再清理页面反馈。需要用工具核对简体中文条目时，给 `validate_mod` 传 `localizationFiles`，列出本次需要同步的配置文件相对 `Config/` 的路径。其他制作需求需要多语言时，沿用已有翻译表。新建翻译表时，将它放在 `Project_Depersonal/Assets/Resources/Config/GameModules/`，文件名用 `Localization_<模组英文key>.xlsx`，例如 `Localization_LastLight.xlsx`。第一张工作表每行对应一条文本。`Key` 列填该文本的 `TarKey`；`TarKey` 为空时，使用游戏根据 `InputText` 生成的文本键。译文填入对应语言列，列名沿用当前游戏翻译表。
 
 共享键若还供未修改的文本使用，为本次独立修改的字段分配模组专用键。保留旧键的翻译和已有的其他语言译文。
 

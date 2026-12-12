@@ -32,7 +32,7 @@ const hooks = registerHooks({
     if (context.parentURL?.includes("/.pi/")) {
       if (specifier === "typebox") {
         return {
-          url: "data:text/javascript,export const Type = { Object: (properties) => ({ properties }), String: (options) => options, Optional: (value) => value };",
+          url: "data:text/javascript,export const Type = { Object: (properties) => ({ properties }), String: (options) => options, Optional: (value) => value, Array: (item, options) => ({ item, ...options }) };",
           shortCircuit: true,
         };
       }

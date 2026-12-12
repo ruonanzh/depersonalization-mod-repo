@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { checkDeliveryPages, type DeliveryPageIssue } from "../lib/delivery-page-check";
 import { diffDeliverySnapshots, readDeliverySnapshot, type DeliveryChanges, type DeliverySnapshot } from "../lib/delivery-snapshot";
 import { readState } from "../lib/game-paths";
+import { checkLocalization, InvalidLocalizationFile } from "../lib/localization-check";
 import { recordedGame } from "../lib/native-runtime";
 import {
   InvalidProject,
@@ -65,7 +66,7 @@ export default function (pi: ExtensionAPI) {
     name: "validate_mod",
     label: "Validate Mod",
     description:
-      "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. Pass deliveryPage to check editor pages for the configuration files changed in this session.",
+      "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. Pass deliveryPage to check editor pages for the configuration files changed in this session. Pass localizationFiles to check simplified Chinese localization for the listed configuration files.",
     promptSnippet: "Check a native Depersonalization project and its room references",
     promptGuidelines: [
       "Use validate_mod after changing the native project. Report gameplay as verified only after the player or a tester observes it in game.",
@@ -74,6 +75,8 @@ export default function (pi: ExtensionAPI) {
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       deliveryPage: Type.Optional(Type.String({ minLength: 1,
         description: "Completion overview path relative to the bound mod, for example .preview/index.modpage.html." })),
+      localizationFiles: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1,
+        description: "Config-relative .txt paths that require simplified Chinese localization." })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       let parent = await projectParent(ctx.cwd, params.modDir);
@@ -91,6 +94,15 @@ export default function (pi: ExtensionAPI) {
         const game = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
         const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
         const ok = !report.errors.length && !report.partial;
+        const localization = params.localizationFiles ? await checkLocalization(parent, entries, params.localizationFiles, signal) : undefined;
+        if (localization) {
+          for (const { file, fields } of localization.missing) {
+            report.warnings.push(`LOCALIZATION_CHINESE_MISSING: ${file} is missing simplified Chinese for ${fields.join(", ")}.`);
+          }
+          if (localization.unverified.length) {
+            report.warnings.push(`LOCALIZATION_UNVERIFIED: Could not verify simplified Chinese in ${localization.unverified.join(", ")}.`);
+          }
+        }
         let delivery: DeliveryResult | undefined;
         if (summary && given) {
           const id = ctx.sessionManager.getSessionId();
@@ -124,8 +136,9 @@ export default function (pi: ExtensionAPI) {
             : `PASS: Static project checks passed for ${parent}.`;
         const text = reportText(report, ending);
         return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings, references: report.references,
-          ...(delivery ? { delivery } : {}) } };
+          ...(delivery ? { delivery } : {}), ...(localization ? { localization } : {}) } };
       } catch (error) {
+        if (error instanceof InvalidLocalizationFile) throw error;
         if (error instanceof InvalidProject) {
           const text = `FAIL: ${error.message}\nNEXT: Check that modDir contains Project_Depersonal. Correct the reported path, then run validate_mod again.`;
           return {

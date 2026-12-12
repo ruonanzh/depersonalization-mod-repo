@@ -207,6 +207,44 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+#page-feedback {
+  display: grid;
+  gap: 8px;
+  max-width: 860px;
+  margin: 24px auto 0;
+  padding: 16px;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#page-feedback-label {
+  font: 700 16px/1.5 var(--app-font);
+}
+
+#page-feedback-hint {
+  margin: 0;
+  color: var(--fg);
+  font: 14px/1.6 var(--app-font);
+}
+
+#page-feedback-note {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  resize: vertical;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+#send-feedback {
+  justify-self: end;
+}
+
 .page :is(input, select, textarea) {
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -271,6 +309,7 @@ button:disabled {
 
 /* Primary actions use a darker fill and light text. */
 #save:not(:disabled),
+#send-feedback:not(:disabled),
 #promptAdd {
   background: #c25d00;
   border-color: #8a4200;

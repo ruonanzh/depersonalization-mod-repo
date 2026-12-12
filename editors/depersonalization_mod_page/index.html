@@ -19,6 +19,13 @@
     <main id="scroll">
       <article id="page" class="page"></article>
 
+      <section id="page-feedback" aria-labelledby="page-feedback-label">
+        <label id="page-feedback-label" for="page-feedback-note" data-text="pageFeedbackLabel">总体意见</label>
+        <p id="page-feedback-hint" data-text="pageFeedbackHint">需要改结构、结局触发、数值或对白时，用「发送给 Agent」说明。意见框里的文字只用于沟通，不会直接写进游戏。</p>
+        <textarea id="page-feedback-note" rows="4" aria-describedby="page-feedback-hint" readonly></textarea>
+        <button id="send-feedback" type="button" data-text="save" disabled>发送给 Agent</button>
+      </section>
+
       <div id="toolbar" hidden>
         <button type="button" data-kind="comment" data-text="comment">批注</button>
         <button type="button" data-kind="delete" data-text="delete">删除</button>

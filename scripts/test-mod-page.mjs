@@ -42,6 +42,7 @@ for (const text of ["条批注", "正在发送…", "已重新载入", "选中�
   assert.ok(translations.includes(text), `editor keeps the Simplified Chinese status: ${text}`);
 }
 assert.ok(index.indexOf('src="editor-i18n.js"') < index.indexOf('src="editor.js"'));
+assert.ok(index.indexOf('id="page-feedback-note"') > index.indexOf('</article>'), 'the shared note follows generated page content');
 
 const bindings = [...index.matchAll(/data-text="(\w+)"/g)].map(([, text]) => ({
   dataset: { text },
@@ -66,6 +67,7 @@ const host = runInNewContext(`${translations}\n${mapProjection}\n${editor}\n({ s
         const listeners = new Map();
         elements.set(id, {
           listeners,
+          value: "",
           addEventListener: (event, callback) => listeners.set(event, callback),
           querySelectorAll: () => marks,
         });
@@ -594,4 +596,44 @@ panel.querySelectorAll = selector => selector.includes("input[name]") ? [cover] 
 await respond(moduleHTML, "cover-module-v1");
 assert.equal(cover.value, "cover-b", "a linked page uses the cover saved on the overview");
 assert.equal(imageAttributes.get("src"), pngB);
+
+const overallFeedback = get("page-feedback-note");
+const footerSend = get("send-feedback");
+assert.equal(footerSend.listeners.get("click"), get("save").listeners.get("click"), "both send buttons share the same handler");
+assert.equal(footerSend.disabled, get("save").disabled);
+panel.querySelectorAll = () => [];
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+await respond(originalPage, "feedback-home-v1");
+go("module.modpage.html");
+await respond(moduleHTML, "feedback-module-v1");
+const overallText = "请把结局改成两条。\n保留原对白 <原文> 和 </script>。";
+overallFeedback.value = overallText;
+const beforeOverallDraft = outgoing.length;
+go("home.modpage.html");
+assert.equal(outgoing.length, beforeOverallDraft, "unsent overall feedback stays with its page");
+const sendOverall = footerSend.listeners.get("click")();
+assert.equal(footerSend.disabled, true);
+assert.equal(get("save").disabled, true);
+await respond(moduleHTML, "feedback-module-v1");
+const overallWrite = outgoing.at(-1);
+assert.equal(overallWrite.type, "editor:save");
+assert.equal(host.readBlock(overallWrite.data).sourcePage, "module.modpage.html");
+assert.equal(host.readBlock(overallWrite.data).controls.piModPageFeedback, overallText);
+message({ type: "editor:saved", revision: "feedback-home-v2", requestId: overallWrite.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).type, "editor:sendPrompt");
+assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Old Shop/.preview/home.modpage.html"');
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await sendOverall;
+assert.equal(footerSend.disabled, false);
+go("home.modpage.html");
+await respond(overallWrite.data, "feedback-home-v2");
+assert.equal(overallFeedback.value, "", "the overview does not show a linked page’s feedback");
+go("module.modpage.html");
+await respond(moduleHTML, "feedback-module-v1");
+assert.equal(overallFeedback.value, overallText, "reopening the source page restores its submitted feedback");
+message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
+await respond(originalPage, "feedback-readonly-v1");
+assert.equal(footerSend.disabled, true);
+assert.equal(overallFeedback.readOnly, true);
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

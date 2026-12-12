@@ -6,6 +6,7 @@
  * The host bridge supplies the file, revision, theme, language, and write permission.
  */
 const FEEDBACK_ID = "pi-page-feedback";
+const PAGE_FEEDBACK_CONTROL = "piModPageFeedback";
 const SCRIPT_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>[\\s\\S]*?</script>\\s*`, "i");
 const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</script>`, "i");
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
@@ -28,6 +29,8 @@ const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 const state = document.getElementById("state");
 const count = document.getElementById("count");
 const saveButton = document.getElementById("save");
+const footerSendButton = document.getElementById("send-feedback");
+const pageFeedbackNote = document.getElementById("page-feedback-note");
 const removeButton = document.getElementById("remove");
 const reloadButton = document.getElementById("reload");
 const page = document.getElementById("page");
@@ -224,7 +227,7 @@ async function showPage(name, status, readBound = false) {
   const ticket = ++viewRequest;
   let content = source;
   page.inert = true;
-  saveButton.disabled = true;
+  updateBar();
   if (name || readBound) {
     const result = await request("editor:readFile", name ? { path: name } : {});
     if (ticket !== viewRequest) return;
@@ -506,7 +509,7 @@ function readControls() {
   const values = {};
   page.querySelectorAll(CONTROL_SELECTOR).forEach((element) => {
     const name = element.getAttribute("name");
-    if (!name || isFieldControl(element, name)) return;
+    if (!name || name === PAGE_FEEDBACK_CONTROL || isFieldControl(element, name)) return;
     if (element.type === "checkbox" || element.type === "radio") {
       if (element.checked) values[name] = element.value || "on";
       else if (!(name in values)) values[name] = "";
@@ -514,14 +517,17 @@ function readControls() {
     }
     values[name] = element.value;
   });
+  if (pageFeedbackNote.value.trim()) values[PAGE_FEEDBACK_CONTROL] = pageFeedbackNote.value;
   return values;
 }
 
 function applyControls(values) {
+  const note = values?.[PAGE_FEEDBACK_CONTROL];
+  pageFeedbackNote.value = typeof note === "string" ? note : "";
   if (!values) return;
   page.querySelectorAll(CONTROL_SELECTOR).forEach((element) => {
     const name = element.getAttribute("name");
-    if (!name || isFieldControl(element, name) || !(name in values)) return;
+    if (!name || name === PAGE_FEEDBACK_CONTROL || isFieldControl(element, name) || !(name in values)) return;
     const saved = values[name];
     if (element.type === "checkbox" || element.type === "radio") {
       element.checked = saved !== "" && saved === (element.value || "on");
@@ -640,6 +646,8 @@ function updateBar() {
   renderCount();
   // Keep the button enabled for empty feedback unless the file is read-only.
   saveButton.disabled = !writable || saving || page.inert;
+  footerSendButton.disabled = saveButton.disabled;
+  pageFeedbackNote.readOnly = saveButton.disabled;
   for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
   removeButton.hidden = selectedId === null;
 }
@@ -922,7 +930,7 @@ async function saveField(field) {
   }
 }
 
-saveButton.addEventListener("click", async () => {
+async function submitFeedback() {
   if (saving) return;
   if (sentFieldId && readFieldEdits(source).request?.id === sentFieldId) { say("fieldPending"); return; }
   if (!writable) {
@@ -978,7 +986,10 @@ saveButton.addEventListener("click", async () => {
   }
   saving = false;
   updateBar();
-});
+}
+
+saveButton.addEventListener("click", submitFeedback);
+footerSendButton.addEventListener("click", submitFeedback);
 
 /* ---------- Host bridge ---------- */
 
@@ -992,6 +1003,7 @@ function setTheme(data) {
 
 function renderSaveTitle() {
   saveButton.title = writable ? "" : t("readOnly");
+  footerSendButton.title = saveButton.title;
 }
 
 function labelSaveField(button) {

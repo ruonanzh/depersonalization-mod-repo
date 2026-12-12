@@ -151,6 +151,37 @@ test("checks broken candidate PNG links in the page preview directory", async t 
   assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
 });
 
+test("reports existing editor pages with no overview entry even when their records are unchanged", async t => {
+  const { parent, page, source, record } = await workspace(t);
+  const battlePage = "battle-BeaconPlatform.modpage.html";
+  const itemPage = "kit.modpage.html";
+  const roomPage = "room-BeaconPlatform.modpage.html";
+  const select = '<select name="battle/BeaconNight/BeaconPlatform/Design.value.Config/escape" data-field-binding></select>';
+  const itemField = control("item.937106.name");
+  await source(room, exploreRecord);
+  await record(item, itemRecord);
+  await page(summary, "<h1>Beacon Night</h1>");
+  await page(battlePage, back + select);
+  await page(itemPage, back + itemField);
+  await page(roomPage, back + roomControl);
+  await page("retained-plan.modpage.html", back + "<h2>Plan</h2>");
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "entry-missing", path: room, page: battlePage },
+    { kind: "entry-missing", path: item, page: itemPage },
+    { kind: "entry-missing", path: room, page: roomPage },
+  ]);
+
+  await page(summary, [battlePage, itemPage, roomPage].map(name => `<a href="${name}">Edit</a>`).join(""));
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
+
+  await page(summary, `<a href="${roomPage}">Room</a><a href="${itemPage}">Item</a>`);
+  await page(battlePage, '<a href="other.modpage.html">Back</a>' + select);
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
+
+  await page(battlePage, back + select.replace(".Config/", ".MissingEncounter/"));
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), []);
+});
+
 test("reports empty, duplicate and unlisted bindings without scanning template controls", async t => {
   const { parent, page, record } = await workspace(t);
   await record(item, { ...itemRecord, ItemDes: { InputText: "Description" } });

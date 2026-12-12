@@ -259,6 +259,18 @@ export async function checkDeliveryPages(
   const stale = new Set(issues.filter(issue => issue.kind === "entry-deleted").map(issue => issue.page));
   const delivered = new Set([summary]);
   const listedFields = deliveryFieldIndex(root, options, signal);
+  for (const [name, page] of pages) {
+    signal?.throwIfAborted();
+    if (name === summary || home.links.has(name) || !page.links.has(summary)) continue;
+    if (issues.some(issue => issue.kind === "entry-missing" && issue.page === name)) continue;
+    for (const field of page.fields) {
+      if (page.badBindings.has(field)) continue;
+      const path = await listedFields.owner(field);
+      if (!path) continue;
+      issues.push({ kind: "entry-missing", path, page: name });
+      break;
+    }
+  }
   for (const name of delivered) {
     signal?.throwIfAborted();
     const page = pages.get(name)!;

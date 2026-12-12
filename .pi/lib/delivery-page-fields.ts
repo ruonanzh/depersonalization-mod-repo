@@ -57,6 +57,7 @@ async function regularPath(root: string, relative: string, directory: boolean) {
 export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, signal?: AbortSignal) {
   const sourceCache = new Map<string, Promise<string | undefined>>();
   const fieldCache = new Map<string, Promise<ReadonlySet<string>>>();
+  const tableOwners = new Map<string, Promise<Map<string, string>>>();
   let parser: Promise<TextParserConfigData | undefined> | undefined;
 
   function read(path: string) {
@@ -79,22 +80,22 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
       file.isFile() && file.name.endsWith(".txt") && isSafeSegment(file.name)).map(file => directory + "/" + file.name);
   }
 
-  function fromRecords(directory: string, getFields: (source: string) => readonly { field: string }[]) {
-    return collect(directory, async path => {
-      const source = await read(path);
-      if (source === undefined) return [];
-      try { return getFields(source).map(({ field }) => field); }
-      catch { return []; } // The project check reports an unreadable or malformed ES3 record separately.
-    });
-  }
-
-  async function collect(directory: string, fieldsOf: (file: string) => Promise<Iterable<string>>) {
-    const result = new Set<string>();
+  async function fromRecords(directory: string, getFields: (source: string) => readonly { field: string }[]) {
+    const result = new Map<string, string>();
     for (const file of await files(directory)) {
       signal?.throwIfAborted();
-      for (const binding of await fieldsOf(file)) result.add(binding);
+      const source = await read(file);
+      if (source === undefined) continue;
+      try {
+        for (const { field } of getFields(source)) result.set(field, file);
+      } catch { /* The project check reports unreadable or malformed ES3 separately. */ }
     }
     return result;
+  }
+
+  function tableOwner(field: string, key: string, table: string, getFields: (source: string) => readonly { field: string }[]) {
+    if (!tableOwners.has(key)) tableOwners.set(key, fromRecords("Game/" + table, getFields));
+    return tableOwners.get(key)!.then(owners => owners.get(field));
   }
 
   function cached(key: string, load: () => Promise<ReadonlySet<string>>) {
@@ -108,7 +109,7 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
     return await (parser ??= loadTextParserConfig(options.gameAssets));
   }
 
-  async function includes(field: string) {
+  async function owner(field: string, acceptUnverifiedGenerated = false): Promise<string | undefined> {
     signal?.throwIfAborted();
     const [kind, segment, leaf] = field.split("/");
     const dotBinding = /^(\w+)\.(0|-?[1-9]\d{0,9})\.(.+)$/.exec(field);
@@ -116,41 +117,46 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
     if (type && Number.isInteger(Number(id)) && Number(id) >= -2147483648 && Number(id) <= 2147483647) {
       if (Object.hasOwn(lists, type)) {
         const definition = lists[type as keyof typeof lists];
-        return (await cached(type, () => fromRecords("Game/" + definition.table, source => definition.read(source).fields))).has(field);
+        return tableOwner(field, type, definition.table, source => definition.read(source).fields);
       }
       if (Object.hasOwn(profiles, type)) {
         const profile = profiles[type as keyof typeof profiles];
-        return Number(id) >= 0 && profile.slots.includes(slot) && await read(`Game/${profile.table}/${id}.txt`) !== undefined;
+        const path = `Game/${profile.table}/${id}.txt`;
+        if (Number(id) >= 0 && profile.slots.includes(slot) && await read(path) !== undefined) return path;
+        return;
       }
     }
     if (kind === "catalogtext" && isCatalogTextTable(segment)) {
-      return (await cached(`catalogtext/${segment}`, () => fromRecords("Game/" + segment,
-        source => catalogTextFields(source, segment).fields))).has(field);
+      return tableOwner(field, `catalogtext/${segment}`, segment, source => catalogTextFields(source, segment).fields);
     }
     if (kind === "eventtext") {
       const path = field.slice(kind.length + 1, field.lastIndexOf("/"));
       const source = await read(path);
       const document = source && parseEs3(source);
-      if (!document) return false;
+      if (!document) return;
       const syntax = await textParser(field);
-      if (!syntax && isGeneratedEventTextField(field)) return true; // No parser data for generated text.
-      return (await cached(`eventtext:${path}:${!!syntax}`, async () => new Set(eventTextFields(document, path, syntax).keys()))).has(field);
+      if (!syntax && isGeneratedEventTextField(field)) return acceptUnverifiedGenerated ? path : undefined;
+      if ((await cached(`eventtext:${path}:${!!syntax}`, async () => new Set(eventTextFields(document, path, syntax).keys()))).has(field)) return path;
+      return;
     }
-    if (!segment || !leaf) return false;
+    if (!segment || !leaf) return;
     const roomKind = kind === "textroom" || kind === "map" || kind === "battle";
     const moduleKind = kind === "module" || kind === "quest" || kind === "shop";
-    if (!roomKind && !moduleKind) return false;
+    if (!roomKind && !moduleKind) return;
     let directory: string | undefined;
     let room: string | undefined;
     try {
       directory = physicalSegment(segment, kind === "shop" || kind === "battle");
       if (roomKind) room = physicalSegment(leaf, kind === "battle");
-    } catch { return false; }
-    if (!directory || (roomKind && !room)) return false;
+    } catch { return; }
+    if (!directory || (roomKind && !room)) return;
     const modulePath = `GameModules/${directory}`;
     const path = room ? `${modulePath}/Room/${room}.txt` : `${modulePath}/ModuleForm.txt`;
     const syntax = await textParser(field);
-    if (!syntax && isGeneratedRoomTextField(field)) return await read(path) !== undefined;
+    if (!syntax && isGeneratedRoomTextField(field)) {
+      if (acceptUnverifiedGenerated && await read(path) !== undefined) return path;
+      return;
+    }
     const fields = await cached(`${kind}:${path}:${!!syntax}`, async () => {
       const source = await read(path);
       const document = source && parseEs3(source);
@@ -175,8 +181,8 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
         throw error;
       }
     });
-    return fields.has(field);
+    if (fields.has(field)) return path;
   }
 
-  return { includes };
+  return { includes: async (field: string) => (await owner(field, true)) !== undefined, owner };
 }

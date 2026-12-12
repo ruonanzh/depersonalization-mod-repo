@@ -65,6 +65,19 @@ export async function projectParent(workspace: string, input: string): Promise<s
   return parent;
 }
 
+export function sessionModPath(entries: readonly unknown[]): string | undefined {
+  const binding = entries.findLast((entry) => {
+    const item = entry as { type?: string; customType?: string; data?: { modPath?: string } } | null;
+    return (
+      item?.type === "custom" &&
+      item.customType === "mod" &&
+      typeof item.data?.modPath === "string" &&
+      item.data.modPath
+    );
+  }) as { data: { modPath: string } } | undefined;
+  return binding?.data.modPath;
+}
+
 export async function boundProjectParent(
   workspace: string,
   parent: string,
@@ -75,19 +88,11 @@ export async function boundProjectParent(
   if (!name || name.includes(sep) || !isSafeSegment(name) || isAbsolute(name)) {
     throw new Error("INVALID_MOD_DIR: Provide a direct mod folder inside the workspace's your_mods directory.");
   }
-  const binding = entries.findLast((entry) => {
-    const item = entry as { type?: string; customType?: string; data?: { modPath?: string } } | null;
-    return (
-      item?.type === "custom" &&
-      item.customType === "mod" &&
-      typeof item.data?.modPath === "string" &&
-      item.data.modPath
-    );
-  }) as { data: { modPath: string } } | undefined;
-  if (!binding) {
+  const modPath = sessionModPath(entries);
+  if (!modPath) {
     throw new Error("MOD_DIRECTORY_REQUIRED: Open the mod-development session bound to this project.");
   }
-  if (relative(parent, resolve(workspace, binding.data.modPath)) !== "") {
+  if (relative(parent, resolve(workspace, modPath)) !== "") {
     throw new Error("MOD_WRITE_DENIED: Provide the mod directory bound to this session.");
   }
   const realWorkspace = await realpath(workspace);

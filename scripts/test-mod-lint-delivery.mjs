@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const hooks = registerHooks({ resolve(specifier, context, next) {
+  if (specifier === "typebox" && context.parentURL?.includes("/mod-lint.ts")) {
+    const code = "export const Type = { String: x => x, Object: x => x, Optional: x => x };";
+    return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
+  }
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
+} });
+const { default: register } = await import("../.pi/extensions/mod-lint.ts");
+hooks.deregister();
+
+const modDir = "your_mods/Demo";
+const configFile = "Game/Item/937106.txt";
+const overview = ".preview/index.modpage.html";
+const itemPage = ".preview/item-937106.modpage.html";
+const itemEditor = '<a href="index.modpage.html">Back</a><input name="item.937106.name" data-field-binding>';
+const summaryWithItem = '<h1>Demo</h1><a href="item-937106.modpage.html">Item</a>';
+const itemRecord = title => JSON.stringify({ Data: { __type: "BaseSheetData,Assembly-CSharp", value: {
+  __type: "MOD.ItemData,Assembly-CSharp", ItemId: 937106, ItemName: { InputText: title, TarKey: "" }, ItemType: 1,
+} } });
+
+async function fixture(t) {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-delivery-tool-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir);
+  let bound = false;
+  let tool;
+  const handlers = new Map();
+  register({ on: (name, handler) => handlers.set(name, handler), registerTool: value => { tool = value; } });
+  const ctx = { cwd, sessionManager: { getSessionId: () => "test-session", getEntries: () => bound ? [
+    { type: "custom", customType: "mod", data: { modPath: modDir } },
+  ] : [] } };
+  const file = path => join(parent, path);
+  const config = `Project_Depersonal/Assets/Resources/Config/${configFile}`;
+  async function write(path, value) {
+    const absolute = file(path);
+    await mkdir(join(absolute, ".."), { recursive: true });
+    await writeFile(absolute, value, "utf8");
+  }
+  return {
+    write, config, file, bind: () => { bound = true; },
+    hook: name => handlers.get(name)({}, ctx),
+    lint: (deliveryPage, useMod = modDir) => tool.execute("check", { modDir: useMod, ...(deliveryPage === undefined ? {} : { deliveryPage }) }, undefined, undefined, ctx),
+  };
+}
+
+test("warnings keep the baseline across messages; only a complete delivery advances it", async t => {
+  const f = await fixture(t);
+  f.bind();
+  await f.write(f.config, itemRecord("Before"));
+  await f.write(overview, "<h1>Demo</h1>");
+  await f.hook("before_agent_start");
+  await f.write(f.config, itemRecord("After"));
+  const standard = await f.lint();
+  assert.equal(standard.details.ok, true);
+  assert.equal(standard.details.delivery, undefined);
+  let result = await f.lint(overview);
+  assert.equal(result.details.ok, true);
+  assert.equal(result.details.delivery.ok, false);
+  assert.deepEqual(result.details.delivery.changes.modified, [configFile]);
+  assert.match(result.content[0].text, /WARN: DELIVERY_PAGE_MISSING/);
+  await f.hook("before_agent_start");
+  await f.write(itemPage, itemEditor);
+  result = await f.lint(overview);
+  assert.match(result.content[0].text, /WARN: DELIVERY_LINK_MISSING/);
+  assert.deepEqual(result.details.delivery.changes.modified, [configFile]);
+  await f.write(overview, summaryWithItem);
+  result = await f.lint(overview);
+  assert.equal(result.details.delivery.ok, true);
+  assert.ok(result.details.warnings.some(message => message.includes("Project.rtmeta")));
+  await f.hook("before_agent_start");
+  assert.deepEqual((await f.lint(overview)).details.delivery.changes, { added: [], modified: [], deleted: [] });
+  await f.hook("session_shutdown");
+  result = await f.lint(overview);
+  assert.match(result.content[0].text, /WARN: DELIVERY_SNAPSHOT_UNAVAILABLE/);
+});
+
+test("a newly bound mod starts empty, deleted entries warn, and delivery cannot read other paths", async t => {
+  const f = await fixture(t);
+  await f.hook("before_agent_start");
+  f.bind();
+  await f.write(f.config, itemRecord("New"));
+  await f.write(overview, summaryWithItem);
+  await f.write(itemPage, itemEditor);
+  await assert.rejects(f.lint(".preview/../index.modpage.html"), /INVALID_DELIVERY_PAGE/);
+  const first = await f.lint(overview);
+  assert.deepEqual(first.details.delivery.changes.added, [configFile]);
+  assert.equal(first.details.delivery.ok, true);
+  await rm(f.file(f.config));
+  const deleted = await f.lint(overview);
+  assert.deepEqual(deleted.details.delivery.changes.deleted, [configFile]);
+  assert.match(deleted.content[0].text, /WARN: DELIVERY_LINK_STALE/);
+  await f.write(overview, "<h1>Demo</h1>");
+  assert.equal((await f.lint(overview)).details.delivery.ok, true);
+});

@@ -32,7 +32,7 @@ const hooks = registerHooks({
     if (context.parentURL?.includes("/.pi/")) {
       if (specifier === "typebox") {
         return {
-          url: "data:text/javascript,export const Type = { Object: (properties) => ({ properties }), String: (options) => options };",
+          url: "data:text/javascript,export const Type = { Object: (properties) => ({ properties }), String: (options) => options, Optional: (value) => value };",
           shortCircuit: true,
         };
       }
@@ -47,7 +47,7 @@ const tools = new Map();
 try {
   for (const source of ["mod-lint.ts", "mod-install.ts"]) {
     const { default: register } = await import(new URL(source, extensionDir));
-    register({ registerTool: (tool) => tools.set(tool.name, tool) });
+    register({ on() {}, registerTool: (tool) => tools.set(tool.name, tool) });
   }
 } finally {
   hooks.deregister();

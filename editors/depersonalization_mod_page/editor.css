@@ -245,6 +245,38 @@ button:disabled {
   resize: vertical;
 }
 
+#page .asset-source-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  margin-block-start: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+#page .asset-source-group > :is(label, small) {
+  flex-basis: 100%;
+  margin: 0;
+  font: 12px/1.5 var(--app-font);
+  color: inherit;
+}
+#page .asset-source-group > label { font-weight: 600; font-size: 13px; }
+#page .asset-source-group > input {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 14px/1.5 var(--app-font);
+}
+#page .asset-source-group > button,
 #page button[data-generate-asset] {
   display: inline-flex;
   align-items: center;
@@ -260,12 +292,14 @@ button:disabled {
   border-radius: 5px;
 }
 
+#page .asset-source-group > button:hover:not(:disabled),
+#page .asset-source-group > button:focus-visible,
 #page button[data-generate-asset]:hover:not(:disabled),
 #page button[data-generate-asset]:focus-visible {
   border-color: var(--accent);
 }
 
-#page .asset-editor-panel button:where([data-field-dirty="false"], [data-generate-asset]) {
+#page .asset-editor-panel button:where([data-field-dirty="false"], [data-generate-asset], [data-replace-asset]) {
   background: var(--bg);
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }

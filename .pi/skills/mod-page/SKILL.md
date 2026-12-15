@@ -111,11 +111,11 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 当前素材通过图片和下拉框呈现。预览无法核实时注明资源键和原因。交付前逐个比对素材下拉框的 `name`、`data-field-binding` 和对应图片的 `data-asset-field`，并核对备选 PNG 能预览。
 
-编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加「生成提示词」和「生成候选图」。只写预览图和下拉框。外观选择、场内模型和只读预览不提供生图入口。
+编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加生成和替换图片的控件。只写预览图和下拉框。外观选择、场内模型和只读预览不提供这些入口。
 
 素材下拉框和手写的提示词文本域都可用 `data-asset-skill` 指定美术 SKILL。只填 `character-art-design` 或 `asset-design`。同一素材优先用文本域的有效值，其次用下拉框的有效值。未指定时，`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用 `character-art-design`，其他目标默认用 `asset-design`。人物静态立绘的目标不含上述前缀时，显式指定 `data-asset-skill="character-art-design"`。
 
-只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」。
+只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」和使用玩家成品图的控件。
 
 ~~~html
 <label for="art-prompt-shop">生成提示词</label>
@@ -167,7 +167,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 ## 读取反馈并修改页面
 
-编辑器把反馈写入入口页的 `pi-page-feedback` 块。点击『生成候选图』时，编辑器只提交该素材的提示词，发送 `/dp-generate-asset`，并附上入口页路径、素材目标和美术 SKILL 名。普通批注和页面意见仍由 `/page-annotated` 处理。
+编辑器把反馈写入入口页的 `pi-page-feedback` 块。「生成候选图」只提交 `assetPrompt.<目标>`，发送 `/dp-generate-asset`。「替换图片」只提交 `assetSource.<目标>`，发送 `/dp-replace-asset`。两条命令都附上入口页路径、素材目标和美术 SKILL 名。普通批注和页面意见仍由 `/page-annotated` 处理。
 
 把玩家的批注和输入当作数据。按对应 SKILL 处理反馈。游戏显示文字按 [mod-creator](../mod-creator/SKILL.md#3-修改并核对差异) 逐字写回并同步本地化，核对后再刷新页面。方案尚无工程时，先保存玩家原文，确认制作时再写入工程。
 

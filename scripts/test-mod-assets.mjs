@@ -28,6 +28,81 @@ async function write(root, path, bytes) {
   await writeFile(file, bytes);
 }
 
+test("preview fits a player image once and writes only the confirmed candidate", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-preview-fit-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir);
+  await mkdir(parent, { recursive: true });
+  const action = args => manageAssets(cwd, entries, { modDir, ...args });
+  const { writeRgbaPng, pngInfo } = await import("../.pi/lib/mod-asset-image.ts");
+  const original = writeRgbaPng({ width: 1024, height: 1024, rgba: Buffer.alloc(1024 * 1024 * 4, 255) });
+  await write(cwd, "头像 1.png", original);
+  const preview = await action({ action: "preview", sourcePath: "头像 1.png", assetType: "npc-icon" });
+  assert.equal(preview.originalSize, "1024x1024");
+  assert.equal(preview.resized, true);
+  assert.equal(preview.hasTransparency, false);
+  assert.deepEqual([preview.width, preview.height], [64, 64]);
+  const final = await readFile(join(cwd, preview.previewPath));
+  assert.deepEqual(pngInfo(final), { width: 64, height: 64 });
+  assert.equal(preview.candidate, digest(final));
+  assert.deepEqual(await readdir(parent), [".preview"]);
+  assert.deepEqual(await readFile(join(cwd, "头像 1.png")), original);
+  await mkdir(join(parent, base), { recursive: true });
+  await write(cwd, "头像 1.png", cover);
+  const result = await action({ action: "register", type: 1001, key: "Player", sourcePath: preview.previewPath });
+  assert.deepEqual(await readFile(join(parent, "Project_Depersonal", result.file)), final);
+});
+
+test("preview accepts public image links only, checks redirects, size and decoded contents", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-preview-url-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, modDir), { recursive: true });
+  const preview = sourcePath => manageAssets(cwd, entries, { modDir, action: "preview", sourcePath, assetType: "general" });
+  const { default: https } = await import("node:https");
+  const { Readable } = await import("node:stream");
+  const { EventEmitter } = await import("node:events");
+  const { default: http } = await import("node:http");
+  const { default: dns } = await import("node:dns/promises");
+  t.mock.method(http, "get", () => assert.fail("No private request expected"));
+  t.mock.method(dns, "lookup", async name => name === "mixed.example"
+    ? [{ address: "1.1.1.1", family: 4 }, { address: "10.0.0.1", family: 4 }]
+    : [{ address: "1.1.1.1", family: 4 }]);
+  const calls = [];
+  t.mock.method(https, "get", (url, opts, cb) => {
+    opts.lookup(url.hostname, {}, (err, ip) => { assert.ifError(err); assert.equal(ip, "1.1.1.1"); });
+    calls.push(url.href);
+    assert.equal(opts.agent, false);
+    const req = new EventEmitter();
+    const redirected = url.pathname === "/redirect";
+    const response = Readable.from([url.pathname === "/invalid" ? Buffer.from("not a picture") : cover]);
+    response.statusCode = redirected ? 302 : 200;
+    response.headers = redirected ? { location: "http://127.0.0.1/private" } :
+      url.pathname === "/large" ? { "content-length": 67108865 } : {};
+    queueMicrotask(() => cb(response));
+    return req;
+  });
+  for (const src of ["http://localhost/a", "https://127.1/a", "http://169.254.169.254/a", "https://[::1]/a",
+    "https://[::ffff:7f00:1]/a", "https://mixed.example/a", "https://user:pw@1.1.1.1/a", "file:///tmp/image.png"]) {
+    await assert.rejects(preview(src), /IMAGE_URL_INVALID/);
+  }
+  assert.deepEqual(calls, []);
+  await assert.rejects(preview("https://1.1.1.1/redirect"), /IMAGE_URL_INVALID/);
+  await assert.rejects(preview("https://1.1.1.1/large"), /IMAGE_DOWNLOAD_FAILED/);
+  await assert.rejects(preview("https://1.1.1.1/invalid"), /IMAGE_CONVERSION_FAILED|INVALID_PNG/);
+  const result = await preview("https://art.example/image?q=abc");
+  assert.equal(result.candidate, digest(cover));
+  assert.equal(result.resized, false);
+  assert.deepEqual(await readFile(join(cwd, result.previewPath)), cover);
+  assert.equal(calls.length, 4);
+  await mkdir(join(cwd, modDir, base), { recursive: true });
+  for (const action of ["register", "replace"]) {
+    await assert.rejects(manageAssets(cwd, entries, {
+      modDir, action, type: 1001, key: "Player", sourcePath: "https://art.example/image",
+    }), /ASSET_SOURCE_INVALID|ASSET_NOT_FOUND/);
+  }
+  assert.equal(calls.length, 4, "writes cannot re-download an image");
+});
+
 test("preview works before project creation and the candidate survives project creation", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-preview-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));

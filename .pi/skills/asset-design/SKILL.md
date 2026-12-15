@@ -29,7 +29,7 @@ description: 选用已有素材、盘点工程资源，或生成、预览和更�
 
 ### 替换
 
-从 Mod Page 换图时，在对应素材的批注里填写图片的本机路径，再点「发送给 Agent」。从聊天换图时，可上传图片附件或提供本机路径。把实际可读的图片路径交给 `manage_mod_assets` 的 `preview`。工具检查真实格式。PNG 原样保留。其他支持的静态图片由随包的 Unfake 转成 PNG，保持原尺寸。
+玩家提供成品图时，从页面的 `assetSource.<目标>`、聊天附件或批注取得本机路径或公开图片直链。跳过生图。用 `manage_mod_assets` 的 `preview` 准备最终预览。`assetType` 按用途填 `item`、`magic`、`shop` 或 `cover`，其他图片或明确要求保留原尺寸时省略。说明尺寸变化。需要透明背景但成图不透明时说明背景会保留。
 
 核对 `previewPath` 指向的 PNG 与原编辑页位于同一 `.preview/` 目录。在当前素材旁添加「查看待确认图片」链接，`href` 只用 PNG 的相对文件名。保留当前素材预览。说明受影响的位置，等玩家确认后，把 `preview` 返回的 `previewPath` 作为 `sourcePath` 登记或替换。
 

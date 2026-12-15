@@ -12,6 +12,7 @@ const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 const ART_PROMPT_SELECTOR = "textarea[data-asset-prompt-for][name]";
+const ART_SOURCE_PREFIX = "assetSource.";
 const ART_PROMPT_PREFIX = "assetPrompt.";
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
@@ -282,7 +283,7 @@ function isFieldControl(element, field) {
 }
 
 function isAssetPromptControl(control, name) {
-  return name.startsWith(ART_PROMPT_PREFIX) ||
+  return name.startsWith(ART_SOURCE_PREFIX) || name.startsWith(ART_PROMPT_PREFIX) ||
     control.type === "textarea" && control.getAttribute("data-asset-prompt-for") !== null;
 }
 
@@ -325,6 +326,9 @@ function mountAssetPrompts() {
     button.addEventListener("click", () => submitAssetPrompt(name));
     prompt.control.after(button);
     artPrompts.set(name, { ...prompt, button });
+    if (writable && !prompt.control.disabled && !prompt.control.readOnly) {
+      mountImageSource(name.slice(ART_PROMPT_PREFIX.length), button, prompt.control);
+    }
   }
   for (const image of page.querySelectorAll("img[data-asset-field]")) {
     const field = image.dataset.assetField;
@@ -339,10 +343,56 @@ function mountAssetPrompts() {
     }
     if (!panel || panel === page || !panel.matches("div, section, figure, fieldset, article, li")) continue;
     const elements = panel.querySelectorAll("img, input, select, textarea");
-    if (Array.from(elements).every(element => element === image || element === picker || element === prompt)) {
+    if (Array.from(elements).every(element => element === image || element === picker || element === prompt ||
+        element === artPrompts.get(ART_SOURCE_PREFIX + field)?.control)) {
       panel.classList.add("asset-editor-panel");
     }
   }
+}
+
+function labelImageSource({ label, control, pick, button, hint }) {
+  label.textContent = t("ownImage");
+  control.placeholder = t("imageSource");
+  pick.textContent = t("pickImage");
+  button.textContent = t("replaceAsset");
+  hint.textContent = t("replaceHint");
+}
+
+function mountImageSource(target, anchor, prompt) {
+  const name = ART_SOURCE_PREFIX + target;
+  const group = document.createElement("span");
+  group.className = "asset-source-group";
+  const label = document.createElement("label");
+  const control = document.createElement("input");
+  control.type = "text";
+  control.autocomplete = "off";
+  control.spellcheck = false;
+  control.id = "pi-asset-source-" + artPrompts.size;
+  control.setAttribute("name", name);
+  label.htmlFor = control.id;
+  const pick = document.createElement("button");
+  const button = document.createElement("button");
+  pick.type = button.type = "button";
+  pick.setAttribute("data-pick-image", target);
+  button.setAttribute("data-replace-asset", target);
+  const hint = document.createElement("small");
+  hint.id = control.id + "-hint";
+  control.setAttribute("aria-describedby", hint.id);
+  const entry = { label, control, pick, button, hint, prompt };
+  labelImageSource(entry);
+  artPrompts.set(name, entry);
+  pick.addEventListener("click", async () => {
+    const result = await request("editor:pickImage");
+    if (artPrompts.get(name) !== entry) return;
+    if (result?.type !== "editor:imagePicked" || typeof result.path !== "string") { say("pickFailed"); return; }
+    if (!result.path) return;
+    control.value = result.path;
+    rememberAssetPrompt(control);
+    updateBar();
+  });
+  button.addEventListener("click", () => submitAssetPrompt(name));
+  group.append(label, control, pick, button, hint);
+  anchor.after(group);
 }
 
 function rememberAssetPrompt(control) {
@@ -821,7 +871,8 @@ function updateBar() {
   pageFeedbackNote.readOnly = saveButton.disabled;
   for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
   const pendingArt = artPrompts.size && sentArtFeedback ? pendingAssetFeedback() : "";
-  for (const [name, { control, button }] of artPrompts) {
+  for (const [name, { control, button, pick }] of artPrompts) {
+    if (pick) pick.disabled = control.readOnly = saveButton.disabled;
     button.disabled = saveButton.disabled || !control.value.trim() ||
       pendingArt !== "" && pendingArt === sentArtFeedback && pendingArt === artFeedbackKey(name, control.value);
   }
@@ -1135,7 +1186,7 @@ function pendingAssetFeedback() {
   const entries = Object.entries(block.controls);
   if (block.comments.length || entries.length !== 1) return "";
   const [[name, value]] = entries;
-  return name.startsWith(ART_PROMPT_PREFIX) && typeof value === "string"
+  return (name.startsWith(ART_PROMPT_PREFIX) || name.startsWith(ART_SOURCE_PREFIX)) && typeof value === "string"
     ? artFeedbackKey(name, value, block.sourcePage || "") : "";
 }
 
@@ -1153,17 +1204,19 @@ async function submitAssetPrompt(name) {
   const prompt = artPrompts.get(name);
   if (!prompt?.control.value.trim()) return;
   const path = relativePagePath();
-  const target = name.slice(ART_PROMPT_PREFIX.length);
+  const replacing = name.startsWith(ART_SOURCE_PREFIX);
+  const target = name.slice(replacing ? ART_SOURCE_PREFIX.length : ART_PROMPT_PREFIX.length);
   if (!path || /["\r\n]/.test(target) || path.includes('"')) { say("writeDenied"); return; }
   const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
-  const command = `/dp-generate-asset "${path}" ${targetArg} ${assetSkill(target, prompt.control)}`;
+  const action = replacing ? "/dp-replace-asset" : "/dp-generate-asset";
+  const command = `${action} "${path}" ${targetArg} ${assetSkill(target, prompt.prompt ?? prompt.control)}`;
   rememberAssetPrompt(prompt.control);
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
   const retry = pendingAssetFeedback() === key;
   if (retry ? key === sentArtFeedback : BLOCK_RE.test(source)) { say("assetFeedbackPending"); return; }
   if (!retry) sentArtFeedback = "";
-  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), command, { artKey: key });
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), command, { artKey: key, replacing });
 }
 
 async function submitFeedback() {
@@ -1183,7 +1236,7 @@ async function submitFeedback() {
   await writeFeedback(next, command, { controls });
 }
 
-async function writeFeedback(next, text, { artKey, controls }) {
+async function writeFeedback(next, text, { artKey, controls, replacing }) {
   saving = true;
   updateBar();
   say("sending");
@@ -1216,9 +1269,9 @@ async function writeFeedback(next, text, { artKey, controls }) {
     if (sent?.type === "editor:sent") {
       feedbackToSend = null;
       if (artKey) sentArtFeedback = artKey;
-      say(artKey ? "assetFeedbackSent" : "sent");
+      say(replacing ? "replaceSent" : artKey ? "assetFeedbackSent" : "sent");
     } else if (artKey) {
-      say("assetFeedbackFailed", { code: sent?.code ?? "NO_REPLY" });
+      say(replacing ? "replaceFailed" : "assetFeedbackFailed", { code: sent?.code ?? "NO_REPLY" });
     } else {
       sayError(SEND_ERROR_TEXT, "sendUnknown", sent?.code ?? "NO_REPLY");
     }
@@ -1259,7 +1312,9 @@ function updateLanguage(language) {
   renderPromptLabel();
   renderSaveTitle();
   for (const { button } of boundFields.values()) labelSaveField(button);
-  for (const { label, button } of artPrompts.values()) {
+  for (const entry of artPrompts.values()) {
+    if (entry.pick) { labelImageSource(entry); continue; }
+    const { label, button } = entry;
     if (label) label.textContent = t("assetPrompt");
     button.textContent = t("generateAsset");
   }
@@ -1272,7 +1327,7 @@ function updateLanguage(language) {
 
 window.addEventListener("message", (event) => {
   const data = event.data ?? {};
-  if ((data.type === "editor:fileContent" || data.type === "editor:error") && waiting.has(data.requestId)) {
+  if ((data.type === "editor:imagePicked" || data.type === "editor:fileContent" || data.type === "editor:error") && waiting.has(data.requestId)) {
     settle(data.requestId, data);
     return;
   }

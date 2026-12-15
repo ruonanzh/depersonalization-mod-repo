@@ -4,7 +4,7 @@ import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
 import { identifyStillImage, orientPixels } from "./still-image.ts";
 
 const pngSignature = Buffer.from("89504e470d0a1a0a", "hex");
-const imageLimit = 64 * 1024 * 1024;
+export const imageLimit = 64 * 1024 * 1024;
 const layouts: Record<number, { channels: number; depths: number[] }> = {
   0: { channels: 1, depths: [1, 2, 4, 8, 16] }, 2: { channels: 3, depths: [8, 16] },
   3: { channels: 1, depths: [1, 2, 4, 8] }, 4: { channels: 2, depths: [8, 16] },
@@ -23,16 +23,22 @@ function readPng(bytes: Buffer) {
   const passes = (interlace ? adam7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => {
     const count = Math.max(0, Math.ceil((height - y) / dy));
     const pixels = Math.max(0, Math.ceil((width - x) / dx));
-    return pixels ? { count, row: 1 + Math.ceil(pixels * depth * layout.channels / 8) } : { count: 0, row: 0 };
+    return { count: pixels ? count : 0, columns: pixels, row: 1 + Math.ceil(pixels * depth * layout.channels / 8) };
   });
   const size = passes.reduce((total, pass) => total + pass.row * pass.count, 0);
   if (size > imageLimit * 4) throw new Error("PNG_TOO_LARGE: The decoded PNG exceeds the editor's image limit.");
   const chunks: Buffer[] = [];
+  let key: Buffer | undefined;
   let ended = false, palette = false;
   for (let offset = 8; offset + 12 <= bytes.length;) {
     const length = bytes.readUInt32BE(offset), dataEnd = offset + 8 + length;
     if (dataEnd + 4 > bytes.length || crc32(bytes.subarray(offset + 4, dataEnd)) !== bytes.readUInt32BE(dataEnd)) throw bad();
     const name = bytes.toString("ascii", offset + 4, offset + 8);
+    if (name === "acTL" || name === "fcTL" || name === "fdAT") throw bad();
+    if (name === "tRNS") {
+      if (color === 3 ? length > 256 : ![0, 2].includes(color) || length !== layout.channels * 2) throw bad();
+      key = bytes.subarray(offset + 8, dataEnd);
+    }
     if (name === "PLTE" && !chunks.length && length > 0 && length <= 768 && length % 3 === 0) palette = true;
     if (name === "IDAT") chunks.push(bytes.subarray(offset + 8, dataEnd));
     offset = dataEnd + 4;
@@ -47,7 +53,7 @@ function readPng(bytes: Buffer) {
   for (const { count, row } of passes) {
     for (let y = 0; y < count; y++, offset += row) if (pixels[offset] > 4) throw bad();
   }
-  return { width, height, pixels };
+  return { width, height, pixels, passes, key, color, depth, channels: layout.channels };
 }
 
 export function pngInfo(bytes: Buffer) {
@@ -64,6 +70,52 @@ function paeth(left: number, above: number, diagonal: number) {
   return dl <= da && dl <= dd ? left : da <= dd ? above : diagonal;
 }
 
+function unfilter(pixels: Buffer, start: number, row: number, step: number, first: boolean) {
+  const filter = pixels[start];
+  if (!filter) return;
+  for (let i = start + 1; i < start + row; i++) {
+    const left = i > start + step ? pixels[i - step] : 0;
+    const above = first ? 0 : pixels[i - row];
+    const diagonal = !first && i > start + step ? pixels[i - row - step] : 0;
+    switch (filter) {
+      case 1: pixels[i] += left; break;
+      case 2: pixels[i] += above; break;
+      case 3: pixels[i] += (left + above) >> 1; break;
+      case 4: pixels[i] += paeth(left, above, diagonal); break;
+    }
+  }
+}
+
+export function pngHasTransparency(bytes: Buffer) {
+  const { pixels, passes, key, color, depth, channels } = readPng(bytes);
+  if (!key && color !== 4 && color !== 6) return false;
+  const step = Math.ceil(depth * channels / 8);
+  const max = (1 << depth) - 1;
+  let offset = 0;
+  for (const { count, columns, row } of passes) {
+    for (let y = 0; y < count; y++, offset += row) {
+      unfilter(pixels, offset, row, step, y === 0);
+      const start = offset + 1;
+      for (let x = 0; x < columns; x++) {
+        const pos = start + x * step;
+        if (!key) {
+          const end = pos + step;
+          if (pixels[end - 1] !== 255 || depth === 16 && pixels[end - 2] !== 255) return true;
+        } else if (color === 3 || depth < 8) {
+          const bit = x * depth;
+          const sample = (pixels[start + (bit >> 3)] >> (8 - depth - bit % 8)) & max;
+          if (color === 3 ? key[sample] < 255 : key.readUInt16BE() === sample) return true;
+        } else {
+          let c = 0;
+          while (c < channels && pixels.readUIntBE(pos + c * depth / 8, depth / 8) === key.readUInt16BE(c * 2)) c++;
+          if (c === channels) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function readRgbaPng(bytes: Buffer): RgbaPng | undefined {
   if (bytes[24] !== 8 || bytes[25] !== 6 || bytes[28] !== 0) return;
   const { width, height, pixels } = readPng(bytes);
@@ -71,22 +123,8 @@ export function readRgbaPng(bytes: Buffer): RgbaPng | undefined {
   const rgba = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const source = y * (stride + 1);
-    const target = y * stride;
-    const filter = pixels[source];
-    pixels.copy(rgba, target, source + 1, source + 1 + stride);
-    if (filter === 0) continue;
-    for (let x = 0; x < stride; x++) {
-      const i = target + x;
-      const left = x >= 4 ? rgba[i - 4] : 0;
-      const above = y > 0 ? rgba[i - stride] : 0;
-      const diagonal = y > 0 && x >= 4 ? rgba[i - stride - 4] : 0;
-      switch (filter) {
-        case 1: rgba[i] += left; break;
-        case 2: rgba[i] += above; break;
-        case 3: rgba[i] += (left + above) >> 1; break;
-        case 4: rgba[i] += paeth(left, above, diagonal); break;
-      }
-    }
+    unfilter(pixels, source, stride + 1, 4, y === 0);
+    pixels.copy(rgba, y * stride, source + 1, source + 1 + stride);
   }
   return { width, height, rgba };
 }
@@ -112,7 +150,7 @@ export function writeRgbaPng({ width, height, rgba }: RgbaPng) {
   return Buffer.concat([pngSignature, pngChunk("IHDR", header), pngChunk("IDAT", deflateSync(rows)), pngChunk("IEND", Buffer.alloc(0))]);
 }
 
-const conversionFailed = () => new Error(
+export const conversionFailed = () => new Error(
   "IMAGE_CONVERSION_FAILED: Unfake could not convert the source to a still PNG. Provide a valid PNG or another supported still image.");
 
 export async function preparePng(path: string, signal?: AbortSignal) {
@@ -120,7 +158,12 @@ export async function preparePng(path: string, signal?: AbortSignal) {
   const source = await stat(path);
   if (!source.isFile() || source.size > imageLimit)
     throw new Error("IMAGE_SOURCE_INVALID: Select a readable image file up to 64 MiB.");
-  const input = await readFile(path, { signal });
+  return preparePngBytes(await readFile(path, { signal }), signal);
+}
+
+export async function preparePngBytes(input: Buffer, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (input.length > imageLimit) throw new Error("IMAGE_SOURCE_INVALID: Select a readable image file up to 64 MiB.");
   if (input.subarray(0, 8).equals(pngSignature)) return { bytes: input, ...pngInfo(input), converted: false };
 
   const image = identifyStillImage(input);

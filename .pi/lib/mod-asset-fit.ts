@@ -1,0 +1,52 @@
+import { conversionFailed, imageLimit, pngHasTransparency, readRgbaPng, writeRgbaPng, type preparePng } from "./mod-asset-image.ts";
+import { planStaticAsset, type StaticAssetType } from "./static-asset-generation.ts";
+import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
+
+type Prepared = Awaited<ReturnType<typeof preparePng>>;
+
+async function decode(input: Prepared, factor: number, signal?: AbortSignal) {
+  const direct = factor === 1 && readRgbaPng(input.bytes);
+  if (direct) return direct;
+  // Normalize indexed, interlaced and other PNG layouts at scale 1.
+  const command = await findUnfake();
+  try {
+    const bytes = await runUnfake(command, input.bytes, { factor, maxOutputBytes: imageLimit }, signal);
+    const pixels = readRgbaPng(bytes);
+    if (pixels && pixels.width * factor === input.width && pixels.height * factor === input.height) return pixels;
+  } catch {
+    signal?.throwIfAborted();
+  }
+  throw conversionFailed();
+}
+
+function transparent(rgba: Buffer) {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return true;
+  return false;
+}
+
+export async function fitAssetPng(input: Prepared, assetType: StaticAssetType | undefined, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const originalSize = input.width + "x" + input.height;
+  const { width, height } = assetType && assetType !== "general" ? planStaticAsset(assetType).output : input;
+  const resized = width !== input.width || height !== input.height;
+  if (!resized) return { ...input, originalSize, resized, hasTransparency: pngHasTransparency(input.bytes) };
+  const ratio = Math.max(1, input.width / width, input.height / height);
+  const factor = Number.isInteger(ratio) && input.width % ratio === 0 && input.height % ratio === 0 ? ratio : 1;
+  const source = await decode(input, factor, signal);
+
+  const w = Math.max(1, Math.round(input.width / ratio));
+  const h = Math.max(1, Math.round(input.height / ratio));
+  const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
+  const rgba = Buffer.alloc(width * height * 4);
+  // Sample pixel centers like static-item-framing, without trimming the original margins.
+  for (let y = 0; y < h; y++) {
+    const sy = Math.floor((y + 0.5) * source.height / h);
+    for (let x = 0; x < w; x++) {
+      const sx = Math.floor((x + 0.5) * source.width / w);
+      const pixel = source.rgba.readUInt32BE((sy * source.width + sx) * 4);
+      rgba.writeUInt32BE(pixel, ((top + y) * width + left + x) * 4);
+    }
+  }
+  const bytes = writeRgbaPng({ width, height, rgba });
+  return { ...input, bytes, width, height, originalSize, resized, hasTransparency: transparent(rgba) };
+}

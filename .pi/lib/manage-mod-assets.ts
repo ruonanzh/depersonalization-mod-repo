@@ -6,7 +6,10 @@ import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room
 import { es3Document } from "./es3-document";
 import { parseEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
-import { pngInfo, preparePng } from "./mod-asset-image";
+import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
+import { downloadImage, isImageLink } from "./mod-asset-url";
+import { fitAssetPng } from "./mod-asset-fit";
+import type { StaticAssetType } from "./static-asset-generation";
 import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent, projectTree } from "./native-project";
 import { object } from "./room-design";
 
@@ -14,7 +17,7 @@ import { object } from "./room-design";
 type ImageSource = { sourcePath: string; candidate?: never } | { candidate: string; sourcePath?: never };
 type Operation =
   | { action: "list"; type?: number; key?: string }
-  | { action: "preview"; sourcePath: string }
+  | { action: "preview"; sourcePath: string; assetType?: StaticAssetType }
   | ({ action: "replace"; type: number; key: string; expectedHash?: string } & ImageSource)
   | ({ action: "register"; type: number; key: string } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
@@ -120,7 +123,7 @@ async function previewFile(parent: string, hash: string, create: boolean) {
 async function imageForWrite(cwd: string, parent: string, source: ImageSource, signal?: AbortSignal) {
   let hash = source.candidate;
   if (source.sourcePath !== undefined) {
-    if (hash !== undefined || !source.sourcePath?.trim())
+    if (hash !== undefined || !source.sourcePath?.trim() || isImageLink(source.sourcePath))
       throw new Error("ASSET_SOURCE_INVALID: Provide one image sourcePath.");
     const file = resolve(cwd, source.sourcePath);
     const match = /^asset-candidate-([a-f0-9]{64})\.png$/i.exec(basename(file));
@@ -175,13 +178,16 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   if (request.action === "preview") {
     const workspace = await realpath(cwd);
-    const { bytes, width, height, converted } = await preparePng(resolve(cwd, request.sourcePath), signal);
+    const input = isImageLink(request.sourcePath)
+      ? await preparePngBytes(await downloadImage(request.sourcePath, signal), signal)
+      : await preparePng(resolve(cwd, request.sourcePath), signal);
+    const { bytes, ...info } = await fitAssetPng(input, request.assetType, signal);
     const candidate = digest(bytes);
     const file = await previewFile(parent, candidate, true);
     const existing = await optionalBytes(file);
     if (!existing) await applyWrites([{ file, bytes }], signal);
     else if (!existing.equals(bytes)) throw new Error("ASSET_PREVIEW_CONFLICT: The preview file changed.");
-    return { candidate, previewPath: modRelative(workspace, file), width, height, converted };
+    return { candidate, previewPath: modRelative(workspace, file), ...info };
   }
 
   const root = join(parent, PROJECT_NAME);

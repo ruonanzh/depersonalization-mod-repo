@@ -56,7 +56,7 @@ const callbacks = new Map();
 const outgoing = [];
 const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readBlock, withBlock, siblingName,
+const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readControls, readBlock, withBlock, siblingName,
   syncFieldValues,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
@@ -746,7 +746,8 @@ const prompts = picker => mounted(picker.button).filter(el => el.tag === "textar
 const pickers = [...autoPickers, ...excluded];
 panel.querySelectorAll = selector => {
   const textareas = [explicitPrompt, ...pickers.flatMap(prompts)];
-  if (selector.includes("input[name]")) return [...pickers, ...textareas];
+  if (selector.includes("input[name]")) return [...pickers, ...textareas,
+    ...pickers.flatMap(p => mounted(p.button)).filter(el => el.tag === "input")];
   return selector.includes("textarea[data-asset-prompt-for]") ? textareas : [];
 };
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
@@ -805,6 +806,53 @@ message({ type: "editor:saved", revision: "art-auto-v4", requestId: portraitWrit
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await savePortrait;
+message({ type: "editor:fileChanged" });
+await respond(originalPage, "art-auto-cleared");
+
+const sourceName = "assetSource." + autoSlots[0];
+const artNodes = mounted(npcPortrait.button);
+const ownImage = artNodes.find(el => el.getAttribute("name") === sourceName);
+assert.ok(ownImage, "a generatable portrait accepts a local or linked image");
+const choose = artNodes.find(el => el.getAttribute("data-pick-image") === autoSlots[0]);
+const replace = artNodes.find(el => el.getAttribute("data-replace-asset") === autoSlots[0]);
+assert.equal(replace.disabled, true);
+const failedPick = choose.listeners.get("click")();
+message({ type: "editor:error", code: "PICK_FAILED", requestId: outgoing.at(-1).requestId });
+await failedPick;
+assert.match(get("state").textContent, /picker|选择图片|選擇圖片/i);
+const localPath = 'D:/My Images/a " b.png';
+for (const path of [localPath, ""]) {
+  const picking = choose.listeners.get("click")();
+  const pick = outgoing.at(-1);
+  assert.equal(pick.type, "editor:pickImage");
+  message({ type: "editor:imagePicked", requestId: pick.requestId, path });
+  await picking;
+  assert.equal(ownImage.value, localPath);
+  assert.equal(outgoing.at(-1), pick);
+}
+assert.equal(replace.disabled, false);
+assert.equal(host.readControls()[sourceName], undefined, "ordinary feedback omits local paths");
+assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value);
+const replacing = replace.listeners.get("click")();
+const replacement = outgoing.at(-1);
+assert.equal(replacement.type, "editor:save");
+assert.deepEqual({ ...host.readBlock(replacement.data).controls }, { [sourceName]: localPath });
+message({ type: "editor:saved", revision: "art-auto-v5", requestId: replacement.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).text, '/dp-replace-asset "your_mods/Beacon/.preview/home.modpage.html" roleModel.NPC_900301.portrait character-art-design');
+const replaceCommand = outgoing.at(-1).text;
+message({ type: "editor:error", code: "AGENT_BUSY", requestId: outgoing.at(-1).requestId });
+await replacing;
+assert.match(get("state").textContent, /replac|替换|替換/i);
+assert.equal(replace.disabled, false);
+const beforeRetry = outgoing.length;
+const retryReplacement = replace.listeners.get("click")();
+assert.equal(outgoing.length, beforeRetry + 1);
+assert.equal(outgoing.at(-1).text, replaceCommand);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await retryReplacement;
+assert.match(get("state").textContent, /replac|替换|替換/i);
+assert.equal(replace.disabled, true);
 
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "art-auto-read-only");
@@ -847,6 +895,23 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   assert.equal(outgoing.at(-1).text, `/dp-generate-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await sending;
+
+  message({ type: "editor:fileChanged" });
+  await respond(originalPage, "target-cleared");
+  const group = mounted(manual?.button ?? select.button);
+  const path = group.find(el => el.getAttribute("name") === "assetSource." + slot);
+  const replaceButton = group.find(el => el.getAttribute("data-replace-asset") === slot);
+  path.value = "https://example.org/image.png?x=1&y=2";
+  input(path);
+  const replacing = replaceButton.listeners.get("click")();
+  const save = outgoing.at(-1);
+  assert.equal(save.type, "editor:save");
+  assert.deepEqual({ ...host.readBlock(save.data).controls }, { ["assetSource." + slot]: path.value });
+  message({ type: "editor:saved", revision: "target-v3", requestId: save.requestId });
+  await new Promise(setImmediate);
+  assert.equal(outgoing.at(-1).text, `/dp-replace-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
+  message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+  await replacing;
 }
 
 const coverPrompt = newArtPrompt("module/Old Shop/cover");
@@ -865,4 +930,9 @@ assert.ok(artTemplate.includes(".pi/skills/$3/SKILL.md"));
 assert.ok(pageSkill.includes("data-asset-skill"));
 assert.match(artTemplate, /等待玩家确认.*不登记.*不替换/);
 assert.ok(pageSkill.includes("/dp-generate-asset"));
+const replaceTemplate = read(".pi/prompts/dp-replace-asset.md");
+assert.match(replaceTemplate, /\$1.*pi-page-feedback.*assetSource\.\$2.*sourcePage/);
+assert.ok(replaceTemplate.includes(".pi/skills/$3/SKILL.md"));
+assert.match(replaceTemplate, /后续回复中确认.*previewPath/);
+assert.ok(pageSkill.includes("/dp-replace-asset"));
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

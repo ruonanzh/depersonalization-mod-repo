@@ -5,6 +5,14 @@ description: 绘制、重绘、预览或更换 NPC、调查员、伙伴的头像
 
 # 制作人物头像和静态立绘
 
+## 占位符
+
+调用 `generate_2d_asset` 前，替换示例中尖括号内的值。
+
+- `<mod_directory_name>`：当前会话绑定的模组目录名。例如目录为 `your_mods/night_train` 时，只填 `night_train`，保留示例中的 `your_mods/` 前缀。
+- `<player_reference_path>`：玩家参考图的实际路径。使用相对工作区根目录的路径或本机绝对路径。没有玩家参考图时，省略 `playerReference`。
+- `<目标>`：来源页 `assetPrompt.<目标>` 中的实际字段名，按原控件读取。
+
 ## 确定用途
 
 按玩家要求确定头像或静态立绘。用头像作参考也能画全身立绘。
@@ -15,8 +23,6 @@ description: 绘制、重绘、预览或更换 NPC、调查员、伙伴的头像
 沿用会话绑定的模组目录。只画图或只预览时，未绑定就用 `create_mod_folder` 绑定目录，无需创建工程或人物记录。生成图片前，游戏路径未知时用 `try_set_game_dir` 核实。
 
 ## 人物美术提示词示例
-
-调用 `generate_2d_asset` 前，把 `your_mods/<mod_directory_name>` 换成会话绑定的模组目录，把 `<player_reference_path>` 换成玩家图片的实际路径。
 
 | 参数 | 静态立绘 | 头像 |
 | --- | --- | --- |

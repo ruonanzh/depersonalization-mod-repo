@@ -181,6 +181,41 @@ button:disabled {
   }
 }
 
+#page .asset-editor-panel {
+  min-inline-size: 0;
+  padding: clamp(10px, 3vw, 16px);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+#page .asset-editor-panel > img[data-asset-field]:not([hidden]) {
+  display: block;
+  margin: 8px auto 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+#page .asset-editor-panel > select:has(+ button[data-save-field]) {
+  display: inline-block;
+  inline-size: calc(100% - 32px);
+  margin-inline-end: 8px;
+  vertical-align: middle;
+}
+
+#page .asset-editor-panel > select + button[data-save-field] {
+  vertical-align: middle;
+}
+
+#page .asset-editor-panel > .asset-prompt-group {
+  margin-block: 12px 0;
+}
+
+#page .asset-editor-panel .asset-prompt-group > label {
+  color: inherit;
+}
+
 #page .asset-prompt-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -228,6 +263,11 @@ button:disabled {
 #page button[data-generate-asset]:hover:not(:disabled),
 #page button[data-generate-asset]:focus-visible {
   border-color: var(--accent);
+}
+
+#page .asset-editor-panel button:where([data-field-dirty="false"], [data-generate-asset]) {
+  background: var(--bg);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }
 
 #page [data-map-x][data-map-y][data-map-outside="true"] {

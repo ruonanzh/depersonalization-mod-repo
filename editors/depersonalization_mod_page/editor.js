@@ -325,6 +325,23 @@ function mountAssetPrompts() {
     prompt.control.after(button);
     artPrompts.set(name, { ...prompt, button });
   }
+  for (const image of page.querySelectorAll("img[data-asset-field]")) {
+    const field = image.dataset.assetField;
+    const picker = boundFields.get(field)?.control;
+    const prompt = artPrompts.get(ART_PROMPT_PREFIX + field)?.control;
+    if (picker?.type !== "select-one" || !prompt) continue;
+    // Generated pages may nest the preview and picker in separate columns.
+    // Only frame a shared container dedicated to this one asset.
+    let panel = image.parentElement;
+    while (panel && panel !== page && (!panel.contains(picker) || !panel.contains(prompt))) {
+      panel = panel.parentElement;
+    }
+    if (!panel || panel === page || !panel.matches("div, section, figure, fieldset, article, li")) continue;
+    const elements = panel.querySelectorAll("img, input, select, textarea");
+    if (Array.from(elements).every(element => element === image || element === picker || element === prompt)) {
+      panel.classList.add("asset-editor-panel");
+    }
+  }
 }
 
 function rememberAssetPrompt(control) {

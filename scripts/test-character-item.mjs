@@ -73,15 +73,18 @@ test("NPC search joins a room alias to its scoped definition and separates model
   const { assets, project, run, write } = fixture(t);
   for (const [dir, name] of [[assets, "Builtin"], [join(project, "Config"), "Bundled"]]) {
     write(join(dir, "Game/Charator/5.txt"), { Data: { value: { CharacterId: 5, CharacterName: { InputText: name },
-      ModelPathReference: { Key: "Default" }, CharacterIconReference: { Key: "Head", ReferenceType: 1001 } } } });
+      RoleModeName: "Named", ModelPathReference: { Key: "Default" }, CharacterIconReference: { Key: "Unused", ReferenceType: 1001 } } } });
   }
   write(join(project, "Config/GameModules/M/Room/Office.txt"), { Room: { value: { RoomKey: "Office" } },
     Design: { value: { name: "Curator", components: [{ __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 5,
       RoleKey: "Keeper", ModelRes: { Key: "RoomModel" }, OverrideModelName: "Custom" }] } } });
+  write(join(project, "Config/Game/RoleModel/record.txt"), { Data: { value: { ModelName: "Named",
+    HeadIcons: [{ Type: 0, IconResference: { ReferenceType: 1001, Key: "Head" } }] } } });
   write(join(project, "Config/Game/RoleModel/CUSTOM.txt"), { Data: { value: { ModelName: "Custom",
     AnimationList: [{ Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "Idle1" } }] }] } } });
   const [result] = (await run("character", "curator")).candidates;
   assert.equal(result.name, "Bundled");
+  assert.equal(result.model.key, "Named");
   assert.equal(result.portraitKey, "Head");
   assert.equal(result.places[0].modelKey, "RoomModel");
   assert.equal(result.places[0].model.key, "Custom");

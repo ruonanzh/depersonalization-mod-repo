@@ -257,6 +257,7 @@ async function showPage(name, status, readBound = false) {
       if (isAssetField(field)) fieldEdits.saved[field] = value;
     }
   }
+  mountRolePage({ ...fieldEdits.saved, ...activeEdits.saved });
   mountFieldButtons(fieldEdits, fieldRequest);
   mountAssetPrompts();
   applyControls(block.controls);
@@ -484,7 +485,7 @@ function syncFieldValues(edits) {
 }
 
 function isAssetField(field) {
-  return (MODULE_FIELD.test(field) && field.endsWith("/cover")) ||
+  return ROLE_PORTRAIT.test(field) || (MODULE_FIELD.test(field) && field.endsWith("/cover")) ||
     (BOUND_FIELD.test(field) && /\.(?:portrait|model)$/.test(field)) ||
     ((ITEM_FIELD.test(field) || MAGIC_FIELD.test(field)) && field.endsWith(".icon"));
 }
@@ -499,7 +500,128 @@ function setAssetPreview(image, url) {
   }
 }
 
+// Only mount controls for the model selected in the saved NPC record.
+// Detached alternatives must never contribute prompts or submitted values.
+function mountRolePage(saved) {
+  for (const container of page.querySelectorAll("main[data-role-id]")) {
+    const id = container.dataset?.roleId;
+    if (!id) continue;
+    const field = `npc.${id}.model`;
+    const key = saved[field] ?? container.dataset.roleCurrent;
+    const from = key === "NPC_" + id && saved[`npc.${id}.copySource`];
+    const panels = [...container.querySelectorAll("[data-role-view]")];
+    const panel = panels.find(el => el.dataset.roleView === key) ||
+      (from && panels.find(el => el.dataset.roleView === from));
+    for (const item of panels) if (item !== panel) item.remove();
+    const missing = container.querySelector("[data-role-missing]");
+    if (missing) missing.hidden = !!panel;
+    if (!panel) continue;
+    panel.hidden = false;
+    const label = (selector, value) => {
+      const node = panel.querySelector(selector);
+      if (node) node.textContent = value;
+    };
+    if (key !== panel.dataset.roleView) {
+      label("[data-role-origin]", "工程 · 独立外观");
+      label("[data-role-code]", key);
+      panel.querySelector("[data-role-readonly]")?.remove();
+      const template = panel.querySelector("template[data-role-readonly-picker]");
+      const picker = template?.content.querySelector("select[data-role-picker]");
+      if (picker) template.replaceWith(picker);
+      const binding = "roleModel." + encodeURIComponent(key) + ".portrait";
+      const select = panel.querySelector("select[data-role-picker]");
+      if (select) select.name = binding;
+      const preview = panel.querySelector("img[data-asset-field]");
+      if (preview) preview.dataset.assetField = binding;
+    }
+    // Another NPC sharing this model can have a different set of suggested portraits.
+    const control = panel.querySelector("select[data-role-picker]");
+    const chosen = control && saved[control.name];
+    if (chosen && !Array.from(control.options).some(option => option.value === chosen)) {
+      const doc = new DOMParser().parseFromString(source, "text/html");
+      const savedImage = roleIconOptions(doc).get(chosen);
+      if (savedImage) {
+        const option = document.createElement("option");
+        option.value = chosen;
+        option.textContent = chosen;
+        option.dataset.assetPreview = savedImage;
+        control.append(option);
+      }
+    }
+    let usage;
+    try { usage = JSON.parse(container.dataset.roleUsage); } catch { continue; }
+    if (!Array.isArray(usage?.users) || !Array.isArray(usage.rooms)) continue;
+    const byId = new Map();
+    const names = [];
+    for (const user of usage.users) {
+      if (!user) continue;
+      const model = saved[`npc.${user.id}.model`] ?? user.model;
+      byId.set(user.id, { ...user, original: user.model, model });
+      if (model === key) names.push(saved[`npc.${user.id}.name`] ?? user.name);
+    }
+    const rooms = usage.rooms.filter(room => {
+      if (!room || room.ref === null) return false;
+      const owner = byId.get(room.id);
+      return (room.ref && room.ref !== owner?.original ? room.ref : owner?.model) === key;
+    });
+    if (saved[`npc.${id}.name`]) label("[data-role-name]", saved[`npc.${id}.name`]);
+    label("[data-role-users]", names.join("、") || "暂无");
+    label("[data-role-rooms]", rooms.map(room => room.label).join("、") || "暂无");
+    const warning = panel.querySelector("[data-role-warning]");
+    if (warning) warning.hidden = names.length < 2 || !!panel.querySelector("[data-role-readonly]");
+  }
+}
+
+function roleIconOptions(root) {
+  const icons = new Map();
+  for (const template of root.querySelectorAll("template[data-role-icons]")) {
+    for (const option of template.content?.querySelectorAll("option") ?? []) {
+      if (PNG_DATA_URL.test(option.dataset.assetPreview ?? "")) icons.set(option.value, option.dataset.assetPreview);
+    }
+  }
+  return icons;
+}
+
+function refreshRoleCards() {
+  const icons = roleIconOptions(page);
+  for (const card of page.querySelectorAll("[data-role-card]")) {
+    const field = card.dataset?.roleCard;
+    const item = boundFields.get(field);
+    if (!item) continue;
+    const select = item.control;
+    const options = Array.from(select.options);
+    const clone = select.querySelector("[data-role-private]");
+    const from = savedAssetFields[field.replace(/\.model$/, ".copySource")];
+    const original = options.find(option => option.value === from);
+    if (clone && original) {
+      clone.hidden = clone.disabled = false;
+      clone.dataset.assetPreview = original.dataset.assetPreview || "";
+      clone.dataset.headPreview = original.dataset.headPreview || "";
+      clone.dataset.rolePortrait = "roleModel." + clone.value + ".portrait";
+      if (item.expectedValue === clone.value && !select.value) select.value = clone.value;
+    }
+    const option = select.selectedOptions[0];
+    const button = card.querySelector("[data-role-copy]");
+    if (button) {
+      button.hidden = !!from;
+      button.disabled = !writable || !clone || !option?.dataset.rolePortrait || item.expectedValue !== select.value;
+      button.onclick = () => {
+        if (saving || page.inert || button.disabled) return;
+        select.value = clone.value;
+        refreshFieldSaveButton(item);
+        void saveField(field, true);
+      };
+    }
+    const head = card.querySelector("img[data-role-head]");
+    if (!head) continue;
+    const portrait = savedAssetFields[option?.dataset.rolePortrait];
+    const url = portrait === undefined ? option?.dataset.headPreview : icons.get(portrait);
+    setAssetPreview(head, url);
+  }
+}
+
 function refreshAssetPreviews() {
+  refreshRoleCards();
   const readOnlyOptions = new Map(Array.from(page.querySelectorAll("template[data-asset-options]"), template =>
     [template.dataset.assetOptions, template.content.querySelectorAll("option[data-asset-preview]")]));
   for (const image of page.querySelectorAll("img[data-asset-field]")) {
@@ -937,7 +1059,7 @@ function relativePagePath() {
   return /(?:^|\/)(your_mods\/(?!\.{1,2}\/)[^/\r\n]+\/\.preview\/[^/\r\n]+\.modpage\.html)$/i.exec(pagePath.replace(/\\/g, "/"))?.[1];
 }
 
-async function saveField(field) {
+async function saveField(field, copyModel = false) {
   if (saving || !writable || page.inert) return;
   const relativePath = relativePagePath();
   if (!relativePath) { say("writeDenied"); return; }
@@ -945,6 +1067,7 @@ async function saveField(field) {
   const edits = readFieldEdits(source);
   const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
   const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
+  if (copyModel || item.control.selectedOptions?.[0]?.matches?.("[data-role-private][hidden]")) change.copyModel = true;
   if (pending && (pending.id === sentFieldId || (pending.sourcePage ?? "") !== shownSibling || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
     say("fieldPending");
@@ -1022,7 +1145,7 @@ function assetSkill(target, control) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
     if (skill === "character-art-design" || skill === "asset-design") return skill;
   }
-  return /^(?:npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
+  return /^(?:roleModel|npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
 }
 
 async function submitAssetPrompt(name) {

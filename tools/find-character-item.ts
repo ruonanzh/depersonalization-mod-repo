@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
+import { defaultHead, modelKey } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { candidateSheet } from "./candidate-sheet.ts";
@@ -46,10 +47,10 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
       const name = (character ? row.CharacterName : row.ItemName)?.InputText;
       const description = (character ? row.CharacterDes : row.ItemDes)?.InputText;
       const ref = character ? row.ModelPathReference : row.IconPathReference;
-      const key = ref?.Key || (character ? row.RoleModeName : row.IconPath?.split("/").pop());
+      const key = character ? modelKey(row) : ref?.Key || row.IconPath?.split("/").pop();
       const rank = Math.max(score(id, name, key) * 3, score(description));
       entries.set(root + ":" + id, { root, file: fromAssets(file), id, name, description, rank,
-        ref, key, portrait: row.CharacterIconReference, legacyIconPath: row.IconPath,
+        ref, key, legacyIconPath: row.IconPath,
         itemType: row.ItemType, effect: row.ItemEffectDes?.InputText, places: [] });
     }
   }
@@ -123,7 +124,7 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
       const index = new Map();
       for (const file of tableFiles(join(root, "Game/RoleModel"))) {
         const data = read(file)?.Data?.value;
-        if (data?.ModelName) index.set(data.ModelName, { file: fromAssets(file),
+        if (data?.ModelName) index.set(data.ModelName, { file: fromAssets(file), portrait: defaultHead(data)?.IconResference,
           idle: data.AnimationList?.find(anim => anim.Key === "idle")?.SpriteDatas?.[0]?.AnimSprite });
       }
       models.set(root, index);
@@ -146,8 +147,9 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
       const places = (matchingPlaces.length ? matchingPlaces : e.places)
         .sort((a, b) => b.rank - a.rank).slice(0, 4).map(({ root, rank, ...p }) => ({
           ...p, model: appearance(root, p.overrideName || p.modelKey || (p.serializedModel ? null : e.key)) }));
-      return { ...result, model: appearance(e.root, e.key), portraitKey: e.portrait?.Key,
-        portraitPreview: catalog.find(e.root, e.portrait), appearances: e.places.length, places };
+      const portrait = model(e.root, e.key)?.portrait;
+      return { ...result, model: appearance(e.root, e.key), portraitKey: portrait?.Key,
+        portraitPreview: catalog.find(e.root, portrait), appearances: e.places.length, places };
     }
     const legacyType = e.legacyIconPath?.includes("/Item/") ? 1004 :
       e.legacyIconPath?.includes("/BattleSkill/") ? 1006 : undefined;

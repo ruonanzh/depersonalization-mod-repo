@@ -2,6 +2,7 @@ import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
+import { defaultPortrait, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -11,7 +12,7 @@ import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { npcPortraitSlotType, resolveEditorTexture, resourceRegistration } = await import("../.pi/lib/editor-assets.ts");
+const { resolveEditorTexture, resourceRegistration } = await import("../.pi/lib/editor-assets.ts");
 hooks.deregister();
 
 const profiles = {
@@ -45,7 +46,7 @@ function pngFile(file) {
   }
 }
 
-export async function characterArt(filename, streamingAssets, roomFilename, portraitKeys = []) {
+export async function characterArt(filename, streamingAssets, roomFilename, portraitKeys = [], modelKeys = []) {
   const file = resolve(filename);
   const dir = dirname(file), profile = profiles[basename(dir)];
   if (!profile || basename(dirname(dir)) !== "Game" || !/^\d+\.txt$/.test(basename(file)))
@@ -98,7 +99,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
         const exact = join(dir, key + ".txt");
         const ordered = files.includes(exact) ? [exact, ...files.filter(file => file !== exact)] : files;
         for (const file of ordered) {
-          const model = readConfig(file)?.Data?.value;
+          const model = roleModelData(readConfig(file)?.Data);
           if (model?.ModelName !== key) continue;
           match = { root, file, model };
           break;
@@ -142,15 +143,38 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   const modelRef = () => refSlot(row, profile.model);
   const modelName = () => slot(profile.named, row[profile.named], null);
   const profileModel = modelName();
-  const portrait = await locateTexture(refSlot(row, profile.portrait));
+  const npc = profile.kind === "npc";
+  const model = await modelArt(profileModel.key ? profileModel : modelRef(), npc || !!profileModel.key);
+  const modelOptions = [];
+  const legacyPortrait = npc ? refSlot(row, profile.portrait).key : null;
+  const candidates = new Map();
+  async function headIcon(key) {
+    if (!candidates.has(key)) candidates.set(key, await locateTexture(slot("IconResference", key, 1001)));
+    return candidates.get(key);
+  }
+  if (npc) {
+    for (const key of new Set([modelKey(row), ...modelKeys])) {
+      if (!key) continue;
+      const found = findModelConfig(key);
+      if (!found) continue;
+      const art = key === model.key ? model : await modelArt(slot("RoleModeName", key, null), true);
+      const portrait = await headIcon(defaultPortrait(found.model));
+      const expressions = [];
+      for (const head of found.model.HeadIcons ?? []) {
+        if (head.Type !== 0 && head.IconResference?.Key)
+          expressions.push({ type: head.Type, image: await headIcon(head.IconResference.Key) });
+      }
+      modelOptions.push({ model: art, portrait, field: rolePortraitField(key), expressions, speaker: found.model.Speaker });
+    }
+  }
+  const portrait = npc ? await headIcon(defaultPortrait(findModelConfig(model.key || "")?.model))
+    : await locateTexture(refSlot(row, profile.portrait));
   const portraitOptions = portrait.key ? [portrait] : [];
-  const optionType = profile.kind === "npc" ? npcPortraitSlotType(portrait.type, portrait.key) : portrait.type;
-  for (const key of new Set(portraitKeys)) {
-    if (key === portrait.key) continue;
-    const option = await locateTexture(slot(portrait.field, key, optionType));
+  for (const key of new Set([...portraitKeys, legacyPortrait, ...modelOptions.map(entry => entry.portrait.key)])) {
+    if (!key || key === portrait.key) continue;
+    const option = npc ? await headIcon(key) : await locateTexture(slot(portrait.field, key, portrait.type));
     if (option.source) portraitOptions.push(option);
   }
-  const model = await modelArt(profileModel.key ? profileModel : modelRef(), !!profileModel.key);
   const roomInstances = [];
   if (roomFile) {
     const room = readConfig(roomFile);
@@ -186,6 +210,8 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     return asset;
   }
   return { kind: profile.kind, id, name: row.Name ?? row.CharacterName?.InputText ?? "", portrait: finish(portrait),
+    ...(npc && { legacyPortrait, modelOptions: modelOptions.map(entry => ({ ...entry, model: finish(entry.model),
+      portrait: finish(entry.portrait), expressions: entry.expressions.map(e => ({ ...e, image: finish(e.image) })) })) }),
     portraitOptions: portraitOptions.map(finish), model: finish(model),
     roomInstances: roomInstances.map(entry => ({ ...entry, model: finish(entry.model) })) };
 }
@@ -193,19 +219,20 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
 if (import.meta.main) {
   const [file, ...args] = process.argv.slice(2);
   function usage() {
-    console.error("Usage: node tools/list-character-art.mjs <Game/Charator|Game/CharacterCreation|Game/PartnerData/record.txt> [StreamingAssets] [--room <room.txt>] [--portrait <key>]...");
+    console.error("Usage: node tools/list-character-art.mjs <Game/Charator|Game/CharacterCreation|Game/PartnerData/record.txt> [StreamingAssets] [--room <room.txt>] [--portrait <key>]... [--model <name>]...");
     process.exit(1);
   }
   if (!file) usage();
   const game = args[0] && !args[0].startsWith("--") ? args.shift() : undefined;
   let room;
-  const portraitKeys = [];
+  const portraitKeys = [], modelKeys = [];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index], value = args[index + 1];
     if (!value || value.startsWith("--")) usage();
     if (flag === "--room" && !room) room = value;
+    else if (flag === "--model") modelKeys.push(value);
     else if (flag === "--portrait") portraitKeys.push(value);
     else usage();
   }
-  console.log(JSON.stringify(await characterArt(file, game, room, portraitKeys), null, 2));
+  console.log(JSON.stringify(await characterArt(file, game, room, portraitKeys, modelKeys), null, 2));
 }

@@ -68,19 +68,33 @@ test("links to an existing independent editor must work as same-directory docume
   assert.deepEqual(await checkDeliveryPages(parent, changes(room), summary), []);
 });
 
-test("NPC portrait bindings accept a single selector and keep models read-only", async t => {
+test("NPC model bindings accept a single selector and reject obsolete portrait writes", async t => {
   const { parent, page, record } = await workspace(t);
   await record(npc, { CharacterId: 937105 });
-  const field = "npc.937105.portrait";
+  const field = "npc.937105.model";
   const selector = `<select name="${field}" data-field-binding></select>`;
   await page(summary, selector);
   assert.deepEqual(await checkDeliveryPages(parent, changes(npc), summary), []);
-  for (const html of [control(field), selector.replace("<select ", "<select multiple "), selector.replace(".portrait", ".model")]) {
+  for (const html of [control(field), selector.replace("<select ", "<select multiple "), selector.replace(".model", ".portrait")]) {
     await page(summary, html);
     assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
-      { kind: "binding-invalid", path: html.includes(".model") ? "npc.937105.model" : field, page: summary },
+      { kind: "binding-invalid", path: html.includes(".portrait") ? "npc.937105.portrait" : field, page: summary },
     ]);
   }
+});
+
+test("a linked portrait selector resolves the model name independently of its filename", async t => {
+  const { parent, page, record } = await workspace(t);
+  await record(npc, { CharacterId: 937105, RoleModeName: "裁缝" });
+  await record("Game/RoleModel/CAIFENG.txt", { __type: "RoleModelData,Assembly-CSharp", ModelName: "裁缝", HeadIcons: [] });
+  await page(summary, '<a href="look.modpage.html">Look</a><select name="npc.937105.model" data-field-binding></select>');
+  const field = "roleModel." + encodeURIComponent("裁缝") + ".portrait";
+  await page("look.modpage.html", back + `<select name="${field}" data-field-binding></select>`);
+  assert.deepEqual(await checkDeliveryPages(parent, changes(npc), summary), []);
+  await page("look.modpage.html", back + '<select name="roleModel.Unknown.portrait" data-field-binding></select>');
+  assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+    { kind: "binding-invalid", path: "roleModel.Unknown.portrait", page: "look.modpage.html" },
+  ]);
 });
 
 test("bound fields survive ordinary quoted HTML but not comments, scripts or literal text", async t => {

@@ -13,6 +13,7 @@ import { shopDefinitions } from "./apply-shop-fields";
 import { isGeneratedRoomTextField, textRoomFields } from "./apply-text-room-fields";
 import { traitDefinitions } from "./apply-trait-fields";
 import { parseEs3 } from "./es3";
+import { roleModelData, rolePortraitField } from "./role-model";
 import { isSafeSegment } from "./native-project";
 import { loadTextParserConfig, type TextParserConfigData } from "./native-text-parser";
 
@@ -30,7 +31,7 @@ const lists = {
 };
 
 const profiles = {
-  npc: { table: "Charator", slots: ["name", "description", "portrait"] },
+  npc: { table: "Charator", slots: ["name", "description", "model"] },
   investigator: { table: "CharacterCreation", slots: ["name", "portrait", "model"] },
   partner: { table: "PartnerData", slots: ["name", "description", "portrait", "defaultUnlock", "endings"] },
 };
@@ -112,6 +113,12 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
   async function owner(field: string, acceptUnverifiedGenerated = false): Promise<string | undefined> {
     signal?.throwIfAborted();
     const [kind, segment, leaf] = field.split("/");
+    if (field.startsWith("roleModel.")) {
+      return tableOwner(field, "roleModel", "RoleModel", source => {
+        const model = roleModelData(parseEs3(source)?.Data);
+        return model ? [{ field: rolePortraitField(String(model.ModelName)) }] : [];
+      });
+    }
     const dotBinding = /^(\w+)\.(0|-?[1-9]\d{0,9})\.(.+)$/.exec(field);
     const [, type, id, slot] = dotBinding ?? [];
     if (type && Number.isInteger(Number(id)) && Number(id) >= -2147483648 && Number(id) <= 2147483647) {

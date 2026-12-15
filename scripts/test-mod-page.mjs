@@ -733,14 +733,14 @@ assert.equal(secondPrompt.button.disabled, true);
 
 // The page supplies only the selectors. Check controls mounted next to each
 // save button, including the existing explicit prompt on one older card.
-const autoSlots = ["npc.900301.portrait", "partner.720103.portrait", "investigator.420.portrait",
+const autoSlots = ["roleModel.NPC_900301.portrait", "partner.720103.portrait", "investigator.420.portrait",
   "item.720101.icon", "magic.512.icon", coverField];
 const picker = field => ({ ...makeField(field, ""), type: "select-one" });
 const autoPickers = autoSlots.map(picker);
-const explicitSlot = "npc.900302.portrait";
+const explicitSlot = "roleModel.NPC_900302.portrait";
 const explicitPrompt = newArtPrompt(explicitSlot);
 const excluded = [picker("investigator.420.model"), picker("npc.900304.model"),
-  { ...picker("npc.900305.portrait"), disabled: true }, picker(explicitSlot)];
+  { ...picker("roleModel.NPC_900305.portrait"), disabled: true }, picker(explicitSlot)];
 const mounted = element => element ? [element, ...element.children.flatMap(mounted), ...element.following.flatMap(mounted)] : [];
 const prompts = picker => mounted(picker.button).filter(el => el.tag === "textarea");
 const pickers = [...autoPickers, ...excluded];
@@ -783,11 +783,11 @@ assert.equal(generate.disabled, false);
 const autoSend = generate.listeners.get("click")();
 const autoWrite = outgoing.at(-1);
 assert.equal(autoWrite.type, "editor:save");
-assert.deepEqual({ ...host.readBlock(autoWrite.data).controls }, { "assetPrompt.npc.900301.portrait": autoPrompt.value });
+assert.deepEqual({ ...host.readBlock(autoWrite.data).controls }, { "assetPrompt.roleModel.NPC_900301.portrait": autoPrompt.value });
 assert.ok(!autoWrite.data.includes("pi-field-edits"));
 message({ type: "editor:saved", revision: "art-auto-v2", requestId: autoWrite.requestId });
 await new Promise(setImmediate);
-assert.equal(outgoing.at(-1).text, '/dp-generate-asset "your_mods/Beacon/.preview/home.modpage.html" npc.900301.portrait character-art-design');
+assert.equal(outgoing.at(-1).text, '/dp-generate-asset "your_mods/Beacon/.preview/home.modpage.html" roleModel.NPC_900301.portrait character-art-design');
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await autoSend;
 assert.equal(generate.disabled, true);
@@ -825,7 +825,7 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["item.720101.icon", characterArt, null, characterArt],
   ["item.720101.icon", characterArt, generalArt, generalArt],
   ["item.720101.icon", characterArt, "../mod-page", characterArt],
-  ["npc.900301.portrait", "untrusted", null, characterArt],
+  ["roleModel.NPC_900301.portrait", "untrusted", null, characterArt],
 ]) {
   const select = pickerSkill === null ? null : withSkill(picker(slot), pickerSkill);
   const manual = promptSkill === null ? null : withSkill(newArtPrompt(slot), promptSkill);

@@ -11,6 +11,7 @@ import { isMagicField, planMagicFields } from "./apply-magic-fields";
 import { isModuleField, planModuleFields } from "./apply-module-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
+import { isRoleField, planRoleFields } from "./apply-role-model-fields";
 import { isQuestField, planQuestFields } from "./apply-quest-fields";
 import { isShopField, planShopFields } from "./apply-shop-fields";
 import { isGeneratedRoomTextField, isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
@@ -160,14 +161,16 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const battle = isBattleField(firstField);
       const trait = isTraitField(firstField);
       const magic = isMagicField(firstField);
-      const allowsSibling = textRoom || areaMap || quest || module || career || catalogText || eventText || item || shop || battle || trait || magic;
+      const role = isRoleField(firstField);
+      const allowsSibling = role || textRoom || areaMap || quest || module || career || catalogText || eventText || item || shop || battle || trait || magic;
       if (state.sourcePage !== undefined && (!allowsSibling || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const generated = (eventText || textRoom) && state.changes.some(change =>
         eventText ? isGeneratedEventTextField(change?.field) : isGeneratedRoomTextField(change?.field));
       const parser = game?.ok && generated
         ? await loadTextParserConfig(game.streamingAssets) : undefined;
-      const plan = textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
+      const plan = role ? await planRoleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)
         : module ? await planModuleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)

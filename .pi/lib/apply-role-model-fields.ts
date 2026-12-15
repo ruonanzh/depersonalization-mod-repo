@@ -1,0 +1,151 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
+import type { ProfileFieldChange } from "./apply-profile-fields";
+import type { Write } from "./copy-room";
+import { npcPortraitSlotType, resolveEditorTexture } from "./editor-assets";
+import { type Es3PropertyRanges, parseEs3, quoteEs3String } from "./es3";
+import { configDir, PROJECT_NAME } from "./native-project";
+import { object } from "./room-design";
+import { defaultHead, defaultPortrait, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
+
+const modelBinding = /^npc\.(0|[1-9]\d{0,9})\.model$/;
+export function isRoleField(field: unknown): boolean {
+  return typeof field === "string" && (modelBinding.test(field) || /^roleModel\.[^/\\\s]+\.portrait$/.test(field));
+}
+
+// Patch only ES3 value spans. Stringifying the document loses unquoted dictionary keys and Int64 references.
+async function document(file: string) {
+  const previous = await readFile(file);
+  const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
+  const objects = new WeakMap<object, [number, number]>();
+  const properties: Es3PropertyRanges = new WeakMap();
+  const doc = parseEs3(source, undefined, objects, properties);
+  if (!doc) throw new Error("NPC_RECORD_INVALID");
+  const patches: { start: number; end: number; value: string }[] = [];
+  function set(row: object, key: string, value: string) {
+    const span = properties.get(row)?.get(key);
+    if (span) patches.push({ start: span[0], end: span[1], value });
+    else {
+      const range = objects.get(row);
+      if (!range) throw new Error("NPC_FIELD_MISSING");
+      const start = range[1] - 1;
+      patches.push({ start, end: start, value: (Object.keys(row).length ? "," : "") + quoteEs3String(key) + ":" + value });
+    }
+  }
+  function write(dataOnly = false): Write {
+    let text = source;
+    for (const patch of patches.sort((a, b) => b.start - a.start))
+      text = text.slice(0, patch.start) + patch.value + text.slice(patch.end);
+    if (dataOnly) {
+      const span = properties.get(doc!)?.get("Data");
+      if (!span) throw new Error("NPC_FIELD_MISSING");
+      text = '{"Data":' + text.slice(span[0], span[1] + text.length - source.length) + "}\n";
+    }
+    return { file, previous, bytes: Buffer.from(text) };
+  }
+  return { doc, source, properties, set, write, patches };
+}
+
+async function findModel(root: string, paths: Set<string>, matches: (name: string) => boolean, originals: string[]) {
+  const folder = configDir + "/Game/RoleModel/";
+  const projectFiles = [...paths].filter(path => path.startsWith(folder) && /^[^/]+\.txt$/.test(path.slice(folder.length)));
+  for (const config of [join(root, configDir), ...originals]) {
+    const local = config === join(root, configDir);
+    const files = local ? projectFiles.map(file => join(root, file)) : tableFiles(join(config, "Game/RoleModel"));
+    let found;
+    for (const file of files) {
+      const data = await document(file);
+      const row = roleModelData(data.doc.Data);
+      if (!row || !matches(String(row.ModelName))) continue;
+      if (found) throw new Error("NPC_FIELD_CONFLICT");
+      found = { ...data, row, local };
+    }
+    if (found) return found;
+  }
+  throw new Error("NPC_RESOURCE_NOT_FOUND");
+}
+
+type Model = Awaited<ReturnType<typeof findModel>>;
+function updateDefault(model: Model, key: string) {
+  const head = defaultHead(model.row);
+  const ref = object(head?.IconResference);
+  const value = `{"ReferenceType":1001,"Key":${quoteEs3String(key)}}`;
+  if (ref) {
+    if (!npcPortraitSlotType(ref.ReferenceType, ref.Key)) throw new Error("NPC_RESOURCE_NOT_FOUND");
+    if (ref.ReferenceType !== 1001) model.set(ref, "ReferenceType", "1001");
+    model.set(ref, "Key", quoteEs3String(key));
+  } else if (head) model.set(head, "IconResference", value);
+  else {
+    const list = model.row.HeadIcons;
+    if (list != null && !Array.isArray(list)) throw new Error("NPC_RECORD_INVALID");
+    const record = `{"Type":0,"Offset":{"x":0,"y":0},"Icon":null,"IconResference":${value}}`;
+    const span = model.properties.get(model.row)?.get("HeadIcons");
+    const prefix = span && list?.length ? model.source.slice(span[0], span[1] - 1) + "," : "[";
+    model.set(model.row, "HeadIcons", prefix + record + "]");
+  }
+  const write = model.write();
+  if (defaultPortrait(roleModelData(parseEs3(write.bytes.toString())?.Data)) !== key) throw new Error("NPC_VALIDATION_FAILED");
+  return write;
+}
+
+async function inheritRooms(root: string, paths: Set<string>, id: number, old: string, writes: Write[]) {
+  if (!old) return;
+  for (const path of paths) {
+    if (!path.startsWith(configDir + "/GameModules/") || !/\/Room\/[^/]+\.txt$/.test(path)) continue;
+    const room = await document(join(root, path));
+    visitRoomNpcs(object(room.doc.Design)?.value, row => {
+      if (row.RoleConfigId !== id || roomModel(row) !== old) return;
+      const prefab = object(row.ModelRes);
+      // A second, distinct reference may be an intentional scene override.
+      if (prefab?.Key && prefab.Key !== old) return;
+      if (row.OverrideModelName === old) room.set(row, "OverrideModelName", "null");
+      if (prefab?.Key === old) room.set(prefab, "Key", "null");
+    });
+    if (room.patches.length) writes.push(room.write());
+  }
+}
+
+export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
+  const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean };
+  if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) ||
+      typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || !c.newValue || c.newValue.length > 1024 ||
+      /[\x00-\x1f\ud800-\udfff]/u.test(c.newValue)) throw new Error("INVALID_NPC_FIELDS");
+  const root = join(parent, PROJECT_NAME);
+  const originals = game ? shippedConfigs(game) : [];
+  const writes: Write[] = [];
+  const result = [{ field: c.field, after: c.newValue }];
+  const id = modelBinding.exec(c.field)?.[1];
+  if (id) {
+    const path = `${configDir}/Game/Charator/${id}.txt`;
+    if (!paths.has(path)) throw new Error("NPC_RECORD_NOT_FOUND");
+    const npc = await document(join(root, path));
+    const data = object(npc.doc.Data);
+    const row = object(data?.value);
+    if (!row || row.CharacterId !== Number(id) || (row.__type ?? data?.__type) !== "MOD.CharacterData,Assembly-CSharp")
+      throw new Error("INVALID_NPC_RECORD");
+    const old = modelKey(row);
+    if (old !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
+    const wanted = c.copyModel === true ? old : c.newValue;
+    const model = await findModel(root, paths, name => name === wanted || (c.copyModel === true && name === c.newValue), originals);
+    if (c.copyModel === true) {
+      if (c.newValue !== "NPC_" + id || old === c.newValue || model.row.ModelName !== old)
+        throw new Error("NPC_FIELD_CONFLICT");
+      model.set(model.row, "ModelName", quoteEs3String(c.newValue));
+      const copy = model.write(true);
+      if (roleModelData(parseEs3(copy.bytes.toString())?.Data)?.ModelName !== c.newValue) throw new Error("NPC_VALIDATION_FAILED");
+      writes.push({ file: join(root, configDir, "Game/RoleModel", c.newValue + ".txt"), bytes: copy.bytes });
+      result.push({ field: `npc.${id}.copySource`, after: old }, { field: rolePortraitField(c.newValue), after: defaultPortrait(model.row) });
+    }
+    npc.set(row, "RoleModeName", quoteEs3String(c.newValue));
+    writes.push(npc.write());
+    if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
+  } else {
+    const model = await findModel(root, paths, name => rolePortraitField(name) === c.field, []);
+    if (defaultPortrait(model.row) !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
+    if (!await resolveEditorTexture(root, join(root, configDir), 1001, c.newValue, originals))
+      throw new Error("NPC_RESOURCE_NOT_FOUND");
+    writes.push(updateDefault(model, c.newValue));
+  }
+  return { changes: result, writes, workbookChecks: [], overrides: [] };
+}

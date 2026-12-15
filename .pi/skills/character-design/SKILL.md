@@ -1,11 +1,11 @@
 ---
 name: character-design
-description: 制作或修改房间 NPC、选用已有角色条目、场内模型或头像，或制作模组总页的人物编辑区时使用。
+description: 制作或修改房间 NPC、选择人物记录和外观、制作总页人物区并链接角色外观页时使用。
 ---
 
 # 选择和制作房间 NPC
 
-新画、重画或直接使用玩家图片更换头像、静态立绘时，按 [character-art-design](../character-art-design/SKILL.md) 处理。只预览或待确认时保留原引用。登记新头像后，将新键写入目标 NPC 的 `CharacterIconReference`，核对人物区。
+人物资料和外观引用在总页编辑。配置默认头像或制作外观页时，按 [role-model-design](../role-model-design/SKILL.md) 处理。单独画图或更换静态立绘时，按 [character-art-design](../character-art-design/SKILL.md) 处理。
 
 制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
 
@@ -21,7 +21,7 @@ description: 制作或修改房间 NPC、选用已有角色条目、场内模型
 
 ## 编写角色条目
 
-在 `Game/Charator/<角色ID>.txt` 新建或修改角色条目，按 `Data.value.CharacterId` 定位。名字、简介和角色的头像、模型字段按实际记录写。实例位置和称呼覆盖写在所属房间的 `Design` 中，按 `room-design` 处理，并核对实例的 `RoleConfigId`。
+在 `Game/Charator/<角色ID>.txt` 新建或修改角色条目，按 `Data.value.CharacterId` 定位。名字和简介按实际记录写。用 `RoleModeName` 引用外观。它为空时核对 `ModelPathReference.Key`。需要独立头像时，为人物创建独立外观。共用外观和头像时可引用已有配置。实例位置和称呼覆盖写在所属房间的 `Design` 中，按 `room-design` 处理，并核对实例的 `RoleConfigId`。新实例默认沿用人物外观，保留剧情需要的房间覆盖。
 
 **查例示范。** 参考《旧裁缝铺》的 `Game/Charator/900301.txt`。例如调用 `inspect_game_data({"action":"record","table":"Charator","id":"101"})` 读亚南的记录，核对 `CharacterId`、`CharacterName`、`CharacterDes` 和 `ModelPathReference`。
 
@@ -39,11 +39,11 @@ description: 制作或修改房间 NPC、选用已有角色条目、场内模型
 
 人物区沿用 [mod-page](../mod-page/SKILL.md) 的通用页面规则。方案页按当前设计稿预填名字和简介，沿用方案页反馈流程。已有工程时，从 `Game/Charator/<角色ID>.txt` 读取 `CharacterName.InputText` 和 `CharacterDes.InputText`。
 
-每张 NPC 卡展示当前头像和可核实的模型预览。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--room <房间.txt>]` 读取 `portrait` 和 `model`，内嵌 `previewFile`。没有头像时可展示模型。房间有模型覆盖时，传 `--room` 读取 `roomInstances`，在房间页展示实际使用的外观，人物资料卡按角色记录。无法核实当前模型时，按 [asset-design](../asset-design/SKILL.md) 查可用的参考图，并标明现有资源键和参考图来源。
+每张 NPC 卡展示默认头像和场内形象。按 [角色外观页](../role-model-design/SKILL.md#制作角色外观页) 插入 `card`，用 `npc.<角色ID>.model` 保存外观选择。用「编辑角色外观」链接同目录的独立页。只在外观页编辑默认头像。
 
-成品总页为每个 NPC 提供头像下拉框。从工程或原版选外形相近的已有头像。给 `list-character-art.mjs` 加 `--portrait <候选键>`，可重复传入。用 `portraitOptions` 中能核实的头像，按 [素材控件](../mod-page/SKILL.md#素材控件) 绑定 `npc.<角色ID>.portrait`。预选当前头像。未配置头像时，保留预览位置，使用 `<option value="" disabled selected>未配置</option>`。只用预览图和下拉框的选中项表示当前头像。不要在说明、图片替代文本或选项名称中写死当前选择。场内模型只展示预览。
+房间有模型覆盖时，给 `tools/list-character-art.mjs` 加 `--room <房间.txt>` 读取 `roomInstances`。在房间页展示实例外观。人物卡保留角色记录的外观，并说明哪些房间另有设置。
 
-编辑器在头像下拉框旁自动提供「生成提示词」和「生成候选图」。可编辑的静态立绘按 [素材控件](../mod-page/SKILL.md#素材控件) 添加「生成提示词」，用角色 ID 和实际立绘字段定位。
+可编辑的静态立绘按 [素材控件](../mod-page/SKILL.md#素材控件) 添加「生成提示词」，用角色 ID 和实际立绘字段定位。
 
 总页人物区还提供名字和简介两个文本字段。分别使用 `name="npc.<角色ID>.name"` 和 `name="npc.<角色ID>.description"`，并加 `data-field-binding`。预填工程原文。简介字段存在而 `InputText` 为 `null` 时，预填为空白，仍提供「检查并保存」。面板为每个字段提供「检查并保存」。收到保存回执后，才能报告角色条目和中文本地化已更新。
 
@@ -51,4 +51,4 @@ description: 制作或修改房间 NPC、选用已有角色条目、场内模型
 
 核对房间实例的 `Localization_OverrideName`。有显示名覆盖时，在名字字段旁用普通文字说明房间里显示的称呼。修改房间称呼请通过聊天发送。
 
-按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页人物区的头像、名字、简介和简体中文本地化。保存头像后，重开总页，核对头像预览和 `CharacterIconReference`。房间有称呼覆盖时，检查页面上的说明。
+按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对人物区的名字、简介和简体中文本地化。保存外观后重开总页，核对 `RoleModeName`、预览和外观页链接。房间另有设置时，核对模型和称呼。

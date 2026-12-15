@@ -94,7 +94,7 @@ test("an explicitly keyed NPC edit leaves the other target and its shared transl
   await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
-test("saving an existing NPC portrait initializes the empty slot and changes only its reference", async t => {
+test("the appearance page saves the model default and isolates a private copy from shared users", async t => {
   const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
   const cwd = await mkdtemp(join(tmpdir(), "dp-npc-portrait-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -118,11 +118,20 @@ test("saving an existing NPC portrait initializes the empty slot and changes onl
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, png);
   }
-  const field = "npc.900301.portrait";
+  const modelDir = join(config, "Game/RoleModel");
+  const shared = join(modelDir, "original.txt");
+  await mkdir(modelDir);
+  const expression = { Type: 2, IconResference: { ReferenceType: 1001, Key: "head-a" } };
+  const model = { ModelName: "Model_NPC_050", HeadIcons: [expression], Speaker: "Test", AnimationList: [] };
+  await writeFile(shared, JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: model } }));
+  const sibling = join(parent, ".preview/role-model-900301.modpage.html");
+  await writeFile(sibling, "<body>role</body>");
+  let field = "roleModel.Model_NPC_050.portrait";
   const binding = { type: "custom", customType: "mod", data: { modPath: modDir } };
-  async function apply(expectedValue, newValue) {
+  async function apply(expectedValue, newValue, extra = {}) {
     const page = join(cwd, pagePath);
-    const request = { id: "pick", changes: [{ field, expectedValue, newValue }] };
+    const request = { id: "pick", ...(field.startsWith("roleModel.") ? { sourcePage: "role-model-900301.modpage.html" } : {}),
+      changes: [{ field, expectedValue, newValue, ...extra }] };
     await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
     await applyFieldPage(cwd, [binding], pagePath + " pick");
     return JSON.parse((await readFile(page, "utf8")).match(/>([^<]*)</)[1]);
@@ -132,33 +141,50 @@ test("saving an existing NPC portrait initializes the empty slot and changes onl
     const receipt = await apply(current, key);
     assert.equal(receipt.result.status, "saved", receipt.result.message);
     assert.equal(receipt.saved[field], key);
-    original.Data.value.CharacterIconReference = { ReferenceType: 1001, Key: key };
+    const savedModel = parseEs3(await readFile(shared, "utf8")).Data.value;
+    assert.deepEqual(savedModel.HeadIcons[0], expression);
+    assert.equal(savedModel.HeadIcons.length, 2);
+    assert.deepEqual(savedModel.HeadIcons[1].IconResference, { ReferenceType: 1001, Key: key });
+    assert.equal(savedModel.Speaker, "Test");
+    assert.match(await readFile(sibling, "utf8"), new RegExp(key));
     assert.deepEqual(parseEs3(await readFile(file, "utf8")), original);
     current = key;
   }
-  const saved = await readFile(file);
+  const saved = await readFile(shared);
   assert.match((await apply("", "head-b")).result.message, /NPC_FIELD_CONFLICT/);
   for (const key of ["unknown", "missing", "Model_NPC_050"]) {
     assert.match((await apply(current, key)).result.message, /NPC_RESOURCE_NOT_FOUND/);
   }
-  assert.deepEqual(await readFile(file), saved);
+  assert.deepEqual(await readFile(shared), saved);
   assert.equal(await readFile(registry, "utf8"), JSON.stringify(content));
 
-  // Original NPCs can carry the ES3 type on Data and an empty 1001 slot.
-  const data = original.Data;
-  data.__type = data.value.__type;
-  delete data.value.__type;
-  data.value.CharacterIconReference = { ReferenceType: 1001, Key: null };
-  await writeFile(file, JSON.stringify(original));
-  const paths = new Set(["Assets/Resources/Config/Game/Charator/900301.txt"]);
-  const changes = [{ field, expectedValue: "", newValue: "head-b" }];
-  const plan = await planProfileFields(parent, paths, changes, "npc");
-  assert.equal(plan.writes.length, 1);
-  data.value.CharacterIconReference.Key = "head-b";
-  assert.deepEqual(parseEs3(plan.writes[0].bytes.toString()), original);
-  data.value.CharacterIconReference = { ReferenceType: 1004, Key: null };
-  await writeFile(file, JSON.stringify(original));
-  await assert.rejects(planProfileFields(parent, paths, changes, "npc"), /NPC_RESOURCE_NOT_FOUND/);
+  field = "npc.900301.portrait";
+  assert.equal((await apply("", "head-b")).result.status, "error");
+  field = "npc.900301.model";
+  assert.equal((await apply("Model_NPC_050", "does-not-exist")).result.status, "error");
+  assert.equal((await apply("Model_NPC_050", "../outside", { copyModel: true })).result.status, "error");
+  const cloned = await apply("Model_NPC_050", "NPC_900301", { copyModel: true });
+  assert.equal(cloned.result.status, "saved", cloned.result.message);
+  assert.equal(cloned.saved[field], "NPC_900301");
+  const room = join(config, "GameModules/OldTailorShop/Room/TailorShop.txt");
+  const roomData = await readFile(room, "utf8");
+  assert.doesNotMatch(roomData, /"Key": "Model_NPC_050"/);
+  assert.equal(parseEs3(await readFile(file, "utf8")).Data.value.RoleModeName, "NPC_900301");
+  field = "roleModel.NPC_900301.portrait";
+  assert.equal((await apply("head-a", "head-b")).result.status, "saved");
+  assert.deepEqual(await readFile(shared), saved);
+  const copy = parseEs3(await readFile(join(modelDir, "NPC_900301.txt"), "utf8")).Data.value;
+  assert.equal(copy.HeadIcons[1].IconResference.Key, "head-b");
+  assert.equal(copy.ModelName, "NPC_900301");
+  field = "npc.900301.model";
+  // An explicitly different scene override must survive both switches.
+  const scene = roomData.replace('"OverrideModelName": null', '"OverrideModelName": "StoryVariant"');
+  assert.notEqual(scene, roomData);
+  await writeFile(room, scene);
+  assert.equal((await apply("NPC_900301", "Model_NPC_050")).result.status, "saved");
+  assert.equal((await apply("Model_NPC_050", "NPC_900301", { copyModel: true })).result.status, "error");
+  assert.equal((await apply("Model_NPC_050", "NPC_900301")).result.status, "saved");
+  assert.equal(await readFile(room, "utf8"), scene);
 });
 
 test("the local page command commits validated NPC text and receipts without rewriting the rest of the page", async t => {

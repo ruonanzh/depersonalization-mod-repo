@@ -33,7 +33,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 - **房间。** 探索房按 [room-design](../room-design/SKILL.md)，文字房按 [text-room-design](../text-room-design/SKILL.md)，区域地图按 [map-design](../map-design/SKILL.md) 制作独立编辑页。
 - **模块与结局。** 涉及模块与结局时，按 [module-design](../module-design/SKILL.md) 制作独立编辑页并从总页链接。
-- **NPC。** 总页涉及 NPC 时，按 [character-design](../character-design/SKILL.md) 制作人物区。
+- **NPC。** 按 [character-design](../character-design/SKILL.md) 制作总页人物区。按 [role-model-design](../role-model-design/SKILL.md) 制作独立的角色外观页，从人物卡链接。
 - **可选调查员形象。** 涉及可选调查员形象时，按 [investigator-design](../investigator-design/SKILL.md) 制作编辑区。
 - **伙伴。** 涉及伙伴时，按 [partner-design](../partner-design/SKILL.md) 制作编辑区。
 - **职业。** 涉及职业时，按 [career-design](../career-design/SKILL.md) 制作独立编辑页并从总页链接。
@@ -111,9 +111,9 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 当前素材通过图片和下拉框呈现。预览无法核实时注明资源键和原因。交付前逐个比对素材下拉框的 `name`、`data-field-binding` 和对应图片的 `data-asset-field`，并核对备选 PNG 能预览。
 
-编辑器为绑定的 NPC、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加「生成提示词」和「生成候选图」。只写预览图和下拉框。场内模型和只读预览不提供生图入口。
+编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加「生成提示词」和「生成候选图」。只写预览图和下拉框。外观选择、场内模型和只读预览不提供生图入口。
 
-素材下拉框和手写的提示词文本域都可用 `data-asset-skill` 指定美术 SKILL。只填 `character-art-design` 或 `asset-design`。同一素材优先用文本域的有效值，其次用下拉框的有效值。未指定时，`npc.`、`investigator.`、`partner.` 开头的目标默认用 `character-art-design`，其他目标默认用 `asset-design`。人物静态立绘的目标不含上述前缀时，显式指定 `data-asset-skill="character-art-design"`。
+素材下拉框和手写的提示词文本域都可用 `data-asset-skill` 指定美术 SKILL。只填 `character-art-design` 或 `asset-design`。同一素材优先用文本域的有效值，其次用下拉框的有效值。未指定时，`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用 `character-art-design`，其他目标默认用 `asset-design`。人物静态立绘的目标不含上述前缀时，显式指定 `data-asset-skill="character-art-design"`。
 
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」。
 

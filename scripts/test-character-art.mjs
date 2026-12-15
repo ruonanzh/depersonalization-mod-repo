@@ -139,6 +139,33 @@ test("resolves a project room override for an original character", t => {
   assert.equal(actual.roomInstances[0].model.previewFile, idle);
 });
 
+test("an NPC follows ModelName, offers its legacy icon for migration and lists shared users", async t => {
+  const { write, record, registry } = fixture(t);
+  for (const key of ["old", "shared", "smile"]) write("Texture/HeadIcon/" + key + ".png", png);
+  registry({ 1001: ["old", "shared", "smile"].map(Key => ({ Key, Path: "Resources/Texture/HeadIcon/" + Key, Ext: ".png" })) });
+  const head = (Type, Key) => ({ Type, IconResference: { ReferenceType: 1001, Key } });
+  record("RoleModel", "MIXED", "RoleModelData", { ModelName: "裁缝", HeadIcons: [head(2,"smile"), head(0,"shared")] });
+  record("RoleModel", "Other", "RoleModelData", { ModelName: "Other", HeadIcons: [] });
+  const file = record("Charator", 10, "MOD.CharacterData", { CharacterId: 10, CharacterName: { InputText: "<A>" },
+    CharacterIconReference: { ReferenceType: 1001, Key: "old" }, RoleModeName: "裁缝", ModelPathReference: { Key: "Other" } });
+  record("Charator", 11, "MOD.CharacterData", { CharacterId: 11, CharacterName: { InputText: "B" }, RoleModeName: "裁缝" });
+  const result = read(file, "--model", "Other");
+  assert.equal(result.portrait.key, "shared");
+  assert.equal(result.legacyPortrait, "old");
+  assert.deepEqual(result.portraitOptions.map(p => p.key), ["shared","old"]);
+  assert.equal(result.modelOptions[0].expressions[0].image.key, "smile");
+  assert.equal(result.modelOptions[1].portrait.status, "unconfigured");
+  const { roleModelPage } = await import("../tools/role-model-page.mjs");
+  const page = await roleModelPage(file, undefined, { models: ["Other"] });
+  assert.ok(page.card.includes('name="npc.10.model"'));
+  assert.ok(!page.card.includes('name="npc.10.portrait"'));
+  assert.ok(page.html.includes('name="roleModel.' + encodeURIComponent("裁缝") + '.portrait"'));
+  assert.match(page.html, /&lt;A&gt;、B/);
+  assert.ok(!page.html.includes("<A>"));
+  assert.ok(page.html.includes('value="" data-asset-preview="" selected disabled'));
+  assert.match(page.html, /表情 2 · smile/);
+});
+
 function assertPng(asset) {
   assert.equal(asset.status, "available");
   assert.ok(readFileSync(asset.previewFile).subarray(0, 8).equals(png.subarray(0, 8)));

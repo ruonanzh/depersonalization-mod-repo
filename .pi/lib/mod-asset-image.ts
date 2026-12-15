@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
-import { promisify } from "node:util";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
+import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
+import { identifyStillImage, orientPixels } from "./still-image.ts";
 
-const run = promisify(execFile);
 const pngSignature = Buffer.from("89504e470d0a1a0a", "hex");
 const imageLimit = 64 * 1024 * 1024;
 const layouts: Record<number, { channels: number; depths: number[] }> = {
@@ -14,7 +13,7 @@ const layouts: Record<number, { channels: number; depths: number[] }> = {
 const adam7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
   [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
-export function pngInfo(bytes: Buffer) {
+function readPng(bytes: Buffer) {
   const bad = () => new Error("INVALID_PNG: The PNG is incomplete or has invalid image data.");
   if (!bytes.subarray(0, 8).equals(pngSignature) || bytes.length < 45 ||
       bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR") throw bad();
@@ -48,37 +47,99 @@ export function pngInfo(bytes: Buffer) {
   for (const { count, row } of passes) {
     for (let y = 0; y < count; y++, offset += row) if (pixels[offset] > 4) throw bad();
   }
+  return { width, height, pixels };
+}
+
+export function pngInfo(bytes: Buffer) {
+  const { width, height } = readPng(bytes);
   return { width, height };
 }
 
-const convert = `
-from PIL import Image, ImageOps
-import sys
-with Image.open(sys.argv[1]) as im:
-    if getattr(im, 'n_frames', 1) != 1:
-        raise ValueError('Choose a still image.')
-    im = ImageOps.exif_transpose(im)
-    im.convert('RGBA' if 'A' in im.getbands() or 'transparency' in im.info else 'RGB').save(sys.stdout.buffer, 'PNG')
-`;
+type RgbaPng = { width: number; height: number; rgba: Buffer };
+
+// PNG row reconstruction follows the decoder used by AOTA's art tools.
+function paeth(left: number, above: number, diagonal: number) {
+  const estimate = left + above - diagonal;
+  const dl = Math.abs(estimate - left), da = Math.abs(estimate - above), dd = Math.abs(estimate - diagonal);
+  return dl <= da && dl <= dd ? left : da <= dd ? above : diagonal;
+}
+
+export function readRgbaPng(bytes: Buffer): RgbaPng | undefined {
+  if (bytes[24] !== 8 || bytes[25] !== 6 || bytes[28] !== 0) return;
+  const { width, height, pixels } = readPng(bytes);
+  const stride = width * 4;
+  const rgba = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const source = y * (stride + 1);
+    const target = y * stride;
+    const filter = pixels[source];
+    pixels.copy(rgba, target, source + 1, source + 1 + stride);
+    if (filter === 0) continue;
+    for (let x = 0; x < stride; x++) {
+      const i = target + x;
+      const left = x >= 4 ? rgba[i - 4] : 0;
+      const above = y > 0 ? rgba[i - stride] : 0;
+      const diagonal = y > 0 && x >= 4 ? rgba[i - stride - 4] : 0;
+      switch (filter) {
+        case 1: rgba[i] += left; break;
+        case 2: rgba[i] += above; break;
+        case 3: rgba[i] += (left + above) >> 1; break;
+        case 4: rgba[i] += paeth(left, above, diagonal); break;
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+function pngChunk(type: string, data: Buffer) {
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write(type, 4, "ascii");
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+
+export function writeRgbaPng({ width, height, rgba }: RgbaPng) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const stride = width * 4;
+  const rows = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) rgba.copy(rows, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  return Buffer.concat([pngSignature, pngChunk("IHDR", header), pngChunk("IDAT", deflateSync(rows)), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+const conversionFailed = () => new Error(
+  "IMAGE_CONVERSION_FAILED: Unfake could not convert the source to a still PNG. Provide a valid PNG or another supported still image.");
 
 export async function preparePng(path: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const source = await stat(path);
   if (!source.isFile() || source.size > imageLimit)
     throw new Error("IMAGE_SOURCE_INVALID: Select a readable image file up to 64 MiB.");
-  let bytes = await readFile(path);
-  let converted = false;
-  if (!bytes.subarray(0, 8).equals(pngSignature)) {
-    for (const command of process.platform === "win32" ? ["py", "python"] : ["python3", "python"]) {
-      try {
-        bytes = (await run(command, ["-c", convert, path], { encoding: "buffer", windowsHide: true, signal, maxBuffer: imageLimit })).stdout;
-        converted = true;
-        break;
-      } catch {
-        signal?.throwIfAborted();
-      }
+  const input = await readFile(path, { signal });
+  if (input.subarray(0, 8).equals(pngSignature)) return { bytes: input, ...pngInfo(input), converted: false };
+
+  const image = identifyStillImage(input);
+  if (!image) throw conversionFailed();
+  const command = await findUnfake();
+  try {
+    // At scale 1 Unfake copies the decoded pixels without grid fitting or quantization.
+    const plan = { factor: 1, inputFormat: image.format, maxOutputBytes: imageLimit };
+    const bytes = await runUnfake(command, input, plan, signal);
+    if (image.orientation === 1) return { bytes, ...pngInfo(bytes), converted: true };
+    const decoded = readRgbaPng(bytes);
+    if (decoded) {
+      const oriented = orientPixels(decoded, image.orientation);
+      const png = writeRgbaPng(oriented);
+      if (png.length <= imageLimit)
+        return { bytes: png, width: oriented.width, height: oriented.height, converted: true };
     }
-    if (!converted)
-      throw new Error("IMAGE_CONVERSION_FAILED: The source could not be decoded as a still image. Provide a valid PNG or use Python with Pillow to convert it.");
+  } catch {
+    signal?.throwIfAborted();
   }
-  return { bytes, ...pngInfo(bytes), converted };
+  throw conversionFailed();
 }

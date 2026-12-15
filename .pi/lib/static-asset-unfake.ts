@@ -1,0 +1,50 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { AssetGenerationError } from "./asset-generation-error.ts";
+import type { StillImage } from "./still-image.ts";
+
+const run = promisify(execFile);
+
+export async function findUnfake() {
+  const path = process.env.UNFAKE_BIN || (
+    process.platform === "darwin" && process.arch === "arm64" ? "macos-arm64/unfake" :
+    process.platform === "win32" && process.arch === "x64" ? "windows-x64/unfake.exe" : undefined
+  );
+  if (path) {
+    const file = process.env.UNFAKE_BIN ? resolve(path) :
+      fileURLToPath(new URL("../../vendor/unfake/" + path, import.meta.url));
+    try {
+      await access(file, constants.X_OK);
+      if ((await stat(file)).isFile()) return file;
+    } catch { /* The installation is unavailable. */ }
+  }
+  throw new AssetGenerationError("UNFAKE_REQUIRED",
+    "The Unfake executable is unavailable. Update the workspace or set UNFAKE_BIN to a native Unfake executable.");
+}
+
+export async function runUnfake(
+  command: string, input: string | Buffer,
+  plan: { factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number },
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const dir = await mkdtemp(join(tmpdir(), "dp-unfake-"));
+  try {
+    const inputPath = typeof input === "string" ? input : join(dir, "input." + (plan.inputFormat ?? "png"));
+    if (typeof input !== "string") await writeFile(inputPath, input, { signal });
+    const output = join(dir, "reduced.png");
+    await run(command, ["downscale", inputPath, "--output", output, "--scale", String(plan.factor),
+      "--method", "dominant", "--no-align", "--no-elastic"],
+    { signal, timeout: 60_000, maxBuffer: 512 * 1024, windowsHide: true });
+    if (plan.maxOutputBytes !== undefined && (await stat(output)).size > plan.maxOutputBytes)
+      throw new RangeError("Unfake output exceeds the image limit.");
+    return await readFile(output, { signal });
+  } finally {
+    await rm(dir, { force: true, recursive: true, maxRetries: 3 });
+  }
+}

@@ -2,6 +2,7 @@
 
 | 路径 | 组件 | 版本 | 许可 |
 |---|---|---|---|
+| `vendor/unfake/` | [Unfake CLI 源码、锁文件和构建说明](vendor/unfake/README.md) | 1.4.0，Windows x64 和 macOS arm64 | Unfake [MIT](vendor/unfake/LICENSE)，链接的 imagequant 4.4.1 见[许可全文](vendor/unfake/imagequant-COPYRIGHT) |
 | `.pi/vendor/resvg-wasm/` | [@resvg/resvg-wasm 源码](https://github.com/yisibl/resvg-js/tree/v2.6.2) | 2.6.2，原版 npm 包中的 `index.mjs` 和 `index_bg.wasm` | [MPL-2.0](.pi/vendor/resvg-wasm/LICENSE) |
 | `tools/api-probe/lib/ICSharpCode.Decompiler.dll` | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | 11.1.0.9782 | MIT |
 | `tools/api-probe/lib/System.Reflection.Metadata.dll` | [System.Reflection.Metadata](https://github.com/dotnet/runtime) | 9.0.0.0 | MIT |

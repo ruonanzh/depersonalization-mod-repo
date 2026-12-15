@@ -18,6 +18,69 @@ export type RoomChoice = {
   matches: number;
 };
 export type Matrix = [number, number, number, number, number, number];
+type Vector2 = { x: number; y: number };
+type Vector3 = Vector2 & { z: number };
+type Es3Ref = { _ES3Ref?: string };
+type LocalizedText = { InputText?: string | null };
+type RoomTag = { TipTitle?: string | null; Config?: { Localization_ButtonName?: LocalizedText | null } };
+
+// Fields read by the room walkers. Prefab nodes need not have an ES3 reference.
+export type RoomNode = Es3Ref & {
+  name: string;
+  active?: boolean;
+  components?: RoomComponent[];
+  children?: RoomNode[];
+};
+export type RoomComponent = Es3Ref & {
+  __type?: string;
+  localPosition?: Vector3;
+  localRotation?: Vector3 & { w: number };
+  localScale?: Vector3;
+  Branchs?: Es3Ref[];
+  BranchDatas?: { Node?: Es3Ref | null; Index: number }[];
+  [prefabSprite]?: SceneSprite;
+  sprite?: Es3Ref | null;
+  enabled?: boolean;
+  forceRenderingOff?: boolean;
+  sortingLayerName?: string;
+  sortingOrder?: number;
+  color?: { r: number; g: number; b: number; a: number };
+  flipX?: boolean;
+  flipY?: boolean;
+  size?: Vector2;
+  drawMode?: number;
+  maskInteraction?: number;
+  Config?: {
+    SpriteTexture?: Parameters<typeof sceneSprite>[0];
+    EffectSetConfig?: boolean;
+    IsCustomPivot?: boolean;
+    SpritePivot?: Vector2;
+    StartSpriteSize?: Vector2;
+    RenderDrawMode?: number;
+  };
+  RoleKey?: string | null;
+  RoleConfigId?: number;
+  Model?: Es3Ref | null;
+  ModelRes?: { Key?: string | null } | null;
+  OverrideModelName?: string | null;
+  OriginDir?: number;
+  IsHideCreate?: boolean;
+  IsPartner?: boolean;
+  IsHeroNpc?: boolean;
+  LibraryRoleKey?: string;
+  Key?: string | null;
+  NodeName?: LocalizedText;
+  UseCustomPoint?: boolean;
+  TarUIPos?: Vector2;
+  BindNpc?: string | null;
+  IsBornNode?: boolean;
+  isTrigger?: boolean;
+  EventData?: {
+    Tags?: { Tags?: RoomTag[] | null } | null;
+    Triggers?: unknown[] | null;
+  } | null;
+};
+export type RoomAncestors = readonly (RoomComponent | null | undefined)[];
 export type SceneLayer = {
   sceneSprite: SceneSprite;
   key: string;
@@ -35,8 +98,8 @@ export type SceneLayer = {
   background: boolean;
   flipX: boolean;
   flipY: boolean;
-  pivot?: { x: number; y: number };
-  size?: { x: number; y: number };
+  pivot?: Vector2;
+  size?: Vector2;
   drawMode: number;
   masked: boolean;
 };
@@ -47,7 +110,7 @@ export function roomIdentity(assets: string, file: string, branch: number) {
 }
 
 // Unity local TRS, applied from the immediate parent up to the root.
-export function positionInRoot(local, ancestors) {
+export function positionInRoot(local: Vector3 | undefined, ancestors: RoomAncestors) {
   if (!local) return undefined;
   let { x, y, z } = local;
   for (let i = ancestors.length - 1; i >= 1; i--) {
@@ -70,7 +133,7 @@ export function positionInRoot(local, ancestors) {
 export type InactiveNpc = { roleKey: string; node: string; inactiveNode: string };
 
 // Invert the same parent transforms used by positionInRoot for preview coordinates.
-export function positionInParent(point: { x: number; y: number; z: number }, ancestors: Record<string, any>[]) {
+export function positionInParent(point: Vector3, ancestors: RoomAncestors) {
   let { x, y, z } = point;
   for (const t of ancestors.slice(1)) {
     const p = t?.localPosition, q = t?.localRotation, s = t?.localScale;
@@ -90,16 +153,16 @@ export function positionInParent(point: { x: number; y: number; z: number }, anc
 }
 
 // ActiveBranch selects the last Transform registered for the chosen index.
-export function designBranches(design, branch: number, inherited: Map<string, { index: number; selected: boolean }>) {
+export function designBranches(design: RoomComponent | undefined, branch: number, inherited: Map<string, { index: number; selected: boolean }>) {
   if (!design) return inherited;
   const refs = [
-    ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i]),
-    ...(design.BranchDatas ?? []).map(v => [v?.Node?._ES3Ref, v?.Index]),
+    ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i] as const),
+    ...(design.BranchDatas ?? []).map(v => [v?.Node?._ES3Ref, v?.Index] as const),
   ];
   const branches = new Map(inherited);
   for (const [ref, index] of refs) if (ref) branches.set(ref, { index, selected: false });
   const selected = refs.filter(([ref, index]) => ref && index === branch).at(-1);
-  if (selected) branches.set(selected[0], { index: branch, selected: true });
+  if (selected?.[0]) branches.set(selected[0], { index: branch, selected: true });
   return branches;
 }
 
@@ -111,12 +174,12 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
     const data: Record<string, any> | undefined = (!template && edit?.record) || parseEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
-    function walk(n, path: string[], ancestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[]) {
+    function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[]) {
       if (!n) return;
-      if (!template && edit?.refs.has(n._ES3Ref)) editRefs = [...(editRefs ?? []), n._ES3Ref];
+      if (!template && n._ES3Ref !== undefined && edit?.refs.has(n._ES3Ref)) editRefs = [...(editRefs ?? []), n._ES3Ref];
       const parts = n.components ?? [];
       const transform = parts.find((c) => c.__type === "Transform");
-      const branch = activeBranch.get(transform?._ES3Ref)?.selected;
+      const branch = transform?._ES3Ref ? activeBranch.get(transform._ES3Ref)?.selected : undefined;
       if (branch === false) return;
       const hierarchy = [...ancestors, transform],
         names = [...path, n.name];
@@ -124,7 +187,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const npc = parts.find(c => c.__type?.startsWith("MOD_Data_Npc,"));
       const inactiveNode = inactiveParent ?? (branch !== true && n.active === false ? node : undefined);
       if (inactiveNode && !inactiveNpcs) return;
-      if (inactiveNode && npc) inactiveNpcs!.push({ roleKey: npc.RoleKey || n.name, node, inactiveNode });
+      if (inactiveNode && npc) inactiveNpcs?.push({ roleKey: npc.RoleKey || n.name, node, inactiveNode });
       const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
       const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);

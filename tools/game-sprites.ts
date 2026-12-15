@@ -56,7 +56,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       const key = id.slice(id.indexOf(":") + 1);
       for (const ptr of container.get(path.toLowerCase()) ?? []) {
         const hit = locate(ptr, { fileName: managers });
-        if (hit?.info.classId !== unity.ClassID.Sprite) continue;
+        if (!hit || hit.info.classId !== unity.ClassID.Sprite) continue;
         // _LoadResByInternal uses Load<Sprite>(path) or LoadAll<Sprite>(path).Find(name == key).
         if (!path.includes(key) && object(hit.name, hit.info).readAlignedString() !== key) continue;
         named.set(id, hit);
@@ -66,13 +66,13 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
     const serialized = new Map<string, { name: string; info: ObjectInfo }>();
     for (const ptr of container.get(globals) ?? []) {
       const hit = locate(ptr, { fileName: managers });
-      if (hit?.info.classId !== unity.ClassID.MonoBehaviour) continue;
+      if (!hit || hit.info.classId !== unity.ClassID.MonoBehaviour) continue;
       try {
         const reader = object(hit.name, hit.info);
         if (reader.read().m_Name !== "ES3GlobalReferences") continue;
         for (const [id, pointer] of readGlobalSpriteRefs(reader, refIds)) {
           const sprite = locate(pointer, { fileName: hit.name });
-          if (sprite?.info.classId === unity.ClassID.Sprite) serialized.set(id, sprite);
+          if (sprite && sprite.info.classId === unity.ClassID.Sprite) serialized.set(id, sprite);
         }
       } catch {
         unreadable.push(join(dir, hit.name) + "#" + hit.info.pathId);
@@ -104,7 +104,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       else if (job.scene?.unitySprite) {
         const { file, pathId } = job.scene.unitySprite;
         const info = index(file).byId.get(BigInt(pathId));
-        if (info?.classId === unity.ClassID.Sprite) enqueue({ name: file, info }, job);
+        if (info && info.classId === unity.ClassID.Sprite) enqueue({ name: file, info }, job);
       }
       else if (!key || !refs?.paths.has(key)) fallback.push(job);
     }
@@ -139,9 +139,9 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
           let render = data.m_RD;
           if (data.m_SpriteAtlas?.m_PathID) {
             const atlas = env.resolve(data.m_SpriteAtlas, sprite).object?.read();
-            const token = (k) => JSON.stringify(k, (_, v) => (typeof v === "bigint" ? String(v) : v));
-            render =
-              atlas?.m_RenderDataMap?.find(([k]) => token(k) === token(data.m_RenderDataKey))?.[1] ?? render;
+            const token = (k: unknown) => JSON.stringify(k, (_, v) => (typeof v === "bigint" ? String(v) : v));
+            const key = token(data.m_RenderDataKey);
+            render = atlas?.m_RenderDataMap?.find(([k]: [unknown, unknown]) => token(k) === key)?.[1] ?? render;
           }
           geometry = {
             width: image.width,

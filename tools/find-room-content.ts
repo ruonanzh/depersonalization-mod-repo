@@ -5,7 +5,7 @@ import { parseEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
-import { positionInRoot, roomIdentity, type RoomChoice } from "./room-layout.ts";
+import { positionInRoot, roomIdentity, type RoomAncestors, type RoomChoice, type RoomNode } from "./room-layout.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
 import { roomStructure } from "./room-structure.ts";
 
@@ -44,13 +44,13 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
   const choices: RoomChoice[] = [];
   const roomRecords: Record<string, Record<string, any>> = {};
   const matchedFiles = new Set<string>();
-  const groups: { name: string, root: string, branches: string[], layers: Layer[], whole: boolean }[] = [];
+  const groups: { name: string, root: string, branches: (string | undefined)[], layers: Layer[], whole: boolean }[] = [];
   function emit(file: string, row: Record<string, unknown>) {
     count++;
     if (rows.length < 100) rows.push({ file: relative(assets, file), ...row });
   }
 
-  function inspect(file, template, root) {
+  function inspect(file: string, template: boolean, root: string) {
     let data: Record<string, any> | undefined;
     try { data = parseEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
     if (!data) { skipped.push(relative(assets, file)); return; }
@@ -58,16 +58,17 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
     if (!template && !config?.__type?.startsWith("ExploreRoomConfig,")) return;
     const name = template ? config?.TemplateName : config.RoomKey;
     const label = template ? config?.SceneTemName?.InputText : config.Localization_RoomName?.InputText;
-    const branches = config?.ArtBranchConfig?.map(b => b.BranchSceneKey);
+    const branchConfig: { BranchId: number; BranchSceneKey?: string }[] | undefined = config?.ArtBranchConfig;
+    const branches = branchConfig?.map(b => b.BranchSceneKey);
     const whole = matches(basename(file, ".txt"), name, label, ...(branches ?? []));
     const before = count;
     const layers: Layer[] = [];
-    const artBranches = template || !config?.ArtBranchConfig?.length ? [{ BranchId: 0 }] : config.ArtBranchConfig;
+    const artBranches = template || !branchConfig?.length ? [{ BranchId: 0 }] : branchConfig;
     if (template && name) templateFiles.set(root + ":" + name, file);
     if (whole) {
       emit(file, { kind: template ? "template" : "room", name, label, templates: branches });
     }
-    function visit(node, path, enabled, ancestors) {
+    function visit(node: RoomNode | undefined, path: string[], enabled: boolean, ancestors: RoomAncestors) {
       if (!node) return;
       const location = [...path, node.name];
       const components = node.components ?? [];
@@ -126,6 +127,11 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
   return { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords };
 }
 
+function detailObjects(result: Awaited<ReturnType<typeof buildRoomPreviews>>) {
+  const room = result.rooms[0];
+  return room && "objects" in room ? room.objects : [];
+}
+
 export async function findRoomContent(assets: string, terms: string[], roomId?: string, indexed?: RoomChoice) {
   if (indexed) {
     const result = await buildRoomPreviews(assets, [indexed], terms, true);
@@ -135,7 +141,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       if (!data) throw new Error("INVALID_ROOM: The room or its scene template cannot be read.");
       roomRecords[relative(assets, file)] = data;
     }
-    return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, result.rooms[0]?.objects ?? [], true),
+    return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, detailObjects(result), true),
       roomRecords, ...result, unreadable: [] };
   }
   const { selectedChoices, roots, matches, count, rows, skipped, templates, groups, roomRecords } = scanRoomSources(assets, terms, roomId);
@@ -148,8 +154,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
       if (data) roomRecords[source] = data;
       else skipped.push(source);
     }
-    const room = roomResult.rooms[0];
-    const structure = roomStructure(roomRecords, choice.branch, room?.objects ?? [], true);
+    const structure = roomStructure(roomRecords, choice.branch, detailObjects(roomResult), true);
     return { source: assets, kind: "room", matches: 1, roomStructure: structure, roomRecords, ...roomResult, unreadable: skipped };
   }
   // Keep the image paths ahead of the potentially much longer search rows.

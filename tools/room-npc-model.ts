@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
+import type { RoomComponent, RoomNode } from "./room-layout.ts";
 import { readResourceContainer, sceneResourcePaths, sceneSprite, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
 import { tableFiles } from "./shipped-configs.ts";
 
@@ -9,9 +10,27 @@ export const prefabSprite = Symbol("prefab sprite");
 
 type Archive = ReturnType<typeof openUnityArchive>;
 type Asset = NonNullable<ReturnType<Archive["locate"]>>;
+type Prefab = RoomNode & { components: RoomComponent[] };
+type ModelConfig = {
+  ModelName?: string;
+  AnimationList?: { Key: string; SpriteDatas?: {
+    AnimSprite?: Parameters<typeof sceneSprite>[0]; Sprite?: { _ES3Ref?: string };
+  }[] }[];
+  ShadowSize?: { x: number; y: number };
+  ShadowPos?: { x: number; y: number };
+};
+type RendererReader = {
+  serializedType: { nodes?: unknown[] };
+  bytes: Uint8Array;
+  unityVersion: string;
+  read(): ReturnType<typeof strippedRenderer>;
+};
 
-function rendererFields(reader) {
-  if (reader.serializedType.nodes?.length) return reader.read();
+function rendererFields(reader: RendererReader) {
+  return reader.serializedType.nodes?.length ? reader.read() : strippedRenderer(reader);
+}
+
+function strippedRenderer(reader: RendererReader) {
   // Unity 6000.0 release SpriteRenderer with stripped type trees. Renderer has
   // a variable-length material array; its subclass has a fixed 64-byte tail.
   const b = Buffer.from(reader.bytes);
@@ -27,32 +46,33 @@ function rendererFields(reader) {
   };
 }
 
-function prefabTree(archive: Archive, prefab: Asset, config, configuredModel: boolean) {
+function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undefined, configuredModel: boolean) {
   const read = (asset: Asset) => archive.object(asset.name, asset.info).read();
   const child = (asset: Asset, ptr: UnityPointer) => archive.locate(ptr, { fileName: asset.name });
   const root = read(prefab);
   const first = child(prefab, root.m_Component[0].component);
-  if (first?.info.classId !== unity.ClassID.Transform) return;
+  if (!first || first.info.classId !== unity.ClassID.Transform) return;
   const idle = config?.AnimationList?.find(a => a.Key === "idle")?.SpriteDatas?.[0];
   const visited = new Set<string>();
-  function walk(asset: Asset) {
+  function walk(asset: Asset): Prefab | undefined {
     const id = asset.name + "#" + asset.info.pathId;
     if (visited.has(id)) throw Error("Repeated prefab transform");
     visited.add(id);
-    const tr = read(asset), go = child(asset, tr.m_GameObject)!;
+    const tr = read(asset), go = child(asset, tr.m_GameObject);
+    if (!go) return;
     const obj = read(go), name = obj.m_Name;
-    const components: any[] = [{ __type: "Transform", localPosition: tr.m_LocalPosition,
+    const components: RoomComponent[] = [{ __type: "Transform", localPosition: tr.m_LocalPosition,
       localRotation: tr.m_LocalRotation, localScale: tr.m_LocalScale }];
     for (const { component } of obj.m_Component) {
       const c = child(go, component);
-      if (c?.info.classId !== unity.ClassID.SpriteRenderer) continue;
+      if (!c || c.info.classId !== unity.ClassID.SpriteRenderer) continue;
       const r = rendererFields(archive.object(c.name, c.info));
       const sprite = child(c, r.m_Sprite);
       const reference: SceneSprite = name === "Sprite_Render" ? sceneSprite(idle?.AnimSprite, idle?.Sprite?._ES3Ref) : {};
-      if (sprite?.info.classId === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
+      if (sprite && sprite.info.classId === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
         reference.unitySprite = { file: sprite.name, pathId: String(sprite.info.pathId) };
       }
-      if (configuredModel && name === "Sprite_Shadow" && config.ShadowSize && config.ShadowPos) {
+      if (configuredModel && name === "Sprite_Shadow" && config?.ShadowSize && config.ShadowPos) {
         components[0].localPosition = { ...tr.m_LocalPosition, ...config.ShadowPos };
         components[0].localScale = { ...tr.m_LocalScale, ...config.ShadowSize };
       }
@@ -60,23 +80,29 @@ function prefabTree(archive: Archive, prefab: Asset, config, configuredModel: bo
         enabled: r.m_Enabled, sortingLayerName: "Chara", sortingOrder: r.m_SortingOrder, color: r.m_Color,
         flipX: r.m_FlipX, flipY: r.m_FlipY, size: r.m_Size, drawMode: r.m_DrawMode, maskInteraction: r.m_MaskInteraction });
     }
-    return { name, active: obj.m_IsActive, components, children: obj.m_IsActive
-      ? tr.m_Children.map(ptr => walk(child(asset, ptr)!)) : [] };
+    const children: Prefab[] = [];
+    if (obj.m_IsActive) for (const ptr of tr.m_Children) {
+      const nested = child(asset, ptr);
+      const tree = nested && walk(nested);
+      if (!tree) return;
+      children.push(tree);
+    }
+    return { name, active: obj.m_IsActive, components, children };
   }
   return walk(first);
 }
 
 export function npcModelResolver(assets: string, roots: string[], registrations: Map<string, string>) {
   const archive = openUnityArchive(dirname(assets));
-  const models = new Map<string, any>();
-  const configFiles = new Map<string, any>();
-  const game = (file: string) => (parseEs3(readFileSync(file, "utf8"))?.Data as { value?: any })?.value;
+  const models = new Map<string, Prefab | undefined>();
+  const configFiles = new Map<string, ModelConfig | undefined>();
+  const game = <T>(file: string) => (parseEs3(readFileSync(file, "utf8"))?.Data as { value?: T } | undefined)?.value;
   function configFor(key: string) {
     for (const root of roots.toReversed()) {
       const files = tableFiles(join(root, "Game/RoleModel")).sort((a, b) =>
         Number(basename(b, ".txt") === key) - Number(basename(a, ".txt") === key));
       for (const file of files) {
-        if (!configFiles.has(file)) configFiles.set(file, game(file));
+        if (!configFiles.has(file)) configFiles.set(file, game<ModelConfig>(file));
         const data = configFiles.get(file);
         if (data?.ModelName === key) return data;
       }
@@ -99,7 +125,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     if (!path) return;
     for (const ptr of container.get(path) ?? []) {
       const asset = archive.locate(ptr, { fileName: managers });
-      if (asset?.info.classId === unity.ClassID.GameObject) return prefabTree(archive, asset, config, byName);
+      if (asset && asset.info.classId === unity.ClassID.GameObject) return prefabTree(archive, asset, config, byName);
     }
   }
   function model(key: string, byName: boolean) {
@@ -110,7 +136,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
     return models.get(id);
   }
-  return { close: archive.close, children(npc, children: any[], missing: string[], node: string) {
+  return { close: archive.close, children(npc: RoomComponent, children: RoomNode[], missing: string[], node: string): RoomNode[] {
     const others = children.filter(n => !n.components?.some(c => c.__type?.startsWith("RoleModel,")));
     if (npc.IsHideCreate) return others;
     if (npc.Model?._ES3Ref && String(npc.Model._ES3Ref) !== "0") {
@@ -132,7 +158,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
       for (const root of roots.toReversed()) {
         const file = join(root, "Game", npc.IsPartner ? "PartnerData" : "Charator", npc.RoleConfigId + ".txt");
         if (!existsSync(file)) continue;
-        const char = game(file);
+        const char = game<{ RoleModeName?: string; ModelPathReference?: { Key?: string } }>(file);
         const fallback = char?.RoleModeName || char?.ModelPathReference?.Key;
         if (fallback) { key = fallback; tree = model(fallback, true); }
         break;

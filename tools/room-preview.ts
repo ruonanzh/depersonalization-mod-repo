@@ -21,8 +21,8 @@ const rounded = (n: number) => Math.round(n * 10000) / 10000;
 function placement(layer: SceneLayer, sprite: Sprite | undefined) {
   const g = sprite?.geometry;
   if (!g || !sprite?.preview) return;
-  const width = sprite.local ? layer.size?.x : g.rectWidth / g.ppu;
-  const height = sprite.local ? layer.size?.y : g.rectHeight / g.ppu;
+  const width = sprite.local ? layer.size?.x ?? 0 : g.rectWidth / g.ppu;
+  const height = sprite.local ? layer.size?.y ?? 0 : g.rectHeight / g.ppu;
   if (!(width > 0 && height > 0)) return;
   const sx = width / g.rectWidth,
     sy = height / g.rectHeight;
@@ -39,7 +39,7 @@ function placement(layer: SceneLayer, sprite: Sprite | undefined) {
     e + a * fx * left + c * fy * top,
     f + b * fx * left + d * fy * top,
   ];
-  const point = (x, y) => [
+  const point = (x: number, y: number) => [
     matrix[0] * x + matrix[2] * y + matrix[4],
     matrix[1] * x + matrix[3] * y + matrix[5],
   ];
@@ -271,7 +271,7 @@ export async function buildRoomPreviews(
   let editImage: string | undefined, unseen = edits?.objects;
   for (const layout of layouts) {
     const { choice, layers } = layout,
-      n = rooms.length + 1;
+      n: number = rooms.length + 1;
     const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig, edits, oldLayers);
     if (p?.editSvg) editImage = await raster(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">${p.editSvg}</svg>`);
     if (p?.unseen) unseen = p.unseen;

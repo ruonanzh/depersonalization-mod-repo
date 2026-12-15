@@ -1,4 +1,4 @@
-import { designBranches, positionInRoot } from "./room-layout.ts";
+import { designBranches, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 import { sceneSprite } from "./scene-sprite-references.ts";
 
 type Data = Record<string, any>;
@@ -8,13 +8,13 @@ type Location = { source: string; path: Path };
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[], sourceRoom = false) {
   const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
-  const mapNodes: { ref?: string; name?: string; key?: string; coordinates?: { x?: number; y?: number } }[] = [];
+  const mapNodes: { ref?: string; name?: string | null; key?: string | null; coordinates?: { x?: number; y?: number } }[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
   const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
   for (const [source, data] of Object.entries(records)) {
     if (data.PathFindScript) pathfinding.scripts.push({ source, path: ["PathFindScript", "value"] });
-    function walk(n, path: Path, node: string, ancestors, branches: ReturnType<typeof designBranches>,
+    function walk(n: RoomNode | undefined, path: Path, node: string, ancestors: RoomAncestors, branches: ReturnType<typeof designBranches>,
       branchId: number | null, inPreviewBranch: boolean, parentActive: boolean, inPathfinding: boolean, gameplay: boolean) {
       if (!n) return;
       const parts = n.components ?? [];
@@ -24,7 +24,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         ? /^(MOD_Data_Npc|MOD_Data_Door)(,|$)/.test(c.__type ?? "")
         : /^(MOD_Data_|MOD_Extend_|GamePlayEvent\.|GamePlayTag\.)/.test(c.__type ?? "") || c.EventData));
       const transform = parts.find(c => c.__type?.split(",")[0] === "Transform");
-      const scope = branches.get(transform?._ES3Ref);
+      const scope = transform?._ES3Ref ? branches.get(transform._ES3Ref) : undefined;
       branchId = scope?.index ?? branchId;
       inPreviewBranch = inPreviewBranch && scope?.selected !== false;
       const active = parentActive && (scope ? scope.selected : n.active !== false);

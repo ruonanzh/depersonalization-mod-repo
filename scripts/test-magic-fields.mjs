@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -21,7 +22,6 @@ const workshop = process.env.DP_INVESTIGATOR_REFERENCE;
 const frostReference = process.env.DP_BAD_FROST_REFERENCE;
 const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
 const mod = "your_mods/Magic Test";
-const overview = `${mod}/.preview/overview.modpage.html`;
 const page = `${mod}/.preview/fireball.modpage.html`;
 const fireball = "Game/Magic/720401.txt";
 const thunder = "Game/Magic/720405.txt";
@@ -99,10 +99,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball
   await put(cwd, page, '<body><a href="overview.modpage.html">返回总页</a></body>');
   const read = (file, encoding) => readFile(join(config, file), encoding);
   const save = async (id, changes) => {
-    const payload = JSON.stringify({ version: 1, request: { id, sourcePage: "fireball.modpage.html", changes } }).replaceAll("<", "\\u003c");
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${payload}</script>`);
-    await applyFieldPage(cwd, [{ type: "custom", customType: "mod", data: { modPath: mod } }], `${overview} ${id}`);
-    return receipt(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, [{ type: "custom", customType: "mod", data: { modPath: mod } }], page, id, changes);
   };
   const before = parseEs3(await read(fireball, "utf8")).Data.value;
   const values = { name: "余烬火球", description: "  第一行\n 第二行 <火> & 「余烬」  ", effectDescription: "保留原检定和伤害配置。" };
@@ -146,7 +143,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball
   assert.match(badLoad.result.message, /Game\/Magic\/9001\.txt: missing required ES3 load key Data/);
   assert.deepEqual(await read(fireball), spellBytes);
   assert.deepEqual(await read(workbook), workbookBytes);
-  assert.equal(await readFile(join(cwd, page), "utf8"), originalPage);
+  assert.deepEqual(receipt(await readFile(join(cwd, page), "utf8")).saved, receipt(originalPage).saved);
   await put(config, frost, { Data: Buffer.isBuffer(badFrost) ? parseEs3(badFrost.toString()) : badFrost });
   assert.equal((await save("restore-load-key", [change("name", values.name, values.name)])).result.status, "saved");
   const cli = fileURLToPath(new URL("../tools/list-magic-fields.mjs", import.meta.url));

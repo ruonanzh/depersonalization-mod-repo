@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -18,7 +19,6 @@ hooks.deregister();
 const config = "Assets/Resources/Config";
 const mod = "your_mods/Battle Test";
 const directory = "NIZHUAISHAOHUAN";
-const overview = `${mod}/.preview/overview.modpage.html`;
 const pageName = "battle.modpage.html";
 const page = `${mod}/.preview/${pageName}`;
 const roomFile = name => `${config}/GameModules/${directory}/Room/${name}.txt`;
@@ -60,10 +60,7 @@ test("battle page changes one enemy position and escape atomically and rejects u
   await put(cwd, page, '<body><a href="overview.modpage.html">返回</a></body>');
   const bind = [{ type: "custom", customType: "mod", data: { modPath: mod } }];
   async function save(id, changes) {
-    const request = { id, sourcePage: pageName, changes };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
-    await applyFieldPage(cwd, bind, `${overview} ${id}`);
-    return packet(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, bind, page, id, changes);
   }
   const read = file => readFile(join(project, file), "utf8");
   const enemy = (action, index) => `battle/${directory}/SHENSHE/Design.value.Opts[${action}]/enemy/${index}`;
@@ -89,7 +86,7 @@ test("battle page changes one enemy position and escape atomically and rejects u
   const stale = await save("stale", [change(enemy(0, 0), "20719", "20720")]);
   assert.match(stale.result.message, /BATTLE_FIELD_CONFLICT/);
   assert.equal(await read(roomFile("SHENSHE")), saved);
-  assert.equal(await readFile(join(cwd, page), "utf8"), pageBefore);
+  assert.deepEqual(packet(await readFile(join(cwd, page), "utf8")).saved, packet(pageBefore).saved);
   assert.deepEqual([await read(character(20720)), await read(skill)], before);
 });
 

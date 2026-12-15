@@ -3,7 +3,7 @@ const locales = ["zh-CN", "en-US", "zh-TW"];
 const messages = {
   title: ["mod 页面", "Mod page", "模組頁面"],
   loading: ["正在加载页面…", "Loading page…", "正在載入頁面…"],
-  pendingEdits: ["本页还有修改。先发送，或点「刷新」放弃修改后再切换。", "Send your edits or reload to discard them before opening another page.", "本頁還有修改。先傳送，或點「重新載入」放棄修改後再切換。"],
+  pendingEdits: ["文件已更新。已保留本页草稿，刷新会放弃草稿。", "The file changed. Your drafts are still here. Reloading will discard them.", "檔案已更新。已保留本頁草稿，重新載入會捨棄草稿。"],
   pendingPage: ["另一页的反馈仍在等待处理，请稍后再发送。", "Another page has pending feedback. Try again after it is applied.", "另一頁的回饋仍在等待處理，請稍後再傳送。"],
   assetPrompt: ["生成提示词", "Image prompt", "生成提示詞"],
   ownImage: ["使用自己的图片", "Use your own image", "使用自己的圖片"],
@@ -69,9 +69,8 @@ const messages = {
   tooLargeToRead: ["页面文件太大，无法打开。", "The page is too large to open.", "頁面檔案太大，無法開啟。"],
   readUnknown: ["无法打开页面：{code}", "Could not open the page: {code}", "無法開啟頁面：{code}"],
   rewritten: ["页面已被重写：已是最新版。", "Page rewritten. The latest version is open.", "頁面已重寫，目前顯示最新版本。"],
-  rewrittenDropped: ["页面已被重写：未发出的批注已作废。", "Page rewritten. Unsent annotations were discarded.", "頁面已重寫，未傳送的註解已捨棄。"],
   reloaded: ["已重新载入：已是最新版。", "Page reloaded. The latest version is open.", "頁面已重新載入，目前顯示最新版本。"],
-  reloadedDropped: ["已重新载入：未发出的批注已作废。", "Page reloaded. Unsent annotations were discarded.", "頁面已重新載入，未傳送的註解已捨棄。"],
+  reloadedDropped: ["已重新载入，未保存的修改已放弃。", "Page reloaded. Unsaved changes were discarded.", "已重新載入，未儲存的修改已捨棄。"],
   previous: ["上一轮的批注已显示。", "Previous annotations are visible.", "已顯示上一輪的註解。"],
   ready: ["选中文字后可以标批注。", "Select text to annotate it.", "選取文字後即可新增註解。"],
 };

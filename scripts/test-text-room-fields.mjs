@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 import { registerHooks } from "node:module";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -34,7 +35,7 @@ async function put(dir, file, contents) {
 }
 const block = html => JSON.parse(html.match(/id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/)[1]);
 
-test("save a bound text-room button from its sibling page and round-trip localization", async t => {
+test("finish a legacy room request without mirroring the saved field on the overview", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-text-room-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   if (!["win32", "darwin"].includes(process.platform)) return t.skip("Desktop game path fixture");
@@ -61,6 +62,13 @@ test("save a bound text-room button from its sibling page and round-trip localiz
   await applyFieldPage(cwd, entries, `${entry} ${request.id}`);
   const overview = block(await readFile(join(cwd, entry), "utf8"));
   assert.equal(overview.result.status, "saved", overview.result.message);
+  assert.deepEqual(overview.saved, {});
+  assert.equal(overview.request, undefined);
+  assert.equal(overview.result.sourcePage, roomHtml);
+  const savedPage = await readFile(join(cwd, sibling), "utf8");
+  assert.match(savedPage, /保留房间布局/);
+  await applyFieldPage(cwd, entries, `${entry} ${request.id}`);
+  assert.equal(await readFile(join(cwd, sibling), "utf8"), savedPage);
   const roomReceipt = block(await readFile(join(cwd, sibling), "utf8"));
   assert.equal(roomReceipt.saved[button], to);
   const before = parseEs3(raw);
@@ -100,26 +108,17 @@ test("an exploration dialogue save separates identical lines and rejects a stale
   const originalBookBytes = profileLocalizationWorkbook([["Key", "Chinese", "English"], [originalKey, shared, "Thank you."]]);
   await put(parent, originalBook, originalBookBytes);
 
-  const preview = `${modDir}/.preview`;
-  const page = `${preview}/overview.modpage.html`;
-  const siblingName = "room-TailorShop.modpage.html";
-  const sibling = `${preview}/${siblingName}`;
-  await put(cwd, sibling, '<body><a href="overview.modpage.html">返回</a></body>');
+  const page = `${modDir}/.preview/room-TailorShop.modpage.html`;
+  await put(cwd, page, '<body><a href="overview.modpage.html">返回</a></body>');
   const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
-  const request = (id, newValue) => ({ id, sourcePage: siblingName, changes: [{
+  const submit = (id, newValue) => saveOnPage(applyFieldPage, cwd, entries, page, id, [{
     field: afterReturn[0], expectedValue: shared, newValue,
-  }] });
-  const submit = async pending => {
-    await put(cwd, page, `<body><script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request: pending })}</script></body>`);
-    await applyFieldPage(cwd, entries, `${page} ${pending.id}`);
-    return block(await readFile(join(cwd, page), "utf8"));
-  };
+  }]);
 
   const newText = "这枚顶针还认得我。你有空，就回来坐坐。";
-  const saved = await submit(request("after-return", newText));
+  const saved = await submit("after-return", newText);
   assert.equal(saved.result.status, "saved", saved.result.message);
-  const siblingAfter = await readFile(join(cwd, sibling), "utf8");
-  assert.equal(block(siblingAfter).saved[afterReturn[0]], newText);
+  assert.equal(block(await readFile(join(cwd, page), "utf8")).saved[afterReturn[0]], newText);
   const roomAfter = await readFile(join(parent, roomPath));
   const current = parseEs3(roomAfter.toString());
   const currentFields = textRoomFields(current, "OldTailorShop", "TailorShop");
@@ -135,16 +134,15 @@ test("an exploration dialogue save separates identical lines and rejects a stale
   assert.deepEqual(current, original);
 
   const newBookBytes = await readFile(join(parent, newBook));
-  const stale = request("stale-view", "旧页面的新值");
-  const rejected = await submit(stale);
+  const rejected = await submit("stale-view", "旧页面的新值");
   assert.equal(rejected.result.status, "error");
   assert.match(rejected.result.message, /TEXT_ROOM_FIELD_CONFLICT/);
-  assert.equal(rejected.result.id, stale.id);
+  assert.equal(rejected.result.id, "stale-view");
   assert.equal(rejected.request, undefined);
   assert.deepEqual(await readFile(join(parent, roomPath)), roomAfter);
   assert.deepEqual(await readFile(join(parent, newBook)), newBookBytes);
   assert.deepEqual(await readFile(join(parent, originalBook)), originalBookBytes);
-  assert.equal(await readFile(join(cwd, sibling), "utf8"), siblingAfter);
+  assert.deepEqual(rejected.saved, saved.saved);
 });
 
 const workshop = process.env.DP_INVESTIGATOR_REFERENCE;

@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 import { fileURLToPath } from "node:url";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -19,7 +20,6 @@ const config = "Assets/Resources/Config";
 const career = `${config}/Game/Career/720002.txt`;
 const mod = "your_mods/Career Test";
 const pageName = "career.modpage.html";
-const overview = `${mod}/.preview/overview.modpage.html`;
 const careerPage = `${mod}/.preview/${pageName}`;
 const sharedWorkbook = "GameModules/Localization_CareerDataKey.xlsx";
 const editWorkbook = `${config}/GameModules/Localization_Career_720002.xlsx`;
@@ -67,10 +67,7 @@ async function fixture(t, authentic) {
   }
   const bind = [{ type: "custom", customType: "mod", data: { modPath: mod } }];
   const save = async (id, changes) => {
-    const request = { id, sourcePage: pageName, changes };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request }).replaceAll("<", "\\u003c")}</script>`);
-    await applyFieldPage(cwd, bind, `${overview} ${id}`);
-    return receipt(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, bind, careerPage, id, changes);
   };
   const read = name => readFile(join(root, name));
   const assertOriginals = async () => {
@@ -83,7 +80,7 @@ async function fixture(t, authentic) {
 }
 
 for (const authentic of [false, true]) test(authentic ? "Reverse Summon hacker round-trips all career fields and rejects an unknown item"
-  : "career applies text and item edits through the overview without rewriting unrelated fields", async t => {
+  : "career applies text and item edits on its own page without rewriting unrelated fields", async t => {
   if (!['win32', 'darwin'].includes(process.platform)) return t.skip("Desktop game path fixture");
   if (authentic && (!workshop || !builtIn)) return t.skip("Set DP_INVESTIGATOR_REFERENCE and DEPERSONALIZATION_STREAMING_ASSETS.");
   const { cwd, root, read, save, assertOriginals } = await fixture(t, authentic);
@@ -123,7 +120,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon hacker r
   assert.match(stale.result.message, /CAREER_FIELD_CONFLICT/);
   assert.deepEqual(await read(career), saved);
   assert.deepEqual(await read(editWorkbook), workbook);
-  assert.equal(await readFile(join(cwd, careerPage), "utf8"), savedPage);
+  assert.deepEqual(receipt(await readFile(join(cwd, careerPage), "utf8")).saved, receipt(savedPage).saved);
   assert.equal((await save("remove", [change("baseItems", "[720918,1002]", "[]")])).result.status, "saved");
   assert.deepEqual(parseEs3((await read(career)).toString()).Data.value.BaseItems, []);
   assert.equal((await save("restore", [change("baseItems", "[]", "[720918,720919]")])).result.status, "saved");

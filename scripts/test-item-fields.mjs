@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -20,7 +21,6 @@ const workshop = process.env.DP_INVESTIGATOR_REFERENCE;
 const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
 const mod = "your_mods/Item Test";
 const itemPage = `${mod}/.preview/item.modpage.html`;
-const overview = `${mod}/.preview/overview.modpage.html`;
 const table = id => `Game/Item/${id}.txt`;
 const workbook = id => `GameModules/Localization_Item_${id}.xlsx`;
 const change = (id, field, expectedValue, newValue) => ({ field: `item.${id}.${field}`, expectedValue, newValue });
@@ -139,10 +139,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon equipmen
   const read = file => readFile(join(config, file));
   const bind = [{ type: "custom", customType: "mod", data: { modPath: mod } }];
   const save = async (id, changes) => {
-    const request = { id, sourcePage: "item.modpage.html", changes };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request }).replaceAll("<", "\\u003c")}</script>`);
-    await applyFieldPage(cwd, bind, `${overview} ${id}`);
-    return receipt(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, bind, itemPage, id, changes);
   };
   const reference = await read(career);
   for (const [index, [id, name, itemType, attrs, mythicalId]] of cases.entries()) {
@@ -180,7 +177,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon equipmen
     assert.match(stale.result.message, /ITEM_FIELD_CONFLICT/);
     assert.deepEqual(await read(table(id)), after);
     assert.deepEqual(await read(workbook(id)), sheet);
-    assert.equal(await readFile(join(cwd, itemPage), "utf8"), previousPage);
+    assert.deepEqual(receipt(await readFile(join(cwd, itemPage), "utf8")).saved, receipt(previousPage).saved);
     const cli = fileURLToPath(new URL("../tools/list-item-fields.mjs", import.meta.url));
     const listing = JSON.parse(execFileSync(process.execPath, [cli, join(config, table(id)), streaming, candidate], { encoding: "utf8" }));
     assert.deepEqual([listing.id, listing.itemType, listing.mythical, listing.mythicalId], [id, itemType, mythicalId > 0, mythicalId]);

@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -19,7 +20,6 @@ const config = "Assets/Resources/Config/GameModules";
 const form = `${config}/Harbor/ModuleForm.txt`;
 const room = `${config}/Harbor/Room/Pier.txt`;
 const mod = "your_mods/Quest test";
-const entry = `${mod}/.preview/overview.modpage.html`;
 const quest = `${mod}/.preview/quests.modpage.html`;
 const field = "quest/Harbor/node/Delivery/Find/description";
 const loc = InputText => ({ InputText, TarKey: "", SheetKey: "" });
@@ -39,7 +39,7 @@ async function put(dir, file, value) {
 }
 const block = html => JSON.parse(html.match(/id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/)[1]);
 
-test("save quest and clue text from a sibling page while preserving room references", async t => {
+test("save quest and clue text on the quest page while preserving room references", async t => {
   if (!["win32", "darwin"].includes(process.platform)) return t.skip("Desktop game path fixture");
   const cwd = await mkdtemp(join(tmpdir(), "dp-quest-fields-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -58,10 +58,7 @@ test("save quest and clue text from a sibling page while preserving room referen
   await put(cwd, quest, '<body><a href="overview.modpage.html">返回</a></body>');
   const entries = [{ type: "custom", customType: "mod", data: { modPath: mod } }];
   async function save(id, field, expectedValue, newValue) {
-    const request = { id, sourcePage: "quests.modpage.html", changes: [{ field, expectedValue, newValue }] };
-    await put(cwd, entry, `<body><script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request }).replaceAll("<", "\\u003c")}</script></body>`);
-    await applyFieldPage(cwd, entries, `${entry} ${id}`);
-    return block(await readFile(join(cwd, entry), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, entries, quest, id, [{ field, expectedValue, newValue }]);
   }
   const title = "  去港务仓查 <货单>。\n带回原件。  ";
   const result = await save("quest-node", field, "去码头看看。", title);

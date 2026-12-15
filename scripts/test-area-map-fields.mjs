@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -15,7 +16,6 @@ hooks.deregister();
 
 const cfg = "Assets/Resources/Config/GameModules/Harbor";
 const workspaceMod = "your_mods/Map test";
-const boundPage = `${workspaceMod}/.preview/overview.modpage.html`;
 const mapPage = `${workspaceMod}/.preview/harbor-map.modpage.html`;
 const binding = "map/Harbor/Chart/1002/";
 const conditions = [{ __type: "ClueCheck,Assembly-CSharp", ClueKey: "HarborPermit", Type: 0 }];
@@ -69,10 +69,7 @@ test("save coordinates, visibility, and destination from an area map page", asyn
   await put(cwd, mapPage, '<body><a href="overview.modpage.html">返回</a></body>');
   const entries = [{ type: "custom", customType: "mod", data: { modPath: workspaceMod } }];
   async function save(id, key, expectedValue, newValue) {
-    const request = { id, sourcePage: "harbor-map.modpage.html", changes: [{ field: binding + key, expectedValue, newValue }] };
-    await put(cwd, boundPage, `<body><script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script></body>`);
-    await applyFieldPage(cwd, entries, `${boundPage} ${id}`);
-    return readBlock(await readFile(join(cwd, boundPage), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, entries, mapPage, id, [{ field: binding + key, expectedValue, newValue }]);
   }
   const expected = structuredClone(map);
   const point = expected.Design.value.components[0];

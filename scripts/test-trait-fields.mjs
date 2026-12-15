@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -18,7 +19,6 @@ hooks.deregister();
 const config = "Assets/Resources/Config";
 const mod = "your_mods/Trait Test";
 const preview = `${mod}/.preview`;
-const overview = `${preview}/overview.modpage.html`;
 const trait = "Game/Trait/720003.txt", buff = "Game/Buff/20103.txt";
 const traitBook = "GameModules/Localization_Trait_720003.xlsx", buffBook = "GameModules/Localization_Buff_20103.xlsx";
 const loc = (InputText, TarKey = "") => ({ InputText, TarKey, SheetKey: "", Characteristic: null });
@@ -68,11 +68,8 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon trait an
   const read = name => readFile(join(root, name));
   const record = bytes => parseEs3(bytes.toString()).Data.value;
   const originalTrait = record(await read(trait)), originalBuff = record(await read(buff));
-  async function save(id, sourcePage, changes) {
-    const request = { id, sourcePage, changes };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request }).replaceAll("<", "\\u003c")}</script>`);
-    await applyFieldPage(cwd, bind, `${overview} ${id}`);
-    return receipt(await readFile(join(cwd, overview), "utf8"));
+  async function save(id, page, changes) {
+    return saveOnPage(applyFieldPage, cwd, bind, `${preview}/${page}`, id, changes);
   }
 
   const description = "  保留换行、符号 <资料>。\n还有第二句。  ";

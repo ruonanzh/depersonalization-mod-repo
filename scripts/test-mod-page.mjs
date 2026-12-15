@@ -54,6 +54,7 @@ const marks = [];
 const elements = new Map();
 const callbacks = new Map();
 const outgoing = [];
+const dirtyEvents = [];
 const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
 const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readControls, readBlock, readFieldEdits, withBlock, siblingName,
@@ -90,7 +91,10 @@ const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls
     createTreeWalker: () => ({ nextNode: () => null }),
   },
   window: {
-    parent: { postMessage: (message) => outgoing.push(message) },
+    parent: { postMessage(message) {
+      if (message.type === "editor:dirty") dirtyEvents.push(message.dirty);
+      else outgoing.push(message);
+    } },
     addEventListener: (event, callback) => callbacks.set(event, callback),
     getSelection: () => null,
   },
@@ -126,7 +130,11 @@ for (const [key, row] of Object.entries(host.messages)) {
   assert.equal(row.length, 3, `all locales translate ${key}`);
   assert.ok(row.every((text) => typeof text === "string" && text.length), `translations have text for ${key}`);
 }
-const message = (data) => callbacks.get("message")({ data });
+let activePath;
+const message = (data) => {
+  if (data.type === "editor:init") activePath = data.file?.path;
+  callbacks.get("message")({ data });
+};
 const get = (id) => elements.get(id);
 message({ type: "editor:init", writable: false });
 assert.equal(documentElement.lang, "zh-CN", "legacy host opens in Simplified Chinese");
@@ -208,8 +216,7 @@ assert.equal(resent.text, busy.text);
 message({type: "editor:sent", requestId: resent.requestId});
 await retry;
 
-// Exercise two distinct sibling documents, a reverse link, and the host's
-// single writable file. No room body may replace the overview on save.
+// The desktop host activates the linked file. The editor reads only its bound HTML.
 assert.equal(host.siblingName("./room-%E7%A0%81%E5%A4%B4.modpage.html"), "room-码头.modpage.html");
 for (const href of ["../room.modpage.html", "a%2fb.modpage.html", "x%5cy.modpage.html", "https://x.modpage.html", "#x", "notes.txt"]) {
   assert.equal(host.siblingName(href), "");
@@ -217,20 +224,55 @@ for (const href of ["../room.modpage.html", "a%2fb.modpage.html", "x%5cy.modpage
 const panel = get("page");
 panel.replaceChildren = () => {};
 panel.querySelectorAll = () => [];
-const go = (href) => panel.listeners.get("click")({
-  target: { closest: (selector) => selector === "a[href]" ? { getAttribute: () => href } : null }, preventDefault() {},
-});
+const go = (href) => {
+  let prevented = false;
+  panel.listeners.get("click")({
+    target: { closest: selector => selector === "a[href]" ? { getAttribute: () => href } : null },
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, !href.startsWith("#"), "only in-page anchors may navigate the iframe: " + href);
+};
 const respond = async (data, revision) => {
   const read = outgoing.at(-1);
   assert.equal(read.type, "editor:readFile");
+  assert.equal(read.path, undefined, "HTML reads are for the current host file");
   message({ type: "editor:fileContent", requestId: read.requestId, data, revision });
   await new Promise(setImmediate);
 };
+const activateLinked = async (data, revision) => {
+  const open = outgoing.at(-1);
+  assert.equal(open.type, "editor:openFile");
+  assert.ok(open.requestId);
+  const path = activePath.replace(/[^\\/]+$/, () => open.path);
+  message({ type: "editor:opened", requestId: open.requestId, path });
+  await new Promise(setImmediate);
+  assert.equal(outgoing.at(-1), open, "the old document does not load the destination");
+  message({ type: "editor:init", writable: true, file: { path } });
+  await respond(data, revision);
+};
 message({ type: "editor:init", writable: true, file: { path: "your_mods/dock/.preview/home.modpage.html" } });
 await respond("overview content", "home-v1");
+assert.equal(dirtyEvents.at(-1), false);
+const beforeAnchor = outgoing.length;
+go("#characters");
+assert.equal(outgoing.length, beforeAnchor);
+host.beginReplacement("Original quote");
+promptForm.hidden = false;
+promptText.value = "Unsubmitted replacement";
+promptText.listeners.get("input")();
+assert.equal(dirtyEvents.at(-1), true, "typing an annotation protects it before commit");
+focusout({ relatedTarget: { closest: selector => selector === "a[href]" } });
 go("room-one.modpage.html");
+assert.equal(outgoing.at(-1).type, "editor:openFile");
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "CANCELLED" });
+assert.equal(promptForm.hidden, false);
+assert.equal(promptText.value, "Unsubmitted replacement");
+get("promptCancel").listeners.get("click")();
+assert.equal(dirtyEvents.at(-1), false);
+go("room-one.modpage.html");
+assert.equal(outgoing.at(-1).type, "editor:openFile", "route design document links through the desktop file host");
 assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
-await respond("first room body", "room1-v1");
+await activateLinked("first room body", "room1-v1");
 const candidate = `asset-candidate-${"a".repeat(64)}.png`;
 const imageDialog = get("asset-preview");
 const previewImage = get("asset-preview-image");
@@ -241,7 +283,8 @@ imageDialog.close = () => {
   imageDialog.listeners.get("close")();
 };
 const beforeImage = outgoing.length;
-for (const path of [`../${candidate}`, `https://example.com/${candidate}`, "other.png"]) go(path);
+for (const path of [`../${candidate}`, `https://example.com/${candidate}`, "other.png", "../room.modpage.html",
+  "a%2Fb.modpage.html", "%2E%2E%5Croom.modpage.html", "https://example.org/home.modpage.html", "notes.txt"]) go(path);
 assert.equal(outgoing.length, beforeImage, "only same-directory candidate links use the read bridge");
 go(`./${candidate}`);
 assert.equal(outgoing.at(-1).type, "editor:readFile");
@@ -261,39 +304,64 @@ assert.equal(imageDialog.open, false, "a missing image leaves the room open");
 assert.ok(host.messages.assetPreviewFailed.includes(get("state").textContent));
 go("room-two.modpage.html");
 assert.equal(outgoing.at(-1).path, "room-two.modpage.html");
-await respond("second room body", "room2-v1");
+await activateLinked("second room body", "room2-v1");
 go("room-one.modpage.html");
 assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
-await respond("first room body", "room1-v1");
+await activateLinked("first room body", "room1-v1");
 go("room-two.modpage.html");
-await respond("second room body", "room2-v1");
 panel.querySelectorAll = (s) => s.includes("input[name]") ? [dialogue] : [];
-const beforeGo = outgoing.length;
-go("room-one.modpage.html");
-assert.equal(outgoing.length, beforeGo, "keep unsent edits in the active room");
-const stale = send();
+await activateLinked("second room body", "room2-v1");
+const input = field => panel.listeners.get("input")({ target: field });
+dialogue.value = "Room two draft";
+input(dialogue);
+assert.equal(dirtyEvents.at(-1), true);
+for (const code of ["CANCELLED", "SCOPE_DENIED"]) {
+  const beforeGo = outgoing.length;
+  const status = get("state").textContent;
+  go("room-one.modpage.html");
+  const open = outgoing.at(-1);
+  assert.equal(open.type, "editor:openFile", "the host handles the dirty prompt");
+  assert.equal(open.path, "room-one.modpage.html");
+  message({ type: "editor:error", requestId: open.requestId, code });
+  await new Promise(setImmediate);
+  assert.equal(outgoing.length, beforeGo + 1, "failed navigation does not read or save anything");
+  assert.equal(dialogue.value, "Room two draft");
+  assert.equal(dirtyEvents.at(-1), true);
+  if (code === "CANCELLED") assert.equal(get("state").textContent, status);
+  else assert.ok(host.messages.readDenied.includes(get("state").textContent));
+}
+message({ type: "editor:fileChanged" });
 await respond("externally edited room", "room2-v2");
+assert.equal(dialogue.value, "Room two draft", "a file notification must not erase the unsaved draft");
+assert.equal(dirtyEvents.at(-1), true);
+const stale = send();
+const staleWrite = outgoing.at(-1);
+assert.equal(staleWrite.type, "editor:save");
+assert.equal(staleWrite.baseRevision, "room2-v1");
+message({ type: "editor:error", requestId: staleWrite.requestId, code: "CONFLICT" });
 await stale;
-assert.equal(outgoing.at(-1).type, "editor:readFile", "a stale room does not submit feedback");
+assert.equal(outgoing.at(-1), staleWrite, "a stale room does not submit feedback");
+assert.equal(dirtyEvents.at(-1), true);
 get("reload").listeners.get("click")();
-await respond("overview content", "home-v1");
 await respond("externally edited room", "room2-v2");
 dialogue.value = "Room two update";
+input(dialogue);
 const submitRoom = send();
-await respond("externally edited room", "room2-v2");
 const envelope = outgoing.at(-1);
 assert.equal(envelope.type, "editor:save");
-assert.equal(envelope.baseRevision, "home-v1");
-assert.ok(envelope.data.startsWith("overview content"));
-assert.equal(host.readBlock(envelope.data).sourcePage, "room-two.modpage.html");
+assert.equal(envelope.baseRevision, "room2-v2");
+assert.ok(envelope.data.startsWith("externally edited room"));
+assert.doesNotMatch(envelope.data, /"sourcePage"/);
 assert.equal(host.readBlock(envelope.data).controls["scene.dock.3.line"], "Room two update");
-message({ type: "editor:saved", revision: "home-v2", requestId: envelope.requestId });
+message({ type: "editor:saved", revision: "room2-v3", requestId: envelope.requestId });
 await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/dock/.preview/room-two.modpage.html"');
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await submitRoom;
+assert.equal(dirtyEvents.at(-1), false);
 go("home.modpage.html");
-assert.equal(outgoing.at(-1).path, undefined);
-await respond("updated overview content", "home-v3");
+assert.equal(outgoing.at(-1).path, "home.modpage.html");
+await activateLinked("updated overview content", "home-v3");
 
 const directField = "npc.900301.name";
 const prefill = "老太太\r\n";
@@ -318,18 +386,20 @@ message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop
 await respond("overview content", "home-localized-v1");
 go("localized-fields.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? newTextControls : [];
-await respond("localized sections", "section-localized-v1");
+await activateLinked("localized sections", "section-localized-v1");
 for (const [i, control] of newTextControls.entries()) assert.equal(control.button?.textContent, "Check and save", newTextFields[i]);
 const mapDescription = newTextControls[newTextFields.indexOf("map/Workshop/City/3432041578618857656/description")];
 mapDescription.value = '  "新地图说明"\n尾行 ';
 const saveMapDescription = mapDescription.button.listeners.get("click")();
-await respond("localized sections", "section-localized-v1");
 const mapDescriptionWrite = outgoing.at(-1);
+assert.equal(mapDescriptionWrite.baseRevision, "section-localized-v1");
+assert.ok(mapDescriptionWrite.data.startsWith("localized sections"));
+assert.doesNotMatch(mapDescriptionWrite.data, /"sourcePage"/);
 const mapDescriptionRequest = JSON.parse(/<script[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/.exec(mapDescriptionWrite.data)[1]).request;
 assert.deepEqual(mapDescriptionRequest.changes, [{
   field: "map/Workshop/City/3432041578618857656/description", expectedValue: '"旧正文"', newValue: mapDescription.value,
 }]);
-message({ type: "editor:saved", revision: "home-localized-v2", requestId: mapDescriptionWrite.requestId });
+message({ type: "editor:saved", revision: "section-localized-v2", requestId: mapDescriptionWrite.requestId });
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await saveMapDescription;
@@ -396,15 +466,17 @@ assert.equal(generatedSingleEnding.button?.textContent, "Check and save");
 assert.equal(generatedSingleEnding.multiple, true);
 assert.deepEqual(generatedSingleEnding.selectedOptions, [], "do not carry over the browser's automatic single selection");
 const dirty = field => field.button.getAttribute("data-field-dirty");
-const input = field => panel.listeners.get("input")({ target: field });
+assert.equal(dirtyEvents.at(-1), false, "existing annotations and feedback do not dirty a new tab");
 assert.equal(dirty(nameField), "false");
 const originalName = nameField.value;
 nameField.value = exact;
 input(nameField);
 assert.equal(dirty(nameField), "true");
+assert.equal(dirtyEvents.at(-1), true);
 nameField.value = originalName;
 input(nameField);
 assert.equal(dirty(nameField), "false");
+assert.equal(dirtyEvents.at(-1), false, "reverting the only edit clears the dirty hint");
 nameField.value = exact;
 input(nameField);
 descriptionField.value = "Local unsent draft";
@@ -414,9 +486,12 @@ const applyField = saveField();
 const fieldWrite = outgoing.at(-1);
 assert.equal(fieldWrite.type, "editor:save");
 assert.equal(fieldWrite.baseRevision, "home-npc-v1");
+go("role-model-900301.modpage.html");
+assert.equal(outgoing.at(-1), fieldWrite, "an in-flight write finishes before navigation");
 assert.deepEqual(JSON.parse(JSON.stringify(host.readBlock(fieldWrite.data).comments)), [note]);
 const fieldBlock = (html) => JSON.parse(/<script[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1]);
 const fieldRequest = fieldBlock(fieldWrite.data).request;
+assert.equal(fieldRequest.sourcePage, undefined);
 assert.deepEqual(fieldRequest.changes, [{ field: directField, expectedValue: prefill, newValue: exact }]);
 message({ type: "editor:saved", revision: "home-npc-v2", requestId: fieldWrite.requestId });
 await new Promise(setImmediate);
@@ -426,6 +501,7 @@ message({ type: "editor:error", code: "AGENT_BUSY", requestId: outgoing.at(-1).r
 await applyField;
 assert.match(get("state").textContent, /AGENT_BUSY/);
 assert.equal(dirty(nameField), "true");
+assert.equal(dirtyEvents.at(-1), true, "a failed save keeps the draft protected");
 const beforeFieldRetry = outgoing.length;
 const fieldRetry = saveField();
 assert.equal(outgoing.length, beforeFieldRetry + 1, "transport retry reuses the persisted request");
@@ -434,6 +510,9 @@ assert.equal(outgoing.at(-1).changeId, fieldRequest.id);
 message({ type: "editor:applied", requestId: outgoing.at(-1).requestId });
 await fieldRetry;
 assert.equal(outgoing.at(-1).type, "editor:readFile", "check the persisted receipt after the command returns");
+const receiptRead = outgoing.at(-1);
+go("role-model-900301.modpage.html");
+assert.equal(outgoing.at(-1), receiptRead, "an applied command still needs its receipt");
 assert.match(get("state").textContent, /pending/i, "the command response is not a saved receipt");
 const receiptHtml = fieldWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
   `${open}${JSON.stringify({ version: 1, saved: { [directField]: exact }, result: { id: fieldRequest.id, status: "saved" } }).replace(/</g, "\\u003c")}${close}`);
@@ -443,6 +522,28 @@ assert.equal(nameField.value, exact);
 assert.equal(dirty(nameField), "false");
 assert.equal(descriptionField.value, "Local unsent draft", "a receipt does not discard another field's draft");
 assert.equal(dirty(descriptionField), "true");
+assert.equal(dirtyEvents.at(-1), true, "the description is still unsaved");
+const saveDescription = descriptionField.button.listeners.get("click")();
+const descriptionWrite = outgoing.at(-1);
+assert.equal(descriptionWrite.type, "editor:save");
+assert.equal(descriptionWrite.baseRevision, "home-npc-v3");
+const descriptionRequest = fieldBlock(descriptionWrite.data).request;
+assert.deepEqual(descriptionRequest.changes, [
+  { field: "npc.900301.description", expectedValue: "Original description", newValue: "Local unsent draft" },
+]);
+message({ type: "editor:saved", revision: "description-posted", requestId: descriptionWrite.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).type, "editor:apply");
+message({ type: "editor:applied", requestId: outgoing.at(-1).requestId });
+await saveDescription;
+const descriptionReceipt = {
+  version: 1, saved: { [directField]: exact, "npc.900301.description": descriptionField.value },
+  result: { id: descriptionRequest.id, status: "saved" },
+};
+await respond(descriptionWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/,
+  (_, open, close) => open + JSON.stringify(descriptionReceipt).replace(/</g, "\\u003c") + close), "description-saved");
+assert.equal(dirty(descriptionField), "false");
+assert.equal(dirtyEvents.at(-1), false, "the last verified field receipt clears the dirty hint");
 nameField.value = "stale HTML";
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(receiptHtml, "home-npc-v3");
@@ -466,11 +567,13 @@ await respond(failedHtml, "home-npc-v5");
 assert.match(get("state").textContent, /out of date.*unchanged/i);
 assert.equal(nameField.value, nextValue, "an engineering conflict preserves the typed draft");
 assert.equal(dirty(nameField), "true");
+assert.equal(dirtyEvents.at(-1), true);
 assert.equal(fieldBlock(failedHtml).saved[directField], exact);
 get("reload").listeners.get("click")();
 await respond(failedHtml, "home-npc-v5");
 assert.equal(nameField.value, exact, "refresh discards a failed change even with an old request in the document");
 assert.equal(dirty(nameField), "false");
+assert.equal(dirtyEvents.at(-1), false);
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(receiptHtml, "home-unlocks-v1");
 endings.options[0].selected = false;
@@ -497,31 +600,34 @@ message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop
 await respond("overview content", "home-text-v1");
 go("room-text.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? [roomText] : [];
-await respond("room body", "room-text-v1");
+await activateLinked("room body", "room-text-v1");
 assert.equal(roomText.button?.textContent, "Check and save");
 roomText.value = exact;
+input(roomText);
 const roomFieldSave = roomText.button.listeners.get("click")();
-assert.equal(outgoing.at(-1).path, "room-text.modpage.html");
-await respond("room body", "room-text-v1");
 const roomWrite = outgoing.at(-1);
 assert.equal(roomWrite.type, "editor:save");
-assert.equal(roomWrite.baseRevision, "home-text-v1");
-assert.ok(roomWrite.data.startsWith("overview content"));
-assert.equal(fieldBlock(roomWrite.data).request.sourcePage, "room-text.modpage.html");
-message({ type: "editor:saved", revision: "home-text-v2", requestId: roomWrite.requestId });
+assert.equal(roomWrite.baseRevision, "room-text-v1");
+assert.ok(roomWrite.data.startsWith("room body"));
+assert.equal(fieldBlock(roomWrite.data).request.sourcePage, undefined);
+message({ type: "editor:saved", revision: "room-text-v2", requestId: roomWrite.requestId });
 await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).text, "/dp-apply-fields your_mods/Old Shop/.preview/room-text.modpage.html " + fieldBlock(roomWrite.data).request.id);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await roomFieldSave;
 const roomFieldReceipt = roomWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) =>
   `${open}${JSON.stringify({ version: 1, saved: { [roomField]: exact }, result: { id: fieldBlock(roomWrite.data).request.id, status: "saved" } }).replace(/</g, "\\u003c")}${close}`);
 message({ type: "editor:fileChanged" });
-await respond(roomFieldReceipt, "home-text-v3");
+await respond(roomFieldReceipt, "room-text-v3");
 assert.equal(get("state").textContent, "Field saved.");
+assert.equal(dirtyEvents.at(-1), false);
 go("home.modpage.html");
-await respond(roomFieldReceipt, "home-text-v3");
+panel.querySelectorAll = () => [];
+await activateLinked("overview content", "home-text-v1");
 go("room-text.modpage.html");
+panel.querySelectorAll = selector => selector.includes("input[name]") ? [roomText] : [];
 roomText.value = "Room original";
-await respond(`room body<script id="pi-field-edits">${JSON.stringify({ version: 1, saved: { [roomField]: exact } }).replace(/</g, "\\u003c")}</script>`, "room-text-v2");
+await activateLinked(roomFieldReceipt, "room-text-v3");
 assert.equal(roomText.value, exact);
 const mapX = "map/Harbor/Chart/1002/x";
 const mapY = "map/Harbor/Chart/1002/y";
@@ -539,20 +645,20 @@ await respond("overview content", "home-map-v1");
 go("chart.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? [x, y, target] : selector === "[data-map-x][data-map-y]" ? [marker] : [];
 const chartHtml = '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [mapX]: "160", [mapTarget]: '["Depot",1]' } }) + '</script>';
-await respond(chartHtml, "map-v1");
+await activateLinked(chartHtml, "map-v1");
 assert.equal(x.button?.textContent, "Check and save");
 assert.equal(target.button?.textContent, "Check and save");
 assert.equal(target.value, '["Depot", 1]');
 assert.equal(marker.style.left, "75%");
 assert.equal(marker.style.top, `${50 + 50 / 3.6}%`);
 assert.equal(marker.dataset.mapOutside, "false");
-go("chart.modpage.html");
+get("reload").listeners.get("click")();
 const outsideChart = '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [mapX]: "480" } }) + '</script>';
 await respond(outsideChart, "map-v2");
 assert.equal(marker.style.left, "125%");
 assert.equal(marker.dataset.mapOutside, "true");
 marker.closest = () => ({ dataset: { mapImageProjection: "320,180,-0.5,-0.5" } });
-go("chart.modpage.html");
+get("reload").listeners.get("click")();
 await respond(outsideChart, "map-v3");
 assert.equal(marker.style.left, "12.5%");
 assert.equal(marker.dataset.mapOutside, "false");
@@ -565,7 +671,7 @@ message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop
 await respond("overview content", "home-quest-v1");
 go("quests.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? [questTitle] : selector === "[data-quest-label]" ? [questLabel] : [];
-await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [questField]: "Read the harbor ledger" } }) + '</script>', "quest-v1");
+await activateLinked('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [questField]: "Read the harbor ledger" } }) + '</script>', "quest-v1");
 assert.equal(questTitle.button?.textContent, "Check and save");
 assert.equal(questTitle.value, "Read the harbor ledger");
 assert.equal(questLabel.textContent, "Read the harbor ledger");
@@ -573,26 +679,34 @@ const endingTitle = "module/Lantern/ending/Dawn/name";
 const moduleTitle = makeField(endingTitle, "Dawn");
 const titleLabel = { dataset: { moduleLabel: endingTitle }, textContent: "Dawn" };
 const oldRequest = { id: "rejected", sourcePage: "module.modpage.html", changes: [{ field: endingTitle, expectedValue: "Dawn", newValue: "Tide" }] };
-const rejectedPage = 'overview<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {}, request: oldRequest,
-  result: { id: oldRequest.id, status: "error", message: "distinct endings share the collection title" } }) + '</script>';
-panel.querySelectorAll = () => [];
+const legacyFields = '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {}, request: oldRequest }) + '</script>';
+const overviewEnding = makeField(endingTitle, "Other ending");
+panel.querySelectorAll = selector => selector.includes("input[name]") ? [overviewEnding] : [];
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
-await respond(rejectedPage, "home-module-v1");
+await respond("overview" + legacyFields, "home-module-v1");
+assert.equal(overviewEnding.value, "Other ending", "a legacy request cannot prefill the same field on the wrong page");
+overviewEnding.value = "Tide";
+input(overviewEnding);
+const legacyPendingCount = outgoing.length;
+const blockedLegacySave = overviewEnding.button.listeners.get("click")();
+assert.equal(outgoing.length, legacyPendingCount, "never retry or overwrite an unresolved legacy field request");
+await blockedLegacySave;
 go("module.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? [moduleTitle] : selector === "[data-module-label]" ? [titleLabel] : [];
 const moduleHTML = '<h1>Module</h1>';
-await respond(moduleHTML, "module-v1");
+const rejectedPage = moduleHTML + '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {}, request: oldRequest,
+  result: { id: oldRequest.id, status: "error", message: "distinct endings share the collection title" } }) + '</script>';
+await activateLinked(rejectedPage, "module-v1");
 assert.equal(moduleTitle.button?.textContent, "Check and save");
 assert.equal(moduleTitle.value, "Dawn", "a completed request must not reapply a rejected change");
 assert.equal(titleLabel.textContent, "Dawn", "the summary shows the last saved title");
 moduleTitle.value = "Harbor";
 const retryModule = moduleTitle.button.listeners.get("click")();
-assert.equal(outgoing.at(-1).path, "module.modpage.html");
-await respond(moduleHTML, "module-v1");
 const recovery = outgoing.at(-1);
 assert.equal(recovery.type, "editor:save");
+assert.equal(recovery.baseRevision, "module-v1");
 assert.deepEqual(fieldBlock(recovery.data).request.changes, [{ field: endingTitle, expectedValue: "Dawn", newValue: "Harbor" }]);
-message({ type: "editor:saved", revision: "home-module-v2", requestId: recovery.requestId });
+message({ type: "editor:saved", revision: "module-v2", requestId: recovery.requestId });
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await retryModule;
@@ -602,8 +716,12 @@ message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop
 await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [coverField]: "cover-b" } }) + '</script>', 'cover-overview-v1');
 go("module.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") ? [cover] : selector === "img[data-asset-field]" ? [coverImage] : [];
-await respond(moduleHTML, "cover-module-v1");
-assert.equal(cover.value, "cover-b", "a linked page uses the cover saved on the overview");
+await activateLinked(moduleHTML, "cover-module-v1");
+assert.equal(cover.value, "cover-a", "overview receipts cannot change the module page's cover");
+assert.equal(imageAttributes.get("src"), pngA);
+get("reload").listeners.get("click")();
+await respond(moduleHTML + '<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: { [coverField]: "cover-b" } }) + '</script>', "cover-module-v2");
+assert.equal(cover.value, "cover-b", "the local module receipt updates its own cover");
 assert.equal(imageAttributes.get("src"), pngB);
 
 // Each document owns its own snapshot. Old copy history is not a source of model options.
@@ -637,24 +755,27 @@ assert.equal(imageAttributes.get("src"), pngB);
   const picker = { ...makeField(portrait, "cover-a"), type: "select-one", options: [...coverChoices, { value: "" }],
     closest: selector => selector === "main[data-role-id]" ? { dataset: { roleId: "900301" } } : null };
   panel.querySelectorAll = selector => selector.includes("input[name]") ? [hiddenPicker, picker] : [];
-  await respond(originalPage, "model-detail");
+  await activateLinked(originalPage, "model-detail");
   assert.equal(picker.value, "cover-a", "the overview cannot overwrite the static portrait field");
   assert.equal(hiddenPicker.button, undefined, "hidden legacy panels must not capture bindings");
   picker.value = "cover-b";
+  input(picker);
   const pendingSave = picker.button.listeners.get("click")();
-  await respond(originalPage, "model-detail");
   const posted = outgoing.at(-1);
   const { request } = fieldBlock(posted.data);
-  assert.equal(request.sourcePage, "role-model-900301.modpage.html");
+  assert.equal(posted.baseRevision, "model-detail");
+  assert.equal(request.sourcePage, undefined);
+  assert.equal(request.changes[0].characterId, 900301);
   assert.equal(request.changes[0].expectedValue, "cover-a");
   message({ type: "editor:saved", revision: "posted", requestId: posted.requestId });
   await new Promise(setImmediate);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await pendingSave;
   picker.value = ""; // An edit made while waiting cannot be applied to a retired binding.
-  const result = { id: request.id, status: "saved", field: portrait, sourcePage: request.sourcePage, value: "cover-b", stale: true };
+  const result = { id: request.id, status: "saved", field: portrait, value: "cover-b", stale: true };
   message({ type: "editor:fileChanged" });
-  await respond('<script type="application/json" id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {}, result }) + '</script>', "saved");
+  await respond(posted.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/,
+    (_, open, close) => open + JSON.stringify({ version: 1, saved: { [portrait]: "cover-b" }, staleFields: [portrait], result }) + close), "saved");
   assert.equal(picker.disabled, true);
   assert.equal(picker.button.disabled, true);
   assert.equal(picker.value, "cover-b", "retiring a field leaves the saved value visible");
@@ -662,7 +783,7 @@ assert.equal(imageAttributes.get("src"), pngB);
   assert.match(get("state").textContent, /saved.*update/i);
   go("home.modpage.html");
   panel.querySelectorAll = homeSelectors;
-  await respond(overview, "model-overview");
+  await activateLinked(overview, "model-overview");
   assert.equal(select.button.disabled, false);
 }
 
@@ -674,32 +795,37 @@ panel.querySelectorAll = () => [];
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(originalPage, "feedback-home-v1");
 go("module.modpage.html");
-await respond(moduleHTML, "feedback-module-v1");
+await activateLinked(moduleHTML, "feedback-module-v1");
 const overallText = "请把结局改成两条。\n保留原对白 <原文> 和 </script>。";
 overallFeedback.value = overallText;
-const beforeOverallDraft = outgoing.length;
+overallFeedback.listeners.get("input")();
+assert.equal(dirtyEvents.at(-1), true);
 go("home.modpage.html");
-assert.equal(outgoing.length, beforeOverallDraft, "unsent overall feedback stays with its page");
+assert.equal(outgoing.at(-1).type, "editor:openFile");
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "CANCELLED" });
+assert.equal(overallFeedback.value, overallText);
 const sendOverall = footerSend.listeners.get("click")();
 assert.equal(footerSend.disabled, true);
 assert.equal(get("save").disabled, true);
-await respond(moduleHTML, "feedback-module-v1");
 const overallWrite = outgoing.at(-1);
 assert.equal(overallWrite.type, "editor:save");
-assert.equal(host.readBlock(overallWrite.data).sourcePage, "module.modpage.html");
+assert.equal(overallWrite.baseRevision, "feedback-module-v1");
+assert.ok(overallWrite.data.startsWith(moduleHTML));
+assert.doesNotMatch(overallWrite.data, /"sourcePage"/);
 assert.equal(host.readBlock(overallWrite.data).controls.piModPageFeedback, overallText);
-message({ type: "editor:saved", revision: "feedback-home-v2", requestId: overallWrite.requestId });
+message({ type: "editor:saved", revision: "feedback-module-v2", requestId: overallWrite.requestId });
 await new Promise(setImmediate);
 assert.equal(outgoing.at(-1).type, "editor:sendPrompt");
-assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Old Shop/.preview/home.modpage.html"');
+assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Old Shop/.preview/module.modpage.html"');
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await sendOverall;
 assert.equal(footerSend.disabled, false);
+assert.equal(dirtyEvents.at(-1), false);
 go("home.modpage.html");
-await respond(overallWrite.data, "feedback-home-v2");
+await activateLinked(originalPage, "feedback-home-v1");
 assert.equal(overallFeedback.value, "", "the overview does not show a linked page’s feedback");
 go("module.modpage.html");
-await respond(moduleHTML, "feedback-module-v1");
+await activateLinked(overallWrite.data, "feedback-module-v2");
 assert.equal(overallFeedback.value, overallText, "reopening the source page restores its submitted feedback");
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "feedback-readonly-v1");
@@ -713,8 +839,8 @@ const newArtPrompt = (slot, name = `assetPrompt.${slot}`) => ({
   getAttribute: (attr) => ({ name, "data-asset-prompt-for": slot })[attr] ?? null,
   after(button) { this.button = button; },
 });
-const firstPrompt = newArtPrompt(firstSlot);
-const secondPrompt = newArtPrompt(secondSlot);
+let firstPrompt = newArtPrompt(firstSlot);
+let secondPrompt = newArtPrompt(secondSlot);
 const malformedPrompt = newArtPrompt("item.720103.icon", "item.720103.icon");
 const choices = [firstPrompt, secondPrompt, malformedPrompt];
 panel.querySelectorAll = () => [];
@@ -723,7 +849,7 @@ await respond(originalPage, "art-home-v1");
 go("items.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") || selector.includes("textarea[data-asset-prompt-for]") ? choices : [];
 const artHtml = "<h1>Items</h1>";
-await respond(artHtml, "art-items-v1");
+await activateLinked(artHtml, "art-items-v1");
 assert.equal(firstPrompt.button?.textContent, "Generate candidate");
 assert.equal(firstPrompt.button?.getAttribute("data-generate-asset"), firstSlot);
 assert.equal(secondPrompt.button?.textContent, "Generate candidate");
@@ -735,20 +861,21 @@ secondPrompt.value = "Keep this other card draft";
 overallFeedback.value = "Other page feedback";
 input(firstPrompt);
 input(secondPrompt);
+assert.equal(dirtyEvents.at(-1), true);
 assert.equal(firstPrompt.button.disabled, false);
 const artSend = firstPrompt.button.listeners.get("click")();
 assert.equal(firstPrompt.button.disabled, true);
 assert.equal(secondPrompt.button.disabled, true);
-await respond(artHtml, "art-items-v1");
 const artWrite = outgoing.at(-1);
 assert.equal(artWrite.type, "editor:save");
-assert.equal(artWrite.baseRevision, "art-home-v1");
-assert.equal(host.readBlock(artWrite.data).sourcePage, "items.modpage.html");
+assert.equal(artWrite.baseRevision, "art-items-v1");
+assert.ok(artWrite.data.startsWith(artHtml));
+assert.doesNotMatch(artWrite.data, /"sourcePage"/);
 assert.equal(host.readBlock(artWrite.data).comments.length, 0);
 assert.deepEqual({ ...host.readBlock(artWrite.data).controls }, { [`assetPrompt.${firstSlot}`]: firstArtText });
-message({ type: "editor:saved", revision: "art-home-v2", requestId: artWrite.requestId });
+message({ type: "editor:saved", revision: "art-items-posted", requestId: artWrite.requestId });
 await new Promise(setImmediate);
-const itemCommand = '/dp-generate-asset "your_mods/旧店 Beacon/.preview/home.modpage.html" item.720101.icon asset-design';
+const itemCommand = '/dp-generate-asset "your_mods/旧店 Beacon/.preview/items.modpage.html" item.720101.icon asset-design';
 assert.equal(outgoing.at(-1).text, itemCommand);
 message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "SEND_FAILED" });
 await artSend;
@@ -772,20 +899,22 @@ await firstPrompt.button.listeners.get("click")();
 assert.equal(outgoing.length, sentCount);
 assert.equal(host.readBlock(artWrite.data).controls[`assetPrompt.${firstSlot}`], firstArtText);
 
-// The agent has attached a candidate and cleared its feedback. Reload the
-// bound overview and the source page, preserving each art prompt separately.
+// The candidate and feedback live on the item page. Re-render into fresh controls.
+assert.equal(dirtyEvents.at(-1), true, "the other card and note are still drafts");
 overallFeedback.value = "";
-firstPrompt.value = "";
-secondPrompt.value = "";
+overallFeedback.listeners.get("input")();
+firstPrompt = choices[0] = newArtPrompt(firstSlot);
+secondPrompt = choices[1] = newArtPrompt(secondSlot);
 message({ type: "editor:fileChanged" });
-await respond(originalPage, "art-home-v3");
 await respond(`${artHtml}<a href="${candidate}">Candidate</a>`, "art-items-v2");
 assert.equal(firstPrompt.value, firstArtText);
 assert.equal(secondPrompt.value, "Keep this other card draft");
 assert.equal(firstPrompt.button.disabled, false, "a handled request can be revised");
 const artRace = firstPrompt.button.listeners.get("click")();
 const beforeRace = outgoing.length;
-await respond("<h1>An external edit</h1>", "art-items-v3");
+assert.equal(outgoing.at(-1).type, "editor:save");
+assert.equal(outgoing.at(-1).baseRevision, "art-items-v2");
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "CONFLICT" });
 await artRace;
 assert.equal(outgoing.length, beforeRace, "a stale source page blocks new feedback");
 assert.match(get("state").textContent, /page has changed/i);
@@ -1008,10 +1137,23 @@ const priorSlot = "roleModel.Model_NPC_050.portrait";
 const rolePage = "role-900301.modpage.html";
 const modelReceipt = '<script id="pi-field-edits">' +
   JSON.stringify({ version: 1, saved: { "npc.900301.model": "NPC_900301" } }) + '</script>';
-const outstanding = host.withBlock(originalPage + modelReceipt, [], { ["assetSource." + priorSlot]: localPath }, rolePage);
+const legacyFeedback = controls => '<script id="pi-page-feedback">' +
+  JSON.stringify({ version: 1, sourcePage: rolePage, comments: [], controls }, null, 2) + '</script>';
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+await respond(originalPage + legacyFeedback({ piModPageFeedback: "For another document" }), "legacy-note");
+assert.equal(overallFeedback.value, "", "legacy linked notes are not shown on the parent page");
+assert.equal(dirtyEvents.at(-1), false);
+overallFeedback.value = "Local notes";
+overallFeedback.listeners.get("input")();
+const beforeLegacySend = outgoing.length;
+const legacySend = send();
+assert.equal(outgoing.length, beforeLegacySend, "preserve unresolved notes for another document");
+await legacySend;
+const outstanding = originalPage + modelReceipt + legacyFeedback({ ["assetSource." + priorSlot]: localPath });
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+const beforeLegacy = outgoing.length;
 await respond(outstanding, "switch-home");
-await respond(originalPage, "switch-role");
+assert.equal(outgoing.length, beforeLegacy, "legacy feedback must not cause automatic navigation");
 const previousBar = get("previous-asset");
 const clearPrevious = get("clear-previous-asset");
 assert.equal(previousBar?.hidden, false, "the previous model's request remains reachable after switching");
@@ -1037,9 +1179,10 @@ assert.equal(previousBar.hidden, true);
 assert.equal(overallFeedback.value, "Do not clear this note");
 assert.equal(newPrompt.value, "New model draft");
 const freshGeneration = newGenerate.listeners.get("click")();
-await respond(originalPage, "switch-role");
 const freshWrite = outgoing.at(-1);
 assert.equal(freshWrite.type, "editor:save");
+assert.equal(freshWrite.baseRevision, "switch-cleared");
+assert.doesNotMatch(freshWrite.data, /"sourcePage"/);
 assert.deepEqual({ ...host.readBlock(freshWrite.data).controls }, { ["assetPrompt." + autoSlots[0]]: newPrompt.value });
 message({ type: "editor:saved", requestId: freshWrite.requestId, revision: "switch-generated" });
 await new Promise(setImmediate);
@@ -1053,15 +1196,16 @@ assert.equal(outgoing.length, afterNew, "a stale clear action cannot delete the 
 // The entry page may not have any image controls. The request belongs to
 // the linked role page, and feedback with extra data is never safe to clear.
 overallFeedback.value = "";
-go("home.modpage.html");
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
 const roleSelectors = panel.querySelectorAll;
 panel.querySelectorAll = () => [];
-await respond(freshWrite.data, "switch-generated");
+const legacyGenerated = originalPage + legacyFeedback({ ["assetPrompt." + autoSlots[0]]: newPrompt.value });
+await respond(legacyGenerated, "legacy-generated");
 assert.equal(previousBar.hidden, false);
 assert.ok(get("previous-asset-label").textContent.includes("role-900301"));
 assert.ok(get("previous-asset-label").textContent.includes(autoSlots[0]));
 message({ type: "editor:fileChanged" });
-await respond(freshWrite.data.replace('"comments": []', '"comments": [], "extra": 1'), "mixed");
+await respond(legacyGenerated.replace('"comments": []', '"comments": [], "extra": 1'), "mixed");
 assert.equal(previousBar.hidden, true, "unrecognized feedback must not be cleared by the image action");
 panel.querySelectorAll = roleSelectors;
 
@@ -1097,19 +1241,36 @@ assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not adv
   }
   await retired.button.listeners.get("click")();
   assert.equal(outgoing.length, before);
+  active.value = "New description";
+  input(active);
+  const localEdit = active.button.listeners.get("click")();
+  const localWrite = outgoing.at(-1);
+  assert.equal(localWrite.baseRevision, "retired");
+  assert.deepEqual(fieldBlock(localWrite.data).staleFields, [field], "an unrelated local edit must keep the retired marker");
+  message({ type: "editor:error", requestId: localWrite.requestId, code: "CONFLICT" });
+  await localEdit;
   go("index.modpage.html");
   const model = { ...picker("npc.900301.model"), value: "A" };
-  panel.querySelectorAll = selector => selector.includes("input[name]") ? [model] : [];
-  await respond(originalPage, "return-to-overview");
+  const name = makeField("npc.900301.name", "Tailor");
+  const description = makeField("npc.900301.description", "A stranger");
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [model, name, description] : [];
+  await activateLinked(originalPage, "return-to-overview");
+  assert.equal(dirtyEvents.at(-1), false);
+  assert.equal(name.button.disabled, false);
+  assert.equal(description.button.disabled, false);
+  assert.equal(description.value, "A stranger", "the role page draft never appears on the overview");
   assert.equal(model.button.disabled, false, "the overview's model is editable even when reached from the role page");
   model.value = "B";
+  input(model);
   const savingModel = model.button.listeners.get("click")();
-  await respond(originalPage, "return-to-overview");
   const posted = outgoing.at(-1);
-  assert.deepEqual(fieldBlock(posted.data).staleFields, [field], "saving a linked page preserves the bound page's retired fields");
-  assert.equal(fieldBlock(posted.data).request.sourcePage, "index.modpage.html");
+  assert.equal(posted.type, "editor:save");
+  assert.equal(posted.baseRevision, "return-to-overview");
+  assert.equal(fieldBlock(posted.data).staleFields, undefined, "the retired portrait stays on its original page");
+  assert.equal(fieldBlock(posted.data).request.sourcePage, undefined);
   message({ type: "editor:error", requestId: posted.requestId, code: "CONFLICT" });
   await savingModel;
+  assert.equal(dirtyEvents.at(-1), true);
 }
 
 // null means no picker or no authored prompt. Empty attributes use defaults.
@@ -1141,14 +1302,17 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   const button = manual?.button ?? mounted(select.button).find(el => el.getAttribute("data-generate-asset") === slot);
   control.value = "A quiet shop";
   input(control);
+  assert.equal(dirtyEvents.at(-1), true, "an image prompt is an editable draft");
   const sending = button.listeners.get("click")();
   assert.equal(outgoing.at(-1).type, "editor:save");
+  assert.doesNotMatch(outgoing.at(-1).data, /"sourcePage"/);
   message({ type: "editor:saved", revision: "target-v2", requestId: outgoing.at(-1).requestId });
   await new Promise(setImmediate);
   const target = slot.includes(" ") ? JSON.stringify(slot) : slot;
   assert.equal(outgoing.at(-1).text, `/dp-generate-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await sending;
+  assert.equal(dirtyEvents.at(-1), false, "submitting the sole prompt clears the dirty hint");
 
   message({ type: "editor:fileChanged" });
   await respond(originalPage, "target-cleared");
@@ -1157,15 +1321,18 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   const replaceButton = group.find(el => el.getAttribute("data-replace-asset") === slot);
   path.value = "https://example.org/image.png?x=1&y=2";
   input(path);
+  assert.equal(dirtyEvents.at(-1), true, "image replacement paths also trigger dirty protection");
   const replacing = replaceButton.listeners.get("click")();
   const save = outgoing.at(-1);
   assert.equal(save.type, "editor:save");
+  assert.doesNotMatch(save.data, /"sourcePage"/);
   assert.deepEqual({ ...host.readBlock(save.data).controls }, { ["assetSource." + slot]: path.value });
   message({ type: "editor:saved", revision: "target-v3", requestId: save.requestId });
   await new Promise(setImmediate);
   assert.equal(outgoing.at(-1).text, `/dp-replace-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await replacing;
+  assert.equal(dirtyEvents.at(-1), false);
 }
 
 const coverPrompt = newArtPrompt("module/Old Shop/cover");

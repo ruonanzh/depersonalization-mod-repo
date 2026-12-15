@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -19,7 +20,6 @@ const directory = "NIZHUAISHAOHUAN";
 const parent = "your_mods/Shop Test";
 const config = "Assets/Resources/Config";
 const formPath = `${config}/GameModules/${directory}/ModuleForm.txt`;
-const overview = `${parent}/.preview/overview.modpage.html`;
 const pageName = "coffee.modpage.html";
 const page = `${parent}/.preview/${pageName}`;
 const cafe = "咖啡馆", weapon = "武器店";
@@ -51,10 +51,7 @@ test("shop page applies only three scalars and rejects stale and invalid shelf e
   await put(cwd, page, '<body><a href="overview.modpage.html">返回</a></body>');
   const entries = [{ type: "custom", customType: "mod", data: { modPath: parent } }];
   async function apply(id, changes) {
-    const request = { id, sourcePage: pageName, changes };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
-    await applyFieldPage(cwd, entries, `${overview} ${id}`);
-    return receipt(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, entries, page, id, changes);
   }
   const beforeItem = await readFile(join(project, item));
   const edits = [change(price, "5", "7"), change(count, "5", "3"), change("money", "500", "650")];
@@ -66,7 +63,7 @@ test("shop page applies only three scalars and rejects stale and invalid shelf e
   Object.assign(expected.Module.value.Shop[0].ShopItemData[1], { Price: 7, Count: 3 });
   assert.equal(saved, JSON.stringify(expected, null, 2));
   assert.deepEqual(receipt(await readFile(join(cwd, page), "utf8")).saved, Object.fromEntries(edits.map(({ field, newValue }) => [field, newValue])));
-  const pageSaved = await readFile(join(cwd, page));
+  const pageSaved = await readFile(join(cwd, page), "utf8");
   const bad = await apply("decimal-stock", [change(price, "7", "8"), change(count, "3", "2.5")]);
   assert.equal(bad.result.status, "error");
   assert.match(bad.result.message, /SHOP_FIELD_INVALID.*\/count/);
@@ -77,7 +74,7 @@ test("shop page applies only three scalars and rejects stale and invalid shelf e
   const wrongRow = await apply("wrong-item", [change("item/1/10001/count", "3", "0")]);
   assert.match(wrongRow.result.message, /SHOP_FIELD_NOT_FOUND/);
   assert.equal(await readFile(join(project, formPath), "utf8"), saved);
-  assert.deepEqual(await readFile(join(cwd, page)), pageSaved);
+  assert.deepEqual(receipt(await readFile(join(cwd, page), "utf8")).saved, receipt(pageSaved).saved);
   assert.deepEqual(await readFile(join(project, item)), beforeItem);
   const zero = await apply("zero-stock", [change(count, "3", "0")]);
   assert.equal(zero.result.status, "saved", zero.result.message);

@@ -39,12 +39,8 @@ const assetPreviewImage = document.getElementById("asset-preview-image");
 let pagePath = "";
 let revision = null;
 let source = "";
-// Writes always target the file bound by the host. A linked room supplies the
-// original controls; its filename travels with feedback in the bound file.
-let shownSibling = "";
-let shownRevision = null;
-let shownContent = "";
-let viewRequest = 0;
+let openRequestId = null;
+let reportedDirty;
 let assetPreviewRequest = 0;
 let saving = false;
 let baselineComments = "[]";
@@ -55,14 +51,12 @@ let baseline = {};
 let pending = null;
 let pendingReload = null;
 let readRequestId = null;
-let savedSinceLoad = false;
 let feedbackToSend = null;
 let sentFieldId = null;
 let sentArtFeedback = "";
 const boundFields = new Map();
 let staleFields = new Set();
 const artPrompts = new Map();
-const artPromptDrafts = new Map();
 let selectedId = null;
 let lastRange = null;
 let seq = 0;
@@ -160,11 +154,11 @@ function hasPendingFeedback(content) {
   return !data || data.comments.length > 0 || Object.keys(data.controls).length > 0;
 }
 
-function withBlock(content, nextComments, controls, sourcePage = "") {
+function withBlock(content, nextComments, controls) {
   const cleaned = content.replace(SCRIPT_RE, "");
   if (nextComments.length === 0 && Object.keys(controls).length === 0) return cleaned;
   // Preserve literal markup in comments when the feedback is embedded in HTML.
-  const payload = JSON.stringify({ version: 1, ...(sourcePage ? { sourcePage } : {}), comments: nextComments, controls }, null, 2).replace(/</g, "\\u003c");
+  const payload = JSON.stringify({ version: 1, comments: nextComments, controls }, null, 2).replace(/</g, "\\u003c");
   const block = `<script type="application/json" id="${FEEDBACK_ID}">\n${payload}\n</script>\n`;
   const bodyEnd = cleaned.toLowerCase().lastIndexOf("</body>");
   if (bodyEnd === -1) return `${cleaned.replace(/\s*$/, "\n")}${block}`;
@@ -220,9 +214,8 @@ function siblingName(href) {
 
 async function showAssetPreview(name, label) {
   const ticket = ++assetPreviewRequest;
-  const pageTicket = viewRequest;
   const result = await request("editor:readFile", { path: name });
-  if (ticket !== assetPreviewRequest || pageTicket !== viewRequest) return;
+  if (ticket !== assetPreviewRequest) return;
   if (result?.type !== "editor:fileContent" || result.encoding !== "base64" || result.mime !== "image/png") {
     say("assetPreviewFailed");
     return;
@@ -243,62 +236,50 @@ assetPreviewImage.addEventListener("error", () => {
   say("assetPreviewFailed");
 });
 
-function hasDraft() {
-  return JSON.stringify(comments) !== baselineComments || !sameControls(readControls(), baseline) ||
+function hasPageDraft() {
+  return Boolean(pending && promptText.value) || JSON.stringify(comments) !== baselineComments || !sameControls(readControls(), baseline) ||
     [...boundFields.values()].some(({ control, renderedValue }) => fieldValue(control) !== renderedValue);
 }
 
-async function showPage(name, status, readBound = false) {
-  const ticket = ++viewRequest;
-  let content = source;
-  page.inert = true;
-  updateBar();
-  if (name || readBound) {
-    const result = await request("editor:readFile", name ? { path: name } : {});
-    if (ticket !== viewRequest) return;
-    if (result?.type !== "editor:fileContent") {
-      page.inert = false;
-      updateBar();
-      sayError(READ_ERROR_TEXT, "readUnknown", result?.code ?? "READ_FAILED");
-      return;
-    }
-    content = result.data;
-    shownRevision = result.revision;
-    if (!name) {
-      revision = result.revision;
-      source = content;
-    }
+function reportDirty() {
+  if (reportedDirty === undefined) return;
+  const dirty = hasPageDraft() || [...artPrompts.values()].some(({ control, initial }) => control.value !== initial);
+  if (reportedDirty !== dirty) {
+    reportedDirty = dirty;
+    post({ type: "editor:dirty", dirty });
   }
-  page.inert = false;
-  shownSibling = name;
-  shownContent = content;
-  const envelope = readBlock(source);
-  const block = (envelope.sourcePage || "") === name ? envelope : name ? readBlock(content) : {};
+}
+
+function showPage(status, keepPrompts) {
+  ++assetPreviewRequest;
+  reportedDirty = undefined;
+  const previous = keepPrompts ? new Map(artPrompts) : null;
+  const feedback = readBlock(source);
+  // Legacy entry files can hold feedback for a different document.
+  const block = feedback.sourcePage ? {} : feedback;
   comments = block.comments || [];
   baselineComments = JSON.stringify(comments);
   selectedId = null;
   lastRange = null;
   hideToolbar();
   closePrompt();
-  renderPage(content);
-  const fieldEdits = readFieldEdits(content);
-  const activeEdits = name ? readFieldEdits(source) : fieldEdits;
-  const fieldRequest = (activeEdits.request?.sourcePage ?? "") === name ? activeEdits.request : undefined;
-  if (name) {
-    // A role page describes the snapshot it was generated from, regardless of the entry file.
-    for (const [field, value] of Object.entries(activeEdits.saved)) {
-      if (isAssetField(field) && !ROLE_PORTRAIT.test(field) && !field.startsWith("npc.")) fieldEdits.saved[field] = value;
-    }
-  }
+  renderPage(source);
+  const fieldEdits = readFieldEdits(source);
+  const fieldRequest = fieldEdits.request?.sourcePage ? undefined : fieldEdits.request;
   staleFields = new Set(Array.isArray(fieldEdits.staleFields) ? fieldEdits.staleFields : []);
   mountFieldButtons(fieldEdits, fieldRequest);
   mountAssetPrompts();
   applyControls(block.controls);
-  for (const [controlName, value] of artPromptDrafts.get(name) ?? []) {
-    const prompt = artPrompts.get(controlName);
-    if (prompt) prompt.control.value = value;
+  for (const [name, prompt] of artPrompts) {
+    const old = previous?.get(name);
+    prompt.initial = prompt.control.value;
+    if (old && (old.control.value !== old.initial || !prompt.initial)) {
+      prompt.control.value = old.control.value;
+      if (old.control.value === old.initial) prompt.initial = old.initial;
+    }
   }
   baseline = readControls();
+  reportedDirty = null;
   paintComments();
   scroll.scrollTop = 0;
   if (fieldRequest) {
@@ -424,21 +405,11 @@ function mountImageSource(target, anchor, prompt) {
     if (result?.type !== "editor:imagePicked" || typeof result.path !== "string") { say("pickFailed"); return; }
     if (!result.path) return;
     control.value = result.path;
-    rememberAssetPrompt(control);
     updateBar();
   });
   button.addEventListener("click", () => submitAssetPrompt(name));
   group.append(label, control, pick, button, hint, clear);
   anchor.after(group);
-}
-
-function rememberAssetPrompt(control) {
-  const name = control.getAttribute("name");
-  if (artPrompts.get(name)?.control !== control) return false;
-  const drafts = artPromptDrafts.get(shownSibling) ?? new Map();
-  drafts.set(name, control.value);
-  artPromptDrafts.set(shownSibling, drafts);
-  return true;
 }
 
 function fieldValue(control) {
@@ -492,7 +463,6 @@ function mountFieldButtons(edits, fieldRequest) {
   savedAssetFields = {};
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && BOUND_FIELD.test(field) && !/^npc\.\d+\.model$/.test(field)) continue;
     if (!isFieldControl(control, field) || boundFields.has(field) || control.closest?.("[data-role-view][hidden]")) continue;
     // Early portrait pages omitted the empty option or disabled it as a placeholder.
     if (writable && ROLE_PORTRAIT.test(field) && control.options && control.closest?.("main[data-role-id]")) {
@@ -655,11 +625,6 @@ function refreshMapPreview() {
   }
 }
 
-function staleSibling(result) {
-  return result.revision !== shownRevision &&
-    result.data.replace(FIELD_BLOCK_RE, "") !== shownContent.replace(FIELD_BLOCK_RE, "");
-}
-
 /** Read every named control so choices survive in the feedback block. */
 function readControls() {
   const values = {};
@@ -805,9 +770,11 @@ function bindAssetClear(button, pending) {
 }
 
 function updateBar() {
+  reportDirty();
   renderCount();
   // Keep the button enabled for empty feedback unless the file is read-only.
-  saveButton.disabled = !writable || saving || page.inert;
+  saveButton.disabled = !writable || saving;
+  reloadButton.disabled = saving;
   footerSendButton.disabled = saveButton.disabled;
   pageFeedbackNote.readOnly = saveButton.disabled;
   for (const [field, { button, control }] of boundFields) {
@@ -818,8 +785,8 @@ function updateBar() {
     }
   }
   const pendingArt = pendingAssetFeedback();
-  const localClear = pendingArt?.page === shownSibling && artPrompts.get(ART_SOURCE_PREFIX + pendingArt.target)?.clear;
-  // Switching models can remove the only control for a request stored on the entry page.
+  const localClear = pendingArt && !pendingArt.page && artPrompts.get(ART_SOURCE_PREFIX + pendingArt.target)?.clear;
+  // A retired control or legacy request still needs a clear action.
   const previous = writable && !localClear && pendingArt;
   previousAsset.hidden = !previous;
   bindAssetClear(clearPreviousAsset, previous);
@@ -893,21 +860,24 @@ function closePrompt() {
   pending = null;
   lastRange = null;
   promptForm.hidden = true;
+  reportDirty();
 }
 
 document.getElementById("promptCancel").addEventListener("click", closePrompt);
+promptText.addEventListener("input", reportDirty);
+pageFeedbackNote.addEventListener("input", reportDirty);
 
 // Close the prompt after an outside click.
 document.addEventListener("mousedown", (event) => {
   if (promptForm.hidden) return;
-  if (promptForm.contains(event.target)) return;
+  if (promptForm.contains(event.target) || event.target.closest?.("a[href]")) return;
   closePrompt();
 });
 
 // Close on focus changes within the editor, but preserve the draft while
 // the host has focus (for example, while changing the app language).
 promptForm.addEventListener("focusout", (event) => {
-  if (!event.relatedTarget || promptForm.contains(event.relatedTarget)) return;
+  if (!event.relatedTarget || promptForm.contains(event.relatedTarget) || event.relatedTarget.closest?.("a[href]")) return;
   if (document.activeElement && promptForm.contains(document.activeElement)) return;
   closePrompt();
 });
@@ -1016,12 +986,13 @@ function refreshEditedField(control) {
 }
 
 page.addEventListener("input", (event) => {
-  if (rememberAssetPrompt(event.target)) updateBar();
-  else refreshEditedField(event.target);
+  refreshEditedField(event.target);
+  if (artPrompts.has(event.target.getAttribute("name"))) updateBar();
+  else reportDirty();
 });
 
 page.addEventListener("change", (event) => {
-  if (rememberAssetPrompt(event.target)) { updateBar(); return; }
+  if (artPrompts.has(event.target.getAttribute("name"))) { updateBar(); return; }
   refreshEditedField(event.target);
   if (isAssetField(event.target.getAttribute("name"))) refreshAssetPreviews();
   updateBar();
@@ -1032,18 +1003,20 @@ page.addEventListener("change", (event) => {
 page.addEventListener("click", (event) => {
   const link = event.target.closest?.("a[href]");
   const href = link?.getAttribute("href");
+  // Only in-page anchors may navigate the frame itself.
+  if (link && !href?.startsWith("#")) event.preventDefault();
   if (/^(?:\.\/)?asset-candidate-[a-f0-9]{64}\.png$/.test(href ?? "")) {
-    event.preventDefault();
     void showAssetPreview(href.replace(/^\.\//, ""), link.textContent?.trim());
     return;
   }
   const name = siblingName(href);
   if (name) {
-    event.preventDefault();
     if (saving) return;
-    if (hasDraft()) { say("pendingEdits"); return; }
-    const boundName = pagePath.split(/[\\/]/).pop();
-    void showPage(name === boundName ? "" : name, "", name === boundName);
+    if (sentFieldId && readFieldEdits(source).request?.id === sentFieldId) { say("fieldPending"); return; }
+    // Desktop owns tab reuse and discard confirmation. Leave this form intact on cancellation.
+    const requestId = "r" + ++seq;
+    openRequestId = requestId;
+    post({ type: "editor:openFile", requestId, path: name });
     return;
   }
   const mark = event.target.closest?.("mark[data-comment]");
@@ -1069,7 +1042,7 @@ function relativePagePath() {
 }
 
 async function saveField(field) {
-  if (saving || !writable || page.inert || staleFields.has(field)) return;
+  if (saving || !writable || staleFields.has(field)) return;
   const relativePath = relativePagePath();
   if (!relativePath) { say("writeDenied"); return; }
   const item = boundFields.get(field);
@@ -1082,28 +1055,20 @@ async function saveField(field) {
       if (!/^\d+$/.test(owner.dataset.roleId)) { say("writeDenied"); return; }
       change.characterId = Number(owner.dataset.roleId);
       const art = pendingAssetFeedback();
-      if (art?.page === shownSibling && art.target === field) { say("assetFeedbackPending"); return; }
+      if (!art?.page && art?.target === field) { say("assetFeedbackPending"); return; }
     }
   }
-  if (pending && (pending.id === sentFieldId || (pending.sourcePage ?? "") !== shownSibling || pending.changes?.[0]?.field !== field ||
+  if (pending && (pending.id === sentFieldId || pending.sourcePage || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
     say("fieldPending");
     return;
   }
   if (!pending && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
-  const fieldRequest = pending ?? { id: crypto.randomUUID(), ...(shownSibling ? { sourcePage: shownSibling } : {}), changes: [change] };
+  const fieldRequest = pending ?? { id: crypto.randomUUID(), changes: [change] };
   saving = true;
   updateBar();
   try {
     if (!pending) {
-      if (shownSibling) {
-        const current = await request("editor:readFile", { path: shownSibling });
-        if (current?.type !== "editor:fileContent") {
-          sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
-          return;
-        }
-        if (staleSibling(current)) { say("conflict"); return; }
-      }
       const next = withFieldEdits(source, { version: 1, saved: edits.saved, staleFields: edits.staleFields, request: fieldRequest });
       const result = await request("editor:save", { data: next, baseRevision: revision });
       if (result?.type !== "editor:saved") {
@@ -1131,7 +1096,7 @@ async function saveField(field) {
 }
 
 function canSubmitFeedback() {
-  if (saving || page.inert) return false;
+  if (saving) return false;
   if (sentFieldId && readFieldEdits(source).request?.id === sentFieldId) { say("fieldPending"); return false; }
   if (!writable) {
     say("readOnly");
@@ -1140,7 +1105,7 @@ function canSubmitFeedback() {
   return true;
 }
 
-function artFeedbackKey(name, value, sourcePage = shownSibling) {
+function artFeedbackKey(name, value, sourcePage = "") {
   return JSON.stringify([sourcePage, name, value]);
 }
 
@@ -1201,24 +1166,23 @@ async function submitAssetPrompt(name) {
   const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
   const action = replacing ? "/dp-replace-asset" : "/dp-generate-asset";
   const command = `${action} "${path}" ${targetArg} ${assetSkill(target, prompt.prompt ?? prompt.control)}`;
-  rememberAssetPrompt(prompt.control);
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
   const pending = pendingAssetFeedback();
   const retry = pending?.key === key;
   if (retry ? key === sentArtFeedback : hasPendingFeedback(source) &&
-      (!pending || pending.page !== shownSibling || pending.target !== target)) {
+      (!pending || pending.page || pending.target !== target)) {
     say("assetFeedbackPending");
     return;
   }
-  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), command, { artKey: key, replacing });
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }), command, { artKey: key, replacing, prompt, value });
 }
 
 async function submitFeedback() {
   if (!canSubmitFeedback()) return;
   if (pendingAssetFeedback()) { say("assetFeedbackPending"); return; }
   const controls = readControls();
-  if (hasPendingFeedback(source) && (readBlock(source).sourcePage || "") !== shownSibling) {
+  if (hasPendingFeedback(source) && readBlock(source).sourcePage) {
     say("pendingPage");
     return;
   }
@@ -1226,25 +1190,17 @@ async function submitFeedback() {
     say("empty");
     return;
   }
-  const next = withBlock(source, comments, controls, shownSibling);
+  const next = withBlock(source, comments, controls);
   const command = pagePath ? `/page-annotated ${JSON.stringify(pagePath)}` : "/page-annotated";
   await writeFeedback(next, command, { controls });
 }
 
-async function writeFeedback(next, text, { artKey, controls, replacing }) {
+async function writeFeedback(next, text, { artKey, controls, replacing, prompt, value }) {
   saving = true;
   updateBar();
   say("sending");
   try {
     if (next !== feedbackToSend && (!artKey || next !== source)) {
-      if (shownSibling) {
-        const current = await request("editor:readFile", { path: shownSibling });
-        if (current?.type !== "editor:fileContent" || staleSibling(current) || hasPendingFeedback(current.data)) {
-          if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
-          else say(staleSibling(current) ? "conflict" : "pendingPage");
-          return;
-        }
-      }
       const result = await request("editor:save", { data: next, baseRevision: revision });
       if (result?.type !== "editor:saved") {
         sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
@@ -1252,12 +1208,13 @@ async function writeFeedback(next, text, { artKey, controls, replacing }) {
       }
       revision = result.revision;
       source = next;
-      if (artKey) sentArtFeedback = "";
-      else {
+      if (artKey) {
+        sentArtFeedback = "";
+        prompt.initial = value;
+      } else {
         baseline = controls;
-        baselineComments = JSON.stringify(comments);
+        baselineComments = JSON.stringify(readBlock(next).comments);
       }
-      savedSinceLoad = true;
       feedbackToSend = next;
     }
     say("notifying");
@@ -1323,6 +1280,11 @@ function updateLanguage(language) {
 
 window.addEventListener("message", (event) => {
   const data = event.data ?? {};
+  if (openRequestId && data.requestId === openRequestId && (data.type === "editor:opened" || data.type === "editor:error")) {
+    openRequestId = null;
+    if (data.type === "editor:error" && data.code !== "CANCELLED") sayError(READ_ERROR_TEXT, "readUnknown", data.code);
+    return;
+  }
   if ((data.type === "editor:imagePicked" || data.type === "editor:fileContent" || data.type === "editor:error") && waiting.has(data.requestId)) {
     settle(data.requestId, data);
     return;
@@ -1333,7 +1295,10 @@ window.addEventListener("message", (event) => {
     pagePath = typeof data.file?.path === "string" ? data.file.path : "";
     sentFieldId = null;
     sentArtFeedback = "";
-    artPromptDrafts.clear();
+    reportedDirty = undefined;
+    openRequestId = null;
+    pendingReload = null;
+    feedbackToSend = null;
     setTheme(data);
     updateLanguage(data.language);
     renderSaveTitle();
@@ -1357,43 +1322,42 @@ window.addEventListener("message", (event) => {
     const previousEdit = readFieldEdits(source).request;
     const fieldEdits = readFieldEdits(next);
     const fieldResult = fieldEdits.result;
-    if (reload === "changed" && previousEdit && (previousEdit.sourcePage ?? "") === shownSibling && fieldResult?.id === previousEdit.id &&
+    if (reload === "changed" && previousEdit && !previousEdit.sourcePage && fieldResult?.id === previousEdit.id &&
         source.replace(FIELD_BLOCK_RE, "") === next.replace(FIELD_BLOCK_RE, "")) {
       revision = incoming;
       source = next;
       sentFieldId = null;
       if (feedbackToSend !== null) feedbackToSend = next;
       const change = previousEdit.changes?.[0];
-      const matches = fieldResult.field === undefined ||
-        (fieldResult.field === change?.field && (fieldResult.sourcePage ?? "") === shownSibling);
+      const matches = !fieldResult.sourcePage && (fieldResult.field === undefined || fieldResult.field === change?.field);
       const value = fieldResult.value ?? fieldEdits.saved[change?.field];
       if (fieldResult.status === "saved" && matches && previousEdit.changes?.length === 1 &&
           typeof change?.newValue === "string" && value === change.newValue) {
         if (fieldResult.stale) staleFields.add(change.field);
-        syncFieldValues(shownSibling ? { saved: { [change.field]: value } } : fieldEdits);
-        if (fieldResult.stale) updateBar();
+        syncFieldValues(fieldEdits);
         say(fieldResult.stale ? "fieldStale" : "fieldSaved");
       } else if (fieldResult.message === "NPC_FIELD_CONFLICT") {
         say("fieldConflict");
       } else {
         say("fieldError", { message: fieldResult.message ?? t("fieldNoReceipt") });
       }
+      updateBar();
       return;
     }
-    const draft = hasDraft();
-    const dropped = draft && !savedSinceLoad;
+    // Keep the old base revision so saving a draft cannot overwrite the external edit.
+    if (reload === "changed" && hasPageDraft()) {
+      say("pendingEdits");
+      return;
+    }
+    const dropped = reportedDirty;
     revision = incoming;
     source = next;
     if (source !== feedbackToSend) feedbackToSend = null;
-    const block = readBlock(source);
-    if (reload === "changed" && draft && shownSibling) { updateBar(); say("pendingEdits"); return; }
-    savedSinceLoad = false;
-    const key = reload === "changed" ? "rewritten" : "reloaded";
-    void showPage(reload ? shownSibling : siblingName(block.sourcePage), reload ? (dropped ? key + "Dropped" : key) : "");
+    const status = reload === "changed" ? "rewritten" : reload && (dropped ? "reloadedDropped" : "reloaded");
+    showPage(status, reload === "changed");
     return;
   }
   if (data.type === "editor:fileChanged") {
-    // Reload after an external rewrite and discard old comments.
     reloadFromDisk("changed");
     return;
   }

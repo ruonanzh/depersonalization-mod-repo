@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
@@ -18,7 +19,6 @@ hooks.deregister();
 
 const config = "Assets/Resources/Config/GameModules";
 const mod = "your_mods/Ending test";
-const overview = `${mod}/.preview/overview.modpage.html`;
 const page = `${mod}/.preview/module.modpage.html`;
 const loc = InputText => ({ InputText, TarKey: "", SheetKey: "" });
 const form = `${config}/Lantern/ModuleForm.txt`;
@@ -103,7 +103,7 @@ test("module cover listing and save support an empty cover, valid PNG and native
     { ReferenceType: 1009, Key: "ModAgentCover" });
 });
 
-test("module text and native cover save through the overview and a duplicate ending rolls back", async t => {
+test("save text and native cover on the module page and roll back a duplicate ending", async t => {
   if (!["win32", "darwin"].includes(process.platform)) return t.skip("Desktop game path fixture");
   const cwd = await mkdtemp(join(tmpdir(), "dp-module-page-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -124,10 +124,7 @@ test("module text and native cover save through the overview and a duplicate end
   const bind = [{ type: "custom", customType: "mod", data: { modPath: mod } }];
   const field = key => `module/Lantern/${key}`;
   const save = async (id, key, expectedValue, newValue) => {
-    const request = { id, sourcePage: "module.modpage.html", changes: [{ field: field(key), expectedValue, newValue }] };
-    await put(cwd, overview, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request }).replaceAll("<", "\\u003c")}</script>`);
-    await applyFieldPage(cwd, bind, `${overview} ${id}`);
-    return block(await readFile(join(cwd, overview), "utf8"));
+    return saveOnPage(applyFieldPage, cwd, bind, page, id, [{ field: field(key), expectedValue, newValue }]);
   };
   const wb = join(root, config, "Localization_Module_Lantern.xlsx");
   const edits = [["name", "灯亭", "雾里的灯亭"], ["description", "两条归路。", "  两条归路。\n灯火照见 <码头>。  "],
@@ -148,7 +145,7 @@ test("module text and native cover save through the overview and a duplicate end
   assert.equal(await readFile(join(root, room), "utf8"), originalRoom);
   assert.equal(await readFile(join(root, form), "utf8"), originalForm);
   assert.deepEqual(await readFile(wb), originalBook);
-  assert.equal(await readFile(join(cwd, page), "utf8"), originalPage);
+  assert.deepEqual(block(await readFile(join(cwd, page), "utf8")).saved, block(originalPage).saved);
   assert.equal((await save("recover", "ending/Tide/name", "潮声", "潮声")).result.status, "saved");
   const actual = JSON.parse(originalForm), end = actual.ModuleRecord.value.EndingConfig;
   assert.deepEqual(end.map(value => value.Key), ["Dawn", "Tide"]);

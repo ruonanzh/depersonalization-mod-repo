@@ -65,7 +65,7 @@ function readPageState(source: string, id: string) {
   if (hasResult(state.data, id)) return;
   const request = object(state.data.request);
   if (request?.id !== id) throw new Error("PAGE_REQUEST_MISMATCH");
-  return { ...state, sourcePage: request.sourcePage, changes: request.changes as ProfileFieldChange[] };
+  return { ...state, legacyPage: request.sourcePage, changes: request.changes as ProfileFieldChange[] };
 }
 
 function savedFields(data: Record<string, unknown>, changes: Record<string, string>, staleField?: string) {
@@ -77,9 +77,9 @@ function savedFields(data: Record<string, unknown>, changes: Record<string, stri
   };
 }
 
-async function siblingReceipt(preview: string, name: unknown, changes: Record<string, string>, staleField?: string): Promise<Write> {
-  if (typeof name !== "string" || !isSafeSegment(name) || !name.endsWith(".modpage.html"))
-    throw new Error("PAGE_PATH_INVALID");
+// Older editors queued a linked document's request on the entry page. Only the linked
+// document owns those saved values. Leave the entry page a result for idempotent retries.
+async function legacyReceipt(preview: string, name: string, changes: Record<string, string>, staleField?: string): Promise<Write> {
   const file = join(preview, name);
   if (!(await lstat(file)).isFile()) throw new Error("PAGE_PATH_INVALID");
   const previous = await readFile(file);
@@ -160,7 +160,7 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
     if (!state) return;
     const { request: _request, ...data } = state.data;
     const firstField = state.changes?.[0]?.field;
-    const receipt = { id, field: firstField, sourcePage: state.sourcePage };
+    const receipt = { id, field: firstField, sourcePage: state.legacyPage };
     try {
       const projectEntries = await projectTree(parent);
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
@@ -178,8 +178,12 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const trait = isTraitField(firstField);
       const magic = isMagicField(firstField);
       const role = isRoleField(firstField);
-      const allowsSibling = role || textRoom || areaMap || quest || module || career || catalogText || eventText || item || shop || battle || trait || magic;
-      if (state.sourcePage !== undefined && (!allowsSibling || state.sourcePage === pageName)) throw new Error("PAGE_PATH_INVALID");
+      if (state.legacyPage !== undefined) {
+        const supported = role || textRoom || areaMap || quest || module || career || catalogText || eventText || item || shop || battle || trait || magic;
+        if (!supported || typeof state.legacyPage !== "string" || !isSafeSegment(state.legacyPage) ||
+            !state.legacyPage.endsWith(".modpage.html") || state.legacyPage.toLowerCase() === pageName.toLowerCase())
+          throw new Error("PAGE_PATH_INVALID");
+      }
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const generated = (eventText || textRoom) && state.changes.some(change =>
         eventText ? isGeneratedEventTextField(change?.field) : isGeneratedRoomTextField(change?.field));
@@ -227,9 +231,9 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
         throw new Error(validation + ": PARTIAL\n" + report.warnings.join("\n"));
       const updated = Object.fromEntries(plan.changes.map(change => [change.field, change.after]));
       const staleField = "stale" in plan && plan.stale ? firstField : undefined;
-      if (state.sourcePage !== undefined) plan.writes.push(await siblingReceipt(preview, state.sourcePage, updated, staleField));
-      // For an appearance opened through a link the entry page only carries the command and result.
-      const fields = role && state.sourcePage !== undefined ? { saved: state.saved } : savedFields(data, updated, staleField);
+      if (state.legacyPage !== undefined)
+        plan.writes.push(await legacyReceipt(preview, state.legacyPage, updated, staleField));
+      const fields = state.legacyPage === undefined ? savedFields(data, updated, staleField) : { saved: state.saved };
       const result = { ...receipt, status: "saved", overrides: plan.overrides,
         ...(role ? { value: updated[firstField], stale: !!staleField } : {}) };
       const bytes = state.encode({ ...data, ...fields, result });

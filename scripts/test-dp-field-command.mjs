@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { saveOnPage } from "./field-page-test-helper.mjs";
 import { readEndingWorkbook } from "../.pi/lib/ending-xlsx.ts";
 import { parseEs3, quoteEs3String } from "../.pi/lib/es3.ts";
 
@@ -124,32 +125,49 @@ test("the appearance page saves the model default and isolates a private copy fr
   const expression = { Type: 2, IconResference: { ReferenceType: 1001, Key: "head-a" } };
   const model = { ModelName: "Model_NPC_050", HeadIcons: [expression], Speaker: "Test", AnimationList: [] };
   await writeFile(shared, JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: model } }));
-  const sibling = join(parent, ".preview/role-model-900301.modpage.html");
+  const appearancePath = modDir + "/.preview/role-model-900301.modpage.html";
+  const sibling = join(cwd, appearancePath);
   await writeFile(sibling, "<body>role</body>");
   const appearance = async () => JSON.parse((await readFile(sibling, "utf8")).match(/id="pi-field-edits">([^<]+)</)[1]);
   let field = "roleModel.Model_NPC_050.portrait";
   const binding = { type: "custom", customType: "mod", data: { modPath: modDir } };
-  async function apply(expectedValue, newValue, extra = {}, saved = {}, linked = field.startsWith("roleModel.")) {
-    const page = join(cwd, pagePath);
-    const request = { id: "pick", ...(linked ? { sourcePage: "role-model-900301.modpage.html" } : {}),
-      changes: [{ field, expectedValue, newValue, ...extra }] };
-    await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request, saved })}</script>`);
-    await applyFieldPage(cwd, [binding], pagePath + " pick");
-    return JSON.parse((await readFile(page, "utf8")).match(/>([^<]*)</)[1]);
+  let sequence = 0;
+  async function apply(expectedValue, newValue, extra = {}) {
+    const page = field.startsWith("roleModel.") ? appearancePath : pagePath;
+    const otherPage = join(cwd, page === pagePath ? appearancePath : pagePath);
+    const before = await readFile(otherPage);
+    const receipt = await saveOnPage(applyFieldPage, cwd, [binding], page, "pick-" + ++sequence,
+      [{ field, expectedValue, newValue, ...extra }]);
+    assert.deepEqual(await readFile(otherPage), before);
+    return receipt;
   }
-  await t.test("a pending appearance edit blocks a linked save, a finished legacy request does not", async () => {
+  await t.test("a pending appearance edit blocks a legacy linked save, a finished request does not", async () => {
+    async function applyLegacy(id, sourcePage = "role-model-900301.modpage.html") {
+      const page = join(cwd, pagePath);
+      const request = { id, sourcePage,
+        changes: [{ field, expectedValue: "", newValue: "head-a" }] };
+      await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
+      await applyFieldPage(cwd, [binding], pagePath + " " + id);
+      return JSON.parse((await readFile(page, "utf8")).match(/>([^<]*)</)[1]);
+    }
     const before = await readFile(shared);
     const legacy = { version: 1, saved: {}, request: { id: "direct" }, result: { id: "older", status: "error" } };
     const writeLegacy = () => writeFile(sibling, `<script type="application/json" id="pi-field-edits">${JSON.stringify(legacy)}</script>`);
     await writeLegacy();
-    const pending = await apply("", "head-a");
+    for (const name of ["../role-model-900301.modpage.html", "index.modpage.html", "INDEX.modpage.html"]) {
+      const invalid = await applyLegacy("invalid", name);
+      assert.equal(invalid.result.message, "PAGE_PATH_INVALID");
+      assert.deepEqual(await readFile(shared), before);
+    }
+    const pending = await applyLegacy("pending");
     assert.match(pending.result.message, /PAGE_REQUEST_MISMATCH/);
     assert.deepEqual(await appearance(), legacy);
     assert.deepEqual(await readFile(shared), before);
     legacy.result.id = legacy.request.id;
     await writeLegacy();
-    const retry = await apply("", "head-a");
+    const retry = await applyLegacy("retry");
     assert.equal(retry.result.status, "saved", retry.result.message);
+    assert.deepEqual(retry.saved, {});
     assert.equal((await appearance()).request, undefined);
     assert.equal((await appearance()).saved[field], "head-a");
     assert.equal(pending.request, undefined);
@@ -160,10 +178,10 @@ test("the appearance page saves the model default and isolates a private copy fr
   for (const key of ["head-b", "head-a"]) {
     const receipt = await apply(current, key);
     assert.equal(receipt.result.status, "saved", receipt.result.message);
-    assert.deepEqual(receipt.saved, {});
+    assert.deepEqual(receipt.saved, { [field]: key });
     assert.equal(receipt.result.field, field);
     assert.equal(receipt.result.value, key);
-    assert.equal(receipt.result.sourcePage, "role-model-900301.modpage.html");
+    assert.equal(receipt.result.sourcePage, undefined);
     assert.equal((await appearance()).saved[field], key);
     const savedModel = parseEs3(await readFile(shared, "utf8")).Data.value;
     assert.deepEqual(savedModel.HeadIcons[0], expression);
@@ -184,7 +202,7 @@ test("the appearance page saves the model default and isolates a private copy fr
   assert.equal(isolated.result.status, "saved", isolated.result.message);
   assert.equal(isolated.result.stale, true);
   assert.equal(isolated.result.value, "head-b");
-  assert.deepEqual(isolated.saved, {});
+  assert.deepEqual(isolated.saved, { [field]: "head-b" });
   assert.deepEqual((await appearance()).saved, { [field]: "head-b" });
   assert.deepEqual((await appearance()).staleFields, [field]);
   assert.equal(parseEs3(await readFile(other, "utf8")).Data.value.RoleModeName, "NPC_900302");
@@ -224,7 +242,7 @@ test("the appearance page saves the model default and isolates a private copy fr
   assert.deepEqual(parseEs3(await readFile(file, "utf8")), original);
   assert.equal((await apply("Model_NPC_050", "NPC_900302")).result.status, "saved");
   field = "roleModel.NPC_900302.portrait";
-  const cloned = await apply("head-a", "head-b", { characterId: 900301 }, {}, false);
+  const cloned = await apply("head-a", "head-b", { characterId: 900301 });
   assert.equal(cloned.result.status, "saved", cloned.result.message);
   assert.equal(cloned.result.stale, true);
   assert.deepEqual(cloned.staleFields, [field]);
@@ -276,12 +294,12 @@ test("the appearance page saves the model default and isolates a private copy fr
       value: { ...original.Data.value, CharacterId: 900303, RoleModeName: "Second" } } }));
     const switched = await apply("NPC_900302", "Second");
     assert.equal(switched.result.status, "saved", switched.result.message);
-    assert.deepEqual(switched.saved, { [field]: "Second" });
+    assert.deepEqual(switched.saved, { [field]: "Second", "npc.900301.model": "NPC_900301" });
     field = "roleModel.Second.portrait";
     await writeFile(sibling, "<body>updated role</body>");
-    const next = await apply("head-b", "", { characterId: 900302, roleRevision: "61dcabbeb981a913" }, switched.saved);
+    const next = await apply("head-b", "", { characterId: 900302, roleRevision: "61dcabbeb981a913" });
     assert.equal(next.result.status, "saved", next.result.message);
-    assert.deepEqual(next.saved, switched.saved);
+    assert.deepEqual(next.saved, { [field]: "" });
     assert.equal(next.result.stale, true);
     assert.deepEqual((await appearance()).saved, { [field]: "" });
     assert.deepEqual((await appearance()).staleFields, [field]);
@@ -289,7 +307,7 @@ test("the appearance page saves the model default and isolates a private copy fr
     assert.deepEqual(parseEs3(await readFile(join(modelDir, "NPC_900302_2.txt"), "utf8")).Data.value.HeadIcons, [expression]);
     assert.equal(await readFile(join(modelDir, "second.txt"), "utf8"), secondRecord);
     field = "npc.900302.model";
-    assert.equal((await apply("NPC_900302_2", "NPC_900302", {}, next.saved)).result.status, "saved");
+    assert.equal((await apply("NPC_900302_2", "NPC_900302")).result.status, "saved");
   });
 
   await t.test("regenerating the page includes all private appearances belonging to this NPC", async () => {

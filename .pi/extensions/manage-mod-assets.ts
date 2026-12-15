@@ -5,6 +5,10 @@ import { MOD_DIR_PARAMETER } from "../lib/native-project";
 import { boundedText } from "../lib/tool-output";
 
 const modDir = Type.String({ minLength: 1, description: MOD_DIR_PARAMETER });
+const previewModDir = Type.String({
+  minLength: 1,
+  description: "Existing mod folder bound to this session, for example your_mods/night_train. Preview works without Project_Depersonal.",
+});
 const type = Type.Integer({ minimum: 1001, maximum: 1023 });
 const key = Type.String({ minLength: 1 });
 const hash = Type.String({ pattern: "^[a-f0-9]{64}$" });
@@ -16,7 +20,7 @@ export default function (pi: ExtensionAPI) {
     description: "List project PNG assets, preview a player-supplied image, replace or register a confirmed PNG, or apply the default cover in the bound mod.",
     parameters: Type.Union([
       Type.Object({ modDir, action: Type.Literal("list"), type: Type.Optional(type), key: Type.Optional(key) }),
-      Type.Object({ modDir, action: Type.Literal("preview"), sourcePath: Type.String({ minLength: 1 }) }),
+      Type.Object({ modDir: previewModDir, action: Type.Literal("preview"), sourcePath: Type.String({ minLength: 1 }) }),
       Type.Object({ modDir, action: Type.Literal("replace"), type, key, candidate: hash, expectedHash: hash }),
       Type.Object({ modDir, action: Type.Literal("register"), type, key, candidate: hash }),
       Type.Object({ modDir, action: Type.Literal("default-cover"), moduleKey: key }),

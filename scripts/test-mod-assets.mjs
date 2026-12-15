@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -26,6 +26,49 @@ async function write(root, path, bytes) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
 }
+
+test("preview works before project creation and the candidate survives project creation", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-preview-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir);
+  await mkdir(parent, { recursive: true });
+  await write(cwd, "source.png", cover);
+  const action = request => manageAssets(cwd, entries, { modDir, ...request });
+  const preview = await action({ action: "preview", sourcePath: "source.png" });
+  assert.equal(preview.candidate, digest(cover));
+  assert.equal(preview.previewPath, `${modDir}/.preview/asset-candidate-${preview.candidate}.png`);
+  assert.deepEqual(await readFile(join(cwd, preview.previewPath)), cover);
+  assert.deepEqual(await action({ action: "preview", sourcePath: preview.previewPath }), preview);
+
+  const asset = { type: 1009, key: "TestCover", candidate: preview.candidate };
+  for (const request of [
+    { action: "list" },
+    { action: "register", ...asset },
+    { action: "replace", ...asset, expectedHash: preview.candidate },
+    { action: "default-cover", moduleKey: "New" },
+  ]) await assert.rejects(action(request), /Project_Depersonal is missing/);
+  assert.deepEqual(await readdir(parent), [".preview"]);
+
+  await mkdir(join(parent, base, "Config"), { recursive: true });
+  const registered = await action({ action: "register", ...asset });
+  assert.deepEqual(await readFile(join(parent, "Project_Depersonal", registered.file)), cover);
+});
+
+test("preview still requires the bound folder and a real .preview directory", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-preview-binding-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir);
+  const other = "your_mods/Other";
+  await mkdir(parent, { recursive: true });
+  await mkdir(join(cwd, other));
+  await write(cwd, "source.png", cover);
+  const request = { modDir, action: "preview", sourcePath: "source.png" };
+  await assert.rejects(manageAssets(cwd, [], request), /MOD_DIRECTORY_REQUIRED/);
+  await assert.rejects(manageAssets(cwd, entries, { ...request, modDir: other }), /MOD_WRITE_DENIED/);
+  await symlink(join(cwd, other), join(parent, ".preview"), process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(manageAssets(cwd, entries, request), /ASSET_PREVIEW_INVALID/);
+  assert.deepEqual(await readdir(join(cwd, other)), []);
+});
 
 for (const example of ["tailor", "map"]) test(`asset list, replace, and registration preserve the ${example} source format`, async t => {
   if (example === "map" && !workshop) return t.skip("Set DP_INVESTIGATOR_REFERENCE.");

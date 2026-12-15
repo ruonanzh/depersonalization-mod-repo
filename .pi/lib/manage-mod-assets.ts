@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rmdir } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room";
@@ -152,18 +152,18 @@ function addRegistration(registry: ReturnType<typeof readRegistry>, type: number
 
 export async function manageAssets(cwd: string, entries: readonly unknown[], request: Operation & { modDir: string }, signal?: AbortSignal) {
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
-  const root = join(parent, PROJECT_NAME);
   if (request.action === "preview") {
-    await projectTree(parent, signal);
+    const workspace = await realpath(cwd);
     const { bytes, width, height, converted } = await preparePng(resolve(cwd, request.sourcePath), signal);
     const candidate = digest(bytes);
     const file = await previewFile(parent, candidate, true);
     const existing = await optionalBytes(file);
     if (!existing) await applyWrites([{ file, bytes }], signal);
     else if (!existing.equals(bytes)) throw new Error("ASSET_PREVIEW_CONFLICT: The preview file changed.");
-    return { candidate, previewPath: modRelative(cwd, file), width, height, converted };
+    return { candidate, previewPath: modRelative(workspace, file), width, height, converted };
   }
 
+  const root = join(parent, PROJECT_NAME);
   const lock = join(parent, ".asset-edit.lock");
   if (request.action !== "list") await mkdir(lock);
   try {

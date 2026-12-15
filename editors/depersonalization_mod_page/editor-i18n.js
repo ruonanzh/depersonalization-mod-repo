@@ -12,6 +12,8 @@ const messages = {
   replaceAsset: ["替换图片", "Replace image", "替換圖片"],
   replaceHint: ["先预览，确认后再使用。", "Preview first. Confirm to use the image.", "先預覽，確認後再使用。"],
   generateAsset: ["生成候选图", "Generate candidate", "產生候選圖片"],
+  clearAsset: ["清除待处理请求", "Clear pending request", "清除待處理請求"],
+  assetCleared: ["已清除图片请求，草稿已保留。", "Image request cleared. Drafts kept.", "已清除圖片請求，草稿已保留。"],
   assetFeedbackPending: ["页面还有待处理的反馈。处理完成后再发送。", "This page has pending feedback. Try again after it is handled.", "頁面還有待處理的回饋。處理完成後再傳送。"],
   pickFailed: ["无法打开选择图片窗口，请粘贴图片路径或直链。", "The file picker could not open. Paste an image path or URL.", "無法開啟選擇圖片視窗，請貼上圖片路徑或直連。"],
   replaceSent: ["替换请求已发送，确认预览后才会应用。", "Replacement request sent. Review the preview before applying.", "替換請求已傳送，確認預覽後才會套用。"],

@@ -28,6 +28,64 @@ async function write(root, path, bytes) {
   await writeFile(file, bytes);
 }
 
+test("register a portrait for one NPC and roll back stale targets without touching a shared appearance", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-portrait-target-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir);
+  const modelName = "Town";
+  const original = { Data: { __type: "RoleModelData,Assembly-CSharp", value: { ModelName: modelName, HeadIcons: [
+    { Type: 2, IconResference: { ReferenceType: 1001, Key: "surprise" } },
+  ] } } };
+  const game = base + "/Config/Game";
+  const model = game + "/RoleModel/town.txt";
+  await write(parent, model, JSON.stringify(original));
+  const person = id => game + "/Charator/" + id + ".txt";
+  for (const id of [101, 102]) await write(parent, person(id), JSON.stringify({
+    Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: id, RoleModeName: modelName } },
+  }));
+  await write(cwd, "user.png", cover);
+  const save = (key, target, type = 1001) => manageAssets(cwd, entries, {
+    action: "register", modDir, key, sourcePath: "user.png", type, npcPortrait: target,
+  });
+  const target = { characterId: 101, modelName, expectedKey: "" };
+  const registry = join(parent, base, "Config/InternalConfigure.txt");
+  await assert.rejects(save("stale", { ...target, expectedKey: "other" }), /NPC_FIELD_CONFLICT/);
+  await assert.rejects(save("wrongType", target, 1002));
+  assert.equal(existsSync(registry), false);
+  const applied = await save("portrait", target);
+  assert.equal(applied.copied, true);
+  assert.equal(applied.modelName, "NPC_101");
+  const data = async file => parseEs3(await readFile(join(parent, file), "utf8")).Data.value;
+  assert.equal((await data(person(101))).RoleModeName, "NPC_101");
+  assert.equal((await data(person(102))).RoleModeName, modelName);
+  assert.equal(await readFile(join(parent, model), "utf8"), JSON.stringify(original));
+  const copy = await data(game + "/RoleModel/NPC_101.txt");
+  assert.equal(copy.HeadIcons[0].IconResference.Key, "surprise");
+  assert.equal(copy.HeadIcons[1].IconResference.Key, "portrait");
+  const before = await readFile(registry);
+  await assert.rejects(save("again", target), /NPC_FIELD_CONFLICT/);
+  assert.deepEqual(await readFile(registry), before);
+  const second = await save("new", { ...target, modelName: "NPC_101", expectedKey: "portrait" });
+  assert.equal(second.copied, false);
+  assert.equal((await data(game + "/RoleModel/NPC_101.txt")).HeadIcons[1].IconResference.Key, "new");
+  // A room can use another NPC's model explicitly, even if character records do not share it.
+  const room = base + "/Config/GameModules/Shop/Room/Old.txt";
+  await write(parent, room, JSON.stringify({ Design: { value: {
+    __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 101, OverrideModelName: modelName,
+  } } }));
+  const untouched = await readFile(join(parent, room));
+  await write(parent, game + "/RoleModel/NPC_102.txt", JSON.stringify({
+    Data: { __type: "RoleModelData,Assembly-CSharp", value: { ModelName: "Other" } },
+  }));
+  const isolated = await save("third", { ...target, characterId: 102 });
+  assert.equal(isolated.modelName, "NPC_102_2");
+  assert.deepEqual(await readFile(join(parent, room)), untouched);
+  assert.equal(await readFile(join(parent, model), "utf8"), JSON.stringify(original));
+  await assert.rejects(manageAssets(cwd, entries, {
+    action: "replace", type: 1001, key: "portrait", modDir, sourcePath: "user.png", npcPortrait: target,
+  }), /INVALID_NPC_FIELDS/, "a targeted change cannot silently fall back to a global replace");
+});
+
 test("preview fits a player image once and writes only the confirmed candidate", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-preview-fit-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));

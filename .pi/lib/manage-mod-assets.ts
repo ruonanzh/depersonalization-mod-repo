@@ -8,6 +8,9 @@ import { parseEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
+import { planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
+import { readState } from "./game-paths";
+import { recordedGame } from "./native-runtime";
 import { fitAssetPng } from "./mod-asset-fit";
 import type { StaticAssetType } from "./static-asset-generation";
 import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent, projectTree } from "./native-project";
@@ -19,7 +22,7 @@ type Operation =
   | { action: "list"; type?: number; key?: string }
   | { action: "preview"; sourcePath: string; assetType?: StaticAssetType }
   | ({ action: "replace"; type: number; key: string; expectedHash?: string } & ImageSource)
-  | ({ action: "register"; type: number; key: string } & ImageSource)
+  | ({ action: "register"; type: number; key: string; npcPortrait?: NpcPortrait } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
 const registryFile = `${configDir}/InternalConfigure.txt`;
 const blankRegistry = '{"ResourceReferenceConfigure":{"__type":"ResourceReferenceConfigure,Assembly-CSharp","value":{}}}';
@@ -176,6 +179,9 @@ function addRegistration(registry: ReturnType<typeof readRegistry>, type: number
 
 export async function manageAssets(cwd: string, entries: readonly unknown[], request: Operation & { modDir: string }, signal?: AbortSignal) {
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
+  const portrait = "npcPortrait" in request ? request.npcPortrait : undefined;
+  if (portrait !== undefined && (request.action !== "register" || request.type !== 1001 || !portrait))
+    throw new Error("INVALID_NPC_FIELDS");
   if (request.action === "preview") {
     const workspace = await realpath(cwd);
     const input = isImageLink(request.sourcePath)
@@ -235,8 +241,15 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
     const { bytes, ...dimensions } = await imageForWrite(cwd, parent, request, signal);
     const writes: Write[] = [{ file: join(root, target), bytes, previous: original }];
     if (registration) writes.push(registration);
+    let assignment;
+    if (portrait) {
+      const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
+      const plan = await planNpcPortrait(parent, paths, portrait, request.key, game?.ok ? game.streamingAssets : undefined);
+      writes.push(...plan.writes);
+      assignment = { modelName: plan.modelName, copied: plan.copied };
+    }
     await applyWrites(writes, signal);
-    return { file: target, type: request.type, key: request.key, hash: digest(bytes), ...dimensions };
+    return { file: target, type: request.type, key: request.key, hash: digest(bytes), ...dimensions, ...assignment };
   } finally {
     if (request.action !== "list") await rmdir(lock);
   }

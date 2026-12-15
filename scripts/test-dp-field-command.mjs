@@ -151,6 +151,24 @@ test("the appearance page saves the model default and isolates a private copy fr
     current = key;
   }
   const saved = await readFile(shared);
+  // A second NPC shares the model. Saving from their appearance page must leave the first NPC alone.
+  const other = join(config, "Game/Charator/900302.txt");
+  await writeFile(other, (await readFile(file, "utf8")).replace(/("CharacterId"\s*:\s*)900301/, "$1" + "900302"));
+  assert.equal(parseEs3(await readFile(other, "utf8")).Data.value.CharacterId, 900302);
+  assert.equal((await apply(current, "head-b", { characterId: 999999 })).result.status, "error");
+  const isolated = await apply(current, "head-b", { characterId: 900302 });
+  assert.equal(isolated.result.status, "saved", isolated.result.message);
+  assert.equal(isolated.saved["npc.900302.model"], "NPC_900302");
+  assert.equal(isolated.saved["npc.900302.copySource"], "Model_NPC_050");
+  assert.equal(isolated.saved["roleModel.NPC_900302.portrait"], "head-b");
+  assert.equal(isolated.saved[field], undefined);
+  assert.equal(parseEs3(await readFile(other, "utf8")).Data.value.RoleModeName, "NPC_900302");
+  assert.deepEqual(await readFile(shared), saved);
+  assert.deepEqual(parseEs3(await readFile(file, "utf8")), original);
+  assert.equal((await apply(current, "head-b", { characterId: 900302 })).result.status, "error");
+  field = "roleModel.NPC_900302.portrait";
+  assert.equal((await apply("head-b", "head-a", { characterId: 900302 })).result.status, "saved");
+  field = "roleModel.Model_NPC_050.portrait";
   assert.match((await apply("", "head-b")).result.message, /NPC_FIELD_CONFLICT/);
   for (const key of ["unknown", "missing", "Model_NPC_050"]) {
     assert.match((await apply(current, key)).result.message, /NPC_RESOURCE_NOT_FOUND/);

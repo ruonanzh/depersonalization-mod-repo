@@ -276,6 +276,7 @@ button:disabled {
   border-radius: 4px;
   font: 14px/1.5 var(--app-font);
 }
+#page .asset-source-group > button[hidden] { display: none; }
 #page .asset-source-group > button,
 #page button[data-generate-asset] {
   display: inline-flex;

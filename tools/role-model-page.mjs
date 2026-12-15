@@ -109,8 +109,8 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
       <h1 data-role-name>${esc(art.name)}</h1><code data-role-code>${esc(model.key)}</code></header>
       <p>使用人物　<span data-role-users>${esc(people.join("、") || "暂无")}</span></p>
       <p><small>房间实例　<span data-role-rooms>${esc(uses.join("、") || "暂无")}</span></small></p>
-      <p class="rm-note" data-role-warning ${people.length < 2 || !writable ? "hidden" : ""}>修改默认头像会影响共用此外观的人物。只改当前人物时，请返回人物卡创建独立外观。</p>
-      ${writable ? "" : '<p class="rm-note" data-role-readonly>游戏外观只读。请返回人物卡创建独立外观，再设置头像。</p>'}
+      <p class="rm-note" data-role-warning ${people.length < 2 || !writable ? "hidden" : ""}>此外观由多人共用。保存头像时会自动为当前人物创建独立外观，其他人保持不变。</p>
+      ${writable ? "" : '<p class="rm-note" data-role-readonly>保存头像时会自动为当前人物创建独立外观，保留原来的场内形象。</p>'}
       <div class="rm-grid"><section class="rm-box"><h2>默认头像</h2>
         <div class="rm-frame">${img(portrait,"人物头像",`data-asset-field="${esc(o.field)}"`)}<span>${portrait.key ? "暂无预览" : "未配置"}</span></div>
         ${writable ? picker : `<template data-role-readonly-picker>${picker}</template>`}

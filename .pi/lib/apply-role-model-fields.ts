@@ -67,7 +67,7 @@ async function findModel(root: string, paths: Set<string>, matches: (name: strin
 }
 
 type Model = Awaited<ReturnType<typeof findModel>>;
-function updateDefault(model: Model, key: string) {
+function updateDefault(model: Model, key: string, dataOnly = false) {
   const head = defaultHead(model.row);
   const ref = object(head?.IconResference);
   const value = `{"ReferenceType":1001,"Key":${quoteEs3String(key)}}`;
@@ -84,7 +84,7 @@ function updateDefault(model: Model, key: string) {
     const prefix = span && list?.length ? model.source.slice(span[0], span[1] - 1) + "," : "[";
     model.set(model.row, "HeadIcons", prefix + record + "]");
   }
-  const write = model.write();
+  const write = model.write(dataOnly);
   if (defaultPortrait(roleModelData(parseEs3(write.bytes.toString())?.Data)) !== key) throw new Error("NPC_VALIDATION_FAILED");
   return write;
 }
@@ -106,8 +106,73 @@ async function inheritRooms(root: string, paths: Set<string>, id: number, old: s
   }
 }
 
+async function character(root: string, paths: Set<string>, id: number) {
+  if (!Number.isSafeInteger(id) || id < 0) throw new Error("INVALID_NPC_RECORD");
+  const path = `${configDir}/Game/Charator/${id}.txt`;
+  if (!paths.has(path)) throw new Error("NPC_RECORD_NOT_FOUND");
+  const npc = await document(join(root, path));
+  const data = object(npc.doc.Data);
+  const row = object(data?.value);
+  if (!row || row.CharacterId !== Number(id) || (row.__type ?? data?.__type) !== "MOD.CharacterData,Assembly-CSharp")
+    throw new Error("INVALID_NPC_RECORD");
+  return { npc, row };
+}
+
+async function sharedModel(root: string, paths: Set<string>, id: number, name: string) {
+  for (const path of paths) {
+    const character = path.startsWith(configDir + "/Game/Charator/");
+    if (!path.endsWith(".txt") || !(character || path.startsWith(configDir + "/GameModules/") && /\/Room\/[^/]+\.txt$/.test(path))) continue;
+    const doc = parseEs3(await readFile(join(root, path), "utf8"));
+    if (!doc) throw new Error("NPC_RECORD_INVALID");
+    if (character) {
+      const row = object(object(doc.Data)?.value);
+      if (row && row.CharacterId !== id && modelKey(row) === name) return true;
+    } else {
+      let shared = false;
+      visitRoomNpcs(object(doc.Design)?.value, row => {
+        if (row.RoleConfigId !== id && roomModel(row) === name) shared = true;
+      });
+      if (shared) return true;
+    }
+  }
+  return false;
+}
+
+export type NpcPortrait = { characterId: number; modelName: string; expectedKey: string };
+
+// The caller has either verified this key or is registering it in the same write batch.
+export async function planNpcPortrait(parent: string, paths: Set<string>, target: NpcPortrait, key: string, game?: string) {
+  const { characterId: id, modelName: old, expectedKey } = target;
+  const root = join(parent, PROJECT_NAME);
+  const { npc, row } = await character(root, paths, id);
+  if (!old || modelKey(row) !== old) throw new Error("NPC_FIELD_CONFLICT");
+  const used = new Set<string>();
+  const model = await findModel(root, paths, name => {
+    used.add(name.toLowerCase());
+    return name === old;
+  }, game ? shippedConfigs(game) : []);
+  if (defaultPortrait(model.row) !== expectedKey) throw new Error("NPC_FIELD_CONFLICT");
+  const copied = !model.local || await sharedModel(root, paths, id, old);
+  const writes: Write[] = [];
+  let modelName = old;
+  if (copied) {
+    const directory = configDir + "/Game/RoleModel/";
+    for (const path of paths) if (path.startsWith(directory)) used.add(path.slice(directory.length, -4).toLowerCase());
+    modelName = "NPC_" + id;
+    for (let n = 2; used.has(modelName.toLowerCase()); n++) modelName = "NPC_" + id + "_" + n;
+    model.set(model.row, "ModelName", quoteEs3String(modelName));
+    const copy = updateDefault(model, key, true);
+    if (roleModelData(parseEs3(copy.bytes.toString())?.Data)?.ModelName !== modelName) throw new Error("NPC_VALIDATION_FAILED");
+    writes.push({ file: join(root, directory, modelName + ".txt"), bytes: copy.bytes });
+    npc.set(row, "RoleModeName", quoteEs3String(modelName));
+    writes.push(npc.write());
+    await inheritRooms(root, paths, id, old, writes);
+  } else writes.push(updateDefault(model, key));
+  return { writes, modelName, copied };
+}
+
 export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
-  const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean };
+  const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean; characterId?: number };
   if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) ||
       typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || !c.newValue || c.newValue.length > 1024 ||
       /[\x00-\x1f\ud800-\udfff]/u.test(c.newValue)) throw new Error("INVALID_NPC_FIELDS");
@@ -117,13 +182,7 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
   const result = [{ field: c.field, after: c.newValue }];
   const id = modelBinding.exec(c.field)?.[1];
   if (id) {
-    const path = `${configDir}/Game/Charator/${id}.txt`;
-    if (!paths.has(path)) throw new Error("NPC_RECORD_NOT_FOUND");
-    const npc = await document(join(root, path));
-    const data = object(npc.doc.Data);
-    const row = object(data?.value);
-    if (!row || row.CharacterId !== Number(id) || (row.__type ?? data?.__type) !== "MOD.CharacterData,Assembly-CSharp")
-      throw new Error("INVALID_NPC_RECORD");
+    const { npc, row } = await character(root, paths, Number(id));
     const old = modelKey(row);
     if (old !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
     const wanted = c.copyModel === true ? old : c.newValue;
@@ -141,11 +200,26 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
     writes.push(npc.write());
     if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
   } else {
-    const model = await findModel(root, paths, name => rolePortraitField(name) === c.field, []);
-    if (defaultPortrait(model.row) !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
     if (!await resolveEditorTexture(root, join(root, configDir), 1001, c.newValue, originals))
       throw new Error("NPC_RESOURCE_NOT_FOUND");
-    writes.push(updateDefault(model, c.newValue));
+    if (c.characterId !== undefined) {
+      const modelName = decodeURIComponent(c.field.slice("roleModel.".length, -".portrait".length));
+      if (rolePortraitField(modelName) !== c.field) throw new Error("INVALID_NPC_FIELDS");
+      const plan = await planNpcPortrait(parent, paths, {
+        characterId: c.characterId, modelName, expectedKey: c.expectedValue,
+      }, c.newValue, game);
+      writes.push(...plan.writes);
+      if (plan.copied) {
+        result[0].field = rolePortraitField(plan.modelName);
+        const prefix = "npc." + c.characterId;
+        result.push({ field: prefix + ".model", after: plan.modelName },
+          { field: prefix + ".copySource", after: modelName }, { field: prefix + ".copyTarget", after: plan.modelName });
+      }
+    } else {
+      const model = await findModel(root, paths, name => rolePortraitField(name) === c.field, []);
+      if (defaultPortrait(model.row) !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
+      writes.push(updateDefault(model, c.newValue));
+    }
   }
   return { changes: result, writes, workbookChecks: [], overrides: [] };
 }

@@ -796,18 +796,22 @@ assert.equal(generate.disabled, true);
 message({ type: "editor:fileChanged" });
 await respond(originalPage, "art-auto-v3");
 assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value);
+npcPortrait.closest = selector => selector === "main[data-role-id]" ? { dataset: { roleId: "900301" } } : null;
 npcPortrait.value = "head-a";
 input(npcPortrait);
 const savePortrait = npcPortrait.button.listeners.get("click")();
 const portraitWrite = outgoing.at(-1);
-assert.deepEqual(fieldBlock(portraitWrite.data).request.changes, [{ field: autoSlots[0], expectedValue: "", newValue: "head-a" }]);
+assert.deepEqual(fieldBlock(portraitWrite.data).request.changes, [{ field: autoSlots[0], expectedValue: "", newValue: "head-a", characterId: 900301 }]);
 assert.ok(!portraitWrite.data.includes("assetPrompt."));
 message({ type: "editor:saved", revision: "art-auto-v4", requestId: portraitWrite.requestId });
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await savePortrait;
 message({ type: "editor:fileChanged" });
-await respond(originalPage, "art-auto-cleared");
+// The agent may clear a failed preview by emptying its controls but keep the script and sourcePage.
+const emptyEnvelope = '<script type="application/json" id="pi-page-feedback">' +
+  JSON.stringify({ version: 1, sourcePage: "other.modpage.html", comments: [], controls: {} }) + '</script>';
+await respond(originalPage + emptyEnvelope, "art-auto-cleared");
 
 const sourceName = "assetSource." + autoSlots[0];
 const artNodes = mounted(npcPortrait.button);
@@ -853,6 +857,42 @@ message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await retryReplacement;
 assert.match(get("state").textContent, /replac|替换|替換/i);
 assert.equal(replace.disabled, true);
+
+// A failed remote preview can leave its submitted block in the entry page.
+ownImage.value = "https://example.org/corrected.png";
+input(ownImage);
+const resubmit = async (button, name, value) => {
+  const index = outgoing.length;
+  const promise = button.listeners.get("click")();
+  const saved = outgoing[index];
+  assert.equal(saved?.type, "editor:save", "a correction on the same target must supersede the stale request");
+  assert.deepEqual({ ...host.readBlock(saved.data).controls }, { [name]: value });
+  message({ type: "editor:saved", requestId: saved.requestId, revision: "updated-" + index });
+  await new Promise(setImmediate);
+  assert.equal(outgoing.at(-1).type, "editor:sendPrompt");
+  message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+  await promise;
+};
+await resubmit(replace, sourceName, ownImage.value);
+const artBtn = artNodes.find(el => el.getAttribute("data-generate-asset") === autoSlots[0]);
+await resubmit(artBtn, "assetPrompt." + autoSlots[0], autoPrompt.value);
+const clear = artNodes.find(el => el.getAttribute("data-clear-asset") === autoSlots[0]);
+assert.equal(clear.hidden, false);
+const conflicted = clear.listeners.get("click")();
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "CONFLICT" });
+await conflicted;
+assert.equal(clear.hidden, false, "a failed clear must leave the pending request intact");
+const clearing = clear.listeners.get("click")();
+const clearWrite = outgoing.at(-1);
+assert.equal(clearWrite.type, "editor:save");
+assert.doesNotMatch(clearWrite.data, /pi-page-feedback/);
+message({ type: "editor:saved", requestId: clearWrite.requestId, revision: "cleared" });
+await clearing;
+assert.equal(outgoing.at(-1), clearWrite);
+assert.equal(clear.hidden, true);
+assert.equal(artBtn.disabled, false);
+assert.equal(ownImage.value, "https://example.org/corrected.png");
+assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value);
 
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "art-auto-read-only");

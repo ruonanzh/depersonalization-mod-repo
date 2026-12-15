@@ -133,6 +133,23 @@ function readBlock(content) {
   }
 }
 
+function hasPendingFeedback(content) {
+  const match = content.match(BLOCK_RE);
+  if (!match) return false;
+  // Removing the last image request can leave an empty envelope with its old sourcePage.
+  // Protect malformed or unfamiliar feedback rather than overwriting it.
+  try {
+    const data = JSON.parse(match[1]);
+    return data?.version !== 1 ||
+      Object.keys(data).some(key => !["version", "sourcePage", "comments", "controls"].includes(key)) ||
+      !Array.isArray(data.comments) || data.comments.length > 0 ||
+      !data.controls || typeof data.controls !== "object" || Array.isArray(data.controls) ||
+      Object.keys(data.controls).length > 0;
+  } catch {
+    return true;
+  }
+}
+
 function withBlock(content, nextComments, controls, sourcePage = "") {
   const cleaned = content.replace(SCRIPT_RE, "");
   if (nextComments.length === 0 && Object.keys(controls).length === 0) return cleaned;
@@ -216,7 +233,7 @@ function hasDraft() {
     [...boundFields.values()].some(({ control, renderedValue }) => fieldValue(control) !== renderedValue);
 }
 
-async function showPage(name, status, readBound = false) {
+async function showPage(name, status, readBound = false, retained = null) {
   const ticket = ++viewRequest;
   let content = source;
   page.inert = true;
@@ -267,6 +284,10 @@ async function showPage(name, status, readBound = false) {
     if (prompt) prompt.control.value = value;
   }
   baseline = readControls();
+  if (retained) {
+    comments = retained.comments;
+    applyControls(retained.controls);
+  }
   paintComments();
   scroll.scrollTop = 0;
   if (fieldRequest && activeEdits.result?.id === fieldRequest.id && activeEdits.result.status === "error") {
@@ -350,7 +371,8 @@ function mountAssetPrompts() {
   }
 }
 
-function labelImageSource({ label, control, pick, button, hint }) {
+function labelImageSource({ label, control, pick, button, hint, clear }) {
+  clear.textContent = t("clearAsset");
   label.textContent = t("ownImage");
   control.placeholder = t("imageSource");
   pick.textContent = t("pickImage");
@@ -378,7 +400,11 @@ function mountImageSource(target, anchor, prompt) {
   const hint = document.createElement("small");
   hint.id = control.id + "-hint";
   control.setAttribute("aria-describedby", hint.id);
-  const entry = { label, control, pick, button, hint, prompt };
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.setAttribute("data-clear-asset", target);
+  clear.addEventListener("click", () => clearAssetFeedback(target));
+  const entry = { label, control, pick, button, hint, prompt, clear };
   labelImageSource(entry);
   artPrompts.set(name, entry);
   pick.addEventListener("click", async () => {
@@ -391,7 +417,7 @@ function mountImageSource(target, anchor, prompt) {
     updateBar();
   });
   button.addEventListener("click", () => submitAssetPrompt(name));
-  group.append(label, control, pick, button, hint);
+  group.append(label, control, pick, button, hint, clear);
   anchor.after(group);
 }
 
@@ -558,7 +584,8 @@ function mountRolePage(saved) {
     if (!id) continue;
     const field = `npc.${id}.model`;
     const key = saved[field] ?? container.dataset.roleCurrent;
-    const from = key === "NPC_" + id && saved[`npc.${id}.copySource`];
+    const privateKey = saved[`npc.${id}.copyTarget`] || "NPC_" + id;
+    const from = key === privateKey && saved[`npc.${id}.copySource`];
     const panels = [...container.querySelectorAll("[data-role-view]")];
     const panel = panels.find(el => el.dataset.roleView === key) ||
       (from && panels.find(el => el.dataset.roleView === from));
@@ -571,13 +598,21 @@ function mountRolePage(saved) {
       const node = panel.querySelector(selector);
       if (node) node.textContent = value;
     };
+    // Game data stays read-only. Only the saved choice can create an NPC-specific copy.
+    if (writable || key !== panel.dataset.roleView) {
+      const template = panel.querySelector("template[data-role-readonly-picker]");
+      const picker = template?.content.querySelector("select[data-role-picker]");
+      if (picker) {
+        template.replaceWith(picker);
+        label("[data-role-origin]", "沿用游戏外观");
+      }
+      label("[data-role-readonly]", "保存头像时会自动为当前人物创建独立外观，保留原来的场内形象。");
+      label("[data-role-warning]", "此外观由多人共用。保存头像时会自动为当前人物创建独立外观，其他人保持不变。");
+    }
     if (key !== panel.dataset.roleView) {
       label("[data-role-origin]", "工程 · 独立外观");
       label("[data-role-code]", key);
       panel.querySelector("[data-role-readonly]")?.remove();
-      const template = panel.querySelector("template[data-role-readonly-picker]");
-      const picker = template?.content.querySelector("select[data-role-picker]");
-      if (picker) template.replaceWith(picker);
       const binding = "roleModel." + encodeURIComponent(key) + ".portrait";
       const select = panel.querySelector("select[data-role-picker]");
       if (select) select.name = binding;
@@ -618,7 +653,8 @@ function mountRolePage(saved) {
     label("[data-role-users]", names.join("、") || "暂无");
     label("[data-role-rooms]", rooms.map(room => room.label).join("、") || "暂无");
     const warning = panel.querySelector("[data-role-warning]");
-    if (warning) warning.hidden = names.length < 2 || !!panel.querySelector("[data-role-readonly]");
+    if (warning) warning.hidden = (names.length < 2 && !rooms.some(room => String(room.id) !== id)) ||
+      !!panel.querySelector("[data-role-readonly]");
   }
 }
 
@@ -640,15 +676,27 @@ function refreshRoleCards() {
     if (!item) continue;
     const select = item.control;
     const options = Array.from(select.options);
-    const clone = select.querySelector("[data-role-private]");
+    let clone = select.querySelector("[data-role-private]");
     const from = savedAssetFields[field.replace(/\.model$/, ".copySource")];
+    const target = savedAssetFields[field.replace(/\.model$/, ".copyTarget")];
     const original = options.find(option => option.value === from);
+    if (original && target && !options.some(option => option.value === target)) {
+      clone = document.createElement("option");
+      clone.value = target;
+      clone.textContent = target + "（独立外观）";
+      clone.dataset.rolePrivate = "";
+      select.append(clone);
+    }
+    if (target) clone = Array.from(select.options).find(option => option.value === target);
     if (clone && original) {
       clone.hidden = clone.disabled = false;
       clone.dataset.assetPreview = original.dataset.assetPreview || "";
       clone.dataset.headPreview = original.dataset.headPreview || "";
       clone.dataset.rolePortrait = "roleModel." + clone.value + ".portrait";
-      if (item.expectedValue === clone.value && !select.value) select.value = clone.value;
+      if (item.expectedValue === clone.value && item.renderedValue !== clone.value) {
+        select.value = item.renderedValue = clone.value;
+        refreshFieldSaveButton(item);
+      }
     }
     const option = select.selectedOptions[0];
     const button = card.querySelector("[data-role-copy]");
@@ -870,11 +918,15 @@ function updateBar() {
   footerSendButton.disabled = saveButton.disabled;
   pageFeedbackNote.readOnly = saveButton.disabled;
   for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
-  const pendingArt = artPrompts.size && sentArtFeedback ? pendingAssetFeedback() : "";
-  for (const [name, { control, button, pick }] of artPrompts) {
+  const pendingArt = artPrompts.size ? pendingAssetFeedback() : null;
+  for (const [name, { control, button, pick, clear }] of artPrompts) {
+    if (clear) {
+      clear.hidden = !pendingArt || pendingArt.page !== shownSibling || name !== ART_SOURCE_PREFIX + pendingArt.target;
+      clear.disabled = saveButton.disabled;
+    }
     if (pick) pick.disabled = control.readOnly = saveButton.disabled;
     button.disabled = saveButton.disabled || !control.value.trim() ||
-      pendingArt !== "" && pendingArt === sentArtFeedback && pendingArt === artFeedbackKey(name, control.value);
+      pendingArt?.key === sentArtFeedback && sentArtFeedback === artFeedbackKey(name, control.value);
   }
   removeButton.hidden = selectedId === null;
 }
@@ -1118,6 +1170,15 @@ async function saveField(field, copyModel = false) {
   const edits = readFieldEdits(source);
   const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
   const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
+  if (ROLE_PORTRAIT.test(field)) {
+    const owner = item.control.closest?.("main[data-role-id]");
+    if (owner) {
+      if (!/^\d+$/.test(owner.dataset.roleId)) { say("writeDenied"); return; }
+      change.characterId = Number(owner.dataset.roleId);
+      const art = pendingAssetFeedback();
+      if (art?.page === shownSibling && art.target === field) { say("assetFeedbackPending"); return; }
+    }
+  }
   if (copyModel || item.control.selectedOptions?.[0]?.matches?.("[data-role-private][hidden]")) change.copyModel = true;
   if (pending && (pending.id === sentFieldId || (pending.sourcePage ?? "") !== shownSibling || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
@@ -1186,8 +1247,33 @@ function pendingAssetFeedback() {
   const entries = Object.entries(block.controls);
   if (block.comments.length || entries.length !== 1) return "";
   const [[name, value]] = entries;
-  return (name.startsWith(ART_PROMPT_PREFIX) || name.startsWith(ART_SOURCE_PREFIX)) && typeof value === "string"
-    ? artFeedbackKey(name, value, block.sourcePage || "") : "";
+  const prefix = [ART_PROMPT_PREFIX, ART_SOURCE_PREFIX].find(p => name.startsWith(p));
+  if (!prefix || typeof value !== "string") return;
+  const page = block.sourcePage || "";
+  return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page) };
+}
+
+async function clearAssetFeedback(target) {
+  const pending = pendingAssetFeedback();
+  if (!canSubmitFeedback() || !pending || pending.page !== shownSibling || pending.target !== target) return;
+  saving = true;
+  updateBar();
+  try {
+    const next = withBlock(source, [], {});
+    const result = await request("editor:save", { data: next, baseRevision: revision });
+    if (result?.type !== "editor:saved") {
+      sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
+      return;
+    }
+    revision = result.revision;
+    source = next;
+    sentArtFeedback = "";
+    feedbackToSend = null;
+    say("assetCleared");
+  } finally {
+    saving = false;
+    updateBar();
+  }
 }
 
 function assetSkill(target, control) {
@@ -1213,9 +1299,13 @@ async function submitAssetPrompt(name) {
   rememberAssetPrompt(prompt.control);
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
-  const retry = pendingAssetFeedback() === key;
-  if (retry ? key === sentArtFeedback : BLOCK_RE.test(source)) { say("assetFeedbackPending"); return; }
-  if (!retry) sentArtFeedback = "";
+  const pending = pendingAssetFeedback();
+  const retry = pending?.key === key;
+  if (retry ? key === sentArtFeedback : hasPendingFeedback(source) &&
+      (!pending || pending.page !== shownSibling || pending.target !== target)) {
+    say("assetFeedbackPending");
+    return;
+  }
   await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), command, { artKey: key, replacing });
 }
 
@@ -1223,7 +1313,7 @@ async function submitFeedback() {
   if (!canSubmitFeedback()) return;
   if (pendingAssetFeedback()) { say("assetFeedbackPending"); return; }
   const controls = readControls();
-  if (BLOCK_RE.test(source) && (readBlock(source).sourcePage || "") !== shownSibling) {
+  if (hasPendingFeedback(source) && (readBlock(source).sourcePage || "") !== shownSibling) {
     say("pendingPage");
     return;
   }
@@ -1244,7 +1334,7 @@ async function writeFeedback(next, text, { artKey, controls, replacing }) {
     if (next !== feedbackToSend && (!artKey || next !== source)) {
       if (shownSibling) {
         const current = await request("editor:readFile", { path: shownSibling });
-        if (current?.type !== "editor:fileContent" || staleSibling(current) || BLOCK_RE.test(current.data)) {
+        if (current?.type !== "editor:fileContent" || staleSibling(current) || hasPendingFeedback(current.data)) {
           if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
           else say(staleSibling(current) ? "conflict" : "pendingPage");
           return;
@@ -1257,7 +1347,8 @@ async function writeFeedback(next, text, { artKey, controls, replacing }) {
       }
       revision = result.revision;
       source = next;
-      if (!artKey) {
+      if (artKey) sentArtFeedback = "";
+      else {
         baseline = controls;
         baselineComments = JSON.stringify(comments);
       }
@@ -1367,6 +1458,22 @@ window.addEventListener("message", (event) => {
       source = next;
       sentFieldId = null;
       if (feedbackToSend !== null) feedbackToSend = next;
+      const change = previousEdit.changes?.[0];
+      const target = fieldEdits.saved[`npc.${change?.characterId}.copyTarget`];
+      const portrait = target && "roleModel." + encodeURIComponent(target) + ".portrait";
+      if (fieldResult.status === "saved" && portrait && change.field !== portrait &&
+          fieldEdits.saved[portrait] === change.newValue) {
+        // The receipt names the new model, never the original shared field.
+        const drafts = artPromptDrafts.get(shownSibling);
+        for (const prefix of [ART_SOURCE_PREFIX, ART_PROMPT_PREFIX]) {
+          if (drafts?.has(prefix + change.field)) {
+            drafts.set(prefix + portrait, drafts.get(prefix + change.field));
+            drafts.delete(prefix + change.field);
+          }
+        }
+        void showPage(shownSibling, "fieldSaved", false, { comments, controls: readControls() });
+        return;
+      }
       syncFieldValues(shownSibling ? { saved: Object.fromEntries((previousEdit.changes ?? [])
         .map(change => [change.field, fieldEdits.saved[change.field]])) } : fieldEdits);
       if (fieldResult.status === "saved" && Array.isArray(previousEdit.changes) && previousEdit.changes.length === 1 &&

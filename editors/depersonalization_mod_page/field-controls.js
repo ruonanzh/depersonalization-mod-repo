@@ -1,4 +1,4 @@
-const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
+const BOUND_FIELD = /^(?:npc\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait)|investigator\.(?:0|[1-9]\d{0,9})\.(?:name|portrait|model)|partner\.(?:0|[1-9]\d{0,9})\.(?:name|description|portrait|defaultUnlock|endings))$/;
 const TEXT_ROOM_FIELD = /^textroom\/[^/\\]+\/[^/\\]+\/(?:Room\.value\.Localization_RoomName|Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+)$/u;
 const MAP_FIELD = /^map\/[^/\\]+\/[^/\\]+\/\d{1,20}\/(x|y|target|description|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const QUEST_FIELD = /^quest\/[^/\\]+\/(?:chain\/[^/\\]+\/name|node\/[^/\\]+\/[^/\\]+\/(?:name|description|guide\/(?:0|[1-9]\d*))|clue\/[^/\\]+\/(?:name|description)|category\/[^/\\]+\/name)$/u;
@@ -31,6 +31,7 @@ function isSupportedFieldControl(type, field) {
     return /\/[xy]$/.test(field) ? type === "number" || type === "text" : type === "select-one";
   }
   if (!BOUND_FIELD.test(field)) return false;
+  if (field.startsWith("npc.") && field.endsWith(".portrait")) return type === "select-one";
   if (field.endsWith(".endings")) return type === "select-multiple" || type === "select-one";
   if (field.endsWith(".defaultUnlock")) return type === "select-one";
   return type === "textarea" || type === "text" || type === "select-one";

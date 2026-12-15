@@ -59,6 +59,19 @@ test("reads the partner portrait and first idle frame from the current project",
     ["Model_Custom_000", "RoleModeName", "project", "available", "standing", idle]);
 });
 
+test("unassigned NPCs list registered head icons without borrowing other resource types", t => {
+  const { write, record, registry } = fixture(t);
+  const image = write("Texture/HeadIcon/keeper.png", png);
+  registry({ 1001: [{ Key: "head", Path: "Resources/Texture/HeadIcon/keeper", Ext: ".png" }],
+    1004: [{ Key: "item", Path: "Resources/Texture/HeadIcon/keeper", Ext: ".png" }] });
+  for (const ReferenceType of [0, 1001]) {
+    const file = record("Charator", 3, "MOD.CharacterData", { CharacterId: 3, CharacterIconReference: { ReferenceType, Key: null } });
+    const result = read(file, "--portrait", "head", "--portrait", "item", "--portrait", "head");
+    assert.equal(result.portrait.status, "unconfigured");
+    assert.deepEqual(result.portraitOptions.map(({ key, type, previewFile }) => [key, type, previewFile]), [["head", 1001, image]]);
+  }
+});
+
 test("reports empty, unregistered, and registered but unpreviewable slots distinctly", t => {
   const { write, record, registry } = fixture(t);
   write("Prefabs/RoleModel/no_preview.rtprefab", Buffer.from([1, 2, 3]));
@@ -141,9 +154,11 @@ test("extracts the original investigator and the Old Tailor Shop NPC model from 
     assertPng(asset);
   }
   const tailor = read(join(resources, "Game/Charator/900301.txt"), game,
-    "--room", join(resources, "GameModules/OldTailorShop/Room/TailorShop.txt"));
+    "--room", join(resources, "GameModules/OldTailorShop/Room/TailorShop.txt"), "--portrait", "icon_head_hailinna_default");
   assert.equal(tailor.name, "老太太");
   assert.equal(tailor.portrait.status, "unconfigured");
+  assert.equal(tailor.portraitOptions[0].key, "icon_head_hailinna_default");
+  assertPng(tailor.portraitOptions[0]);
   assert.equal(tailor.model.key, "Model_NPC_050");
   assertPng(tailor.model);
   assert.equal(tailor.roomInstances[0].model.field, "ModelRes");

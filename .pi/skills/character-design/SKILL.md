@@ -41,10 +41,12 @@ description: 制作或修改房间 NPC、选用已有角色条目、场内模型
 
 每张 NPC 卡展示当前头像和可核实的模型预览。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--room <房间.txt>]` 读取 `portrait` 和 `model`，内嵌 `previewFile`。没有头像时可展示模型。房间有模型覆盖时，传 `--room` 读取 `roomInstances`，在房间页展示实际使用的外观，人物资料卡按角色记录。无法核实当前模型时，按 [asset-design](../asset-design/SKILL.md) 查可用的参考图，并标明现有资源键和参考图来源。
 
-总页人物区为每个 NPC 提供名字和简介两个写回字段。分别使用 `name="npc.<角色ID>.name"` 和 `name="npc.<角色ID>.description"`，并加 `data-field-binding`。预填工程原文。简介字段存在而 `InputText` 为 `null` 时，预填为空白，仍提供「检查并保存」。面板为每个字段提供「检查并保存」。收到保存回执后，才能报告角色条目和中文本地化已更新。
+成品总页为每个 NPC 提供头像下拉框。从工程或原版选外形相近的已有头像。给 `list-character-art.mjs` 加 `--portrait <候选键>`，可重复传入。用 `portraitOptions` 中能核实的头像，按 [素材控件](../mod-page/SKILL.md#素材控件) 绑定 `npc.<角色ID>.portrait`。预选当前头像。未配置头像时，保留预览位置，使用 `<option value="" disabled selected>未配置</option>`。只用预览图和下拉框的选中项表示当前头像。不要在说明、图片替代文本或选项名称中写死当前选择。场内模型只展示预览。
+
+总页人物区还提供名字和简介两个文本字段。分别使用 `name="npc.<角色ID>.name"` 和 `name="npc.<角色ID>.description"`，并加 `data-field-binding`。预填工程原文。简介字段存在而 `InputText` 为 `null` 时，预填为空白，仍提供「检查并保存」。面板为每个字段提供「检查并保存」。收到保存回执后，才能报告角色条目和中文本地化已更新。
 
 已有 `TarKey` 时仍用同一控件。保存改动会为该字段登记独立翻译键，保留原翻译行及其他引用。
 
 核对房间实例的 `Localization_OverrideName`。有显示名覆盖时，在名字字段旁用普通文字说明房间里显示的称呼。修改房间称呼请通过聊天发送。
 
-按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页人物区的名字、简介和简体中文本地化。房间有称呼覆盖时，检查页面上的说明。
+按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页人物区的头像、名字、简介和简体中文本地化。保存头像后，重开总页，核对头像预览和 `CharacterIconReference`。房间有称呼覆盖时，检查页面上的说明。

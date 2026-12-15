@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { Write } from "./copy-room";
-import { registeredResource } from "./editor-assets";
+import { npcPortraitSlotType, registeredResource, resolveEditorTexture } from "./editor-assets";
+import { shippedConfigs } from "../../tools/shipped-configs.ts";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
 import { fieldText, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
@@ -10,7 +11,7 @@ import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 import { object } from "./room-design";
 
 export type ProfileFieldChange = { field: string; expectedValue: string; newValue: string };
-type Binding = ProfileFieldChange & { property: "CharacterName" | "CharacterDes" | "HeadCoverIcon" };
+type Binding = ProfileFieldChange & { property: "CharacterName" | "CharacterDes" | "HeadCoverIcon" | "CharacterIconReference" };
 type Override = { file: string; roleKey: string | null; value: string; key: string };
 type Translation = Map<string, string>;
 const profiles = {
@@ -18,7 +19,7 @@ const profiles = {
   partner: { table: "PartnerData", type: "PartnerData,Assembly-CSharp", id: "PartnerId", workbook: "Partner" },
 } as const;
 type Profile = keyof typeof profiles;
-const fields = { name: "CharacterName", description: "CharacterDes", portrait: "HeadCoverIcon" } as const;
+const fields = { name: "CharacterName", description: "CharacterDes" } as const;
 
 function checkedBindings(changes: ProfileFieldChange[], kind: Profile) {
   const prefix = kind.toUpperCase();
@@ -28,14 +29,17 @@ function checkedBindings(changes: ProfileFieldChange[], kind: Profile) {
   const seen = new Set<string>();
   for (const change of changes) {
     const [, recordKind, id, field] = /^(npc|partner)\.(0|[1-9]\d{0,9})\.(name|description|portrait)$/.exec(change?.field) ?? [];
-    if (!id || recordKind !== kind || (kind === "npc" && field === "portrait") || Number(id) > 2147483647 || seen.has(change.field) ||
+    if (!id || recordKind !== kind || Number(id) > 2147483647 || seen.has(change.field) ||
         typeof change.expectedValue !== "string" || typeof change.newValue !== "string" ||
         change.newValue.length > 32767 ||
         /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(change.newValue))
       throw new Error(`INVALID_${prefix}_FIELDS: Use unique field IDs and valid text.`);
     seen.add(change.field);
     const bindings = byRecord.get(id) ?? [];
-    bindings.push({ ...change, property: fields[field as keyof typeof fields] });
+    const property = field === "portrait"
+      ? (kind === "npc" ? "CharacterIconReference" : "HeadCoverIcon")
+      : fields[field as keyof typeof fields];
+    bindings.push({ ...change, property });
     byRecord.set(id, bindings);
   }
   return byRecord;
@@ -48,14 +52,14 @@ function recordValues(source: string, id: string, kind: Profile) {
   const record = object(data?.value);
   const idToken = record && fieldText(source, ranges)(record, profile.id);
   const int32 = readEs3Int32(idToken ?? "");
-  if (!record || record.__type !== profile.type || !int32.ok || int32.value !== Number(id))
+  if (!record || (record.__type ?? data?.__type) !== profile.type || !int32.ok || int32.value !== Number(id))
     throw new Error(`INVALID_${kind.toUpperCase()}_RECORD: The ES3 ${profile.id} or record type does not match ${id}.`);
   return { record, ranges };
 }
 
 function readSlot(record: Record<string, unknown>, binding: Binding, prefix: string) {
   const data = object(record[binding.property]);
-  const property = binding.property === "HeadCoverIcon" ? "Key" : "InputText";
+  const property = binding.property === "HeadCoverIcon" || binding.property === "CharacterIconReference" ? "Key" : "InputText";
   const current = data?.[property];
   if (!data || (typeof current !== "string" && (current !== null || binding.property === "CharacterName")))
     throw new Error(`${prefix}_FIELD_MISSING: Cannot find ${binding.field} in the profile record.`);
@@ -123,10 +127,18 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
       const receipt = { field: binding.field, before, after: binding.newValue, file: posix.join(projectPath, path) };
       if (slot.property === "Key") {
         if (changed) {
-          const type = slot.data.ReferenceType;
+          const type = kind === "npc" ? npcPortraitSlotType(slot.data.ReferenceType, before) : slot.data.ReferenceType;
+          const config = join(root, configDir);
           if (typeof type !== "number" || !Number.isInteger(type) || !binding.newValue ||
-              !await registeredResource([join(root, configDir), ...(gameAssets ? [gameAssets] : [])], type, binding.newValue))
-            throw new Error(`PARTNER_RESOURCE_NOT_FOUND: ${binding.field} cannot resolve ${JSON.stringify(binding.newValue)}.`);
+              !(kind === "npc"
+                ? await resolveEditorTexture(root, config, type, binding.newValue, gameAssets && shippedConfigs(gameAssets))
+                : await registeredResource([config, ...(gameAssets ? [gameAssets] : [])], type, binding.newValue)))
+            throw new Error(`${prefix}_RESOURCE_NOT_FOUND: ${binding.field} cannot resolve ${JSON.stringify(binding.newValue)}.`);
+          if (kind === "npc" && slot.data.ReferenceType !== type) {
+            const typeSpan = ranges.get(slot.data)?.get("ReferenceType");
+            if (!typeSpan) throw new Error(`${prefix}_FIELD_MISSING: Cannot locate text for ${binding.field}.`);
+            replacements.push({ start: typeSpan[0], end: typeSpan[1], value: String(type) });
+          }
         }
         changes.push(receipt);
         continue;
@@ -172,7 +184,9 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
       text.slice(0, patch.start) + patch.value + text.slice(patch.end), source);
     const candidate = recordValues(next, id, kind).record;
     for (const binding of bindings) {
-      if ((readSlot(candidate, binding, prefix).current ?? "") !== binding.newValue)
+      const saved = readSlot(candidate, binding, prefix);
+      if ((saved.current ?? "") !== binding.newValue ||
+          (binding.property === "CharacterIconReference" && binding.newValue && !npcPortraitSlotType(saved.data.ReferenceType, saved.current)))
         throw new Error(`${prefix}_VALIDATION_FAILED: Cannot round-trip ${binding.field}.`);
     }
     const bytes = Buffer.from(next);

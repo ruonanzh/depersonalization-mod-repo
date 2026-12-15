@@ -11,7 +11,7 @@ import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { resolveEditorTexture, resourceRegistration } = await import("../.pi/lib/editor-assets.ts");
+const { npcPortraitSlotType, resolveEditorTexture, resourceRegistration } = await import("../.pi/lib/editor-assets.ts");
 hooks.deregister();
 
 const profiles = {
@@ -144,9 +144,10 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   const profileModel = modelName();
   const portrait = await locateTexture(refSlot(row, profile.portrait));
   const portraitOptions = portrait.key ? [portrait] : [];
+  const optionType = profile.kind === "npc" ? npcPortraitSlotType(portrait.type, portrait.key) : portrait.type;
   for (const key of new Set(portraitKeys)) {
     if (key === portrait.key) continue;
-    const option = await locateTexture(slot(portrait.field, key, portrait.type));
+    const option = await locateTexture(slot(portrait.field, key, optionType));
     if (option.source) portraitOptions.push(option);
   }
   const model = await modelArt(profileModel.key ? profileModel : modelRef(), !!profileModel.key);

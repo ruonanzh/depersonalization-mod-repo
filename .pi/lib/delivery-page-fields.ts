@@ -30,7 +30,7 @@ const lists = {
 };
 
 const profiles = {
-  npc: { table: "Charator", slots: ["name", "description"] },
+  npc: { table: "Charator", slots: ["name", "description", "portrait"] },
   investigator: { table: "CharacterCreation", slots: ["name", "portrait", "model"] },
   partner: { table: "PartnerData", slots: ["name", "description", "portrait", "defaultUnlock", "endings"] },
 };

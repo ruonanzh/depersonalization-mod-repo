@@ -94,6 +94,73 @@ test("an explicitly keyed NPC edit leaves the other target and its shared transl
   await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
+test("saving an existing NPC portrait initializes the empty slot and changes only its reference", async t => {
+  const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
+  const cwd = await mkdtemp(join(tmpdir(), "dp-npc-portrait-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const modDir = "your_mods/tailor";
+  const pagePath = modDir + "/.preview/index.modpage.html";
+  const parent = join(cwd, modDir);
+  const root = join(parent, "Project_Depersonal");
+  const config = join(root, "Assets/Resources/Config");
+  const file = join(config, "Game/Charator/900301.txt");
+  const registry = join(config, "InternalConfigure.txt");
+  await cp(new URL("../reference/old_tailor_shop/Project_Depersonal/", import.meta.url), root, { recursive: true });
+  await mkdir(join(parent, ".preview"));
+  const original = parseEs3(await readFile(file, "utf8"));
+  const content = JSON.parse(await readFile(registry, "utf8"));
+  const icons = ["head-a", "head-b", "missing"].map(Key => ({ Key, Path: "Resources/Texture/HeadIcon/" + Key, Ext: ".png" }));
+  content.ResourceReferenceConfigure.value.HeadIconResUnitDatas = icons;
+  await writeFile(registry, JSON.stringify(content));
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
+  for (const icon of icons.slice(0, 2)) {
+    const path = join(root, "Assets", icon.Path + icon.Ext);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, png);
+  }
+  const field = "npc.900301.portrait";
+  const binding = { type: "custom", customType: "mod", data: { modPath: modDir } };
+  async function apply(expectedValue, newValue) {
+    const page = join(cwd, pagePath);
+    const request = { id: "pick", changes: [{ field, expectedValue, newValue }] };
+    await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
+    await applyFieldPage(cwd, [binding], pagePath + " pick");
+    return JSON.parse((await readFile(page, "utf8")).match(/>([^<]*)</)[1]);
+  }
+  let current = "";
+  for (const key of ["head-a", "head-b", "head-a"]) {
+    const receipt = await apply(current, key);
+    assert.equal(receipt.result.status, "saved", receipt.result.message);
+    assert.equal(receipt.saved[field], key);
+    original.Data.value.CharacterIconReference = { ReferenceType: 1001, Key: key };
+    assert.deepEqual(parseEs3(await readFile(file, "utf8")), original);
+    current = key;
+  }
+  const saved = await readFile(file);
+  assert.match((await apply("", "head-b")).result.message, /NPC_FIELD_CONFLICT/);
+  for (const key of ["unknown", "missing", "Model_NPC_050"]) {
+    assert.match((await apply(current, key)).result.message, /NPC_RESOURCE_NOT_FOUND/);
+  }
+  assert.deepEqual(await readFile(file), saved);
+  assert.equal(await readFile(registry, "utf8"), JSON.stringify(content));
+
+  // Original NPCs can carry the ES3 type on Data and an empty 1001 slot.
+  const data = original.Data;
+  data.__type = data.value.__type;
+  delete data.value.__type;
+  data.value.CharacterIconReference = { ReferenceType: 1001, Key: null };
+  await writeFile(file, JSON.stringify(original));
+  const paths = new Set(["Assets/Resources/Config/Game/Charator/900301.txt"]);
+  const changes = [{ field, expectedValue: "", newValue: "head-b" }];
+  const plan = await planProfileFields(parent, paths, changes, "npc");
+  assert.equal(plan.writes.length, 1);
+  data.value.CharacterIconReference.Key = "head-b";
+  assert.deepEqual(parseEs3(plan.writes[0].bytes.toString()), original);
+  data.value.CharacterIconReference = { ReferenceType: 1004, Key: null };
+  await writeFile(file, JSON.stringify(original));
+  await assert.rejects(planProfileFields(parent, paths, changes, "npc"), /NPC_RESOURCE_NOT_FOUND/);
+});
+
 test("the local page command commits validated NPC text and receipts without rewriting the rest of the page", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-field-command-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));

@@ -3,6 +3,13 @@ import { dirname, join } from "node:path";
 import { parseEs3 } from "./es3.ts";
 import { object } from "./room-design.ts";
 
+const npcPortraitType = 1001;
+
+// An unassigned NPC portrait can have ReferenceType 0 or 1001.
+export function npcPortraitSlotType(type: unknown, key: unknown) {
+  return type === npcPortraitType || (type === 0 && (key === null || key === "")) ? npcPortraitType : null;
+}
+
 export const legacyResourceLists: Record<number, string> = {
   1001: "HeadIconResUnitDatas", 1002: "CGResUnitDatas", 1003: "CloseUpResUnitDatas",
   1004: "ItemIconResUnitDaras", 1005: "MythologicalResUnitDatas", 1006: "SkillIconResUnitDatas",
@@ -46,8 +53,9 @@ async function existingFile(file: string) {
   }
 }
 
-export async function resolveEditorTexture(project: string, config: string, type: number, key: string, gameAssets?: string) {
-  const row = await resourceRegistration([config, ...(gameAssets ? [gameAssets] : [])], type, key);
+export async function resolveEditorTexture(project: string, config: string, type: number, key: string, gameAssets?: string | string[]) {
+  const roots = Array.isArray(gameAssets) ? gameAssets : gameAssets ? [gameAssets] : [];
+  const row = await resourceRegistration([config, ...roots], type, key);
   if (!row) return undefined;
   if (row.root !== config) return { source: "game", previewFile: null } as const;
   if (!/^\.png$/i.test(row.extension)) return { source: "project", previewFile: null } as const;

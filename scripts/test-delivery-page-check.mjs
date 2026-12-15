@@ -68,6 +68,21 @@ test("links to an existing independent editor must work as same-directory docume
   assert.deepEqual(await checkDeliveryPages(parent, changes(room), summary), []);
 });
 
+test("NPC portrait bindings accept a single selector and keep models read-only", async t => {
+  const { parent, page, record } = await workspace(t);
+  await record(npc, { CharacterId: 937105 });
+  const field = "npc.937105.portrait";
+  const selector = `<select name="${field}" data-field-binding></select>`;
+  await page(summary, selector);
+  assert.deepEqual(await checkDeliveryPages(parent, changes(npc), summary), []);
+  for (const html of [control(field), selector.replace("<select ", "<select multiple "), selector.replace(".portrait", ".model")]) {
+    await page(summary, html);
+    assert.deepEqual(await checkDeliveryPages(parent, [], summary), [
+      { kind: "binding-invalid", path: html.includes(".model") ? "npc.937105.model" : field, page: summary },
+    ]);
+  }
+});
+
 test("bound fields survive ordinary quoted HTML but not comments, scripts or literal text", async t => {
   const { parent, page, record } = await workspace(t);
   await record(npc, { CharacterId: 937105 });

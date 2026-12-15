@@ -9,21 +9,29 @@ const previewModDir = Type.String({
   minLength: 1,
   description: "Existing mod folder bound to this session, for example your_mods/night_train. Preview works without Project_Depersonal.",
 });
-const type = Type.Integer({ minimum: 1001, maximum: 1023 });
-const key = Type.String({ minLength: 1 });
-const hash = Type.String({ pattern: "^[a-f0-9]{64}$" });
+const type = Type.Integer({ minimum: 1001, maximum: 1023, description: "Game texture ReferenceType from the target field or a matching resource. Use 1001 for character head icons." });
+const key = Type.String({ minLength: 1, description: "Resource key within this type. Use an existing key for list or replace and a new filename-safe key for register." });
+const digest = (description: string) => Type.String({ pattern: "^[a-f0-9]{64}$", description });
+const candidate = digest("The candidate returned by preview in this mod for the exact PNG to write.");
+const expectedHash = digest("The current target hash returned by list before replacement.");
+const sourcePath = Type.String({ minLength: 1, description: "Readable image path, absolute or workspace-relative. For generated art use the game-size previewPath." });
+const moduleKey = Type.String({ minLength: 1, description: "Module directory name under Config/GameModules." });
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "manage_mod_assets",
     label: "Manage Mod Assets",
-    description: "List project PNG assets, preview a player-supplied image, replace or register a confirmed PNG, or apply the default cover in the bound mod.",
+    description: "Inspect project PNGs, preview supplied or generated art, register or replace a PNG, or set a missing module cover. Returns a JSON result on success. Preview writes only to .preview. Register, replace and default-cover can change the project.",
+    promptGuidelines: [
+      "Use manage_mod_assets preview in the bound mod folder to get previewPath and candidate. All other actions require Project_Depersonal. Follow the task's confirmation rules before writing.",
+      "Use manage_mod_assets list to check uses, sharedWith and hash before changing an existing image. Pass the preview candidate to register or replace. After register, update the intended references separately.",
+    ],
     parameters: Type.Union([
-      Type.Object({ modDir, action: Type.Literal("list"), type: Type.Optional(type), key: Type.Optional(key) }),
-      Type.Object({ modDir: previewModDir, action: Type.Literal("preview"), sourcePath: Type.String({ minLength: 1 }) }),
-      Type.Object({ modDir, action: Type.Literal("replace"), type, key, candidate: hash, expectedHash: hash }),
-      Type.Object({ modDir, action: Type.Literal("register"), type, key, candidate: hash }),
-      Type.Object({ modDir, action: Type.Literal("default-cover"), moduleKey: key }),
+      Type.Object({ modDir, action: Type.Literal("list", { description: "List project PNG registrations and usage. Filter by type or key." }), type: Type.Optional(type), key: Type.Optional(key) }),
+      Type.Object({ modDir: previewModDir, action: Type.Literal("preview", { description: "Prepare a PNG and return its dimensions, previewPath and candidate." }), sourcePath }),
+      Type.Object({ modDir, action: Type.Literal("replace", { description: "Overwrite the existing file for all its users. Keep its key and path." }), type, key, candidate, expectedHash }),
+      Type.Object({ modDir, action: Type.Literal("register", { description: "Write a new PNG and add its resource key to the project registry." }), type, key, candidate }),
+      Type.Object({ modDir, action: Type.Literal("default-cover", { description: "Apply the bundled default cover only if the module has no cover key." }), moduleKey }),
     ]),
     async execute(_id, params, signal, _update, ctx) {
       try {

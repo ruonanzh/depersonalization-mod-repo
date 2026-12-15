@@ -1,6 +1,6 @@
 ---
 name: asset-design
-description: 为模组选用、预览、登记或替换素材，处理页面生图反馈，或生成其他静态图时使用。单独绘制人物头像或静态立绘时用 character-art-design。
+description: 选用已有素材、盘点工程资源，或生成、预览和更换其他静态图时使用。制作或更换人物头像、静态立绘时用 character-art-design。
 ---
 
 # 编辑页中的素材
@@ -23,7 +23,7 @@ description: 为模组选用、预览、登记或替换素材，处理页面生�
 
 已有记录沿用现有素材。玩家给了图片、指定了素材或明确要求自制时，按玩家要求处理。
 
-- 人物头像和静态立绘按 [character-art-design](../character-art-design/SKILL.md) 生成和预览。取得 `candidate` 后，沿用下方的页面反馈和确认流程。
+- 人物头像和静态立绘的生成、成品图换图、确认和写入均按 [character-art-design](../character-art-design/SKILL.md) 处理。以下生成与替换流程用于其他图片。
 
 ### 替换
 
@@ -31,8 +31,8 @@ description: 为模组选用、预览、登记或替换素材，处理页面生�
 
 核对 `previewPath` 指向的 PNG 与原编辑页位于同一 `.preview/` 目录。在当前素材旁添加「查看待确认图片」链接，`href` 只用 PNG 的相对文件名。保留当前素材预览。说明受影响的位置，等玩家确认再保存。
 
-- 全部使用者都换图时，调用 `replace`。传入当前资源的类型和键。`expectedHash` 用 `list` 给该素材返回的 `hash`，`candidate` 用这次预览的返回值。保持资源键和各引用。
-- 只有一个对象换图时，调用 `register`，登记同类型的新键。然后按目标编辑页的 SKILL 改该对象的引用。
+- 所有共用该工程图片的对象都换图时，用 `replace` 保持资源键和各引用。
+- 使用原版图片、增加图片或只换部分使用者时，用 `register` 登记同类型的新键。只改目标对象的引用。
 
 直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 

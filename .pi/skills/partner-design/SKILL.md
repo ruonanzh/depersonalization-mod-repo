@@ -31,6 +31,6 @@ description: 查看或制作伙伴资料，以及在模组总页编辑伙伴名�
 
 选新头像时按 [asset-design](../asset-design/SKILL.md) 查最接近的原版形象。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--portrait <候选键>]...` 读取当前头像和模型。候选键可先用 `find_game_asset` 查，实际页面用 `portraitOptions` 的 `previewFile`，与当前头像按同一资源类型和键读取。把图放进对应伙伴卡，按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定 `partner.<PartnerId>.portrait`。
 
-生成头像时，按 [character-art-design](../character-art-design/SKILL.md) 制作人物头像。
+生成头像或直接用玩家图片换头像时，按 [character-art-design](../character-art-design/SKILL.md) 处理。登记新键后只更新目标头像引用。
 
 按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页伙伴区的资料、本地化，以及结局键与房间解锁动作是否一致。

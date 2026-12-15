@@ -43,7 +43,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 - **战斗与敌人。** 涉及战斗与敌人时，按 [battle-design](../battle-design/SKILL.md) 制作独立战斗页并从总页链接。
 - **特质与状态。** 涉及特质和状态时，按 [trait-design](../trait-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **法术。** 涉及法术时，按 [magic-design](../magic-design/SKILL.md) 制作独立法术页并从总页链接。
-- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。选用、替换和集中盘点素材按 [asset-design](../asset-design/SKILL.md)。
+- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。制作或更换人物头像、静态立绘按 [character-art-design](../character-art-design/SKILL.md)。其他素材的选用、替换和集中盘点按 [asset-design](../asset-design/SKILL.md)。
 
 ## 目录和路径
 
@@ -59,7 +59,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 ## 页面规则
 
-1. **离线页面。** 每页内嵌自己的样式和当前预览图。待确认的替换图片按 [asset-design](../asset-design/SKILL.md) 用同目录文件名链接打开。总页、每个房间页分别保存为可单独打开的 HTML。
+1. **离线页面。** 每页内嵌自己的样式和当前预览图。待确认的替换图片用同目录文件名链接打开。总页、每个房间页分别保存为可单独打开的 HTML。
 2. **一种语言。** 页面内容使用玩家的语言。
 3. **玩法用语。** 方案写预期玩法。省略工具调用细节。
 4. **表单控件。** 用带 `name` 的复选框、单选按钮、下拉列表、输入框和文本域收集选择。
@@ -95,7 +95,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 <img src="data:image/png;base64,..." alt="拟用角色头像">
 ```
 
-页面换图按 [asset-design](../asset-design/SKILL.md) 接收本机图片路径。页面使用普通文本批注。
+页面换图从普通文本批注接收本机图片路径。人物头像和静态立绘按 [character-art-design](../character-art-design/SKILL.md) 处理。其他图片按 [asset-design](../asset-design/SKILL.md) 处理。
 
 ### 素材控件
 

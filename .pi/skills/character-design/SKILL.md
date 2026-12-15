@@ -5,7 +5,7 @@ description: 制作或修改房间 NPC、选用已有角色条目、场内模型
 
 # 选择和制作房间 NPC
 
-需要新画或重画头像、静态立绘时，按 [character-art-design](../character-art-design/SKILL.md) 制作图片。取得候选图后，继续处理当前 NPC 的素材引用和人物区。
+新画、重画或直接使用玩家图片更换头像、静态立绘时，按 [character-art-design](../character-art-design/SKILL.md) 处理。只预览或待确认时保留原引用。登记新头像后，将新键写入目标 NPC 的 `CharacterIconReference`，核对人物区。
 
 制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
 

@@ -3995,6 +3995,60 @@ test("an event trigger action in a loaded scene is checked", async (t) => {
   assert.doesNotMatch(output(result), /MissingPath/);
 });
 
+installTest("ordinary NPC model lookup accepts a room source, a shared character model or a registered fallback", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const sheet = value => JSON.stringify({ Data: { value } });
+  const npc = data => ({ __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 42, ...data });
+  const check = async (profile, ...instances) => {
+    write(parent, join(config, "Game/Charator/42.txt"), sheet({ CharacterId: 42, ...profile }));
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom", ModuleKey: "Station" } },
+      Design: { value: { name: "Root", children: instances.map(data => ({ components: [npc(data)] })) } } }));
+    return run("validate_mod", cwd, parent);
+  };
+  const model = ModelName => sheet({ ModelName, HeadIcons: [] });
+  write(assets, "Game/RoleModel/Vanilla.txt", model("Vanilla"));
+  write(assets, "InternalConfigure.txt", JSON.stringify({ ResourceReferenceConfigure: { value: {
+    RoleModelUnitDatas: [{ Key: "Prefab", Path: "Resources/Prefabs/Tailor" }],
+  } } }));
+  write(installRoot, join("3098816861", config, "Game/RoleModel/Bundled.txt"), model("Bundled"));
+  write(parent, join(config, "Game/RoleModel/Shared.txt"), model("Shared"));
+  write(parent, join(config, "Game/Charator/43.txt"), sheet({ CharacterId: 43, RoleModeName: "Shared" }));
+  const valid = async (...args) => {
+    const result = await check(...args);
+    assert.equal(result.details.ok, true, output(result));
+    assert.doesNotMatch(output(result), /NPC_MODEL_/);
+  };
+  await valid({ RoleModeName: "Shared" }, {}, { RoleConfigId: 43 });
+  await valid({ ModelPathReference: { Key: "Vanilla", ReferenceType: 10002 } }, {});
+  await valid({ RoleModeName: "Bundled" }, { OverrideModelName: "Missing" });
+  await valid({}, { OverrideModelName: "Vanilla" }, { ModelRes: { Key: "Prefab", ReferenceType: 10002 } },
+    { Model: { _ES3Ref: "81723" } }, { IsPartner: true }, { IsHeroNpc: true }, { RoleConfigId: 0, OverrideModelName: "Shared" });
+  await valid({ RoleModeName: "Missing", ModelPathReference: { ReferenceType: 10002, Key: "Prefab" } }, {});
+  const none = await check({}, { OverrideModelName: "Shared" }, {});
+  assert.equal(none.details.ok, false);
+  assert.equal(none.details.errors.length, 1);
+  assert.match(output(none), /NPC_MODEL_MISSING: .*children\[1\].*RoleConfigId 42/);
+  const broken = await check({ RoleModeName: "Missing" }, { Model: { _ES3Ref: "0" } });
+  assert.match(output(broken), /FAIL: NPC_MODEL_MISSING: .*Missing/);
+  await valid({}, { RoleConfigId: 0 });
+  const superseded = await check({}, { ModelRes: { Key: "Prefab" }, OverrideModelName: "Missing" });
+  assert.match(output(superseded), /FAIL: NPC_MODEL_MISSING: .*Missing/);
+  write(assets, "InternalConfigure.txt", "{}");
+  const noRegistry = await check({}, { ModelRes: { Key: "Unknown" } });
+  assert.equal(noRegistry.details.ok, true, output(noRegistry));
+  assert.match(output(noRegistry), /WARN: NPC_MODEL_UNVERIFIED/);
+  await valid({ RoleModeName: "Shared" }, {});
+  rmSync(join(assets, "Game/RoleModel"), { recursive: true });
+  const incomplete = await check({ RoleModeName: "Unknown" }, {});
+  assert.equal(incomplete.details.ok, true, output(incomplete));
+  assert.match(output(incomplete), /WARN: NPC_MODEL_UNVERIFIED/);
+  rmSync(join(cwd, ".gamer-agent.local.json"));
+  const offline = await check({ RoleModeName: "Unknown" }, {});
+  assert.equal(offline.details.ok, true, output(offline));
+  assert.match(output(offline), /WARN: NPC_MODEL_UNVERIFIED/);
+});
+
 test("a room's ordinary NPCs reach the character factory on one branch only", async (t) => {
   const { cwd, parent } = fixture(t);
   write(parent, join(config, "Game/Charator/20726.txt"), JSON.stringify({ Data: { value: { CharacterId: 20726 } } }));
@@ -4002,7 +4056,7 @@ test("a room's ordinary NPCs reach the character factory on one branch only", as
   const holder = (name, fields) => ({ name, children: [], components: [{ __type: "Transform,UnityEngine" }, npc(fields)] });
   const validate = (npcId) => {
     const design = { name: "DesignRoot", children: [
-      holder("Nina", { RoleKey: "Nina", RoleConfigId: npcId }),
+      holder("Nina", { Model: { _ES3Ref: "81723" }, RoleKey: "Nina", RoleConfigId: npcId }),
       // CreateInitNpc sends a partner to PartnerFactory and transfers a hero's
       // teammate record, and LoadConfigData returns before any lookup when the id is 0.
       holder("Partner", { RoleKey: "Partner", RoleConfigId: 9001, IsPartner: true }),
@@ -4053,8 +4107,8 @@ installTest("character configs resolve against the installed game and the projec
       Room: { __type: "BaseRoomConfig,Assembly-CSharp", value: {
         __type: "TextRoomConfig,Assembly-CSharp", ModuleKey: "Station", RoomKey: "WaitingRoom" } },
       Design: { __type: "GameObject", value: { name: "DesignRoot", children: [
-        holder("Nina", { RoleKey: "Nina", RoleConfigId: firstId }),
-        holder("Yog", { RoleKey: "Yog", RoleConfigId: 1 }),
+        holder("Nina", { Model: { _ES3Ref: "81723" }, RoleKey: "Nina", RoleConfigId: firstId }),
+        holder("Yog", { Model: { _ES3Ref: "81723" }, RoleKey: "Yog", RoleConfigId: 1 }),
       ] } },
     }));
     return run("validate_mod", cwd, parent);
@@ -4325,7 +4379,7 @@ test("a room NPC's RoleConfigId is read as an Int32 spelling before the characte
   "Design": {"__type": "GameObject", "value": {"name": "DesignRoot", "children": [
     {"name": "Nina", "children": [], "components": [
       {"__type": "Transform,UnityEngine"},
-      {"__type": "MOD_Data_Npc,Assembly-CSharp", "RoleKey": "Nina", "RoleConfigId": ${rawId}${extra}}
+      {"__type": "MOD_Data_Npc,Assembly-CSharp", "RoleKey": "Nina", "Model": {"_ES3Ref": "81723"}, "RoleConfigId": ${rawId}${extra}}
     ]}
   ]}}
 }`;

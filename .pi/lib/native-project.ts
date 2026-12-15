@@ -6,6 +6,7 @@ import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } fr
 import { eventActionFields, eventActionRoots } from "./native-element-types";
 import { loadEndingLocalization, type EndingLocalization } from "./ending-localization";
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
+import { NpcModelIndex, roomSources, type SceneNpc } from "./npc-model-check";
 import { TextCommandChecks } from "./native-text-parser";
 import {
   editorTransliterates,
@@ -284,11 +285,6 @@ interface RoomNodeTarget extends RoomTarget {
   roomFile: string;
 }
 
-interface NpcConfigTarget {
-  id: number;
-  source: string;
-}
-
 function es3TypeName(row: Es3Object, declared: string): string {
   // ES3ObjectType.Read inspects the first property of an object: a leading
   // "__type" selects that reader, otherwise the declared type's reader reads the
@@ -449,7 +445,7 @@ function collectSceneNpcConfigs(
   node: Es3Object,
   scenePath: string,
   source: string,
-  configs: NpcConfigTarget[],
+  configs: SceneNpc[],
   report: Report,
   raw: Es3FieldText,
 ) {
@@ -461,6 +457,7 @@ function collectSceneNpcConfigs(
     // ES3UserType_MOD_Data_Npc.ReadObject reads RoleConfigId for every component
     // it loads, so a token the game's Int32 reader rejects breaks the load even
     // on the hero, partner and zero branches whose id is not looked up here.
+    let id = row.RoleConfigId;
     const token = raw(row, "RoleConfigId");
     if (token !== undefined) {
       const spelling = readEs3Int32(token);
@@ -469,14 +466,11 @@ function collectSceneNpcConfigs(
           "; the game cannot read this component's RoleConfigId, so MOD_Data_Npc.CreateComponent cannot create this NPC.");
         continue;
       }
-      if (row.IsHeroNpc || row.IsPartner || spelling.value === 0) continue;
-      configs.push({ id: spelling.value, source: location });
-      continue;
+      id = spelling.value;
     }
-    if (row.IsHeroNpc || row.IsPartner) continue;
-    const id = row.RoleConfigId;
-    if (typeof id !== "number" || !Number.isSafeInteger(id) || id === 0) continue;
-    configs.push({ id, source: location });
+    // MDJX also uses zero-id components for scenery without a character.
+    if (row.IsHeroNpc || row.IsPartner || typeof id !== "number" || !Number.isSafeInteger(id) || id === 0) continue;
+    configs.push({ id, source: location, room: roomSources(row) });
   }
   for (const [index, child] of array(node.children).entries()) {
     const next = object(child);
@@ -644,7 +638,9 @@ export async function validateProject(
   const mapRooms = new Map<string, RoomTarget[]>();
   const eventRooms = new Map<string, RoomTarget[]>();
   const eventNodes = new Map<string, RoomNodeTarget[]>();
-  const npcConfigs = new Map<string, NpcConfigTarget[]>();
+  const npcConfigs = new Map<string, SceneNpc[]>();
+  const models = new NpcModelIndex();
+  const sceneNpcs: SceneNpc[] = [];
   async function inspectFile(path: string) {
     const { es3: doc, raw } = await readEs3(root, path, report);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
@@ -710,6 +706,7 @@ export async function validateProject(
       signal?.throwIfAborted();
       const es3 = await inspectFile(entry.path);
       if (es3) checkReferenceAsset(es3, entry.path, sections, report);
+      if (sections.includes("RoleModel")) models.addModel(posix.basename(entry.path, ".txt"), es3 && payload(es3, "Data"));
       continue;
     }
     if (!entry.path.startsWith(modulePrefix)) {
@@ -870,7 +867,10 @@ export async function validateProject(
     checkEventNodeTargets(eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, pinyin, report);
     // MOD_Data_Npc.RoleConfigId reaches CharaFactory only on the ordinary NPC
     // branch; see collectSceneNpcConfigs for the branches this skips.
-    for (const { id, source } of npcConfigs.get(folder) ?? []) tables.checkCharacter(source, id);
+    for (const npc of npcConfigs.get(folder) ?? []) {
+      tables.checkCharacter(npc.source, npc.id);
+      sceneNpcs.push(npc);
+    }
     for (const [key, owners] of roomRegistrations(module)) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);
@@ -896,6 +896,8 @@ export async function validateProject(
   if (unverifiedEndingFiles.size) report.partial = true;
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
   await tables.resolve(gameAssets, report, pinyin, signal);
+  models.addRegistry(registry, opaqueRegistry);
+  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, pinyin, signal);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;
 }

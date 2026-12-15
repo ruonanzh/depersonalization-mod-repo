@@ -29,13 +29,17 @@ export async function readAssetConfig(file: string) {
   }
 }
 
+export function resourceRows(registry: Record<string, unknown> | undefined, type: number) {
+  const map = object(registry?.ResourceMap);
+  const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];
+  return Array.isArray(list) ? list : [];
+}
+
 export async function resourceRegistration(roots: string[], type: number, key: string) {
   for (const root of roots) {
     const contents = await readAssetConfig(join(root, "InternalConfigure.txt"));
     const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
-    const map = object(registry?.ResourceMap);
-    const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];
-    const entry = Array.isArray(list) ? object(list.findLast(row => object(row)?.Key === key)) : undefined;
+    const entry = object(resourceRows(registry, type).findLast(row => object(row)?.Key === key));
     if (typeof entry?.Path === "string" && entry.Path)
       return { root, path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };
   }

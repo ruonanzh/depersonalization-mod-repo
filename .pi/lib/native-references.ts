@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import type { EndingLocalization } from "./ending-localization";
 import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
+import { characterSources } from "./npc-model-check";
 import { itemEffectiveId } from "./item-id";
 import { readerChildFields } from "./native-reader-fields";
 import {
@@ -233,6 +234,7 @@ export class TableChecks {
   readonly references: TableReference[] = [];
   readonly partnerEndings: PartnerEnding[] = [];
   readonly characterReferences: CharacterReference[] = [];
+  readonly characterModels = new Map<string, ReturnType<typeof characterSources>>();
   readonly monsterSkillReferences: MonsterSkillReference[] = [];
   // Project battle-skill records by Data.value.Id, with the IsCover flag the
   // role loader tests.
@@ -318,6 +320,7 @@ export class TableChecks {
       if (!record) this.characterUnreadable.set(name, file);
       else {
         this.characterFiles.set(name, file);
+        this.characterModels.set(file, characterSources(record));
         const id = record.CharacterId;
         if (typeof id === "number" && Number.isSafeInteger(id)) this.characterIds.set(id, file);
       }
@@ -477,7 +480,9 @@ export class TableChecks {
         let readable = false;
         try {
           const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
-          readable = Boolean(doc && dataRecord(doc));
+          const record = dataRecord(doc);
+          readable = Boolean(record);
+          if (record) this.characterModels.set(file, characterSources(record));
         } catch (error) {
           if (signal?.aborted) throw error;
           const code = (error as NodeJS.ErrnoException).code ?? "";

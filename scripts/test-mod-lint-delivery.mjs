@@ -53,6 +53,43 @@ async function fixture(t) {
   };
 }
 
+test("changed RoleModels need a linked appearance page only for delivery, including a shared model with no portrait", async t => {
+  const f = await fixture(t);
+  f.bind();
+  await f.write(f.config, itemRecord("Before"));
+  const model = "Game/RoleModel/DRESS.txt";
+  const path = "Project_Depersonal/Assets/Resources/Config/" + model;
+  const body = JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: { ModelName: "裁缝", HeadIcons: [] } } });
+  await f.write(overview, theme + '<h1>NPCs</h1>');
+  await f.write(path.replace("DRESS", "Unchanged"), body.replace("裁缝", "Unchanged"));
+  await f.hook("before_agent_start");
+  await f.write(path, body);
+  assert.equal((await f.lint()).details.ok, true);
+  const result = await f.lint(overview);
+  assert.equal(result.details.ok, true);
+  assert.deepEqual(result.details.delivery.warnings, ["DELIVERY_PAGE_MISSING: " + model]);
+  const page = "role-model-123.modpage.html";
+  const field = "roleModel." + encodeURIComponent("裁缝") + ".portrait";
+  await f.write(".preview/" + page, theme + '<a href="index.modpage.html">Home</a>' +
+    '<select name="' + field + '" data-field-binding><option disabled selected value="">Empty</option></select>');
+  const unlinked = await f.lint(overview);
+  assert.equal(unlinked.details.delivery.warnings.length, 1);
+  assert.match(unlinked.details.delivery.warnings[0], /DELIVERY_LINK_MISSING/);
+  await f.write(overview, theme + '<a href="' + page + '">A</a><a href="' + page + '">B</a>');
+  assert.equal((await f.lint(overview)).details.delivery.ok, true);
+  await f.write(path, body.replace("[]", '[{"Type":0}]'));
+  assert.equal((await f.lint(overview)).details.delivery.ok, true);
+
+  // The editor binds the private copy to the source panel when it opens.
+  const privatePath = path.replace("DRESS", "NPC_123");
+  await f.write(privatePath, body.replace("裁缝", "NPC_123"));
+  assert.deepEqual((await f.lint(overview)).details.delivery.warnings, ["DELIVERY_PAGE_MISSING: " + model.replace("DRESS", "NPC_123")]);
+  await f.write(".preview/" + page, theme + '<a href="index.modpage.html">Home</a>' +
+    '<main data-role-id="123" data-role-copy-field="roleModel.NPC_123.portrait"><section data-role-view="裁缝">' +
+    '<select name="' + field + '" data-field-binding></select></section></main>');
+  assert.equal((await f.lint(overview)).details.delivery.ok, true);
+});
+
 test("warnings keep the baseline across messages; only a complete delivery advances it", async t => {
   const f = await fixture(t);
   f.bind();

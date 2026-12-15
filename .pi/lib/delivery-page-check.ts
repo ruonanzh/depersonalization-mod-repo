@@ -8,6 +8,7 @@ import { parseEs3 } from "./es3";
 import { itemEffectiveId } from "./item-id";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
+import { rolePortraitField } from "./role-model";
 
 type DeliveryChange = { path: string; kind: "added" | "modified" | "deleted" };
 export type DeliveryPageIssue = {
@@ -19,13 +20,15 @@ export type DeliveryPageIssue = {
 };
 type Page = {
   fields: Set<string>;
+  copyField?: string;
+  hasRoleView?: boolean;
   badBindings: Set<string>;
   links: Set<string>;
   localLinks: Set<string>;
   styles: { text: string; line: number }[];
   roomPreview: { sources: string[]; unavailable: boolean; fallbackSources: string[] };
 };
-type Editor = { inSummary: boolean; prefixes: string[]; formerNames: string[] };
+type Editor = { inSummary: boolean; prefixes: string[]; formerNames: string[]; modelField?: string };
 
 const records = {
   Charator: { field: "npc", id: "CharacterId", inSummary: true },
@@ -92,7 +95,7 @@ function inspectPage(source: string): Page {
       tags.lastIndex = closing ? end.lastIndex : source.length;
     }
     if (close || templateDepth || !name ||
-        !(/^(a|input|select|textarea|style|img)$/.test(name) || /\bdata-(?:field-binding|room-preview)\b/i.test(rawAttributes))) continue;
+        !(/^(a|input|select|textarea|style|img)$/.test(name) || /\bdata-(?:field-binding|room-preview|role-copy-field|role-view)\b/i.test(rawAttributes))) continue;
     const attributes = new Map<string, string>();
     for (const [, key, double, single, unquoted] of rawAttributes.matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
       const normalized = key.toLowerCase();
@@ -107,6 +110,11 @@ function inspectPage(source: string): Page {
     if (name === "style" && (!attributes.get("type") || attributes.get("type") === "text/css")) {
       page.styles.push({ text: body ?? "{", line: (source.slice(0, bodyStart).match(/\n/g)?.length ?? 0) + 1 });
     }
+    // The desktop editor rebinds an existing panel when a player makes a private copy.
+    const roleId = attributes.get("data-role-id");
+    const copyField = attributes.get("data-role-copy-field");
+    if (roleId && copyField === "roleModel.NPC_" + roleId + ".portrait") page.copyField = copyField;
+    if (attributes.get("data-role-view")) page.hasRoleView = true;
     const preview = attributes.get("data-room-preview");
     if (preview === "unavailable") page.roomPreview.unavailable = true;
     if (name === "img") {
@@ -187,6 +195,15 @@ async function editorFor(root: string, change: DeliveryChange, signal?: AbortSig
   };
   const [, table, filename] = /^Game\/([^/]+)\/([^/]+)\.txt$/.exec(change.path) ?? [];
   if (!table) return;
+  // One linked appearance editor may serve multiple NPCs. ModelName can differ
+  // from the filename, so a deleted file alone does not identify a stale field.
+  if (table === "RoleModel") {
+    if (change.kind === "deleted") return;
+    const source = await readRegular(join(root, change.path), signal);
+    const name = source && object(object(parseEs3(source)?.Data)?.value)?.ModelName;
+    if (typeof name !== "string" || !name || !name.isWellFormed()) return;
+    return { inSummary: false, prefixes: [], formerNames: [], modelField: rolePortraitField(name) };
+  }
   const known = Object.hasOwn(records, table) ? records[table as keyof typeof records] : undefined;
   const catalog = isCatalogTextTable(table);
   if (!known && !catalog) return;
@@ -204,6 +221,8 @@ async function editorFor(root: string, change: DeliveryChange, signal?: AbortSig
 }
 
 function matches(page: Page, editor: Editor) {
+  if (editor.modelField) return page.fields.has(editor.modelField) ||
+    (page.hasRoleView && page.copyField === editor.modelField);
   return [...page.fields].some(field => editor.prefixes.some(prefix => field.startsWith(prefix) && field.length > prefix.length));
 }
 

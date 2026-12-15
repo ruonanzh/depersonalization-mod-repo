@@ -9,6 +9,12 @@ export function rolePortraitField(name: string) {
   return "roleModel." + encodeURIComponent(name) + ".portrait";
 }
 
+// Portrait saves allocate NPC_<id> first, then NPC_<id>_2, NPC_<id>_3, ...
+export function isPrivateRoleModel(name: unknown, privateKey: string): boolean {
+  return name === privateKey || (typeof name === "string" && name.startsWith(privateKey + "_") &&
+    /^(?:[2-9]|[1-9]\d+)$/.test(name.slice(privateKey.length + 1)));
+}
+
 export function roleModelData(data: unknown) {
   const record = object(data);
   const row = object(record?.value);

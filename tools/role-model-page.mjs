@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
-import { modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
+import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
 import { characterArt } from "./list-character-art.mjs";
 
@@ -74,8 +74,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
   const privateKey = "NPC_" + row?.CharacterId;
   const privateModels = tableFiles(join(config, "Game/RoleModel"))
     .map(file => read(file)?.Data?.value?.ModelName)
-    .filter(key => key === privateKey || (typeof key === "string" && key.startsWith(privateKey + "_") &&
-      /^(?:[2-9]|[1-9]\d+)$/.test(key.slice(privateKey.length + 1))));
+    .filter(key => isPrivateRoleModel(key, privateKey));
   const copies = privateModels.includes(privateKey);
   const art = await characterArt(record, game, undefined, portraits, [...models, ...privateModels]);
   if (art.kind !== "npc") throw new Error("INVALID_NPC_RECORD");

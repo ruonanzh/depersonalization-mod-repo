@@ -8,7 +8,7 @@ import { parseEs3 } from "./es3";
 import { itemEffectiveId } from "./item-id";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
-import { rolePortraitField } from "./role-model";
+import { isPrivateRoleModel, rolePortraitField } from "./role-model";
 
 type DeliveryChange = { path: string; kind: "added" | "modified" | "deleted" };
 export type DeliveryPageIssue = {
@@ -20,7 +20,7 @@ export type DeliveryPageIssue = {
 };
 type Page = {
   fields: Set<string>;
-  copyField?: string;
+  privateKey?: string;
   hasRoleView?: boolean;
   badBindings: Set<string>;
   links: Set<string>;
@@ -28,7 +28,7 @@ type Page = {
   styles: { text: string; line: number }[];
   roomPreview: { sources: string[]; unavailable: boolean; fallbackSources: string[] };
 };
-type Editor = { inSummary: boolean; prefixes: string[]; formerNames: string[]; modelField?: string };
+type Editor = { inSummary: boolean; prefixes: string[]; formerNames: string[]; modelName?: string };
 
 const records = {
   Charator: { field: "npc", id: "CharacterId", inSummary: true },
@@ -113,7 +113,7 @@ function inspectPage(source: string): Page {
     // The desktop editor rebinds an existing panel when a player makes a private copy.
     const roleId = attributes.get("data-role-id");
     const copyField = attributes.get("data-role-copy-field");
-    if (roleId && copyField === "roleModel.NPC_" + roleId + ".portrait") page.copyField = copyField;
+    if (roleId && copyField === "roleModel.NPC_" + roleId + ".portrait") page.privateKey = "NPC_" + roleId;
     if (attributes.get("data-role-view")) page.hasRoleView = true;
     const preview = attributes.get("data-room-preview");
     if (preview === "unavailable") page.roomPreview.unavailable = true;
@@ -202,7 +202,7 @@ async function editorFor(root: string, change: DeliveryChange, signal?: AbortSig
     const source = await readRegular(join(root, change.path), signal);
     const name = source && object(object(parseEs3(source)?.Data)?.value)?.ModelName;
     if (typeof name !== "string" || !name || !name.isWellFormed()) return;
-    return { inSummary: false, prefixes: [], formerNames: [], modelField: rolePortraitField(name) };
+    return { inSummary: false, prefixes: [], formerNames: [], modelName: name };
   }
   const known = Object.hasOwn(records, table) ? records[table as keyof typeof records] : undefined;
   const catalog = isCatalogTextTable(table);
@@ -221,8 +221,8 @@ async function editorFor(root: string, change: DeliveryChange, signal?: AbortSig
 }
 
 function matches(page: Page, editor: Editor) {
-  if (editor.modelField) return page.fields.has(editor.modelField) ||
-    (page.hasRoleView && page.copyField === editor.modelField);
+  if (editor.modelName) return page.fields.has(rolePortraitField(editor.modelName)) ||
+    (page.hasRoleView && page.privateKey && isPrivateRoleModel(editor.modelName, page.privateKey));
   return [...page.fields].some(field => editor.prefixes.some(prefix => field.startsWith(prefix) && field.length > prefix.length));
 }
 

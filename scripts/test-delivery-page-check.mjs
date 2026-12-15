@@ -97,6 +97,34 @@ test("a linked portrait selector resolves the model name independently of its fi
   ]);
 });
 
+test("a linked appearance panel covers numbered private copies only for its own NPC", async t => {
+  const { parent, page, record } = await workspace(t);
+  const look = "look.modpage.html";
+  const path = "Game/RoleModel/alternate.txt";
+  const check = () => checkDeliveryPages(parent, changes(path), summary);
+  const missing = [{ kind: "editor-missing", path }];
+  const panel = '<section data-role-view="Model_NPC_084"></section>';
+  const appearance = (id, body = panel) => page(look, back +
+    `<main data-role-id="${id}" data-role-copy-field="roleModel.NPC_123.portrait">${body}</main>`);
+  await page(summary, `<a href="${look}">Appearance</a>`);
+  await appearance(123);
+  for (const name of ["NPC_1234_2", "NPC_123_1", "NPC_123_02", "NPC_123_2_extra"]) {
+    await record(path, { ModelName: name });
+    assert.deepEqual(await check(), missing, name);
+  }
+  for (const name of ["NPC_123", "NPC_123_10", "NPC_123_2"]) {
+    await record(path, { ModelName: name });
+    assert.deepEqual(await check(), [], name);
+  }
+  await appearance(124);
+  assert.deepEqual(await check(), missing);
+  await appearance(123, "");
+  assert.deepEqual(await check(), missing);
+  await appearance(123);
+  await page(summary, "<h1>NPCs</h1>");
+  assert.deepEqual(await check(), [{ kind: "entry-missing", path, page: look }]);
+});
+
 test("bound fields survive ordinary quoted HTML but not comments, scripts or literal text", async t => {
   const { parent, page, record } = await workspace(t);
   await record(npc, { CharacterId: 937105 });

@@ -88,6 +88,8 @@ test("changed RoleModels need a linked appearance page only for delivery, includ
     '<main data-role-id="123" data-role-copy-field="roleModel.NPC_123.portrait"><section data-role-view="裁缝">' +
     '<select name="' + field + '" data-field-binding></select></section></main>');
   assert.equal((await f.lint(overview)).details.delivery.ok, true);
+  await f.write(path.replace("DRESS", "NPC_123_2"), body.replace("裁缝", "NPC_123_2"));
+  assert.deepEqual((await f.lint(overview)).details.delivery.warnings, []);
 });
 
 test("warnings keep the baseline across messages; only a complete delivery advances it", async t => {

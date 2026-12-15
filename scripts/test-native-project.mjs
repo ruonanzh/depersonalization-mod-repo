@@ -3995,6 +3995,55 @@ test("an event trigger action in a loaded scene is checked", async (t) => {
   assert.doesNotMatch(output(result), /MissingPath/);
 });
 
+installTest("validate_mod groups missing default portraits without warnings or changes to installation", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const sheet = value => JSON.stringify({ Data: { value } });
+  const model = (ModelName, HeadIcons) => sheet({ ModelName, HeadIcons });
+  const local = join(config, "Game/RoleModel/Local.txt");
+  const head = { Type: 0, IconResference: { Key: "Face" } };
+  write(parent, local, model("Shared", [{ Type: 1, IconResference: { Key: "Angry" } }]));
+  write(parent, join(config, "Game/RoleModel/Unused.txt"), model("Unused", []));
+  write(assets, "Game/RoleModel/Vanilla.txt", model("Vanilla", []));
+  write(assets, "Game/RoleModel/WithHead.txt", model("WithHead", [head]));
+  write(assets, "Game/RoleModel/Inline.txt", model("Inline", [{ Type: 0, Icon: { _ES3Ref: "234" } }]));
+  write(assets, "Game/RoleModel/Unreadable.txt", "invalid");
+  write(assets, "InternalConfigure.txt", JSON.stringify({ ResourceReferenceConfigure: { value: {
+    RoleModelUnitDatas: [{ Key: "Prefab", Path: "Resources/Prefabs/Tailor" }],
+  } } }));
+  for (const CharacterId of [42, 43]) write(parent, join(config, "Game/Charator", CharacterId + ".txt"),
+    sheet({ CharacterId, RoleModeName: "Shared" }));
+  const fillRoom = (...instances) => write(parent, room, JSON.stringify({
+    Room: { value: { RoomKey: "WaitingRoom", ModuleKey: "Station" } },
+    Design: { value: { children: instances.map(data => ({ components: [
+      { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 42, ...data },
+    ] })) } },
+  }));
+  const check = () => run("validate_mod", cwd, parent);
+  fillRoom({ OverrideModelName: "WithHead" }, { ModelRes: { Key: "Prefab" } }, { Model: { _ES3Ref: "81723" } },
+    { OverrideModelName: "Inline" }, { OverrideModelName: "Unreadable" });
+  const before = await check();
+  assert.equal(before.details.ok, true, output(before));
+  assert.equal(before.details.notes, undefined);
+  assert.doesNotMatch(output(before), /default portrait/);
+
+  fillRoom({}, { RoleConfigId: 43 }, { OverrideModelName: "Vanilla" }, { OverrideModelName: "Vanilla" });
+  const result = await check();
+  const note = "NPC models Shared, Vanilla have no default portrait.";
+  assert.equal(result.details.ok, true, output(result));
+  assert.deepEqual(result.details.notes, [note]);
+  assert.deepEqual(result.details.warnings, before.details.warnings);
+  assert.deepEqual(output(result).split("\n").filter(line => line.startsWith("NOTE:")), ["NOTE: " + note]);
+  assert.match(output(result), /PASS: Static project checks passed/);
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.doesNotMatch(output(installed), /default portrait/);
+
+  write(parent, local, model("Shared", [head]));
+  write(assets, "Game/RoleModel/Vanilla.txt", model("Vanilla", [head]));
+  assert.equal((await check()).details.notes, undefined);
+});
+
 installTest("ordinary NPC model lookup accepts a room source, a shared character model or a registered fallback", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const assets = dirname(installRoot);

@@ -606,6 +606,7 @@ export async function validateProject(
   signal?: AbortSignal,
   gameAssets?: string,
   gameManagedDir?: string,
+  missingPortraits?: Set<string>,
 ): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
@@ -897,15 +898,16 @@ export async function validateProject(
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
   await tables.resolve(gameAssets, report, pinyin, signal);
   models.addRegistry(registry, opaqueRegistry);
-  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, pinyin, signal);
+  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, pinyin, signal, missingPortraits);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;
 }
 
-export function reportText(report: Pick<Report, "errors" | "warnings">, ending: string): string {
+export function reportText(report: Pick<Report, "errors" | "warnings">, ending: string, extraLines: string[] = []): string {
   const findings = [
     ...report.errors.map((error) => `FAIL: ${error}`),
     ...report.warnings.map((warning) => `WARN: ${warning}`),
+    ...extraLines,
   ];
   return findings.length ? boundedText(findings.join("\n"), ending, 190) : ending;
 }

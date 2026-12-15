@@ -4,7 +4,7 @@ import { shippedConfigs } from "../../tools/shipped-configs.ts";
 import { resourceRows } from "./editor-assets";
 import type { CharacterReference } from "./native-references";
 import { editorTransliterates, toPinYin, type PinyinTableState } from "./pinyin";
-import { modelKey, roomModel } from "./role-model";
+import { defaultHead, defaultPortrait, modelKey, roomModel } from "./role-model";
 import { object, parseEs3 } from "./room-design";
 
 type Row = Record<string, unknown>;
@@ -33,15 +33,17 @@ export function roomSources(row: Row): Sources | null {
 }
 
 export class NpcModelIndex {
-  private readonly names = new Set<string>();
+  // Project data has already been parsed. Read installed model files only for
+  // the distinct appearances whose portraits validate_mod needs to check.
+  private readonly names = new Map<string, Row | string>();
   private readonly prefabs = new Set<string>();
   private incompleteModels = false;
   private incompletePrefabs = false;
 
   addModel(fileName: string, data: Row | undefined) {
     if (!data) { this.incompleteModels = true; return; }
-    this.names.add(fileName);
-    if (typeof data.ModelName === "string" && data.ModelName) this.names.add(data.ModelName);
+    this.names.set(fileName, data);
+    if (typeof data.ModelName === "string" && data.ModelName) this.names.set(data.ModelName, data);
   }
 
   addRegistry(registry: Row | undefined, unreadable = false) {
@@ -60,8 +62,12 @@ export class NpcModelIndex {
       signal?.throwIfAborted();
       if (needModels) {
         try {
-          for (const entry of await readdir(join(root, "Game", "RoleModel"), { withFileTypes: true }))
-            if (entry.isFile() && entry.name.endsWith(".txt")) this.names.add(entry.name.slice(0, -4));
+          const folder = join(root, "Game", "RoleModel");
+          for (const entry of await readdir(folder, { withFileTypes: true })) {
+            if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
+            const key = entry.name.slice(0, -4);
+            if (!this.names.has(key)) this.names.set(key, join(folder, entry.name));
+          }
         } catch (error) {
           if (root === assets || !absent(error)) this.incompleteModels = true;
         }
@@ -79,17 +85,47 @@ export class NpcModelIndex {
     }
   }
 
+  private async checkPortraits(keys: Set<string>, missing: Set<string>, pinyin: PinyinTableState, signal?: AbortSignal) {
+    for (const key of keys) {
+      signal?.throwIfAborted();
+      const fileName = pinyin.ok ? toPinYin(pinyin.first, key) : undefined;
+      const source = this.names.get(key) ?? (fileName ? this.names.get(fileName) : undefined);
+      if (!source) continue;
+      let model: Row | undefined;
+      if (typeof source === "string") {
+        try {
+          const doc = parseEs3(await readFile(source, { encoding: "utf8", signal }));
+          model = object(object(doc?.Data)?.value);
+        } catch {
+          signal?.throwIfAborted();
+          continue;
+        }
+      } else model = source;
+      if (!model || typeof model.ModelName !== "string" || !model.ModelName ||
+          !Array.isArray(model.HeadIcons) || defaultPortrait(model)) continue;
+      const icon = defaultHead(model)?.Icon;
+      if (icon && String(object(icon)?._ES3Ref) !== "0") continue;
+      missing.add(model.ModelName);
+    }
+  }
+
   async check(npcs: SceneNpc[], refs: CharacterReference[], records: Map<string, Sources>,
-    report: { warnings: string[]; errors: string[] }, assets: string | undefined, pinyin: PinyinTableState, signal?: AbortSignal) {
+    report: { warnings: string[]; errors: string[] }, assets: string | undefined, pinyin: PinyinTableState,
+    signal?: AbortSignal, missingPortraits?: Set<string>) {
     if (!npcs.length) return;
     const targets = new Map(refs.map(ref => [ref.id, ref.target]));
     const pending = [];
+    const portraitKeys = new Set<string>();
     const known = (names: string[], prefabs: string[]) =>
       names.some(key => this.names.has(key)) || prefabs.some(key => this.prefabs.has(key));
     for (const { id, source, room } of npcs) {
       if (!room) continue;
       const character = records.get(targets.get(id) ?? "");
       if (!character) continue; // The existing character check owns missing/unreadable records.
+      if (missingPortraits) {
+        const key = room.name || room.prefab || character.name;
+        if (key) portraitKeys.add(key);
+      }
       const names = [room.name, character.name].filter(Boolean);
       const prefabs = [room.prefab, character.prefab].filter(Boolean);
       if (known(names, prefabs)) continue;
@@ -103,9 +139,11 @@ export class NpcModelIndex {
       }
       pending.push({ id, source, names, prefabs, keys, uncertain });
     }
-    const needModels = pending.some(item => item.names.length > 0);
+    const needModels = pending.some(item => item.names.length > 0) ||
+      [...portraitKeys].some(key => !this.names.has(key));
     const needPrefabs = pending.some(item => item.prefabs.length > 0);
     if (assets && (needModels || needPrefabs)) await this.readInstalled(assets, needModels, needPrefabs, signal);
+    if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, pinyin, signal);
     for (const { id, source, names, prefabs, keys, uncertain } of pending) {
       if (known(names, prefabs)) continue;
       const location = source.replace(/\.RoleConfigId$/, "");

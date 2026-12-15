@@ -100,7 +100,9 @@ export default function (pi: ExtensionAPI) {
       try {
         const entries = await projectTree(parent, signal);
         const game = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
-        const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
+        const missingPortraits = new Set<string>();
+        const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined,
+          game?.ok ? game.managedDir : undefined, missingPortraits);
         const ok = !report.errors.length && !report.partial;
         const localization = params.localizationFiles ? await checkLocalization(parent, entries, params.localizationFiles, signal) : undefined;
         if (localization) {
@@ -142,9 +144,11 @@ export default function (pi: ExtensionAPI) {
           : report.partial
             ? "PARTIAL: Some ES3 keys could not be checked.\nNEXT: Review the reported files. To verify their effect, test the installed mod in game."
             : `PASS: Static project checks passed for ${parent}.`;
-        const text = reportText(report, ending);
+        const keys = [...missingPortraits].sort().map(key => /[\s,"]/.test(key) ? JSON.stringify(key) : key);
+        const notes = keys.length ? [`NPC models ${keys.join(", ")} have no default portrait.`] : [];
+        const text = reportText(report, ending, notes.map(note => "NOTE: " + note));
         return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings, references: report.references,
-          ...(delivery ? { delivery } : {}), ...(localization ? { localization } : {}) } };
+          ...(notes.length ? { notes } : {}), ...(delivery ? { delivery } : {}), ...(localization ? { localization } : {}) } };
       } catch (error) {
         if (error instanceof InvalidLocalizationFile) throw error;
         if (error instanceof InvalidProject) {

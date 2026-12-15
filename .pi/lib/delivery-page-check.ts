@@ -20,8 +20,8 @@ export type DeliveryPageIssue = {
 };
 type Page = {
   fields: Set<string>;
+  roleId?: string;
   privateKey?: string;
-  hasRoleView?: boolean;
   badBindings: Set<string>;
   links: Set<string>;
   localLinks: Set<string>;
@@ -81,6 +81,7 @@ function inspectPage(source: string): Page {
   };
   const tags = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][\w:-]*)\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi;
   let templateDepth = 0;
+  let hasLegacyView = false;
   for (let tag = tags.exec(source); tag; tag = tags.exec(source)) {
     const [, close, rawName, rawAttributes] = tag;
     const name = rawName?.toLowerCase();
@@ -95,7 +96,7 @@ function inspectPage(source: string): Page {
       tags.lastIndex = closing ? end.lastIndex : source.length;
     }
     if (close || templateDepth || !name ||
-        !(/^(a|input|select|textarea|style|img)$/.test(name) || /\bdata-(?:field-binding|room-preview|role-copy-field|role-view)\b/i.test(rawAttributes))) continue;
+        !(/^(a|input|select|textarea|style|img|main)$/.test(name) || /\bdata-(?:field-binding|room-preview|role-copy-field|role-view)\b/i.test(rawAttributes))) continue;
     const attributes = new Map<string, string>();
     for (const [, key, double, single, unquoted] of rawAttributes.matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
       const normalized = key.toLowerCase();
@@ -110,11 +111,12 @@ function inspectPage(source: string): Page {
     if (name === "style" && (!attributes.get("type") || attributes.get("type") === "text/css")) {
       page.styles.push({ text: body ?? "{", line: (source.slice(0, bodyStart).match(/\n/g)?.length ?? 0) + 1 });
     }
-    // The desktop editor rebinds an existing panel when a player makes a private copy.
+    // Older multi-panel documents used a template for numbered private copies.
     const roleId = attributes.get("data-role-id");
     const copyField = attributes.get("data-role-copy-field");
+    if (name === "main" && roleId !== undefined && !copyField) page.roleId = roleId;
     if (roleId && copyField === "roleModel.NPC_" + roleId + ".portrait") page.privateKey = "NPC_" + roleId;
-    if (attributes.get("data-role-view")) page.hasRoleView = true;
+    if (attributes.get("data-role-view")) hasLegacyView = true;
     const preview = attributes.get("data-room-preview");
     if (preview === "unavailable") page.roomPreview.unavailable = true;
     if (name === "img") {
@@ -134,6 +136,7 @@ function inspectPage(source: string): Page {
       else page.fields.add(field);
     }
   }
+  if (!hasLegacyView) delete page.privateKey;
   return page;
 }
 
@@ -222,7 +225,7 @@ async function editorFor(root: string, change: DeliveryChange, signal?: AbortSig
 
 function matches(page: Page, editor: Editor) {
   if (editor.modelName) return page.fields.has(rolePortraitField(editor.modelName)) ||
-    (page.hasRoleView && page.privateKey && isPrivateRoleModel(editor.modelName, page.privateKey));
+    (page.privateKey && isPrivateRoleModel(editor.modelName, page.privateKey));
   return [...page.fields].some(field => editor.prefixes.some(prefix => field.startsWith(prefix) && field.length > prefix.length));
 }
 
@@ -260,6 +263,14 @@ export async function checkDeliveryPages(
   if (!home) return [{ kind: "summary-missing", path: owned[0]?.change.path ?? summary, page: summary }];
 
   const issues: DeliveryPageIssue[] = [];
+  const listedFields = deliveryFieldIndex(root, options, signal);
+  // One page per NPC covers earlier private copies, but only with a current portrait binding.
+  for (const page of pages.values()) {
+    if (!page.roleId) continue;
+    const portrait = [...page.fields].find(field => field.startsWith("roleModel."));
+    if (portrait && !page.badBindings.has(portrait) && await listedFields.includes(portrait, page.roleId))
+      page.privateKey = "NPC_" + page.roleId;
+  }
   for (const {change, editor} of owned) {
     const path = change.path;
     const independent = [...pages].filter(([name, page]) => name !== summary && matches(page, editor)).map(([name]) => name);
@@ -277,7 +288,6 @@ export async function checkDeliveryPages(
   }
   const stale = new Set(issues.filter(issue => issue.kind === "entry-deleted").map(issue => issue.page));
   const delivered = new Set([summary]);
-  const listedFields = deliveryFieldIndex(root, options, signal);
   for (const [name, page] of pages) {
     signal?.throwIfAborted();
     if (name === summary || home.links.has(name) || !page.links.has(summary)) continue;
@@ -305,7 +315,7 @@ export async function checkDeliveryPages(
     for (const path of page.badBindings)
       issues.push({ kind: "binding-invalid", path, page: name });
     for (const field of page.fields) {
-      if (!page.badBindings.has(field) && !await listedFields.includes(field))
+      if (!page.badBindings.has(field) && !await listedFields.includes(field, page.roleId))
         issues.push({ kind: "binding-invalid", path: field, page: name });
     }
     const css = cssProblem(page.styles);

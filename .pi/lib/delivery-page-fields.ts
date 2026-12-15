@@ -13,7 +13,8 @@ import { shopDefinitions } from "./apply-shop-fields";
 import { isGeneratedRoomTextField, textRoomFields } from "./apply-text-room-fields";
 import { traitDefinitions } from "./apply-trait-fields";
 import { parseEs3 } from "./es3";
-import { roleModelData, rolePortraitField } from "./role-model";
+import { modelKey, roleModelData, rolePortraitField } from "./role-model";
+import { object } from "./room-design";
 import { isSafeSegment } from "./native-project";
 import { loadTextParserConfig, type TextParserConfigData } from "./native-text-parser";
 
@@ -191,5 +192,19 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
     if (fields.has(field)) return path;
   }
 
-  return { includes: async (field: string) => (await owner(field, true)) !== undefined, owner };
+  async function includes(field: string, roleId?: string) {
+    // A static portrait control edits the NPC's current reference, including game models.
+    // validate_mod checks the existence of the referenced model separately.
+    if (roleId !== undefined && field.startsWith("roleModel.")) {
+      if (!/^(0|[1-9]\d{0,9})$/.test(roleId)) return false;
+      const source = await read("Game/Charator/" + roleId + ".txt");
+      const row = source ? object(object(parseEs3(source)?.Data)?.value) : undefined;
+      if (!row || row.CharacterId !== Number(roleId)) return false;
+      const key = modelKey(row);
+      return !!key && key.isWellFormed() && field === rolePortraitField(key);
+    }
+    return (await owner(field, true)) !== undefined;
+  }
+
+  return { includes, owner };
 }

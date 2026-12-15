@@ -60,6 +60,7 @@ let feedbackToSend = null;
 let sentFieldId = null;
 let sentArtFeedback = "";
 const boundFields = new Map();
+let staleFields = new Set();
 const artPrompts = new Map();
 const artPromptDrafts = new Map();
 let selectedId = null;
@@ -174,15 +175,9 @@ function readFieldEdits(content) {
   try {
     const block = JSON.parse(content.match(FIELD_BLOCK_RE)?.[1] ?? "null");
     if (block?.version === 1 && block.saved && typeof block.saved === "object") {
-      // A regenerated card already reflects the project, even if the agent retained its old receipt.
-      for (const field of Object.keys(block.saved)) {
-        const revision = block.saved[field + ".roleRevision"];
-        if (revision && (/^npc\.\d+\.model$/.test(field) || ROLE_PORTRAIT.test(field)) &&
-            !content.includes(`data-role-revision="${revision}"`)) {
-          delete block.saved[field];
-          delete block.saved[field + ".roleRevision"];
-        }
-      }
+      // Old pages kept the original request even after it completed.
+      if (block.request && block.request.id === block.result?.id &&
+          (block.result.status === "error" || block.result.status === "saved")) delete block.request;
       return block;
     }
   } catch {
@@ -253,7 +248,7 @@ function hasDraft() {
     [...boundFields.values()].some(({ control, renderedValue }) => fieldValue(control) !== renderedValue);
 }
 
-async function showPage(name, status, readBound = false, retained = null) {
+async function showPage(name, status, readBound = false) {
   const ticket = ++viewRequest;
   let content = source;
   page.inert = true;
@@ -290,12 +285,12 @@ async function showPage(name, status, readBound = false, retained = null) {
   const activeEdits = name ? readFieldEdits(source) : fieldEdits;
   const fieldRequest = (activeEdits.request?.sourcePage ?? "") === name ? activeEdits.request : undefined;
   if (name) {
-    // The bound overview also records saves made while a linked page is open.
+    // A role page describes the snapshot it was generated from, regardless of the entry file.
     for (const [field, value] of Object.entries(activeEdits.saved)) {
-      if (isAssetField(field)) fieldEdits.saved[field] = value;
+      if (isAssetField(field) && !ROLE_PORTRAIT.test(field) && !field.startsWith("npc.")) fieldEdits.saved[field] = value;
     }
   }
-  mountRolePage({ ...fieldEdits.saved, ...activeEdits.saved });
+  staleFields = new Set(Array.isArray(fieldEdits.staleFields) ? fieldEdits.staleFields : []);
   mountFieldButtons(fieldEdits, fieldRequest);
   mountAssetPrompts();
   applyControls(block.controls);
@@ -304,16 +299,12 @@ async function showPage(name, status, readBound = false, retained = null) {
     if (prompt) prompt.control.value = value;
   }
   baseline = readControls();
-  if (retained) {
-    comments = retained.comments;
-    applyControls(retained.controls);
-  }
   paintComments();
   scroll.scrollTop = 0;
-  if (fieldRequest && activeEdits.result?.id === fieldRequest.id && activeEdits.result.status === "error") {
-    say("fieldError", activeEdits.result);
-  } else if (fieldRequest) {
+  if (fieldRequest) {
     say("fieldPending");
+  } else if (staleFields.size) {
+    say("fieldStale");
   } else {
     say(status || (comments.length ? "previous" : "ready"));
   }
@@ -334,7 +325,7 @@ function mountAssetPrompts() {
   for (const control of page.querySelectorAll(ART_PROMPT_SELECTOR)) {
     const target = control.getAttribute("data-asset-prompt-for");
     const name = control.getAttribute("name");
-    if (!target?.trim() || target !== target.trim() || name !== ART_PROMPT_PREFIX + target ||
+    if (control.closest?.("[data-role-view][hidden]") || !target?.trim() || target !== target.trim() || name !== ART_PROMPT_PREFIX + target ||
         control.getAttribute("data-field-binding") !== null) continue;
     // Duplicate markers on one page would make the requested asset ambiguous.
     controls.set(name, controls.has(name) ? null : { control });
@@ -501,8 +492,19 @@ function mountFieldButtons(edits, fieldRequest) {
   savedAssetFields = {};
   for (const control of page.querySelectorAll(CONTROL_SELECTOR)) {
     const field = control.getAttribute("name");
-    if (shownSibling && BOUND_FIELD.test(field)) continue;
-    if (!isFieldControl(control, field) || boundFields.has(field)) continue;
+    if (shownSibling && BOUND_FIELD.test(field) && !/^npc\.\d+\.model$/.test(field)) continue;
+    if (!isFieldControl(control, field) || boundFields.has(field) || control.closest?.("[data-role-view][hidden]")) continue;
+    // Early portrait pages omitted the empty option or disabled it as a placeholder.
+    if (writable && ROLE_PORTRAIT.test(field) && control.options && control.closest?.("main[data-role-id]")) {
+      const empty = Array.from(control.options).find(option => option.value === "");
+      if (empty) empty.disabled = false;
+      else {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "未配置";
+        control.append(option);
+      }
+    }
     const expected = control.getAttribute("data-expected-value");
     if ((field.endsWith(".endings") || CAREER_FIELD.test(field) && field.endsWith(".baseItems")) && control.type === "select-one") {
       control.multiple = true;
@@ -552,7 +554,7 @@ function syncFieldValues(edits) {
     item.expectedValue = value;
     setFieldValue(item.control, value);
     item.renderedValue = fieldValue(item.control);
-    if (dirty) setFieldValue(item.control, draft);
+    if (dirty && !staleFields.has(field)) setFieldValue(item.control, draft);
     refreshFieldSaveButton(item);
   }
   refreshMapPreview();
@@ -596,181 +598,12 @@ function setAssetPreview(image, url) {
   }
 }
 
-function roleCopies(saved, field) {
-  const prefix = field.replace(/\.model$/, ".copySource");
-  const copies = new Map();
-  for (const key of Object.keys(saved)) {
-    if (key.startsWith(prefix + ".") && saved[key]) copies.set(key.slice(prefix.length + 1), saved[key]);
-  }
-  // Old pages record only the latest pair. Manual copies had no explicit target.
-  const target = saved[field.replace(/\.model$/, ".copyTarget")] || "NPC_" + field.split(".")[1];
-  if (saved[prefix] && !copies.has(target)) copies.set(target, saved[prefix]);
-  return copies;
-}
-
-// Only mount controls for the model selected in the saved NPC record.
-// Detached alternatives must never contribute prompts or submitted values.
-function mountRolePage(saved) {
-  for (const container of page.querySelectorAll("main[data-role-id]")) {
-    const id = container.dataset?.roleId;
-    if (!id) continue;
-    const field = `npc.${id}.model`;
-    const key = saved[field] ?? container.dataset.roleCurrent;
-    const copies = roleCopies(saved, field);
-    const panels = [...container.querySelectorAll("[data-role-view]")];
-    let model = key;
-    let panel = panels.find(el => el.dataset.roleView === model);
-    while (!panel && copies.has(model)) {
-      const from = copies.get(model);
-      copies.delete(model);
-      model = from;
-      panel = panels.find(el => el.dataset.roleView === model);
-    }
-    for (const item of panels) if (item !== panel) item.remove();
-    const missing = container.querySelector("[data-role-missing]");
-    if (missing) missing.hidden = !!panel;
-    if (!panel) continue;
-    panel.hidden = false;
-    const label = (selector, value) => {
-      const node = panel.querySelector(selector);
-      if (node) node.textContent = value;
-    };
-    // Game data stays read-only. Only the saved choice can create an NPC-specific copy.
-    if (writable || key !== panel.dataset.roleView) {
-      const template = panel.querySelector("template[data-role-readonly-picker]");
-      const picker = template?.content.querySelector("select[data-role-picker]");
-      if (picker) {
-        template.replaceWith(picker);
-        label("[data-role-origin]", "沿用游戏外观");
-      }
-      label("[data-role-readonly]", "保存头像时会自动为当前人物创建独立外观，保留原来的场内形象。");
-      label("[data-role-warning]", "此外观由多人共用。保存头像时会自动为当前人物创建独立外观，其他人保持不变。");
-    }
-    if (key !== panel.dataset.roleView) {
-      label("[data-role-origin]", "工程 · 独立外观");
-      label("[data-role-code]", key);
-      panel.querySelector("[data-role-readonly]")?.remove();
-      const binding = "roleModel." + encodeURIComponent(key) + ".portrait";
-      const select = panel.querySelector("select[data-role-picker]");
-      if (select) select.name = binding;
-      const preview = panel.querySelector("img[data-asset-field]");
-      if (preview) preview.dataset.assetField = binding;
-    }
-    const control = panel.querySelector("select[data-role-picker]");
-    // Older role pages omitted the empty choice or disabled it as a placeholder.
-    if (control && writable) {
-      const empty = Array.from(control.options).find(option => option.value === "");
-      if (empty) empty.disabled = false;
-      else {
-        const option = document.createElement("option");
-        option.value = "";
-        option.textContent = "未配置";
-        control.append(option);
-      }
-    }
-    // Another NPC sharing this model can have a different set of suggested portraits.
-    const chosen = control && saved[control.name];
-    if (chosen && !Array.from(control.options).some(option => option.value === chosen)) {
-      const doc = new DOMParser().parseFromString(source, "text/html");
-      const savedImage = roleIconOptions(doc).get(chosen);
-      if (savedImage) {
-        const option = document.createElement("option");
-        option.value = chosen;
-        option.textContent = chosen;
-        option.dataset.assetPreview = savedImage;
-        control.append(option);
-      }
-    }
-    let usage;
-    try { usage = JSON.parse(container.dataset.roleUsage); } catch { continue; }
-    if (!Array.isArray(usage?.users) || !Array.isArray(usage.rooms)) continue;
-    const byId = new Map();
-    const names = [];
-    for (const user of usage.users) {
-      if (!user) continue;
-      const model = saved[`npc.${user.id}.model`] ?? user.model;
-      byId.set(user.id, { ...user, original: user.model, model });
-      if (model === key) names.push(saved[`npc.${user.id}.name`] ?? user.name);
-    }
-    const rooms = usage.rooms.filter(room => {
-      if (!room || room.ref === null) return false;
-      const owner = byId.get(room.id);
-      return (room.ref && room.ref !== owner?.original ? room.ref : owner?.model) === key;
-    });
-    if (saved[`npc.${id}.name`]) label("[data-role-name]", saved[`npc.${id}.name`]);
-    label("[data-role-users]", names.join("、") || "暂无");
-    label("[data-role-rooms]", rooms.map(room => room.label).join("、") || "暂无");
-    const warning = panel.querySelector("[data-role-warning]");
-    if (warning) warning.hidden = (names.length < 2 && !rooms.some(room => String(room.id) !== id)) ||
-      !!panel.querySelector("[data-role-readonly]");
-  }
-}
-
-function roleIconOptions(root) {
-  const icons = new Map();
-  for (const template of root.querySelectorAll("template[data-role-icons]")) {
-    for (const option of template.content?.querySelectorAll("option") ?? []) {
-      if (PNG_DATA_URL.test(option.dataset.assetPreview ?? "")) icons.set(option.value, option.dataset.assetPreview);
-    }
-  }
-  return icons;
-}
-
-function refreshRoleCards() {
-  const icons = roleIconOptions(page);
-  for (const card of page.querySelectorAll("[data-role-card]")) {
-    const field = card.dataset?.roleCard;
-    const item = boundFields.get(field);
-    if (!item) continue;
-    const select = item.control;
-    const options = new Map(Array.from(select.options, option => [option.value, option]));
-    const copies = roleCopies(savedAssetFields, field);
-    for (const [target, from] of copies) {
-      const original = options.get(from);
-      if (!original) continue;
-      let clone = options.get(target);
-      // A regenerated page already contains the private model's own previews.
-      if (clone?.dataset.rolePortrait && clone.dataset.rolePrivate === undefined) continue;
-      if (!clone) {
-        clone = document.createElement("option");
-        clone.value = target;
-        clone.textContent = target + "（独立外观）";
-        clone.dataset.rolePrivate = "";
-        select.append(clone);
-        options.set(target, clone);
-      }
-      clone.hidden = clone.disabled = false;
-      clone.dataset.assetPreview = original.dataset.assetPreview || "";
-      clone.dataset.headPreview = original.dataset.headPreview || "";
-      clone.dataset.rolePortrait = "roleModel." + encodeURIComponent(clone.value) + ".portrait";
-      if (item.expectedValue === clone.value && item.renderedValue !== clone.value) {
-        select.value = item.renderedValue = clone.value;
-        refreshFieldSaveButton(item);
-      }
-    }
-    const option = select.selectedOptions[0];
-    const button = card.querySelector("[data-role-copy]");
-    if (button) {
-      const clone = select.querySelector("[data-role-private]");
-      button.hidden = copies.size > 0;
-      button.disabled = !writable || !clone || !option?.dataset.rolePortrait || item.expectedValue !== select.value;
-      button.onclick = () => {
-        if (saving || page.inert || button.disabled) return;
-        select.value = clone.value;
-        refreshFieldSaveButton(item);
-        void saveField(field, true);
-      };
-    }
-    const head = card.querySelector("img[data-role-head]");
-    if (!head) continue;
-    const portrait = savedAssetFields[option?.dataset.rolePortrait];
-    const url = portrait === undefined ? option?.dataset.headPreview : icons.get(portrait);
-    setAssetPreview(head, url);
-  }
-}
-
 function refreshAssetPreviews() {
-  refreshRoleCards();
+  for (const card of page.querySelectorAll("[data-role-card]")) {
+    const select = boundFields.get(card.dataset.roleCard)?.control;
+    const head = card.querySelector("img[data-role-head]");
+    if (select && head) setAssetPreview(head, select.selectedOptions[0]?.dataset.headPreview);
+  }
   const readOnlyOptions = new Map(Array.from(page.querySelectorAll("template[data-asset-options]"), template =>
     [template.dataset.assetOptions, template.content.querySelectorAll("option[data-asset-preview]")]));
   for (const image of page.querySelectorAll("img[data-asset-field]")) {
@@ -977,7 +810,13 @@ function updateBar() {
   saveButton.disabled = !writable || saving || page.inert;
   footerSendButton.disabled = saveButton.disabled;
   pageFeedbackNote.readOnly = saveButton.disabled;
-  for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
+  for (const [field, { button, control }] of boundFields) {
+    button.disabled = saveButton.disabled || staleFields.has(field);
+    if (staleFields.has(field)) {
+      control.disabled = true;
+      button.textContent = button.title = t("fieldNeedsUpdate");
+    }
+  }
   const pendingArt = pendingAssetFeedback();
   const localClear = pendingArt?.page === shownSibling && artPrompts.get(ART_SOURCE_PREFIX + pendingArt.target)?.clear;
   // Switching models can remove the only control for a request stored on the entry page.
@@ -989,8 +828,10 @@ function updateBar() {
     : "";
   for (const [name, { control, button, pick, clear }] of artPrompts) {
     if (clear) bindAssetClear(clear, clear === localClear && pendingArt);
-    if (pick) pick.disabled = control.readOnly = saveButton.disabled;
-    button.disabled = saveButton.disabled || !control.value.trim() ||
+    const stale = staleFields.has(name.slice(pick ? ART_SOURCE_PREFIX.length : ART_PROMPT_PREFIX.length));
+    if (stale) control.disabled = true;
+    if (pick) pick.disabled = control.readOnly = saveButton.disabled || stale;
+    button.disabled = saveButton.disabled || stale || !control.value.trim() ||
       pendingArt?.key === sentArtFeedback && sentArtFeedback === artFeedbackKey(name, control.value);
   }
   removeButton.hidden = selectedId === null;
@@ -1227,16 +1068,14 @@ function relativePagePath() {
   return /(?:^|\/)(your_mods\/(?!\.{1,2}\/)[^/\r\n]+\/\.preview\/[^/\r\n]+\.modpage\.html)$/i.exec(pagePath.replace(/\\/g, "/"))?.[1];
 }
 
-async function saveField(field, copyModel = false) {
-  if (saving || !writable || page.inert) return;
+async function saveField(field) {
+  if (saving || !writable || page.inert || staleFields.has(field)) return;
   const relativePath = relativePagePath();
   if (!relativePath) { say("writeDenied"); return; }
   const item = boundFields.get(field);
   const edits = readFieldEdits(source);
-  const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
+  const pending = edits.request;
   const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
-  const roleRevision = item.control.closest?.("[data-role-revision]")?.dataset?.roleRevision;
-  if (roleRevision) change.roleRevision = roleRevision;
   if (ROLE_PORTRAIT.test(field)) {
     const owner = item.control.closest?.("main[data-role-id]");
     if (owner) {
@@ -1246,15 +1085,12 @@ async function saveField(field, copyModel = false) {
       if (art?.page === shownSibling && art.target === field) { say("assetFeedbackPending"); return; }
     }
   }
-  if (copyModel || item.control.selectedOptions?.[0]?.matches?.("[data-role-private][hidden]")) change.copyModel = true;
   if (pending && (pending.id === sentFieldId || (pending.sourcePage ?? "") !== shownSibling || pending.changes?.[0]?.field !== field ||
       pending.changes[0].newValue !== change.newValue)) {
     say("fieldPending");
     return;
   }
-  const recovering = edits.result?.status === "error" && edits.result.id === edits.request?.id &&
-    (edits.request?.sourcePage ?? "") === shownSibling && edits.request?.changes?.[0]?.field === field;
-  if (!pending && !recovering && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
+  if (!pending && change.newValue === item.renderedValue) { say("fieldUnchanged"); return; }
   const fieldRequest = pending ?? { id: crypto.randomUUID(), ...(shownSibling ? { sourcePage: shownSibling } : {}), changes: [change] };
   saving = true;
   updateBar();
@@ -1268,7 +1104,7 @@ async function saveField(field, copyModel = false) {
         }
         if (staleSibling(current)) { say("conflict"); return; }
       }
-      const next = withFieldEdits(source, { version: 1, saved: edits.saved, request: fieldRequest });
+      const next = withFieldEdits(source, { version: 1, saved: edits.saved, staleFields: edits.staleFields, request: fieldRequest });
       const result = await request("editor:save", { data: next, baseRevision: revision });
       if (result?.type !== "editor:saved") {
         sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
@@ -1360,6 +1196,7 @@ async function submitAssetPrompt(name) {
   const path = relativePagePath();
   const replacing = name.startsWith(ART_SOURCE_PREFIX);
   const target = name.slice(replacing ? ART_SOURCE_PREFIX.length : ART_PROMPT_PREFIX.length);
+  if (staleFields.has(target)) return;
   if (!path || /["\r\n]/.test(target) || path.includes('"')) { say("writeDenied"); return; }
   const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
   const action = replacing ? "/dp-replace-asset" : "/dp-generate-asset";
@@ -1467,10 +1304,10 @@ function labelSaveField(button) {
 function updateLanguage(language) {
   if (!setEditorLanguage(language)) return;
   renderStatus();
-  updateBar();
   renderPromptLabel();
   renderSaveTitle();
   for (const { button } of boundFields.values()) labelSaveField(button);
+  updateBar();
   for (const entry of artPrompts.values()) {
     if (entry.pick) { labelImageSource(entry); continue; }
     const { label, button } = entry;
@@ -1527,26 +1364,17 @@ window.addEventListener("message", (event) => {
       sentFieldId = null;
       if (feedbackToSend !== null) feedbackToSend = next;
       const change = previousEdit.changes?.[0];
-      const target = fieldEdits.saved[`npc.${change?.characterId}.model`];
-      const portrait = target && "roleModel." + encodeURIComponent(target) + ".portrait";
-      if (fieldResult.status === "saved" && portrait && change.field !== portrait &&
-          fieldEdits.saved[portrait] === change.newValue) {
-        // The receipt names the new model, never the original shared field.
-        const drafts = artPromptDrafts.get(shownSibling);
-        for (const prefix of [ART_SOURCE_PREFIX, ART_PROMPT_PREFIX]) {
-          if (drafts?.has(prefix + change.field)) {
-            drafts.set(prefix + portrait, drafts.get(prefix + change.field));
-            drafts.delete(prefix + change.field);
-          }
-        }
-        void showPage(shownSibling, "fieldSaved", false, { comments, controls: readControls() });
-        return;
-      }
-      syncFieldValues(shownSibling ? { saved: Object.fromEntries((previousEdit.changes ?? [])
-        .map(change => [change.field, fieldEdits.saved[change.field]])) } : fieldEdits);
-      if (fieldResult.status === "saved" && Array.isArray(previousEdit.changes) && previousEdit.changes.length === 1 &&
-          previousEdit.changes.every((change) => typeof change?.newValue === "string" && fieldEdits.saved[change.field] === change.newValue)) {
-        say("fieldSaved");
+      const matches = fieldResult.field === undefined ||
+        (fieldResult.field === change?.field && (fieldResult.sourcePage ?? "") === shownSibling);
+      const value = fieldResult.value ?? fieldEdits.saved[change?.field];
+      if (fieldResult.status === "saved" && matches && previousEdit.changes?.length === 1 &&
+          typeof change?.newValue === "string" && value === change.newValue) {
+        if (fieldResult.stale) staleFields.add(change.field);
+        syncFieldValues(shownSibling ? { saved: { [change.field]: value } } : fieldEdits);
+        if (fieldResult.stale) updateBar();
+        say(fieldResult.stale ? "fieldStale" : "fieldSaved");
+      } else if (fieldResult.message === "NPC_FIELD_CONFLICT") {
+        say("fieldConflict");
       } else {
         say("fieldError", { message: fieldResult.message ?? t("fieldNoReceipt") });
       }

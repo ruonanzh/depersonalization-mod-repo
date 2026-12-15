@@ -1,7 +1,7 @@
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { defaultPortrait, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
@@ -51,8 +51,8 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   const dir = dirname(file), profile = profiles[basename(dir)];
   if (!profile || basename(dirname(dir)) !== "Game" || !/^\d+\.txt$/.test(basename(file)))
     throw new Error("CHARACTER_ART_PATH_INVALID: expected a Game/Charator, Game/CharacterCreation, or Game/PartnerData record.");
-  const document = readConfig(file)?.Data;
-  const row = document?.value;
+  const document = object(readConfig(file)?.Data);
+  const row = object(document?.value);
   const id = row?.[profile.id];
   if ((row?.__type ?? document?.__type) !== profile.type + ",Assembly-CSharp" || !Number.isInteger(id))
     throw new Error("CHARACTER_ART_RECORD_INVALID: the file does not contain the expected character record.");
@@ -196,7 +196,8 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
       }
       for (const [index, child] of (node.children ?? []).entries()) await visit(child, `${path}.children[${index}]`);
     }
-    if (room.Design?.value) await visit(room.Design.value, "Design.value");
+    const design = object(room.Design)?.value;
+    if (design) await visit(design, "Design.value");
   }
 
   await fillEditorTexturePreviews(game, textures);
@@ -209,7 +210,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     if (!asset.previewFile && "previewKind" in asset) asset.previewKind = null;
     return asset;
   }
-  return { kind: profile.kind, id, name: row.Name ?? row.CharacterName?.InputText ?? "", portrait: finish(portrait),
+  return { kind: profile.kind, id, name: row.Name ?? object(row.CharacterName)?.InputText ?? "", portrait: finish(portrait),
     ...(npc && { legacyPortrait, modelOptions: modelOptions.map(entry => ({ ...entry, model: finish(entry.model),
       portrait: finish(entry.portrait), expressions: entry.expressions.map(e => ({ ...e, image: finish(e.image) })) })) }),
     portraitOptions: portraitOptions.map(finish), model: finish(model),

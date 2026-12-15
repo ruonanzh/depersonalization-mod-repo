@@ -54,17 +54,30 @@ function fieldBlock(source: string) {
   return { data, saved, encode };
 }
 
+function hasResult(data: Record<string, unknown>, id: unknown) {
+  const result = object(data.result);
+  return typeof id === "string" && result?.id === id && (result.status === "saved" || result.status === "error");
+}
+
 function readPageState(source: string, id: string) {
   const state = fieldBlock(source);
   if (!state) throw new Error("PAGE_FIELDS_INVALID");
-  const result = object(state.data.result);
-  if (result?.id === id && (result.status === "saved" || result.status === "error")) return;
+  if (hasResult(state.data, id)) return;
   const request = object(state.data.request);
   if (request?.id !== id) throw new Error("PAGE_REQUEST_MISMATCH");
   return { ...state, sourcePage: request.sourcePage, changes: request.changes as ProfileFieldChange[] };
 }
 
-async function siblingReceipt(preview: string, name: unknown, changes: Record<string, string>): Promise<Write> {
+function savedFields(data: Record<string, unknown>, changes: Record<string, string>, staleField?: string) {
+  const stale = Array.isArray(data.staleFields) ? data.staleFields : [];
+  if (stale.some(field => Object.hasOwn(changes, field))) throw new Error("NPC_FIELD_CONFLICT");
+  return {
+    saved: { ...object(data.saved), ...changes },
+    ...(staleField ? { staleFields: [...stale, staleField] } : {}),
+  };
+}
+
+async function siblingReceipt(preview: string, name: unknown, changes: Record<string, string>, staleField?: string): Promise<Write> {
   if (typeof name !== "string" || !isSafeSegment(name) || !name.endsWith(".modpage.html"))
     throw new Error("PAGE_PATH_INVALID");
   const file = join(preview, name);
@@ -72,8 +85,9 @@ async function siblingReceipt(preview: string, name: unknown, changes: Record<st
   const previous = await readFile(file);
   const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
   const state = fieldBlock(source);
-  if (state?.data.request) throw new Error("PAGE_REQUEST_MISMATCH");
-  const data = { ...state?.data, version: 1, saved: { ...state?.saved, ...changes } };
+  const { request, ...prior } = state?.data ?? {};
+  if (request && !hasResult(prior, object(request)?.id)) throw new Error("PAGE_REQUEST_MISMATCH");
+  const data = { ...prior, version: 1, ...savedFields(prior, changes, staleField) };
   const insert = source.toLowerCase().lastIndexOf("</body>");
   const index = insert < 0 ? source.length : insert;
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
@@ -144,11 +158,13 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
     const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
     const state = readPageState(source, id);
     if (!state) return;
+    const { request: _request, ...data } = state.data;
+    const firstField = state.changes?.[0]?.field;
+    const receipt = { id, field: firstField, sourcePage: state.sourcePage };
     try {
       const projectEntries = await projectTree(parent);
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
       const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
-      const firstField = state.changes?.[0]?.field;
       const textRoom = isTextRoomField(firstField);
       const areaMap = isAreaMapField(firstField);
       const quest = isQuestField(firstField);
@@ -209,30 +225,18 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
         throw new Error(validation + ": " + report.errors.join("\n"));
       if (report.partial)
         throw new Error(validation + ": PARTIAL\n" + report.warnings.join("\n"));
-      const { request: _applied, ...data } = state.data;
       const updated = Object.fromEntries(plan.changes.map(change => [change.field, change.after]));
-      // Older receipts only identify the latest copy. Save that pair before replacing it.
-      if (role) {
-        const revision = object(state.changes[0])?.roleRevision;
-        for (const field of Object.keys(updated)) {
-          if (isRoleField(field) && typeof revision === "string" && /^[0-9a-f]{16}$/.test(revision))
-            updated[field + ".roleRevision"] = revision;
-          const id = /^npc\.(\d+)\.copySource$/.exec(field)?.[1];
-          if (!id) continue;
-          const target = `npc.${id}.copyTarget`;
-          const prior = state.saved[target] || "NPC_" + id;
-          if (typeof state.saved[field] === "string") updated[field + "." + prior] = state.saved[field];
-          updated[target] ??= "NPC_" + id;
-          updated[field + "." + updated[target]] = updated[field];
-        }
-      }
-      if (state.sourcePage !== undefined) plan.writes.push(await siblingReceipt(preview, state.sourcePage, updated));
-      const saved = { ...state.saved, ...updated };
-      const bytes = state.encode({ ...data, saved, result: { id, status: "saved", overrides: plan.overrides } });
+      const staleField = "stale" in plan && plan.stale ? firstField : undefined;
+      if (state.sourcePage !== undefined) plan.writes.push(await siblingReceipt(preview, state.sourcePage, updated, staleField));
+      // For an appearance opened through a link the entry page only carries the command and result.
+      const fields = role && state.sourcePage !== undefined ? { saved: state.saved } : savedFields(data, updated, staleField);
+      const result = { ...receipt, status: "saved", overrides: plan.overrides,
+        ...(role ? { value: updated[firstField], stale: !!staleField } : {}) };
+      const bytes = state.encode({ ...data, ...fields, result });
       await applyWrites([...plan.writes, { file, previous, bytes }]);
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 32768) : "PAGE_APPLY_FAILED";
-      const bytes = state.encode({ ...state.data, result: { id, status: "error", message } });
+      const bytes = state.encode({ ...data, saved: state.saved, result: { ...receipt, status: "error", message } });
       await applyWrites([{ file, previous, bytes }]);
     }
   } finally {

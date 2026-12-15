@@ -97,7 +97,8 @@ desktopFixtureTest("save partner unlocks as typed fields and update the settleme
   assert.equal(orphan.result.status, "error");
   const bad = await apply("unknown-ending", "endings", desired, JSON.stringify([["PortStory", "unknown"]]));
   assert.equal(bad.result.status, "error");
-  assert.equal(bad.request.id, "unknown-ending");
+  assert.equal(bad.result.id, "unknown-ending");
+  assert.equal(bad.request, undefined);
   assert.equal(await readFile(join(root, ROOM), "utf8"), stableRoom);
   assert.deepEqual((await readPartner()).EndingKeys, [{ ModuleKey: second[0], EndingKey: second[1] }]);
   const stale = await apply("stale-ending", "endings", previous, "[]");

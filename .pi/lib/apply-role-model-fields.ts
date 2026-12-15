@@ -187,30 +187,20 @@ export async function planNpcPortrait(parent: string, paths: Set<string>, target
 
 export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
   const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean; characterId?: number };
-  if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) ||
+  if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) || c.copyModel === true ||
       typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || c.newValue.length > 1024 ||
       /[\x00-\x1f\ud800-\udfff]/u.test(c.newValue)) throw new Error("INVALID_NPC_FIELDS");
   const root = join(parent, PROJECT_NAME);
   const originals = game ? shippedConfigs(game) : [];
   const writes: Write[] = [];
-  const result = [{ field: c.field, after: c.newValue }];
+  let stale = false;
   const id = modelBinding.exec(c.field)?.[1];
   if (!c.newValue && (id || c.characterId === undefined || !c.expectedValue)) throw new Error("INVALID_NPC_FIELDS");
   if (id) {
     const { npc, row } = await character(root, paths, Number(id));
     const old = modelKey(row);
     if (old !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
-    const wanted = c.copyModel === true ? old : c.newValue;
-    const model = await findModel(root, paths, name => name === wanted || (c.copyModel === true && name === c.newValue), originals);
-    if (c.copyModel === true) {
-      if (c.newValue !== "NPC_" + id || old === c.newValue || model.row.ModelName !== old)
-        throw new Error("NPC_FIELD_CONFLICT");
-      model.set(model.row, "ModelName", quoteEs3String(c.newValue));
-      const copy = model.write(true);
-      if (roleModelData(parseEs3(copy.bytes.toString())?.Data)?.ModelName !== c.newValue) throw new Error("NPC_VALIDATION_FAILED");
-      writes.push({ file: join(root, configDir, "Game/RoleModel", c.newValue + ".txt"), bytes: copy.bytes });
-      result.push({ field: `npc.${id}.copySource`, after: old }, { field: rolePortraitField(c.newValue), after: defaultPortrait(model.row) });
-    }
+    await findModel(root, paths, name => name === c.newValue, originals);
     npc.set(row, "RoleModeName", quoteEs3String(c.newValue));
     writes.push(npc.write());
     if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
@@ -224,17 +214,13 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
         characterId: c.characterId, modelName, expectedKey: c.expectedValue,
       }, c.newValue, game);
       writes.push(...plan.writes);
-      if (plan.copied) {
-        result[0].field = rolePortraitField(plan.modelName);
-        const prefix = "npc." + c.characterId;
-        result.push({ field: prefix + ".model", after: plan.modelName },
-          { field: prefix + ".copySource", after: modelName }, { field: prefix + ".copyTarget", after: plan.modelName });
-      }
+      // A private copy leaves the static page bound to the old appearance.
+      stale = plan.copied;
     } else {
       const model = await findModel(root, paths, name => rolePortraitField(name) === c.field, []);
       if (defaultPortrait(model.row) !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
       writes.push(updateDefault(model, c.newValue));
     }
   }
-  return { changes: result, writes, workbookChecks: [], overrides: [] };
+  return { changes: [{ field: c.field, after: c.newValue }], stale, writes, workbookChecks: [], overrides: [] };
 }

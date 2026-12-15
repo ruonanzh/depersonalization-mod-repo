@@ -97,6 +97,39 @@ test("a linked portrait selector resolves the model name independently of its fi
   ]);
 });
 
+test("a static appearance page binds the NPC's current game model without a local copy", async t => {
+  const { parent, page, record } = await workspace(t);
+  const look = "look.modpage.html";
+  const field = "roleModel.Model_NPC_050.portrait";
+  const check = () => checkDeliveryPages(parent, [], summary);
+  const bad = [{ kind: "binding-invalid", path: field, page: look }];
+  await page(summary, `<a href="${look}">Look</a>`);
+  await page(look, back + `<main data-role-id="937105"><select data-field-binding name="${field}"></select></main>`);
+  await record(npc, { CharacterId: 937105, RoleModeName: "Model_NPC_050" });
+  assert.deepEqual(await check(), []);
+  await record(npc, { CharacterId: 937105, RoleModeName: "Model_NPC_084" });
+  assert.deepEqual(await check(), bad);
+  await record("Game/RoleModel/Old.txt", { __type: "RoleModelData,Assembly-CSharp", ModelName: "Model_NPC_050" });
+  assert.deepEqual(await check(), bad, "even an existing model can be stale for this NPC");
+  await record(npc, { CharacterId: 937105, RoleModeName: "", ModelPathReference: { Key: "Model_NPC_050" } });
+  assert.deepEqual(await check(), []);
+});
+
+test("one current static portrait covers the same NPC's earlier private copies in the delivery batch", async t => {
+  const { parent, page, record } = await workspace(t);
+  const files = ["NPC_937105", "NPC_937105_2", "NPC_9371050_2"].map(name => "Game/RoleModel/" + name + ".txt");
+  for (const path of files) {
+    await record(path, { __type: "RoleModelData,Assembly-CSharp", ModelName: path.split("/").pop().slice(0, -4) });
+  }
+  await record(npc, { CharacterId: 937105, RoleModeName: "NPC_937105_2" });
+  await page(summary, '<a href="look.modpage.html">Look</a>');
+  await page("look.modpage.html", back + '<main data-role-id="937105">' +
+    '<select data-field-binding name="roleModel.NPC_937105_2.portrait"></select></main>');
+  assert.deepEqual(await checkDeliveryPages(parent, changes(...files), summary), [
+    { kind: "editor-missing", path: files[2] },
+  ]);
+});
+
 test("a linked appearance panel covers numbered private copies only for its own NPC", async t => {
   const { parent, page, record } = await workspace(t);
   const look = "look.modpage.html";

@@ -139,7 +139,8 @@ test("an exploration dialogue save separates identical lines and rejects a stale
   const rejected = await submit(stale);
   assert.equal(rejected.result.status, "error");
   assert.match(rejected.result.message, /TEXT_ROOM_FIELD_CONFLICT/);
-  assert.deepEqual(rejected.request, stale);
+  assert.equal(rejected.result.id, stale.id);
+  assert.equal(rejected.request, undefined);
   assert.deepEqual(await readFile(join(parent, roomPath)), roomAfter);
   assert.deepEqual(await readFile(join(parent, newBook)), newBookBytes);
   assert.deepEqual(await readFile(join(parent, originalBook)), originalBookBytes);

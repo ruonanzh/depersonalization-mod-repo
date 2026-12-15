@@ -463,10 +463,14 @@ const failedHtml = conflictWrite.data.replace(/(<script[^>]*id="pi-field-edits"[
   `${open}${JSON.stringify(failed).replace(/</g, "\\u003c")}${close}`);
 message({ type: "editor:fileChanged" });
 await respond(failedHtml, "home-npc-v5");
-assert.match(get("state").textContent, /NPC_FIELD_CONFLICT/);
+assert.match(get("state").textContent, /out of date.*unchanged/i);
 assert.equal(nameField.value, nextValue, "an engineering conflict preserves the typed draft");
 assert.equal(dirty(nameField), "true");
 assert.equal(fieldBlock(failedHtml).saved[directField], exact);
+get("reload").listeners.get("click")();
+await respond(failedHtml, "home-npc-v5");
+assert.equal(nameField.value, exact, "refresh discards a failed change even with an old request in the document");
+assert.equal(dirty(nameField), "false");
 message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
 await respond(receiptHtml, "home-unlocks-v1");
 endings.options[0].selected = false;
@@ -579,15 +583,15 @@ panel.querySelectorAll = selector => selector.includes("input[name]") ? [moduleT
 const moduleHTML = '<h1>Module</h1>';
 await respond(moduleHTML, "module-v1");
 assert.equal(moduleTitle.button?.textContent, "Check and save");
-assert.equal(moduleTitle.value, "Tide", "the rejected draft remains editable");
+assert.equal(moduleTitle.value, "Dawn", "a completed request must not reapply a rejected change");
 assert.equal(titleLabel.textContent, "Dawn", "the summary shows the last saved title");
-moduleTitle.value = "Dawn";
+moduleTitle.value = "Harbor";
 const retryModule = moduleTitle.button.listeners.get("click")();
 assert.equal(outgoing.at(-1).path, "module.modpage.html");
 await respond(moduleHTML, "module-v1");
 const recovery = outgoing.at(-1);
 assert.equal(recovery.type, "editor:save");
-assert.deepEqual(fieldBlock(recovery.data).request.changes, [{ field: endingTitle, expectedValue: "Dawn", newValue: "Dawn" }]);
+assert.deepEqual(fieldBlock(recovery.data).request.changes, [{ field: endingTitle, expectedValue: "Dawn", newValue: "Harbor" }]);
 message({ type: "editor:saved", revision: "home-module-v2", requestId: recovery.requestId });
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
@@ -602,75 +606,64 @@ await respond(moduleHTML, "cover-module-v1");
 assert.equal(cover.value, "cover-b", "a linked page uses the cover saved on the overview");
 assert.equal(imageAttributes.get("src"), pngB);
 
-// Reopen the original two-model page after saving a separate portrait on each.
+// Each document owns its own snapshot. Old copy history is not a source of model options.
 {
-  const field = "npc.900301.model", first = "NPC_900301", second = "NPC_900301_2";
-  const saved = {
-    [field]: second,
-    "npc.900301.copySource": "B", "npc.900301.copyTarget": second,
-    [`npc.900301.copySource.${first}`]: "A", [`npc.900301.copySource.${second}`]: "B",
-    [`roleModel.${first}.portrait`]: "cover-b", [`roleModel.${second}.portrait`]: "cover-a",
-  };
-  const placeholder = { value: first, dataset: { rolePrivate: "" }, hidden: true, disabled: true };
+  const field = "npc.900301.model", portrait = "roleModel.A.portrait";
   const select = {
     ...makeField(field, "A"), type: "select-one",
-    options: [{ value: "A", dataset: { assetPreview: pngA } }, { value: "B", dataset: { assetPreview: pngB } }, placeholder],
+    options: [{ value: "A", dataset: { headPreview: pngA } }, { value: "B", dataset: { headPreview: pngB } }],
     get selectedOptions() { return this.options.filter(o => o.value === this.value); },
-    querySelector: () => placeholder, append(option) { this.options.push(option); },
+    append(option) { this.options.push(option); },
   };
   const head = { setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; } };
   const card = { dataset: { roleCard: field }, querySelector: selector => selector === "img[data-role-head]" ? head : null };
-  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] :
-    selector === "[data-role-card]" ? [card] :
-    selector === "template[data-role-icons]" ? [{ content: { querySelectorAll: () => coverChoices } }] : [];
+  const homeSelectors = selector => selector.includes("input[name]") ? [select] : selector === "[data-role-card]" ? [card] : [];
+  panel.querySelectorAll = homeSelectors;
   message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
-  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved }) + '</script>', "two-copies");
-  assert.equal(select.value, second);
-  assert.deepEqual(select.options.filter(o => !o.hidden && !o.disabled).map(o => o.value), ["A", "B", first, second]);
-  for (const [value, model, portrait] of [[first, pngA, pngB], [second, pngB, pngA], [first, pngA, pngB]]) {
+  const overview = '<script type="application/json" id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {
+    [field]: "B", [portrait]: "cover-b", "npc.900301.copySource.NPC_900301": "A",
+  } }) + '</script>';
+  await respond(overview, "model-overview");
+  assert.equal(select.value, "B");
+  assert.equal(select.options.length, 2);
+  for (const [value, image] of [["A", pngA], ["B", pngB], ["A", pngA], ["B", pngB]]) {
     select.value = value;
     panel.listeners.get("change")({ target: select });
-    assert.equal(select.selectedOptions[0].dataset.assetPreview, model);
-    assert.equal(head.src, portrait);
+    assert.equal(head.src, image);
   }
-  saved[field] = first;
-  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
-  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved }) + '</script>', "first-copy");
   go("role-model-900301.modpage.html");
-  const code = {}, missing = {};
-  const views = ["A", "B"].map(roleView => ({
-    dataset: { roleView }, hidden: true, remove() { this.removed = true; },
-    querySelector: selector => selector === "[data-role-code]" ? code : null,
-  }));
-  panel.querySelectorAll = selector => selector === "main[data-role-id]" ? [{
-    dataset: { roleId: "900301" }, querySelectorAll: () => views, querySelector: () => missing,
-  }] : [];
-  // The page reads its binding from the saved overview on disk.
+  const hiddenPicker = { ...makeField("roleModel.Hidden.portrait", ""), type: "select-one",
+    closest: selector => selector.includes("[hidden]") ? {} : null };
+  const picker = { ...makeField(portrait, "cover-a"), type: "select-one", options: [...coverChoices, { value: "" }],
+    closest: selector => selector === "main[data-role-id]" ? { dataset: { roleId: "900301" } } : null };
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [hiddenPicker, picker] : [];
   await respond(originalPage, "model-detail");
-  assert.equal(missing.hidden, true);
-  assert.equal(views[0].hidden, false);
-  assert.equal(views[1].removed, true);
-  assert.equal(code.textContent, first);
-
-  // The agent regenerated both pages from the project but kept old field receipts.
-  const revision = "61dcabbeb981a913";
-  const receipt = { ...saved, [field + ".roleRevision"]: revision, "roleModel.A.portrait": "old",
-    "roleModel.A.portrait.roleRevision": revision, "npc.900301.name": "Ada" };
-  const readSaved = token => host.readFieldEdits(`<div data-role-revision="${token}"></div><script id="pi-field-edits">${JSON.stringify({ version: 1, saved: receipt })}</script>`).saved;
-  assert.equal(readSaved(revision)[field], first);
-  const refreshed = readSaved("2be9389583582e0f");
-  assert.equal(refreshed[field], undefined, "rebuilding a card must not restore its old model");
-  assert.equal(refreshed["roleModel.A.portrait"], undefined);
-  assert.equal(refreshed["npc.900301.name"], "Ada");
-  const generated = select.options.find(o => o.value === second);
-  generated.dataset = { rolePortrait: "roleModel.NPC_900301_2.portrait", headPreview: pngB, assetPreview: pngB };
-  select.value = second;
-  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] :
-    selector === "[data-role-card]" ? [card] : [];
-  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
-  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {
-    "npc.900301.copySource.NPC_900301_2": "B" } }) + '</script>', "regenerated");
-  assert.equal(head.src, pngB, "a regenerated option has its own portrait");
+  assert.equal(picker.value, "cover-a", "the overview cannot overwrite the static portrait field");
+  assert.equal(hiddenPicker.button, undefined, "hidden legacy panels must not capture bindings");
+  picker.value = "cover-b";
+  const pendingSave = picker.button.listeners.get("click")();
+  await respond(originalPage, "model-detail");
+  const posted = outgoing.at(-1);
+  const { request } = fieldBlock(posted.data);
+  assert.equal(request.sourcePage, "role-model-900301.modpage.html");
+  assert.equal(request.changes[0].expectedValue, "cover-a");
+  message({ type: "editor:saved", revision: "posted", requestId: posted.requestId });
+  await new Promise(setImmediate);
+  message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+  await pendingSave;
+  picker.value = ""; // An edit made while waiting cannot be applied to a retired binding.
+  const result = { id: request.id, status: "saved", field: portrait, sourcePage: request.sourcePage, value: "cover-b", stale: true };
+  message({ type: "editor:fileChanged" });
+  await respond('<script type="application/json" id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {}, result }) + '</script>', "saved");
+  assert.equal(picker.disabled, true);
+  assert.equal(picker.button.disabled, true);
+  assert.equal(picker.value, "cover-b", "retiring a field leaves the saved value visible");
+  assert.equal(dirty(picker), "false");
+  assert.match(get("state").textContent, /saved.*update/i);
+  go("home.modpage.html");
+  panel.querySelectorAll = homeSelectors;
+  await respond(overview, "model-overview");
+  assert.equal(select.button.disabled, false);
 }
 
 const overallFeedback = get("page-feedback-note");
@@ -1075,6 +1068,49 @@ panel.querySelectorAll = roleSelectors;
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "art-auto-read-only");
 assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not advertise generation");
+
+// Reopening a retired field keeps its saved preview but cannot issue any more changes.
+{
+  const field = autoSlots[0];
+  const retired = picker(field);
+  const active = makeField("npc.900301.description", "Before");
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [retired, active] : [];
+  message({ type: "editor:init", writable: true, language: "en", file: { path: "your_mods/Beacon/.preview/role.modpage.html" } });
+  const snapshot = originalPage + '<script type="application/json" id="pi-field-edits">' +
+    JSON.stringify({ version: 1, saved: { [field]: "head-b" }, staleFields: [field] }) + '</script>';
+  await respond(snapshot, "retired");
+  assert.equal(retired.value, "head-b");
+  assert.equal(retired.disabled, true);
+  assert.equal(retired.button.disabled, true);
+  assert.equal(active.button.disabled, false);
+  message({ type: "editor:theme", language: "zh-CN" });
+  assert.match(retired.button.textContent, /更新/);
+  const before = outgoing.length;
+  const controls = mounted(retired.button);
+  for (const [prefix, attr] of [["assetPrompt.", "data-generate-asset"], ["assetSource.", "data-replace-asset"]]) {
+    const entry = controls.find(el => el.getAttribute("name") === prefix + field);
+    entry.value = "new image";
+    input(entry);
+    const action = controls.find(el => el.getAttribute(attr) === field);
+    assert.equal(action.disabled, true);
+    await action.listeners.get("click")();
+  }
+  await retired.button.listeners.get("click")();
+  assert.equal(outgoing.length, before);
+  go("index.modpage.html");
+  const model = { ...picker("npc.900301.model"), value: "A" };
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [model] : [];
+  await respond(originalPage, "return-to-overview");
+  assert.equal(model.button.disabled, false, "the overview's model is editable even when reached from the role page");
+  model.value = "B";
+  const savingModel = model.button.listeners.get("click")();
+  await respond(originalPage, "return-to-overview");
+  const posted = outgoing.at(-1);
+  assert.deepEqual(fieldBlock(posted.data).staleFields, [field], "saving a linked page preserves the bound page's retired fields");
+  assert.equal(fieldBlock(posted.data).request.sourcePage, "index.modpage.html");
+  message({ type: "editor:error", requestId: posted.requestId, code: "CONFLICT" });
+  await savingModel;
+}
 
 // null means no picker or no authored prompt. Empty attributes use defaults.
 const characterArt = "character-art-design", generalArt = "asset-design";

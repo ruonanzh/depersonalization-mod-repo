@@ -158,18 +158,24 @@ test("an NPC follows ModelName, offers its legacy icon for migration and lists s
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const page = await roleModelPage(file, undefined, { models: ["Other"] });
   assert.ok(page.card.includes('name="npc.10.model"'));
-  const revision = page.card.match(/data-role-revision="([a-f0-9]{16})"/)?.[1];
-  assert.ok(revision && page.html.includes(`data-role-revision="${revision}"`));
+  assert.match(page.card, /<option value="Other"[^>]*data-asset-preview=[^>]*data-head-preview=/);
+  assert.doesNotMatch(page.card, /data-role-(?:revision|copy|private|icons)/);
+  assert.match(page.html, /<main [^>]*data-role-id="10"/);
+  assert.match(page.html, /href="index.modpage.html"/);
+  assert.match(page.html, /保存头像时会自动为当前人物创建独立外观/);
+  assert.doesNotMatch(page.html, /roleModel\.Other\.portrait|data-role-(?:revision|copy|usage)/);
   record("Charator", 10, "MOD.CharacterData", { CharacterId: 10, RoleModeName: "Other" });
   const regenerated = await roleModelPage(file, undefined, { models: ["裁缝"] });
-  assert.ok(!regenerated.card.includes(`data-role-revision="${revision}"`));
+  assert.match(regenerated.html, /name="roleModel\.Other\.portrait"/);
+  assert.doesNotMatch(regenerated.html, /表情 2 · smile/);
   assert.ok(!page.card.includes('name="npc.10.portrait"'));
   assert.ok(page.html.includes('name="roleModel.' + encodeURIComponent("裁缝") + '.portrait"'));
   assert.match(page.html, /&lt;A&gt;、B/);
   assert.ok(!page.html.includes("<A>"));
-  const pickers = [...page.html.matchAll(/<select data-role-picker[^>]*>([\s\S]*?)<\/select>/g)];
-  assert.equal(pickers.length, 2);
-  for (const [i, [, options]] of pickers.entries()) {
+  for (const [i, snapshot] of [page, regenerated].entries()) {
+    const pickers = [...snapshot.html.matchAll(/<select data-role-picker[^>]*data-field-binding[^>]*>([\s\S]*?)<\/select>/g)];
+    assert.equal(pickers.length, 1, "only the current model has a portrait editor");
+    const [, options] = pickers[0];
     const empty = [...options.matchAll(/<option value=""[^>]*>未配置<\/option>/g)];
     assert.equal(empty.length, 1, "each default portrait can be cleared");
     assert.doesNotMatch(empty[0][0], /disabled/);
@@ -177,6 +183,38 @@ test("an NPC follows ModelName, offers its legacy icon for migration and lists s
     assert.match(options, /value="shared"/, "an existing portrait can be reselected");
   }
   assert.match(page.html, /表情 2 · smile/);
+});
+
+test("an original model has a visible portrait selector and only existing private copies appear in the overview", async t => {
+  const { write, record } = fixture(t);
+  const original = write("../../StreamingAssets/Game/RoleModel/A.txt", {
+    Data: { value: { __type: "RoleModelData,Assembly-CSharp", ModelName: "A", Speaker: "Alice" } },
+  });
+  const game = join(dirname(original), "../..");
+  const npc = record("Charator", 10, "MOD.CharacterData", { CharacterId: 10, RoleModeName: "A" });
+  for (const name of ["NPC_10_2", "NPC_10_10", "NPC_100_2"])
+    record("RoleModel", name, "RoleModelData", { ModelName: name });
+  const { roleModelPage } = await import("../tools/role-model-page.mjs");
+  const { html, card } = await roleModelPage(npc, game);
+  assert.doesNotMatch(html, /<template|roleModel\.NPC_|游戏 · 只读/);
+  assert.match(html, /<select data-role-picker[^>]*name="roleModel\.A\.portrait" data-field-binding>/);
+  assert.match(html, /data-asset-field="roleModel\.A\.portrait"/);
+  assert.match(html, /保存头像时会自动为当前人物创建独立外观/);
+  assert.match(html, /语音　Alice/);
+  assert.match(card, /value="NPC_10_2"/);
+  assert.match(card, /value="NPC_10_10"/);
+  assert.doesNotMatch(card, /value="NPC_10"|value="NPC_100_2"/);
+});
+
+test("a missing model never exposes a different model's portrait editor", async t => {
+  const { record } = fixture(t);
+  const npc = record("Charator", 10, "MOD.CharacterData", { CharacterId: 10, RoleModeName: "missing" });
+  record("RoleModel", "B", "RoleModelData", { ModelName: "B" });
+  const { roleModelPage } = await import("../tools/role-model-page.mjs");
+  const { html, card } = await roleModelPage(npc, undefined, { models: ["B"] });
+  assert.match(card, /value="B"/);
+  assert.match(html, /无法读取当前外观/);
+  assert.doesNotMatch(html, /data-role-picker|data-field-binding/);
 });
 
 function assertPng(asset) {

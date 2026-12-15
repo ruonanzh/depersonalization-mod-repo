@@ -933,9 +933,13 @@ removeButton.addEventListener("click", () => {
 
 /* ---------- Save ---------- */
 
+function relativePagePath() {
+  return /(?:^|\/)(your_mods\/(?!\.{1,2}\/)[^/\r\n]+\/\.preview\/[^/\r\n]+\.modpage\.html)$/i.exec(pagePath.replace(/\\/g, "/"))?.[1];
+}
+
 async function saveField(field) {
   if (saving || !writable || page.inert) return;
-  const relativePath = /(?:^|\/)(your_mods\/[^/\r\n]+\/\.preview\/[^/\r\n]+\.modpage\.html)$/i.exec(pagePath.replace(/\\/g, "/"))?.[1];
+  const relativePath = relativePagePath();
   if (!relativePath) { say("writeDenied"); return; }
   const item = boundFields.get(field);
   const edits = readFieldEdits(source);
@@ -1012,17 +1016,31 @@ function pendingAssetFeedback() {
     ? artFeedbackKey(name, value, block.sourcePage || "") : "";
 }
 
+function assetSkill(target, control) {
+  const picker = boundFields.get(target)?.control;
+  for (const element of [control, picker?.type === "select-one" ? picker : null]) {
+    const skill = element?.getAttribute("data-asset-skill")?.trim();
+    if (skill === "character-art-design" || skill === "asset-design") return skill;
+  }
+  return /^(?:npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
+}
+
 async function submitAssetPrompt(name) {
   if (!canSubmitFeedback()) return;
   const prompt = artPrompts.get(name);
   if (!prompt?.control.value.trim()) return;
+  const path = relativePagePath();
+  const target = name.slice(ART_PROMPT_PREFIX.length);
+  if (!path || /["\r\n]/.test(target) || path.includes('"')) { say("writeDenied"); return; }
+  const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
+  const command = `/dp-generate-asset "${path}" ${targetArg} ${assetSkill(target, prompt.control)}`;
   rememberAssetPrompt(prompt.control);
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
   const retry = pendingAssetFeedback() === key;
   if (retry ? key === sentArtFeedback : BLOCK_RE.test(source)) { say("assetFeedbackPending"); return; }
   if (!retry) sentArtFeedback = "";
-  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), key);
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), command, { artKey: key });
 }
 
 async function submitFeedback() {
@@ -1038,10 +1056,11 @@ async function submitFeedback() {
     return;
   }
   const next = withBlock(source, comments, controls, shownSibling);
-  await writeFeedback(next, "", controls);
+  const command = pagePath ? `/page-annotated ${JSON.stringify(pagePath)}` : "/page-annotated";
+  await writeFeedback(next, command, { controls });
 }
 
-async function writeFeedback(next, artKey, controls) {
+async function writeFeedback(next, text, { artKey, controls }) {
   saving = true;
   updateBar();
   say("sending");
@@ -1070,7 +1089,6 @@ async function writeFeedback(next, artKey, controls) {
       feedbackToSend = next;
     }
     say("notifying");
-    const text = pagePath ? `/page-annotated ${JSON.stringify(pagePath)}` : "/page-annotated";
     const sent = await request("editor:sendPrompt", { text });
     if (sent?.type === "editor:sent") {
       feedbackToSend = null;

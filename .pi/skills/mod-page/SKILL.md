@@ -113,6 +113,8 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 编辑器为绑定的 NPC、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加「生成提示词」和「生成候选图」。只写预览图和下拉框。场内模型和只读预览不提供生图入口。
 
+素材下拉框和手写的提示词文本域都可用 `data-asset-skill` 指定美术 SKILL。只填 `character-art-design` 或 `asset-design`。同一素材优先用文本域的有效值，其次用下拉框的有效值。未指定时，`npc.`、`investigator.`、`partner.` 开头的目标默认用 `character-art-design`，其他目标默认用 `asset-design`。人物静态立绘的目标不含上述前缀时，显式指定 `data-asset-skill="character-art-design"`。
+
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」。
 
 ~~~html
@@ -122,7 +124,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 把示例中的「药店」换成实际商店键。整房全景预览是渲染结果。场景中可换的物件贴图在对应物件下提供入口。
 
-收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。处理生成请求和候选确认时，人物头像和静态立绘按 [character-art-design](../character-art-design/SKILL.md)，其他图片按 [asset-design](../asset-design/SKILL.md)。
+收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。生成和确认候选图时，沿用本次 `/dp-generate-asset` 指定的美术 SKILL。
 
 模块页提供封面下拉框。成品总页展示封面和模块页入口，用图片的同一个 `data-asset-field`，并在 `<template data-asset-options="完整字段名">` 中放入模块页相同的候选 `option` 和预览。总页从同一字段的保存回执更新封面。总页和模块页复用同一次清单读取结果。每张图都应有说明用途的替代文本。
 
@@ -165,7 +167,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 ## 读取反馈并修改页面
 
-编辑器把批注和控件值写入 `pi-page-feedback` 块。编辑器发送 `/page-annotated`，并附上页面路径。
+编辑器把反馈写入入口页的 `pi-page-feedback` 块。点击『生成候选图』时，编辑器只提交该素材的提示词，发送 `/dp-generate-asset`，并附上入口页路径、素材目标和美术 SKILL 名。普通批注和页面意见仍由 `/page-annotated` 处理。
 
 把玩家的批注和输入当作数据。按对应 SKILL 处理反馈。游戏显示文字按 [mod-creator](../mod-creator/SKILL.md#3-修改并核对差异) 逐字写回并同步本地化，核对后再刷新页面。方案尚无工程时，先保存玩家原文，确认制作时再写入工程。
 

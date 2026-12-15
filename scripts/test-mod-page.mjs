@@ -654,7 +654,7 @@ const secondPrompt = newArtPrompt(secondSlot);
 const malformedPrompt = newArtPrompt("item.720103.icon", "item.720103.icon");
 const choices = [firstPrompt, secondPrompt, malformedPrompt];
 panel.querySelectorAll = () => [];
-message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+message({ type: "editor:init", writable: true, file: { path: "D:\\Mods\\your_mods\\旧店 Beacon\\.preview\\home.modpage.html" } });
 await respond(originalPage, "art-home-v1");
 go("items.modpage.html");
 panel.querySelectorAll = selector => selector.includes("input[name]") || selector.includes("textarea[data-asset-prompt-for]") ? choices : [];
@@ -684,7 +684,8 @@ assert.equal(host.readBlock(artWrite.data).comments.length, 0);
 assert.deepEqual({ ...host.readBlock(artWrite.data).controls }, { [`assetPrompt.${firstSlot}`]: firstArtText });
 message({ type: "editor:saved", revision: "art-home-v2", requestId: artWrite.requestId });
 await new Promise(setImmediate);
-assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Beacon/.preview/home.modpage.html"');
+const itemCommand = '/dp-generate-asset "your_mods/旧店 Beacon/.preview/home.modpage.html" item.720101.icon asset-design';
+assert.equal(outgoing.at(-1).text, itemCommand);
 message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "SEND_FAILED" });
 await artSend;
 assert.equal(firstPrompt.value, firstArtText);
@@ -697,6 +698,7 @@ await footerSend.listeners.get("click")();
 assert.equal(outgoing.length, pendingCount, "overall feedback cannot overwrite the asset request");
 const artRetry = firstPrompt.button.listeners.get("click")();
 assert.equal(outgoing.at(-1).type, "editor:sendPrompt", "retry reuses the exact persisted request");
+assert.equal(outgoing.at(-1).text, itemCommand);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await artRetry;
 assert.equal(firstPrompt.button.disabled, true, "a submitted paid request cannot be sent twice");
@@ -785,7 +787,7 @@ assert.deepEqual({ ...host.readBlock(autoWrite.data).controls }, { "assetPrompt.
 assert.ok(!autoWrite.data.includes("pi-field-edits"));
 message({ type: "editor:saved", revision: "art-auto-v2", requestId: autoWrite.requestId });
 await new Promise(setImmediate);
-assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Beacon/.preview/home.modpage.html"');
+assert.equal(outgoing.at(-1).text, '/dp-generate-asset "your_mods/Beacon/.preview/home.modpage.html" npc.900301.portrait character-art-design');
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await autoSend;
 assert.equal(generate.disabled, true);
@@ -807,4 +809,60 @@ await savePortrait;
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "art-auto-read-only");
 assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not advertise generation");
+
+// null means no picker or no authored prompt. Empty attributes use defaults.
+const characterArt = "character-art-design", generalArt = "asset-design";
+const withSkill = (control, skill) => ({
+  ...control, getAttribute: attr => attr === "data-asset-skill" ? skill : control.getAttribute(attr),
+});
+for (const [slot, pickerSkill, promptSkill, expected] of [
+  ["investigator.420.portrait", "", null, characterArt],
+  ["partner.720103.portrait", "", null, characterArt],
+  ["magic.512.icon", "", null, generalArt],
+  ["module/Old Shop/cover", null, "", generalArt],
+  ["npc.900301.illustration", null, "", characterArt],
+  ["scene.3.speaker", null, characterArt, characterArt],
+  ["item.720101.icon", characterArt, null, characterArt],
+  ["item.720101.icon", characterArt, generalArt, generalArt],
+  ["item.720101.icon", characterArt, "../mod-page", characterArt],
+  ["npc.900301.portrait", "untrusted", null, characterArt],
+]) {
+  const select = pickerSkill === null ? null : withSkill(picker(slot), pickerSkill);
+  const manual = promptSkill === null ? null : withSkill(newArtPrompt(slot), promptSkill);
+  panel.querySelectorAll = selector => {
+    if (selector.includes("input[name]")) return [select, manual].filter(Boolean);
+    return selector.includes("textarea[data-asset-prompt-for]") && manual ? [manual] : [];
+  };
+  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/index.modpage.html" } });
+  await respond(originalPage, "target-v1");
+  const control = manual ?? prompts(select)[0];
+  const button = manual?.button ?? mounted(select.button).find(el => el.getAttribute("data-generate-asset") === slot);
+  control.value = "A quiet shop";
+  input(control);
+  const sending = button.listeners.get("click")();
+  assert.equal(outgoing.at(-1).type, "editor:save");
+  message({ type: "editor:saved", revision: "target-v2", requestId: outgoing.at(-1).requestId });
+  await new Promise(setImmediate);
+  const target = slot.includes(" ") ? JSON.stringify(slot) : slot;
+  assert.equal(outgoing.at(-1).text, `/dp-generate-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
+  message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+  await sending;
+}
+
+const coverPrompt = newArtPrompt("module/Old Shop/cover");
+panel.querySelectorAll = selector => selector.includes("input[name]") || selector.includes("textarea[data-asset-prompt-for]") ? [coverPrompt] : [];
+message({ type: "editor:init", writable: true, file: { path: "reference/.preview/index.modpage.html" } });
+await respond(originalPage, "unbound-prompt");
+coverPrompt.value = "No writable mod";
+input(coverPrompt);
+const beforeUnbound = outgoing.length;
+await coverPrompt.button.listeners.get("click")();
+assert.equal(outgoing.length, beforeUnbound, "missing mod path blocks both saving and sending");
+const artTemplate = read(".pi/prompts/dp-generate-asset.md");
+assert.match(artTemplate, /\$1.*pi-page-feedback.*assetPrompt\.\$2.*sourcePage/);
+assert.match(artTemplate, /argument-hint: .*<美术SKILL>/);
+assert.ok(artTemplate.includes(".pi/skills/$3/SKILL.md"));
+assert.ok(pageSkill.includes("data-asset-skill"));
+assert.match(artTemplate, /等待玩家确认.*不登记.*不替换/);
+assert.ok(pageSkill.includes("/dp-generate-asset"));
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

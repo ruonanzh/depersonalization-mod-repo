@@ -6,6 +6,8 @@ import { resolveRoomPreviewTexture } from "./room-preview-textures.ts";
 import { buildRoomCopy } from "./copy-room.ts";
 import { resolveIndexedRoom, searchRoomPage } from "./room-search-index.ts";
 import { readRoomProps } from "./room-props.ts";
+import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
+import { registeredResource } from "../.pi/lib/editor-assets.ts";
 
 const { assets, kind, keywords, roomId, page } = workerData;
 async function execute() {
@@ -23,6 +25,13 @@ async function execute() {
   }
   if (kind === "project-room") return renderProjectRoom(workerData);
   if (kind === "room-preview-texture") return resolveRoomPreviewTexture(workerData.root, workerData.reference, assets);
+  if (kind === "original-texture-preview") {
+    const { type, key } = workerData.reference;
+    if (!await registeredResource([assets], type, key)) return;
+    const request = { type, key, source: "game", previewFile: null as string | null };
+    await fillEditorTexturePreviews(assets, [request]);
+    return request.previewFile ?? undefined;
+  }
   if (kind === "copy-room" || kind === "room-props") {
     const match = await resolveIndexedRoom(assets, roomId);
     if (match.summaryOnly) throw new Error("ROOM_TOO_LARGE: Select a room with full detail.");

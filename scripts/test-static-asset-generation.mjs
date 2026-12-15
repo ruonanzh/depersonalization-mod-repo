@@ -1,0 +1,358 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { crc32, deflateSync } from "node:zlib";
+
+const hooks = registerHooks({ resolve(specifier, context, next) {
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts")
+    ? specifier + ".ts" : specifier, context);
+} });
+const { generateStaticAsset, planStaticAsset } = await import("../.pi/lib/static-asset-generation.ts");
+const { requestArkImage } = await import("../.pi/lib/ark-image.ts");
+const { findUnfake, runUnfake } = await import("../.pi/lib/static-asset-unfake.ts");
+const { pngInfo } = await import("../.pi/lib/mod-asset-image.ts");
+hooks.deregister();
+
+const modDir = "your_mods/Art";
+const request = { modDir, prompt: "A painted lantern with copper feet.\nKeep its shape clear." };
+const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
+const signature = Buffer.from("89504e470d0a1a0a", "hex");
+
+function chunk(name, data = Buffer.alloc(0)) {
+  const result = Buffer.alloc(data.length + 12);
+  result.writeUInt32BE(data.length, 0);
+  result.write(name, 4, "ascii");
+  data.copy(result, 8);
+  result.writeUInt32BE(crc32(result.subarray(4, -4)), result.length - 4);
+  return result;
+}
+
+function png(width, height, color = 45, box = [0, 0, Math.ceil(width / 2), height]) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const stride = width * 4 + 1;
+  const pixels = Buffer.alloc(stride * height);
+  const [left, top, boxWidth, boxHeight] = box;
+  for (let y = top; y < top + boxHeight; y++) {
+    for (let x = left; x < left + boxWidth; x++) {
+      pixels.fill(color, y * stride + 1 + x * 4, y * stride + 4 + x * 4);
+      pixels[y * stride + 4 + x * 4] = 255;
+    }
+  }
+  return Buffer.concat([signature, chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND")]);
+}
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "dp-generate-art-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = join(root, modDir, "Project_Depersonal");
+  await mkdir(project, { recursive: true });
+  await writeFile(join(project, "untouched.txt"), "unchanged");
+  return { root, project, preview: join(root, modDir, ".preview") };
+}
+
+test("each preset separates the requested final canvas from the Seedream canvas", () => {
+  for (const [type, width, height] of [["item", 25, 25], ["magic", 102, 113], ["npc", 336, 505], ["npc-icon", 64, 64],
+    ["cover", 126, 177], ["shop", 640, 360]]) {
+    const { source, output, factor } = planStaticAsset(type);
+    assert.deepEqual(output, { width, height });
+    assert.deepEqual(source, { width: width * factor, height: height * factor });
+    assert.ok(factor > 1);
+    assert.ok(source.width * source.height >= 921_600);
+    assert.ok(width * height * (factor - 1) ** 2 < 921_600);
+  }
+  assert.deepEqual(planStaticAsset("npc").source, { width: 1008, height: 1515 });
+  assert.equal(planStaticAsset("npc").factor, 3);
+  assert.equal(planStaticAsset("npc").background, "transparent");
+  assert.equal(planStaticAsset("npc-icon").background, "transparent");
+  assert.equal(planStaticAsset("shop").background, "opaque");
+  assert.equal(planStaticAsset("magic").background, "opaque");
+  assert.deepEqual(planStaticAsset().source, { width: 2048, height: 2048 });
+  assert.deepEqual(planStaticAsset("general", "640x360").output, { width: 640, height: 360 });
+  assert.throws(() => planStaticAsset("item", "0x25"), /ASSET_SIZE_INVALID/);
+  assert.throws(() => planStaticAsset("general", "300x5"), /ASSET_SIZE_INVALID/);
+});
+
+test("an explicit style override precedes the player subject and the request writes only previews", async t => {
+  const { root, project, preview } = await fixture(t);
+  const player = png(8, 12, 12), game = png(8, 12, 22), reduced = png(32, 24, 32);
+  await writeFile(join(root, "player.png"), player);
+  await writeFile(join(root, "game.png"), game);
+  const steps = [];
+  const output = await generateStaticAsset(root, entries, {
+    ...request, type: "item", size: "32x24", playerReference: "player.png", gameReference: "game.png",
+  }, {
+    async resolveDefaultStyle() { assert.fail("An explicit style image takes precedence."); },
+    async findUnfake() { steps.push("unfake-ready"); return "unfake"; },
+    async confirm() { steps.push("confirmed"); return true; },
+    async generate({ prompt, plan, references }) {
+      steps.push("sent");
+      assert.equal(prompt, request.prompt);
+      assert.equal(plan.background, "transparent");
+      assert.deepEqual(references, [game, player]);
+      return png(plan.source.width, plan.source.height);
+    },
+    async unfake(_command, input, { factor, output }) {
+      steps.push("scaled");
+      assert.deepEqual(pngInfo(await readFile(input)), { width: 32 * factor, height: 24 * factor });
+      assert.deepEqual(output, { width: 32, height: 24 });
+      return reduced;
+    },
+  });
+  assert.deepEqual(steps, ["unfake-ready", "confirmed", "sent", "scaled"]);
+  assert.deepEqual([output.width, output.height, output.processing], [32, 24, "unfake"]);
+  assert.match(output.rawPath, /^your_mods\/Art\/\.preview\/.+\.raw\.png$/);
+  assert.match(output.previewPath, /^your_mods\/Art\/\.preview\/.+\.png$/);
+  assert.deepEqual(await readFile(join(root, output.previewPath)), reduced);
+  assert.equal((await readdir(preview)).length, 2);
+  assert.equal(await readFile(join(project, "untouched.txt"), "utf8"), "unchanged");
+});
+
+test("item art below 90% is enlarged and centered before Unfake, with the raw PNG preserved", async t => {
+  const { root, preview } = await fixture(t);
+  const style = join(root, "style.png");
+  await writeFile(style, png(25, 25));
+  const raw = png(975, 975, 45, [100, 200, 400, 200]);
+  let framed;
+  const output = await generateStaticAsset(root, entries, { ...request, type: "item" }, {
+    async resolveDefaultStyle() { return style; },
+    async confirm() { return true; },
+    async generate() { return raw; },
+    async findUnfake() { return "unfake"; },
+    async unfake(_command, input) {
+      assert.ok(Buffer.isBuffer(input), "Unfake must receive the framed image");
+      framed = input;
+      return png(25, 25);
+    },
+  });
+  assert.deepEqual(framed, png(975, 975, 45, [48, 268, 878, 439]));
+  assert.deepEqual(await readFile(join(root, output.rawPath)), raw);
+  assert.equal((await readdir(preview)).length, 2);
+});
+
+test("the framing step leaves large, empty, and non-item art unchanged", async t => {
+  const { root } = await fixture(t);
+  const style = join(root, "style.png");
+  await writeFile(style, png(25, 25));
+  for (const [type, box] of [["item", [7, 8, 400, 878]], ["item", [0, 0, 0, 0]],
+    ["item", [0, 0, 975, 975]], ["magic", [100, 200, 400, 200]]]) {
+    const raw = png(975, 975, 45, box);
+    await generateStaticAsset(root, entries, { ...request, type, size: "25x25" }, {
+      async resolveDefaultStyle() { return style; },
+      async confirm() { return true; },
+      async generate() { return raw; },
+      async findUnfake() { return "unfake"; },
+      async unfake(_command, input) {
+        assert.equal(typeof input, "string");
+        assert.deepEqual(await readFile(input), raw);
+        return png(25, 25);
+      },
+    });
+  }
+});
+
+test("each dedicated type sends the original as Image 1 and the player image as Image 2", async t => {
+  const expected = {
+    item: { type: 1004, key: "icon_item_luosidao" },
+    magic: { type: 1008, key: "icon_magic_kuweishu" },
+    npc: { type: 1011, key: "priesthood_npc_figure" },
+    "npc-icon": { type: 1001, key: "icon_head_feilipu_diff_01" },
+    shop: { type: 1019, key: "zhahuodian_role_1" },
+    cover: { type: 1009, key: "icon_module_03" },
+  };
+  const { root } = await fixture(t);
+  const original = png(25, 25, 44), player = png(26, 24, 55);
+  const originalPath = join(root, "original.png");
+  await writeFile(originalPath, original);
+  await writeFile(join(root, "player.png"), player);
+  for (const [type, defaultStyle] of Object.entries(expected)) {
+    for (const playerReference of [undefined, "player.png"]) {
+      let resolved = false;
+      await generateStaticAsset(root, entries, { ...request, type, size: "960x960", playerReference }, {
+        async resolveDefaultStyle(reference) {
+          assert.deepEqual(reference, defaultStyle);
+          resolved = true;
+          return originalPath;
+        },
+        async confirm() { assert.equal(resolved, true); return true; },
+        async generate({ plan, references }) {
+          assert.deepEqual(references, playerReference ? [original, player] : [original], type);
+          return png(plan.source.width, plan.source.height);
+        },
+        async findUnfake() { assert.equal(type, "npc"); return "unfake"; },
+        async unfake(_command, _input, plan) {
+          assert.equal(type, "npc");
+          assert.equal(plan.factor, 1);
+          return png(plan.output.width, plan.output.height);
+        },
+      });
+    }
+  }
+});
+
+test("portrait replacements use the requested game size and Unfake the smallest supported integer canvas", async t => {
+  const { root } = await fixture(t);
+  const gameReference = join(root, "original.png");
+  await writeFile(gameReference, png(694, 726));
+  for (const [size, width, height, factor] of [["694x726", 694, 726, 2], ["1600x2000", 1600, 2000, 1]]) {
+    const output = await generateStaticAsset(root, entries, { ...request, type: "npc", size, gameReference }, {
+      async resolveDefaultStyle() { assert.fail("Use the supplied reference."); },
+      async findUnfake() { return "unfake"; },
+      async confirm() { return true; },
+      async generate({ plan }) {
+        assert.deepEqual(plan.source, { width: width * factor, height: height * factor });
+        return png(plan.source.width, plan.source.height);
+      },
+      async unfake(command, input, plan) {
+        assert.equal(command, "unfake");
+        assert.equal(plan.factor, factor);
+        assert.deepEqual(pngInfo(await readFile(input)), plan.source);
+        return png(width, height);
+      },
+    });
+    assert.equal(output.processing, "unfake");
+    assert.notEqual(output.rawPath, output.previewPath);
+    assert.deepEqual(pngInfo(await readFile(join(root, output.previewPath))), { width, height });
+  }
+});
+
+test("a dedicated type cannot reach confirmation when its style image is unavailable", async t => {
+  const { root } = await fixture(t);
+  const style = join(root, "missing.png");
+  const services = {
+    async confirm() { assert.fail("Confirmation requires a usable style image."); },
+    async generate() { assert.fail("A dedicated type cannot be sent without style."); },
+    async findUnfake() { assert.fail("Resolve the style first."); },
+    async unfake() { assert.fail("Resolve the style first."); },
+  };
+  for (const resolveDefaultStyle of [async () => undefined, async () => style]) {
+    await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "cover" }, {
+      ...services, resolveDefaultStyle,
+    }), /ASSET_REFERENCE_INVALID: Use a readable local game reference image/);
+  }
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "cover", gameReference: style }, {
+    ...services,
+    async resolveDefaultStyle() { assert.fail("An invalid explicit style must not be replaced silently."); },
+  }), /ASSET_REFERENCE_INVALID/);
+});
+
+test("general generation without a final size preserves the returned PNG unchanged", async t => {
+  const { root, preview } = await fixture(t);
+  let expected;
+  const output = await generateStaticAsset(root, entries, request, {
+    async resolveDefaultStyle() { assert.fail("General must not choose a style image automatically."); },
+    async confirm() { return true; },
+    async generate({ plan, references }) {
+      assert.deepEqual(references, []);
+      expected = png(plan.source.width, plan.source.height);
+      return expected;
+    },
+    async findUnfake() { assert.fail("Unfake should only be needed for reductions."); },
+    async unfake() { assert.fail("The original PNG is already the deliverable."); },
+  });
+  assert.equal(output.processing, "none");
+  assert.equal(output.previewPath, output.rawPath);
+  assert.deepEqual(await readFile(join(root, output.previewPath)), expected);
+  assert.equal((await readdir(preview)).length, 1);
+});
+
+test("general uses only the optional reference images in style-then-subject order", async t => {
+  const { root } = await fixture(t);
+  const player = png(25, 25, 12), style = png(25, 25, 22);
+  await writeFile(join(root, "player.png"), player);
+  await writeFile(join(root, "style.png"), style);
+  for (const gameReference of [undefined, "style.png"]) {
+    await generateStaticAsset(root, entries, { ...request, size: "960x960", playerReference: "player.png", gameReference }, {
+      async resolveDefaultStyle() { assert.fail("General must not choose a style image automatically."); },
+      async confirm() { return true; },
+      async generate({ plan, references }) {
+        assert.deepEqual(references, gameReference ? [style, player] : [player]);
+        return png(plan.source.width, plan.source.height);
+      },
+      async findUnfake() { assert.fail("The test sizes do not need Unfake."); },
+      async unfake() { assert.fail("The test sizes do not need Unfake."); },
+    });
+  }
+});
+
+test("a failed Unfake leaves the raw image and reports its path", async t => {
+  const { root, preview } = await fixture(t);
+  const style = join(root, "style.png");
+  await writeFile(style, png(25, 25));
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "item" }, {
+    async resolveDefaultStyle() { return style; },
+    async confirm() { return true; },
+    async generate({ plan }) { return png(plan.source.width, plan.source.height); },
+    async findUnfake() { return "unfake"; },
+    async unfake() { return png(26, 25); },
+  }), error => error.code === "UNFAKE_FAILED" && /^your_mods\/Art\/\.preview\/.+\.raw\.png$/.test(error.rawPath));
+  assert.deepEqual((await readdir(preview)).map(file => file.endsWith(".raw.png")), [true]);
+});
+
+test("binding, unsafe preview paths, invalid inputs and declined requests cannot reach Ark", async t => {
+  const { root, preview } = await fixture(t);
+  const style = join(root, "style.png");
+  await writeFile(style, png(25, 25));
+  const services = {
+    async resolveDefaultStyle() { return style; },
+    async confirm() { return false; },
+    async generate() { assert.fail("Invalid or declined requests must never call Ark."); },
+    async findUnfake() { throw new Error("UNFAKE_REQUIRED"); },
+    async unfake() { assert.fail("Unexpected Unfake."); },
+  };
+  await assert.rejects(generateStaticAsset(root, [], request, services), /MOD_DIRECTORY_REQUIRED/);
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, prompt: " " }, services), /ASSET_PROMPT_INVALID/);
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, playerReference: "https://example.com/no.png" }, services), /ASSET_REFERENCE_INVALID/);
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "item" }, services), /UNFAKE_REQUIRED/);
+  await assert.rejects(generateStaticAsset(root, entries, request, services), /ARK_GENERATION_NOT_CONFIRMED/);
+  await assert.rejects(readdir(preview), { code: "ENOENT" });
+  await symlink(root, preview, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(generateStaticAsset(root, entries, request, { ...services, confirm: async () => true }), /ASSET_PREVIEW_INVALID/);
+});
+
+test("Ark uses one request, rejects malformed output and does not echo server text", async () => {
+  const expected = png(8, 12);
+  const references = [png(5, 5), png(5, 6)];
+  const parameters = { prompt: request.prompt, plan: planStaticAsset("item"), references };
+  const config = { baseUrl: "https://example.local/api/v3", model: "example", apiKey: "canary" };
+  let calls = 0;
+  const result = await requestArkImage(config, parameters, undefined, async (endpoint, options) => {
+    calls++;
+    assert.equal(endpoint, "https://example.local/api/v3/images/generations");
+    assert.equal(options.headers.Authorization, "Bearer canary");
+    const sent = JSON.parse(options.body);
+    assert.equal(sent.model, config.model);
+    assert.equal(sent.prompt, request.prompt);
+    assert.equal(sent.size, parameters.plan.source.width + "x" + parameters.plan.source.height);
+    assert.equal(Object.hasOwn(sent, "sequential_image_generation"), false);
+    assert.equal(sent.output_format, "png");
+    assert.equal(sent.background, "transparent");
+    assert.deepEqual(sent.image, references.map(bytes => "data:image/png;base64," + bytes.toString("base64")));
+    return Response.json({ data: [{ b64_json: expected.toString("base64") }] });
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, expected);
+  await assert.rejects(requestArkImage(config, parameters, undefined, async () =>
+    new Response("SECRET_SERVER_ECHO", { status: 400 })), error => /HTTP 400/.test(error.message) && !/SECRET_SERVER_ECHO/.test(error.message));
+  await assert.rejects(requestArkImage(config, parameters, undefined, async () =>
+    Response.json({ data: [{ b64_json: "invalid" }, { b64_json: "also invalid" }] })), /ARK_IMAGE_INVALID/);
+});
+
+test("bundled Unfake reduces a known RGBA canvas to its exact integer target", async t => {
+  if (!(process.platform === "win32" && process.arch === "x64" || process.platform === "darwin" && process.arch === "arm64")) {
+    t.skip("This platform has no bundled Unfake executable.");
+    return;
+  }
+  const { root } = await fixture(t);
+  const input = join(root, "input.png");
+  await writeFile(input, png(96, 80));
+  const result = await runUnfake(await findUnfake(), input, { factor: 4, output: { width: 24, height: 20 } });
+  assert.deepEqual(pngInfo(result), { width: 24, height: 20 });
+  assert.equal(result[25], 6, "preserve an RGBA channel");
+});

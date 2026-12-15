@@ -1,0 +1,85 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { loadArkConfig } from "../lib/ark-config-loader.ts";
+import { requestArkImage } from "../lib/ark-image.ts";
+import { askAssetPermissionResult } from "../lib/asset-confirmation.ts";
+import { runAssetWorker } from "../lib/asset-worker.ts";
+import { MOD_DIR_PARAMETER } from "../lib/native-project.ts";
+import { recordedGame } from "../lib/native-runtime.ts";
+import { serialize } from "../lib/proc.ts";
+import { AssetGenerationError, generateStaticAsset, staticAssetTypes } from "../lib/static-asset-generation.ts";
+import { findUnfake, runUnfake } from "../lib/static-asset-unfake.ts";
+import { boundedText } from "../lib/tool-output.ts";
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "generate_2d_asset",
+    label: "Generate 2D Asset",
+    description: "Generate one static PNG with Seedream using the supplied prompt and optional local image references. Return raw and game-size previews for the bound mod. The tool does not register or replace a project asset.",
+    promptGuidelines: [
+      "Use generate_2d_asset when the player requests a newly generated static image. Before building the prompt, read character-art-design for npc-icon and npc, or asset-design for other image types.",
+    ],
+    parameters: Type.Object({
+      modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
+      type: Type.Optional(Type.Union(staticAssetTypes.map(type => Type.Literal(type)), {
+        description: "Image purpose and defaults. Defaults to general.",
+      })),
+      prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "The exact image prompt sent to Seedream." }),
+      playerReference: Type.Optional(Type.String({ minLength: 1, description: "The player reference image. Use it for the subject and content as Image 2 when paired with a game reference. It is Image 1 when used alone with general." })),
+      gameReference: Type.Optional(Type.String({ minLength: 1, description: "An optional game art reference used as Image 1. Typed presets load a matching original by default. Use this image for the visual style." })),
+      size: Type.Optional(Type.String({ description: "Final in-game PNG size in WIDTHxHEIGHT pixels. For a replacement, use the original asset size. The tool selects the Seedream request size and the integer reduction factor. If unset, use the default for the selected image type." })),
+    }),
+    async execute(_id, params, signal, _update, ctx) {
+      let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;
+      try {
+        const result = await serialize("ark-image-generation", () => generateStaticAsset(ctx.cwd, ctx.sessionManager.getEntries(), params, {
+          async resolveDefaultStyle(reference, referenceSignal) {
+            const game = recordedGame(ctx.cwd);
+            if (!game.ok) return;
+            return runAssetWorker<string | undefined>({
+              assets: game.streamingAssets, kind: "original-texture-preview", reference,
+            }, referenceSignal);
+          },
+          findUnfake,
+          unfake: runUnfake,
+          async confirm() {
+            ark = await loadArkConfig(pi);
+            return await askAssetPermissionResult(ctx, ark, {
+              title: "Use Ark generation credits?",
+              message: "Generate one static image with Seedream? This sends the prompt and any reference images to the selected Ark site and may incur a charge.",
+              purposeByLanguage: {
+                "en-US": "Generate one static image for this mod",
+                "zh-CN": "为当前模组生成一张静态图片",
+                "zh-TW": "為目前模組生成一張靜態圖片",
+              },
+              signal,
+            }, { provider: "ark", operation: "image", model: ark.models.image }) === "confirmed";
+          },
+          async generate(input, requestSignal) {
+            if (!ark) throw new AssetGenerationError("ARK_CONFIG_INVALID", "Read the active Ark settings.");
+            return requestArkImage({ baseUrl: ark.baseUrl, model: ark.models.image, apiKey: ark.apiKey }, input, requestSignal);
+          },
+        }, signal));
+        return {
+          content: [{ type: "text", text: boundedText("PASS: Static image generated.\n" + JSON.stringify(result, null, 2)) }],
+          details: { ok: true, ...result },
+        };
+      } catch (error) {
+        signal?.throwIfAborted();
+        const message = error instanceof Error ? error.message : "";
+        if (/^(INVALID_MOD_DIR|MOD_DIRECTORY_REQUIRED|MOD_WRITE_DENIED):/.test(message)) throw error;
+        const known = error instanceof AssetGenerationError || /^ARK_(CONFIG_INVALID|KEY_REQUIRED):/.test(message);
+        const rawPath = error instanceof AssetGenerationError ? error.rawPath : undefined;
+        const failure = known ? message : "ASSET_PREVIEW_WRITE_FAILED: Check that the bound mod's preview directory is writable.";
+        return {
+          content: [{
+            type: "text",
+            text: boundedText("FAIL: Static image generation failed.\n" + failure +
+              (rawPath ? "\nRaw PNG: " + rawPath : ""), "NEXT: Correct the reported cause and retry only when requested."),
+          }],
+          details: { ok: false, message: failure, ...(rawPath ? { rawPath } : {}) },
+        };
+      }
+    },
+  });
+}

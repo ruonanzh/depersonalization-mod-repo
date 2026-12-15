@@ -111,6 +111,19 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 当前素材通过图片和下拉框呈现。预览无法核实时注明资源键和原因。交付前逐个比对素材下拉框的 `name`、`data-field-binding` 和对应图片的 `data-asset-field`，并核对备选 PNG 能预览。
 
+编辑器为绑定的 NPC、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加「生成提示词」和「生成候选图」。只写预览图和下拉框。场内模型和只读预览不提供生图入口。
+
+只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」。
+
+~~~html
+<label for="art-prompt-shop">生成提示词</label>
+<textarea id="art-prompt-shop" name="assetPrompt.shop.药店.RoleImgReference" data-asset-prompt-for="shop.药店.RoleImgReference"></textarea>
+~~~
+
+把示例中的「药店」换成实际商店键。整房全景预览是渲染结果。场景中可换的物件贴图在对应物件下提供入口。
+
+收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。处理生成请求和候选确认时，人物头像和静态立绘按 [character-art-design](../character-art-design/SKILL.md)，其他图片按 [asset-design](../asset-design/SKILL.md)。
+
 模块页提供封面下拉框。成品总页展示封面和模块页入口，用图片的同一个 `data-asset-field`，并在 `<template data-asset-options="完整字段名">` 中放入模块页相同的候选 `option` 和预览。总页从同一字段的保存回执更新封面。总页和模块页复用同一次清单读取结果。每张图都应有说明用途的替代文本。
 
 ## 页面样式

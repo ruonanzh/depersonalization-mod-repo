@@ -76,10 +76,14 @@ const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls
       return elements.get(id);
     },
     querySelectorAll: () => [...bindings, bodyContent],
-    createElement: () => {
+    createElement: (tag) => {
       const listeners = new Map();
       const attributes = new Map();
-      return { listeners, setAttribute: (name, value) => attributes.set(name, value),
+      return { tag, listeners, type: tag, value: "", children: [], following: [],
+        closest: () => null,
+        append(...nodes) { this.children.push(...nodes); },
+        after(...nodes) { this.following.push(...nodes); },
+        setAttribute: (name, value) => attributes.set(name, value),
         getAttribute: (name) => attributes.get(name) ?? null, addEventListener: (event, callback) => listeners.set(event, callback) };
     },
     addEventListener() {},
@@ -154,7 +158,7 @@ assert.equal(bodyContent.textContent, "Original body");
 message({ type: "editor:error", requestId: outgoing[0].requestId, code: "TOO_LARGE" });
 assert.equal(get("state").textContent, "頁面檔案太大，無法開啟。");
 message({ type: "editor:theme" });
-assert.equal(documentElement.lang, "zh-TW", "theme updates from legacy hosts omit language");
+assert.equal(documentElement.lang, "zh-TW", "theme updates from legacy hosts have no language field");
 message({ type: "editor:theme", language: "zh-CN" });
 assert.equal(get("state").textContent, "页面文件太大，无法打开。");
 assert.equal(get("count").textContent, "2 条批注");
@@ -637,4 +641,170 @@ message({ type: "editor:init", writable: false, file: { path: "reference/.previe
 await respond(originalPage, "feedback-readonly-v1");
 assert.equal(footerSend.disabled, true);
 assert.equal(overallFeedback.readOnly, true);
+
+const firstSlot = "item.720101.icon";
+const secondSlot = "item.720102.icon";
+const newArtPrompt = (slot, name = `assetPrompt.${slot}`) => ({
+  value: "", type: "textarea",
+  getAttribute: (attr) => ({ name, "data-asset-prompt-for": slot })[attr] ?? null,
+  after(button) { this.button = button; },
+});
+const firstPrompt = newArtPrompt(firstSlot);
+const secondPrompt = newArtPrompt(secondSlot);
+const malformedPrompt = newArtPrompt("item.720103.icon", "item.720103.icon");
+const choices = [firstPrompt, secondPrompt, malformedPrompt];
+panel.querySelectorAll = () => [];
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+await respond(originalPage, "art-home-v1");
+go("items.modpage.html");
+panel.querySelectorAll = selector => selector.includes("input[name]") || selector.includes("textarea[data-asset-prompt-for]") ? choices : [];
+const artHtml = "<h1>Items</h1>";
+await respond(artHtml, "art-items-v1");
+assert.equal(firstPrompt.button?.textContent, "Generate candidate");
+assert.equal(firstPrompt.button?.getAttribute("data-generate-asset"), firstSlot);
+assert.equal(secondPrompt.button?.textContent, "Generate candidate");
+assert.equal(malformedPrompt.button, undefined, "a prompt with the wrong control name cannot target an asset");
+assert.equal(firstPrompt.button?.disabled, true);
+const firstArtText = "  A brass lantern\nwith literal </script> and &.  ";
+firstPrompt.value = firstArtText;
+secondPrompt.value = "Keep this other card draft";
+overallFeedback.value = "Other page feedback";
+input(firstPrompt);
+input(secondPrompt);
+assert.equal(firstPrompt.button.disabled, false);
+const artSend = firstPrompt.button.listeners.get("click")();
+assert.equal(firstPrompt.button.disabled, true);
+assert.equal(secondPrompt.button.disabled, true);
+await respond(artHtml, "art-items-v1");
+const artWrite = outgoing.at(-1);
+assert.equal(artWrite.type, "editor:save");
+assert.equal(artWrite.baseRevision, "art-home-v1");
+assert.equal(host.readBlock(artWrite.data).sourcePage, "items.modpage.html");
+assert.equal(host.readBlock(artWrite.data).comments.length, 0);
+assert.deepEqual({ ...host.readBlock(artWrite.data).controls }, { [`assetPrompt.${firstSlot}`]: firstArtText });
+message({ type: "editor:saved", revision: "art-home-v2", requestId: artWrite.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Beacon/.preview/home.modpage.html"');
+message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "SEND_FAILED" });
+await artSend;
+assert.equal(firstPrompt.value, firstArtText);
+assert.equal(secondPrompt.value, "Keep this other card draft");
+assert.equal(overallFeedback.value, "Other page feedback");
+const pendingCount = outgoing.length;
+await secondPrompt.button.listeners.get("click")();
+assert.equal(outgoing.length, pendingCount, "a second card cannot overwrite the failed request");
+await footerSend.listeners.get("click")();
+assert.equal(outgoing.length, pendingCount, "overall feedback cannot overwrite the asset request");
+const artRetry = firstPrompt.button.listeners.get("click")();
+assert.equal(outgoing.at(-1).type, "editor:sendPrompt", "retry reuses the exact persisted request");
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await artRetry;
+assert.equal(firstPrompt.button.disabled, true, "a submitted paid request cannot be sent twice");
+assert.equal(secondPrompt.button.disabled, false, "the other prompt stays editable");
+const sentCount = outgoing.length;
+await firstPrompt.button.listeners.get("click")();
+assert.equal(outgoing.length, sentCount);
+assert.equal(host.readBlock(artWrite.data).controls[`assetPrompt.${firstSlot}`], firstArtText);
+
+// The agent has attached a candidate and cleared its feedback. Reload the
+// bound overview and the source page, preserving each art prompt separately.
+overallFeedback.value = "";
+firstPrompt.value = "";
+secondPrompt.value = "";
+message({ type: "editor:fileChanged" });
+await respond(originalPage, "art-home-v3");
+await respond(`${artHtml}<a href="${candidate}">Candidate</a>`, "art-items-v2");
+assert.equal(firstPrompt.value, firstArtText);
+assert.equal(secondPrompt.value, "Keep this other card draft");
+assert.equal(firstPrompt.button.disabled, false, "a handled request can be revised");
+const artRace = firstPrompt.button.listeners.get("click")();
+const beforeRace = outgoing.length;
+await respond("<h1>An external edit</h1>", "art-items-v3");
+await artRace;
+assert.equal(outgoing.length, beforeRace, "a stale source page blocks new feedback");
+assert.match(get("state").textContent, /page has changed/i);
+
+message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
+await respond(artHtml, "art-read-only-v1");
+assert.equal(firstPrompt.button.disabled, true);
+assert.equal(secondPrompt.button.disabled, true);
+
+// The page supplies only the selectors. Check controls mounted next to each
+// save button, including the existing explicit prompt on one older card.
+const autoSlots = ["npc.900301.portrait", "partner.720103.portrait", "investigator.420.portrait",
+  "item.720101.icon", "magic.512.icon", coverField];
+const picker = field => ({ ...makeField(field, ""), type: "select-one" });
+const autoPickers = autoSlots.map(picker);
+const explicitSlot = "npc.900302.portrait";
+const explicitPrompt = newArtPrompt(explicitSlot);
+const excluded = [picker("investigator.420.model"), picker("npc.900304.model"),
+  { ...picker("npc.900305.portrait"), disabled: true }, picker(explicitSlot)];
+const mounted = element => element ? [element, ...element.children.flatMap(mounted), ...element.following.flatMap(mounted)] : [];
+const prompts = picker => mounted(picker.button).filter(el => el.tag === "textarea");
+const pickers = [...autoPickers, ...excluded];
+panel.querySelectorAll = selector => {
+  const textareas = [explicitPrompt, ...pickers.flatMap(prompts)];
+  if (selector.includes("input[name]")) return [...pickers, ...textareas];
+  return selector.includes("textarea[data-asset-prompt-for]") ? textareas : [];
+};
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+await respond(originalPage, "art-auto-v1");
+for (const [i, field] of autoSlots.entries()) {
+  const select = autoPickers[i];
+  assert.equal(select.button?.textContent, "Check and save");
+  assert.equal(prompts(select).length, 1, `${field} gets a prompt without any authored textarea`);
+  const [control] = prompts(select);
+  assert.equal(control.getAttribute("name"), "assetPrompt." + field);
+  assert.equal(control.getAttribute("data-asset-prompt-for"), field);
+  assert.equal(control.getAttribute("data-field-binding"), null);
+  const buttons = mounted(select.button).filter(el => el.getAttribute("data-generate-asset") === field);
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].disabled, true);
+}
+assert.equal(excluded.flatMap(prompts).length, 0, "models, disabled fields and existing prompts get no additional prompts");
+assert.equal(explicitPrompt.button.getAttribute("data-generate-asset"), explicitSlot);
+
+const [npcPortrait, otherPortrait] = autoPickers;
+const [autoPrompt] = prompts(npcPortrait);
+const generate = mounted(npcPortrait.button).find(el => el.getAttribute("data-generate-asset") === autoSlots[0]);
+const autoLabel = mounted(npcPortrait.button).find(el => el.tag === "label" && el.htmlFor === autoPrompt.id);
+assert.equal(autoLabel.textContent, "Image prompt");
+message({ type: "editor:theme", language: "zh-CN" });
+assert.equal(autoLabel.textContent, "生成提示词");
+assert.equal(generate.textContent, "生成候选图");
+autoPrompt.value = "  金发，红眼。\n表情邪恶。";
+input(autoPrompt);
+prompts(otherPortrait)[0].value = "Do not send this draft";
+input(prompts(otherPortrait)[0]);
+assert.equal(dirty(npcPortrait), "false");
+assert.equal(generate.disabled, false);
+const autoSend = generate.listeners.get("click")();
+const autoWrite = outgoing.at(-1);
+assert.equal(autoWrite.type, "editor:save");
+assert.deepEqual({ ...host.readBlock(autoWrite.data).controls }, { "assetPrompt.npc.900301.portrait": autoPrompt.value });
+assert.ok(!autoWrite.data.includes("pi-field-edits"));
+message({ type: "editor:saved", revision: "art-auto-v2", requestId: autoWrite.requestId });
+await new Promise(setImmediate);
+assert.equal(outgoing.at(-1).text, '/page-annotated "your_mods/Beacon/.preview/home.modpage.html"');
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await autoSend;
+assert.equal(generate.disabled, true);
+
+message({ type: "editor:fileChanged" });
+await respond(originalPage, "art-auto-v3");
+assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value);
+npcPortrait.value = "head-a";
+input(npcPortrait);
+const savePortrait = npcPortrait.button.listeners.get("click")();
+const portraitWrite = outgoing.at(-1);
+assert.deepEqual(fieldBlock(portraitWrite.data).request.changes, [{ field: autoSlots[0], expectedValue: "", newValue: "head-a" }]);
+assert.ok(!portraitWrite.data.includes("assetPrompt."));
+message({ type: "editor:saved", revision: "art-auto-v4", requestId: portraitWrite.requestId });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await savePortrait;
+
+message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
+await respond(originalPage, "art-auto-read-only");
+assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not advertise generation");
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

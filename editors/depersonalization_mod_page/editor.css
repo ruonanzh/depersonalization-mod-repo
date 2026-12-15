@@ -170,6 +170,66 @@ button:disabled {
   margin-block-end: 3px;
 }
 
+/* Generated cards can reserve a wider picker column than the side panel. */
+@media (max-width: 480px) {
+  #page :has(> .asset-prompt-group) {
+    min-inline-size: 0;
+  }
+
+  #page .grid:has(textarea[data-asset-prompt-for]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#page .asset-prompt-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  margin-block: 8px;
+  gap: 4px;
+}
+
+#page .asset-prompt-group > label {
+  margin: 0;
+  color: var(--fg);
+  font: 600 13px/1.5 var(--app-font);
+}
+
+#page .asset-prompt-group > textarea {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 4.5em;
+  padding: 6px 8px;
+  margin: 0;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 14px/1.5 var(--app-font);
+  resize: vertical;
+}
+
+#page button[data-generate-asset] {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  padding: 3px 8px;
+  margin-block-start: 4px;
+  font: 600 12px/1.4 var(--app-font);
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+#page button[data-generate-asset]:hover:not(:disabled),
+#page button[data-generate-asset]:focus-visible {
+  border-color: var(--accent);
+}
+
 #page [data-map-x][data-map-y][data-map-outside="true"] {
   display: none;
 }
@@ -328,7 +388,7 @@ button:disabled {
 
 .page input[type="text"],
 .page input:not([type]) {
-  min-width: 28ch;
+  min-width: min(28ch, 100%);
 }
 
 #toolbar {

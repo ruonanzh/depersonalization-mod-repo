@@ -11,6 +11,8 @@ const SCRIPT_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>[\\s\\S]*?</s
 const BLOCK_RE = new RegExp(`<script[^>]*id="${FEEDBACK_ID}"[^>]*>([\\s\\S]*?)</script>`, "i");
 const FIELD_BLOCK_RE = /<script\b[^>]*\bid="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
+const ART_PROMPT_SELECTOR = "textarea[data-asset-prompt-for][name]";
+const ART_PROMPT_PREFIX = "assetPrompt.";
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const state = document.getElementById("state");
@@ -51,7 +53,10 @@ let readRequestId = null;
 let savedSinceLoad = false;
 let feedbackToSend = null;
 let sentFieldId = null;
+let sentArtFeedback = "";
 const boundFields = new Map();
+const artPrompts = new Map();
+const artPromptDrafts = new Map();
 let selectedId = null;
 let lastRange = null;
 let seq = 0;
@@ -253,7 +258,12 @@ async function showPage(name, status, readBound = false) {
     }
   }
   mountFieldButtons(fieldEdits, fieldRequest);
+  mountAssetPrompts();
   applyControls(block.controls);
+  for (const [controlName, value] of artPromptDrafts.get(name) ?? []) {
+    const prompt = artPrompts.get(controlName);
+    if (prompt) prompt.control.value = value;
+  }
   baseline = readControls();
   paintComments();
   scroll.scrollTop = 0;
@@ -268,6 +278,62 @@ async function showPage(name, status, readBound = false) {
 
 function isFieldControl(element, field) {
   return element.getAttribute("data-field-binding") !== null && isSupportedFieldControl(element.type, field);
+}
+
+function isAssetPromptControl(control, name) {
+  return name.startsWith(ART_PROMPT_PREFIX) ||
+    control.type === "textarea" && control.getAttribute("data-asset-prompt-for") !== null;
+}
+
+function mountAssetPrompts() {
+  artPrompts.clear();
+  const controls = new Map();
+  for (const control of page.querySelectorAll(ART_PROMPT_SELECTOR)) {
+    const target = control.getAttribute("data-asset-prompt-for");
+    const name = control.getAttribute("name");
+    if (!target?.trim() || target !== target.trim() || name !== ART_PROMPT_PREFIX + target ||
+        control.getAttribute("data-field-binding") !== null) continue;
+    // Duplicate markers on one page would make the requested asset ambiguous.
+    controls.set(name, controls.has(name) ? null : { control });
+  }
+  // Older pages can already have an explicit prompt for this asset.
+  if (writable) for (const [field, { control: picker, button: save }] of boundFields) {
+    const name = ART_PROMPT_PREFIX + field;
+    if (controls.has(name) || !isAssetField(field) || field.endsWith(".model") ||
+        picker.type !== "select-one" || picker.disabled || picker.getAttribute("readonly") !== null ||
+        picker.closest?.("fieldset[disabled], [inert], [hidden]")) continue;
+    const group = document.createElement("span");
+    group.className = "asset-prompt-group";
+    const control = document.createElement("textarea");
+    control.id = "pi-asset-prompt-" + controls.size;
+    control.setAttribute("name", name);
+    control.setAttribute("data-asset-prompt-for", field);
+    const label = document.createElement("label");
+    label.htmlFor = control.id;
+    label.textContent = t("assetPrompt");
+    group.append(label, control);
+    (save.closest(".field-save-group") ?? save).after(group);
+    controls.set(name, { control, label });
+  }
+  for (const [name, prompt] of controls) {
+    if (!prompt) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-generate-asset", name.slice(ART_PROMPT_PREFIX.length));
+    button.textContent = t("generateAsset");
+    button.addEventListener("click", () => submitAssetPrompt(name));
+    prompt.control.after(button);
+    artPrompts.set(name, { ...prompt, button });
+  }
+}
+
+function rememberAssetPrompt(control) {
+  const name = control.getAttribute("name");
+  if (artPrompts.get(name)?.control !== control) return false;
+  const drafts = artPromptDrafts.get(shownSibling) ?? new Map();
+  drafts.set(name, control.value);
+  artPromptDrafts.set(shownSibling, drafts);
+  return true;
 }
 
 function fieldValue(control) {
@@ -475,7 +541,7 @@ function readControls() {
   const values = {};
   page.querySelectorAll(CONTROL_SELECTOR).forEach((element) => {
     const name = element.getAttribute("name");
-    if (!name || name === PAGE_FEEDBACK_CONTROL || isFieldControl(element, name)) return;
+    if (!name || name === PAGE_FEEDBACK_CONTROL || isAssetPromptControl(element, name) || isFieldControl(element, name)) return;
     if (element.type === "checkbox" || element.type === "radio") {
       if (element.checked) values[name] = element.value || "on";
       else if (!(name in values)) values[name] = "";
@@ -615,6 +681,11 @@ function updateBar() {
   footerSendButton.disabled = saveButton.disabled;
   pageFeedbackNote.readOnly = saveButton.disabled;
   for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
+  const pendingArt = artPrompts.size && sentArtFeedback ? pendingAssetFeedback() : "";
+  for (const [name, { control, button }] of artPrompts) {
+    button.disabled = saveButton.disabled || !control.value.trim() ||
+      pendingArt !== "" && pendingArt === sentArtFeedback && pendingArt === artFeedbackKey(name, control.value);
+  }
   removeButton.hidden = selectedId === null;
 }
 
@@ -796,9 +867,13 @@ function refreshEditedField(control) {
   if (item?.control === control) refreshFieldSaveButton(item);
 }
 
-page.addEventListener("input", (event) => refreshEditedField(event.target));
+page.addEventListener("input", (event) => {
+  if (rememberAssetPrompt(event.target)) updateBar();
+  else refreshEditedField(event.target);
+});
 
 page.addEventListener("change", (event) => {
+  if (rememberAssetPrompt(event.target)) { updateBar(); return; }
   refreshEditedField(event.target);
   if (isAssetField(event.target.getAttribute("name"))) refreshAssetPreviews();
   updateBar();
@@ -896,13 +971,46 @@ async function saveField(field) {
   }
 }
 
-async function submitFeedback() {
-  if (saving) return;
-  if (sentFieldId && readFieldEdits(source).request?.id === sentFieldId) { say("fieldPending"); return; }
+function canSubmitFeedback() {
+  if (saving || page.inert) return false;
+  if (sentFieldId && readFieldEdits(source).request?.id === sentFieldId) { say("fieldPending"); return false; }
   if (!writable) {
     say("readOnly");
-    return;
+    return false;
   }
+  return true;
+}
+
+function artFeedbackKey(name, value, sourcePage = shownSibling) {
+  return JSON.stringify([sourcePage, name, value]);
+}
+
+function pendingAssetFeedback() {
+  if (!BLOCK_RE.test(source)) return "";
+  const block = readBlock(source);
+  const entries = Object.entries(block.controls);
+  if (block.comments.length || entries.length !== 1) return "";
+  const [[name, value]] = entries;
+  return name.startsWith(ART_PROMPT_PREFIX) && typeof value === "string"
+    ? artFeedbackKey(name, value, block.sourcePage || "") : "";
+}
+
+async function submitAssetPrompt(name) {
+  if (!canSubmitFeedback()) return;
+  const prompt = artPrompts.get(name);
+  if (!prompt?.control.value.trim()) return;
+  rememberAssetPrompt(prompt.control);
+  const value = prompt.control.value;
+  const key = artFeedbackKey(name, value);
+  const retry = pendingAssetFeedback() === key;
+  if (retry ? key === sentArtFeedback : BLOCK_RE.test(source)) { say("assetFeedbackPending"); return; }
+  if (!retry) sentArtFeedback = "";
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }, shownSibling), key);
+}
+
+async function submitFeedback() {
+  if (!canSubmitFeedback()) return;
+  if (pendingAssetFeedback()) { say("assetFeedbackPending"); return; }
   const controls = readControls();
   if (BLOCK_RE.test(source) && (readBlock(source).sourcePage || "") !== shownSibling) {
     say("pendingPage");
@@ -912,46 +1020,54 @@ async function submitFeedback() {
     say("empty");
     return;
   }
+  const next = withBlock(source, comments, controls, shownSibling);
+  await writeFeedback(next, "", controls);
+}
+
+async function writeFeedback(next, artKey, controls) {
   saving = true;
   updateBar();
   say("sending");
-  const next = withBlock(source, comments, controls, shownSibling);
-  if (next !== feedbackToSend) {
-    if (shownSibling) {
-      const current = await request("editor:readFile", { path: shownSibling });
-      if (current?.type !== "editor:fileContent" || staleSibling(current) || BLOCK_RE.test(current.data)) {
-        saving = false;
-        updateBar();
-        if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
-        else say(staleSibling(current) ? "conflict" : "pendingPage");
+  try {
+    if (next !== feedbackToSend && (!artKey || next !== source)) {
+      if (shownSibling) {
+        const current = await request("editor:readFile", { path: shownSibling });
+        if (current?.type !== "editor:fileContent" || staleSibling(current) || BLOCK_RE.test(current.data)) {
+          if (current?.type !== "editor:fileContent") sayError(READ_ERROR_TEXT, "readUnknown", current?.code ?? "READ_FAILED");
+          else say(staleSibling(current) ? "conflict" : "pendingPage");
+          return;
+        }
+      }
+      const result = await request("editor:save", { data: next, baseRevision: revision });
+      if (result?.type !== "editor:saved") {
+        sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
         return;
       }
+      revision = result.revision;
+      source = next;
+      if (!artKey) {
+        baseline = controls;
+        baselineComments = JSON.stringify(comments);
+      }
+      savedSinceLoad = true;
+      feedbackToSend = next;
     }
-    const result = await request("editor:save", { data: next, baseRevision: revision });
-    if (result?.type !== "editor:saved") {
-      sayError(SAVE_ERROR_TEXT, "saveUnknown", result?.code ?? "SAVE_FAILED");
-      saving = false;
-      updateBar();
-      return;
+    say("notifying");
+    const text = pagePath ? `/page-annotated ${JSON.stringify(pagePath)}` : "/page-annotated";
+    const sent = await request("editor:sendPrompt", { text });
+    if (sent?.type === "editor:sent") {
+      feedbackToSend = null;
+      if (artKey) sentArtFeedback = artKey;
+      say(artKey ? "assetFeedbackSent" : "sent");
+    } else if (artKey) {
+      say("assetFeedbackFailed", { code: sent?.code ?? "NO_REPLY" });
+    } else {
+      sayError(SEND_ERROR_TEXT, "sendUnknown", sent?.code ?? "NO_REPLY");
     }
-    revision = result.revision;
-    source = next;
-    baseline = controls;
-    baselineComments = JSON.stringify(comments);
-    savedSinceLoad = true;
-    feedbackToSend = next;
+  } finally {
+    saving = false;
+    updateBar();
   }
-  say("notifying");
-  const text = pagePath ? `/page-annotated ${JSON.stringify(pagePath)}` : "/page-annotated";
-  const sent = await request("editor:sendPrompt", { text });
-  if (sent?.type === "editor:sent") {
-    feedbackToSend = null;
-    say("sent");
-  } else {
-    sayError(SEND_ERROR_TEXT, "sendUnknown", sent?.code ?? "NO_REPLY");
-  }
-  saving = false;
-  updateBar();
 }
 
 saveButton.addEventListener("click", submitFeedback);
@@ -985,6 +1101,10 @@ function updateLanguage(language) {
   renderPromptLabel();
   renderSaveTitle();
   for (const { button } of boundFields.values()) labelSaveField(button);
+  for (const { label, button } of artPrompts.values()) {
+    if (label) label.textContent = t("assetPrompt");
+    button.textContent = t("generateAsset");
+  }
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
   for (const mark of page.querySelectorAll("mark[data-comment]")) {
     const comment = byId.get(mark.dataset.comment);
@@ -1003,6 +1123,8 @@ window.addEventListener("message", (event) => {
     canApply = data.canApply === true;
     pagePath = typeof data.file?.path === "string" ? data.file.path : "";
     sentFieldId = null;
+    sentArtFeedback = "";
+    artPromptDrafts.clear();
     setTheme(data);
     updateLanguage(data.language);
     renderSaveTitle();

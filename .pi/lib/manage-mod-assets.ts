@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room";
 import { es3Document } from "./es3-document";
@@ -10,11 +10,13 @@ import { pngInfo, preparePng } from "./mod-asset-image";
 import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent, projectTree } from "./native-project";
 import { object } from "./room-design";
 
+// Older internal callers still pass the hash returned by preview.
+type ImageSource = { sourcePath: string; candidate?: never } | { candidate: string; sourcePath?: never };
 type Operation =
   | { action: "list"; type?: number; key?: string }
   | { action: "preview"; sourcePath: string }
-  | { action: "replace"; type: number; key: string; expectedHash: string; candidate: string }
-  | { action: "register"; type: number; key: string; candidate: string }
+  | ({ action: "replace"; type: number; key: string; expectedHash?: string } & ImageSource)
+  | ({ action: "register"; type: number; key: string } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
 const registryFile = `${configDir}/InternalConfigure.txt`;
 const blankRegistry = '{"ResourceReferenceConfigure":{"__type":"ResourceReferenceConfigure,Assembly-CSharp","value":{}}}';
@@ -96,7 +98,7 @@ async function optionalBytes(file: string) {
 }
 
 async function previewFile(parent: string, hash: string, create: boolean) {
-  if (!hashPattern.test(hash)) throw new Error("ASSET_PREVIEW_INVALID: Use the candidate supplied by the preview operation.");
+  if (!hashPattern.test(hash)) throw new Error("ASSET_PREVIEW_INVALID: Use the previewPath returned by preview in this mod.");
   const dir = join(parent, ".preview");
   try {
     if (!(await lstat(dir)).isDirectory()) throw new Error("ASSET_PREVIEW_INVALID: .preview must be a real directory.");
@@ -113,6 +115,25 @@ async function previewFile(parent: string, hash: string, create: boolean) {
     if (!notFound(error) || !create) throw error;
   }
   return file;
+}
+
+async function imageForWrite(cwd: string, parent: string, source: ImageSource, signal?: AbortSignal) {
+  let hash = source.candidate;
+  if (source.sourcePath !== undefined) {
+    if (hash !== undefined || !source.sourcePath?.trim())
+      throw new Error("ASSET_SOURCE_INVALID: Provide one image sourcePath.");
+    const file = resolve(cwd, source.sourcePath);
+    const match = /^asset-candidate-([a-f0-9]{64})\.png$/i.exec(basename(file));
+    if (!match || basename(dirname(file)).toLowerCase() !== ".preview") return preparePng(file, signal);
+    hash = match[1].toLowerCase();
+    // The bound parent is canonical, but cwd may use a Windows short name.
+    if (relative(join(parent, ".preview"), await realpath(dirname(file))) !== "")
+      throw new Error("ASSET_PREVIEW_INVALID: Use the previewPath returned by preview in this mod.");
+  }
+  if (!hash) throw new Error("ASSET_SOURCE_INVALID: Provide one image sourcePath.");
+  const bytes = await readFile(await previewFile(parent, hash, false), { signal });
+  if (digest(bytes) !== hash) throw new Error("ASSET_PREVIEW_CONFLICT: The confirmed preview changed.");
+  return { bytes, ...pngInfo(bytes), converted: false };
 }
 
 async function applyDefaultCover(root: string, moduleKey: string, signal?: AbortSignal) {
@@ -188,29 +209,28 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
       return { assets };
     }
     if (!textureTypes.includes(request.type)) throw new Error("ASSET_TYPE_INVALID: Use a supported texture resource type.");
-    const bytes = await readFile(await previewFile(parent, request.candidate, false));
-    if (digest(bytes) !== request.candidate) throw new Error("ASSET_PREVIEW_CONFLICT: The confirmed preview changed.");
-    const dimensions = pngInfo(bytes);
-    let writes: Write[], target: string;
+    let target: string, original: Buffer | undefined, registration: Write | undefined;
     if (request.action === "replace") {
       const row = all.find(row => row.type === request.type && row.key === request.key);
       if (!row || !paths.has(row.file)) throw new Error("ASSET_NOT_FOUND: No local registered PNG was found for the requested type and key.");
       if (repeated.has(assetId(row.type, row.key))) throw new Error("ASSET_REGISTRY_INVALID: The resource key has duplicate registrations.");
       target = row.file;
-      const file = join(root, target);
-      const original = await readFile(file);
-      if (digest(original) !== request.expectedHash) throw new Error("ASSET_CHANGED: The target PNG changed since it was inspected.");
-      writes = [{ file, bytes, previous: original }];
+      original = await readFile(join(root, target));
+      if (request.expectedHash !== undefined && digest(original) !== request.expectedHash)
+        throw new Error("ASSET_CHANGED: The target PNG changed since it was inspected.");
     } else {
       if (!isSafeSegment(request.key)) throw new Error("ASSET_KEY_INVALID: Select a key that can also be used as a file name.");
       const added = addRegistration(registry, request.type, request.key);
       target = added.file;
       if ([...paths].some(file => file.toLowerCase() === target.toLowerCase()))
         throw new Error("ASSET_EXISTS: The PNG path is already in use.");
-      writes = [{ file: join(root, target), bytes }, { file: registryPath, previous, bytes: added.bytes }];
+      registration = { file: registryPath, previous, bytes: added.bytes };
     }
+    const { bytes, ...dimensions } = await imageForWrite(cwd, parent, request, signal);
+    const writes: Write[] = [{ file: join(root, target), bytes, previous: original }];
+    if (registration) writes.push(registration);
     await applyWrites(writes, signal);
-    return { file: target, type: request.type, key: request.key, hash: request.candidate, ...dimensions };
+    return { file: target, type: request.type, key: request.key, hash: digest(bytes), ...dimensions };
   } finally {
     if (request.action !== "list") await rmdir(lock);
   }

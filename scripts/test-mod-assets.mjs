@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -125,6 +126,83 @@ for (const example of ["tailor", "map"]) test(`asset list, replace, and registra
   assert.deepEqual(await read(location), consumer);
   for (const [file, bytes] of [["Config/InternalConfigure.txt", registry], [location, consumer], [texture, originalImage]])
     assert.deepEqual(await readOriginal(file), bytes);
+});
+
+async function projectFixture(t) {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-path-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir), resources = join(parent, base);
+  const registry = join(resources, "Config/InternalConfigure.txt");
+  const type = 1001, key = "Alice_Icon";
+  const target = join(resources, "Texture/ModAssets/1001/Alice_Icon.png");
+  await mkdir(dirname(registry), { recursive: true });
+  await write(cwd, "source.png", cover);
+  const run = (request, signal) => manageAssets(cwd, entries, { modDir, ...request }, signal);
+  const register = { action: "register", type, key, sourcePath: "source.png" };
+  return { cwd, parent, registry, target, run, register };
+}
+
+test("direct registration and replacement need no preview and keep the target path and registry", async t => {
+  const { cwd, parent, registry, target, run, register } = await projectFixture(t);
+  const result = await run(register);
+  assert.equal(result.hash, digest(cover));
+  assert.equal(result.converted, false);
+  assert.deepEqual(await readFile(target), cover);
+  const saved = await readFile(registry);
+  const rows = parseEs3(saved.toString()).ResourceReferenceConfigure.value.ResourceMap[1001];
+  assert.deepEqual(rows, [{ Key: register.key, Path: "Resources/Texture/ModAssets/1001/Alice_Icon", Ext: ".png" }]);
+  const alternate = await readFile(new URL("Texture/SceneTexture/OTS_SewingBasket.png", tailor));
+  const sourcePath = join(cwd, "新 头像.png");
+  await writeFile(sourcePath, alternate);
+  await assert.rejects(run({ ...register, sourcePath }), /ASSET_EXISTS/);
+  await assert.rejects(run({ ...register, key: "../bad" }), /ASSET_KEY_INVALID/);
+  const replace = { ...register, action: "replace", sourcePath };
+  await assert.rejects(run({ ...replace, key: "missing" }), /ASSET_NOT_FOUND/);
+  await assert.rejects(run({ ...replace, sourcePath: registry }), /IMAGE_CONVERSION_FAILED/);
+  assert.deepEqual(await readFile(target), cover);
+  const changed = await run(replace);
+  assert.equal(changed.file, result.file);
+  assert.equal(changed.hash, digest(alternate));
+  const restore = { ...register, action: "replace" };
+  await assert.rejects(run({ ...restore, expectedHash: result.hash }), /ASSET_CHANGED/);
+  assert.deepEqual(await readFile(target), alternate);
+  await run({ ...restore, expectedHash: changed.hash });
+  assert.deepEqual(await readFile(target), cover);
+  assert.deepEqual(await readFile(registry), saved);
+  assert.deepEqual(await readdir(parent), ["Project_Depersonal"]);
+});
+
+test("confirmed paths are bound to the mod and checked against the reviewed bytes", async t => {
+  const { cwd, registry, target, run, register } = await projectFixture(t);
+  const { previewPath, candidate } = await run({ action: "preview", sourcePath: register.sourcePath });
+  const confirmed = { ...register, sourcePath: previewPath };
+  await assert.rejects(run({ ...confirmed, candidate }), /ASSET_SOURCE_INVALID/);
+  await assert.rejects(run({ ...register, sourcePath: " " }), /ASSET_SOURCE_INVALID/);
+  const other = previewPath.replace(modDir, "your_mods/Other");
+  await write(cwd, other, cover);
+  await assert.rejects(run({ ...register, sourcePath: other }), /ASSET_PREVIEW_INVALID/);
+  await write(cwd, previewPath, await readFile(new URL("Texture/SceneTexture/OTS_SewingBasket.png", tailor)));
+  await assert.rejects(run(confirmed), /ASSET_PREVIEW_CONFLICT/);
+  assert.ok(!existsSync(registry) && !existsSync(target));
+  await write(cwd, previewPath, cover);
+  await write(cwd, register.sourcePath, "changed since review");
+  assert.equal((await run(confirmed)).hash, candidate);
+  assert.deepEqual(await readFile(target), cover);
+});
+
+test("cancelling after the PNG write rolls it back and releases the lock for retry", async t => {
+  const { parent, target, registry, register, run } = await projectFixture(t);
+  const controller = new AbortController();
+  const check = controller.signal.throwIfAborted.bind(controller.signal);
+  t.mock.method(controller.signal, "throwIfAborted", () => {
+    if (existsSync(target)) controller.abort();
+    check();
+  });
+  await assert.rejects(run(register, controller.signal), { name: "AbortError" });
+  assert.ok(controller.signal.aborted);
+  assert.ok(!existsSync(target) && !existsSync(registry) && !existsSync(join(parent, ".asset-edit.lock")));
+  await run(register);
+  assert.deepEqual(await readFile(target), cover);
 });
 
 test("new modules reuse the checked-in default cover and keep a supplied cover", async t => {

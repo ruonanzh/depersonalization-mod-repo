@@ -101,7 +101,16 @@ test("preview and register use exactly the same converted bytes without a system
   assert.deepEqual(await readdir(parent), [".preview"]);
   const project = join(parent, "Project_Depersonal");
   await mkdir(join(project, "Assets/Resources/Config"), { recursive: true });
-  const row = await action({ action: "register", type: 1001, key: "icon_new", candidate: preview.candidate });
+  const row = await action({ action: "register", type: 1001, key: "icon_new", sourcePath: preview.previewPath });
   assert.deepEqual(await readFile(join(project, row.file)), await readFile(join(dir, preview.previewPath)));
+  const direct = await action({ action: "register", type: 1001, key: "icon_direct", sourcePath: file });
+  assert.equal(direct.converted, true);
+  assert.equal(direct.hash, row.hash);
+  assert.deepEqual(await readFile(join(project, direct.file)), await readFile(join(dir, preview.previewPath)));
   assert.deepEqual(await readFile(file), webp);
+  await writeFile(file, rotatedJpeg());
+  const updated = await action({ action: "replace", type: 1001, key: "icon_direct", sourcePath: file });
+  assert.deepEqual([updated.width, updated.height, updated.converted], [8, 12, true]);
+  assert.deepEqual(await readFile(join(project, direct.file)), (await preparePng(file)).bytes);
+  assert.equal((await readdir(join(parent, ".preview"))).length, 1);
 });

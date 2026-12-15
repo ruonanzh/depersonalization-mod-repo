@@ -56,7 +56,7 @@ const callbacks = new Map();
 const outgoing = [];
 const previewUrls = new Map();
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
-const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readControls, readBlock, withBlock, siblingName,
+const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readControls, readBlock, readFieldEdits, withBlock, siblingName,
   syncFieldValues,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
@@ -79,7 +79,7 @@ const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls
     createElement: (tag) => {
       const listeners = new Map();
       const attributes = new Map();
-      return { tag, listeners, type: tag, value: "", children: [], following: [],
+      return { tag, listeners, type: tag, value: "", dataset: {}, children: [], following: [],
         closest: () => null,
         append(...nodes) { this.children.push(...nodes); },
         after(...nodes) { this.following.push(...nodes); },
@@ -602,6 +602,77 @@ await respond(moduleHTML, "cover-module-v1");
 assert.equal(cover.value, "cover-b", "a linked page uses the cover saved on the overview");
 assert.equal(imageAttributes.get("src"), pngB);
 
+// Reopen the original two-model page after saving a separate portrait on each.
+{
+  const field = "npc.900301.model", first = "NPC_900301", second = "NPC_900301_2";
+  const saved = {
+    [field]: second,
+    "npc.900301.copySource": "B", "npc.900301.copyTarget": second,
+    [`npc.900301.copySource.${first}`]: "A", [`npc.900301.copySource.${second}`]: "B",
+    [`roleModel.${first}.portrait`]: "cover-b", [`roleModel.${second}.portrait`]: "cover-a",
+  };
+  const placeholder = { value: first, dataset: { rolePrivate: "" }, hidden: true, disabled: true };
+  const select = {
+    ...makeField(field, "A"), type: "select-one",
+    options: [{ value: "A", dataset: { assetPreview: pngA } }, { value: "B", dataset: { assetPreview: pngB } }, placeholder],
+    get selectedOptions() { return this.options.filter(o => o.value === this.value); },
+    querySelector: () => placeholder, append(option) { this.options.push(option); },
+  };
+  const head = { setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; } };
+  const card = { dataset: { roleCard: field }, querySelector: selector => selector === "img[data-role-head]" ? head : null };
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] :
+    selector === "[data-role-card]" ? [card] :
+    selector === "template[data-role-icons]" ? [{ content: { querySelectorAll: () => coverChoices } }] : [];
+  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved }) + '</script>', "two-copies");
+  assert.equal(select.value, second);
+  assert.deepEqual(select.options.filter(o => !o.hidden && !o.disabled).map(o => o.value), ["A", "B", first, second]);
+  for (const [value, model, portrait] of [[first, pngA, pngB], [second, pngB, pngA], [first, pngA, pngB]]) {
+    select.value = value;
+    panel.listeners.get("change")({ target: select });
+    assert.equal(select.selectedOptions[0].dataset.assetPreview, model);
+    assert.equal(head.src, portrait);
+  }
+  saved[field] = first;
+  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved }) + '</script>', "first-copy");
+  go("role-model-900301.modpage.html");
+  const code = {}, missing = {};
+  const views = ["A", "B"].map(roleView => ({
+    dataset: { roleView }, hidden: true, remove() { this.removed = true; },
+    querySelector: selector => selector === "[data-role-code]" ? code : null,
+  }));
+  panel.querySelectorAll = selector => selector === "main[data-role-id]" ? [{
+    dataset: { roleId: "900301" }, querySelectorAll: () => views, querySelector: () => missing,
+  }] : [];
+  // The page reads its binding from the saved overview on disk.
+  await respond(originalPage, "model-detail");
+  assert.equal(missing.hidden, true);
+  assert.equal(views[0].hidden, false);
+  assert.equal(views[1].removed, true);
+  assert.equal(code.textContent, first);
+
+  // The agent regenerated both pages from the project but kept old field receipts.
+  const revision = "61dcabbeb981a913";
+  const receipt = { ...saved, [field + ".roleRevision"]: revision, "roleModel.A.portrait": "old",
+    "roleModel.A.portrait.roleRevision": revision, "npc.900301.name": "Ada" };
+  const readSaved = token => host.readFieldEdits(`<div data-role-revision="${token}"></div><script id="pi-field-edits">${JSON.stringify({ version: 1, saved: receipt })}</script>`).saved;
+  assert.equal(readSaved(revision)[field], first);
+  const refreshed = readSaved("2be9389583582e0f");
+  assert.equal(refreshed[field], undefined, "rebuilding a card must not restore its old model");
+  assert.equal(refreshed["roleModel.A.portrait"], undefined);
+  assert.equal(refreshed["npc.900301.name"], "Ada");
+  const generated = select.options.find(o => o.value === second);
+  generated.dataset = { rolePortrait: "roleModel.NPC_900301_2.portrait", headPreview: pngB, assetPreview: pngB };
+  select.value = second;
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] :
+    selector === "[data-role-card]" ? [card] : [];
+  message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/home.modpage.html" } });
+  await respond('<script id="pi-field-edits">' + JSON.stringify({ version: 1, saved: {
+    "npc.900301.copySource.NPC_900301_2": "B" } }) + '</script>', "regenerated");
+  assert.equal(head.src, pngB, "a regenerated option has its own portrait");
+}
+
 const overallFeedback = get("page-feedback-note");
 const footerSend = get("send-feedback");
 assert.equal(footerSend.listeners.get("click"), get("save").listeners.get("click"), "both send buttons share the same handler");
@@ -731,6 +802,39 @@ await respond(artHtml, "art-read-only-v1");
 assert.equal(firstPrompt.button.disabled, true);
 assert.equal(secondPrompt.button.disabled, true);
 
+// Old role pages lacked an empty option, or had a disabled one. Both must
+// support clearing a default portrait and picking it again after a save.
+for (const legacyEmpty of [false, true]) {
+  const name = "roleModel.Tailor.portrait";
+  const options = [{ value: "head-a", dataset: { assetPreview: pngA } }];
+  if (legacyEmpty) options.unshift({ value: "", disabled: true, dataset: { assetPreview: "" } });
+  const owner = { dataset: { roleId: "12", roleCurrent: "Tailor" },
+    querySelectorAll: selector => selector === "[data-role-view]" ? [view] : [], querySelector: () => null };
+  const select = { ...makeField(name, legacyEmpty ? "" : "head-a"), name, type: "select-one", options,
+    append(option) { options.push(option); }, closest: selector => selector === "main[data-role-id]" ? owner : null };
+  const view = { dataset: { roleView: "Tailor" },
+    querySelector: selector => selector === "select[data-role-picker]" ? select : null };
+  const preview = { ...coverImage, dataset: { assetField: name }, nextElementSibling: { tagName: "SPAN" } };
+  panel.querySelectorAll = selector => selector === "main[data-role-id]" ? [owner] :
+    selector.includes("input[name]") ? [select] : selector === "img[data-asset-field]" ? [preview] : [];
+  message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+  await respond(originalPage, "legacy-portrait");
+  assert.equal(options.filter(option => option.value === "" && !option.disabled).length, 1,
+    "the empty portrait option is available on old pages");
+  select.value = "";
+  panel.listeners.get("change")({ target: select });
+  assert.equal(preview.hidden, true);
+  assert.equal(imageAttributes.has("src"), false);
+  assert.equal(preview.nextElementSibling.textContent, "未配置");
+  assert.equal(dirty(select), String(!legacyEmpty));
+  host.syncFieldValues({ saved: { [name]: "" } });
+  assert.equal(dirty(select), "false");
+  select.value = "head-a";
+  panel.listeners.get("change")({ target: select });
+  assert.equal(dirty(select), "true");
+  assert.equal(imageAttributes.get("src"), pngA);
+}
+
 // The page supplies only the selectors. Check controls mounted next to each
 // save button, including the existing explicit prompt on one older card.
 const autoSlots = ["roleModel.NPC_900301.portrait", "partner.720103.portrait", "investigator.420.portrait",
@@ -807,6 +911,17 @@ message({ type: "editor:saved", revision: "art-auto-v4", requestId: portraitWrit
 await new Promise(setImmediate);
 message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await savePortrait;
+message({ type: "editor:fileChanged" });
+// Reusing a portrait on an older copy must not move its drafts to the latest copy.
+const portraitReceipt = {
+  version: 1,
+  saved: { "npc.900301.model": "NPC_900301", "npc.900301.copyTarget": "NPC_900301_2",
+    [autoSlots[0]]: "head-a", "roleModel.NPC_900301_2.portrait": "head-a" },
+  result: { id: fieldBlock(portraitWrite.data).request.id, status: "saved" },
+};
+await respond(portraitWrite.data.replace(/(<script[^>]*id="pi-field-edits"[^>]*>)[\s\S]*?(<\/script>)/,
+  (_, open, close) => open + JSON.stringify(portraitReceipt) + close), "art-auto-portrait-saved");
+assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value, "keep the active copy's draft");
 message({ type: "editor:fileChanged" });
 // The agent may clear a failed preview by emptying its controls but keep the script and sourcePage.
 const emptyEnvelope = '<script type="application/json" id="pi-page-feedback">' +
@@ -893,6 +1008,69 @@ assert.equal(clear.hidden, true);
 assert.equal(artBtn.disabled, false);
 assert.equal(ownImage.value, "https://example.org/corrected.png");
 assert.equal(prompts(npcPortrait)[0].value, autoPrompt.value);
+
+// An outstanding replacement outlives its old model picker. It must be
+// possible to clear it without switching back or losing the new drafts.
+const priorSlot = "roleModel.Model_NPC_050.portrait";
+const rolePage = "role-900301.modpage.html";
+const modelReceipt = '<script id="pi-field-edits">' +
+  JSON.stringify({ version: 1, saved: { "npc.900301.model": "NPC_900301" } }) + '</script>';
+const outstanding = host.withBlock(originalPage + modelReceipt, [], { ["assetSource." + priorSlot]: localPath }, rolePage);
+message({ type: "editor:init", writable: true, file: { path: "your_mods/Beacon/.preview/home.modpage.html" } });
+await respond(outstanding, "switch-home");
+await respond(originalPage, "switch-role");
+const previousBar = get("previous-asset");
+const clearPrevious = get("clear-previous-asset");
+assert.equal(previousBar?.hidden, false, "the previous model's request remains reachable after switching");
+assert.match(get("previous-asset-label").textContent, /Model_NPC_050/);
+assert.ok(!get("previous-asset-label").textContent.includes(localPath));
+const newPrompt = prompts(npcPortrait)[0];
+newPrompt.value = "New model draft";
+input(newPrompt);
+overallFeedback.value = "Do not clear this note";
+const newGenerate = mounted(npcPortrait.button).find(el => el.getAttribute("data-generate-asset") === autoSlots[0]);
+const beforeClear = outgoing.length;
+await newGenerate.listeners.get("click")();
+assert.equal(outgoing.length, beforeClear, "the new request must not silently overwrite the previous one");
+const clearOld = clearPrevious.listeners.get("click")();
+const clearOldWrite = outgoing.at(-1);
+assert.equal(clearOldWrite.type, "editor:save");
+assert.equal(clearOldWrite.baseRevision, "switch-home");
+assert.doesNotMatch(clearOldWrite.data, /pi-page-feedback/);
+assert.equal(fieldBlock(clearOldWrite.data).saved["npc.900301.model"], "NPC_900301");
+message({ type: "editor:saved", requestId: clearOldWrite.requestId, revision: "switch-cleared" });
+await clearOld;
+assert.equal(previousBar.hidden, true);
+assert.equal(overallFeedback.value, "Do not clear this note");
+assert.equal(newPrompt.value, "New model draft");
+const freshGeneration = newGenerate.listeners.get("click")();
+await respond(originalPage, "switch-role");
+const freshWrite = outgoing.at(-1);
+assert.equal(freshWrite.type, "editor:save");
+assert.deepEqual({ ...host.readBlock(freshWrite.data).controls }, { ["assetPrompt." + autoSlots[0]]: newPrompt.value });
+message({ type: "editor:saved", requestId: freshWrite.requestId, revision: "switch-generated" });
+await new Promise(setImmediate);
+message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
+await freshGeneration;
+assert.equal(previousBar.hidden, true, "the matching control already has its own clear action");
+const afterNew = outgoing.length;
+await clearPrevious.listeners.get("click")();
+assert.equal(outgoing.length, afterNew, "a stale clear action cannot delete the new request");
+
+// The entry page may not have any image controls. The request belongs to
+// the linked role page, and feedback with extra data is never safe to clear.
+overallFeedback.value = "";
+go("home.modpage.html");
+const roleSelectors = panel.querySelectorAll;
+panel.querySelectorAll = () => [];
+await respond(freshWrite.data, "switch-generated");
+assert.equal(previousBar.hidden, false);
+assert.ok(get("previous-asset-label").textContent.includes("role-900301"));
+assert.ok(get("previous-asset-label").textContent.includes(autoSlots[0]));
+message({ type: "editor:fileChanged" });
+await respond(freshWrite.data.replace('"comments": []', '"comments": [], "extra": 1'), "mixed");
+assert.equal(previousBar.hidden, true, "unrecognized feedback must not be cleared by the image action");
+panel.querySelectorAll = roleSelectors;
 
 message({ type: "editor:init", writable: false, file: { path: "reference/.preview/read-only.modpage.html" } });
 await respond(originalPage, "art-auto-read-only");

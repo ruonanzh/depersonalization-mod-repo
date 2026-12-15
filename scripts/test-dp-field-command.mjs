@@ -128,11 +128,11 @@ test("the appearance page saves the model default and isolates a private copy fr
   await writeFile(sibling, "<body>role</body>");
   let field = "roleModel.Model_NPC_050.portrait";
   const binding = { type: "custom", customType: "mod", data: { modPath: modDir } };
-  async function apply(expectedValue, newValue, extra = {}) {
+  async function apply(expectedValue, newValue, extra = {}, saved = {}) {
     const page = join(cwd, pagePath);
     const request = { id: "pick", ...(field.startsWith("roleModel.") ? { sourcePage: "role-model-900301.modpage.html" } : {}),
       changes: [{ field, expectedValue, newValue, ...extra }] };
-    await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request })}</script>`);
+    await writeFile(page, `<script type="application/json" id="pi-field-edits">${JSON.stringify({ version: 1, request, saved })}</script>`);
     await applyFieldPage(cwd, [binding], pagePath + " pick");
     return JSON.parse((await readFile(page, "utf8")).match(/>([^<]*)</)[1]);
   }
@@ -203,6 +203,59 @@ test("the appearance page saves the model default and isolates a private copy fr
   assert.equal((await apply("Model_NPC_050", "NPC_900301", { copyModel: true })).result.status, "error");
   assert.equal((await apply("Model_NPC_050", "NPC_900301")).result.status, "saved");
   assert.equal(await readFile(room, "utf8"), scene);
+
+  await t.test("clear only the default portrait and allow selecting again", async () => {
+    assert.equal((await apply("NPC_900301", "")).result.status, "error");
+    field = "roleModel.NPC_900301.portrait";
+    const scope = { characterId: 900301 };
+    assert.equal((await apply("head-b", "")).result.status, "error");
+    assert.equal((await apply("head-a", "", scope)).result.status, "error");
+    const cleared = await apply("head-b", "", scope);
+    assert.equal(cleared.result.status, "saved", cleared.result.message);
+    assert.equal(cleared.saved[field], "");
+    const readHeads = async () => parseEs3(await readFile(join(modelDir, "NPC_900301.txt"), "utf8")).Data.value.HeadIcons;
+    assert.deepEqual(await readHeads(), [expression]);
+    assert.equal((await apply("", "head-a", scope)).result.status, "saved");
+    assert.equal((await readHeads())[1].IconResference.Key, "head-a");
+    assert.deepEqual(await readFile(shared), saved);
+    assert.equal(await readFile(registry, "utf8"), JSON.stringify(content));
+  });
+
+  await t.test("clearing another shared appearance keeps the previous private model on both pages", async () => {
+    field = "npc.900302.model";
+    const second = { ...model, ModelName: "Second", HeadIcons: [{ Type: 0, IconResference: { ReferenceType: 1001, Key: "head-b" } }, expression] };
+    const secondRecord = JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: second } });
+    await writeFile(join(modelDir, "second.txt"), secondRecord);
+    await writeFile(join(config, "Game/Charator/900303.txt"), JSON.stringify({ Data: { __type: "MOD.CharacterData,Assembly-CSharp",
+      value: { ...original.Data.value, CharacterId: 900303, RoleModeName: "Second" } } }));
+    const previous = { "npc.900302.copySource": "Model_NPC_050", "npc.900302.copyTarget": "NPC_900302" };
+    const switched = await apply("NPC_900302", "Second", {}, previous);
+    assert.equal(switched.result.status, "saved", switched.result.message);
+    field = "roleModel.Second.portrait";
+    const next = await apply("head-b", "", { characterId: 900302, roleRevision: "61dcabbeb981a913" }, switched.saved);
+    assert.equal(next.result.status, "saved", next.result.message);
+    assert.equal(next.saved["npc.900302.model"], "NPC_900302_2");
+    assert.equal(next.saved["npc.900302.copySource.NPC_900302"], "Model_NPC_050");
+    assert.equal(next.saved["npc.900302.copySource.NPC_900302_2"], "Second");
+    assert.equal(next.saved["npc.900302.model.roleRevision"], "61dcabbeb981a913");
+    assert.equal(next.saved["roleModel.NPC_900302_2.portrait.roleRevision"], "61dcabbeb981a913");
+    assert.match(await readFile(sibling, "utf8"), /"npc\.900302\.copySource\.NPC_900302_2":"Second"/);
+    assert.deepEqual(parseEs3(await readFile(join(modelDir, "NPC_900302_2.txt"), "utf8")).Data.value.HeadIcons, [expression]);
+    assert.equal(await readFile(join(modelDir, "second.txt"), "utf8"), secondRecord);
+    field = "npc.900302.model";
+    assert.equal((await apply("NPC_900302_2", "NPC_900302", {}, next.saved)).result.status, "saved");
+  });
+
+  await t.test("regenerating the page includes all private appearances belonging to this NPC", async () => {
+    const { roleModelPage } = await import("../tools/role-model-page.mjs");
+    for (const ModelName of ["NPC_900302_3", "NPC_900302_10", "NPC_9003020_3", "NPC_900302_other"]) {
+      await writeFile(join(modelDir, ModelName + ".txt"), JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: { ...model, ModelName } } }));
+    }
+    const { card, html } = await roleModelPage(other, undefined);
+    assert.match(card, /value="NPC_900302_3"/);
+    assert.match(html, /roleModel\.NPC_900302_10\.portrait/);
+    assert.doesNotMatch(card, /NPC_9003020_3|NPC_900302_other/);
+  });
 });
 
 test("the local page command commits validated NPC text and receipts without rewriting the rest of the page", async t => {

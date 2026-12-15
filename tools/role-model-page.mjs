@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
@@ -71,18 +72,25 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
   const row = read(record)?.Data?.value;
   const config = resolve(dirname(record), "../..");
   const privateKey = "NPC_" + row?.CharacterId;
-  const copies = tableFiles(join(config, "Game/RoleModel")).some(file => read(file)?.Data?.value?.ModelName === privateKey);
-  const art = await characterArt(record, game, undefined, portraits, copies ? [...models, privateKey] : models);
+  const privateModels = tableFiles(join(config, "Game/RoleModel"))
+    .map(file => read(file)?.Data?.value?.ModelName)
+    .filter(key => key === privateKey || (typeof key === "string" && key.startsWith(privateKey + "_") &&
+      /^(?:[2-9]|[1-9]\d+)$/.test(key.slice(privateKey.length + 1))));
+  const copies = privateModels.includes(privateKey);
+  const art = await characterArt(record, game, undefined, portraits, [...models, ...privateModels]);
   if (art.kind !== "npc") throw new Error("INVALID_NPC_RECORD");
   const id = art.id, field = `npc.${id}.model`, current = art.model.key || "";
   const filename = `role-model-${id}.modpage.html`;
   if (entry === filename) throw new Error("PAGE_PATH_INVALID");
   const { users, rooms } = usage(config);
   const options = art.modelOptions;
+  // The card and its linked page share one snapshot of the project's appearance choices.
+  const revision = createHash("sha256").update(JSON.stringify([id, current,
+    options.map(o => [o.model.key, o.portrait.key])])).digest("hex").slice(0, 16);
   const choices = art.portraitOptions.map(p => `<option value="${esc(p.key)}" data-asset-preview="${image(p)}">${esc(p.key)}（${source(p)}）</option>`).join("");
   const currentKnown = options.some(o => o.model.key === current);
   const different = rooms.filter(r => r.id === id && r.ref !== "" && r.ref !== current);
-  const card = `<style>${cardStyles}</style><div class="rm-card" data-role-card="${field}">
+  const card = `<style>${cardStyles}</style><div class="rm-card" data-role-card="${field}" data-role-revision="${revision}">
     <div class="rm-pair"><div><div class="rm-thumb">${img(art.portrait, "默认头像", "data-role-head")}<span>暂无头像</span></div>默认头像</div>
     <div><div class="rm-thumb">${img(art.model, "场内形象", `data-asset-field="${field}"`)}<span>暂无预览</span></div>场内形象</div></div>
     <label>角色外观 <select name="${field}" data-field-binding>
@@ -101,9 +109,10 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     const writable = model.source === "project";
     const people = users.filter(u => u.model === model.key).map(u => u.name);
     const uses = rooms.filter(r => r.model === model.key).map(r => r.label);
-    const all = [portrait, ...art.portraitOptions.filter(p => p.key !== portrait.key)];
+    const all = [portrait, ...art.portraitOptions.filter(p => p.key !== portrait.key)].filter(p => p.key);
     const picker = `<select data-role-picker aria-label="默认头像" name="${esc(o.field)}" data-field-binding>
-      ${all.map((p,i) => `<option value="${esc(p.key)}" data-asset-preview="${image(p)}" ${i ? "" : "selected"} ${p.key ? "" : "disabled"}>${p.key ? esc(p.key) + "（" + source(p) + "）" : "未配置"}</option>`).join("")}</select>`;
+      <option value="" data-asset-preview=""${portrait.key ? "" : " selected"}>未配置</option>
+      ${all.map(p => `<option value="${esc(p.key)}" data-asset-preview="${image(p)}"${p.key === portrait.key ? " selected" : ""}>${esc(p.key)}（${source(p)}）</option>`).join("")}</select>`;
     return `<section data-role-view="${esc(model.key)}" ${model.key === current ? "" : "hidden"}>
       <header><small>角色外观　/　<span data-role-origin>${writable ? "工程" : "游戏 · 只读"}</span></small>
       <h1 data-role-name>${esc(art.name)}</h1><code data-role-code>${esc(model.key)}</code></header>
@@ -123,7 +132,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
   }
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>${esc(art.name)} · 角色外观</title><style>${styles}</style></head>
-    <body><main class="rm-page" data-role-id="${id}" data-role-copy-field="roleModel.${privateKey}.portrait" data-role-current="${esc(current)}" data-role-usage="${esc(JSON.stringify({ users, rooms }))}">
+    <body><main class="rm-page" data-role-id="${id}" data-role-revision="${revision}" data-role-copy-field="roleModel.${privateKey}.portrait" data-role-current="${esc(current)}" data-role-usage="${esc(JSON.stringify({ users, rooms }))}">
     <a href="${esc(encodeURIComponent(entry))}">← 返回人物资料</a>
     ${options.map(panel).join("")}<p data-role-missing ${currentKnown ? "hidden" : ""}>无法读取当前外观。请返回人物资料，选择已有外观并保存。</p>
     </main></body></html>`;

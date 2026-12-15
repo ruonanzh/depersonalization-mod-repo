@@ -211,6 +211,21 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
         throw new Error(validation + ": PARTIAL\n" + report.warnings.join("\n"));
       const { request: _applied, ...data } = state.data;
       const updated = Object.fromEntries(plan.changes.map(change => [change.field, change.after]));
+      // Older receipts only identify the latest copy. Save that pair before replacing it.
+      if (role) {
+        const revision = object(state.changes[0])?.roleRevision;
+        for (const field of Object.keys(updated)) {
+          if (isRoleField(field) && typeof revision === "string" && /^[0-9a-f]{16}$/.test(revision))
+            updated[field + ".roleRevision"] = revision;
+          const id = /^npc\.(\d+)\.copySource$/.exec(field)?.[1];
+          if (!id) continue;
+          const target = `npc.${id}.copyTarget`;
+          const prior = state.saved[target] || "NPC_" + id;
+          if (typeof state.saved[field] === "string") updated[field + "." + prior] = state.saved[field];
+          updated[target] ??= "NPC_" + id;
+          updated[field + "." + updated[target]] = updated[field];
+        }
+      }
       if (state.sourcePage !== undefined) plan.writes.push(await siblingReceipt(preview, state.sourcePage, updated));
       const saved = { ...state.saved, ...updated };
       const bytes = state.encode({ ...data, saved, result: { id, status: "saved", overrides: plan.overrides } });

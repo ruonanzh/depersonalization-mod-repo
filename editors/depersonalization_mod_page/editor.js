@@ -21,6 +21,10 @@ const count = document.getElementById("count");
 const saveButton = document.getElementById("save");
 const footerSendButton = document.getElementById("send-feedback");
 const pageFeedbackNote = document.getElementById("page-feedback-note");
+const previousAsset = document.getElementById("previous-asset");
+const previousAssetLabel = document.getElementById("previous-asset-label");
+const clearPreviousAsset = document.getElementById("clear-previous-asset");
+const clearRequestKeys = new WeakMap();
 const removeButton = document.getElementById("remove");
 const reloadButton = document.getElementById("reload");
 const page = document.getElementById("page");
@@ -114,6 +118,7 @@ function reloadFromDisk(reason) {
 }
 
 reloadButton.addEventListener("click", () => reloadFromDisk("manual"));
+clearPreviousAsset.addEventListener("click", () => clearAssetFeedback(clearPreviousAsset));
 
 /* ---------- Read and write the file ---------- */
 
@@ -133,21 +138,25 @@ function readBlock(content) {
   }
 }
 
-function hasPendingFeedback(content) {
+function feedbackForWrite(content) {
   const match = content.match(BLOCK_RE);
-  if (!match) return false;
-  // Removing the last image request can leave an empty envelope with its old sourcePage.
-  // Protect malformed or unfamiliar feedback rather than overwriting it.
+  if (!match) return { comments: [], controls: {} };
+  // Unknown data must not be cleared or superseded by an image request.
   try {
     const data = JSON.parse(match[1]);
-    return data?.version !== 1 ||
-      Object.keys(data).some(key => !["version", "sourcePage", "comments", "controls"].includes(key)) ||
-      !Array.isArray(data.comments) || data.comments.length > 0 ||
-      !data.controls || typeof data.controls !== "object" || Array.isArray(data.controls) ||
-      Object.keys(data.controls).length > 0;
+    if (data?.version !== 1 ||
+        Object.keys(data).some(key => !["version", "sourcePage", "comments", "controls"].includes(key)) ||
+        ("sourcePage" in data && typeof data.sourcePage !== "string") || !Array.isArray(data.comments) ||
+        !data.controls || typeof data.controls !== "object" || Array.isArray(data.controls)) return null;
+    return data;
   } catch {
-    return true;
+    return null;
   }
+}
+
+function hasPendingFeedback(content) {
+  const data = feedbackForWrite(content);
+  return !data || data.comments.length > 0 || Object.keys(data.controls).length > 0;
 }
 
 function withBlock(content, nextComments, controls, sourcePage = "") {
@@ -164,7 +173,18 @@ function withBlock(content, nextComments, controls, sourcePage = "") {
 function readFieldEdits(content) {
   try {
     const block = JSON.parse(content.match(FIELD_BLOCK_RE)?.[1] ?? "null");
-    if (block?.version === 1 && block.saved && typeof block.saved === "object") return block;
+    if (block?.version === 1 && block.saved && typeof block.saved === "object") {
+      // A regenerated card already reflects the project, even if the agent retained its old receipt.
+      for (const field of Object.keys(block.saved)) {
+        const revision = block.saved[field + ".roleRevision"];
+        if (revision && (/^npc\.\d+\.model$/.test(field) || ROLE_PORTRAIT.test(field)) &&
+            !content.includes(`data-role-revision="${revision}"`)) {
+          delete block.saved[field];
+          delete block.saved[field + ".roleRevision"];
+        }
+      }
+      return block;
+    }
   } catch {
     // Ignore malformed data in a generated page.
   }
@@ -403,7 +423,7 @@ function mountImageSource(target, anchor, prompt) {
   const clear = document.createElement("button");
   clear.type = "button";
   clear.setAttribute("data-clear-asset", target);
-  clear.addEventListener("click", () => clearAssetFeedback(target));
+  clear.addEventListener("click", () => clearAssetFeedback(clear));
   const entry = { label, control, pick, button, hint, prompt, clear };
   labelImageSource(entry);
   artPrompts.set(name, entry);
@@ -576,6 +596,18 @@ function setAssetPreview(image, url) {
   }
 }
 
+function roleCopies(saved, field) {
+  const prefix = field.replace(/\.model$/, ".copySource");
+  const copies = new Map();
+  for (const key of Object.keys(saved)) {
+    if (key.startsWith(prefix + ".") && saved[key]) copies.set(key.slice(prefix.length + 1), saved[key]);
+  }
+  // Old pages record only the latest pair. Manual copies had no explicit target.
+  const target = saved[field.replace(/\.model$/, ".copyTarget")] || "NPC_" + field.split(".")[1];
+  if (saved[prefix] && !copies.has(target)) copies.set(target, saved[prefix]);
+  return copies;
+}
+
 // Only mount controls for the model selected in the saved NPC record.
 // Detached alternatives must never contribute prompts or submitted values.
 function mountRolePage(saved) {
@@ -584,11 +616,16 @@ function mountRolePage(saved) {
     if (!id) continue;
     const field = `npc.${id}.model`;
     const key = saved[field] ?? container.dataset.roleCurrent;
-    const privateKey = saved[`npc.${id}.copyTarget`] || "NPC_" + id;
-    const from = key === privateKey && saved[`npc.${id}.copySource`];
+    const copies = roleCopies(saved, field);
     const panels = [...container.querySelectorAll("[data-role-view]")];
-    const panel = panels.find(el => el.dataset.roleView === key) ||
-      (from && panels.find(el => el.dataset.roleView === from));
+    let model = key;
+    let panel = panels.find(el => el.dataset.roleView === model);
+    while (!panel && copies.has(model)) {
+      const from = copies.get(model);
+      copies.delete(model);
+      model = from;
+      panel = panels.find(el => el.dataset.roleView === model);
+    }
     for (const item of panels) if (item !== panel) item.remove();
     const missing = container.querySelector("[data-role-missing]");
     if (missing) missing.hidden = !!panel;
@@ -619,8 +656,19 @@ function mountRolePage(saved) {
       const preview = panel.querySelector("img[data-asset-field]");
       if (preview) preview.dataset.assetField = binding;
     }
-    // Another NPC sharing this model can have a different set of suggested portraits.
     const control = panel.querySelector("select[data-role-picker]");
+    // Older role pages omitted the empty choice or disabled it as a placeholder.
+    if (control && writable) {
+      const empty = Array.from(control.options).find(option => option.value === "");
+      if (empty) empty.disabled = false;
+      else {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "未配置";
+        control.append(option);
+      }
+    }
+    // Another NPC sharing this model can have a different set of suggested portraits.
     const chosen = control && saved[control.name];
     if (chosen && !Array.from(control.options).some(option => option.value === chosen)) {
       const doc = new DOMParser().parseFromString(source, "text/html");
@@ -675,24 +723,26 @@ function refreshRoleCards() {
     const item = boundFields.get(field);
     if (!item) continue;
     const select = item.control;
-    const options = Array.from(select.options);
-    let clone = select.querySelector("[data-role-private]");
-    const from = savedAssetFields[field.replace(/\.model$/, ".copySource")];
-    const target = savedAssetFields[field.replace(/\.model$/, ".copyTarget")];
-    const original = options.find(option => option.value === from);
-    if (original && target && !options.some(option => option.value === target)) {
-      clone = document.createElement("option");
-      clone.value = target;
-      clone.textContent = target + "（独立外观）";
-      clone.dataset.rolePrivate = "";
-      select.append(clone);
-    }
-    if (target) clone = Array.from(select.options).find(option => option.value === target);
-    if (clone && original) {
+    const options = new Map(Array.from(select.options, option => [option.value, option]));
+    const copies = roleCopies(savedAssetFields, field);
+    for (const [target, from] of copies) {
+      const original = options.get(from);
+      if (!original) continue;
+      let clone = options.get(target);
+      // A regenerated page already contains the private model's own previews.
+      if (clone?.dataset.rolePortrait && clone.dataset.rolePrivate === undefined) continue;
+      if (!clone) {
+        clone = document.createElement("option");
+        clone.value = target;
+        clone.textContent = target + "（独立外观）";
+        clone.dataset.rolePrivate = "";
+        select.append(clone);
+        options.set(target, clone);
+      }
       clone.hidden = clone.disabled = false;
       clone.dataset.assetPreview = original.dataset.assetPreview || "";
       clone.dataset.headPreview = original.dataset.headPreview || "";
-      clone.dataset.rolePortrait = "roleModel." + clone.value + ".portrait";
+      clone.dataset.rolePortrait = "roleModel." + encodeURIComponent(clone.value) + ".portrait";
       if (item.expectedValue === clone.value && item.renderedValue !== clone.value) {
         select.value = item.renderedValue = clone.value;
         refreshFieldSaveButton(item);
@@ -701,7 +751,8 @@ function refreshRoleCards() {
     const option = select.selectedOptions[0];
     const button = card.querySelector("[data-role-copy]");
     if (button) {
-      button.hidden = !!from;
+      const clone = select.querySelector("[data-role-private]");
+      button.hidden = copies.size > 0;
       button.disabled = !writable || !clone || !option?.dataset.rolePortrait || item.expectedValue !== select.value;
       button.onclick = () => {
         if (saving || page.inert || button.disabled) return;
@@ -729,6 +780,9 @@ function refreshAssetPreviews() {
     if (control?.type === "select-one") {
       const option = Array.from(control.options).find(candidate => candidate.value === control.value);
       setAssetPreview(image, option?.dataset.assetPreview);
+      if (ROLE_PORTRAIT.test(field) && image.hidden && image.nextElementSibling?.tagName === "SPAN") {
+        image.nextElementSibling.textContent = option?.value === "" ? "未配置" : "暂无预览";
+      }
     } else if (typeof savedAssetFields[field] === "string") {
       const option = Array.from(readOnlyOptions.get(field) ?? []).find(candidate => candidate.value === savedAssetFields[field]);
       setAssetPreview(image, option?.dataset.assetPreview);
@@ -911,6 +965,12 @@ function renderCount() {
   });
 }
 
+function bindAssetClear(button, pending) {
+  button.hidden = !pending;
+  button.disabled = saveButton.disabled;
+  clearRequestKeys.set(button, pending?.key);
+}
+
 function updateBar() {
   renderCount();
   // Keep the button enabled for empty feedback unless the file is read-only.
@@ -918,12 +978,17 @@ function updateBar() {
   footerSendButton.disabled = saveButton.disabled;
   pageFeedbackNote.readOnly = saveButton.disabled;
   for (const { button } of boundFields.values()) button.disabled = saveButton.disabled;
-  const pendingArt = artPrompts.size ? pendingAssetFeedback() : null;
+  const pendingArt = pendingAssetFeedback();
+  const localClear = pendingArt?.page === shownSibling && artPrompts.get(ART_SOURCE_PREFIX + pendingArt.target)?.clear;
+  // Switching models can remove the only control for a request stored on the entry page.
+  const previous = writable && !localClear && pendingArt;
+  previousAsset.hidden = !previous;
+  bindAssetClear(clearPreviousAsset, previous);
+  previousAssetLabel.textContent = previous
+    ? [t(previous.action), previous.page.replace(/\.modpage\.html$/i, ""), previous.target].filter(Boolean).join(" · ")
+    : "";
   for (const [name, { control, button, pick, clear }] of artPrompts) {
-    if (clear) {
-      clear.hidden = !pendingArt || pendingArt.page !== shownSibling || name !== ART_SOURCE_PREFIX + pendingArt.target;
-      clear.disabled = saveButton.disabled;
-    }
+    if (clear) bindAssetClear(clear, clear === localClear && pendingArt);
     if (pick) pick.disabled = control.readOnly = saveButton.disabled;
     button.disabled = saveButton.disabled || !control.value.trim() ||
       pendingArt?.key === sentArtFeedback && sentArtFeedback === artFeedbackKey(name, control.value);
@@ -1170,6 +1235,8 @@ async function saveField(field, copyModel = false) {
   const edits = readFieldEdits(source);
   const pending = edits.request && edits.result?.id !== edits.request.id ? edits.request : null;
   const change = { field, expectedValue: item.expectedValue, newValue: fieldValue(item.control) };
+  const roleRevision = item.control.closest?.("[data-role-revision]")?.dataset?.roleRevision;
+  if (roleRevision) change.roleRevision = roleRevision;
   if (ROLE_PORTRAIT.test(field)) {
     const owner = item.control.closest?.("main[data-role-id]");
     if (owner) {
@@ -1242,20 +1309,21 @@ function artFeedbackKey(name, value, sourcePage = shownSibling) {
 }
 
 function pendingAssetFeedback() {
-  if (!BLOCK_RE.test(source)) return "";
-  const block = readBlock(source);
+  const block = feedbackForWrite(source);
+  if (!block) return;
   const entries = Object.entries(block.controls);
   if (block.comments.length || entries.length !== 1) return "";
   const [[name, value]] = entries;
   const prefix = [ART_PROMPT_PREFIX, ART_SOURCE_PREFIX].find(p => name.startsWith(p));
   if (!prefix || typeof value !== "string") return;
   const page = block.sourcePage || "";
-  return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page) };
+  const action = prefix === ART_SOURCE_PREFIX ? "replaceAsset" : "generateAsset";
+  return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page), action };
 }
 
-async function clearAssetFeedback(target) {
+async function clearAssetFeedback(button) {
   const pending = pendingAssetFeedback();
-  if (!canSubmitFeedback() || !pending || pending.page !== shownSibling || pending.target !== target) return;
+  if (!canSubmitFeedback() || !pending || clearRequestKeys.get(button) !== pending.key) return;
   saving = true;
   updateBar();
   try {
@@ -1399,7 +1467,7 @@ function labelSaveField(button) {
 function updateLanguage(language) {
   if (!setEditorLanguage(language)) return;
   renderStatus();
-  renderCount();
+  updateBar();
   renderPromptLabel();
   renderSaveTitle();
   for (const { button } of boundFields.values()) labelSaveField(button);
@@ -1459,7 +1527,7 @@ window.addEventListener("message", (event) => {
       sentFieldId = null;
       if (feedbackToSend !== null) feedbackToSend = next;
       const change = previousEdit.changes?.[0];
-      const target = fieldEdits.saved[`npc.${change?.characterId}.copyTarget`];
+      const target = fieldEdits.saved[`npc.${change?.characterId}.model`];
       const portrait = target && "roleModel." + encodeURIComponent(target) + ".portrait";
       if (fieldResult.status === "saved" && portrait && change.field !== portrait &&
           fieldEdits.saved[portrait] === change.newValue) {
@@ -1490,7 +1558,7 @@ window.addEventListener("message", (event) => {
     source = next;
     if (source !== feedbackToSend) feedbackToSend = null;
     const block = readBlock(source);
-    if (reload === "changed" && draft && shownSibling) { say("pendingEdits"); return; }
+    if (reload === "changed" && draft && shownSibling) { updateBar(); say("pendingEdits"); return; }
     savedSinceLoad = false;
     const key = reload === "changed" ? "rewritten" : "reloaded";
     void showPage(reload ? shownSibling : siblingName(block.sourcePage), reload ? (dropped ? key + "Dropped" : key) : "");

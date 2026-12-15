@@ -158,11 +158,24 @@ test("an NPC follows ModelName, offers its legacy icon for migration and lists s
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const page = await roleModelPage(file, undefined, { models: ["Other"] });
   assert.ok(page.card.includes('name="npc.10.model"'));
+  const revision = page.card.match(/data-role-revision="([a-f0-9]{16})"/)?.[1];
+  assert.ok(revision && page.html.includes(`data-role-revision="${revision}"`));
+  record("Charator", 10, "MOD.CharacterData", { CharacterId: 10, RoleModeName: "Other" });
+  const regenerated = await roleModelPage(file, undefined, { models: ["裁缝"] });
+  assert.ok(!regenerated.card.includes(`data-role-revision="${revision}"`));
   assert.ok(!page.card.includes('name="npc.10.portrait"'));
   assert.ok(page.html.includes('name="roleModel.' + encodeURIComponent("裁缝") + '.portrait"'));
   assert.match(page.html, /&lt;A&gt;、B/);
   assert.ok(!page.html.includes("<A>"));
-  assert.ok(page.html.includes('value="" data-asset-preview="" selected disabled'));
+  const pickers = [...page.html.matchAll(/<select data-role-picker[^>]*>([\s\S]*?)<\/select>/g)];
+  assert.equal(pickers.length, 2);
+  for (const [i, [, options]] of pickers.entries()) {
+    const empty = [...options.matchAll(/<option value=""[^>]*>未配置<\/option>/g)];
+    assert.equal(empty.length, 1, "each default portrait can be cleared");
+    assert.doesNotMatch(empty[0][0], /disabled/);
+    assert.equal(empty[0][0].includes("selected"), i === 1, "only the empty model starts unconfigured");
+    assert.match(options, /value="shared"/, "an existing portrait can be reselected");
+  }
   assert.match(page.html, /表情 2 · smile/);
 });
 

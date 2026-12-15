@@ -4,7 +4,7 @@ import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { npcPortraitSlotType, resolveEditorTexture } from "./editor-assets";
-import { type Es3PropertyRanges, parseEs3, quoteEs3String } from "./es3";
+import { type Es3PropertyRanges, fieldText, parseEs3, quoteEs3String } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
 import { defaultHead, defaultPortrait, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
@@ -71,7 +71,20 @@ function updateDefault(model: Model, key: string, dataOnly = false) {
   const head = defaultHead(model.row);
   const ref = object(head?.IconResference);
   const value = `{"ReferenceType":1001,"Key":${quoteEs3String(key)}}`;
-  if (ref) {
+  if (!key) {
+    // Remove the default slot, including any embedded sprite. Preserve other ES3 items verbatim.
+    const list = model.row.HeadIcons;
+    if (!head || !Array.isArray(list)) throw new Error("NPC_FIELD_CONFLICT");
+    const raw = fieldText(model.source, model.properties);
+    const keep = [];
+    for (const [index, item] of list.entries()) {
+      if (item === head) continue;
+      const text = raw(list, String(index));
+      if (!text) throw new Error("NPC_RECORD_INVALID");
+      keep.push(text);
+    }
+    model.set(model.row, "HeadIcons", "[" + keep.join(",") + "]");
+  } else if (ref) {
     if (!npcPortraitSlotType(ref.ReferenceType, ref.Key)) throw new Error("NPC_RESOURCE_NOT_FOUND");
     if (ref.ReferenceType !== 1001) model.set(ref, "ReferenceType", "1001");
     model.set(ref, "Key", quoteEs3String(key));
@@ -85,7 +98,8 @@ function updateDefault(model: Model, key: string, dataOnly = false) {
     model.set(model.row, "HeadIcons", prefix + record + "]");
   }
   const write = model.write(dataOnly);
-  if (defaultPortrait(roleModelData(parseEs3(write.bytes.toString())?.Data)) !== key) throw new Error("NPC_VALIDATION_FAILED");
+  const saved = roleModelData(parseEs3(write.bytes.toString())?.Data);
+  if (!saved || defaultPortrait(saved) !== key || (!key && defaultHead(saved))) throw new Error("NPC_VALIDATION_FAILED");
   return write;
 }
 
@@ -174,13 +188,14 @@ export async function planNpcPortrait(parent: string, paths: Set<string>, target
 export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
   const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean; characterId?: number };
   if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) ||
-      typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || !c.newValue || c.newValue.length > 1024 ||
+      typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || c.newValue.length > 1024 ||
       /[\x00-\x1f\ud800-\udfff]/u.test(c.newValue)) throw new Error("INVALID_NPC_FIELDS");
   const root = join(parent, PROJECT_NAME);
   const originals = game ? shippedConfigs(game) : [];
   const writes: Write[] = [];
   const result = [{ field: c.field, after: c.newValue }];
   const id = modelBinding.exec(c.field)?.[1];
+  if (!c.newValue && (id || c.characterId === undefined || !c.expectedValue)) throw new Error("INVALID_NPC_FIELDS");
   if (id) {
     const { npc, row } = await character(root, paths, Number(id));
     const old = modelKey(row);
@@ -200,7 +215,7 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
     writes.push(npc.write());
     if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
   } else {
-    if (!await resolveEditorTexture(root, join(root, configDir), 1001, c.newValue, originals))
+    if (c.newValue && !await resolveEditorTexture(root, join(root, configDir), 1001, c.newValue, originals))
       throw new Error("NPC_RESOURCE_NOT_FOUND");
     if (c.characterId !== undefined) {
       const modelName = decodeURIComponent(c.field.slice("roleModel.".length, -".portrait".length));

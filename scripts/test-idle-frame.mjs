@@ -192,22 +192,17 @@ test("all eight original investigator references retain their silhouette and bas
 
 test("idle generation uses a dedicated type and shares the generated page", () => {
   const read = name => readFileSync(new URL("../.pi/" + name, import.meta.url), "utf8");
-  const guidance = read("extensions/generate-2d-asset.ts").match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1];
-  assert.match(guidance, /animation-art-design for an NPC or monster idle first frame/);
   const skill = read("skills/animation-art-design/SKILL.md");
   const example = JSON.parse(skill.match(/~~~json\s*([\s\S]*?)~~~/)[1]);
   assert.equal(example.type, "idleFrame");
   assert.equal(example.size, undefined);
-  assert.match(guidance, /idleFrame.*pagePath/);
   const tool = read("extensions/generate-2d-asset.ts");
   assert.match(tool, /Share this page link in your final reply/);
   assert.ok(tool.includes("[查看待机首帧](<${result.pagePath}>)"));
   assert.equal(example.modelName, "<modelName>");
-  assert.equal(example.size, undefined);
   assert.match(skill, /新建和替换首帧都省略 .size./);
   assert.doesNotMatch(skill, /data-idle-size|替换已有首帧时，用 .size./);
-  assert.match(tool, /new and replacement idleFrame images, omit size unless/);
-  assert.match(tool, /For idleFrame, including replacements, omit unless/);
+  assert.match(skill, /仅当玩家明确指定画布尺寸时传入 .size./);
   assert.equal(example.gameReference, undefined);
   assert.doesNotMatch(skill, /idle-frame\.mjs|gameReference|floating:/);
   for (const key of ["023", "048", "151", "148", "080", "032", "040", "004", "145"])

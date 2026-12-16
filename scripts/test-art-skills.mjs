@@ -123,9 +123,16 @@ for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-
   });
 }
 
-test("generation guidance lists each dedicated art skill", () => {
+test("generation guidance delegates business rules to page commands and art skills", () => {
   const source = read("extensions/generate-2d-asset.ts");
   const guidance = source.match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1] ?? "";
-  assert.match(guidance, /page specifies general, skip art skills/);
-  for (const topic of ["character", ...Object.keys(types)]) assert.ok(guidance.includes(`${topic}-art-design`), topic);
+  assert.match(guidance, /generate_2d_asset.*page command.*art skill/);
+  assert.doesNotMatch(guidance, /-art-design|\bsize\b|pagePath/);
+  const schema = source.split("async execute")[0];
+  assert.doesNotMatch(schema, /\bomit\b|Project_Depersonal|\d+x\d+|for replacements/i);
+  assert.match(schema, /Bound mod directory/);
+  assert.match(schema, /WIDTHxHEIGHT/);
+  assert.match(skill("mod-creator"), /通用静态图保留玩家原话.*transparent.*opaque/);
+  assert.match(skill("module-art-design"), /替换已有封面时.*原图宽高/);
+  for (const topic of ["character", ...Object.keys(types)]) assert.match(skill(topic + "-art-design"), /generate_2d_asset/);
 });

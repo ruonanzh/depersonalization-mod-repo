@@ -1149,8 +1149,11 @@ function assetSkill(target, control) {
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
-    if (skill === "character-art-design" || skill === "asset-design") return skill;
+    if (["asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design"].includes(skill)) return skill;
   }
+  if (ITEM_FIELD.test(target) && target.endsWith(".icon")) return "item-art-design";
+  if (MAGIC_FIELD.test(target) && target.endsWith(".icon")) return "magic-art-design";
+  if (MODULE_FIELD.test(target) && target.endsWith("/cover")) return "module-art-design";
   return /^(?:roleModel|npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
 }
 

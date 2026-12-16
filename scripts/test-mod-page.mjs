@@ -875,7 +875,7 @@ assert.equal(host.readBlock(artWrite.data).comments.length, 0);
 assert.deepEqual({ ...host.readBlock(artWrite.data).controls }, { [`assetPrompt.${firstSlot}`]: firstArtText });
 message({ type: "editor:saved", revision: "art-items-posted", requestId: artWrite.requestId });
 await new Promise(setImmediate);
-const itemCommand = '/dp-generate-asset "your_mods/旧店 Beacon/.preview/items.modpage.html" item.720101.icon asset-design';
+const itemCommand = '/dp-generate-asset "your_mods/旧店 Beacon/.preview/items.modpage.html" item.720101.icon item-art-design';
 assert.equal(outgoing.at(-1).text, itemCommand);
 message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "SEND_FAILED" });
 await artSend;
@@ -1275,14 +1275,28 @@ assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not adv
 
 // null means no picker or no authored prompt. Empty attributes use defaults.
 const characterArt = "character-art-design", generalArt = "asset-design";
+const itemArt = "item-art-design", magicArt = "magic-art-design", moduleArt = "module-art-design";
 const withSkill = (control, skill) => ({
   ...control, getAttribute: attr => attr === "data-asset-skill" ? skill : control.getAttribute(attr),
 });
 for (const [slot, pickerSkill, promptSkill, expected] of [
   ["investigator.420.portrait", "", null, characterArt],
   ["partner.720103.portrait", "", null, characterArt],
-  ["magic.512.icon", "", null, generalArt],
-  ["module/Old Shop/cover", null, "", generalArt],
+  ["item.720101.icon", "", null, itemArt],
+  ["magic.512.icon", "", null, magicArt],
+  ["item.720101.icon", generalArt, generalArt, generalArt],
+  ["magic.512.icon", generalArt, null, generalArt],
+  ["module/Old Shop/cover", null, generalArt, generalArt],
+  ["magic.512.icon", itemArt, magicArt, magicArt],
+  ["item.720101.icon", moduleArt, "../mod-page", moduleArt],
+  ["magic.512.icon", itemArt, null, itemArt],
+  ["scene.3.speaker", null, "untrusted", generalArt],
+  ["item.720101.preview", null, "", generalArt],
+  ["item.-12.icon", null, "../mod-page", itemArt],
+  ["magic.-12.icon", null, "", generalArt],
+  ["module/Old Shop/background", null, "", generalArt],
+  ["module/Old\\Shop/cover", null, "", generalArt],
+  ["module/Old Shop/cover", null, "", moduleArt],
   ["npc.900301.illustration", null, "", characterArt],
   ["scene.3.speaker", null, characterArt, characterArt],
   ["item.720101.icon", characterArt, null, characterArt],

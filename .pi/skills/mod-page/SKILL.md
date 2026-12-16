@@ -43,7 +43,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 - **战斗与敌人。** 涉及战斗与敌人时，按 [battle-design](../battle-design/SKILL.md) 制作独立战斗页并从总页链接。
 - **特质与状态。** 涉及特质和状态时，按 [trait-design](../trait-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **法术。** 涉及法术时，按 [magic-design](../magic-design/SKILL.md) 制作独立法术页并从总页链接。
-- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。制作或更换人物头像、静态立绘按 [character-art-design](../character-art-design/SKILL.md)。其他素材的选用、替换和集中盘点按 [asset-design](../asset-design/SKILL.md)。
+- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。生成和换图见下方「素材控件」。集中盘点工程素材时按 [asset-design](../asset-design/SKILL.md) 处理。
 
 ## 目录和路径
 
@@ -65,7 +65,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 4. **表单控件。** 用带 `name` 的复选框、单选按钮、下拉列表、输入框和文本域收集选择。
 5. **批注空间。** 玩家要写一句话或更多内容时，用约四行高的文本域。
 6. **页面脚本。** 页面交互使用 HTML 控件和 CSS。编辑器渲染预览时会移除页面脚本。
-7. **游戏素材。** 按 [asset-design](../asset-design/SKILL.md) 在本地制作页预览核实过的原版素材，工程中沿用原版资源引用。游戏标志和字体文件不用于页面装饰。
+7. **游戏素材。** 在本地制作页预览核实过的原版素材，工程中沿用原版资源引用。游戏标志和字体文件不用于页面装饰。
 
 ## 探索团的方案页和成品页
 
@@ -91,13 +91,13 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 房间文字在同一页重复显示时，用 `data-room-text-label` 关联同一个 `field`。保存后只更新本页的对应位置。
 
-方案包含美术时，内嵌玩家指定或按 [asset-design](../asset-design/SKILL.md) 核实的拟用原版预览，注明为方案用图。
+方案包含美术时，内嵌玩家指定或已核实的拟用原版预览，注明为方案用图。
 
 ```html
 <img src="data:image/png;base64,..." alt="拟用角色头像">
 ```
 
-页面换图从普通文本批注接收本机图片路径。人物头像和静态立绘按 [character-art-design](../character-art-design/SKILL.md) 处理。其他图片按 [asset-design](../asset-design/SKILL.md) 处理。
+玩家可通过「替换图片」提交本机路径或公开图片直链，也可在批注里提供图片路径。按下方「素材控件」确定美术 SKILL。
 
 ### 素材控件
 
@@ -115,7 +115,11 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加生成和替换图片的控件。只写预览图和下拉框。外观选择、场内模型和只读预览不提供这些入口。
 
-素材下拉框和手写的提示词文本域都可用 `data-asset-skill` 指定美术 SKILL。只填 `character-art-design` 或 `asset-design`。同一素材优先用文本域的有效值，其次用下拉框的有效值。未指定时，`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用 `character-art-design`，其他目标默认用 `asset-design`。人物静态立绘的目标不含上述前缀时，显式指定 `data-asset-skill="character-art-design"`。
+生成或替换时，人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)。其他素材用 [asset-design](../asset-design/SKILL.md)。
+
+编辑器按字段选择美术 SKILL。`item.<ID>.icon`、`magic.<ID>.icon`、`module/<模块键>/cover` 分别对应物品、法术和封面。`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用人物美术。其他目标默认用 `asset-design`。
+
+默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定上述五个名称之一。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
 
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」和使用玩家成品图的控件。
 

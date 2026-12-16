@@ -1,9 +1,11 @@
 ---
 name: asset-design
-description: 选用已有素材、盘点工程资源，或生成、预览和更换其他静态图时使用。制作或更换人物头像、静态立绘时用 character-art-design。
+description: 盘点工程图片、查共享引用，或选择、生成和更换商店插画、房间背景、地图底图和其他通用静态图时使用。
 ---
 
 # 编辑页中的素材
+
+人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)。遇到这些用途时，直接按对应美术 SKILL 处理。以下绘图和换图步骤用于其他图片。
 
 制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
 
@@ -23,13 +25,12 @@ description: 选用已有素材、盘点工程资源，或生成、预览和更�
 
 已有记录沿用现有素材。玩家给了图片、指定了素材或明确要求自制时，按玩家要求处理。
 
-- 人物头像和静态立绘的生成、成品图换图、确认和写入均按 [character-art-design](../character-art-design/SKILL.md) 处理。以下生成与替换流程用于其他图片。
 
 只画图时，展示成图后结束。直接应用时，把成图的 `previewPath` 作为 `sourcePath` 登记或替换。页面点「生成候选图」或玩家要求先确认时，用 `manage_mod_assets` 的 `preview` 预览成图，按「替换」的规则展示并等玩家确认。处理完页面生成反馈后，清除本次反馈，保留提示词。
 
 ### 替换
 
-玩家提供成品图时，从页面的 `assetSource.<目标>`、聊天附件或批注取得本机路径或公开图片直链。跳过生图。用 `manage_mod_assets` 的 `preview` 准备最终预览。`assetType` 按用途填 `item`、`magic`、`shop` 或 `cover`，其他图片或明确要求保留原尺寸时省略。说明尺寸变化。需要透明背景但成图不透明时说明背景会保留。
+玩家提供成品图时，从页面的 `assetSource.<目标>`、聊天附件或批注取得本机路径或公开图片直链。跳过生图。用 `manage_mod_assets` 的 `preview` 准备最终预览。`assetType` 在商店插画预览时填 `shop`。其他通用图片或玩家明确要求保留原尺寸时省略。说明尺寸变化。需要透明背景但成图不透明时说明背景会保留。
 
 核对 `previewPath` 指向的 PNG 与原编辑页位于同一 `.preview/` 目录。在当前素材旁添加「查看待确认图片」链接，`href` 只用 PNG 的相对文件名。保留当前素材预览。说明受影响的位置，等玩家确认后，把 `preview` 返回的 `previewPath` 作为 `sourcePath` 登记或替换。
 

@@ -31,7 +31,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 查资料时，优先使用 `codemode`。把多项查询放在一次调用中，减少工具调用的往返次数。互不依赖的查询可以并行执行。后一步需要前一步的结果时，按顺序执行。
 
-选择新美术素材时，按 [asset-design 的「默认素材」](../asset-design/SKILL.md#默认素材) 先查最接近的原版素材。新模块封面沿用该节约定。
+选择已有素材时，按所属设计 SKILL 查最接近的原版素材。生成或更换图片时，按该用途的美术 SKILL 处理。
 
 从 `docs/INDEX.md` 查已有制作说明。按当前问题选择资料。
 
@@ -66,7 +66,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 新建 `ModuleForm.txt` 时，作者署名优先用玩家指定的名字。玩家没指定时，调用 `community_get_current_user({})`，用已登录结果里的 `user.name`。取不到名字时用 `mod agent`。用 `copy_room_to_mod` 新建模块时，把选好的名字传给 `author`；直接制作工程时，写入 `Module.value.IntroduceConfig.ModuleAuthor.InputText`。更新已有模组时保留原署名。
 
-新建模块且玩家未指定封面时，按 [asset-design](../asset-design/SKILL.md) 使用默认封面。已有封面沿用原引用。
+新建模块且玩家未指定封面时，用 `manage_mod_assets` 的 `default-cover`。已有封面沿用原引用。
 
 新建对象时，自定义 key 用英文，引用处沿用同一拼写。中文原文写在对应对象的配置里：模组标题和简介写在 `ModuleForm.txt`，房间名、交互选项和对白写在房间文件，角色名写在角色表。本地化字段把中文填入 `InputText`，普通字符串字段按原格式填写。
 

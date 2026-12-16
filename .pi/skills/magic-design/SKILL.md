@@ -25,10 +25,12 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 
 按清单的 `field` 作控件名，预填 `value` 并加 `data-field-binding`。名称用文本框，法术说明和效果说明用多行文本域。用「检查并保存」写回工程，三项文字同时写入简体中文本地化。页头和总页入口用固定的法术 ID，当前值只在控件里显示。
 
-法术卡展示当前图标。没有指定图标时，按 [asset-design](../asset-design/SKILL.md) 查施法类型和效果最接近的原版法术，从其 `SpritePathReference` 取得图标键。例如读 `inspect_game_data({"action":"record","table":"Magic","id":"1"})` 核对枯萎术的图标。把候选键传给字段清单，使用 `icons` 返回的 `previewFile`。按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定图标和候选。没有可核实的预览时，显示资源键。只读原版法术作为参考时展示图标和来源。
+法术卡展示当前图标。没有指定图标时，查施法类型和效果最接近的原版法术，从其 `SpritePathReference` 取得图标键。例如读 `inspect_game_data({"action":"record","table":"Magic","id":"1"})` 核对枯萎术的图标。把候选键传给字段清单，使用 `icons` 返回的 `previewFile`。按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定图标和候选。没有可核实的预览时，显示资源键。只读原版法术作为参考时展示图标和来源。
 
 施法目标、消耗、检定和实际效果只展示。根据 `dice`、`effects.damage` 和 `effects.rows` 说明检定与各触发时机执行的动作，把它们和可编辑的效果说明分开。详情关联读 `detailLinks`，实际施加的状态从执行的动作里核对。已有相关状态页时提供相对链接。修改战斗配置通过「发送给 Agent」。
 
 保存后回读法术记录和本地化，再从总页重开，核对新值与图标预览。
+
+生成法术图标或用玩家成品图替换时，按 [magic-art-design](../magic-art-design/SKILL.md) 处理。
 
 按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对名称、说明、图标、目标和实际效果。保存后核对本地化和重开。

@@ -42,13 +42,13 @@ export default function (pi: ExtensionAPI) {
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
         description: "Generate a video, check a job, or process a saved video.",
       }),
-      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Path to the high-resolution first frame PNG." })),
-      prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Motion prompt for Seedance." })),
-      replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Target RoleModel name for playback settings and current frame lookup." })),
-      frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Number of output frames. Defaults to 18." })),
-      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Seconds per frame. Defaults to 0.15." })),
-      job: Type.Optional(Type.String({ minLength: 1, description: "Existing job path for check or process." })),
-      videoPath: Type.Optional(Type.String({ minLength: 1, description: "Local MP4 path in the bound mod." })),
+      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution first frame PNG path. Required for generate without replacementModel and for process without job." })),
+      prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedance motion prompt. Required for generate." })),
+      replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Optional. Target RoleModel name for playback settings. Required for generate without firstFramePath." })),
+      frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Optional. Number of output frames. Defaults to 18." })),
+      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.15." })),
+      job: Type.Optional(Type.String({ minLength: 1, description: "Optional. Existing job path. Required for check. For process, replaces all generation inputs." })),
+      videoPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local MP4 path in the bound mod. Required for process without job." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await runIdleAnimationTool(ctx.cwd, ctx.sessionManager.getEntries(), params, {

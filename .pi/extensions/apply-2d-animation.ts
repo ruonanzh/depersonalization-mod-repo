@@ -15,8 +15,8 @@ export default function (pi: ExtensionAPI) {
       roleId: Type.Integer({ minimum: 0, description: "Target NPC character ID." }),
       modelName: Type.String({ minLength: 1, description: "Current RoleModel name of the target NPC." }),
       type: Type.Literal("idle", { description: "Animation type." }),
-      manifestPath: Type.Optional(Type.String({ minLength: 1, description: "Animation manifest path for a multi-frame idle." })),
-      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "High-resolution first frame PNG path for a single-frame idle." })),
+      manifestPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Multi-frame idle manifest path. Exactly one of manifestPath and firstFramePath is required." })),
+      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution PNG path for a single-frame idle. Exactly one of manifestPath and firstFramePath is required." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await applyIdle(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);

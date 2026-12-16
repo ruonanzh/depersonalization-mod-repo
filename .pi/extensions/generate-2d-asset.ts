@@ -22,18 +22,18 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
       type: Type.Optional(Type.Union(generationTypes.map(type => Type.Literal(type)), {
-        description: "Image type. Defaults to general.",
+        description: "Optional. Image type. Defaults to general.",
       })),
       background: Type.Optional(Type.Union([Type.Literal("transparent"), Type.Literal("opaque")], {
-        description: "Background for general images. Defaults to automatic selection.",
+        description: "Optional. Background for general images. Defaults to automatic selection.",
       })),
       prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "Image prompt sent to Seedream." }),
-      playerReference: Type.Optional(Type.String({ minLength: 1, description: "Local path to the player's reference image." })),
-      gameReference: Type.Optional(Type.String({ minLength: 1, description: "Local path to the game style reference image." })),
-      modelName: Type.Optional(Type.String({ minLength: 1, description: "Original RoleModel name for the idleFrame reference." })),
-      size: Type.Optional(Type.String({ description: "Final canvas size in WIDTHxHEIGHT pixels. Defaults depend on type and reference model." })),
-      grounded: Type.Optional(Type.Boolean({ description: "Idle frame alignment. True aligns to the bottom. False keeps the generated margin. Defaults to the reference margin." })),
-      floating: Type.Optional(Type.Boolean({ description: "Legacy idleFrame flag for gameReference. True keeps the generated margin." })),
+      playerReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local path to the player's reference image." })),
+      gameReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local game style image path. Mutually exclusive with modelName." })),
+      modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. Original RoleModel name. Required for idleFrame unless using a legacy gameReference." })),
+      size: Type.Optional(Type.String({ description: "Optional. Final canvas size in WIDTHxHEIGHT pixels. Defaults depend on type and reference model." })),
+      grounded: Type.Optional(Type.Boolean({ description: "Optional. Idle frame alignment. True aligns to the bottom. False keeps the generated margin. Defaults to the reference margin." })),
+      floating: Type.Optional(Type.Boolean({ description: "Optional. Legacy idleFrame flag for gameReference only. True keeps the generated margin and requires size. Incompatible with grounded." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;

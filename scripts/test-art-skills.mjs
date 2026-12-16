@@ -123,6 +123,19 @@ for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-
   });
 }
 
+test("2D tools label only optional parameters as Optional", () => {
+  for (const tool of ["generate-2d-asset", "generate-2d-animation", "apply-2d-animation"]) {
+    const schema = read("extensions/" + tool + ".ts").split("parameters: Type.Object({")[1].split("async execute")[0];
+    const fields = schema.split(/\n(?=\s*\w+: Type\.)/).slice(1);
+    assert.ok(fields.length > 0, tool);
+    for (const field of fields) {
+      const [, name, type] = field.match(/^\s*(\w+): Type\.(\w+)/);
+      const [, description] = field.match(/description: "([^"]+)"/);
+      assert.equal(description.startsWith("Optional. "), type === "Optional", tool + "." + name);
+    }
+  }
+});
+
 test("idle tools describe each parameter and leave workflows in the animation skill", () => {
   for (const [verb, count] of [["generate", 10], ["apply", 6]]) {
     const source = read("extensions/" + verb + "-2d-animation.ts");

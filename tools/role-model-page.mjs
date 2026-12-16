@@ -104,10 +104,9 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     const total = delays.reduce((sum, ms) => sum + ms, 0);
     const duration = delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : 0.15;
     const count = frames.length > 1 ? frames.length : 18;
-    let size = "", preview = "暂无动画预览";
+    let preview = "暂无动画预览";
     try {
       const images = frames.map(f => f.previewFile && readRgbaPng(readFileSync(f.previewFile)));
-      if (images[0]) size = images[0].width + "x" + images[0].height;
       if (images.length && images.every(Boolean)) {
         const bytes = writeRgbaApng(images, delays, loop);
         preview = `<img alt="当前待机动画" src="data:image/png;base64,${bytes.toString("base64")}">`;
@@ -116,7 +115,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     return `<section class="rm-box"><h2>待机动画</h2>
       <div class="rm-grid"><div><div class="rm-frame">${preview}</div>
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
-      <div><label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame" data-idle-size="${size}"></textarea></label>
+      <div><label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame"></textarea></label>
       <span data-idle-candidate></span>
       <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}" data-first-frame-path=""></textarea></label>
       <label>帧数 <input type="number" min="2" max="256" name="frameCount.${target}" value="${count}"></label>

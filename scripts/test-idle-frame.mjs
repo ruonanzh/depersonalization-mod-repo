@@ -203,6 +203,11 @@ test("idle generation uses a dedicated type and shares the generated page", () =
   assert.match(tool, /Share this page link in your final reply/);
   assert.ok(tool.includes("[查看待机首帧](<${result.pagePath}>)"));
   assert.equal(example.modelName, "<modelName>");
+  assert.equal(example.size, undefined);
+  assert.match(skill, /新建和替换首帧都省略 .size./);
+  assert.doesNotMatch(skill, /data-idle-size|替换已有首帧时，用 .size./);
+  assert.match(tool, /new and replacement idleFrame images, omit size unless/);
+  assert.match(tool, /For idleFrame, including replacements, omit unless/);
   assert.equal(example.gameReference, undefined);
   assert.doesNotMatch(skill, /idle-frame\.mjs|gameReference|floating:/);
   for (const key of ["023", "048", "151", "148", "080", "032", "040", "004", "145"])

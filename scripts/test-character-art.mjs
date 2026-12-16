@@ -21,6 +21,7 @@ test("role page renders the configured idle animation and independent generation
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const {html} = await roleModelPage(npc);
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idleFrame"'));
+  assert.doesNotMatch(html, /data-idle-size=/);
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
   const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");

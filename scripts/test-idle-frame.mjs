@@ -177,24 +177,25 @@ test("all eight original investigator references retain their silhouette and bas
   }
 });
 
-test("idle generation uses the matching guidance and the existing transparent general preset", () => {
+test("idle generation uses a dedicated type and shares the generated page", () => {
   const read = name => readFileSync(new URL("../.pi/" + name, import.meta.url), "utf8");
   const guidance = read("extensions/generate-2d-asset.ts").match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1];
   assert.match(guidance, /animation-art-design for an NPC or monster idle first frame/);
   const skill = read("skills/animation-art-design/SKILL.md");
   const example = JSON.parse(skill.match(/~~~json\s*([\s\S]*?)~~~/)[1]);
-  assert.equal(example.type, "general");
-  assert.equal(example.background, "transparent");
+  assert.equal(example.type, "idleFrame");
+  assert.equal(example.size, undefined);
+  assert.match(guidance, /idleFrame.*pagePath/);
+  const tool = read("extensions/generate-2d-asset.ts");
+  assert.match(tool, /Share this page link in your final reply/);
+  assert.ok(tool.includes("[查看待机首帧](<${result.pagePath}>)"));
   assert.equal(example.gameReference, "<gameReference>");
   assert.match(skill, /idle-frame\.mjs reference/);
   assert.deepEqual([...skill.matchAll(/Model_Custom_\d{3}/g)].map(m => m[0]).sort(),
     Array.from({ length: 8 }, (_, i) => "Model_Custom_00" + i));
   assert.doesNotMatch(skill, /Model_NPC_04[79]|81%|46%/);
-  assert.match(skill, /idle-frame\.mjs ground/);
-  assert.match(skill, /rawPath/);
-  assert.equal(example.size, "48x64");
-  assert.match(skill, /idle-frame\.mjs expand "<previewPath>"/);
-  assert.match(skill, /firstFramePath.*2304x1728/);
-  assert.match(skill, /previewPath.*128x96/);
-  assert.match(skill, /unfakePath/);
+  assert.doesNotMatch(skill, /idle-frame\.mjs (ground|expand)|将返回的 .size. 和/);
+  assert.match(skill, /查看待机首帧.*pagePath/);
+  assert.match(skill, /保留工具生成的全部 PNG 和页面原样/);
+  assert.match(skill, /floating: true/);
 });

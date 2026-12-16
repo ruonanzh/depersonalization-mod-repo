@@ -7,7 +7,7 @@ import { runAssetWorker } from "../lib/asset-worker.ts";
 import { MOD_DIR_PARAMETER } from "../lib/native-project.ts";
 import { recordedGame } from "../lib/native-runtime.ts";
 import { serialize } from "../lib/proc.ts";
-import { AssetGenerationError, generateStaticAsset, staticAssetTypes } from "../lib/static-asset-generation.ts";
+import { AssetGenerationError, generateStaticAsset, generationTypes } from "../lib/static-asset-generation.ts";
 import { findUnfake, runUnfake } from "../lib/static-asset-unfake.ts";
 import { boundedText } from "../lib/tool-output.ts";
 
@@ -17,20 +17,21 @@ export default function (pi: ExtensionAPI) {
     label: "Generate 2D Asset",
     description: "Generate one static PNG with Seedream using the supplied prompt and optional local image references. Return raw and game-size previews for the bound mod. The tool does not register or replace a project asset.",
     promptGuidelines: [
-      "Use generate_2d_asset when the player requests a newly generated static image. Follow the selection in the page command when provided. If the page specifies general, skip art skills and use general directly. For requests outside a page, read the matching art skill before building the prompt: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop. For general images, read animation-art-design for an NPC or monster idle first frame, text-room-art-design for text room backgrounds, map-art-design for area map backgrounds, room-art-design for room object textures, trait-art-design for status icons, or battle-art-design for battle skill icons. For other static images, verify the purpose and use general directly without an art skill. Preserve the player's wording and use the original in-game size for replacements.",
+      "Use generate_2d_asset when the player requests a newly generated static image. Follow the selection in the page command when provided. If the page specifies general, skip art skills and use general directly. For requests outside a page, read the matching art skill before building the prompt: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop. Read animation-art-design for an NPC or monster idle first frame. Use type idleFrame. Share the returned pagePath. For general images, read text-room-art-design for text room backgrounds, map-art-design for area map backgrounds, room-art-design for room object textures, trait-art-design for status icons, or battle-art-design for battle skill icons. For other static images, verify the purpose and use general directly without an art skill. Preserve the player's wording and use the original in-game size for replacements.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
-      type: Type.Optional(Type.Union(staticAssetTypes.map(type => Type.Literal(type)), {
-        description: "Image purpose and defaults. Defaults to general.",
+      type: Type.Optional(Type.Union(generationTypes.map(type => Type.Literal(type)), {
+        description: "Image purpose and defaults. Defaults to general. Use idleFrame for a transparent idle first frame and its preview page.",
       })),
       background: Type.Optional(Type.Union([Type.Literal("transparent"), Type.Literal("opaque")], {
         description: "Background for general images. Use transparent for isolated sprites and icons, or opaque for full backgrounds. Omit for automatic selection. Other image types keep their presets.",
       })),
       prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "The exact image prompt sent to Seedream." }),
       playerReference: Type.Optional(Type.String({ minLength: 1, description: "The player reference image. Use it for the subject and content as Image 2 when paired with a game reference. It is Image 1 when used alone with general." })),
-      gameReference: Type.Optional(Type.String({ minLength: 1, description: "An optional game art reference used as Image 1. Typed presets load a matching original by default. Use this image for the visual style." })),
-      size: Type.Optional(Type.String({ description: "Final in-game PNG size in WIDTHxHEIGHT pixels. For a replacement, use the original asset size. The tool selects the Seedream request size and the integer reduction factor. If unset, use the default for the selected image type." })),
+      gameReference: Type.Optional(Type.String({ minLength: 1, description: "An optional game art reference used as Image 1. Supply the selected reference for idle first frames. Other typed presets load a matching original by default. Use this image for the visual style." })),
+      size: Type.Optional(Type.String({ description: "Final in-game PNG size in WIDTHxHEIGHT pixels. For idleFrame, omit for a new human (draw at 48x64 and expand to 128x96). Set size to keep the specified canvas. For a replacement, use the original asset size. The tool selects the Seedream request size and the integer reduction factor. If unset, use the default for the selected image type." })),
+      floating: Type.Optional(Type.Boolean({ description: "For idleFrame with an explicit size, set true to keep the space below a floating subject. Omit for grounded subjects." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;
@@ -63,8 +64,11 @@ export default function (pi: ExtensionAPI) {
             return requestArkImage({ baseUrl: ark.baseUrl, model: ark.models.image, apiKey: ark.apiKey }, input, requestSignal);
           },
         }, signal));
+        const pageLink = "pagePath" in result
+          ? `Share this page link in your final reply. Use it instead of individual PNGs.\n[查看待机首帧](<${result.pagePath}>)`
+          : undefined;
         return {
-          content: [{ type: "text", text: boundedText("PASS: Static image generated.\n" + JSON.stringify(result, null, 2)) }],
+          content: [{ type: "text", text: boundedText("PASS: Static image generated.\n" + JSON.stringify(result, null, 2), pageLink) }],
           details: { ok: true, ...result },
         };
       } catch (error) {

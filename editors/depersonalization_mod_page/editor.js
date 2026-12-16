@@ -216,6 +216,12 @@ function siblingName(href) {
   }
 }
 
+function isFrameImage(href) {
+  const match = /^(?:\.\/)?asset-(generated|expanded|grounded)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\.raw|\.hires)?\.png$/.exec(href);
+  return match && (!match[2] || match[1] === "generated" && match[2] === ".raw" ||
+    match[1] === "expanded" && match[2] === ".hires");
+}
+
 async function showAssetPreview(name, label) {
   const ticket = ++assetPreviewRequest;
   const result = await request("editor:readFile", { path: name });
@@ -1009,7 +1015,7 @@ page.addEventListener("click", (event) => {
   const href = link?.getAttribute("href");
   // Only in-page anchors may navigate the frame itself.
   if (link && !href?.startsWith("#")) event.preventDefault();
-  if (/^(?:\.\/)?asset-candidate-[a-f0-9]{64}\.png$/.test(href ?? "")) {
+  if (/^(?:\.\/)?asset-candidate-[a-f0-9]{64}\.png$/.test(href ?? "") || isFrameImage(href)) {
     void showAssetPreview(href.replace(/^\.\//, ""), link.textContent?.trim());
     return;
   }

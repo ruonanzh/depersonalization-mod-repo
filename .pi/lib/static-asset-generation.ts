@@ -4,12 +4,16 @@ import { isAbsolute, join, relative } from "node:path";
 import { applyWrites } from "./copy-room.ts";
 import { AssetGenerationError } from "./asset-generation-error.ts";
 import { resolveUserPath } from "./game-paths.ts";
+import { prepareIdleFrames } from "./idle-frame.ts";
+import { idleFramePage } from "./idle-frame-page.ts";
 import { preparePng, pngInfo } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
 import { frameItemForUnfake } from "./static-item-framing.ts";
 
 export const staticAssetTypes = ["general", "item", "magic", "npc", "npc-icon", "shop", "cover"] as const;
 export type StaticAssetType = typeof staticAssetTypes[number];
+export const generationTypes = [...staticAssetTypes, "idleFrame"] as const;
+type GenerationType = typeof generationTypes[number];
 export type ImageSize = { width: number; height: number };
 export type AssetPlan = {
   source: ImageSize;
@@ -20,7 +24,8 @@ export type AssetPlan = {
 export type AssetGenerationInput = { prompt: string; plan: AssetPlan; references: Buffer[] };
 type AssetRequest = {
   modDir: string;
-  type?: StaticAssetType;
+  type?: GenerationType;
+  floating?: boolean;
   background?: "opaque" | "transparent";
   prompt: string;
   size?: string;
@@ -50,7 +55,8 @@ export { AssetGenerationError };
 const seedreamMinPixels = 921_600;
 const seedreamMaxPixels = 8_294_400;
 const maxReferenceBytes = 16 * 1024 * 1024;
-const presets: Record<StaticAssetType, { size: ImageSize; background: AssetPlan["background"] }> = {
+const presets: Record<GenerationType, { size: ImageSize; background: AssetPlan["background"] }> = {
+  idleFrame: { size: { width: 48, height: 64 }, background: "transparent" },
   general: { size: { width: 2048, height: 2048 }, background: "auto" },
   item: { size: { width: 25, height: 25 }, background: "transparent" },
   magic: { size: { width: 102, height: 113 }, background: "opaque" },
@@ -60,7 +66,7 @@ const presets: Record<StaticAssetType, { size: ImageSize; background: AssetPlan[
   cover: { size: { width: 126, height: 177 }, background: "opaque" },
 };
 
-export function planStaticAsset(type: StaticAssetType = "general", size?: string, requestedBackground?: AssetRequest["background"]): AssetPlan {
+export function planStaticAsset(type: GenerationType = "general", size?: string, requestedBackground?: AssetRequest["background"]): AssetPlan {
   const preset = presets[type];
   if (!preset) throw new AssetGenerationError("ASSET_TYPE_INVALID", "Select a supported image type.");
   const dimensions = size === undefined ? undefined : /^([1-9]\d{0,4})x([1-9]\d{0,4})$/i.exec(size);
@@ -149,11 +155,15 @@ export async function generateStaticAsset(
   if (!request.prompt.trim() || request.prompt.length > 12_000)
     throw new AssetGenerationError("ASSET_PROMPT_INVALID", "Provide a nonblank image prompt of at most 12000 characters.");
   const type = request.type ?? "general";
+  if ((type === "idleFrame" && request.background === "opaque") ||
+      (request.floating && (type !== "idleFrame" || request.size === undefined))) {
+    throw new AssetGenerationError("IDLE_FRAME_INVALID", "Use a transparent background for idleFrame. Use floating only with idleFrame and an explicit size.");
+  }
   const plan = planStaticAsset(type, request.size, request.background);
   const references: Buffer[] = [];
   if (request.gameReference !== undefined) {
     references.push(await readReference(cwd, request.gameReference, "game", signal));
-  } else if (type !== "general") {
+  } else if (type !== "general" && type !== "idleFrame") {
     references.push(await readDefaultStyle(cwd, originalStyleReferences[type], services, signal));
   }
   if (request.playerReference !== undefined) references.push(await readReference(cwd, request.playerReference, "player", signal));
@@ -168,14 +178,15 @@ export async function generateStaticAsset(
   try { source = pngInfo(bytes); }
   catch { throw new AssetGenerationError("ARK_IMAGE_INVALID", "Ark did not return a valid PNG."); }
   const matches = containsSize(source, plan.source);
-  const stem = join(dir, "asset-generated-" + randomUUID());
+  const id = randomUUID();
+  const stem = join(dir, "asset-generated-" + id);
   const rawFile = stem + (command || !matches ? ".raw.png" : ".png");
   const rawPath = portable(workspace, rawFile);
   await checkPreviewDirectory(dir, true);
   await applyWrites([{ file: rawFile, bytes }], signal);
   if (!matches) throw new AssetGenerationError("ARK_IMAGE_SIZE_MISMATCH", "Ark returned a different source canvas.", rawPath);
 
-  let previewPath = rawPath;
+  let reduced = { file: rawFile, bytes };
   if (command) {
     let prepared: Buffer;
     try {
@@ -189,10 +200,33 @@ export async function generateStaticAsset(
     const finalFile = stem + ".png";
     await checkPreviewDirectory(dir);
     await applyWrites([{ file: finalFile, bytes: prepared }], signal);
-    previewPath = portable(workspace, finalFile);
+    reduced = { file: finalFile, bytes: prepared };
   }
-  return {
-    previewPath, rawPath, width: plan.output.width, height: plan.output.height,
+  const result = {
+    previewPath: portable(workspace, reduced.file), rawPath, width: plan.output.width, height: plan.output.height,
     sourceWidth: source.width, sourceHeight: source.height, processing: command ? "unfake" : "none",
   };
+  if (type !== "idleFrame") return result;
+
+  try {
+    const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, request.size === undefined, !!request.floating);
+    const base = join(dir, (frame.hires ? "asset-expanded-" : "asset-grounded-") + id);
+    const game = frame.game === reduced.bytes ? reduced : { file: base + ".png", bytes: frame.game };
+    const hires = frame.hires ? { file: base + ".hires.png", bytes: frame.hires } : undefined;
+    const page = {
+      file: join(dir, "idle-" + id + ".modpage.html"),
+      bytes: idleFramePage(game, { file: rawFile, bytes }, reduced, hires),
+    };
+    await checkPreviewDirectory(dir);
+    await applyWrites([...(game === reduced ? [] : [game]), ...(hires ? [hires] : []), page], signal);
+    return {
+      pagePath: portable(workspace, page.file), ...result,
+      previewPath: portable(workspace, game.file), width: frame.width, height: frame.height,
+      ...(command ? { unfakePath: result.previewPath } : {}),
+      ...(hires ? { firstFramePath: portable(workspace, hires.file) } : {}),
+    };
+  } catch {
+    signal?.throwIfAborted();
+    throw new AssetGenerationError("IDLE_FRAME_FAILED", "Check the generated PNGs before retrying.", rawPath);
+  }
 }

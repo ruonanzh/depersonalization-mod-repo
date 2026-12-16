@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { readRgbaPng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
+import { bottomGap, expandedFrame, groundedFrame } from "../.pi/lib/idle-frame.ts";
 import { roleModelData } from "../.pi/lib/role-model.ts";
 import { cachePng } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -86,25 +87,6 @@ function generatedPreview(input, cwd) {
   return { file, name, image };
 }
 
-function bottomGap({ width, height, rgba }) {
-  let bottom = width * height - 1;
-  while (bottom >= 0 && !rgba[bottom * 4 + 3]) bottom--;
-  if (bottom < 0) throw invalid();
-  return height - 1 - Math.floor(bottom / width);
-}
-
-function expandedFrame(image, k, offsetY) {
-  const width = 128 * k, height = 96 * k;
-  const left = (width - image.width) / 2;
-  const top = height - image.height + offsetY;
-  const rgba = Buffer.alloc(width * height * 4);
-  const stride = image.width * 4;
-  for (let y = 0; y < image.height - offsetY; y++) {
-    image.rgba.copy(rgba, ((top + y) * width + left) * 4, y * stride, (y + 1) * stride);
-  }
-  return writeRgbaPng({ width, height, rgba });
-}
-
 export async function expandPreview(input, cwd = process.cwd()) {
   const { file, name, image } = generatedPreview(input, cwd);
   const raw = file.replace(/\.png$/i, ".raw.png");
@@ -131,13 +113,10 @@ export async function expandPreview(input, cwd = process.cwd()) {
 
 export function groundPreview(input, cwd = process.cwd()) {
   const { file, name, image } = generatedPreview(input, cwd);
-  const { width, height, rgba } = image;
   const offsetY = bottomGap(image);
   if (!offsetY) return { previewPath: name, offsetY };
   const out = join(dirname(file), "asset-grounded-" + randomUUID() + ".png");
-  const shifted = Buffer.alloc(rgba.length);
-  rgba.copy(shifted, offsetY * width * 4);
-  writeFileSync(out, writeRgbaPng({ width, height, rgba: shifted }), { flag: "wx" });
+  writeFileSync(out, groundedFrame(image, offsetY), { flag: "wx" });
   return { previewPath: relative(cwd, out).split(sep).join("/"), offsetY };
 }
 

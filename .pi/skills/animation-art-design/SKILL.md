@@ -34,7 +34,7 @@ description: 为人形 NPC 或怪物绘制场内像素形象、角色基准帧�
 | `Model_Custom_006` | 男 | 54 像素 | 白色短发，浅色上衣，黑色长裤，手提棕色箱子 |
 | `Model_Custom_007` | 女 | 51 像素 | 金色长发，蓝色短夹克，棕色短裙和长靴 |
 
-在工作区根目录运行 `node tools/idle-frame.mjs reference "<StreamingAssets>" <ModelName> [宽x高]`。填实际游戏资料目录和选定的原版外观名。上述八个调查员默认使用 48x64，脚本保持原始人物像素尺寸，底部居中补透明边，再用最近邻放大 18 倍。其他外观省略尺寸时使用原画布。玩家指定尺寸或替换已有首帧时，传入对应的绘制尺寸。将返回的 `size` 和 `gameReference` 原样传给生图工具。
+在工作区根目录运行 `node tools/idle-frame.mjs reference "<StreamingAssets>" <ModelName> [宽x高]`。填实际游戏资料目录和选定的原版外观名。上述八个调查员默认使用 48x64，脚本保持原始人物像素尺寸，底部居中补透明边，再用最近邻放大 18 倍。其他外观省略尺寸时使用原画布。玩家指定尺寸或替换已有首帧时，传入对应的绘制尺寸。将返回的 `gameReference` 原样传给生图工具。新建普通人形 NPC 且玩家未指定尺寸时省略 `size`，其他情况传入脚本返回的 `size`。
 
 ## 组装提示词
 
@@ -56,27 +56,25 @@ description: 为人形 NPC 或怪物绘制场内像素形象、角色基准帧�
 
 ## 生成和核对
 
-调用 `generate_2d_asset`。下例中的 `<mod_directory_name>` 填会话绑定的目录名，`<gameReference>` 填脚本返回的路径，`<prompt>` 填组装好的提示词。
+调用 `generate_2d_asset` 时用 `type: "idleFrame"`，传入选定的 `gameReference`。背景默认透明。
+
+- 新建普通人形 NPC 且玩家未指定尺寸时，省略 `size`。用 48x64 绘制，工具自动贴底，扩边到 128x96，同时保留高分辨率基准帧。
+- 怪物、玩家指定尺寸或替换已有首帧时，传入绘制尺寸 `size`。工具保持画布尺寸，只把最低可见点移到底边。核对最低点是否是支撑点。
+- 悬浮角色同时传 `floating: true`，保留原来的底部空间，跳过贴底。
+
+下例中的 `<mod_directory_name>` 填会话绑定的目录名，`<gameReference>` 填脚本返回的路径，`<prompt>` 填组装好的提示词。
 
 ~~~json
 {
   "modDir": "your_mods/<mod_directory_name>",
-  "type": "general",
-  "size": "48x64",
-  "background": "transparent",
+  "type": "idleFrame",
   "gameReference": "<gameReference>",
   "prompt": "<prompt>"
 }
 ~~~
 
-保留 `rawPath` 的原始生成图。检查 Unfake 缩回的 `previewPath`，核对原尺寸、透明背景、体型、朝向和轮廓。检查头顶和脚底有无截断。
+工具自动生成待机首帧页。只读核对 `previewPath` 的游戏首帧，检查尺寸、透明背景、体型、朝向、头顶和脚底。回读 `pagePath` 的页面标题和图片链接。扩边时，页面提供原始生成图、Unfake 成图、游戏首帧和高分辨率基准帧。未扩边时只列实际生成的文件。
 
-新建普通人形 NPC 且玩家未指定尺寸时，核对最低点是脚底。直接运行 `node tools/idle-frame.mjs expand "<previewPath>"`，填生图工具返回的 48x64 成图路径。脚本读取同名的 `.raw.png`，将两张图分别按底部中心对齐，补透明边，保持人物大小。跳过 `ground`。
+保留工具生成的全部 PNG 和页面原样。发现朝向、构图或其他问题时，在交付链接后说明差异，等玩家决定是否重画。不要自行翻转、裁切或覆盖图片，也不要改写卡片。
 
-- `previewPath` 是扩边后的 128x96 游戏首帧。
-- `firstFramePath` 是从原始生成图扩边得到的高分辨率基准帧，供后续生成动画使用。18 倍时为 2304x1728。
-- `rawPath` 和 `unfakePath` 分别保留原始生成图和 Unfake 成图。
-
-其他落地角色的支撑点下方有多余透明行时，先核对最低点确为支撑点。运行 `node tools/idle-frame.mjs ground "<previewPath>"`，填这次成图路径。使用返回的 `previewPath`。它只下移主体，保留原图。悬浮角色跳过这一步。
-
-向玩家展示成图和原始生成图。扩边后同时提供 Unfake 成图和高分辨率基准帧，说明所用参考外观。还未确认的图只作候选，保留现有外观和工程引用。
+向玩家发送一个「查看待机首帧」链接，目标使用完整的 `pagePath`，说明选用的参考外观。跳过手动扩边、另做放大图和逐张发链接。还未确认的图只作候选，保留现有外观和工程引用。

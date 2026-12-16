@@ -13,7 +13,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { generateStaticAsset, planStaticAsset } = await import("../.pi/lib/static-asset-generation.ts");
 const { requestArkImage } = await import("../.pi/lib/ark-image.ts");
 const { findUnfake, runUnfake } = await import("../.pi/lib/static-asset-unfake.ts");
-const { pngInfo } = await import("../.pi/lib/mod-asset-image.ts");
+const { pngInfo, readRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
 hooks.deregister();
 
 const modDir = "your_mods/Art";
@@ -56,6 +56,78 @@ async function fixture(t) {
   await writeFile(join(project, "untouched.txt"), "unchanged");
   return { root, project, preview: join(root, modDir, ".preview") };
 }
+
+test("idleFrame delivers a single page with clickable originals and aligned game and hires frames", async t => {
+  const { root, preview, project } = await fixture(t);
+  const raw = png(864, 1152, 75, [180, 54, 360, 919]);
+  const reduced = png(48, 64, 60, [10, 3, 20, 51]);
+  await writeFile(join(root, "reference.png"), reduced);
+  const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", gameReference: "reference.png" }, {
+    findUnfake: async () => "unfake", confirm: async () => true,
+    async generate({ plan, references }) {
+      assert.equal(plan.background, "transparent");
+      assert.deepEqual(references, [reduced]);
+      assert.equal(plan.factor, 18);
+      return raw;
+    },
+    unfake: async () => reduced,
+  });
+  assert.match(art.pagePath, /^your_mods\/Art\/\.preview\/idle-[\da-f-]+\.modpage\.html$/);
+  assert.deepEqual([art.width, art.height], [128, 96]);
+  const load = file => readFile(join(root, file));
+  assert.deepEqual(await load(art.rawPath), raw);
+  assert.deepEqual(await load(art.unfakePath), reduced);
+  for (const [file, k] of [[art.previewPath, 1], [art.firstFramePath, 18]]) {
+    const { width, height, rgba } = readRgbaPng(await load(file));
+    assert.deepEqual([width, height], [128*k, 96*k]);
+    assert.equal(rgba[4*((height - 1)*width + 50*k) + 3], 255);
+    assert.equal(rgba[4*((height - 1)*width + 50*k - 1) + 3], 0);
+  }
+  const page = (await load(art.pagePath)).toString();
+  assert.match(page, /<title>待机首帧/);
+  assert.deepEqual([...page.matchAll(/href="([^"]+)"/g)].map(m => m[1]).sort(),
+    [art.rawPath, art.unfakePath, art.previewPath, art.firstFramePath].map(file => file.split("/").at(-1)).sort());
+  assert.equal(page.match(/data:image\/png;base64,/g).length, 4);
+  assert.equal((await readdir(preview)).length, 5);
+  assert.deepEqual(await readdir(project), ["untouched.txt"]);
+});
+
+test("explicit idleFrame canvas stays fixed and floating subjects retain their bottom space", async t => {
+  const { root } = await fixture(t);
+  for (const floating of [true, false]) {
+    const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", size: "48x64", floating }, {
+      findUnfake: async () => "unfake", confirm: async () => true,
+      generate: async () => png(864, 1152), unfake: async () => png(48, 64, 31, [0, 0, 10, 51]),
+    });
+    assert.equal(art.firstFramePath, undefined);
+    assert.deepEqual([art.width, art.height], [48, 64]);
+    const image = readRgbaPng(await readFile(join(root, art.previewPath)));
+    assert.equal(image.rgba[4*48*63+3], floating ? 0 : 255);
+    const html = await readFile(join(root, art.pagePath), "utf8");
+    assert.equal(html.match(/href="/g).length, floating ? 2 : 3);
+  }
+  for (const params of [{ type: "idleFrame", floating: true }, { type: "idleFrame", background: "opaque" }, { floating: true }])
+    await assert.rejects(generateStaticAsset(root, entries, { ...request, ...params }, {}), /IDLE_FRAME_INVALID/);
+});
+
+test("a 1:1 idleFrame links one PNG and a failed frame leaves its raw PNG without a broken page", async t => {
+  const { root, preview } = await fixture(t);
+  const input = { ...request, type: "idleFrame", size: "960x960" };
+  const services = { confirm: async () => true, generate: async () => png(960, 960) };
+  const result = await generateStaticAsset(root, entries, input, services);
+  assert.equal(result.rawPath, result.previewPath);
+  assert.equal(result.unfakePath, undefined);
+  const page = await readFile(join(root, result.pagePath), "utf8");
+  assert.equal(page.match(/href="/g).length, 1);
+  const empty = png(960, 960, 0, [0, 0, 0, 0]);
+  let original;
+  await assert.rejects(generateStaticAsset(root, entries, input, { ...services, generate: async () => empty }), error => {
+    original = error.rawPath;
+    return error.code === "IDLE_FRAME_FAILED";
+  });
+  assert.deepEqual(await readFile(join(root, original)), empty);
+  assert.equal((await readdir(preview)).length, 3);
+});
 
 test("each preset separates the requested final canvas from the Seedream canvas", () => {
   for (const [type, width, height] of [["item", 25, 25], ["magic", 102, 113], ["npc", 336, 505], ["npc-icon", 64, 64],

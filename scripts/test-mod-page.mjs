@@ -297,6 +297,21 @@ assert.deepEqual(Buffer.from(await previewUrls.get(previewImage.src).arrayBuffer
 get("asset-preview-close").listeners.get("click")();
 assert.equal(imageDialog.open, false);
 assert.equal(previewUrls.size, 0);
+const frameId = "25acc483-25ca-4814-8446-533b27b111c3";
+for (const file of ["asset-generated-ID.raw.png", "asset-generated-ID.png", "asset-expanded-ID.hires.png",
+  "asset-expanded-ID.png", "asset-grounded-ID.png"]) {
+  const path = file.replace("ID", frameId);
+  const before = outgoing.length;
+  for (const bad of ["../" + path, path + ".js", file, "other/" + path]) go(bad);
+  assert.equal(outgoing.length, before);
+  go(path);
+  assert.equal(outgoing.at(-1).type, "editor:readFile");
+  assert.equal(outgoing.at(-1).path, path);
+  message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
+  await new Promise(setImmediate);
+  assert.equal(imageDialog.open, true);
+  get("asset-preview-close").listeners.get("click")();
+}
 go(candidate);
 message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "READ_FAILED" });
 await new Promise(setImmediate);

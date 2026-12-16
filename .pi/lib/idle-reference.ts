@@ -5,7 +5,7 @@ import { fillGamePreviews, type SpriteGeometry } from "../../tools/game-sprites.
 import { sceneSprite } from "../../tools/scene-sprite-references.ts";
 import { tableFiles } from "../../tools/shipped-configs.ts";
 import { parseEs3 } from "./es3.ts";
-import { bottomGap } from "./idle-frame.ts";
+import { bottomGap, isInvestigator } from "./idle-frame.ts";
 import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
@@ -23,7 +23,7 @@ export function renderReference(bytes: Buffer, geometry: SpriteGeometry, request
     ![rectWidth, rectHeight, left, top].every(Number.isSafeInteger) ||
     left < 0 || top < 0 || left + width > rectWidth || top + height > rectHeight) throw invalid();
 
-  const investigator = /^Model_Custom_00[0-7]$/.test(model);
+  const investigator = isInvestigator(model);
   const size = requested ?? (investigator ? "48x64" : rectWidth + "x" + rectHeight);
   const { factor, source, output } = planStaticAsset("general", size, "transparent");
   // Unity's textureRectOffset starts at the bottom left. Fit the full rect,

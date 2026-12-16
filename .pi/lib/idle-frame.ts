@@ -2,6 +2,8 @@ import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 
 type Frame = NonNullable<ReturnType<typeof readRgbaPng>>;
 
+export const isInvestigator = (name: string) => /^Model_Custom_00[0-7]$/.test(name);
+
 export function bottomGap({ width, height, rgba }: Frame, minAlpha = 1) {
   let bottom = width * height - 1;
   while (bottom >= 0 && rgba[bottom * 4 + 3] < minAlpha) bottom--;
@@ -9,11 +11,16 @@ export function bottomGap({ width, height, rgba }: Frame, minAlpha = 1) {
   return height - 1 - Math.floor(bottom / width);
 }
 
-function positionFrame(image: Frame, offsetY: number, expandScale?: number, minAlpha = 1) {
-  if (!expandScale && !offsetY) return image;
-  const width = expandScale ? 128 * expandScale : image.width;
-  const height = expandScale ? 96 * expandScale : image.height;
-  const left = (width - image.width) / 2;
+export function padIdleFrame(image: Frame, width: number, height: number) {
+  if (width < image.width || height < image.height) throw new Error("IDLE_FRAME_INVALID");
+  return positionFrame(image, 0, undefined, 1, width, height);
+}
+
+function positionFrame(image: Frame, offsetY: number, expandScale?: number, minAlpha = 1,
+  width = expandScale ? 128 * expandScale : image.width,
+  height = expandScale ? 96 * expandScale : image.height) {
+  if (width === image.width && height === image.height && !offsetY) return image;
+  const left = Math.floor((width - image.width) / 2);
   const top = height - image.height + offsetY;
   const rgba = Buffer.alloc(width * height * 4);
   const stride = image.width * 4;
@@ -79,7 +86,7 @@ export function videoFrame(original: Frame, floating: boolean, expandScale?: num
   return { hires: writeRgbaPng(frame), chromaKey, rawOffsetY };
 }
 
-export function prepareIdleFrames(raw: Buffer, reduced: Buffer, factor: number, expand: boolean, floating: boolean, bottomGapPx = 0) {
+export function prepareIdleFrames(raw: Buffer | Frame, reduced: Buffer, factor: number, expand: boolean, floating: boolean, bottomGapPx = 0) {
   const image = readRgbaPng(reduced);
   if (!image) throw new Error("Invalid game frame.");
   if (!Number.isSafeInteger(bottomGapPx) || bottomGapPx < 0 || bottomGapPx >= (expand ? 96 : image.height))
@@ -87,7 +94,7 @@ export function prepareIdleFrames(raw: Buffer, reduced: Buffer, factor: number, 
   const gap = bottomGap(image);
   const offsetY = floating ? 0 : gap - bottomGapPx;
   // Measure each baseline independently. Unfake can round away a partial pixel at the feet.
-  const original = readRgbaPng(raw);
+  const original = Buffer.isBuffer(raw) ? readRgbaPng(raw) : raw;
   if (!original) throw new Error("Invalid original frame.");
   const game = expand || offsetY ? groundedFrame(image, offsetY, expand ? 1 : undefined) : reduced;
   return {

@@ -40,7 +40,7 @@ type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
 type Recipe = Input & {
   version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
-} & ({ mode: "ark"; prompt: string } | { mode: "local"; sourceSha256: string });
+} & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
 type Manifest = {
   version: 1; width: number; height: number; source: unknown; qa: unknown; sampledFrames: number[]; tailFrame: number;
   timing: Timing; sourceSha256: string; frameFiles: string[];
@@ -299,8 +299,19 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
         if (!raw || !isIdleMp4(raw)) throw new IdleAnimationError("IDLE_SOURCE_INVALID");
         recipe = { ...input, mode: "local", sourceSha256: checksum(raw) };
       }
-      prepared = { recipe, first, game, raw };
       path = join(preview, nameFor(recipe));
+      // Only a definitive rejection or failed task permits a new paid attempt.
+      // Preserve old job paths and coalesce duplicate requests on the next attempt.
+      if (recipe.mode === "ark") {
+        for (let attempt = 2; await pathEntry(mod, path, "directory"); attempt++) {
+          signal?.throwIfAborted();
+          const terminal = await readJobJson(mod, join(path, "terminal.json"));
+          if (terminal?.code !== "ARK_VIDEO_TASK_FAILED" && terminal?.code !== "ARK_VIDEO_SUBMIT_REJECTED") break;
+          recipe = { ...recipe, attempt };
+          path = join(preview, nameFor(recipe));
+        }
+      }
+      prepared = { recipe, first, game, raw };
     }
     trace.job = portablePath(workspace, path);
     const job = { cwd: workspace, mod, path, trace };

@@ -3,8 +3,8 @@ import { runAssetWorker } from "./asset-worker.ts";
 import { resolveEditorTexture } from "./editor-assets.ts";
 import { currentIdle } from "./idle-animation-input.ts";
 import { boundedFile, checksum, IdleAnimationError } from "./idle-animation-job.ts";
-import { videoFrame } from "./idle-frame.ts";
-import { readRgbaPng } from "./mod-asset-image.ts";
+import { isInvestigator, padIdleFrame, prepareIdleFrames } from "./idle-frame.ts";
+import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { object } from "./room-design.ts";
 import { planStaticAsset } from "./static-asset-plan.ts";
@@ -35,10 +35,21 @@ export async function currentIdleInput(
   if (!game && assets) {
     game = Buffer.from(await runAssetWorker<Uint8Array>({ kind: "current-idle", assets, first: sprite }, signal));
   }
-  const image = game && readRgbaPng(game);
-  if (!game || !image) throw new IdleAnimationError("IDLE_INPUT_INVALID");
-  const { width, height, rgba } = image;
+  if (!game) throw new IdleAnimationError("IDLE_INPUT_INVALID");
+  return prepareCurrentFrame(game, name);
+}
+
+export function prepareCurrentFrame(game: Buffer, name: string) {
+  const original = readRgbaPng(game);
+  if (!original) throw new IdleAnimationError("IDLE_INPUT_INVALID");
+  const expand = isInvestigator(name) && original.width <= 48 && original.height <= 64;
+  // Keep original margins for non-investigators. Pad extreme aspect ratios before video submission.
+  const width = expand ? 48 : Math.max(original.width, Math.ceil(original.height / 2.5));
+  const height = expand ? 64 : Math.max(original.height, Math.ceil(original.width / 2.5));
   const { factor: scale, source } = planStaticAsset("idleFrame", width + "x" + height);
+  const image = padIdleFrame(original, width, height);
+  if (image !== original) game = writeRgbaPng(image);
+  const { rgba } = image;
   const high = Buffer.alloc(source.width * source.height * 4);
   for (let y = 0; y < source.height; y++) {
     for (let x = 0; x < source.width; x++) {
@@ -46,15 +57,17 @@ export async function currentIdleInput(
       high.writeUInt32BE(rgba.readUInt32BE(index * 4), (y * source.width + x) * 4);
     }
   }
-  const { hires: first, chromaKey } = videoFrame({ ...source, rgba: high }, true);
+  const frames = prepareIdleFrames({ ...source, rgba: high }, game, scale, expand, !expand);
+  const { hires: first, chromaKey } = frames;
+  game = frames.game;
   return {
     first,
     game,
     info: {
       firstFramePath: "first-frame.png",
       gameFramePath: "game-frame.png",
-      gameWidth: width,
-      gameHeight: height,
+      gameWidth: frames.width,
+      gameHeight: frames.height,
       scale,
       chromaKey,
       sha256: checksum(first),

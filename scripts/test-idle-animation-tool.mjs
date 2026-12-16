@@ -178,6 +178,17 @@ test("Ark failures preserve structured codes across check and exclude unsafe val
     assert.equal(JSON.parse(saved).providerCode, failed.providerCode);
     const check = await f.call({ ...base, action: "check", job: failed.job }, { fetch: () => assert.fail("terminal failure should be cached") });
     assert.deepEqual(check, failed);
+    let posts = 0;
+    const retry = await f.call({ ...f.generate, prompt: `Test rejection ${index}` }, {
+      async fetch(_url, options) {
+        if (options.method === "POST") posts++;
+        return Response.json({ error }, { status: 400 });
+      },
+    });
+    assert.equal(posts, 1);
+    assert.notEqual(retry.job, failed.job);
+    assert.equal(retry.code, "ARK_VIDEO_SUBMIT_REJECTED");
+    assert.deepEqual(await f.call({ ...base, action: "check", job: failed.job }), failed);
   }
 });
 
@@ -285,4 +296,19 @@ test("reuse current model idle without a generated frame, preserve canvas and tr
   const enlarged=readRgbaPng(await readFile(join(job,"first-frame.png")));
   assert.equal(enlarged.width,960);
   assert.equal(enlarged.rgba.readUInt32BE((810*960+60)*4),0xff00ffff);
+});
+
+test("existing tight investigator keeps pixel colors on a bottom aligned game canvas and opaque video key", async () => {
+  const { prepareCurrentFrame } = await import("../.pi/lib/current-idle-input.ts");
+  const { writeRgbaPng, readRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+  const game = writeRgbaPng({width:19,height:56,rgba:Buffer.alloc(19*56*4,255)});
+  const out = prepareCurrentFrame(game, "Model_Custom_005");
+  const frame = readRgbaPng(out.game), high = readRgbaPng(out.first);
+  assert.deepEqual([frame.width,frame.height,high.width,high.height],[128,96,2304,1728]);
+  assert.equal(frame.rgba.filter((v,i)=>i%4===3 && v===255).length,19*56);
+  assert.equal(frame.rgba.readUInt32BE((95*128+54)*4),0xffffffff);
+  assert.equal(high.rgba.readUInt32BE(0),parseInt(out.info.chromaKey.slice(1)+"ff",16));
+  assert.equal(high.rgba.readUInt32BE((1727*2304+54*18)*4),0xffffffff);
+  const narrow = prepareCurrentFrame(game, "Other");
+  assert.deepEqual([narrow.info.gameWidth, narrow.info.gameHeight], [23,56]);
 });

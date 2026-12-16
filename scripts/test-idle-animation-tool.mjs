@@ -233,3 +233,32 @@ test("local MP4 processing resumes from a saved source, with source and job path
   catch (error) { if (error.code === "EPERM") return; throw error; }
   await assert.rejects(f.call({ ...f.local, videoPath: modDir + "/link.mp4" }, noArk), /INVALID_IDLE_PATH/);
 });
+test("reuse current model idle without a generated frame, preserve canvas and transparency before charging", async t => {
+  const f = await fixture(t);
+  const {writeRgbaPng,readRgbaPng} = await import("../.pi/lib/mod-asset-image.ts");
+  const {restoreIdleSprite} = await import("../.pi/lib/idle-reference.ts");
+  const sprite = writeRgbaPng({width:1,height:1,rgba:Buffer.from([255,0,255,255])});
+  const game = restoreIdleSprite(sprite,{width:1,height:1,rectWidth:64,rectHeight:64,offsetX:4,offsetY:9});
+  assert.equal(readRgbaPng(game).rgba.readUInt32BE((54*64+4)*4),0xff00ffff);
+  const config=join(f.mod,"Project_Depersonal/Assets/Resources/Config");
+  await mkdir(join(config,"Game/RoleModel"),{recursive:true});
+  await writeFile(join(config,"Game/RoleModel/Test.txt"),JSON.stringify({Data:{__type:"RoleModelData,Assembly-CSharp",value:{
+    ModelName:"Test",AnimationList:[{Key:"idle",SpriteDatas:[{AnimSprite:{ReferenceType:1018,Key:"custom"}}]}]}}}));
+  await writeFile(join(config,"InternalConfigure.txt"),JSON.stringify({ResourceReferenceConfigure:{value:{ResourceMap:{
+    1018:[{Key:"custom",Path:"Resources/original",Ext:".png"}]}}}}));
+  const params={...f.generate,firstFramePath:undefined,replacementModel:"Test"};
+  const opts={readTiming:undefined,readInput:undefined,confirm:async()=>"cancelled"};
+  assert.equal((await f.call(params,opts)).ok,false);
+  assert.deepEqual(f.events,[]);
+  await writeFile(join(config,"../original.png"),game);
+  assert.equal((await f.call(params,opts)).code,"ARK_VIDEO_DECLINED");
+  const result=await f.call(params,{...opts,confirm:async()=>"confirmed",fetch:async()=>Response.json({error:{code:"BadRequest"}},{status:400})});
+  const job=join(f.cwd,result.job);
+  const recipe=JSON.parse(await readFile(join(job,"recipe.json"),"utf8"));
+  assert.equal(recipe.scale,15);
+  assert.notEqual(recipe.chromaKey,"#FF00FF");
+  assert.deepEqual(await readFile(join(job,"game-frame.png")),game);
+  const enlarged=readRgbaPng(await readFile(join(job,"first-frame.png")));
+  assert.equal(enlarged.width,960);
+  assert.equal(enlarged.rgba.readUInt32BE((810*960+60)*4),0xff00ffff);
+});

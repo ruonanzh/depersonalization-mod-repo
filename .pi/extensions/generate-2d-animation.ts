@@ -33,7 +33,7 @@ export default function (pi: ExtensionAPI) {
     label: "Generate 2D Animation",
     description: "Create an idle animation preview from an approved first frame. Generate one Seedance video using Ark credits, check an existing job, or process an existing local MP4. Save transparent PNG frames, APNG, diagnostics, and a shareable preview page in the bound mod.",
     promptGuidelines: [
-      "Use generate_2d_animation after the player approves the idle first frame and asks for motion. Read 2d-animation-design and use the exact firstFramePath returned by generate_2d_asset. Set frameCount and frameDuration (seconds per frame) for new and replacement idles. Use replacementModel only for the target.",
+      "Use generate_2d_animation after the player approves the idle first frame and asks for motion. Read 2d-animation-design. Supply the approved firstFramePath returned by generate_2d_asset, or omit it with replacementModel to animate that model's current idle. Set frameCount and frameDuration (seconds per frame) for new and replacement idles. Use replacementModel only for the target.",
       "Use generate_2d_animation with action check or process and the returned job path to resume work. Share the returned page link with the player.",
     ],
     parameters: Type.Object({
@@ -42,7 +42,7 @@ export default function (pi: ExtensionAPI) {
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
         description: "Generate and process a new Seedance video, check an existing job, or process a saved MP4.",
       }),
-      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "The approved firstFramePath returned by generate_2d_asset. Supply for generate or a new local process job." })),
+      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "The approved firstFramePath returned by generate_2d_asset. Omit for generate with replacementModel to reuse its current idle. Required for a new local process job." })),
       prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Motion direction and rhythm for Seedance. Supply for generate." })),
       replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Existing RoleModel key. Preserve loop mode and account for playback speed." })),
       frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Number of output frames. Defaults to 18." })),

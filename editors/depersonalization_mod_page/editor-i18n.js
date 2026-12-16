@@ -11,6 +11,8 @@ const messages = {
   pickImage: ["选择图片", "Choose image", "選擇圖片"],
   replaceAsset: ["替换图片", "Replace image", "替換圖片"],
   replaceHint: ["先预览，确认后再使用。", "Preview first. Confirm to use the image.", "先預覽，確認後再使用。"],
+  generateIdle: ["生成待机动画", "Generate idle animation", "生成待機動畫"],
+  generateIdleFrame: ["生成新首帧", "Generate first frame", "生成新首幀"],
   generateAsset: ["生成候选图", "Generate candidate", "產生候選圖片"],
   clearAsset: ["清除待处理请求", "Clear pending request", "清除待處理請求"],
   assetCleared: ["已清除图片请求，草稿已保留。", "Image request cleared. Drafts kept.", "已清除圖片請求，草稿已保留。"],

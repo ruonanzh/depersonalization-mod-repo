@@ -30,6 +30,9 @@ test("new and replacement idles use uniform seconds per frame and preserve model
       }),
     );
   const defaultTiming = await readIdleAnimationTiming(root, root, {});
+  await save("walk-only", { Key: "walk" }, 2);
+  const added = await readIdleAnimationTiming(root, root, { replacementModel: "walk-only" });
+  assert.equal(added.showCounts[0], 3);
   assert.deepEqual(defaultTiming.durationsMs, Array(18).fill(150));
   await save("nonuniform", { SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 3 }] }, 2);
   const replacement = await readIdleAnimationTiming(root, root, {

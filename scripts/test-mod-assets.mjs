@@ -10,7 +10,7 @@ import test from "node:test";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { manageAssets } = await import("../.pi/lib/manage-mod-assets.ts");
+const { manageAssets, applyIdle } = await import("../.pi/lib/manage-mod-assets.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 hooks.deregister();
 
@@ -359,4 +359,59 @@ test("new modules reuse the checked-in default cover and keep a supplied cover",
   await action("Existing");
   assert.deepEqual(await readFile(join(resources, "Config/GameModules/Existing/ModuleForm.txt")), form("PlayerCover"));
   assert.deepEqual(await readFile(join(resources, "Config/InternalConfigure.txt")), registry);
+});
+
+test("approved idle writes one NPC, keeps other animations, validates every frame before commit", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-apply-idle-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const parent = join(cwd, modDir), config = base + "/Config/Game";
+  const modelName = "Town";
+  const original = JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: {
+    ModelName: modelName, AnimationList: [{ Key: "walk", SpriteDatas: [] }, { Key: "idle", IsUseOldMode: true, IsLoop: true, SpriteDatas: [] }],
+  } } });
+  await write(parent, config + "/RoleModel/town.txt", original);
+  for (const id of [101, 102]) await write(parent, config + "/Charator/" + id + ".txt", JSON.stringify({
+    Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: id, RoleModeName: modelName } },
+  }));
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const firstFramePath = modDir + "/.preview/asset-video-" + id + ".png";
+  await write(cwd, firstFramePath, cover);
+  await write(cwd, firstFramePath.replace("-video-", "-generated-"), cover);
+  await write(cwd, firstFramePath.replace(".png", ".json"), JSON.stringify({
+    version: 1, gameFile: "asset-generated-" + id + ".png", chromaKey: "#00FF00", sha256: digest(cover), gameSha256: digest(cover),
+  }));
+  const timing = { durationsMs: [150,150], showCounts: [1.5,1.5], animSpeed: 1, loop: true, model: modelName };
+  const width = cover.readUInt32BE(16), height = cover.readUInt32BE(20);
+  const recipe = JSON.stringify({ version: 1, mode: "ark", firstFramePath: "first-frame.png", gameFramePath: "game-frame.png", sha256: digest(cover), gameSha256: digest(cover),
+    gameWidth: width, gameHeight: height, timing });
+  const job = modDir + "/.preview/idle-animation-" + digest(recipe).slice(0,32);
+  await write(cwd, job + "/recipe.json", recipe);
+  await write(cwd, job + "/first-frame.png", cover);
+  await write(cwd, job + "/game-frame.png", cover);
+  const manifestPath = job + "/result/manifest.json";
+  await write(cwd, manifestPath, JSON.stringify({ version: 1, timing, width, height, frameFiles: ["frame-01.png","frame-02.png"] }));
+  const apply = options => applyIdle(cwd, entries, { modDir, roleId: 101, modelName, type: "idle", ...options });
+  await write(cwd, job + "/result/frame-01.png", cover);
+  await assert.rejects(apply({ manifestPath }));
+  const registry = join(parent,base,"Config/InternalConfigure.txt");
+  assert.equal(existsSync(registry), false);
+  await write(cwd, job + "/result/frame-02.png", cover);
+  const result = await apply({ manifestPath });
+  assert.equal(result.copied, true);
+  const path = join(parent, config, "RoleModel", result.modelName + ".txt");
+  const read = async () => parseEs3(await readFile(path, "utf8")).Data.value.AnimationList;
+  const [walk,idle] = await read();
+  assert.equal(walk.Key, "walk");
+  assert.equal(idle.SpriteDatas.length, 2);
+  assert.equal(idle.IsUseOldMode, false);
+  assert.equal(idle.SpriteDatas[1].ShowCount, 1.5);
+  for (const frame of idle.SpriteDatas) {
+    assert.equal(frame.AnimSprite.ReferenceType, 1018);
+    assert.ok((await readFile(registry, "utf8")).includes(frame.AnimSprite.Key));
+    assert.deepEqual(await readFile(join(parent,base,"Texture/ModAssets/1018",frame.AnimSprite.Key + ".png")), cover);
+  }
+  assert.equal(await readFile(join(parent,config,"RoleModel/town.txt"), "utf8"), original);
+  await assert.rejects(apply({ firstFramePath }), /NPC_FIELD_CONFLICT/);
+  assert.equal((await apply({ firstFramePath, modelName: result.modelName })).copied, false);
+  assert.equal((await read())[1].SpriteDatas.length, 1);
 });

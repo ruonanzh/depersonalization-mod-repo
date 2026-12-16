@@ -144,6 +144,11 @@ export async function readIdleAnimationTiming(
     return { durationsMs, showCounts, loop, animSpeed, ...(options.replacementModel ? { model: options.replacementModel } : {}) };
   }
   if (options.replacementModel === undefined) return timing(1, true);
+  const { animSpeed, anim } = await currentIdle(modRoot, streamingAssets, options.replacementModel);
+  return timing(animSpeed, anim.IsLoop !== false);
+}
+
+export async function currentIdle(modRoot: string, streamingAssets: string | undefined, modelName: string) {
   const roots = [
     join(modRoot, PROJECT_NAME, configDir),
     ...(streamingAssets ? buildInConfigs(streamingAssets) : []),
@@ -151,18 +156,20 @@ export async function readIdleAnimationTiming(
   for (const root of roots) {
     for (const file of tableFiles(join(root, "Game", "RoleModel")).sort(
       (a, b) =>
-        Number(basename(b, ".txt") === options.replacementModel) -
-        Number(basename(a, ".txt") === options.replacementModel),
+        Number(basename(b, ".txt") === modelName) -
+        Number(basename(a, ".txt") === modelName),
     )) {
       const model = roleModelData(parseEs3(await readFile(file, "utf8"))?.Data);
-      if (model?.ModelName !== options.replacementModel) continue;
-      const anim =
-        Array.isArray(model.AnimationList) &&
-        object(model.AnimationList.find((row) => object(row)?.Key === "idle"));
+      if (model?.ModelName !== modelName) continue;
+      // A confirmed new first frame can supply the first idle of a walk-only model.
+      // Reuse still requires a real sprite in currentIdleInput.
+      const list = model.AnimationList ?? [];
+      const anim = Array.isArray(list) &&
+        (object(list.find((row) => object(row)?.Key === "idle")) ?? {} as Record<string, unknown>);
       const animSpeed = model.AnimSpeed ?? 1;
       if (!anim || typeof animSpeed !== "number" || !Number.isFinite(animSpeed) || !animSpeed)
         throw new Error("IDLE_TIMING_INVALID: Cannot read this model's idle and playback speed.");
-      return timing(animSpeed, anim.IsLoop !== false);
+      return { animSpeed, anim, root };
     }
   }
   throw new Error("IDLE_MODEL_MISSING: Cannot find the requested RoleModel in the project or the game.");

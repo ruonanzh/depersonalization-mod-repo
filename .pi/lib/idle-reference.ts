@@ -54,6 +54,41 @@ export function renderReference(bytes: Buffer, geometry: SpriteGeometry, request
   };
 }
 
+
+export function restoreIdleSprite(bytes: Buffer, geometry: SpriteGeometry) {
+  const image = readRgbaPng(bytes);
+  const { width, height, rectWidth, rectHeight } = geometry;
+  const left = Math.round(geometry.offsetX);
+  const top = rectHeight - height - Math.round(geometry.offsetY);
+  if (!image || image.width !== width || image.height !== height ||
+    ![rectWidth, rectHeight, left, top].every(Number.isSafeInteger) ||
+    left < 0 || top < 0 || left + width > rectWidth || top + height > rectHeight ||
+    rectWidth * rectHeight > 8294400) throw invalid();
+  const rgba = Buffer.alloc(rectWidth * rectHeight * 4);
+  for (let y = 0; y < height; y++)
+    image.rgba.copy(rgba, ((top + y) * rectWidth + left) * 4, y * width * 4, (y + 1) * width * 4);
+  return writeRgbaPng({ width: rectWidth, height: rectHeight, rgba });
+}
+
+async function idleSpriteSource(assets: string, first: Record<string, unknown>) {
+  const texture = object(first.AnimSprite);
+  const ref = object(first.Sprite)?._ES3Ref;
+  const scene = sceneSprite(
+    typeof texture?.Key === "string" ? { Key: texture.Key, ReferenceType: Number(texture.ReferenceType ?? 1018) } : undefined,
+    ref == null ? undefined : String(ref),
+  );
+  if (!scene.resourceKey && !scene.spriteRef) throw missing();
+  const target: { preview: Preview | null; geometry?: SpriteGeometry } = { preview: null };
+  await fillGamePreviews(assets, [{ key: scene.resourceKey || "", scene, target }], [], true);
+  if (!target.preview?.image || !target.geometry) throw missing();
+  return { bytes: readFileSync(target.preview.image), geometry: target.geometry, frame: scene.resourceKey || scene.spriteRef };
+}
+
+export async function gameIdleSprite(assets: string, first: Record<string, unknown>) {
+  const source = await idleSpriteSource(assets, first);
+  return restoreIdleSprite(source.bytes, source.geometry);
+}
+
 export async function prepareReference(assets: string, model: string, requested?: string) {
   const files = tableFiles(join(assets, "Game", "RoleModel"));
   const exact = join(assets, "Game", "RoleModel", model + ".txt");
@@ -64,18 +99,10 @@ export async function prepareReference(assets: string, model: string, requested?
     const animations = record.AnimationList;
     const idle = Array.isArray(animations) ? object(animations.find(a => object(a)?.Key === "idle")) : undefined;
     const first = Array.isArray(idle?.SpriteDatas) ? object(idle.SpriteDatas[0]) : undefined;
-    const texture = object(first?.AnimSprite);
-    const ref = object(first?.Sprite)?._ES3Ref;
-    const scene = sceneSprite(
-      typeof texture?.Key === "string" ? { Key: texture.Key, ReferenceType: Number(texture.ReferenceType ?? 1018) } : undefined,
-      ref == null ? undefined : String(ref),
-    );
-    if (!scene.resourceKey && !scene.spriteRef) throw missing();
-    const target: { preview: Preview | null; geometry?: SpriteGeometry } = { preview: null };
-    await fillGamePreviews(assets, [{ key: scene.resourceKey || "", scene, target }], [], true);
-    if (!target.preview?.image || !target.geometry) throw missing();
-    const rendered = renderReference(readFileSync(target.preview.image), target.geometry, requested, model);
-    return { model, frame: scene.resourceKey || scene.spriteRef, ...rendered, gameReference: cachePng(rendered.bytes) };
+    if (!first) throw missing();
+    const {bytes, geometry, frame} = await idleSpriteSource(assets, first);
+    const rendered = renderReference(bytes, geometry, requested, model);
+    return { model, frame, ...rendered, gameReference: cachePng(rendered.bytes) };
   }
   throw missing();
 }

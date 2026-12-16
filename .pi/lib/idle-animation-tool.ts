@@ -1,3 +1,4 @@
+import { currentIdleInput } from "./current-idle-input.ts";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -74,13 +75,21 @@ function validateParams(params: IdleAnimationParams) {
     if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
       throw new Error("INVALID_IDLE_REQUEST: Use the returned job with check or process without generation inputs.");
     }
-  } else if (!firstFramePath || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
+  } else if ((!firstFramePath && !(action === "generate" && firstFramePath === undefined && replacementModel?.trim())) || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
       (action === "process" && (!videoPath || prompt !== undefined))) {
-    throw new Error("INVALID_IDLE_REQUEST: Supply firstFramePath and a prompt for generate, or firstFramePath and videoPath for local process.");
+    throw new Error("INVALID_IDLE_REQUEST: Supply a prompt and either firstFramePath or replacementModel for generate, or firstFramePath and videoPath for local process.");
   }
   if (frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256)) {
     throw new Error("INVALID_IDLE_REQUEST: Choose 2 to 256 output frames or omit frameCount.");
   }
+}
+
+async function approvedInput(workspace: string, mod: string, firstPath: string, services: Services, signal?: AbortSignal) {
+  const info = await (services.readInput ?? readIdleAnimationInput)(workspace, mod, firstPath);
+  const first = await boundedFile(mod, info.firstFramePath, maxPngBytes, signal);
+  const game = await boundedFile(mod, info.gameFramePath, maxPngBytes, signal);
+  if (!first || !game || checksum(first) !== info.sha256 || checksum(game) !== info.gameSha256) throw new IdleAnimationError("IDLE_INPUT_CHANGED");
+  return { first, game, info: { ...info, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } };
 }
 
 function videoPrompt(prompt: string, chromaKey: string) {
@@ -271,15 +280,13 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       if (dirname(path) !== preview || !jobPattern.test(basename(path))) throw new Error("INVALID_IDLE_JOB: Use the exact job path returned by generate_2d_animation.");
       if (!await pathEntry(mod, path, "directory")) throw new IdleAnimationError("IDLE_JOB_MISSING");
     } else {
-      const firstPath = resolveIdlePath(workspace, mod, params.firstFramePath!, cwd);
-      const info = await (services.readInput ?? readIdleAnimationInput)(workspace, mod, firstPath);
-      const first = await boundedFile(mod, info.firstFramePath, maxPngBytes, signal);
-      const game = await boundedFile(mod, info.gameFramePath, maxPngBytes, signal);
-      if (!first || !game || checksum(first) !== info.sha256 || checksum(game) !== info.gameSha256) throw new IdleAnimationError("IDLE_INPUT_CHANGED");
+      const { info, first, game } = params.firstFramePath
+        ? await approvedInput(workspace, mod, resolveIdlePath(workspace, mod, params.firstFramePath, cwd), services, signal)
+        : await currentIdleInput(mod, services.getStreamingAssets(), params.replacementModel!, signal);
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
-      const input = { ...info, version: 1, timing, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } as const;
+      const input = { ...info, version: 1, timing } as const;
       let recipe: Recipe;
       let raw: Buffer | undefined;
       if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey) };

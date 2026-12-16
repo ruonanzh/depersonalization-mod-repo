@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
+import { readRgbaPng, writeRgbaApng } from "../.pi/lib/mod-asset-image.ts";
 import { characterArt } from "./list-character-art.mjs";
 
 const esc = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -77,7 +78,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
   const privateModels = tableFiles(join(config, "Game/RoleModel"))
     .map(file => readValue(file)?.ModelName)
     .filter(key => isPrivateRoleModel(key, privateKey));
-  const art = await characterArt(record, game, undefined, portraits, [...models, ...privateModels]);
+  const art = await characterArt(record, game, undefined, portraits, [...models, ...privateModels], true);
   if (art.kind !== "npc") throw new Error("INVALID_NPC_RECORD");
   const id = art.id, field = `npc.${id}.model`, current = art.model.key || "";
   const filename = `role-model-${id}.modpage.html`;
@@ -96,6 +97,32 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     <div class="rm-links"><a href="${filename}">编辑角色外观 →</a></div>
     ${different.length ? `<p>另有场内设置，保留原样 · ${different.map(r => esc(r.label)).join("、")}</p>` : ""}
   </div>`;
+
+  function idlePanel(model, field) {
+    const target = esc(field.replace(/\.portrait$/, ".idle"));
+    const { frames = [], delays = [], loop } = model.animation ?? {};
+    const total = delays.reduce((sum, ms) => sum + ms, 0);
+    const duration = delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : 0.15;
+    const count = frames.length > 1 ? frames.length : 18;
+    let size = "", preview = "暂无动画预览";
+    try {
+      const images = frames.map(f => f.previewFile && readRgbaPng(readFileSync(f.previewFile)));
+      if (images[0]) size = images[0].width + "x" + images[0].height;
+      if (images.length && images.every(Boolean)) {
+        const bytes = writeRgbaApng(images, delays, loop);
+        preview = `<img alt="当前待机动画" src="data:image/png;base64,${bytes.toString("base64")}">`;
+      }
+    } catch { /* Preserve the static frame when a legacy sequence is incomplete. */ }
+    return `<section class="rm-box"><h2>待机动画</h2>
+      <div class="rm-grid"><div><div class="rm-frame">${preview}</div>
+      <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
+      <div><label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame" data-idle-size="${size}"></textarea></label>
+      <span data-idle-candidate></span>
+      <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}" data-first-frame-path=""></textarea></label>
+      <label>帧数 <input type="number" min="2" max="256" name="frameCount.${target}" value="${count}"></label>
+      <label>每帧秒数 <input type="number" min="0.001" max="65.535" step="0.001" name="frameDuration.${target}" value="${duration}"></label>
+      </div></div></section>`;
+  }
 
   function panel({ model, portrait, expressions, speaker, field }) {
     const people = users.filter(u => u.model === model.key).map(u => u.name);
@@ -116,12 +143,12 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
       </section><section class="rm-box"><h2>场内形象</h2>
         <div class="rm-frame">${img(model,"场内形象")}<span>暂无预览</span></div>
         <p>语音　${esc(speaker || "未配置")}</p><small>待机首帧　${esc(model.idleFrame || "未配置")}</small>
-      </section></div><section class="rm-box"><h2>表情头像</h2>
+      </section></div>${idlePanel(model,field)}<section class="rm-box"><h2>表情头像</h2>
         ${expressions.map(e=>`<div class="rm-expression">${img(e.image,"表情头像")}<small>表情 ${esc(e.type)} · ${esc(e.image.key)}</small></div>`).join("") || "暂无其他表情"}
       </section></section>`;
   }
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${esc(art.name)} · 角色外观</title><style>${styles}</style></head>
+    <title>${esc(art.name)} · 角色外观</title><style>${styles}.rm-box textarea{display:block;width:100%;box-sizing:border-box;resize:vertical}.rm-box label{display:block;margin:10px 0}.rm-box input{width:7em}</style></head>
     <body><main class="rm-page" data-role-id="${id}">
     <a href="${esc(encodeURIComponent(entry))}">← 返回人物资料</a>
     ${selected ? panel(selected) : "<p>无法读取当前外观。请返回人物资料，选择已有外观并保存。</p>"}

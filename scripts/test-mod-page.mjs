@@ -1349,6 +1349,8 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["magic.-12.icon", null, "", generalArt],
   ["module/Old Shop/background", null, "", generalArt],
   ["module/Old\\Shop/cover", null, "", generalArt],
+  ["roleModel.NPC_001.idle", null, "", "2d-animation-design"],
+  ["roleModel.NPC_001.idleFrame", null, "", "animation-art-design"],
   ["module/Old Shop/cover", null, "", moduleArt],
   ["npc.900301.illustration", null, "", characterArt],
   ["scene.3.speaker", null, characterArt, characterArt],
@@ -1358,15 +1360,19 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["roleModel.NPC_900301.portrait", "untrusted", null, characterArt],
 ]) {
   const select = pickerSkill === null ? null : withSkill(picker(slot), pickerSkill);
+  const timing = slot.endsWith(".idle") ? ["frameCount","frameDuration"].map((key,i)=>({
+    type:"number",value:i?"0.12":"19", getAttribute:attr=>attr==="name"?key+"."+slot:null,
+  })) : [];
   const manual = promptSkill === null ? null : withSkill(newArtPrompt(slot), promptSkill);
   panel.querySelectorAll = selector => {
-    if (selector.includes("input[name]")) return [select, manual].filter(Boolean);
+    if (selector.includes("input[name]")) return [select, manual,...timing].filter(Boolean);
     return selector.includes("textarea[data-asset-prompt-for]") && manual ? [manual] : [];
   };
   message({ type: "editor:init", writable: true, file: { path: "your_mods/Old Shop/.preview/index.modpage.html" } });
   await respond(originalPage, "target-v1");
   const control = manual ?? prompts(select)[0];
   const button = manual?.button ?? mounted(select.button).find(el => el.getAttribute("data-generate-asset") === slot);
+  if (timing.length) timing[0].value = "20";
   control.value = "A quiet shop";
   input(control);
   assert.equal(dirtyEvents.at(-1), true, "an image prompt is an editable draft");
@@ -1376,13 +1382,19 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   message({ type: "editor:saved", revision: "target-v2", requestId: outgoing.at(-1).requestId });
   await new Promise(setImmediate);
   const target = slot.includes(" ") ? JSON.stringify(slot) : slot;
-  assert.equal(outgoing.at(-1).text, `/dp-generate-asset "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
+  if (timing.length) {
+    const controls = host.readBlock(outgoing.at(-2).data).controls;
+    assert.equal(controls["frameDuration."+slot],"0.12");
+    assert.equal(controls["frameCount."+slot],"20");
+  }
+  assert.equal(outgoing.at(-1).text, `/dp-generate-${timing.length?"animation":"asset"} "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await sending;
   assert.equal(dirtyEvents.at(-1), false, "submitting the sole prompt clears the dirty hint");
 
   message({ type: "editor:fileChanged" });
   await respond(originalPage, "target-cleared");
+  if (slot.startsWith("roleModel.NPC_001.")) continue;
   const group = mounted(manual?.button ?? select.button);
   const path = group.find(el => el.getAttribute("name") === "assetSource." + slot);
   const replaceButton = group.find(el => el.getAttribute("data-replace-asset") === slot);

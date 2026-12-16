@@ -310,6 +310,19 @@ function isAssetPromptControl(control, name) {
     control.type === "textarea" && control.getAttribute("data-asset-prompt-for") !== null;
 }
 
+function generationLabel(target) {
+  if (/^roleModel\..+\.idleFrame$/.test(target)) return "generateIdleFrame";
+  if (/^roleModel\..+\.idle$/.test(target)) return "generateIdle";
+  return "generateAsset";
+}
+
+function idleTiming(target, values) {
+  if (generationLabel(target) !== "generateIdle") return {};
+  const fields = values ?? readControls();
+  const names = ["frameCount." + target, "frameDuration." + target];
+  return Object.fromEntries(names.filter(name => name in fields).map(name => [name, fields[name]]));
+}
+
 function mountAssetPrompts() {
   artPrompts.clear();
   const controls = new Map();
@@ -345,11 +358,12 @@ function mountAssetPrompts() {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("data-generate-asset", name.slice(ART_PROMPT_PREFIX.length));
-    button.textContent = t("generateAsset");
+    const labelKey = generationLabel(name.slice(ART_PROMPT_PREFIX.length));
+    button.textContent = t(labelKey);
     button.addEventListener("click", () => submitAssetPrompt(name));
     prompt.control.after(button);
     artPrompts.set(name, { ...prompt, button });
-    if (writable && !prompt.control.disabled && !prompt.control.readOnly) {
+    if (labelKey === "generateAsset" && writable && !prompt.control.disabled && !prompt.control.readOnly) {
       mountImageSource(name.slice(ART_PROMPT_PREFIX.length), button, prompt.control);
     }
   }
@@ -1115,21 +1129,25 @@ function canSubmitFeedback() {
   return true;
 }
 
-function artFeedbackKey(name, value, sourcePage = "") {
+function artFeedbackKey(name, value, sourcePage = "", values) {
+  const target = name.slice(ART_PROMPT_PREFIX.length);
+  if (generationLabel(target) === "generateIdle") return JSON.stringify([sourcePage, name, value, idleTiming(target, values)]);
   return JSON.stringify([sourcePage, name, value]);
 }
 
 function pendingAssetFeedback() {
   const block = feedbackForWrite(source);
   if (!block) return;
-  const entries = Object.entries(block.controls);
+  const entries = Object.entries(block.controls).filter(([key]) => key.startsWith(ART_SOURCE_PREFIX) || key.startsWith(ART_PROMPT_PREFIX));
   if (block.comments.length || entries.length !== 1) return "";
   const [[name, value]] = entries;
   const prefix = [ART_PROMPT_PREFIX, ART_SOURCE_PREFIX].find(p => name.startsWith(p));
   if (!prefix || typeof value !== "string") return;
   const page = block.sourcePage || "";
-  const action = prefix === ART_SOURCE_PREFIX ? "replaceAsset" : "generateAsset";
-  return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page), action };
+  const target = name.slice(prefix.length);
+  if (Object.keys(block.controls).length !== 1 + Object.keys(idleTiming(target, block.controls)).length) return;
+  const action = prefix === ART_SOURCE_PREFIX ? "replaceAsset" : generationLabel(target);
+  return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page, block.controls), action };
 }
 
 async function clearAssetFeedback(button) {
@@ -1156,6 +1174,8 @@ async function clearAssetFeedback(button) {
 }
 
 function assetSkill(target, control) {
+  if (generationLabel(target) === "generateIdleFrame") return "animation-art-design";
+  if (generationLabel(target) === "generateIdle") return "2d-animation-design";
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
@@ -1193,7 +1213,7 @@ async function submitAssetPrompt(name) {
   if (staleFields.has(target)) return;
   if (!path || /["\r\n]/.test(target) || path.includes('"')) { say("writeDenied"); return; }
   const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
-  const action = replacing ? "/dp-replace-asset" : "/dp-generate-asset";
+  const action = replacing ? "/dp-replace-asset" : generationLabel(target) === "generateIdle" ? "/dp-generate-animation" : "/dp-generate-asset";
   const command = `${action} "${path}" ${targetArg} ${assetSkill(target, prompt.prompt ?? prompt.control)}`;
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
@@ -1204,7 +1224,7 @@ async function submitAssetPrompt(name) {
     say("assetFeedbackPending");
     return;
   }
-  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value }), command, { artKey: key, replacing, prompt, value });
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value, ...idleTiming(target) }), command, { artKey: key, replacing, prompt, value });
 }
 
 async function submitFeedback() {
@@ -1240,6 +1260,7 @@ async function writeFeedback(next, text, { artKey, controls, replacing, prompt, 
       if (artKey) {
         sentArtFeedback = "";
         prompt.initial = value;
+        Object.assign(baseline, idleTiming(prompt.control.getAttribute("data-asset-prompt-for"), readBlock(next).controls));
       } else {
         baseline = controls;
         baselineComments = JSON.stringify(readBlock(next).comments);
@@ -1298,7 +1319,7 @@ function updateLanguage(language) {
     if (entry.pick) { labelImageSource(entry); continue; }
     const { label, button } = entry;
     if (label) label.textContent = t("assetPrompt");
-    button.textContent = t("generateAsset");
+    button.textContent = t(generationLabel(button.getAttribute("data-generate-asset")));
   }
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
   for (const mark of page.querySelectorAll("mark[data-comment]")) {

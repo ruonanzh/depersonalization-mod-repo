@@ -11,6 +11,23 @@ const cli = fileURLToPath(new URL("../tools/list-character-art.mjs", import.meta
 const resources = fileURLToPath(new URL("../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/", import.meta.url));
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
 
+test("role page renders the configured idle animation and independent generation targets", async t => {
+  const { write, record, registry } = fixture(t);
+  const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+  for (const key of ["a","b"]) write("Texture/Idle/" + key + ".png", writeRgbaPng({width:2,height:2,rgba:Buffer.alloc(16,key==="a"?255:120)}));
+  registry({1018:["a","b"].map(Key => ({ Key, Path:"Resources/Texture/Idle/"+Key, Ext:".png" }))});
+  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:[{Key:"idle", SpriteDatas:["a","b"].map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}]});
+  const npc = record("Charator",10,"MOD.CharacterData",{CharacterId:10,RoleModeName:"M"});
+  const { roleModelPage } = await import("../tools/role-model-page.mjs");
+  const {html} = await roleModelPage(npc);
+  assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idleFrame"'));
+  assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
+  assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
+  const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");
+  assert.equal(apng.readUInt32BE(apng.indexOf("acTL")+4),2);
+  assert.match(html,/0\.25 秒/);
+});
+
 function read(file, ...args) {
   return JSON.parse(execFileSync(process.execPath, [cli, file, ...args], { encoding: "utf8" }));
 }

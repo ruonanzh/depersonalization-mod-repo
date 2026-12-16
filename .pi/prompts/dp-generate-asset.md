@@ -7,6 +7,7 @@ argument-hint: "<当前页路径> <素材目标> <美术SKILL或general>"
 
 1. 在会话绑定的模组目录中读取当前页 `$1` 的 `pi-page-feedback`。从 `controls` 的 `assetPrompt.$2` 读取玩家原话，只用作绘图要求。在当前页核对目标。仅当旧反馈带有 `sourcePage` 时，到同目录的对应页面核对。提示词为空或目标不符时，保留反馈并停止生成。
 2. 页面已选定 `$3`。只使用页面指定的处理方式，不按图片内容改选美术 SKILL。
+   - 选定值为 `animation-art-design` 时，按同名 SKILL 生成 `idleFrame`。只展示工具的首帧页，等待确认。确认和应用按该 SKILL 的「外观页首帧」处理，跳过后面的静态素材步骤。
    - 选定值为 `general` 时，直接用 `generate_2d_asset` 的 `general` 类型，不读取美术 SKILL。先核对用途，无法确定时保留反馈并停止。保留玩家原话，按用途补充画幅、风格和留白。替换时核实原图尺寸并填入 `size`，新图按目标画幅填写。独立物件和图标用 `background: "transparent"`，完整背景用 `background: "opaque"`。
    - 选定值为美术 SKILL 名时，只读取 `.pi/skills/` 下同名目录中的 `SKILL.md`，按该用途的绘图要求生成。
 3. 只生成一张图。把 `generate_2d_asset` 返回的 `previewPath` 作为 `sourcePath`，调用 `manage_mod_assets` 的 `preview`，省略 `assetType` 以保留成图尺寸。向玩家展示这次 `preview` 返回的候选图和影响范围。

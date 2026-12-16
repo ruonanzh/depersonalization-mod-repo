@@ -11,6 +11,10 @@ import { registeredResource } from "../.pi/lib/editor-assets.ts";
 
 const { assets, kind, keywords, roomId, page } = workerData;
 async function execute() {
+  if (kind === "current-idle") {
+    const { gameIdleSprite } = await import("../.pi/lib/idle-reference.ts");
+    return gameIdleSprite(assets, workerData.first);
+  }
   if (kind === "idle-reference") {
     const { prepareReference } = await import("../.pi/lib/idle-reference.ts");
     return prepareReference(assets, workerData.model, workerData.size);

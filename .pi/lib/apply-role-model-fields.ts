@@ -156,7 +156,14 @@ export type NpcPortrait = { characterId: number; modelName: string; expectedKey:
 
 // The caller has either verified this key or is registering it in the same write batch.
 export async function planNpcPortrait(parent: string, paths: Set<string>, target: NpcPortrait, key: string, game?: string) {
-  const { characterId: id, modelName: old, expectedKey } = target;
+  return planNpcModel(parent, paths, target.characterId, target.modelName, game, (model, copied) => {
+    if (defaultPortrait(model.row) !== target.expectedKey) throw new Error("NPC_FIELD_CONFLICT");
+    return updateDefault(model, key, copied);
+  });
+}
+
+export async function planNpcModel(parent: string, paths: Set<string>, id: number, old: string, game: string | undefined,
+  update: (model: Model, copied: boolean) => Write) {
   const root = join(parent, PROJECT_NAME);
   const { npc, row } = await character(root, paths, id);
   if (!old || modelKey(row) !== old) throw new Error("NPC_FIELD_CONFLICT");
@@ -165,7 +172,7 @@ export async function planNpcPortrait(parent: string, paths: Set<string>, target
     used.add(name.toLowerCase());
     return name === old;
   }, game ? shippedConfigs(game) : []);
-  if (defaultPortrait(model.row) !== expectedKey) throw new Error("NPC_FIELD_CONFLICT");
+
   const copied = !model.local || await sharedModel(root, paths, id, old);
   const writes: Write[] = [];
   let modelName = old;
@@ -175,13 +182,13 @@ export async function planNpcPortrait(parent: string, paths: Set<string>, target
     modelName = "NPC_" + id;
     for (let n = 2; used.has(modelName.toLowerCase()); n++) modelName = "NPC_" + id + "_" + n;
     model.set(model.row, "ModelName", quoteEs3String(modelName));
-    const copy = updateDefault(model, key, true);
+    const copy = update(model, true);
     if (roleModelData(parseEs3(copy.bytes.toString())?.Data)?.ModelName !== modelName) throw new Error("NPC_VALIDATION_FAILED");
     writes.push({ file: join(root, directory, modelName + ".txt"), bytes: copy.bytes });
     npc.set(row, "RoleModeName", quoteEs3String(modelName));
     writes.push(npc.write());
     await inheritRooms(root, paths, id, old, writes);
-  } else writes.push(updateDefault(model, key));
+  } else writes.push(update(model, false));
   return { writes, modelName, copied };
 }
 

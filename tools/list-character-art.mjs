@@ -3,7 +3,7 @@ import { registerHooks } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { defaultPortrait, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
-import { previewCatalog } from "./asset-previews.ts";
+import { cachePng, previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { sceneSprite } from "./scene-sprite-references.ts";
@@ -46,7 +46,7 @@ function pngFile(file) {
   }
 }
 
-export async function characterArt(filename, streamingAssets, roomFilename, portraitKeys = [], modelKeys = []) {
+export async function characterArt(filename, streamingAssets, roomFilename, portraitKeys = [], modelKeys = [], includeIdle = false) {
   const file = resolve(filename);
   const dir = dirname(file), profile = profiles[basename(dir)];
   if (!profile || basename(dirname(dir)) !== "Game" || !/^\d+\.txt$/.test(basename(file)))
@@ -127,7 +127,8 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     if (!found) return asset;
     asset.source = projectRoots.has(found.root) ? "project" : "game";
     asset.sourceFile = found.file;
-    const firstIdle = found.model.AnimationList?.find(animation => animation.Key === "idle")?.SpriteDatas?.[0];
+    const animation = found.model.AnimationList?.find(animation => animation.Key === "idle");
+    const firstIdle = animation?.SpriteDatas?.[0];
     const idle = await locateTexture(refSlot(firstIdle ?? {}, "AnimSprite"), false);
     asset.idleFrame = idle.key;
     asset.previewFile = idle.previewFile;
@@ -136,6 +137,20 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     if (game && !idle.previewFile && idle.source !== "project" && (sprite.resourceKey || sprite.spriteRef)) {
       // Extract the frame declared by this model, including older serialized sprite references.
       serializedFrames.push({ key: sprite.resourceKey ?? "", scene: sprite, target: { preview: null }, asset });
+    }
+    if (includeIdle && firstIdle && asset.key === modelKey(row)) {
+      const frames = [idle];
+      for (const frame of animation.SpriteDatas.slice(1)) {
+        const part = await locateTexture(refSlot(frame, "AnimSprite"), false);
+        frames.push(part);
+        const scene = sceneSprite(frame.AnimSprite, frame.Sprite?._ES3Ref);
+        if (game && !part.previewFile && part.source !== "project" && (scene.resourceKey || scene.spriteRef))
+          serializedFrames.push({ key: scene.resourceKey ?? "", scene, target: { preview: null }, asset: part });
+      }
+      asset.animation = {
+        frames, loop: animation.IsLoop !== false,
+        delays: animation.SpriteDatas.map(frame => Math.round(100 * (frame.ShowCount ?? 1) / Math.abs(found.model.AnimSpeed ?? 1))),
+      };
     }
     return asset;
   }
@@ -203,8 +218,15 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   await fillEditorTexturePreviews(game, textures);
   if (game && serializedFrames.length) {
     await fillGamePreviews(game, serializedFrames, [], true);
-    for (const { asset, target } of serializedFrames) asset.previewFile = target.preview?.image ?? null;
+    for (const { asset, target } of serializedFrames) {
+      asset.previewFile = target.preview?.image ?? null;
+      if (includeIdle && asset.previewFile && target.geometry) {
+        const { restoreIdleSprite } = await import("../.pi/lib/idle-reference.ts");
+        asset.previewFile = cachePng(restoreIdleSprite(readFileSync(asset.previewFile), target.geometry));
+      }
+    }
   }
+  if (model.animation) model.animation.frames[0].previewFile = model.previewFile;
   function finish(asset) {
     asset.status = asset.previewFile ? "available" : asset.source ? "unavailable" : asset.key ? "unresolved" : "unconfigured";
     if (!asset.previewFile && "previewKind" in asset) asset.previewKind = null;

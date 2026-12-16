@@ -115,9 +115,22 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加生成和替换图片的控件。只写预览图和下拉框。外观选择、场内模型和只读预览不提供这些入口。
 
-生成或替换时，人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)，商店插画用 [shop-art-design](../shop-art-design/SKILL.md)，文字房背景用 [text-room-art-design](../text-room-art-design/SKILL.md)。其他素材用 [asset-design](../asset-design/SKILL.md)。
+生成和换图只在负责该素材的页面提供。其他页面展示当前图，链接到负责页。编辑器按目标选择美术 SKILL。
 
-编辑器按字段选择美术 SKILL。`item.<ID>.icon`、`magic.<ID>.icon`、`module/<模块键>/cover` 分别对应物品、法术和封面。`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用人物美术。商店插画用 `shop/<模块目录>/<商店键>/RoleImgReference`，旧页可沿用 `shop.<商店键>.RoleImgReference`。文字房背景用 `text-room/<模块目录>/<房间键>/DefaultRoomCover` 或 `text-room/<模块目录>/<房间键>/TriggerDatas/<下标>/RoomCoverRes`，下标从零开始。其他目标默认用 `asset-design`。
+| 素材 | 目标 | 美术 SKILL |
+| --- | --- | --- |
+| 人物头像和静态立绘 | 以 `roleModel.`、`npc.`、`investigator.`、`partner.` 开头 | [character-art-design](../character-art-design/SKILL.md) |
+| 物品图标 | `item.<ID>.icon` | [item-art-design](../item-art-design/SKILL.md) |
+| 法术图标 | `magic.<ID>.icon` | [magic-art-design](../magic-art-design/SKILL.md) |
+| 模组封面 | `module/<模块键>/cover` | [module-art-design](../module-art-design/SKILL.md) |
+| 商店插画 | `shop/<模块目录>/<商店键>/RoleImgReference`，旧页可沿用 `shop.<商店键>.RoleImgReference` | [shop-art-design](../shop-art-design/SKILL.md) |
+| 文字房背景 | `text-room/<模块目录>/<房间键>/DefaultRoomCover` 或 `text-room/<模块目录>/<房间键>/TriggerDatas/<下标>/RoomCoverRes`，下标从零开始 | [text-room-art-design](../text-room-art-design/SKILL.md) |
+| 区域地图默认底图 | `map/<模块目录>/<房间键>/DefaultMapBg` | [map-art-design](../map-art-design/SKILL.md) |
+| 探索房物件贴图 | `room/<模块目录>/<房间键>/<组件_ES3Ref>/SpriteTexture` | [room-art-design](../room-art-design/SKILL.md) |
+| 状态图标 | `buff.<正整数ID>.IconPathReference` | [trait-art-design](../trait-art-design/SKILL.md) |
+| 怪物战技图标 | `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference` | [battle-art-design](../battle-art-design/SKILL.md) |
+| 角色自定义战技图标 | `BattleSkill.<正整数ID>.BattleSkillIconReference` | [battle-art-design](../battle-art-design/SKILL.md) |
+| 其他静态图 | 其他目标 | [asset-design](../asset-design/SKILL.md) |
 
 默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定上述美术 SKILL 名称之一。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
 

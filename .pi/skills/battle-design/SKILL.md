@@ -23,7 +23,11 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 从成品总页或房间页进入独立战斗页。页面放在同一 `.preview` 目录，用相对链接返回总页和已有的房间页。用 `node tools/list-battle-fields.mjs <房间文件> [筛选] [--game <StreamingAssets>] [候选角色ID...]` 读取遭遇、战斗场景、敌人技能引用和胜负去向。筛选可用触发文字或动作位置。
 
-敌人卡沿角色 ID 找 `Game/Charator`，按 [character-design](../character-design/SKILL.md) 展示该位置实际使用的头像或模型。场内单位有外观覆盖时按实例核对。新选敌人、战斗场景或战技图标时，按 [asset-design](../asset-design/SKILL.md) 先找同类原版素材；已有图标时沿战技记录核对后展示。
+敌人卡沿角色 ID 找 `Game/Charator`，按 [character-design](../character-design/SKILL.md) 展示该位置实际使用的头像或模型。场内单位有外观覆盖时按实例核对。新选敌人外观或战斗场景时，先核对同类原版素材。
+
+按 [battle-art-design](../battle-art-design/SKILL.md) 核实并展示当前战技图标。敌方战技用 `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference`，我方战技用 `BattleSkill.<正整数ID>.BattleSkillIconReference`。核对 `Game/MonsterBattleSkill/<ID>.txt` 或 `Game/BattleSkill/<ID>.txt` 中对应的引用。
+
+敌人头像和模型只展示，链接到已有的人物页。只为本页负责的战技记录提供入口。按 `BattleSkillData.GetIcon` 核对实际图标。怪物战技且 `MonsterSkillIconReference` 非空时用该引用。否则，仅在 `UseCustomIcon` 为真且 `BattleSkillIconReference` 非空时用后者。按 `ActionType` 取得的公共图标只展示。保留 `UseCustomIcon` 原值。用记录的 `Id` 替换 `<正整数ID>`。当前独立图标为空或来源不明时只展示。按 [素材控件](../mod-page/SKILL.md#素材控件) 在可换图的预览下方添加「生成提示词」文本域。用目标填写 `data-asset-prompt-for`，用 `assetPrompt.<目标>` 填写 `name`。文本域不加 `data-field-binding`。
 
 用 `escapeField` 绑定「能否逃脱」下拉框。选项值用 `true`、`false`，按 `canEscape` 预选。自定义单波遭遇使用角色配置生成敌人时，给每个位置单独放一个下拉框。用 `enemies[].field` 绑定，选项值用角色 ID，只提供 `characters` 中已核对来源的角色。按当前位置预选，保留顺序和重复条目。没有返回字段的内容只展示。
 

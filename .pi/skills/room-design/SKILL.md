@@ -13,7 +13,7 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 ## 2. 选房并复制
 
-用 `find_game_asset` 看候选房间的全景。能指出目标放在哪里、玩家怎样走到，就用 `copy_room_to_mod` 复制这间房。布置所需的场景、贴图、道具外观按 [asset-design 的「默认素材」](../asset-design/SKILL.md#默认素材) 查最接近的原版素材。
+用 `find_game_asset` 看候选房间的全景。能指出目标放在哪里、玩家怎样走到，就用 `copy_room_to_mod` 复制这间房。用 `find_game_asset` 查找符合场景和用途的原版物件。独立静态贴图按 [room-art-design](../room-art-design/SKILL.md) 处理。
 
 ## 3. 先布置，再看图
 
@@ -48,7 +48,8 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 按本房间和事件定位下列内容。列出房间中的角色与物件，区分房间实例和作品共用条目。各互动按条件和分支显示，把房间内的对白、按钮和选项集中在此页编辑。处理这些显示文字时，按 [mod-creator 的「修改并核对差异」](../mod-creator/SKILL.md#3-修改并核对差异) 同步工程原文和本地化，包括只有中文或原翻译键为空的情况。
 
 - **房间预览。** 每个房间按房名内嵌一张预览图。已有探索房用 `preview_mod_room` 生成当前布局的无框全景。尚未建成的房间用布局草图，标明「方案草图」。生成预览失败时说明缺哪张图。
-- **对象贴图。** 本次涉及的贴图按 [asset-design](../asset-design/SKILL.md) 在房间对象旁内嵌，注明绑定的素材和使用位置，并在本页用「发送给 Agent」发起替换。
+- **对象贴图。** 在物件旁内嵌当前贴图，注明素材和使用位置。换图按 [room-art-design](../room-art-design/SKILL.md) 处理。
+- **换图入口。** 仅为能唯一定位的独立静态图提供入口。确认 `EffectSetConfig` 未启用、`Config.SpriteTexture.Key` 非空且实际显示该图。全景、预制件覆盖或来源不明的贴图只展示。目标用 `room/<模块目录>/<房间键>/<组件_ES3Ref>/SpriteTexture`，保留渲染组件的 `_ES3Ref` 原字符串。按 [素材控件](../mod-page/SKILL.md#素材控件) 在可换图的预览下方添加「生成提示词」文本域。用目标填写 `data-asset-prompt-for`，用 `assetPrompt.<目标>` 填写 `name`。文本域不加 `data-field-binding`。
 - **互动按钮与选项。** 在各事件旁给出可编辑的互动按钮文字。事件内有选项时，逐条给出可编辑的选项文字，按所属事件和分支定位。例如交互的 `Localization_ButtonName` 和 `ShowEventSelectOption.Opts` 中的 `Localization_Description`。修改显示文字时保留条件、选项顺序和后续动作。
 - **全部对白和旁白。** 按房间、触发事件和条件分支分组，组内按播放顺序逐句列出。每句对白的正文和说话者分别可编辑。用 `node tools/list-text-room-fields.mjs <房间文件>` 列出能直接保存的房间名、交互菜单标题、对白、直接旁白、互动按钮、选项文字和 NPC 实例称呼。按 `location` 匹配记录，把 `field` 用作控件 `name`，预填 `text` 并加 `data-field-binding`。点「检查并保存」同步工程和简体中文本地化。文本命令生成的对白和旁白按 [text-room-design](../text-room-design/SKILL.md) 取得可保存字段。场景展示、黑屏字幕和特殊提示也按 `text-room-design` 读取可保存字段。说话者可选旁白、调查员或该房间的 NPC，并预选当前来源；已有特殊来源也要原样保留。按本句的 `IsNarrator` 和 `Target_Role` 写回对应模式及角色引用。只有正文的结算段落或独立旁白沿用原生结构。包含首次、重复、交付后对白及结局旁白；从工程检查哪些分支实际存在。玩家可自由选择的分支分别编号。
 

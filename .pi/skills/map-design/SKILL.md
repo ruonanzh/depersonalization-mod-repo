@@ -9,7 +9,7 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 ## 编写地图房
 
-在 `GameModules/<模块目录>/Room/<地图房文件>.txt` 新建或修改区域地图。用 `Room.value` 的 `MapRoomConfig` 配底图及画布，在 `Design.value` 中按 `MOD_Data_MapNode` 定位图钉。分别核对 `DisplayChecks`、`TriggerChecks`、`EnterRoomOpt` 和分场动作，并按 `module-design` 核对地图及目标房登记。底图资源替换按 `asset-design` 处理。
+在 `GameModules/<模块目录>/Room/<地图房文件>.txt` 新建或修改区域地图。用 `Room.value` 的 `MapRoomConfig` 配底图及画布，在 `Design.value` 中按 `MOD_Data_MapNode` 定位图钉。分别核对 `DisplayChecks`、`TriggerChecks`、`EnterRoomOpt` 和分场动作，并按 `module-design` 核对地图及目标房登记。默认底图的选图与替换按 [map-art-design](../map-art-design/SKILL.md) 处理。
 
 **查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"MOWUGUIYIZHE"})`，从 `ModuleForm.txt` 同级读取 `Room/PULUOWEISIDENGCHENGOU.txt`，查 `MapBgTrigger`、`TarUIPos`、`DisplayChecks`、`TriggerChecks` 和 `EnterRoomOpt`。
 
@@ -29,9 +29,11 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 点位的补充说明从 `list-map-fields.mjs` 的 `description` 字段读取。预填返回的 `value`。保存说明时同步简体中文本地化，保留点位和导航。
 
-在地图叠加图旁预览当前底图。在本页收到换图反馈时，读取 [asset-design](../asset-design/SKILL.md) 的替换步骤。在当前底图旁放置「查看待确认图片」链接，保留原图和点位。玩家确认后再保存，保留点位和跳转。
+在地图叠加图旁预览当前底图。生成或替换时保留原图、点位和跳转，等玩家确认后应用。
 
-新选底图时，按 [asset-design 的「默认素材」](../asset-design/SKILL.md#默认素材) 找主题、布局和画布比例相近的原版地图。从原版 `MapRoomConfig` 核对实际引用，再预览底图。
+新选底图时，找主题、布局和画布比例相近的原版地图。从原版 `MapRoomConfig` 核对实际引用，再预览底图。
+
+默认底图的目标用 `map/<模块目录>/<房间键>/DefaultMapBg`。按 [素材控件](../mod-page/SKILL.md#素材控件) 在可换图的预览下方添加「生成提示词」文本域。用目标填写 `data-asset-prompt-for`，用 `assetPrompt.<目标>` 填写 `name`。文本域不加 `data-field-binding`。换图后核对图钉和点击位置。
 
 坐标用数字输入框。用 `preview_mod_room` 取得地图底图，按 `list-map-fields` 返回的 `canvas` 和 `previewPosition` 绘制点位。图钉位置直接使用 `previewPosition.leftPercent` 和 `.topPercent`，把 `.inside` 的相反值填入 `data-map-outside`。点位标记保留 `data-map-x` 和 `data-map-y`，值为对应坐标字段名，供保存后刷新。底图范围外的点位在列表中标明「底图外」，保留原坐标和编辑控件。底图上只绘制范围内的点位。
 

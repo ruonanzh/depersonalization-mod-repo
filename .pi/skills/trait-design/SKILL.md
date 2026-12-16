@@ -27,7 +27,9 @@ description: 查看特质触发和状态引用，或编辑特质与状态的名�
 
 特质页分别展示详情关联 `detailLinks`、创建／唤醒／沉睡事件及其中的 `eventReferences`。状态页从 `users` 展示本工程内找到的初始状态、详情关联、条件和事件引用。已有状态页时，给相关状态提供相对链接。触发、叠层和实际效果只展示，修改通过「发送给 Agent」。
 
-状态有图标引用时，在状态卡展示已核实的当前图标。新选美术时按 [asset-design](../asset-design/SKILL.md) 查用途、效果最接近的原版状态图标。特质关联状态的图标要标明所属状态。
+按 [trait-art-design](../trait-art-design/SKILL.md) 核实并展示当前状态图标。状态页只用 `buff.<正整数ID>.IconPathReference`，核对 `Game/Buff/<ID>.txt` 的 `Data.value.IconPathReference`。
+
+特质页只展示关联状态的图标，标明所属状态并链接到已有状态页。只为本页负责的状态记录提供入口。用记录的 `Id` 替换 `<正整数ID>`。当前独立图标为空或来源不明时只展示。按 [素材控件](../mod-page/SKILL.md#素材控件) 在可换图的预览下方添加「生成提示词」文本域。用目标填写 `data-asset-prompt-for`，用 `assetPrompt.<目标>` 填写 `name`。文本域不加 `data-field-binding`。
 
 回读特质或状态记录和涉及的本地化。核对原有详情关联、触发动作和战技引用，再从总页重开对应编辑页。
 

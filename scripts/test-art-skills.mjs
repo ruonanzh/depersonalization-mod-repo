@@ -4,7 +4,11 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
 const skill = name => read(`skills/${name}/SKILL.md`);
-const types = { item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general" };
+const types = {
+  item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general",
+  map: "general", room: "general", trait: "general", battle: "general",
+};
+const manual = Object.keys(types).filter(name => name === "shop" || types[name] === "general");
 const keys = new Set(["modDir", "type", "prompt", "gameReference", "playerReference", "size"]);
 
 for (const [topic, type] of Object.entries(types)) {
@@ -17,6 +21,7 @@ for (const [topic, type] of Object.entries(types)) {
 
   test(`${art} has standalone generate_2d_asset examples`, () => {
     const body = skill(art);
+    assert.ok(body.split(/\r?\n/).includes(`name: ${art}`), "skill name must match its folder");
     assert.match(body, /\bgenerate_2d_asset\b/);
     assert.doesNotMatch(body, /\basset-design\b/);
     assert.ok(!body.includes("../" + topic + "-design/"), "standalone art should not reload its business page skill");
@@ -60,8 +65,12 @@ for (const [topic, type] of Object.entries(types)) {
     if (type === "general") {
       for (const mode of ["text", "player", "game", "both"]) assert.ok(modes.has(mode), mode);
       assert.match(fixed, /像素/);
-      assert.match(fixed, /场景.*底边/);
-      assert.match(fixed, /白条/);
+      if (["room", "battle", "trait"].includes(topic)) assert.match(fixed, /透明/);
+      if (topic === "map") assert.match(fixed, /图钉/);
+      if (topic === "text-room") {
+        assert.match(fixed, /场景.*底边/);
+        assert.match(fixed, /白条/);
+      }
       return;
     }
     assert.deepEqual(modes, new Set(["text", "image", "both"]));
@@ -69,13 +78,16 @@ for (const [topic, type] of Object.entries(types)) {
   });
 }
 
-test("mod-page links shop and text room art skills", () => {
+test("mod-page routes handwritten art controls to the skill for each target", () => {
   const page = skill("mod-page");
-  for (const topic of ["shop", "text-room"]) assert.ok(page.includes(`../${topic}-art-design/SKILL.md`), topic);
+  for (const topic of manual) assert.ok(page.includes(`../${topic}-art-design/SKILL.md`), topic);
+  for (const target of ["DefaultMapBg", "SpriteTexture", "IconPathReference", "MonsterSkillIconReference", "BattleSkillIconReference"]) {
+    assert.ok(page.includes(target), target);
+  }
 });
 
 test("handwritten art controls distinguish the saved prompt from the pending request", () => {
-  for (const topic of ["shop", "text-room"]) {
+  for (const topic of manual) {
     const guide = skill(`${topic}-art-design`);
     assert.match(guide, /textarea.*pi-page-feedback\.controls.*assetPrompt\.<目标>/, topic);
   }

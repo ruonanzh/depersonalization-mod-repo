@@ -14,6 +14,10 @@ const CONTROL_SELECTOR = "input[name], select[name], textarea[name]";
 const ART_PROMPT_SELECTOR = "textarea[data-asset-prompt-for][name]";
 const ART_SOURCE_PREFIX = "assetSource.";
 const ART_PROMPT_PREFIX = "assetPrompt.";
+const ART_SKILLS = new Set([
+  "asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design",
+  "shop-art-design", "text-room-art-design", "map-art-design", "room-art-design", "trait-art-design", "battle-art-design",
+]);
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const state = document.getElementById("state");
@@ -1149,8 +1153,11 @@ function assetSkill(target, control) {
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
-    if (["asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design", "shop-art-design", "text-room-art-design"].includes(skill)) return skill;
+    if (ART_SKILLS.has(skill)) return skill;
   }
+  if (/^buff\.[1-9]\d*\.IconPathReference$/.test(target)) return "trait-art-design";
+  if (/^MonsterBattleSkill\.[1-9]\d*\.MonsterSkillIconReference$/.test(target) ||
+      /^BattleSkill\.[1-9]\d*\.BattleSkillIconReference$/.test(target)) return "battle-art-design";
   if (ITEM_FIELD.test(target) && target.endsWith(".icon")) return "item-art-design";
   if (MAGIC_FIELD.test(target) && target.endsWith(".icon")) return "magic-art-design";
   if (MODULE_FIELD.test(target) && target.endsWith("/cover")) return "module-art-design";
@@ -1158,6 +1165,8 @@ function assetSkill(target, control) {
   const parts = target.split("/");
   const [kind, folder, key, field, index, resource] = parts;
   if ([folder, key].every(part => part?.trim() && ![".", ".."].includes(part.trim()) && !part.includes("\\"))) {
+    if (kind === "map" && parts.length === 4 && field === "DefaultMapBg") return "map-art-design";
+    if (kind === "room" && parts.length === 5 && /^\d+$/.test(field) && index === "SpriteTexture") return "room-art-design";
     if (kind === "shop" && parts.length === 4 && field === "RoleImgReference") return "shop-art-design";
     if (kind === "text-room") {
       if (parts.length === 4 && field === "DefaultRoomCover") return "text-room-art-design";

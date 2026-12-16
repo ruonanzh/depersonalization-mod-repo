@@ -1,11 +1,11 @@
 ---
 name: asset-design
-description: 盘点工程图片、查共享引用，或选择、生成和更换房间物件贴图、地图底图和其他通用静态图时使用。
+description: 盘点工程图片、查共享引用，或处理没有专用美术指导的静态图片时使用。
 ---
 
 # 编辑页中的素材
 
-人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)，商店插画用 [shop-art-design](../shop-art-design/SKILL.md)，文字房背景用 [text-room-art-design](../text-room-art-design/SKILL.md)。遇到这些用途时，直接按对应美术 SKILL 处理。以下绘图和换图步骤用于其他图片。
+人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)，商店插画用 [shop-art-design](../shop-art-design/SKILL.md)，文字房背景用 [text-room-art-design](../text-room-art-design/SKILL.md)。地图底图用 [map-art-design](../map-art-design/SKILL.md)，探索房物件贴图用 [room-art-design](../room-art-design/SKILL.md)，状态图标用 [trait-art-design](../trait-art-design/SKILL.md)，战技图标用 [battle-art-design](../battle-art-design/SKILL.md)。遇到这些用途时，直接按对应美术 SKILL 处理。以下绘图和换图步骤用于其他图片。
 
 制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
 

@@ -17,7 +17,7 @@ export default function (pi: ExtensionAPI) {
     label: "Generate 2D Asset",
     description: "Generate one static PNG with Seedream using the supplied prompt and optional local image references. Return raw and game-size previews for the bound mod. The tool does not register or replace a project asset.",
     promptGuidelines: [
-      "Use generate_2d_asset when the player requests a newly generated static image. Before building the prompt, read the art skill for the image type: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop, text-room-art-design for text room backgrounds (general), and asset-design for other general images.",
+      "Use generate_2d_asset when the player requests a newly generated static image. Before building the prompt, read the art skill for the image type: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop. For general images, read text-room-art-design for text room backgrounds, map-art-design for area map backgrounds, room-art-design for room object textures, trait-art-design for status icons, battle-art-design for battle skill icons, or asset-design for other images.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),

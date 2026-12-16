@@ -107,6 +107,7 @@ test("expand pads Unfake and original pixels separately at bottom center without
     const low = readFileSync(file), high = readFileSync(raw);
     const result = await expandPreview(file, cwd);
     assert.deepEqual([result.factor, result.offsetY, result.rawOffsetY], [18, gap, rawGap]);
+    assert.equal(result.chromaKey, "#FF00FF");
     assert.equal(join(cwd, result.unfakePath), file);
     assert.equal(join(cwd, result.rawPath), raw);
     assert.deepEqual(readFileSync(file), low);
@@ -115,8 +116,9 @@ test("expand pads Unfake and original pixels separately at bottom center without
       const { width, height, rgba } = readRgbaPng(readFileSync(join(cwd, path)));
       assert.deepEqual([width, height], [128 * k, 96 * k]);
       const expected = Buffer.alloc(width * height * 4);
+      if (k > 1) expected.fill(Buffer.from([255, 0, 255, 255]));
       red.copy(expected, 4 * ((32 * k + dy) * width + 40 * k));
-      expected.writeUInt32BE(0x63352080 + k, 4 * ((height - 1) * width + 88 * k - 1));
+      expected.writeUInt32BE(k > 1 ? 0x633520ff : 0x63352081, 4 * ((height - 1) * width + 88 * k - 1));
       assert.ok(rgba.equals(expected));
     }
     await assert.rejects(expandPreview(result.previewPath, cwd), /IDLE_PREVIEW_INVALID/);
@@ -197,5 +199,6 @@ test("idle generation uses a dedicated type and shares the generated page", () =
   assert.doesNotMatch(skill, /idle-frame\.mjs (ground|expand)|将返回的 .size. 和/);
   assert.match(skill, /查看待机首帧.*pagePath/);
   assert.match(skill, /保留工具生成的全部 PNG 和页面原样/);
+  assert.match(skill, /firstFramePath.*chromaKey/);
   assert.match(skill, /floating: true/);
 });

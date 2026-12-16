@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { readRgbaPng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
-import { bottomGap, expandedFrame, groundedFrame } from "../.pi/lib/idle-frame.ts";
+import { bottomGap, groundedFrame, videoFrame } from "../.pi/lib/idle-frame.ts";
 import { roleModelData } from "../.pi/lib/role-model.ts";
 import { cachePng } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -99,16 +99,16 @@ export async function expandPreview(input, cwd = process.cwd()) {
 
   // Unfake can round the shoe edge. Measure each source to avoid clipping subpixel detail.
   const offsetY = bottomGap(image);
-  const rawOffsetY = bottomGap(original);
+  const video = videoFrame(original, false, factor);
   const stem = join(dirname(file), "asset-expanded-" + randomUUID());
   const frame = stem + ".png", hires = stem + ".hires.png";
   await applyWrites([
-    { file: frame, bytes: expandedFrame(image, 1, offsetY) },
-    { file: hires, bytes: expandedFrame(original, factor, rawOffsetY) },
+    { file: frame, bytes: groundedFrame(image, offsetY, 1) },
+    { file: hires, bytes: video.hires },
   ]);
   const portable = path => relative(cwd, path).split(sep).join("/");
   return { previewPath: portable(frame), firstFramePath: portable(hires), rawPath: portable(raw),
-    unfakePath: name, factor, offsetY, rawOffsetY };
+    unfakePath: name, factor, offsetY, rawOffsetY: video.rawOffsetY, chromaKey: video.chromaKey };
 }
 
 export function groundPreview(input, cwd = process.cwd()) {

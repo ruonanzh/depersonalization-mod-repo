@@ -217,7 +217,7 @@ function siblingName(href) {
 }
 
 function isFrameImage(href) {
-  const match = /^(?:\.\/)?asset-(generated|expanded|grounded)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\.raw|\.hires)?\.png$/.exec(href);
+  const match = /^(?:\.\/)?asset-(generated|expanded|grounded|video)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\.raw|\.hires)?\.png$/.exec(href);
   return match && (!match[2] || match[1] === "generated" && match[2] === ".raw" ||
     match[1] === "expanded" && match[2] === ".hires");
 }

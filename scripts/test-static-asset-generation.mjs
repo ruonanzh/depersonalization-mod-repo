@@ -13,7 +13,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { generateStaticAsset, planStaticAsset } = await import("../.pi/lib/static-asset-generation.ts");
 const { requestArkImage } = await import("../.pi/lib/ark-image.ts");
 const { findUnfake, runUnfake } = await import("../.pi/lib/static-asset-unfake.ts");
-const { pngInfo, readRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+const { pngInfo, readRgbaPng, writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
 hooks.deregister();
 
 const modDir = "your_mods/Art";
@@ -77,14 +77,18 @@ test("idleFrame delivers a single page with clickable originals and aligned game
   const load = file => readFile(join(root, file));
   assert.deepEqual(await load(art.rawPath), raw);
   assert.deepEqual(await load(art.unfakePath), reduced);
+  assert.equal(art.chromaKey, "#FF00FF");
   for (const [file, k] of [[art.previewPath, 1], [art.firstFramePath, 18]]) {
     const { width, height, rgba } = readRgbaPng(await load(file));
     assert.deepEqual([width, height], [128*k, 96*k]);
-    assert.equal(rgba[4*((height - 1)*width + 50*k) + 3], 255);
-    assert.equal(rgba[4*((height - 1)*width + 50*k - 1) + 3], 0);
+    const foot = 4*((height - 1)*width + 50*k);
+    assert.equal(rgba.readUInt32BE(foot), k === 1 ? 0x3c3c3cff : 0x4b4b4bff);
+    assert.equal(rgba.readUInt32BE(foot - 4), k === 1 ? 0 : 0xff00ffff);
   }
   const page = (await load(art.pagePath)).toString();
   assert.match(page, /<title>待机首帧/);
+  assert.match(page, /高分辨率基准帧/);
+  assert.match(page, /#FF00FF/);
   assert.deepEqual([...page.matchAll(/href="([^"]+)"/g)].map(m => m[1]).sort(),
     [art.rawPath, art.unfakePath, art.previewPath, art.firstFramePath].map(file => file.split("/").at(-1)).sort());
   assert.equal(page.match(/data:image\/png;base64,/g).length, 4);
@@ -97,20 +101,28 @@ test("explicit idleFrame canvas stays fixed and floating subjects retain their b
   for (const floating of [true, false]) {
     const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", size: "48x64", floating }, {
       findUnfake: async () => "unfake", confirm: async () => true,
-      generate: async () => png(864, 1152), unfake: async () => png(48, 64, 31, [0, 0, 10, 51]),
+      generate: async () => png(864, 1152, 60, [0, 18, 180, 901]), unfake: async () => png(48, 64, 31, [0, 0, 10, 51]),
     });
-    assert.equal(art.firstFramePath, undefined);
+    assert.notEqual(art.firstFramePath, art.rawPath);
+    const video = readRgbaPng(await readFile(join(root, art.firstFramePath)));
+    assert.deepEqual([video.width, video.height], [864, 1152]);
+    const lastRow = floating ? 918 : 1151;
+    assert.equal(video.rgba.readUInt32BE(4*864*lastRow), 0x3c3c3cff);
+    assert.equal(video.rgba.readUInt32BE(4*864*(lastRow - 901)), 0xff00ffff);
+    assert.equal(video.rgba.readUInt32BE(4*864*1151), floating ? 0xff00ffff : 0x3c3c3cff);
     assert.deepEqual([art.width, art.height], [48, 64]);
     const image = readRgbaPng(await readFile(join(root, art.previewPath)));
     assert.equal(image.rgba[4*48*63+3], floating ? 0 : 255);
     const html = await readFile(join(root, art.pagePath), "utf8");
-    assert.equal(html.match(/href="/g).length, floating ? 2 : 3);
+    assert.equal(html.match(/href="/g).length, floating ? 3 : 4);
+    assert.equal(html.includes("游戏首帧 / Unfake 成图"), floating);
+    assert.doesNotMatch(html, /class="idle-narrow"|两张扩边图/);
   }
   for (const params of [{ type: "idleFrame", floating: true }, { type: "idleFrame", background: "opaque" }, { floating: true }])
     await assert.rejects(generateStaticAsset(root, entries, { ...request, ...params }, {}), /IDLE_FRAME_INVALID/);
 });
 
-test("a 1:1 idleFrame links one PNG and a failed frame leaves its raw PNG without a broken page", async t => {
+test("a 1:1 idleFrame labels a shared raw image and leaves the raw PNG available on failure", async t => {
   const { root, preview } = await fixture(t);
   const input = { ...request, type: "idleFrame", size: "960x960" };
   const services = { confirm: async () => true, generate: async () => png(960, 960) };
@@ -118,7 +130,10 @@ test("a 1:1 idleFrame links one PNG and a failed frame leaves its raw PNG withou
   assert.equal(result.rawPath, result.previewPath);
   assert.equal(result.unfakePath, undefined);
   const page = await readFile(join(root, result.pagePath), "utf8");
-  assert.equal(page.match(/href="/g).length, 1);
+  assert.equal(page.match(/href="/g).length, 2);
+  assert.match(page, /游戏首帧 \/ Seedream 原图/);
+  assert.doesNotMatch(page, /Unfake/);
+  assert.notEqual(result.firstFramePath, result.previewPath);
   const empty = png(960, 960, 0, [0, 0, 0, 0]);
   let original;
   await assert.rejects(generateStaticAsset(root, entries, input, { ...services, generate: async () => empty }), error => {
@@ -126,7 +141,28 @@ test("a 1:1 idleFrame links one PNG and a failed frame leaves its raw PNG withou
     return error.code === "IDLE_FRAME_FAILED";
   });
   assert.deepEqual(await readFile(join(root, original)), empty);
-  assert.equal((await readdir(preview)).length, 3);
+  assert.equal((await readdir(preview)).length, 4);
+});
+
+test("video key protects magenta artwork and leaves the transparent sources untouched", async t => {
+  const { root } = await fixture(t);
+  const sprite = readRgbaPng(png(960, 960, 80, [4, 4, 2, 2]));
+  sprite.rgba.writeUInt32BE(0xf415dcff, 4*(4*960+4));
+  sprite.rgba.writeUInt32BE(0x12345680, 4*(4*960+5));
+  sprite.rgba.writeUInt32BE(0x1234567f, 4*(958*960+5));
+  const original = writeRgbaPng(sprite);
+  const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", size: "960x960", floating: true }, {
+    confirm: async () => true, generate: async () => original,
+  });
+  assert.notEqual(art.chromaKey, "#FF00FF");
+  const key = parseInt(art.chromaKey.slice(1) + "FF", 16);
+  const { rgba } = readRgbaPng(await readFile(join(root, art.firstFramePath)));
+  assert.equal(rgba.readUInt32BE(0), key);
+  assert.equal(rgba.readUInt32BE(4*(958*960+5)), key);
+  assert.equal(rgba.readUInt32BE(4*(4*960+4)), 0xf415dcff);
+  assert.equal(rgba.readUInt32BE(4*(4*960+5)), 0x123456ff);
+  assert.deepEqual(await readFile(join(root, art.previewPath)), original);
+  assert.ok((await readFile(join(root, art.pagePath), "utf8")).includes(art.chromaKey));
 });
 
 test("each preset separates the requested final canvas from the Seedream canvas", () => {

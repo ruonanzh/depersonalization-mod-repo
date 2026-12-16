@@ -299,7 +299,7 @@ assert.equal(imageDialog.open, false);
 assert.equal(previewUrls.size, 0);
 const frameId = "25acc483-25ca-4814-8446-533b27b111c3";
 for (const file of ["asset-generated-ID.raw.png", "asset-generated-ID.png", "asset-expanded-ID.hires.png",
-  "asset-expanded-ID.png", "asset-grounded-ID.png"]) {
+  "asset-expanded-ID.png", "asset-grounded-ID.png", "asset-video-ID.png"]) {
   const path = file.replace("ID", frameId);
   const before = outgoing.length;
   for (const bad of ["../" + path, path + ".js", file, "other/" + path]) go(bad);

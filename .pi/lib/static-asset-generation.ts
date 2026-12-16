@@ -209,21 +209,22 @@ export async function generateStaticAsset(
   if (type !== "idleFrame") return result;
 
   try {
-    const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, request.size === undefined, !!request.floating);
-    const base = join(dir, (frame.hires ? "asset-expanded-" : "asset-grounded-") + id);
+    const expand = request.size === undefined;
+    const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, expand, !!request.floating);
+    const base = join(dir, (expand ? "asset-expanded-" : "asset-grounded-") + id);
     const game = frame.game === reduced.bytes ? reduced : { file: base + ".png", bytes: frame.game };
-    const hires = frame.hires ? { file: base + ".hires.png", bytes: frame.hires } : undefined;
+    const hires = { file: join(dir, "asset-video-" + id + ".png"), bytes: frame.hires };
     const page = {
       file: join(dir, "idle-" + id + ".modpage.html"),
-      bytes: idleFramePage(game, { file: rawFile, bytes }, reduced, hires),
+      bytes: idleFramePage(game, { file: rawFile, bytes }, reduced, hires, frame.chromaKey, expand),
     };
     await checkPreviewDirectory(dir);
-    await applyWrites([...(game === reduced ? [] : [game]), ...(hires ? [hires] : []), page], signal);
+    await applyWrites([...(game === reduced ? [] : [game]), hires, page], signal);
     return {
       pagePath: portable(workspace, page.file), ...result,
       previewPath: portable(workspace, game.file), width: frame.width, height: frame.height,
       ...(command ? { unfakePath: result.previewPath } : {}),
-      ...(hires ? { firstFramePath: portable(workspace, hires.file) } : {}),
+      firstFramePath: portable(workspace, hires.file), chromaKey: frame.chromaKey,
     };
   } catch {
     signal?.throwIfAborted();

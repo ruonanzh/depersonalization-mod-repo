@@ -21,20 +21,23 @@ function thumbnail(bytes: Buffer, width: number, height: number) {
   return writeRgbaPng({ width: w, height: h, rgba });
 }
 
-export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hires?: Picture) {
+export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hires: Picture, chromaKey: string, expand: boolean) {
   const cards: string[] = [];
-  function add(title: string, picture: Picture, narrow = false) {
+  function add(title: string, picture: Picture, use: string, narrow = false) {
     const { width, height } = pngInfo(picture.bytes);
     const src = thumbnail(picture.bytes, width, height).toString("base64");
     cards.push(`<a href="${basename(picture.file)}">
       <div class="idle-caption"><strong>${title}</strong><span>${width} × ${height}</span></div>
       <div class="idle-stage"><img class="${narrow ? "idle-narrow" : "idle-full"}" alt="${title}" src="data:image/png;base64,${src}"></div>
+      <div class="idle-use">${use}</div>
     </a>`);
   }
-  add("游戏首帧", game);
-  if (hires) add("高分辨率基准帧", hires);
-  if (reduced.file !== game.file && reduced.file !== raw.file) add("Unfake 成图", reduced, !!hires);
-  if (raw.file !== game.file) add("Seedream 原图", raw, !!hires);
+  const shared = game.file === raw.file ? " / Seedream 原图" : game.file === reduced.file ? " / Unfake 成图" : "";
+  add("游戏首帧" + shared, game, "游戏内使用 · 透明背景");
+  add("高分辨率基准帧", hires, "视频生成用 · 抽帧时去除底色 " + chromaKey);
+  if (reduced.file !== game.file && reduced.file !== raw.file)
+    add("Unfake 成图", reduced, expand ? "像素化后，扩边前" : "像素化后，贴底前", expand);
+  if (raw.file !== game.file) add("Seedream 原图", raw, "保留生成时的尺寸和位置", expand);
   return Buffer.from(`<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -53,6 +56,7 @@ body:has(> .idle-page) {margin:0;background:#141422}
 .idle-grid a:hover,.idle-grid a:focus-visible {border-color:#e9783d;outline:1px solid #e9783d}
 .idle-caption {display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;margin-bottom:10px}
 .idle-caption span {color:#ffc069;font:13px monospace}
+.idle-use {margin-top:9px;color:#c4b8c6;font-size:13px}
 .idle-stage {position:relative;aspect-ratio:4/3;background:repeating-conic-gradient(#35364a 0 25%,#2e2f43 0 50%) 0 0/24px 24px;border-bottom:2px solid #ad785b}
 .idle-stage img {position:absolute;inset:auto 0 0;margin:auto;object-fit:contain;object-position:center bottom;image-rendering:pixelated;height:100%;display:block}
 .idle-stage .idle-full {width:100%}
@@ -63,7 +67,7 @@ body:has(> .idle-page) {margin:0;background:#141422}
 <body>
 <main class="idle-page">
 <header><h1>待机首帧</h1><small>尚未应用</small></header>
-<p>点击图片查看完整 PNG。${hires ? "两张扩边图保留人物比例，为其他动作预留空间。" : ""}</p>
+<p>点击图片查看完整 PNG。${expand ? "两张扩边图保留人物比例，为其他动作预留空间。" : ""}</p>
 <div class="idle-grid">
 ${cards.join("\n")}
 </div>

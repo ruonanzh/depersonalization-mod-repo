@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const hooks = registerHooks({ resolve(specifier, context, next) {
+  return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts")
+    ? specifier + ".ts" : specifier, context);
+} });
+const { runIdleAnimationTool } = await import("../.pi/lib/idle-animation-tool.ts");
+hooks.deregister();
+
+const modDir = "your_mods/Art";
+const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
+const config = { baseUrl: "https://ark.example.test/api/v3", region: "cn", billing: "payg",
+  confirmBeforeUse: true, models: { video: "test-video" }, apiKey: "secret-test-key" };
+const mp4 = Buffer.alloc(24);
+mp4.write("ftyp", 4, "ascii");
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+const base = { modDir, type: "idle" };
+
+async function fixture(t) {
+  const sessionCwd = await mkdtemp(join(tmpdir(), "dp-idle-job-"));
+  t.after(() => rm(sessionCwd, { recursive: true, force: true }));
+  const cwd = await realpath(sessionCwd);
+  const mod = join(cwd, modDir);
+  const preview = join(mod, ".preview");
+  await mkdir(join(mod, "Project_Depersonal"), { recursive: true });
+  await mkdir(preview);
+  const firstFramePath = join(preview, "asset-video.png");
+  const gameFramePath = join(preview, "asset-generated.png");
+  const first = Buffer.from("fake approved high-res PNG");
+  const game = Buffer.from("fake approved game-size PNG");
+  await writeFile(firstFramePath, first);
+  await writeFile(gameFramePath, game);
+  await writeFile(join(mod, "saved.mp4"), mp4);
+  const events = [];
+  const generate = { ...base, action: "generate", prompt: "Breathe once.", firstFramePath: join(sessionCwd, modDir, ".preview", "asset-video.png") };
+  const timing = { durationsMs: [200, 300, 500], showCounts: [2, 3, 5], loop: true, animSpeed: 1 };
+  const services = {
+    async readInput(workspace, bound, file) {
+      assert.equal(bound, mod);
+      assert.equal(workspace, cwd);
+      assert.equal(file, firstFramePath);
+      return { firstFramePath, gameFramePath, gameWidth: 64, gameHeight: 64, scale: 16, chromaKey: "#FF00FF",
+        sha256: sha256(first), gameSha256: sha256(game) };
+    },
+    async readTiming(_bound, _streaming, params) { return { ...timing, ...(params.replacementModel ? { model: params.replacementModel } : {}) }; },
+    getStreamingAssets: () => undefined,
+    async findDecoder() { events.push("preflight-decode"); return { ffmpeg: "ffmpeg", ffprobe: "ffprobe" }; },
+    async findUnfake() { events.push("preflight-unfake"); return "unfake"; },
+    async getConfig() { events.push("config"); return config; },
+    async confirm() { events.push("confirm"); return "confirmed"; },
+    async renderFrames(options) {
+      events.push("render");
+      assert.deepEqual(options.gamePreview, game);
+      assert.deepEqual(options.frameDurationsMs, timing.durationsMs);
+      assert.deepEqual(await readFile(options.videoPath), mp4);
+      const apngPath = join(options.outputDir, "idle.apng");
+      await writeFile(apngPath, "fake APNG");
+      const framePaths = await Promise.all(timing.durationsMs.map(async (_, i) => {
+        const file = join(options.outputDir, `frame-0${i + 1}.png`);
+        await writeFile(file, `fake frame ${i}`);
+        return file;
+      }));
+      return { width: 64, height: 64, apngPath, framePaths, sampledFrames: [0, 19, 48], tailFrame: 96, source: { fps: 24 }, qa: { uniqueFrames: 3 } };
+    },
+    pollMs: 1,
+  };
+  return { cwd, mod, preview, generate, first, game, events, services,
+    call: (params, overrides = {}, signal) => runIdleAnimationTool(sessionCwd, entries, params, { ...services, ...overrides }, signal),
+    local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
+}
+
+test("generation preflights and confirms before one POST, then republishes its completed page without Ark", async t => {
+  const f = await fixture(t);
+  const network = [];
+  const result = await f.call(f.generate, { async fetch(input, options) {
+    const url = String(input);
+    network.push(options.method ?? "GET");
+    if (options.method === "POST") {
+      assert.deepEqual(f.events, ["preflight-decode", "preflight-unfake", "config", "confirm"]);
+      const subdirs = (await readdir(f.preview, { withFileTypes: true })).filter(entry => entry.isDirectory());
+      const saved = await readFile(join(f.preview, subdirs[0].name, "request.json"), "utf8");
+      assert.doesNotMatch(saved, /secret-test-key|;base64,/);
+      assert.equal(url, config.baseUrl + "/contents/generations/tasks");
+      const body = JSON.parse(options.body);
+      assert.deepEqual([body.duration, body.resolution, body.generate_audio, body.ratio], [4, "480p", false, "adaptive"]);
+      assert.match(body.content[0].text, /Breathe once\.[\s\S]+#FF00FF/);
+      assert.deepEqual(body.content.slice(1).map(attachment => attachment.role), ["first_frame", "last_frame"]);
+      assert.deepEqual(body.content.slice(1).map(attachment => attachment.image_url.url),
+        Array(2).fill("data:image/png;base64," + f.first.toString("base64")));
+      return Response.json({ id: "ark-idle-1" });
+    }
+    if (url.endsWith("/ark-idle-1")) return Response.json({ id: "ark-idle-1", status: "succeeded", content: { video_url: "https://cdn.example.test/raw.mp4?private=test" } });
+    assert.equal(options.headers, undefined);
+    return new Response(mp4);
+  } });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(network, ["POST", "GET", "GET"]);
+  assert.match(result.pagePath, /^your_mods\/Art\/\.preview\/idle-animation-[0-9a-f]{32}\.modpage\.html$/);
+  const originalPage = await readFile(join(f.cwd, result.pagePath), "utf8");
+  assert.match(originalPage, /待机动画预览/);
+  const manifest = JSON.parse(await readFile(join(f.cwd, result.manifestPath), "utf8"));
+  assert.deepEqual(manifest.timing.durationsMs, [200, 300, 500]);
+  assert.equal(manifest.qa.uniqueFrames, 3);
+  assert.equal(await readFile(join(f.cwd, result.framePaths[2]), "utf8"), "fake frame 2");
+  await rm(join(f.cwd, result.pagePath));
+  for (const action of ["check", "process", "generate"]) {
+    const params = action === "generate" ? f.generate : { ...base, action, job: result.job };
+    const again = await f.call(params, { getConfig: () => assert.fail("Ark was used"), findDecoder: () => assert.fail("decoder was used") });
+    assert.deepEqual(again, result);
+  }
+  assert.equal(await readFile(join(f.cwd, result.pagePath), "utf8"), originalPage);
+  assert.deepEqual(await readdir(join(f.mod, "Project_Depersonal")), []);
+});
+
+test("a lost submission response leaves a receipt and never retries the POST", async t => {
+  const f = await fixture(t);
+  let submits = 0;
+  const fetch = async () => { submits++; throw new Error("Sensitive remote response"); };
+  const lost = await f.call(f.generate, { fetch });
+  assert.equal(lost.code, "ARK_VIDEO_SUBMIT_UNCERTAIN");
+  const retry = await f.call(f.generate, { fetch });
+  const check = await f.call({ ...base, action: "check", job: lost.job }, { fetch });
+  assert.deepEqual(retry, lost);
+  assert.deepEqual(check, lost);
+  assert.equal(submits, 1);
+});
+
+test("Ark moderation failures preserve an allowlisted code across check and exclude server text or URLs", async t => {
+  const f = await fixture(t);
+  const message = "untrusted error from https://private.example.test/link?token=secret";
+  const moderationCode = "OutputVideoSensitiveContentDetected";
+  const scenarios = [
+    { code: moderationCode, permitted: true, http: false },
+    { code: "InputImageSensitiveContentDetected", permitted: true, http: true },
+    { code: message, permitted: false, http: false },
+    { code: moderationCode + "\n", permitted: false, http: false },
+  ];
+  for (const [index, scenario] of scenarios.entries()) {
+    const error = { code: scenario.code, message, url: "https://private.example.test/link?token=secret" };
+    const failed = await f.call({ ...f.generate, prompt: `Test rejection ${index}` }, { async fetch(_url, options) {
+      if (options.method === "POST") return scenario.http ? Response.json({ error }, { status: 400 }) : Response.json({ id: "ark-moderation" });
+      return Response.json({ id: "ark-moderation", status: "failed", error });
+    } });
+    assert.equal(failed.code, scenario.http ? "ARK_VIDEO_SUBMIT_REJECTED" : "ARK_VIDEO_TASK_FAILED");
+    assert.equal(failed.providerCode, scenario.permitted ? scenario.code : undefined);
+    const saved = await readFile(join(f.cwd, failed.job, "terminal.json"), "utf8");
+    assert.doesNotMatch(saved, /untrusted error|private\.example|secret/);
+    assert.equal(JSON.parse(saved).providerCode, failed.providerCode);
+    const check = await f.call({ ...base, action: "check", job: failed.job }, { fetch: () => assert.fail("terminal failure should be cached") });
+    assert.deepEqual(check, failed);
+  }
+});
+
+test("parallel identical generation calls share one immutable job and one consent", async t => {
+  const f = await fixture(t);
+  const waiting = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const first = f.call(f.generate, {
+    async confirm() {
+      waiting.resolve();
+      return finish.promise;
+    },
+    fetch: () => assert.fail("charge declined"),
+  });
+  await waiting.promise;
+  try {
+    const second = await f.call(f.generate, { confirm: () => assert.fail("consent repeated") });
+    assert.equal(second.code, "IDLE_JOB_BUSY");
+  } finally {
+    finish.resolve("cancelled");
+    assert.equal((await first).code, "ARK_VIDEO_DECLINED");
+  }
+});
+
+test("a cancelled poll preserves its task and a check resumes without submitting", async t => {
+  const f = await fixture(t);
+  const controller = new AbortController();
+  const stopped = await f.call(f.generate, { async fetch(_url, options) {
+    if (options.method === "POST") return Response.json({ id: "ark-resume" });
+    controller.abort();
+    throw controller.signal.reason;
+  } }, controller.signal);
+  assert.equal(stopped.code, "IDLE_CANCELLED");
+  assert.equal(stopped.taskId, "ark-resume");
+  assert.equal(JSON.parse(await readFile(join(f.cwd, stopped.job, "task.json"), "utf8")).id, "ark-resume");
+  const lookup = { ...base, action: "check", job: stopped.job };
+  const mismatch = await f.call(lookup, { getConfig: async () => ({ ...config, region: "global" }), fetch: () => assert.fail("wrong route") });
+  assert.equal(mismatch.code, "ARK_VIDEO_ROUTE_MISMATCH");
+  const pending = await f.call(lookup, { async fetch(_url, options) {
+    assert.equal(options.method, "GET");
+    return Response.json({ id: "ark-resume", status: "running" });
+  } });
+  assert.equal(pending.code, "ARK_VIDEO_PENDING");
+  const done = await f.call(lookup, { confirm: () => assert.fail("consent repeated"), async fetch(url, options) {
+    assert.notEqual(options.method, "POST");
+    if (String(url).endsWith("/ark-resume")) return Response.json({ id: "ark-resume", status: "succeeded", content: { video_url: "https://cdn.example.test/raw.mp4" } });
+    return new Response(mp4);
+  } });
+  assert.equal(done.ok, true, JSON.stringify(done));
+});
+
+test("a decoder failure and declined charge make no paid request or job reservation", async t => {
+  const f = await fixture(t);
+  const fetch = () => assert.fail("network used");
+  const unsupported = await f.call(f.generate, { fetch, findDecoder() { throw new Error("IDLE_VIDEO_DECODER_REQUIRED: unavailable"); } });
+  assert.equal(unsupported.code, "IDLE_VIDEO_DECODER_REQUIRED");
+  assert.deepEqual(f.events, []);
+  const declined = await f.call(f.generate, { fetch, confirm: async () => "cancelled" });
+  assert.equal(declined.code, "ARK_VIDEO_DECLINED");
+  assert.deepEqual((await readdir(f.preview)).sort(), ["asset-generated.png", "asset-video.png"]);
+});
+
+test("local MP4 processing resumes from a saved source, with source and job paths scoped to this mod", async t => {
+  const f = await fixture(t);
+  const noArk = { getConfig: () => assert.fail("Ark used for local work"), fetch: () => assert.fail("Network used for local work") };
+  const failed = await f.call(f.local, { ...noArk, renderFrames() { throw new Error("DECODE_FAILED: Test render failed"); } });
+  assert.equal(failed.code, "DECODE_FAILED");
+  assert.deepEqual(await readFile(join(f.cwd, failed.videoPath)), mp4);
+  await rm(join(f.mod, "saved.mp4"));
+  const retry = await f.call({ ...base, action: "process", job: failed.job }, noArk);
+  assert.equal(retry.ok, true, JSON.stringify(retry));
+  await assert.rejects(f.call({ ...f.local, videoPath: "other.mp4" }, noArk), /INVALID_IDLE_PATH/);
+  await assert.rejects(f.call({ ...base, action: "check", job: `${failed.job}/../other-job` }, noArk), /INVALID_IDLE_PATH/);
+  const foreign = join(f.cwd, "outside.mp4");
+  await writeFile(foreign, mp4);
+  try { await symlink(foreign, join(f.mod, "link.mp4"), "file"); }
+  catch (error) { if (error.code === "EPERM") return; throw error; }
+  await assert.rejects(f.call({ ...f.local, videoPath: modDir + "/link.mp4" }, noArk), /INVALID_IDLE_PATH/);
+});

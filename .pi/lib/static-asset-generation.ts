@@ -6,6 +6,7 @@ import { AssetGenerationError } from "./asset-generation-error.ts";
 import { resolveUserPath } from "./game-paths.ts";
 import { prepareIdleFrames } from "./idle-frame.ts";
 import { idleFramePage } from "./idle-frame-page.ts";
+import { idleFrameMetadata } from "./idle-animation-input.ts";
 import { preparePng, pngInfo } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
 import { frameItemForUnfake } from "./static-item-framing.ts";
@@ -219,7 +220,7 @@ export async function generateStaticAsset(
       bytes: idleFramePage(game, { file: rawFile, bytes }, reduced, hires, frame.chromaKey, expand),
     };
     await checkPreviewDirectory(dir);
-    await applyWrites([...(game === reduced ? [] : [game]), hires, page], signal);
+    await applyWrites([...(game === reduced ? [] : [game]), hires, idleFrameMetadata(game, hires, frame.chromaKey), page], signal);
     return {
       pagePath: portable(workspace, page.file), ...result,
       previewPath: portable(workspace, game.file), width: frame.width, height: frame.height,

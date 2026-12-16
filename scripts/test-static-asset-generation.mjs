@@ -92,7 +92,10 @@ test("idleFrame delivers a single page with clickable originals and aligned game
   assert.deepEqual([...page.matchAll(/href="([^"]+)"/g)].map(m => m[1]).sort(),
     [art.rawPath, art.unfakePath, art.previewPath, art.firstFramePath].map(file => file.split("/").at(-1)).sort());
   assert.equal(page.match(/data:image\/png;base64,/g).length, 4);
-  assert.equal((await readdir(preview)).length, 5);
+  const metadata = JSON.parse(await readFile(join(root, art.firstFramePath.replace(/\.png$/, ".json")), "utf8"));
+  assert.equal(metadata.gameFile, art.previewPath.split("/").at(-1));
+  assert.equal(metadata.chromaKey, art.chromaKey);
+  assert.equal((await readdir(preview)).length, 6);
   assert.deepEqual(await readdir(project), ["untouched.txt"]);
 });
 
@@ -141,7 +144,7 @@ test("a 1:1 idleFrame labels a shared raw image and leaves the raw PNG available
     return error.code === "IDLE_FRAME_FAILED";
   });
   assert.deepEqual(await readFile(join(root, original)), empty);
-  assert.equal((await readdir(preview)).length, 4);
+  assert.equal((await readdir(preview)).length, 5);
 });
 
 test("video key protects magenta artwork and leaves the transparent sources untouched", async t => {

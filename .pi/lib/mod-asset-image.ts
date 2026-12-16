@@ -138,16 +138,61 @@ function pngChunk(type: string, data: Buffer) {
   return chunk;
 }
 
-export function writeRgbaPng({ width, height, rgba }: RgbaPng) {
+function rgbaPngHeader(width: number, height: number) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8;
   header[9] = 6;
+  return header;
+}
+
+function compressedRgbaRows({ width, height, rgba }: RgbaPng) {
   const stride = width * 4;
   const rows = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) rgba.copy(rows, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-  return Buffer.concat([pngSignature, pngChunk("IHDR", header), pngChunk("IDAT", deflateSync(rows)), pngChunk("IEND", Buffer.alloc(0))]);
+  return deflateSync(rows);
+}
+
+export function writeRgbaPng(image: RgbaPng) {
+  return Buffer.concat([pngSignature, pngChunk("IHDR", rgbaPngHeader(image.width, image.height)),
+    pngChunk("IDAT", compressedRgbaRows(image)), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+// Full-canvas APNG frames follow the encoding used by AOTA's video tool.
+export function writeRgbaApng(frames: readonly RgbaPng[], durationsMs: readonly number[], loop: boolean) {
+  if (!frames.length || frames.length !== durationsMs.length) throw new Error("APNG_FRAME_COUNT");
+  const { width, height } = frames[0];
+  const animation = Buffer.alloc(8);
+  animation.writeUInt32BE(frames.length, 0);
+  animation.writeUInt32BE(loop ? 0 : 1, 4);
+  const chunks = [pngSignature, pngChunk("IHDR", rgbaPngHeader(width, height)), pngChunk("acTL", animation)];
+  let sequence = 0;
+  for (const [index, frame] of frames.entries()) {
+    if (frame.width !== width || frame.height !== height || frame.rgba.length !== width * height * 4) {
+      throw new Error("APNG_FRAME_SIZE");
+    }
+    const delay = durationsMs[index];
+    if (!Number.isInteger(delay) || delay < 1 || delay > 65535) throw new Error("APNG_FRAME_DELAY");
+    const control = Buffer.alloc(26);
+    control.writeUInt32BE(sequence++, 0);
+    control.writeUInt32BE(width, 4);
+    control.writeUInt32BE(height, 8);
+    control.writeUInt16BE(delay, 20);
+    control.writeUInt16BE(1000, 22);
+    chunks.push(pngChunk("fcTL", control));
+    // The full canvas replaces the prior frame, including transparent pixels.
+    const compressed = compressedRgbaRows(frame);
+    if (index === 0) {
+      chunks.push(pngChunk("IDAT", compressed));
+    } else {
+      const frameSequence = Buffer.alloc(4);
+      frameSequence.writeUInt32BE(sequence++);
+      chunks.push(pngChunk("fdAT", Buffer.concat([frameSequence, compressed])));
+    }
+  }
+  chunks.push(pngChunk("IEND", Buffer.alloc(0)));
+  return Buffer.concat(chunks);
 }
 
 export const conversionFailed = () => new Error(

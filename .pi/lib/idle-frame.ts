@@ -32,9 +32,13 @@ function overlapsMagenta(rgba: Buffer) {
   for (let i = 0; i < rgba.length; i += 4) {
     if (rgba[i + 3] < 128) continue;
     const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
-    if (r - g > 55 && b - g > 50 && r > 115 && b > 100) return true;
+    if (isIdleMagenta(r, g, b)) return true;
   }
   return false;
+}
+
+export function isIdleMagenta(r: number, g: number, b: number) {
+  return r - g > 55 && b - g > 50 && r > 115 && b > 100;
 }
 
 function videoKey(rgba: Buffer) {

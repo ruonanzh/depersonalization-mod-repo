@@ -2,6 +2,7 @@
 
 | 路径 | 组件 | 版本 | 许可 |
 |---|---|---|---|
+| `vendor/ffmpeg/` | [FFmpeg、ffprobe 源码和构建说明](vendor/ffmpeg/README.md) | FFmpeg 8.1.4，Windows x64 和 macOS arm64 | [LGPL 2.1](vendor/ffmpeg/licenses/FFmpeg-LGPL-2.1.txt)，Windows 构建链接 zlib 1.4，见 [zlib 许可](vendor/ffmpeg/licenses/zlib.txt) |
 | `vendor/unfake/` | [Unfake CLI 源码、锁文件和构建说明](vendor/unfake/README.md) | 1.4.0，Windows x64 和 macOS arm64 | Unfake [MIT](vendor/unfake/LICENSE)，链接的 imagequant 4.4.1 见[许可全文](vendor/unfake/imagequant-COPYRIGHT) |
 | `.pi/vendor/resvg-wasm/` | [@resvg/resvg-wasm 源码](https://github.com/yisibl/resvg-js/tree/v2.6.2) | 2.6.2，原版 npm 包中的 `index.mjs`、`index_bg.wasm` 和 `index.d.ts`（改名为 `index.d.mts`） | [MPL-2.0](.pi/vendor/resvg-wasm/LICENSE) |
 | `tools/api-probe/lib/ICSharpCode.Decompiler.dll` | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | 11.1.0.9782 | MIT |

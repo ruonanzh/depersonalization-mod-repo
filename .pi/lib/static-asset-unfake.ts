@@ -32,9 +32,7 @@ export async function runUnfake(
   plan: { factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number },
   signal?: AbortSignal,
 ) {
-  signal?.throwIfAborted();
-  const dir = await mkdtemp(join(tmpdir(), "dp-unfake-"));
-  try {
+  return withUnfakeDirectory(signal, async dir => {
     const inputPath = typeof input === "string" ? input : join(dir, "input." + (plan.inputFormat ?? "png"));
     if (typeof input !== "string") await writeFile(inputPath, input, { signal });
     const output = join(dir, "reduced.png");
@@ -44,6 +42,32 @@ export async function runUnfake(
     if (plan.maxOutputBytes !== undefined && (await stat(output)).size > plan.maxOutputBytes)
       throw new RangeError("Unfake output exceeds the image limit.");
     return await readFile(output, { signal });
+  });
+}
+
+export async function runUnfakePalette(command: string, visiblePng: Buffer, signal?: AbortSignal) {
+  return withUnfakeDirectory(signal, async dir => {
+    const input = join(dir, "visible.png");
+    const output = join(dir, "reduced.png");
+    const manifest = join(dir, "palette.json");
+    await writeFile(input, visiblePng, { signal });
+    await run(command, ["quantize", input, "-c", "16", "-o", output, "--manifest", manifest],
+      { signal, timeout: 60_000, maxBuffer: 512 * 1024, windowsHide: true });
+    const data = JSON.parse(await readFile(manifest, { encoding: "utf8", signal })) as { quantize?: { palette?: unknown } };
+    const palette = data.quantize?.palette;
+    if (!Array.isArray(palette) || palette.length < 1 || palette.length > 16 ||
+        !palette.every(color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color))) {
+      throw new Error("INVALID_UNFAKE_PALETTE");
+    }
+    return palette as string[];
+  });
+}
+
+async function withUnfakeDirectory<T>(signal: AbortSignal | undefined, fn: (dir: string) => Promise<T>) {
+  signal?.throwIfAborted();
+  const dir = await mkdtemp(join(tmpdir(), "dp-unfake-"));
+  try {
+    return await fn(dir);
   } finally {
     await rm(dir, { force: true, recursive: true, maxRetries: 3 });
   }

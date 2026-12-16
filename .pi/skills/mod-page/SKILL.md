@@ -115,20 +115,20 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加生成和替换图片的控件。只写预览图和下拉框。外观选择、场内模型和只读预览不提供这些入口。
 
-生成或替换时，人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)。其他素材用 [asset-design](../asset-design/SKILL.md)。
+生成或替换时，人物头像和静态立绘用 [character-art-design](../character-art-design/SKILL.md)，物品图标用 [item-art-design](../item-art-design/SKILL.md)，法术图标用 [magic-art-design](../magic-art-design/SKILL.md)，模组封面用 [module-art-design](../module-art-design/SKILL.md)，商店插画用 [shop-art-design](../shop-art-design/SKILL.md)，文字房背景用 [text-room-art-design](../text-room-art-design/SKILL.md)。其他素材用 [asset-design](../asset-design/SKILL.md)。
 
-编辑器按字段选择美术 SKILL。`item.<ID>.icon`、`magic.<ID>.icon`、`module/<模块键>/cover` 分别对应物品、法术和封面。`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用人物美术。其他目标默认用 `asset-design`。
+编辑器按字段选择美术 SKILL。`item.<ID>.icon`、`magic.<ID>.icon`、`module/<模块键>/cover` 分别对应物品、法术和封面。`roleModel.`、`npc.`、`investigator.`、`partner.` 开头的目标默认用人物美术。商店插画用 `shop/<模块目录>/<商店键>/RoleImgReference`，旧页可沿用 `shop.<商店键>.RoleImgReference`。文字房背景用 `text-room/<模块目录>/<房间键>/DefaultRoomCover` 或 `text-room/<模块目录>/<房间键>/TriggerDatas/<下标>/RoomCoverRes`，下标从零开始。其他目标默认用 `asset-design`。
 
-默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定上述五个名称之一。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
+默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定上述美术 SKILL 名称之一。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
 
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」和使用玩家成品图的控件。
 
 ~~~html
 <label for="art-prompt-shop">生成提示词</label>
-<textarea id="art-prompt-shop" name="assetPrompt.shop.药店.RoleImgReference" data-asset-prompt-for="shop.药店.RoleImgReference"></textarea>
+<textarea id="art-prompt-shop" name="assetPrompt.shop/MOWUGUIYIZHE/药店/RoleImgReference" data-asset-prompt-for="shop/MOWUGUIYIZHE/药店/RoleImgReference"></textarea>
 ~~~
 
-把示例中的「药店」换成实际商店键。整房全景预览是渲染结果。场景中可换的物件贴图在对应物件下提供入口。
+把示例中的模块目录和商店键换成实际值。整房全景预览是渲染结果。场景中可换的物件贴图在对应物件下提供入口。
 
 收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。生成和确认候选图时，沿用本次 `/dp-generate-asset` 指定的美术 SKILL。
 

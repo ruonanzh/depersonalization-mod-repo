@@ -1276,10 +1276,29 @@ assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not adv
 // null means no picker or no authored prompt. Empty attributes use defaults.
 const characterArt = "character-art-design", generalArt = "asset-design";
 const itemArt = "item-art-design", magicArt = "magic-art-design", moduleArt = "module-art-design";
+const shopArt = "shop-art-design", roomArt = "text-room-art-design";
 const withSkill = (control, skill) => ({
   ...control, getAttribute: attr => attr === "data-asset-skill" ? skill : control.getAttribute(attr),
 });
 for (const [slot, pickerSkill, promptSkill, expected] of [
+  ["shop.药店.RoleImgReference", null, "", shopArt],
+  ["shop/Old Shop/药店/RoleImgReference", null, "", shopArt],
+  ["text-room/Old Shop/大厅/DefaultRoomCover", null, "", roomArt],
+  ["text-room/M/K/TriggerDatas/0/RoomCoverRes", null, "", roomArt],
+  ["text-room/M/K/TriggerDatas/12/RoomCoverRes", null, "", roomArt],
+  ["shop.药店.RoleImgReference", null, generalArt, generalArt],
+  ["item.720101.icon", roomArt, shopArt, shopArt],
+  ["item.720101.icon", roomArt, "invalid", roomArt],
+  ["shop.a.b.RoleImgReference", null, "", generalArt],
+  ["shop//K/RoleImgReference", null, "", generalArt],
+  ["shop/M/../RoleImgReference", null, "", generalArt],
+  ["shop/M\\X/K/RoleImgReference", null, "", generalArt],
+  ["text-room/./K/DefaultRoomCover", null, "", generalArt],
+  ["text-room/M//DefaultRoomCover", null, "", generalArt],
+  ["text-room/M/K/TriggerDatas/-1/RoomCoverRes", null, "", generalArt],
+  ["text-room/M/K/TriggerDatas/1.2/RoomCoverRes", null, "", generalArt],
+  ["text-room/M/K/RoomCoverRes", null, "", generalArt],
+  ["room/M/K/DefaultRoomCover", null, "", generalArt],
   ["investigator.420.portrait", "", null, characterArt],
   ["partner.720103.portrait", "", null, characterArt],
   ["item.720101.icon", "", null, itemArt],
@@ -1362,6 +1381,7 @@ const artTemplate = read(".pi/prompts/dp-generate-asset.md");
 assert.match(artTemplate, /\$1.*pi-page-feedback.*assetPrompt\.\$2.*sourcePage/);
 assert.match(artTemplate, /argument-hint: .*<美术SKILL>/);
 assert.ok(artTemplate.includes(".pi/skills/$3/SKILL.md"));
+assert.match(artTemplate, /generate_2d_asset.*previewPath.*sourcePath.*manage_mod_assets.*`preview`.*省略 `assetType`/);
 assert.ok(pageSkill.includes("data-asset-skill"));
 assert.match(artTemplate, /等待玩家确认.*不登记.*不替换/);
 assert.ok(pageSkill.includes("/dp-generate-asset"));

@@ -11,7 +11,7 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改文字房。核对 `Room.value` 的 `TextRoomConfig`，在 `Design.value` 下按实际组件写分场、按钮、条件、对白和跳转。由文本命令生成的对白和旁白同步核对 `Content`、`List` 和游戏执行的 `OptLines`。新增房间时按 `module-design` 登记。
 
-选择文字房背景时，按 [asset-design 的「默认素材」](../asset-design/SKILL.md#默认素材)查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
+选择文字房背景时，按 [text-room-art-design](../text-room-art-design/SKILL.md) 查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
 
 **查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"ZHITOUDEXINGYUNER"})`，从随包工程的 `ModuleForm.txt` 同级打开 `Room/CHUANSHANGZOULANG.txt`，查 `TextRoomConfig`、`Localization_ButtonName` 和 `EnterRoomOption`。
 
@@ -25,7 +25,9 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 制作文字房时，从成品总页链接到同目录的独立房间页，并提供返回总页的链接。按分场和分支显示按钮、对白和旁白。
 
-用 `preview_mod_room` 取得文字房背景，将当前默认背景标为 `data-room-preview="text-room-background"`。人物模型单独展示。背景无法读取时说明原因。按条件切换的背景随对应条件展示。换图按 [asset-design](../asset-design/SKILL.md) 从本页发起。
+用 `preview_mod_room` 取得文字房背景，将当前默认背景标为 `data-room-preview="text-room-background"`。人物模型单独展示。背景无法读取时说明原因。按条件切换的背景随对应条件展示。
+
+按 [素材生成控件](../mod-page/SKILL.md#素材控件) 在可换的文字房背景下方手写「生成提示词」文本域。默认背景用 `text-room/<模块目录>/<房间键>/DefaultRoomCover`，条件背景用 `text-room/<模块目录>/<房间键>/TriggerDatas/<下标>/RoomCoverRes`。下标从零开始，保留原数组位置，跳过空项时不重排。`data-asset-prompt-for` 填目标，`name` 用 `assetPrompt.<目标>`，不加 `data-field-binding`。绘制、预览和换图按 [text-room-art-design](../text-room-art-design/SKILL.md) 处理。
 
 用 `node tools/list-text-room-fields.mjs <房间文件>` 取得可保存字段。按清单里的 `location` 匹配记录并分组。把 `IsBornNode` 为真的节点对应的 `NodeName` 放在「开场」，标为「出生点名称」。NPC 实例称呼随对应角色展示。空白的可选提示可放在折叠区。
 

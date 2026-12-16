@@ -1149,11 +1149,21 @@ function assetSkill(target, control) {
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
-    if (["asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design"].includes(skill)) return skill;
+    if (["asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design", "shop-art-design", "text-room-art-design"].includes(skill)) return skill;
   }
   if (ITEM_FIELD.test(target) && target.endsWith(".icon")) return "item-art-design";
   if (MAGIC_FIELD.test(target) && target.endsWith(".icon")) return "magic-art-design";
   if (MODULE_FIELD.test(target) && target.endsWith("/cover")) return "module-art-design";
+  if (/^shop\.[^./\\]+\.RoleImgReference$/u.test(target) && target.split(".")[1].trim()) return "shop-art-design";
+  const parts = target.split("/");
+  const [kind, folder, key, field, index, resource] = parts;
+  if ([folder, key].every(part => part?.trim() && ![".", ".."].includes(part.trim()) && !part.includes("\\"))) {
+    if (kind === "shop" && parts.length === 4 && field === "RoleImgReference") return "shop-art-design";
+    if (kind === "text-room") {
+      if (parts.length === 4 && field === "DefaultRoomCover") return "text-room-art-design";
+      if (parts.length === 6 && field === "TriggerDatas" && /^(?:0|[1-9]\d*)$/.test(index) && resource === "RoomCoverRes") return "text-room-art-design";
+    }
+  }
   return /^(?:roleModel|npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
 }
 

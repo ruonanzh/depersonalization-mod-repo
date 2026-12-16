@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
 const skill = name => read(`skills/${name}/SKILL.md`);
-const types = { item: "item", magic: "magic", module: "cover" };
+const types = { item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general" };
 const keys = new Set(["modDir", "type", "prompt", "gameReference", "playerReference", "size"]);
 
 for (const [topic, type] of Object.entries(types)) {
@@ -21,32 +21,65 @@ for (const [topic, type] of Object.entries(types)) {
     assert.doesNotMatch(body, /\basset-design\b/);
     assert.ok(!body.includes("../" + topic + "-design/"), "standalone art should not reload its business page skill");
     const blocks = [...body.matchAll(/^(`{3}|~{3})json[ \t]*\r?\n([\s\S]*?)^\1[ \t]*\r?$/gm)];
-    assert.equal(blocks.length, 3);
+    if (type !== "general") assert.equal(blocks.length, 3);
     const examples = blocks.map(block => JSON.parse(block[2]));
     const modes = new Set();
     const [reference, fixed] = [...body.matchAll(/^\s*~~~text\r?\n([\s\S]*?)^\s*~~~/gm)]
       .map(block => block[1].trim().replaceAll("\r\n", "\n"));
     assert.ok(reference && fixed);
     for (const args of examples) {
-      const parts = args.prompt.split(/\n\n/);
-      assert.equal(parts.pop(), fixed);
-      if (args.playerReference) assert.equal(parts.pop(), reference);
-      assert.ok(parts.length <= 1 && parts.every(text => text.trim()));
-      modes.add(parts.length ? (args.playerReference ? "both" : "text") : "image");
       for (const [key, value] of Object.entries(args)) {
         assert.ok(keys.has(key), `unknown argument ${key}`);
         assert.ok(typeof value === "string" && value.trim(), `invalid ${key}`);
       }
       assert.equal(args.type, type);
       assert.ok(args.modDir);
+      if (type === "general") {
+        assert.match(args.size, /^(?:[1-9]\d*x[1-9]\d*|<width>x<height>)$/);
+        assert.equal(args.prompt.split("\n\n").at(-1), fixed);
+        const game = !!args.gameReference;
+        const player = !!args.playerReference;
+        modes.add(game ? (player ? "both" : "game") : (player ? "player" : "text"));
+        assert.equal(/图\s*[一1]|image\s*1/i.test(args.prompt), game || player);
+        assert.equal(/图\s*[二2]|image\s*2/i.test(args.prompt), game && player);
+        if (game && player) {
+          assert.notEqual(args.playerReference, args.gameReference);
+          assert.equal(args.prompt.split("\n\n").at(-2), reference);
+        }
+        continue;
+      }
+      const parts = args.prompt.split(/\n\n/);
+      assert.equal(parts.pop(), fixed);
+      if (args.playerReference) assert.equal(parts.pop(), reference);
+      assert.ok(parts.length <= 1 && parts.every(text => text.trim()));
+      modes.add(parts.length ? (args.playerReference ? "both" : "text") : "image");
       assert.match(args.prompt, /图\s*[一1]|image\s*1/i);
       assert.equal(/图\s*[二2]|image\s*2/i.test(args.prompt), !!args.playerReference);
       if (args.playerReference) assert.notEqual(args.playerReference, args.gameReference);
+    }
+    if (type === "general") {
+      for (const mode of ["text", "player", "game", "both"]) assert.ok(modes.has(mode), mode);
+      assert.match(fixed, /像素/);
+      assert.match(fixed, /场景.*底边/);
+      assert.match(fixed, /白条/);
+      return;
     }
     assert.deepEqual(modes, new Set(["text", "image", "both"]));
     assert.equal(new Set(examples.map(args => args.prompt)).size, 3);
   });
 }
+
+test("mod-page links shop and text room art skills", () => {
+  const page = skill("mod-page");
+  for (const topic of ["shop", "text-room"]) assert.ok(page.includes(`../${topic}-art-design/SKILL.md`), topic);
+});
+
+test("handwritten art controls distinguish the saved prompt from the pending request", () => {
+  for (const topic of ["shop", "text-room"]) {
+    const guide = skill(`${topic}-art-design`);
+    assert.match(guide, /textarea.*pi-page-feedback\.controls.*assetPrompt\.<目标>/, topic);
+  }
+});
 
 test("generation guidance does not send all non-character requests to asset-design", () => {
   const source = read("extensions/generate-2d-asset.ts");

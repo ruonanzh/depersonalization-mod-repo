@@ -1,6 +1,6 @@
 ---
 name: shop-design
-description: 查看模组内的商店、货架和入口，或编辑已有商品的售价、初始库存和店铺初始资金时使用。
+description: 查看模组内的商店、货架和入口，编辑售价、初始库存和店铺初始资金，或展示商店面板插画时使用。
 ---
 
 # 商店编辑页
@@ -27,9 +27,11 @@ description: 查看模组内的商店、货架和入口，或编辑已有商品�
 
 商店页显示商品名和 ID。已有物品页时，商品名链接到对应物品页。货架售价是本店的标价，物品的基础价格到物品页核对。商店初始库存和资金用于建立交易记录，已有记录可能沿用保存的值。已有开店房间页时，入口链接到该房间页。
 
-店主、立绘、入口条件、议价和商品增删通过「发送给 Agent」。房内的开店动作由所属房间页维护。成品总页只提供商店入口和可编辑范围。当前货架和资金以商店页为准。
+店主、入口条件、议价和商品增删通过「发送给 Agent」。房内的开店动作由所属房间页维护。成品总页只提供商店入口和可编辑范围。当前货架和资金以商店页为准。
 
-已配置店主立绘时，在商店页展示 `RoleImgReference` 对应的现图。商品可以引用 [item-design](../item-design/SKILL.md) 的已核实预览。新选立绘按 [asset-design](../asset-design/SKILL.md) 查身份与场景最接近的原版素材。
+商店配置插画时，在商店页展示 `RoleImgReference` 对应的现图。商品可以引用 [item-design](../item-design/SKILL.md) 的已核实预览。
+
+按 [素材生成控件](../mod-page/SKILL.md#素材控件) 在可换的商店插画下方手写「生成提示词」文本域。目标用 `shop/<模块目录>/<商店键>/RoleImgReference`。旧页的 `shop.<商店键>.RoleImgReference` 须从来源页唯一确定模块和商店。`data-asset-prompt-for` 填目标，`name` 用 `assetPrompt.<目标>`，不加 `data-field-binding`。绘制、预览和换图按 [shop-art-design](../shop-art-design/SKILL.md) 处理。
 
 店主闲聊和议价事件里的显示文字，按 [text-room-design](../text-room-design/SKILL.md) 的事件文字保存方法读取本模块的 `ModuleForm.txt`。把控件放在所属商店和事件旁。
 

@@ -507,6 +507,18 @@ test("Ark uses one request, rejects malformed output and does not echo server te
   assert.deepEqual(result, expected);
   await assert.rejects(requestArkImage(config, parameters, undefined, async () =>
     new Response("SECRET_SERVER_ECHO", { status: 400 })), error => /HTTP 400/.test(error.message) && !/SECRET_SERVER_ECHO/.test(error.message));
+    for (const status of [429, 200]) {
+      const error = {code:"RateLimitExceeded",message:"Limit exceeded canary https://host.test/path?signature=private"};
+      await assert.rejects(requestArkImage(config, parameters, undefined, async () =>
+        Response.json(status===200 ? {data:[{error}]} : {error}, {status,headers:{"x-tt-logid":"log123"}})), e=>{
+          assert.equal(e.diagnostics.httpStatus,status);
+          assert.equal(e.diagnostics.requestId,"log123");
+          assert.equal(e.diagnostics.providerCode,error.code);
+          assert.match(e.diagnostics.providerMessage,/Limit exceeded/);
+          assert.doesNotMatch(JSON.stringify(e),/canary|host\.test|private/);
+          return true;
+        });
+    }
   await assert.rejects(requestArkImage(config, parameters, undefined, async () =>
     Response.json({ data: [{ b64_json: "invalid" }, { b64_json: "also invalid" }] })), /ARK_IMAGE_INVALID/);
 });

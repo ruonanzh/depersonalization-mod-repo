@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { arkDiagnosticLines, isModerationCode } from "../lib/ark-diagnostics.ts";
 import { loadArkConfig } from "../lib/ark-config-loader.ts";
 import { askAssetPermissionResult } from "../lib/asset-confirmation.ts";
 import { runIdleAnimationTool } from "../lib/idle-animation-tool.ts";
@@ -80,10 +81,10 @@ export default function (pi: ExtensionAPI) {
       }
       const { code, job, videoPath, taskId, providerCode } = result;
       const context = [job && "Job: " + job, videoPath && "Saved MP4: " + videoPath, taskId && "Ark task: " + taskId,
-        providerCode && "Ark error code: " + providerCode].filter(Boolean);
+        ...arkDiagnosticLines(result)].filter(Boolean);
       const pending = code === "ARK_VIDEO_PENDING" || code === "IDLE_JOB_BUSY";
       const prefix = pending ? "PARTIAL: Idle animation job is pending." : "FAIL: Idle animation preview unavailable.";
-      const next = providerCode ? "Explain that Ark flagged the content (" + providerCode + "). Wait for the player's direction." :
+      const next = providerCode && isModerationCode(providerCode) ? "Explain that Ark flagged the content (" + providerCode + "). Wait for the player's direction." :
         recovery[code] ?? (videoPath ?
         "Check the reported cause and resume with action process and this job path." :
         "Check the approved first frame, job path, and local dependencies. Use action check for a submitted job.");

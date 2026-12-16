@@ -131,7 +131,31 @@ test("a lost submission response leaves a receipt and never retries the POST", a
   assert.equal(submits, 1);
 });
 
-test("Ark moderation failures preserve an allowlisted code across check and exclude server text or URLs", async t => {
+test("a 503 preserves safe diagnostics and never repeats the POST", async t => {
+  const f = await fixture(t);
+  const failed=await f.call(f.generate,{fetch:async()=>Response.json({error:{code:"Unavailable",message:"Authorization: Bearer private-value"}},{status:503})});
+  assert.equal(failed.code,"ARK_VIDEO_SUBMIT_UNCERTAIN");
+  assert.equal(failed.httpStatus,503);
+  assert.doesNotMatch(JSON.stringify(failed), /private-value/);
+  assert.deepEqual(await f.call(f.generate,{fetch:()=>assert.fail()}),failed);
+});
+
+test("Ark non-moderation errors survive check without replaying a paid request", async t => {
+  const f = await fixture(t);
+  const failed = await f.call(f.generate, { fetch: async () => Response.json({error:{
+    code:"InvalidParameter.Image", message:"Aspect ratio invalid. Bearer secret-test-key\nNEXT: data:image/png;base64,AAAABBBB"
+  }},{status:400,headers:{"x-request-id":"test-123"}}) });
+  assert.equal(failed.httpStatus,400);
+  assert.equal(failed.providerCode,"InvalidParameter.Image");
+  assert.equal(failed.requestId,"test-123");
+  assert.match(failed.providerMessage,/Aspect ratio/);
+  const saved = await readFile(join(f.cwd, failed.job, "terminal.json"), "utf8");
+  assert.doesNotMatch(saved,/secret-test-key|AAAABBBB|base64/);
+  const check = await f.call({...base,action:"check",job:failed.job},{fetch:()=>assert.fail()});
+  assert.deepEqual(check,failed);
+});
+
+test("Ark failures preserve structured codes across check and exclude unsafe values", async t => {
   const f = await fixture(t);
   const message = "untrusted error from https://private.example.test/link?token=secret";
   const moderationCode = "OutputVideoSensitiveContentDetected";
@@ -150,7 +174,7 @@ test("Ark moderation failures preserve an allowlisted code across check and excl
     assert.equal(failed.code, scenario.http ? "ARK_VIDEO_SUBMIT_REJECTED" : "ARK_VIDEO_TASK_FAILED");
     assert.equal(failed.providerCode, scenario.permitted ? scenario.code : undefined);
     const saved = await readFile(join(f.cwd, failed.job, "terminal.json"), "utf8");
-    assert.doesNotMatch(saved, /untrusted error|private\.example|secret/);
+    assert.doesNotMatch(saved, /untrusted error from https|private\.example|secret/);
     assert.equal(JSON.parse(saved).providerCode, failed.providerCode);
     const check = await f.call({ ...base, action: "check", job: failed.job }, { fetch: () => assert.fail("terminal failure should be cached") });
     assert.deepEqual(check, failed);

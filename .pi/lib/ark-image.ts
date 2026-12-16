@@ -1,4 +1,5 @@
 import { readDownloadBody } from "./download-body.ts";
+import { arkDiagnostics, readArkFailure } from "./ark-diagnostics.ts";
 import { AssetGenerationError, type AssetGenerationInput } from "./static-asset-generation.ts";
 
 type ImageRoute = { baseUrl: string; model: string; apiKey: string };
@@ -28,17 +29,23 @@ export async function requestArkImage(
     throw new AssetGenerationError("ARK_IMAGE_REQUEST_FAILED", "Ark could not be reached or the request timed out.");
   }
   if (!response.ok) {
-    void response.body?.cancel().catch(() => {});
-    throw new AssetGenerationError("ARK_IMAGE_REQUEST_FAILED", "Ark returned HTTP " + response.status + ".");
+    const diagnostics = await readArkFailure(response, route.apiKey);
+    throw new AssetGenerationError("ARK_IMAGE_REQUEST_FAILED", "Ark returned HTTP " + response.status + ".", undefined, diagnostics);
   }
   try {
-    const data = JSON.parse((await readDownloadBody(response, 32 * 1024 * 1024)).toString("utf8"))?.data;
+    const body = JSON.parse((await readDownloadBody(response, 32 * 1024 * 1024)).toString("utf8"));
+    const data = body?.data;
+    if (body?.error || data?.[0]?.error) {
+      const diagnostics = arkDiagnostics(response, { ...body, error: body.error || data[0].error }, route.apiKey);
+      throw new AssetGenerationError("ARK_IMAGE_INVALID", "Ark did not return one PNG.", undefined, diagnostics);
+    }
     if (!Array.isArray(data) || data.length !== 1 || typeof data[0]?.b64_json !== "string") throw invalidImage();
     const bytes = Buffer.from(data[0].b64_json, "base64");
     if (!bytes.length) throw invalidImage();
     return bytes;
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof AssetGenerationError) throw error;
     throw invalidImage();
   }
 }

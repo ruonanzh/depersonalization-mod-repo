@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { arkDiagnosticLines } from "../lib/ark-diagnostics.ts";
 import { loadArkConfig } from "../lib/ark-config-loader.ts";
 import { requestArkImage } from "../lib/ark-image.ts";
 import { askAssetPermissionResult } from "../lib/asset-confirmation.ts";
@@ -91,14 +92,15 @@ export default function (pi: ExtensionAPI) {
         if (/^(INVALID_MOD_DIR|MOD_DIRECTORY_REQUIRED|MOD_WRITE_DENIED):/.test(message)) throw error;
         const known = error instanceof AssetGenerationError || /^ARK_(CONFIG_INVALID|KEY_REQUIRED):/.test(message);
         const rawPath = error instanceof AssetGenerationError ? error.rawPath : undefined;
+        const diagnostics = error instanceof AssetGenerationError ? error.diagnostics : undefined;
         const failure = known ? message : "ASSET_PREVIEW_WRITE_FAILED: Check that the bound mod's preview directory is writable.";
         return {
           content: [{
             type: "text",
-            text: boundedText("FAIL: Static image generation failed.\n" + failure +
+            text: boundedText("FAIL: Static image generation failed.\n" + [failure, ...arkDiagnosticLines(diagnostics ?? {})].join("\n") +
               (rawPath ? "\nRaw PNG: " + rawPath : ""), "NEXT: Correct the reported cause and retry only when requested."),
           }],
-          details: { ok: false, message: failure, ...(rawPath ? { rawPath } : {}) },
+          details: { ok: false, message: failure, ...diagnostics, ...(rawPath ? { rawPath } : {}) },
         };
       }
     },

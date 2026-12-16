@@ -1,4 +1,5 @@
 import type { ArkConfig } from "./ark.ts";
+import { arkDiagnostics, readArkFailure, type ArkDiagnostics } from "./ark-diagnostics.ts";
 import { MAX_DOWNLOAD_BYTES, readDownloadBody } from "./download-body.ts";
 
 const maxResponseBytes = 64 * 1024;
@@ -12,23 +13,17 @@ export const arkVideoEndpoint = (config: Pick<ArkConfig, "baseUrl">) =>
   config.baseUrl + "/contents/generations/tasks";
 
 type Task = { id?: unknown; status?: unknown; content?: { video_url?: unknown }; error?: { code?: unknown } };
-export type ArkVideoStatus = { status: "queued" | "running" | "failed" | "cancelled" | "expired"; providerCode?: string } |
+export type ArkVideoStatus = { status: "queued" | "running" | "failed" | "cancelled" | "expired"; diagnostics?: ArkDiagnostics } |
   { status: "succeeded"; videoUrl: unknown };
-
-export function safeArkVideoCode(code: unknown): string | undefined {
-  return typeof code === "string" && code.trim() === code &&
-    /^(?:Input|Output)(?:Text|Image|Audio|Video)SensitiveContentDetected$/.test(code)
-    ? code : undefined;
-}
 
 export class ArkVideoError extends Error {
   readonly code: string;
-  readonly providerCode?: string;
+  readonly diagnostics: ArkDiagnostics;
 
-  constructor(code: string, providerCode?: string) {
+  constructor(code: string, diagnostics: ArkDiagnostics = {}) {
     super(code);
     this.code = code;
-    this.providerCode = providerCode;
+    this.diagnostics = diagnostics;
   }
 }
 
@@ -51,16 +46,15 @@ async function request(url: string, apiKey: string, fetcher: typeof fetch, signa
       ...(submit ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
+      const diagnostics = await readArkFailure(response, apiKey);
       if (submit && response.status < 500 && response.status !== 408) {
-        const error = await readDownloadBody(response, maxResponseBytes)
-          .then(bytes => JSON.parse(bytes.toString("utf8")) as Task | null).catch(() => undefined);
-        throw new ArkVideoError("ARK_VIDEO_SUBMIT_REJECTED", safeArkVideoCode(error?.error?.code));
+        throw new ArkVideoError("ARK_VIDEO_SUBMIT_REJECTED", diagnostics);
       }
-      void response.body?.cancel().catch(() => {});
-      if (submit) throw new ArkVideoError("ARK_VIDEO_SUBMIT_UNCERTAIN");
-      throw new ArkVideoError([401, 403, 404].includes(response.status) ? "ARK_VIDEO_LOOKUP_REJECTED" : "ARK_VIDEO_LOOKUP_UNAVAILABLE");
+      if (submit) throw new ArkVideoError("ARK_VIDEO_SUBMIT_UNCERTAIN", diagnostics);
+      throw new ArkVideoError([401, 403, 404].includes(response.status) ? "ARK_VIDEO_LOOKUP_REJECTED" : "ARK_VIDEO_LOOKUP_UNAVAILABLE", diagnostics);
     }
-    return JSON.parse((await readDownloadBody(response, maxResponseBytes)).toString("utf8")) as Task | null;
+    const task = JSON.parse((await readDownloadBody(response, maxResponseBytes)).toString("utf8")) as Task | null;
+    return { task, diagnostics: arkDiagnostics(response, task, apiKey) };
   } catch (error) {
     if (error instanceof ArkVideoError) throw error;
     if (!submit) signal?.throwIfAborted();
@@ -71,27 +65,27 @@ async function request(url: string, apiKey: string, fetcher: typeof fetch, signa
 
 export async function submitIdleVideo(config: ArkConfig, prompt: string, png: Buffer, fetcher: typeof fetch, signal?: AbortSignal) {
   const url = "data:image/png;base64," + png.toString("base64");
-  const task = await request(arkVideoEndpoint(config), config.apiKey, fetcher, signal, {
+  const {task, diagnostics} = await request(arkVideoEndpoint(config), config.apiKey, fetcher, signal, {
     model: config.models.video, ...idleVideoOptions,
     content: [
       { type: "text", text: prompt },
       ...["first_frame", "last_frame"].map(role => ({ type: "image_url", role, image_url: { url } })),
     ],
   });
-  if (!isIdleVideoTaskId(task?.id)) throw new ArkVideoError("ARK_VIDEO_SUBMIT_UNCERTAIN");
+  if (!isIdleVideoTaskId(task?.id)) throw new ArkVideoError("ARK_VIDEO_SUBMIT_UNCERTAIN", diagnostics);
   return task.id;
 }
 
 export async function getIdleVideo(config: ArkConfig, id: string, fetcher: typeof fetch, signal?: AbortSignal): Promise<ArkVideoStatus> {
   if (!isIdleVideoTaskId(id)) throw new ArkVideoError("IDLE_JOB_INVALID");
-  const task = await request(arkVideoEndpoint(config) + "/" + encodeURIComponent(id), config.apiKey, fetcher, signal);
+  const {task, diagnostics} = await request(arkVideoEndpoint(config) + "/" + encodeURIComponent(id), config.apiKey, fetcher, signal);
   if (task?.id !== undefined && task.id !== id) throw new ArkVideoError("ARK_VIDEO_TASK_MISMATCH");
   switch (task?.status) {
     case "succeeded": return { status: "succeeded", videoUrl: task.content?.video_url };
     case "failed": case "cancelled": case "expired":
-      return { status: task.status, providerCode: safeArkVideoCode(task.error?.code) };
+      return { status: task.status, diagnostics };
     case "queued": case "running": return { status: task.status };
-    default: throw new ArkVideoError("ARK_VIDEO_LOOKUP_UNAVAILABLE");
+    default: throw new ArkVideoError("ARK_VIDEO_LOOKUP_UNAVAILABLE", diagnostics);
   }
 }
 

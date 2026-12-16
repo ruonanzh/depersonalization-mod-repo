@@ -5,8 +5,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { ArkConfig } from "./ark.ts";
 import {
   arkVideoEndpoint, ArkVideoError, downloadIdleVideo, getIdleVideo, idleVideoOptions, isIdleMp4, isIdleVideoTaskId,
-  safeArkVideoCode, submitIdleVideo,
+  submitIdleVideo,
 } from "./ark-video.ts";
+import { cleanDiagnostics, type ArkDiagnostics } from "./ark-diagnostics.ts";
 import { MAX_DOWNLOAD_BYTES } from "./download-body.ts";
 import { findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "./idle-animation-frames.ts";
 import { readIdleAnimationInput, readIdleAnimationTiming } from "./idle-animation-input.ts";
@@ -44,7 +45,7 @@ type Manifest = {
   version: 1; width: number; height: number; source: unknown; qa: unknown; sampledFrames: number[]; tailFrame: number;
   timing: Timing; sourceSha256: string; frameFiles: string[];
 };
-type Trace = { job: string; taskId?: string; videoPath?: string; providerCode?: string };
+type Trace = ArkDiagnostics & { job: string; taskId?: string; videoPath?: string };
 export type IdleAnimationResult = Trace & ({ ok: false; code: string } | {
   ok: true; pagePath: string; apngPath: string; framePaths: string[]; manifestPath: string; timing: Timing;
 });
@@ -223,8 +224,9 @@ async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: A
     // Persist the paid task ID even if the session cancelled while the response was in flight.
     await publishJobFile(job.mod, join(job.path, "task.json"), jsonBytes({ id }));
   } catch (error) {
-    if (error instanceof ArkVideoError && error.code === "ARK_VIDEO_SUBMIT_REJECTED") {
-      await publishJobFile(job.mod, join(job.path, "terminal.json"), jsonBytes({ code: error.code, providerCode: error.providerCode }));
+    if (error instanceof ArkVideoError && (error.code === "ARK_VIDEO_SUBMIT_REJECTED" ||
+        (error.code === "ARK_VIDEO_SUBMIT_UNCERTAIN" && error.diagnostics.httpStatus))) {
+      await publishJobFile(job.mod, join(job.path, "terminal.json"), jsonBytes({ code: error.code, ...error.diagnostics }));
     }
     throw error;
   }
@@ -250,9 +252,9 @@ async function retrieveArkVideo(job: Job, services: Services, wait: boolean, sig
       if (task?.status === "succeeded") return await downloadIdleVideo(task.videoUrl, fetcher, signal);
       if (task && (task.status === "failed" || task.status === "cancelled" || task.status === "expired")) {
         await publishJobFile(job.mod, join(job.path, "terminal.json"), jsonBytes({
-          code: "ARK_VIDEO_TASK_FAILED", status: task.status, providerCode: task.providerCode,
+          code: "ARK_VIDEO_TASK_FAILED", status: task.status, ...task.diagnostics,
         }));
-        throw new ArkVideoError("ARK_VIDEO_TASK_FAILED", task.providerCode);
+        throw new ArkVideoError("ARK_VIDEO_TASK_FAILED", task.diagnostics);
       }
       if (wait) await delay(services.pollMs ?? 8_000, undefined, { signal: polling });
     } while (wait);
@@ -336,9 +338,9 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
     if (!raw) {
       if (recipe.mode !== "ark") throw new IdleAnimationError("IDLE_JOB_INVALID");
       const terminal = await readJobJson(mod, join(path, "terminal.json"));
-      if (terminal?.code === "ARK_VIDEO_TASK_FAILED" || terminal?.code === "ARK_VIDEO_SUBMIT_REJECTED") {
-        const providerCode = safeArkVideoCode(terminal.providerCode);
-        if (providerCode) trace.providerCode = providerCode;
+      if (terminal?.code === "ARK_VIDEO_TASK_FAILED" || terminal?.code === "ARK_VIDEO_SUBMIT_REJECTED" ||
+          (terminal?.code === "ARK_VIDEO_SUBMIT_UNCERTAIN" && !trace.taskId)) {
+        Object.assign(trace, cleanDiagnostics(terminal));
         return failure(terminal.code);
       }
       const claim = await pathEntry(mod, join(path, "request.json"), "file");
@@ -363,7 +365,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
     return await renderJob(job, recipe, raw, tools ?? await preflight(services, signal), services, signal);
   } catch (error) {
     if (error instanceof ArkVideoError) {
-      if (error.providerCode) trace.providerCode = error.providerCode;
+      Object.assign(trace, error.diagnostics);
       return failure(error.code);
     }
     if (signal?.aborted) return failure("IDLE_CANCELLED");

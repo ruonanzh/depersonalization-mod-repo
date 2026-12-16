@@ -24,6 +24,9 @@ export default function (pi: ExtensionAPI) {
       type: Type.Optional(Type.Union(staticAssetTypes.map(type => Type.Literal(type)), {
         description: "Image purpose and defaults. Defaults to general.",
       })),
+      background: Type.Optional(Type.Union([Type.Literal("transparent"), Type.Literal("opaque")], {
+        description: "Background for general images. Use transparent for isolated sprites and icons, or opaque for full backgrounds. Omit for automatic selection. Other image types keep their presets.",
+      })),
       prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "The exact image prompt sent to Seedream." }),
       playerReference: Type.Optional(Type.String({ minLength: 1, description: "The player reference image. Use it for the subject and content as Image 2 when paired with a game reference. It is Image 1 when used alone with general." })),
       gameReference: Type.Optional(Type.String({ minLength: 1, description: "An optional game art reference used as Image 1. Typed presets load a matching original by default. Use this image for the visual style." })),

@@ -9,7 +9,8 @@ const types = {
   map: "general", room: "general", trait: "general", battle: "general",
 };
 const manual = Object.keys(types).filter(name => name === "shop" || types[name] === "general");
-const keys = new Set(["modDir", "type", "prompt", "gameReference", "playerReference", "size"]);
+const keys = new Set(["modDir", "type", "prompt", "gameReference", "playerReference", "size", "background"]);
+const backgrounds = { map: "opaque", room: "transparent", trait: "transparent", battle: "transparent" };
 
 for (const [topic, type] of Object.entries(types)) {
   const art = `${topic}-art-design`;
@@ -38,6 +39,7 @@ for (const [topic, type] of Object.entries(types)) {
         assert.ok(typeof value === "string" && value.trim(), `invalid ${key}`);
       }
       assert.equal(args.type, type);
+      assert.equal(args.background, backgrounds[topic], topic);
       assert.ok(args.modDir);
       if (type === "general") {
         assert.match(args.size, /^(?:[1-9]\d*x[1-9]\d*|<width>x<height>)$/);

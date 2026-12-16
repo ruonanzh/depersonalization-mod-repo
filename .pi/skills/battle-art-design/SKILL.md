@@ -26,7 +26,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 
 ## 战技图标提示词示例
 
-生成类型用 `general`。用 `size` 指定最终画幅。新图按已核实的同用途原图确定画幅。未确认尺寸时先核实，不能用放大预览代替原图。没有默认风格参考图。纯文字时不写图序。
+生成类型用 `general`。用 `size` 指定最终画幅。默认将 `background` 设为 `transparent`。新图按已核实的同用途原图确定画幅。未确认尺寸时先核实，不能用放大预览代替原图。没有默认风格参考图。纯文字时不写图序。
 
 1. **玩家的提示词**。逐字复制玩家的绘图要求。只有参考图时省略。
 2. **玩家的参考图**。用 `playerReference` 传入。只传玩家图时是图一。同时传原版图和玩家图时，玩家图是图二。
@@ -52,6 +52,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 {
   "modDir": "your_mods/<mod_directory_name>",
   "type": "general",
+  "background": "transparent",
   "size": "<width>x<height>",
   "prompt": "画一个向侧面闪开的身影，身后留一道浅色残影。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制透明背景的图标。用一个清晰的动作轮廓表现战技，用短线强调运动方向。主体居中，四周留空，缩到原图尺寸仍能辨认。不要添加文字、数字、边框或界面元素。"
 }
@@ -63,6 +64,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 {
   "modDir": "your_mods/<mod_directory_name>",
   "type": "general",
+  "background": "transparent",
   "size": "<width>x<height>",
   "gameReference": "<style_reference_path>",
   "prompt": "画一道向前冲的白色人影。参考图一的明暗和线条粗细。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制透明背景的图标。用一个清晰的动作轮廓表现战技，用短线强调运动方向。主体居中，四周留空，缩到原图尺寸仍能辨认。不要添加文字、数字、边框或界面元素。"
@@ -75,6 +77,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 {
   "modDir": "your_mods/<mod_directory_name>",
   "type": "general",
+  "background": "transparent",
   "size": "<width>x<height>",
   "playerReference": "<player_reference_path>",
   "prompt": "把我画的转身动作改成向左旋转，保留弧线。\n\n以图一的玩家参考图为主，按玩家提示保留或修改画面内容。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制透明背景的图标。用一个清晰的动作轮廓表现战技，用短线强调运动方向。主体居中，四周留空，缩到原图尺寸仍能辨认。不要添加文字、数字、边框或界面元素。"
@@ -87,6 +90,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 {
   "modDir": "your_mods/<mod_directory_name>",
   "type": "general",
+  "background": "transparent",
   "size": "<width>x<height>",
   "playerReference": "<player_reference_path>",
   "prompt": "按我的草图画交叉在胸前的双臂。\n\n取图二的主体和画面内容，按图一的画风重绘。按玩家原话修改指定的部分。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制透明背景的图标。用一个清晰的动作轮廓表现战技，用短线强调运动方向。主体居中，四周留空，缩到原图尺寸仍能辨认。不要添加文字、数字、边框或界面元素。",

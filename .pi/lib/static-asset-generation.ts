@@ -21,6 +21,7 @@ export type AssetGenerationInput = { prompt: string; plan: AssetPlan; references
 type AssetRequest = {
   modDir: string;
   type?: StaticAssetType;
+  background?: "opaque" | "transparent";
   prompt: string;
   size?: string;
   playerReference?: string;
@@ -59,7 +60,7 @@ const presets: Record<StaticAssetType, { size: ImageSize; background: AssetPlan[
   cover: { size: { width: 126, height: 177 }, background: "opaque" },
 };
 
-export function planStaticAsset(type: StaticAssetType = "general", size?: string): AssetPlan {
+export function planStaticAsset(type: StaticAssetType = "general", size?: string, requestedBackground?: AssetRequest["background"]): AssetPlan {
   const preset = presets[type];
   if (!preset) throw new AssetGenerationError("ASSET_TYPE_INVALID", "Select a supported image type.");
   const dimensions = size === undefined ? undefined : /^([1-9]\d{0,4})x([1-9]\d{0,4})$/i.exec(size);
@@ -73,7 +74,8 @@ export function planStaticAsset(type: StaticAssetType = "general", size?: string
   }
   // An integer grid covers the whole canvas and keeps Unfake from cropping either edge.
   const factor = Math.ceil(Math.sqrt(seedreamMinPixels / pixels));
-  return { source: { width: width * factor, height: height * factor }, output, factor, background: preset.background };
+  const background = type === "general" && requestedBackground ? requestedBackground : preset.background;
+  return { source: { width: width * factor, height: height * factor }, output, factor, background };
 }
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -147,7 +149,7 @@ export async function generateStaticAsset(
   if (!request.prompt.trim() || request.prompt.length > 12_000)
     throw new AssetGenerationError("ASSET_PROMPT_INVALID", "Provide a nonblank image prompt of at most 12000 characters.");
   const type = request.type ?? "general";
-  const plan = planStaticAsset(type, request.size);
+  const plan = planStaticAsset(type, request.size, request.background);
   const references: Buffer[] = [];
   if (request.gameReference !== undefined) {
     references.push(await readReference(cwd, request.gameReference, "game", signal));

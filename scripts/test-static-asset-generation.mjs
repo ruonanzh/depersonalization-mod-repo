@@ -86,7 +86,7 @@ test("an explicit style override precedes the player subject and the request wri
   await writeFile(join(root, "game.png"), game);
   const steps = [];
   const output = await generateStaticAsset(root, entries, {
-    ...request, type: "item", size: "32x24", playerReference: "player.png", gameReference: "game.png",
+    ...request, type: "item", background: "opaque", size: "32x24", playerReference: "player.png", gameReference: "game.png",
   }, {
     async resolveDefaultStyle() { assert.fail("An explicit style image takes precedence."); },
     async findUnfake() { steps.push("unfake-ready"); return "unfake"; },
@@ -242,6 +242,19 @@ test("a dedicated type cannot reach confirmation when its style image is unavail
   }), /ASSET_REFERENCE_INVALID/);
 });
 
+for (const options of [{ type: "general", background: "transparent" }, { background: "opaque" }]) {
+  test(`general generation sends a requested ${options.background} background to the provider`, async t => {
+    const { root } = await fixture(t);
+    await generateStaticAsset(root, entries, { ...request, ...options }, {
+      async confirm() { return true; },
+      async generate({ plan }) {
+        assert.equal(plan.background, options.background);
+        return png(plan.source.width, plan.source.height);
+      },
+    });
+  });
+}
+
 test("general generation without a final size preserves the returned PNG unchanged", async t => {
   const { root, preview } = await fixture(t);
   let expected;
@@ -250,6 +263,7 @@ test("general generation without a final size preserves the returned PNG unchang
     async confirm() { return true; },
     async generate({ plan, references }) {
       assert.deepEqual(references, []);
+      assert.equal(plan.background, "auto");
       expected = png(plan.source.width, plan.source.height);
       return expected;
     },

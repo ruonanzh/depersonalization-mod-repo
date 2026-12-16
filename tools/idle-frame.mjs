@@ -21,7 +21,7 @@ hooks.deregister();
 const invalid = () => new Error("IDLE_FRAME_INVALID: Check the sprite bounds and PNG format.");
 const missing = () => new Error("IDLE_REFERENCE_MISSING: Choose an original RoleModel with a readable idle first frame.");
 
-export function renderReference(bytes, geometry, requested) {
+export function renderReference(bytes, geometry, requested, model) {
   const image = readRgbaPng(bytes);
   const { width, height, rectWidth, rectHeight } = geometry;
   const left = Math.round(geometry.offsetX);
@@ -30,11 +30,15 @@ export function renderReference(bytes, geometry, requested) {
     ![rectWidth, rectHeight, left, top].every(Number.isSafeInteger) ||
     left < 0 || top < 0 || left + width > rectWidth || top + height > rectHeight) throw invalid();
 
-  const size = requested ?? rectWidth + "x" + rectHeight;
+  const investigator = /^Model_Custom_00[0-7]$/.test(model);
+  const size = requested ?? (investigator ? "48x64" : rectWidth + "x" + rectHeight);
   const { factor, source, output } = planStaticAsset("general", size, "transparent");
   // Unity's textureRectOffset starts at the bottom left. Fit the full rect,
   // including the transparent margins, without stretching on a different canvas.
-  const scale = Math.min(output.width / rectWidth, output.height / rectHeight);
+  // Some investigators use a tight sprite rect. Preserve their relative heights.
+  const native = investigator && output.width === 48 && output.height === 64;
+  const scale = native ? 1 : Math.min(output.width / rectWidth, output.height / rectHeight);
+  if (native && (rectWidth > output.width || rectHeight > output.height)) throw invalid();
   const x0 = (output.width - rectWidth * scale) / 2;
   const y0 = output.height - rectHeight * scale;
   const rgba = Buffer.alloc(source.width * source.height * 4);
@@ -64,7 +68,7 @@ export async function prepareReference(assets, model, requested) {
     const target = { preview: null };
     await fillGamePreviews(assets, [{ key: scene.resourceKey || "", scene, target }], [], true);
     if (!target.preview?.image || !target.geometry) throw missing();
-    const { bytes, size, factor } = renderReference(readFileSync(target.preview.image), target.geometry, requested);
+    const { bytes, size, factor } = renderReference(readFileSync(target.preview.image), target.geometry, requested, model);
     return { model, frame: scene.resourceKey || scene.spriteRef, size, factor, gameReference: cachePng(bytes) };
   }
   throw missing();

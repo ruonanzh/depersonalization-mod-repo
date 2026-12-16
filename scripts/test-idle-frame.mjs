@@ -37,6 +37,28 @@ test("idle references restore the bottom-origin sprite rect before integer enlar
   assert.throws(() => renderReference(patch, geometry, "0x64"), /ASSET_SIZE_INVALID/);
 });
 
+test("investigator references pad tight sprites at native scale before 18x enlargement", () => {
+  const tight = { width: 2, height: 1, rectWidth: 19, rectHeight: 56, offsetX: 1, offsetY: 0 };
+  const model = "Model_Custom_005";
+  const ref = renderReference(patch, tight, undefined, model);
+  assert.equal(ref.size, "48x64");
+  assert.equal(ref.factor, 18);
+  const explicit = renderReference(patch, tight, "48x64", model);
+  assert.ok(explicit.bytes.equals(ref.bytes));
+  const { width, height, rgba } = readRgbaPng(ref.bytes);
+  assert.deepEqual([width, height], [864, 1152]);
+  const expected = Buffer.alloc(rgba.length);
+  for (let y = 63 * 18; y < height; y++) {
+    for (let x = 15 * 18; x < 17 * 18; x++) {
+      expected.writeUInt32BE(x < 16 * 18 ? 0xfa1e3cff : 0x64000080, 4 * (y * width + x));
+    }
+  }
+  assert.ok(rgba.equals(expected));
+  assert.equal(renderReference(patch, tight, undefined, "Model_NPC_005").size, "19x56");
+  assert.equal(renderReference(patch, tight, "96x128", model).size, "96x128");
+  assert.throws(() => renderReference(patch, { ...tight, rectHeight: 65 }, "48x64", model), /IDLE_FRAME_INVALID/);
+});
+
 test("grounding preserves every visible pixel, leaves both original files alone and skips grounded frames", t => {
   const cwd = mkdtempSync(join(tmpdir(), "dp-idle-test-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -135,6 +157,26 @@ test("original idle sources supply the published game-size canvas and scale", { 
   }
 });
 
+test("all eight original investigator references retain their silhouette and baseline", { skip: !game }, async () => {
+  const shapes = [[28, 52], [28, 52], [19, 51], [24, 55], [23, 49], [19, 56], [20, 54], [23, 51]];
+  for (const [index, shape] of shapes.entries()) {
+    const model = "Model_Custom_00" + index;
+    const result = await prepareReference(game, model);
+    assert.deepEqual([result.size, result.factor], ["48x64", 18], model);
+    const { width, height, rgba } = readRgbaPng(readFileSync(result.gameReference));
+    assert.deepEqual([width, height], [864, 1152]);
+    let left = 48, right = -1, top = 64, bottom = -1;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 48; x++) {
+      if (!rgba[4 * (y * 18 * width + x * 18) + 3]) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    assert.deepEqual([right - left + 1, bottom - top + 1, bottom], [...shape, 63], model);
+  }
+});
+
 test("idle generation uses the matching guidance and the existing transparent general preset", () => {
   const read = name => readFileSync(new URL("../.pi/" + name, import.meta.url), "utf8");
   const guidance = read("extensions/generate-2d-asset.ts").match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1];
@@ -145,6 +187,9 @@ test("idle generation uses the matching guidance and the existing transparent ge
   assert.equal(example.background, "transparent");
   assert.equal(example.gameReference, "<gameReference>");
   assert.match(skill, /idle-frame\.mjs reference/);
+  assert.deepEqual([...skill.matchAll(/Model_Custom_\d{3}/g)].map(m => m[0]).sort(),
+    Array.from({ length: 8 }, (_, i) => "Model_Custom_00" + i));
+  assert.doesNotMatch(skill, /Model_NPC_04[79]|81%|46%/);
   assert.match(skill, /idle-frame\.mjs ground/);
   assert.match(skill, /rawPath/);
   assert.equal(example.size, "48x64");

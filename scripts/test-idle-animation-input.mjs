@@ -14,7 +14,7 @@ const { idleFrameMetadata, readIdleAnimationTiming, readIdleAnimationInput } =
 const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
 hooks.deregister();
 
-test("new idle uses exact cycle length, original idle reads each hold and old-mode intervals", async (t) => {
+test("new and replacement idles use uniform seconds per frame and preserve model speed and loop mode", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "idle-timing-"));
   t.after(() => rm(root, { force: true, recursive: true }));
   const config = join(root, "Game", "RoleModel");
@@ -30,28 +30,20 @@ test("new idle uses exact cycle length, original idle reads each hold and old-mo
       }),
     );
   const defaultTiming = await readIdleAnimationTiming(root, root, {});
-  assert.equal(defaultTiming.durationsMs.length, 18);
-  assert.ok(Math.abs(defaultTiming.durationsMs.reduce((a, b) => a + b) - 5200) < 1e-7);
-  await save(
-    "nonuniform",
-    { IntervalTime: 0.75, SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 3 }, { ShowCount: 1.5 }] },
-    2,
-  );
-  assert.deepEqual(
-    (await readIdleAnimationTiming(root, root, { replacementModel: "nonuniform" })).durationsMs,
-    [50, 150, 75],
-  );
-  await save("old", { IsUseOldMode: true, IntervalTime: 0.24, Sprites: [{}, {}] });
-  assert.deepEqual(
-    (await readIdleAnimationTiming(root, root, { replacementModel: "old" })).durationsMs,
-    [240, 240],
-  );
+  assert.deepEqual(defaultTiming.durationsMs, Array(18).fill(150));
+  await save("nonuniform", { SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 3 }] }, 2);
+  const replacement = await readIdleAnimationTiming(root, root, {
+    replacementModel: "nonuniform", frameCount: 8, frameDuration: 0.2,
+  });
+  assert.deepEqual(replacement.durationsMs, Array(8).fill(200));
+  assert.deepEqual(replacement.showCounts, Array(8).fill(4));
+  await save("old", { IsUseOldMode: true, IntervalTime: 0.24, Sprites: [{}, {}], IsLoop: false });
+  const old = await readIdleAnimationTiming(root, root, { replacementModel: "old" });
+  assert.deepEqual(old.durationsMs, defaultTiming.durationsMs);
+  assert.equal(old.loop, false);
   await assert.rejects(readIdleAnimationTiming(root, root, { replacementModel: "missing" }));
-  await save("reverse", { SpriteDatas: [{ ShowCount: 3 }, { ShowCount: 1 }], IsLoop: false }, -1);
-  const reverse = await readIdleAnimationTiming(root, root, { replacementModel: "reverse" });
-  assert.deepEqual(reverse.durationsMs, [100, 300]);
-  assert.equal(reverse.loop, false);
-  await assert.rejects(readIdleAnimationTiming(root, root, { replacementModel: "nonuniform", frameCount: 8 }));
+  for (const frameDuration of [0, -1, Infinity, NaN, 0.0001, 66])
+    await assert.rejects(readIdleAnimationTiming(root, root, { frameDuration }));
 });
 
 test("legacy idle PNG pair is resolved inside the bound preview and supplies its verified scale and key", async (t) => {

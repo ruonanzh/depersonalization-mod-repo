@@ -30,7 +30,7 @@ export type IdleAnimationParams = {
   prompt?: string;
   replacementModel?: string;
   frameCount?: number;
-  duration?: number;
+  frameDuration?: number;
   job?: string;
 };
 
@@ -65,12 +65,13 @@ type Services = {
 type Job = { cwd: string; mod: string; path: string; trace: Trace };
 
 function validateParams(params: IdleAnimationParams) {
-  const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, duration } = params;
+  if ("duration" in params) throw new Error("INVALID_IDLE_REQUEST: Use frameDuration in seconds per frame.");
+  const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration } = params;
   if (type !== "idle" || !["generate", "check", "process"].includes(action)) {
     throw new Error("INVALID_IDLE_REQUEST: Select idle and an action of generate, check, or process.");
   }
   if (job !== undefined || action === "check") {
-    if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, duration].some(v => v !== undefined)) {
+    if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
       throw new Error("INVALID_IDLE_REQUEST: Use the returned job with check or process without generation inputs.");
     }
   } else if (!firstFramePath || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
@@ -78,7 +79,7 @@ function validateParams(params: IdleAnimationParams) {
     throw new Error("INVALID_IDLE_REQUEST: Supply firstFramePath and a prompt for generate, or firstFramePath and videoPath for local process.");
   }
   if (frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256)) {
-    throw new Error("INVALID_IDLE_REQUEST: Choose 2 to 256 output frames for a new idle or omit frameCount.");
+    throw new Error("INVALID_IDLE_REQUEST: Choose 2 to 256 output frames or omit frameCount.");
   }
 }
 

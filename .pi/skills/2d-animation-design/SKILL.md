@@ -11,11 +11,16 @@ description: 生成或替换《人格解体》NPC、怪物的场内 idle 待机�
 
 玩家交付或指定首帧，并要求制作动画时，视为已确认首帧。高分辨率 `firstFramePath` 和配套的透明游戏尺寸首帧 `previewPath` 都在绑定模组目录时，直接用 `firstFramePath` 制作动画。两张图的宽和高使用相同的整数倍率。需要重画首帧或调整画布时，按 [绘制待机第一帧](../animation-art-design/SKILL.md) 制作后请玩家确认。
 
-- 新建普通人形 NPC 时，默认生成 18 帧，按 5.2 秒循环播放。省略 `frameCount` 和 `duration` 即可。
-- 新建怪物时，按体型选择原版模型作参考。用该模型的 `idle` 记录核对动作节奏。玩家有明确要求，或原版范例支持不同节奏时，传 `frameCount` 和以秒为单位的 `duration`。参考模型只用于决定候选的画布、帧数和时长，省略 `replacementModel`。
-- 替换已有模型时，在 `Game/RoleModel` 的 `Data.value.ModelName` 核实模型名和使用者。把实际目标的模型名传给 `replacementModel`，沿用原模型画布。工具保留该动画的帧数、每帧时长和循环方式。省略 `frameCount` 和 `duration`。
+新建和替换都用 `frameCount` 指定帧数，用 `frameDuration` 指定每帧停留的秒数。总时长由两者相乘得到。按玩家要求选择节奏，未指定时按下表传参。
 
-核对原版或工程模型的节奏时，查看 `AnimationList` 中 `Key` 为 `idle` 的记录。通常以 `SpriteDatas` 和 `ShowCount` 为准。`IsUseOldMode` 为 `true` 时查看 `Sprites` 和 `IntervalTime`。替换时由工具根据这些字段和 `AnimSpeed` 读取原来的每帧时长，按 `IsLoop` 保留播放方式。
+| 角色 | frameCount | frameDuration | 每轮 |
+| --- | ---: | ---: | ---: |
+| 普通人形 | 18 | 0.15 | 2.7 秒 |
+| 小型怪物 | 8 | 0.15 | 1.2 秒 |
+| 中型怪物 | 12 | 0.15 | 1.8 秒 |
+| 大型或巨型怪物 | 16 | 0.15 | 2.4 秒 |
+
+省略参数时工具默认使用人形设置。仅替换已有模型时传 `replacementModel`，先从 `Game/RoleModel` 核实目标的 `Data.value.ModelName`、使用者和画布。工具沿用循环方式，并根据模型播放速度换算等长的每帧停留时间。原版动作节奏可供参考。用已有 MP4 重新抽帧时，传 `videoPath`、`firstFramePath` 和新节奏参数；用 `job` 续办时沿用已保存的参数。
 
 ## 提交动作或处理视频
 
@@ -26,6 +31,8 @@ description: 生成或替换《人格解体》NPC、怪物的场内 idle 待机�
   "modDir": "your_mods/<目录名>",
   "action": "generate",
   "type": "idle",
+  "frameCount": 18,
+  "frameDuration": 0.15,
   "firstFramePath": "<首帧工具返回的 firstFramePath>",
   "prompt": "保持自然站立。肩膀随呼吸轻微起伏，衣摆微动，双脚保持原位，最后回到原来的姿势。"
 }

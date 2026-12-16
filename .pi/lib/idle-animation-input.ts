@@ -125,30 +125,25 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
   };
 }
 
-type TimingOptions = { replacementModel?: string; frameCount?: number; duration?: number };
-const positive = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+type TimingOptions = { replacementModel?: string; frameCount?: number; frameDuration?: number };
 
 export async function readIdleAnimationTiming(
   modRoot: string,
   streamingAssets: string | undefined,
   options: TimingOptions,
 ) {
-  if (options.replacementModel === undefined) {
-    const count = options.frameCount ?? 18,
-      seconds = options.duration ?? 5.2;
-    if (!Number.isSafeInteger(count) || count < 2 || count > 256 || !positive(seconds))
-      throw new Error("IDLE_TIMING_INVALID: Supply a positive cycle duration and 2 to 256 frames.");
-    const ms = (1000 * seconds) / count;
-    return {
-      durationsMs: Array<number>(count).fill(ms),
-      showCounts: Array<number>(count).fill(ms / 100),
-      loop: true,
-      animSpeed: 1,
-    };
+  const { frameCount = 18, frameDuration = 0.15 } = options;
+  const ms = frameDuration * 1000;
+  if (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256 ||
+      !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)
+    throw new Error("IDLE_TIMING_INVALID: Supply 2 to 256 frames and 0.001 to 65.535 seconds per frame.");
+  const durationsMs = Array<number>(frameCount).fill(ms);
+  function timing(animSpeed: number, loop: boolean) {
+    // PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
+    const showCounts = Array<number>(frameCount).fill(ms * Math.abs(animSpeed) / 100);
+    return { durationsMs, showCounts, loop, animSpeed, ...(options.replacementModel ? { model: options.replacementModel } : {}) };
   }
-  if (!options.replacementModel.trim() || options.frameCount !== undefined || options.duration !== undefined)
-    throw new Error("IDLE_TIMING_INVALID: A replacement uses the selected model's idle timing.");
+  if (options.replacementModel === undefined) return timing(1, true);
   const roots = [
     join(modRoot, PROJECT_NAME, configDir),
     ...(streamingAssets ? buildInConfigs(streamingAssets) : []),
@@ -167,27 +162,7 @@ export async function readIdleAnimationTiming(
       const animSpeed = model.AnimSpeed ?? 1;
       if (!anim || typeof animSpeed !== "number" || !Number.isFinite(animSpeed) || !animSpeed)
         throw new Error("IDLE_TIMING_INVALID: Cannot read this model's idle and playback speed.");
-      // PlaySpriteAnimation.Play uses 0.1 seconds per ShowCount in current mode.
-      let counts: unknown[] = [];
-      if (anim.IsUseOldMode === true) {
-        const interval = anim.IntervalTime;
-        if (Array.isArray(anim.Sprites) && positive(interval)) counts = anim.Sprites.map(() => interval * 10);
-      } else if (Array.isArray(anim.SpriteDatas)) {
-        counts = anim.SpriteDatas.map((row) => {
-          const sprite = object(row);
-          return sprite ? sprite.ShowCount ?? 1 : undefined;
-        });
-      }
-      if (!counts.length || !counts.every(positive))
-        throw new Error("IDLE_TIMING_INVALID: The original idle has no usable frame holds.");
-      if (animSpeed < 0) counts.reverse();
-      return {
-        durationsMs: counts.map((n) => (n * 100) / Math.abs(animSpeed)),
-        showCounts: counts,
-        loop: anim.IsLoop !== false,
-        animSpeed,
-        model: options.replacementModel,
-      };
+      return timing(animSpeed, anim.IsLoop !== false);
     }
   }
   throw new Error("IDLE_MODEL_MISSING: Cannot find the requested RoleModel in the project or the game.");

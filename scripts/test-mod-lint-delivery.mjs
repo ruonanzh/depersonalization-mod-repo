@@ -92,6 +92,80 @@ test("changed RoleModels need a linked appearance page only for delivery, includ
   assert.deepEqual((await f.lint(overview)).details.delivery.warnings, []);
 });
 
+test("automatic delivery follows the marked overview through missing pages and links", async t => {
+  const f = await fixture(t);
+  await f.hook("before_agent_start");
+  f.bind();
+  await f.write(f.config, itemRecord("New"));
+  const initial = await f.lint(undefined, modDir, [configFile]);
+  assert.equal(initial.details.ok, true);
+  assert.match(initial.content[0].text, /WARN: LOCALIZATION_CHINESE_MISSING/);
+  assert.match(initial.content[0].text, /WARN: DELIVERY_SUMMARY_MISSING/);
+  assert.deepEqual(initial.details.delivery.changes.added, [configFile]);
+
+  await f.hook("before_agent_start");
+  const marker = '<main data-page-type="delivery"></main>';
+  await f.write(overview, theme + '<main>Plan</main><!--' + marker + '--><template>' + marker +
+    '</template><script>' + marker + '</script><textarea>' + marker + '</textarea><div data-page-type="delivery"></div>');
+  assert.match((await f.lint()).content[0].text, /WARN: DELIVERY_SUMMARY_UNCLEAR/);
+  const home = ".preview/complete.modpage.html";
+  await f.write(home, theme + marker);
+  assert.deepEqual((await f.lint()).details.delivery.warnings, ["DELIVERY_PAGE_MISSING: " + configFile]);
+  await f.write(itemPage, itemEditor.replace("index.", "complete."));
+  assert.deepEqual((await f.lint()).details.delivery.warnings, [
+    "DELIVERY_LINK_MISSING: " + home + " has no link to the editor for " + configFile + ".",
+  ]);
+  await f.write(home, summaryWithItem + marker);
+  const fixed = await f.lint();
+  assert.equal(fixed.details.delivery.ok, true);
+  assert.deepEqual(fixed.details.delivery.changes.added, [configFile]);
+  assert.equal((await f.lint()).details.delivery, undefined);
+});
+
+test("two marked overviews require a choice and an explicit legacy overview takes precedence", async t => {
+  const f = await fixture(t);
+  f.bind();
+  await f.write(f.config, itemRecord("Before"));
+  await f.hook("before_agent_start");
+  await f.write(f.config, itemRecord("After"));
+  await f.write(overview, summaryWithItem);
+  await f.write(itemPage, itemEditor);
+  for (const name of ["a", "b"]) await f.write(".preview/" + name + ".modpage.html", theme + "<MAIN data-page-type='delivery'></MAIN>");
+  assert.match((await f.lint()).content[0].text, /WARN: DELIVERY_SUMMARY_UNCLEAR/);
+  assert.equal((await f.lint(overview)).details.delivery.ok, true);
+  assert.equal((await f.lint()).details.delivery, undefined);
+});
+
+test("automatic delivery ignores unbound, unrelated and unchanged projects and configuration without editors", async t => {
+  const f = await fixture(t);
+  await f.hook("before_agent_start");
+  await f.write(f.config, itemRecord("New"));
+  assert.equal((await f.lint()).details.delivery, undefined);
+  await f.write("../Other/" + f.config, itemRecord("Other"));
+  f.bind();
+  assert.equal((await f.lint(undefined, "your_mods/Other")).details.delivery, undefined);
+  await f.hook("session_shutdown");
+  await f.hook("before_agent_start");
+  assert.equal((await f.lint()).details.delivery, undefined);
+  await f.write(f.config.replace(configFile, "InternalConfigure.txt"), "{}");
+  assert.equal((await f.lint()).details.delivery, undefined);
+});
+
+test("unverified game references do not hide a missing local overview", async t => {
+  const f = await fixture(t);
+  await f.hook("before_agent_start");
+  f.bind();
+  await f.write(f.config.replace(configFile, "Game/Career/937102.txt"), JSON.stringify({
+    Data: { __type: "BaseSheetData,Assembly-CSharp", value: {
+      __type: "MOD.CareerData,Assembly-CSharp", Id: 937102, BaseItems: [1002],
+    } },
+  }));
+  const result = await f.lint();
+  assert.match(result.content[0].text, /PARTIAL:/);
+  assert.match(result.content[0].text, /WARN: DELIVERY_SUMMARY_MISSING/);
+  assert.equal(result.details.delivery.ok, false);
+});
+
 test("warnings keep the baseline across messages; only a complete delivery advances it", async t => {
   const f = await fixture(t);
   f.bind();
@@ -101,7 +175,7 @@ test("warnings keep the baseline across messages; only a complete delivery advan
   await f.write(f.config, itemRecord("After"));
   const standard = await f.lint();
   assert.equal(standard.details.ok, true);
-  assert.equal(standard.details.delivery, undefined);
+  assert.match(standard.content[0].text, /WARN: DELIVERY_SUMMARY_UNCLEAR/);
   let result = await f.lint(overview);
   assert.equal(result.details.ok, true);
   assert.equal(result.details.delivery.ok, false);

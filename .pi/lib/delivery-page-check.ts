@@ -12,7 +12,7 @@ import { isPrivateRoleModel, rolePortraitField } from "./role-model";
 
 type DeliveryChange = { path: string; kind: "added" | "modified" | "deleted" };
 export type DeliveryPageIssue = {
-  kind: "summary-missing" | "editor-missing" | "entry-missing" | "entry-deleted"
+  kind: "summary-missing" | "summary-unclear" | "editor-missing" | "entry-missing" | "entry-deleted"
     | "broken-link" | "back-link-missing" | "binding-invalid" | "css-invalid"
     | "room-preview-missing" | "room-preview-mismatch" | "room-preview-unverified";
   path: string;
@@ -20,6 +20,7 @@ export type DeliveryPageIssue = {
 };
 type Page = {
   fields: Set<string>;
+  delivery?: boolean;
   roleId?: string;
   privateKey?: string;
   badBindings: Set<string>;
@@ -111,6 +112,7 @@ function inspectPage(source: string): Page {
     if (name === "style" && (!attributes.get("type") || attributes.get("type") === "text/css")) {
       page.styles.push({ text: body ?? "{", line: (source.slice(0, bodyStart).match(/\n/g)?.length ?? 0) + 1 });
     }
+    if (name === "main" && attributes.get("data-page-type") === "delivery") page.delivery = true;
     // Older multi-panel documents used a template for numbered private copies.
     const roleId = attributes.get("data-role-id");
     const copyField = attributes.get("data-role-copy-field");
@@ -236,6 +238,17 @@ export async function checkDeliveryPages(
   signal?: AbortSignal,
   options: DeliveryFieldOptions = {},
 ): Promise<DeliveryPageIssue[]> {
+  const result = await inspectDelivery(parent, changes, summary, signal, options);
+  return result?.issues ?? [];
+}
+
+export async function inspectDelivery(
+  parent: string,
+  changes: readonly DeliveryChange[],
+  summary: string | undefined,
+  signal?: AbortSignal,
+  options: DeliveryFieldOptions = {},
+): Promise<{ summary?: string; issues: DeliveryPageIssue[] } | undefined> {
   const root = join(parent, PROJECT_NAME, configDir);
   const owned: { change: DeliveryChange; editor: Editor }[] = [];
   for (const change of changes) {
@@ -243,6 +256,8 @@ export async function checkDeliveryPages(
     const editor = await editorFor(root, change, signal);
     if (editor) owned.push({ change, editor });
   }
+  // A routine project check should not ask for pages for untouched or unsupported data.
+  if (!summary && !owned.some(({ change }) => change.kind !== "deleted")) return;
   const preview = join(parent, ".preview");
   const pages = new Map<string, Page>();
   const files = new Set<string>();
@@ -259,8 +274,14 @@ export async function checkDeliveryPages(
       if (source !== undefined) pages.set(entry.name, inspectPage(source));
     }
   }
+  if (!summary) {
+    const marked = [...pages].filter(([, page]) => page.delivery);
+    if (marked.length !== 1)
+      return { issues: [{ kind: pages.size ? "summary-unclear" : "summary-missing", path: owned[0].change.path }] };
+    summary = marked[0][0];
+  }
   const home = pages.get(summary);
-  if (!home) return [{ kind: "summary-missing", path: owned[0]?.change.path ?? summary, page: summary }];
+  if (!home) return { summary, issues: [{ kind: "summary-missing", path: owned[0]?.change.path ?? summary, page: summary }] };
 
   const issues: DeliveryPageIssue[] = [];
   const listedFields = deliveryFieldIndex(root, options, signal);
@@ -333,5 +354,5 @@ export async function checkDeliveryPages(
       if (finding) issues.push({ kind: `room-preview-${finding}`, path, page: name });
     }
   }
-  return issues;
+  return { summary, issues };
 }

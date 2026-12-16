@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolve } from "node:path";
-import { checkDeliveryPages, type DeliveryPageIssue } from "../lib/delivery-page-check";
+import { relative, resolve } from "node:path";
+import { inspectDelivery, type DeliveryPageIssue } from "../lib/delivery-page-check";
 import { diffDeliverySnapshots, readDeliverySnapshot, type DeliveryChanges, type DeliverySnapshot } from "../lib/delivery-snapshot";
 import { readState } from "../lib/game-paths";
 import { checkLocalization, InvalidLocalizationFile } from "../lib/localization-check";
@@ -22,9 +22,11 @@ import {
 type Baseline = { parent: string; snapshot: DeliverySnapshot | null } | { parent: null };
 type DeliveryResult = { ok: boolean; changes?: DeliveryChanges; warnings: string[] };
 
-function deliveryWarning(issue: DeliveryPageIssue, summary: string): string {
+function deliveryWarning(issue: DeliveryPageIssue, summary: string | undefined): string {
   switch (issue.kind) {
-    case "summary-missing": return `DELIVERY_SUMMARY_MISSING: ${summary}`;
+    case "summary-missing": return summary ? `DELIVERY_SUMMARY_MISSING: ${summary}` :
+      'DELIVERY_SUMMARY_MISSING: Create the completion overview in .preview/ with <main data-page-type="delivery">.';
+    case "summary-unclear": return 'DELIVERY_SUMMARY_UNCLEAR: Mark exactly one overview with <main data-page-type="delivery"> or pass deliveryPage.';
     case "editor-missing": return `DELIVERY_PAGE_MISSING: ${issue.path}`;
     case "entry-missing": return `DELIVERY_LINK_MISSING: ${summary} has no link to the editor for ${issue.path}.`;
     case "entry-deleted": return `DELIVERY_LINK_STALE: ${summary} still links to the editor for deleted ${issue.path}.`;
@@ -74,7 +76,7 @@ export default function (pi: ExtensionAPI) {
     name: "validate_mod",
     label: "Validate Mod",
     description:
-      "Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. Pass deliveryPage to check page links, field bindings, basic CSS, and room preview sources, and to check editor coverage for changed configuration files. Pass localizationFiles to check simplified Chinese localization for the listed configuration files.",
+      'Read a Depersonalization project to check its directory structure, supported ES3 keys, and room references. Does not change project files. Reports PASS, FAIL, or PARTIAL for the static checks only. For changed configurations with editors in the bound mod, validation looks for one overview marked with <main data-page-type="delivery">. Pass deliveryPage to select the overview explicitly. Delivery checks cover editor pages, links, field bindings, basic CSS, and room previews. Pass localizationFiles to check simplified Chinese localization for the listed configuration files.',
     promptSnippet: "Check a native Depersonalization project and its room references",
     promptGuidelines: [
       "Use validate_mod after changing the native project. Report gameplay as verified only after the player or a tester observes it in game.",
@@ -114,10 +116,13 @@ export default function (pi: ExtensionAPI) {
           }
         }
         let delivery: DeliveryResult | undefined;
-        if (summary && given) {
+        const modPath = summary || baselines.size ? sessionModPath(ctx.sessionManager.getEntries()) : undefined;
+        const binding = modPath && resolve(ctx.cwd, modPath);
+        // Missing game data can leave a project PARTIAL while its local pages are still checkable.
+        if (binding && (summary || (!report.errors.length && relative(binding, parent) === ""))) {
           const id = ctx.sessionManager.getSessionId();
           const baseline = baselines.get(id);
-          const binding = resolve(ctx.cwd, sessionModPath(ctx.sessionManager.getEntries())!);
+          if (!summary) parent = await boundProjectParent(ctx.cwd, parent, ctx.sessionManager.getEntries());
           const before = baseline?.parent === null ? new Map<string, string>() :
             baseline?.parent === binding ? baseline.snapshot : null;
           const current = before ? await readDeliverySnapshot(parent, entries, signal).catch(error => {
@@ -128,16 +133,19 @@ export default function (pi: ExtensionAPI) {
           const configPrefix = configDir + "/";
           const configFiles = new Set(entries.filter(entry => !entry.directory && entry.path.startsWith(configPrefix))
             .map(entry => entry.path.slice(configPrefix.length)));
-          const issues = await checkDeliveryPages(parent, changes ? [
+          const result = await inspectDelivery(parent, changes ? [
             ...changes.added.map(path => ({ path, kind: "added" as const })),
             ...changes.modified.map(path => ({ path, kind: "modified" as const })),
             ...changes.deleted.map(path => ({ path, kind: "deleted" as const })),
           ] : [], summary, signal, { configFiles, gameAssets: game?.ok ? game.streamingAssets : undefined });
-          const warnings = [...new Set(issues.map(issue => deliveryWarning(issue, given)))];
-          if (!changes) warnings.unshift("DELIVERY_SNAPSHOT_UNAVAILABLE: The configuration baseline is unavailable.");
-          delivery = { ok: ok && warnings.length === 0, ...(changes ? { changes } : {}), warnings };
-          if (delivery.ok && current && baselines.get(id) === baseline) baselines.set(id, { parent: binding, snapshot: current });
-          report.warnings.push(...delivery.warnings);
+          if (result) {
+            const path = result.summary && ".preview/" + result.summary;
+            const warnings = [...new Set(result.issues.map(issue => deliveryWarning(issue, path)))];
+            if (!changes) warnings.unshift("DELIVERY_SNAPSHOT_UNAVAILABLE: The configuration baseline is unavailable.");
+            delivery = { ok: ok && warnings.length === 0, ...(changes ? { changes } : {}), warnings };
+            if (delivery.ok && current && baselines.get(id) === baseline) baselines.set(id, { parent: binding, snapshot: current });
+            report.warnings.push(...delivery.warnings);
+          }
         }
         const ending = report.errors.length
           ? "NEXT: Correct the reported project paths or keys, then run validate_mod again."

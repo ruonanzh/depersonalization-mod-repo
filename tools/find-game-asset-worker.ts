@@ -11,6 +11,10 @@ import { registeredResource } from "../.pi/lib/editor-assets.ts";
 
 const { assets, kind, keywords, roomId, page } = workerData;
 async function execute() {
+  if (kind === "idle-reference") {
+    const { prepareReference } = await import("../.pi/lib/idle-reference.ts");
+    return prepareReference(assets, workerData.model, workerData.size);
+  }
   if (kind === "room" && !roomId) return searchRoomPage(assets, keywords, page ?? 1);
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);

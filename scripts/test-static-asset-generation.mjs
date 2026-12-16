@@ -57,6 +57,45 @@ async function fixture(t) {
   return { root, project, preview: join(root, modDir, ".preview") };
 }
 
+test("idle reference controls the canvas and gap, with explicit ground and float overrides", async t => {
+  const { root } = await fixture(t);
+  const style = png(960, 960, 22);
+  const player = png(8, 8, 78);
+  await writeFile(join(root, "cat.png"), player);
+  for (const [grounded, gap] of [[undefined, 9], [true, 0], [false, 14]]) {
+    const result = await generateStaticAsset(root, entries, {
+      ...request, type: "idleFrame", modelName: "Model_NPC_148", playerReference: "cat.png", grounded,
+    }, {
+      async resolveIdleReference(model, size) {
+        assert.equal(model, "Model_NPC_148");
+        assert.equal(size, undefined);
+        return { model, size: "64x64", gameReference: "extracted.png", bytes: style, bottomGap: 9, expand: false };
+      },
+      confirm: async () => true, findUnfake: async () => "unfake",
+      async generate({ plan, references }) {
+        assert.deepEqual(references, [style, player]);
+        assert.deepEqual(plan.output, { width: 64, height: 64 });
+        return png(960, 960, 22, [0, 0, 150, 750]);
+      },
+      unfake: async () => png(64, 64, 31, [0, 0, 10, 50]),
+    });
+    assert.equal(result.bottomGap, gap);
+    assert.equal(result.modelName, "Model_NPC_148");
+    assert.equal(result.gameReference, "extracted.png");
+    const image = readRgbaPng(await readFile(join(root, result.previewPath)));
+    assert.equal(image.rgba.findLastIndex((v, i) => i % 4 === 3 && v > 0), ((63-gap)*64+10)*4-1);
+  }
+});
+
+test("idle model options reject conflicting or missing references before confirmation", async t => {
+  const { root } = await fixture(t);
+  for (const extra of [{}, { modelName: "test", gameReference: "x" }, { modelName: "test", floating: true },
+    { type: "general", modelName: "test" }, { type: "npc", grounded: false }]) {
+    await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "idleFrame", ...extra }, {}),
+      /IDLE_FRAME_INVALID/);
+  }
+});
+
 test("idleFrame delivers a single page with clickable originals and aligned game and hires frames", async t => {
   const { root, preview, project } = await fixture(t);
   const raw = png(864, 1152, 75, [180, 54, 360, 919]);
@@ -101,8 +140,9 @@ test("idleFrame delivers a single page with clickable originals and aligned game
 
 test("explicit idleFrame canvas stays fixed and floating subjects retain their bottom space", async t => {
   const { root } = await fixture(t);
+  await writeFile(join(root, "reference.png"), png(48, 64));
   for (const floating of [true, false]) {
-    const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", size: "48x64", floating }, {
+    const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", gameReference: "reference.png", size: "48x64", floating }, {
       findUnfake: async () => "unfake", confirm: async () => true,
       generate: async () => png(864, 1152, 60, [0, 18, 180, 901]), unfake: async () => png(48, 64, 31, [0, 0, 10, 51]),
     });
@@ -127,7 +167,8 @@ test("explicit idleFrame canvas stays fixed and floating subjects retain their b
 
 test("a 1:1 idleFrame labels a shared raw image and leaves the raw PNG available on failure", async t => {
   const { root, preview } = await fixture(t);
-  const input = { ...request, type: "idleFrame", size: "960x960" };
+  await writeFile(join(root, "reference.png"), png(48, 64));
+  const input = { ...request, type: "idleFrame", gameReference: "reference.png", size: "960x960" };
   const services = { confirm: async () => true, generate: async () => png(960, 960) };
   const result = await generateStaticAsset(root, entries, input, services);
   assert.equal(result.rawPath, result.previewPath);
@@ -154,7 +195,8 @@ test("video key protects magenta artwork and leaves the transparent sources unto
   sprite.rgba.writeUInt32BE(0x12345680, 4*(4*960+5));
   sprite.rgba.writeUInt32BE(0x1234567f, 4*(958*960+5));
   const original = writeRgbaPng(sprite);
-  const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", size: "960x960", floating: true }, {
+  await writeFile(join(root, "reference.png"), png(48, 64));
+  const art = await generateStaticAsset(root, entries, { ...request, type: "idleFrame", gameReference: "reference.png", size: "960x960", floating: true }, {
     confirm: async () => true, generate: async () => original,
   });
   assert.notEqual(art.chromaKey, "#FF00FF");

@@ -12,6 +12,10 @@ const patch = png(2, 1, Buffer.concat([red, Buffer.from([100, 0, 0, 128])]));
 const geometry = { width: 2, height: 1, rectWidth: 48, rectHeight: 64, offsetX: 13.05, offsetY: 1.1 };
 
 test("idle references restore the bottom-origin sprite rect before integer enlargement", () => {
+  const padded = png(2, 2, Buffer.concat([red, red, Buffer.alloc(8)]));
+  const rect = { ...geometry, height: 2 };
+  assert.equal(renderReference(padded, rect).bottomGap, 2);
+  assert.equal(renderReference(padded, rect, "96x128").bottomGap, 4);
   const { bytes, size, factor } = renderReference(patch, geometry);
   assert.equal(size, "48x64");
   assert.equal(factor, 18);
@@ -41,9 +45,12 @@ test("investigator references pad tight sprites at native scale before 18x enlar
   const tight = { width: 2, height: 1, rectWidth: 19, rectHeight: 56, offsetX: 1, offsetY: 0 };
   const model = "Model_Custom_005";
   const ref = renderReference(patch, tight, undefined, model);
+  assert.equal(ref.expand, true);
+  assert.equal(ref.bottomGap, 0);
   assert.equal(ref.size, "48x64");
   assert.equal(ref.factor, 18);
   const explicit = renderReference(patch, tight, "48x64", model);
+  assert.equal(explicit.expand, false);
   assert.ok(explicit.bytes.equals(ref.bytes));
   const { width, height, rgba } = readRgbaPng(ref.bytes);
   assert.deepEqual([width, height], [864, 1152]);
@@ -154,6 +161,10 @@ test("original idle sources supply the published game-size canvas and scale", { 
     const result = await prepareReference(game, model);
     assert.equal(result.size, size);
     assert.equal(result.factor, scale);
+    assert.equal(result.expand, false);
+    if (model === "Model_NPC_148") assert.equal(result.bottomGap, 9);
+    if (model === "Model_NPC_145") assert.equal(result.bottomGap, 47);
+    assert.deepEqual(result.bytes, readFileSync(result.gameReference));
     const { width, height } = readRgbaPng(readFileSync(result.gameReference));
     assert.deepEqual([width, height], size.split("x").map(n => Number(n) * scale));
   }
@@ -191,8 +202,11 @@ test("idle generation uses a dedicated type and shares the generated page", () =
   const tool = read("extensions/generate-2d-asset.ts");
   assert.match(tool, /Share this page link in your final reply/);
   assert.ok(tool.includes("[查看待机首帧](<${result.pagePath}>)"));
-  assert.equal(example.gameReference, "<gameReference>");
-  assert.match(skill, /idle-frame\.mjs reference/);
+  assert.equal(example.modelName, "<modelName>");
+  assert.equal(example.gameReference, undefined);
+  assert.doesNotMatch(skill, /idle-frame\.mjs|gameReference|floating:/);
+  for (const key of ["023", "048", "151", "148", "080", "032", "040", "004", "145"])
+    assert.ok(skill.includes("Model_NPC_" + key));
   assert.deepEqual([...skill.matchAll(/Model_Custom_\d{3}/g)].map(m => m[0]).sort(),
     Array.from({ length: 8 }, (_, i) => "Model_Custom_00" + i));
   assert.doesNotMatch(skill, /Model_NPC_04[79]|81%|46%/);
@@ -200,5 +214,6 @@ test("idle generation uses a dedicated type and shares the generated page", () =
   assert.match(skill, /查看待机首帧.*pagePath/);
   assert.match(skill, /保留工具生成的全部 PNG 和页面原样/);
   assert.match(skill, /firstFramePath.*chromaKey/);
-  assert.match(skill, /floating: true/);
+  assert.match(skill, /grounded: false/);
+  assert.match(skill, /grounded: true/);
 });

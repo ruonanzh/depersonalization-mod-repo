@@ -36,7 +36,7 @@ export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hir
   add("游戏首帧" + shared, game, "游戏内使用 · 透明背景");
   add("高分辨率基准帧", hires, "视频生成用 · 抽帧时去除底色 " + chromaKey);
   if (reduced.file !== game.file && reduced.file !== raw.file)
-    add("Unfake 成图", reduced, expand ? "像素化后，扩边前" : "像素化后，贴底前", expand);
+    add("Unfake 成图", reduced, expand ? "像素化后，扩边前" : "像素化后，位置调整前", expand);
   if (raw.file !== game.file) add("Seedream 原图", raw, "保留生成时的尺寸和位置", expand);
   return Buffer.from(`<!doctype html>
 <html lang="zh-CN">

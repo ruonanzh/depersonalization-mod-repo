@@ -17,7 +17,7 @@ export default function (pi: ExtensionAPI) {
     label: "Generate 2D Asset",
     description: "Generate one static PNG with Seedream using the supplied prompt and optional local image references. Return raw and game-size previews for the bound mod. The tool does not register or replace a project asset.",
     promptGuidelines: [
-      "Use generate_2d_asset when the player requests a newly generated static image. Follow the selection in the page command when provided. If the page specifies general, skip art skills and use general directly. For requests outside a page, read the matching art skill before building the prompt: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop. Read animation-art-design for an NPC or monster idle first frame. Use type idleFrame. Share the returned pagePath. For general images, read text-room-art-design for text room backgrounds, map-art-design for area map backgrounds, room-art-design for room object textures, trait-art-design for status icons, or battle-art-design for battle skill icons. For other static images, verify the purpose and use general directly without an art skill. Preserve the player's wording and use the original in-game size for replacements.",
+      "Use generate_2d_asset when the player requests a newly generated static image. Follow the selection in the page command when provided. If the page specifies general, skip art skills and use general directly. For requests outside a page, read the matching art skill before building the prompt: item-art-design for item, magic-art-design for magic, module-art-design for cover, character-art-design for npc-icon or npc, shop-art-design for shop. Read animation-art-design for an NPC or monster idle first frame. Use type idleFrame with modelName to extract the original sprite and infer canvas and bottom margin. Share the returned pagePath. For general images, read text-room-art-design for text room backgrounds, map-art-design for area map backgrounds, room-art-design for room object textures, trait-art-design for status icons, or battle-art-design for battle skill icons. For other static images, verify the purpose and use general directly without an art skill. Preserve the player's wording and use the original in-game size for replacements.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
@@ -29,14 +29,28 @@ export default function (pi: ExtensionAPI) {
       })),
       prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "The exact image prompt sent to Seedream." }),
       playerReference: Type.Optional(Type.String({ minLength: 1, description: "The player reference image. Use it for the subject and content as Image 2 when paired with a game reference. It is Image 1 when used alone with general." })),
-      gameReference: Type.Optional(Type.String({ minLength: 1, description: "An optional game art reference used as Image 1. Supply the selected reference for idle first frames. Other typed presets load a matching original by default. Use this image for the visual style." })),
-      size: Type.Optional(Type.String({ description: "Final in-game PNG size in WIDTHxHEIGHT pixels. For idleFrame, omit for a new human (draw at 48x64 and expand to 128x96). Set size to keep the specified canvas. For a replacement, use the original asset size. The tool selects the Seedream request size and the integer reduction factor. If unset, use the default for the selected image type." })),
-      floating: Type.Optional(Type.Boolean({ description: "For idleFrame with an explicit size, set true to keep the space below a floating subject. Omit for grounded subjects." })),
+      gameReference: Type.Optional(Type.String({ minLength: 1, description: "Game style reference as Image 1 for static assets. For idleFrame use modelName instead." })),
+      modelName: Type.Optional(Type.String({ minLength: 1, description: "For idleFrame, supply the original RoleModel name for Image 1, such as Model_Custom_005." })),
+      size: Type.Optional(Type.String({ description: "Final WIDTHxHEIGHT. For idleFrame omit to use the model canvas (investigators draw at 48x64 and expand to 128x96). Explicit size keeps that canvas. Use the original size for replacements." })),
+      grounded: Type.Optional(Type.Boolean({ description: "For idleFrame omit to match the reference bottom margin. True aligns to the bottom, false preserves the generated margin." })),
+      floating: Type.Optional(Type.Boolean({ description: "Legacy idleFrame calls with gameReference only. Use grounded with modelName." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;
       try {
         const result = await serialize("ark-image-generation", () => generateStaticAsset(ctx.cwd, ctx.sessionManager.getEntries(), params, {
+          async resolveIdleReference(model, size, referenceSignal) {
+            const game = recordedGame(ctx.cwd);
+            if (!game.ok) throw new AssetGenerationError("IDLE_GAME_MISSING", "Use try_set_game_dir to locate the game.");
+            try {
+              return await runAssetWorker<Awaited<ReturnType<typeof import("../lib/idle-reference.ts").prepareReference>>>({
+                assets: game.streamingAssets, kind: "idle-reference", model, size,
+              }, referenceSignal);
+            } catch {
+              referenceSignal?.throwIfAborted();
+              throw new AssetGenerationError("IDLE_REFERENCE_MISSING", "Choose an original RoleModel with a readable idle first frame.");
+            }
+          },
           async resolveDefaultStyle(reference, referenceSignal) {
             const game = recordedGame(ctx.cwd);
             if (!game.ok) return;

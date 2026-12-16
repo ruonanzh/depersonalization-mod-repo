@@ -11,22 +11,15 @@ import { preparePng, pngInfo } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
 import { frameItemForUnfake } from "./static-item-framing.ts";
 
-export const staticAssetTypes = ["general", "item", "magic", "npc", "npc-icon", "shop", "cover"] as const;
-export type StaticAssetType = typeof staticAssetTypes[number];
-export const generationTypes = [...staticAssetTypes, "idleFrame"] as const;
-type GenerationType = typeof generationTypes[number];
-export type ImageSize = { width: number; height: number };
-export type AssetPlan = {
-  source: ImageSize;
-  output: ImageSize;
-  factor: number;
-  background: "opaque" | "transparent" | "auto";
-};
+import { planStaticAsset, type AssetPlan, type GenerationType, type ImageSize, type StaticAssetType } from "./static-asset-plan.ts";
+export { generationTypes, planStaticAsset, staticAssetTypes, type AssetPlan, type ImageSize, type StaticAssetType } from "./static-asset-plan.ts";
 export type AssetGenerationInput = { prompt: string; plan: AssetPlan; references: Buffer[] };
 type AssetRequest = {
   modDir: string;
   type?: GenerationType;
   floating?: boolean;
+  grounded?: boolean;
+  modelName?: string;
   background?: "opaque" | "transparent";
   prompt: string;
   size?: string;
@@ -34,6 +27,7 @@ type AssetRequest = {
   gameReference?: string;
 };
 type AssetServices = {
+  resolveIdleReference: (model: string, size?: string, signal?: AbortSignal) => Promise<Awaited<ReturnType<typeof import("./idle-reference.ts").prepareReference>>>;
   resolveDefaultStyle: (reference: OriginalStyleReference, signal?: AbortSignal) => Promise<string | undefined>;
   confirm: () => Promise<boolean>;
   generate: (input: AssetGenerationInput, signal?: AbortSignal) => Promise<Buffer>;
@@ -53,37 +47,7 @@ const originalStyleReferences: Record<Exclude<StaticAssetType, "general">, Origi
 
 export { AssetGenerationError };
 
-const seedreamMinPixels = 921_600;
-const seedreamMaxPixels = 8_294_400;
 const maxReferenceBytes = 16 * 1024 * 1024;
-const presets: Record<GenerationType, { size: ImageSize; background: AssetPlan["background"] }> = {
-  idleFrame: { size: { width: 48, height: 64 }, background: "transparent" },
-  general: { size: { width: 2048, height: 2048 }, background: "auto" },
-  item: { size: { width: 25, height: 25 }, background: "transparent" },
-  magic: { size: { width: 102, height: 113 }, background: "opaque" },
-  npc: { size: { width: 336, height: 505 }, background: "transparent" },
-  "npc-icon": { size: { width: 64, height: 64 }, background: "transparent" },
-  shop: { size: { width: 640, height: 360 }, background: "opaque" },
-  cover: { size: { width: 126, height: 177 }, background: "opaque" },
-};
-
-export function planStaticAsset(type: GenerationType = "general", size?: string, requestedBackground?: AssetRequest["background"]): AssetPlan {
-  const preset = presets[type];
-  if (!preset) throw new AssetGenerationError("ASSET_TYPE_INVALID", "Select a supported image type.");
-  const dimensions = size === undefined ? undefined : /^([1-9]\d{0,4})x([1-9]\d{0,4})$/i.exec(size);
-  if (dimensions === null)
-    throw new AssetGenerationError("ASSET_SIZE_INVALID", "Use a final canvas in WIDTHxHEIGHT pixels.");
-  const output = dimensions ? { width: Number(dimensions[1]), height: Number(dimensions[2]) } : preset.size;
-  const { width, height } = output;
-  const pixels = width * height;
-  if (pixels > seedreamMaxPixels || Math.max(width, height) / Math.min(width, height) > 16) {
-    throw new AssetGenerationError("ASSET_SIZE_INVALID", "Choose a canvas within the Seedream area and aspect ratio limits.");
-  }
-  // An integer grid covers the whole canvas and keeps Unfake from cropping either edge.
-  const factor = Math.ceil(Math.sqrt(seedreamMinPixels / pixels));
-  const background = type === "general" && requestedBackground ? requestedBackground : preset.background;
-  return { source: { width: width * factor, height: height * factor }, output, factor, background };
-}
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const portable = (cwd: string, file: string) => relative(cwd, file).replaceAll("\\", "/");
@@ -156,13 +120,25 @@ export async function generateStaticAsset(
   if (!request.prompt.trim() || request.prompt.length > 12_000)
     throw new AssetGenerationError("ASSET_PROMPT_INVALID", "Provide a nonblank image prompt of at most 12000 characters.");
   const type = request.type ?? "general";
-  if ((type === "idleFrame" && request.background === "opaque") ||
-      (request.floating && (type !== "idleFrame" || request.size === undefined))) {
-    throw new AssetGenerationError("IDLE_FRAME_INVALID", "Use a transparent background for idleFrame. Use floating only with idleFrame and an explicit size.");
+  const { modelName, grounded, floating } = request;
+  if (type !== "idleFrame" && (modelName !== undefined || grounded !== undefined || floating !== undefined)) {
+    throw new AssetGenerationError("IDLE_FRAME_INVALID", "Use modelName and grounded only with idleFrame.");
   }
-  const plan = planStaticAsset(type, request.size, request.background);
+  // Existing calls can still supply an extracted gameReference and the legacy floating flag.
+  if (type === "idleFrame" && (request.background === "opaque" ||
+      (modelName === undefined ? !request.gameReference : !modelName.trim() || request.gameReference !== undefined) ||
+      (floating !== undefined && (modelName !== undefined || grounded !== undefined || floating && !request.size)))) {
+    throw new AssetGenerationError("IDLE_FRAME_INVALID", "For idleFrame, supply modelName and omit gameReference, floating and opaque backgrounds.");
+  }
+  if (request.size !== undefined && modelName) planStaticAsset(type, request.size);
+  const reference = modelName ? await services.resolveIdleReference(modelName, request.size, signal) : undefined;
+  signal?.throwIfAborted();
+  const plan = planStaticAsset(type, reference?.size ?? request.size, request.background);
   const references: Buffer[] = [];
-  if (request.gameReference !== undefined) {
+  if (reference) {
+    if (reference.bytes.length > maxReferenceBytes) throw invalidReference("game");
+    references.push(Buffer.from(reference.bytes));
+  } else if (request.gameReference !== undefined) {
     references.push(await readReference(cwd, request.gameReference, "game", signal));
   } else if (type !== "general" && type !== "idleFrame") {
     references.push(await readDefaultStyle(cwd, originalStyleReferences[type], services, signal));
@@ -210,8 +186,10 @@ export async function generateStaticAsset(
   if (type !== "idleFrame") return result;
 
   try {
-    const expand = request.size === undefined;
-    const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, expand, !!request.floating);
+    const expand = reference?.expand ?? (request.size === undefined);
+    const preserveSpace = grounded === false || floating === true;
+    const targetGap = grounded === undefined ? reference?.bottomGap ?? 0 : 0;
+    const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, expand, preserveSpace, targetGap);
     const base = join(dir, (expand ? "asset-expanded-" : "asset-grounded-") + id);
     const game = frame.game === reduced.bytes ? reduced : { file: base + ".png", bytes: frame.game };
     const hires = { file: join(dir, "asset-video-" + id + ".png"), bytes: frame.hires };
@@ -223,12 +201,16 @@ export async function generateStaticAsset(
     await applyWrites([...(game === reduced ? [] : [game]), hires, idleFrameMetadata(game, hires, frame.chromaKey), page], signal);
     return {
       pagePath: portable(workspace, page.file), ...result,
+      ...(reference && { modelName, referenceFrame: reference.frame, gameReference: reference.gameReference,
+        size: reference.size, referenceBottomGap: reference.bottomGap, bottomGap: frame.bottomGap }),
       previewPath: portable(workspace, game.file), width: frame.width, height: frame.height,
       ...(command ? { unfakePath: result.previewPath } : {}),
       firstFramePath: portable(workspace, hires.file), chromaKey: frame.chromaKey,
     };
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof Error && error.message.startsWith("IDLE_FRAME_INVALID: The reference bottom margin"))
+      throw new AssetGenerationError("IDLE_FRAME_INVALID", error.message.slice("IDLE_FRAME_INVALID: ".length), rawPath);
     throw new AssetGenerationError("IDLE_FRAME_FAILED", "Check the generated PNGs before retrying.", rawPath);
   }
 }

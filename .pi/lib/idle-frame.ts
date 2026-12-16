@@ -9,7 +9,7 @@ export function bottomGap({ width, height, rgba }: Frame, minAlpha = 1) {
   return height - 1 - Math.floor(bottom / width);
 }
 
-function positionFrame(image: Frame, offsetY: number, expandScale?: number) {
+function positionFrame(image: Frame, offsetY: number, expandScale?: number, minAlpha = 1) {
   if (!expandScale && !offsetY) return image;
   const width = expandScale ? 128 * expandScale : image.width;
   const height = expandScale ? 96 * expandScale : image.height;
@@ -17,7 +17,13 @@ function positionFrame(image: Frame, offsetY: number, expandScale?: number) {
   const top = height - image.height + offsetY;
   const rgba = Buffer.alloc(width * height * 4);
   const stride = image.width * 4;
-  for (let y = 0; y < image.height - offsetY; y++) {
+  const firstRow = Math.max(0, -top);
+  // Moving up may discard transparent margin, never visible artwork.
+  for (let i = 3; i < firstRow * stride; i += 4) {
+    if (image.rgba[i] >= minAlpha)
+      throw new Error("IDLE_FRAME_INVALID: The reference bottom margin would crop the sprite. Leave more room above it or set grounded to false.");
+  }
+  for (let y = firstRow; y < Math.min(image.height, height - top); y++) {
     image.rgba.copy(rgba, ((top + y) * width + left) * 4, y * stride, (y + 1) * stride);
   }
   return { width, height, rgba };
@@ -58,13 +64,13 @@ function videoKey(rgba: Buffer) {
   return best;
 }
 
-export function videoFrame(original: Frame, floating: boolean, expandScale?: number) {
+export function videoFrame(original: Frame, floating: boolean, expandScale?: number, targetGap = 0) {
   // Match AOTA's binary alpha cutoff before measuring the baseline, so a faint fringe
   // cannot move the feet. Only the decoded video copy is modified.
   const gap = bottomGap(original, 128);
-  const rawOffsetY = floating ? 0 : gap;
+  const rawOffsetY = floating ? 0 : gap - targetGap;
   const key = videoKey(original.rgba);
-  const frame = positionFrame(original, rawOffsetY, expandScale);
+  const frame = positionFrame(original, rawOffsetY, expandScale, 128);
   for (let i = 0; i < frame.rgba.length; i += 4) {
     if (frame.rgba[i + 3] < 128) frame.rgba.writeUInt32BE(key * 256 + 255, i);
     else frame.rgba[i + 3] = 255;
@@ -73,16 +79,19 @@ export function videoFrame(original: Frame, floating: boolean, expandScale?: num
   return { hires: writeRgbaPng(frame), chromaKey, rawOffsetY };
 }
 
-export function prepareIdleFrames(raw: Buffer, reduced: Buffer, factor: number, expand: boolean, floating: boolean) {
+export function prepareIdleFrames(raw: Buffer, reduced: Buffer, factor: number, expand: boolean, floating: boolean, bottomGapPx = 0) {
   const image = readRgbaPng(reduced);
   if (!image) throw new Error("Invalid game frame.");
+  if (!Number.isSafeInteger(bottomGapPx) || bottomGapPx < 0 || bottomGapPx >= (expand ? 96 : image.height))
+    throw new Error("IDLE_FRAME_INVALID: The bottom margin must fit the game canvas.");
   const gap = bottomGap(image);
+  const offsetY = floating ? 0 : gap - bottomGapPx;
   // Measure each baseline independently. Unfake can round away a partial pixel at the feet.
   const original = readRgbaPng(raw);
   if (!original) throw new Error("Invalid original frame.");
-  const game = expand || (!floating && gap) ? groundedFrame(image, gap, expand ? 1 : undefined) : reduced;
+  const game = expand || offsetY ? groundedFrame(image, offsetY, expand ? 1 : undefined) : reduced;
   return {
-    game, width: expand ? 128 : image.width, height: expand ? 96 : image.height,
-    ...videoFrame(original, floating, expand ? factor : undefined),
+    game, width: expand ? 128 : image.width, height: expand ? 96 : image.height, bottomGap: gap - offsetY,
+    ...videoFrame(original, floating, expand ? factor : undefined, bottomGapPx * factor),
   };
 }

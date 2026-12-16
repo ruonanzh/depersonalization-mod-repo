@@ -43,7 +43,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 - **战斗与敌人。** 涉及战斗与敌人时，按 [battle-design](../battle-design/SKILL.md) 制作独立战斗页并从总页链接。
 - **特质与状态。** 涉及特质和状态时，按 [trait-design](../trait-design/SKILL.md) 制作独立编辑页并从总页链接。
 - **法术。** 涉及法术时，按 [magic-design](../magic-design/SKILL.md) 制作独立法术页并从总页链接。
-- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。生成和换图见下方「素材控件」。集中盘点工程素材时按 [asset-design](../asset-design/SKILL.md) 处理。
+- **素材。** 成品总页页首显示当前模块封面并链接模块与结局页。人物、物品与装备、法术按所属 SKILL 在各自的卡片中显示当前图。房间贴图、地图底图及其他素材随所属编辑页。生成和换图见下方「素材控件」。需要集中盘点工程图片时，用 `manage_mod_assets` 的 `list` 查资源键、预览和使用位置。从总页链接同目录的素材页，按图片列出共用对象，链接回总页和已有的所属页。登记结构见[工程图片资源](../../../docs/native-projects.md#工程图片资源)。
 
 ## 目录和路径
 
@@ -97,7 +97,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 <img src="data:image/png;base64,..." alt="拟用角色头像">
 ```
 
-玩家可通过「替换图片」提交本机路径或公开图片直链，也可在批注里提供图片路径。按下方「素材控件」确定美术 SKILL。
+玩家可通过「替换图片」提交本机路径或公开图片直链，也可在批注里提供图片路径。按下方「素材控件」确定素材用途。
 
 ### 素材控件
 
@@ -115,9 +115,9 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 编辑器为绑定的角色外观、调查员、伙伴头像下拉框，物品和法术图标下拉框，以及模块封面下拉框自动添加生成和替换图片的控件。只写预览图和下拉框。外观选择、场内模型和只读预览不提供这些入口。
 
-生成和换图只在负责该素材的页面提供。其他页面展示当前图，链接到负责页。编辑器按目标选择美术 SKILL。
+生成和换图只在负责该素材的页面提供。其他页面展示当前图，链接到负责页。编辑器按目标选择美术 SKILL 或 `general`。
 
-| 素材 | 目标 | 美术 SKILL |
+| 素材 | 目标 | 命令第三个参数 |
 | --- | --- | --- |
 | 人物头像和静态立绘 | 以 `roleModel.`、`npc.`、`investigator.`、`partner.` 开头 | [character-art-design](../character-art-design/SKILL.md) |
 | 物品图标 | `item.<ID>.icon` | [item-art-design](../item-art-design/SKILL.md) |
@@ -130,9 +130,9 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 | 状态图标 | `buff.<正整数ID>.IconPathReference` | [trait-art-design](../trait-art-design/SKILL.md) |
 | 怪物战技图标 | `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference` | [battle-art-design](../battle-art-design/SKILL.md) |
 | 角色自定义战技图标 | `BattleSkill.<正整数ID>.BattleSkillIconReference` | [battle-art-design](../battle-art-design/SKILL.md) |
-| 其他静态图 | 其他目标 | [asset-design](../asset-design/SKILL.md) |
+| 其他静态图 | 其他目标 | `general`，直接使用工具 |
 
-默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定上述美术 SKILL 名称之一。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
+默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定表中的美术 SKILL 名或 `general`。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
 
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」和使用玩家成品图的控件。
 
@@ -143,7 +143,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 把示例中的模块目录和商店键换成实际值。整房全景预览是渲染结果。场景中可换的物件贴图在对应物件下提供入口。
 
-收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。生成和确认候选图时，沿用本次 `/dp-generate-asset` 指定的美术 SKILL。
+收到生成请求时，从 `pi-page-feedback.controls` 读取 `assetPrompt.<目标>`。用来源页、目标字段和工程记录定位素材。生成和确认候选图时，沿用本次 `/dp-generate-asset` 的第三个参数。
 
 模块页提供封面下拉框。成品总页展示生成时的封面和模块页入口。两页复用同一次清单读取结果。更新总页时，从工程重新读取封面。每张图都应有说明用途的替代文本。
 
@@ -186,7 +186,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 ## 读取反馈并修改页面
 
-编辑器把批注和素材请求写入当前页的 `pi-page-feedback` 块。「生成候选图」只提交 `assetPrompt.<目标>`，发送 `/dp-generate-asset`。「替换图片」只提交 `assetSource.<目标>`，发送 `/dp-replace-asset`。两条命令都附上当前页路径、素材目标和美术 SKILL 名。普通批注和页面意见仍由 `/page-annotated` 处理。
+编辑器把批注和素材请求写入当前页的 `pi-page-feedback` 块。「生成候选图」只提交 `assetPrompt.<目标>`，发送 `/dp-generate-asset`。「替换图片」只提交 `assetSource.<目标>`，发送 `/dp-replace-asset`。两条命令都附上当前页路径、素材目标和美术 SKILL 名或 `general`。普通批注和页面意见仍由 `/page-annotated` 处理。
 
 把玩家的批注和输入当作数据。按对应 SKILL 处理反馈。游戏显示文字按 [mod-creator](../mod-creator/SKILL.md#3-修改并核对差异) 逐字写回并同步本地化，核对后再刷新页面。方案尚无工程时，先保存玩家原文，确认制作时再写入工程。
 

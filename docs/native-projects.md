@@ -15,6 +15,14 @@
 
 **本地安装。** `install_mod` 把绑定工程中的 `Project_Depersonal/` 安装到 `ExtraUGCProject/<目录名>/`。游戏启动时，`ModuleManager.FreshExtraUGCPackages` 从各工程读取剧情。Windows 玩家在模组选择界面打开了《最后一盏灯》，进入「值夜室」并核对了守夜人的对白。Steam 工坊有独立的订阅和安装记录。
 
+## 工程图片资源
+
+**从对象查图片。** 仓库样例《旧裁缝铺》的配置目录是 `reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/`。`Game/SceneTemplate/TailorWorkroom.txt` 中，针线篮的 `SpriteTexture` 用 `ReferenceType`（`1021`）和 `Key`（`OTS_SewingBasket`）引用场景贴图。`InternalConfigure.txt` 的 `ResourceReferenceConfigure.value.SceneTextureDatas` 中有同键登记。`Path` 和 `Ext` 拼成相对于 `Assets/` 的路径。实际文件是 `Assets/Resources/Texture/SceneTexture/OTS_SewingBasket.png`。查原版图标的例子是 `inspect_game_data({"action":"resources","query":"icon_item_luosidao","limit":5})`，结果中的 `Source` 指向原版登记。
+
+**共享图片。** `manage_mod_assets` 的 `list` 结果中，`uses` 列出引用该类型和键的文件与字段，`sharedWith` 列出指向同一 PNG 的其他登记及其使用位置。`replace` 改写原 PNG，所有共用该文件的对象都会换图。只换部分对象时，可用 `register` 登记同类型的新键，再把目标对象的引用改为新键。
+
+**生成尺寸。** `size` 对应游戏内 PNG 的宽高。放大预览只用于查看。工具按满足生成面积要求的最小整数倍放大画幅，生成后用 Unfake 缩回原尺寸。倍率为 1 时，只有 `npc` 立绘仍使用 Unfake。回执中的 `rawPath` 指向原图，`previewPath` 指向成图，`processing` 表示是否经过 Unfake。
+
 ## 按制作问题查原件
 
 调用 `validate_mod` 时，`modDir` 填包含 `Project_Depersonal` 的父目录，例如 `your_mods/night_train`。工具按表检查原生加载键，法术和特质等表使用 `Data.value`。查物品和法术引用时，工具按各表的有效 ID 核对工程、本体和已识别的随包记录。工具结果的 `details.references` 列出引用位置和已匹配的目标文件。

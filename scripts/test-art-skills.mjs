@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
@@ -95,9 +95,37 @@ test("handwritten art controls distinguish the saved prompt from the pending req
   }
 });
 
-test("generation guidance does not send all non-character requests to asset-design", () => {
+test("active agent instructions have no retired asset-design route", () => {
+  const root = new URL("../.pi/", import.meta.url);
+  assert.equal(existsSync(new URL("skills/asset-design/SKILL.md", root)), false);
+  const sources = readdirSync(root, { recursive: true })
+    .map(path => path.replaceAll("\\", "/"))
+    .filter(path => /^(skills|prompts|extensions)\/.*\.(md|ts|mjs|js)$/.test(path));
+  assert.deepEqual(["../AGENTS.md", ...sources].filter(path => /\basset-design\b/.test(read(path))), []);
+});
+
+test("character pages share the character art skill", () => {
+  for (const topic of ["character", "investigator", "partner", "role-model", "mod-page"]) {
+    assert.ok(skill(topic === "mod-page" ? topic : `${topic}-design`).includes("../character-art-design/SKILL.md"), topic);
+  }
+  assert.match(skill("character-art-design"), /^name: character-art-design\s*$/m);
+});
+
+for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-replace-asset", "manage_mod_assets"]]) {
+  test(`${command} bypasses skill loading for general only`, () => {
+    const prompt = read(`prompts/${command}.md`);
+    const general = prompt.replaceAll("$3", "general");
+    assert.doesNotMatch(general, /general\/SKILL\.md/);
+    assert.match(general, /\bgeneral\b[^。\n]*不读取美术 SKILL/);
+    assert.ok(prompt.includes(tool));
+    assert.equal(prompt.match(/\$3/g)?.length, 1);
+    assert.match(prompt, /\.pi\/skills\/.*同名目录.*SKILL\.md/);
+  });
+}
+
+test("generation guidance lists each dedicated art skill", () => {
   const source = read("extensions/generate-2d-asset.ts");
   const guidance = source.match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1] ?? "";
-  for (const topic of Object.keys(types)) assert.ok(guidance.includes(`${topic}-art-design`), topic);
-  assert.doesNotMatch(guidance, /asset-design for (?:all )?other image types/i);
+  assert.match(guidance, /page specifies general, skip art skills/);
+  for (const topic of ["character", ...Object.keys(types)]) assert.ok(guidance.includes(`${topic}-art-design`), topic);
 });

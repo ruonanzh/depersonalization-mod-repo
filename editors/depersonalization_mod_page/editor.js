@@ -15,7 +15,7 @@ const ART_PROMPT_SELECTOR = "textarea[data-asset-prompt-for][name]";
 const ART_SOURCE_PREFIX = "assetSource.";
 const ART_PROMPT_PREFIX = "assetPrompt.";
 const ART_SKILLS = new Set([
-  "asset-design", "character-art-design", "item-art-design", "magic-art-design", "module-art-design",
+  "general", "character-art-design", "item-art-design", "magic-art-design", "module-art-design",
   "shop-art-design", "text-room-art-design", "map-art-design", "room-art-design", "trait-art-design", "battle-art-design",
 ]);
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -1153,6 +1153,7 @@ function assetSkill(target, control) {
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
+    if (skill === "asset-design") return "general";
     if (ART_SKILLS.has(skill)) return skill;
   }
   if (/^buff\.[1-9]\d*\.IconPathReference$/.test(target)) return "trait-art-design";
@@ -1173,7 +1174,7 @@ function assetSkill(target, control) {
       if (parts.length === 6 && field === "TriggerDatas" && /^(?:0|[1-9]\d*)$/.test(index) && resource === "RoomCoverRes") return "text-room-art-design";
     }
   }
-  return /^(?:roleModel|npc|investigator|partner)\./.test(target) ? "character-art-design" : "asset-design";
+  return /^(?:roleModel|npc|investigator|partner)\./.test(target) ? "character-art-design" : "general";
 }
 
 async function submitAssetPrompt(name) {

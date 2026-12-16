@@ -20,4 +20,4 @@ Rebuild for macOS from this directory with `cargo build --release --locked -p un
 The vendored Unfake source has the MIT license in `LICENSE`. The linked imagequant 4.4.1 crate supplies its license terms in `imagequant-COPYRIGHT`. Cargo resolves the registry source for that crate using the exact version and checksum in `Cargo.lock`. The imagequant 4.4.1 source is also available from [crates.io](https://crates.io/crates/imagequant/4.4.1).
 Image development tools stay in the workspace. Player mod packages contain the finished artwork.
 
-Depersonalization uses the CLI to downscale generated images to a verified game canvas. See [asset-design](../../.pi/skills/asset-design/SKILL.md).
+Depersonalization uses the CLI to downscale generated images to a verified game canvas. See [image sizing](../../docs/native-projects.md#工程图片资源).

@@ -1274,7 +1274,7 @@ assert.equal(autoPickers.flatMap(prompts).length, 0, "read-only pages do not adv
 }
 
 // null means no picker or no authored prompt. Empty attributes use defaults.
-const characterArt = "character-art-design", generalArt = "asset-design";
+const characterArt = "character-art-design", generalArt = "general";
 const itemArt = "item-art-design", magicArt = "magic-art-design", moduleArt = "module-art-design";
 const shopArt = "shop-art-design", roomArt = "text-room-art-design";
 const withSkill = (control, skill) => ({
@@ -1320,6 +1320,8 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["partner.720103.portrait", "", null, characterArt],
   ["item.720101.icon", "", null, itemArt],
   ["magic.512.icon", "", null, magicArt],
+  ["item.720101.icon", characterArt, "asset-design", generalArt],
+  ["magic.512.icon", "asset-design", "invalid", generalArt],
   ["item.720101.icon", generalArt, generalArt, generalArt],
   ["magic.512.icon", generalArt, null, generalArt],
   ["module/Old Shop/cover", null, generalArt, generalArt],
@@ -1396,15 +1398,21 @@ await coverPrompt.button.listeners.get("click")();
 assert.equal(outgoing.length, beforeUnbound, "missing mod path blocks both saving and sending");
 const artTemplate = read(".pi/prompts/dp-generate-asset.md");
 assert.match(artTemplate, /\$1.*pi-page-feedback.*assetPrompt\.\$2.*sourcePage/);
-assert.match(artTemplate, /argument-hint: .*<美术SKILL>/);
-assert.ok(artTemplate.includes(".pi/skills/$3/SKILL.md"));
+assert.match(artTemplate, /argument-hint: .*<美术SKILL或general>/);
+assert.ok(artTemplate.includes("$3"));
 assert.match(artTemplate, /generate_2d_asset.*previewPath.*sourcePath.*manage_mod_assets.*`preview`.*省略 `assetType`/);
 assert.ok(pageSkill.includes("data-asset-skill"));
 assert.match(artTemplate, /等待玩家确认.*不登记.*不替换/);
+assert.match(artTemplate, /应用成功后.*工程 PNG.*当前页.*内嵌预览图/);
+assert.match(artTemplate, /HTML.*转义.*`textarea`.*pi-page-feedback\.controls.*assetPrompt\.\$2.*草稿.*批注/);
 assert.ok(pageSkill.includes("/dp-generate-asset"));
 const replaceTemplate = read(".pi/prompts/dp-replace-asset.md");
+assert.match(replaceTemplate, /argument-hint: .*<美术SKILL或general>/);
 assert.match(replaceTemplate, /\$1.*pi-page-feedback.*assetSource\.\$2.*sourcePage/);
-assert.ok(replaceTemplate.includes(".pi/skills/$3/SKILL.md"));
+assert.ok(replaceTemplate.includes("$3"));
 assert.match(replaceTemplate, /后续回复中确认.*previewPath/);
+for (const template of [artTemplate, replaceTemplate]) {
+  assert.match(template, /确认后重读.*general.*manage_mod_assets.*无需读取美术 SKILL/);
+}
 assert.ok(pageSkill.includes("/dp-replace-asset"));
 console.log("PASS: mod-page editor, path-specific feedback, inline art, and localized UI contract");

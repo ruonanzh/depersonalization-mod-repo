@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRgbaPng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
-import { renderReference, prepareReference, groundPreview } from "../tools/idle-frame.mjs";
+import { renderReference, prepareReference, groundPreview, expandPreview } from "../tools/idle-frame.mjs";
 
 const red = Buffer.from([250, 30, 60, 255]);
 const png = (width, height, rgba) => writeRgbaPng({ width, height, rgba });
@@ -62,6 +62,62 @@ test("grounding preserves every visible pixel, leaves both original files alone 
   assert.throws(() => groundPreview(file, cwd), /IDLE_FRAME_INVALID/);
 });
 
+function humanPair(t, gap, rawGap) {
+  const cwd = mkdtempSync(join(tmpdir(), "dp-idle-pair-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const dir = join(cwd, "your_mods", "demo", ".preview");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "asset-generated-11111111-1111-4111-a111-111111111111.png");
+  const raw = file.replace(".png", ".raw.png");
+  for (const [target, k, margin] of [[file, 1, gap], [raw, 18, rawGap]]) {
+    const width = 48 * k, height = 64 * k;
+    const rgba = Buffer.alloc(width * height * 4);
+    red.copy(rgba, 0);
+    rgba.writeUInt32BE(0x63352080 + k, ((height - margin) * width - 1) * 4);
+    writeFileSync(target, png(width, height, rgba));
+  }
+  return { cwd, dir, file, raw };
+}
+
+test("expand pads Unfake and original pixels separately at bottom center without resampling", async t => {
+  for (const [gap, rawGap] of [[0, 0], [3, 50]]) {
+    const { cwd, file, raw } = humanPair(t, gap, rawGap);
+    const low = readFileSync(file), high = readFileSync(raw);
+    const result = await expandPreview(file, cwd);
+    assert.deepEqual([result.factor, result.offsetY, result.rawOffsetY], [18, gap, rawGap]);
+    assert.equal(join(cwd, result.unfakePath), file);
+    assert.equal(join(cwd, result.rawPath), raw);
+    assert.deepEqual(readFileSync(file), low);
+    assert.deepEqual(readFileSync(raw), high);
+    for (const [path, k, dy] of [[result.previewPath, 1, gap], [result.firstFramePath, 18, rawGap]]) {
+      const { width, height, rgba } = readRgbaPng(readFileSync(join(cwd, path)));
+      assert.deepEqual([width, height], [128 * k, 96 * k]);
+      const expected = Buffer.alloc(width * height * 4);
+      red.copy(expected, 4 * ((32 * k + dy) * width + 40 * k));
+      expected.writeUInt32BE(0x63352080 + k, 4 * ((height - 1) * width + 88 * k - 1));
+      assert.ok(rgba.equals(expected));
+    }
+    await assert.rejects(expandPreview(result.previewPath, cwd), /IDLE_PREVIEW_INVALID/);
+  }
+});
+
+test("expand rejects unrelated paths, missing or mismatched sources and blank frames before writing", async t => {
+  const { cwd, dir, file, raw } = humanPair(t, 0, 0);
+  await assert.rejects(expandPreview(raw, cwd), /IDLE_PREVIEW_INVALID/);
+  await assert.rejects(expandPreview(file, dir), /IDLE_PREVIEW_INVALID/);
+  const original = readFileSync(raw);
+  rmSync(raw);
+  await assert.rejects(expandPreview(file, cwd), /IDLE_PAIR_INVALID/);
+  writeFileSync(raw, readFileSync(file));
+  await assert.rejects(expandPreview(file, cwd), /IDLE_PAIR_INVALID/);
+  writeFileSync(raw, original);
+  writeFileSync(file, patch);
+  await assert.rejects(expandPreview(file, cwd), /IDLE_PAIR_INVALID/);
+  writeFileSync(file, png(48, 64, Buffer.alloc(48 * 64 * 4)));
+  await assert.rejects(expandPreview(file, cwd), /IDLE_FRAME_INVALID/);
+  assert.equal(readdirSync(dir).length, 2);
+});
+
 test("unknown reference cannot silently select another model", async () => {
   await assert.rejects(prepareReference("missing-folder", "missing"), /IDLE_REFERENCE_MISSING/);
 });
@@ -91,4 +147,9 @@ test("idle generation uses the matching guidance and the existing transparent ge
   assert.match(skill, /idle-frame\.mjs reference/);
   assert.match(skill, /idle-frame\.mjs ground/);
   assert.match(skill, /rawPath/);
+  assert.equal(example.size, "48x64");
+  assert.match(skill, /idle-frame\.mjs expand "<previewPath>"/);
+  assert.match(skill, /firstFramePath.*2304x1728/);
+  assert.match(skill, /previewPath.*128x96/);
+  assert.match(skill, /unfakePath/);
 });

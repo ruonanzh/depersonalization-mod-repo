@@ -81,7 +81,7 @@ function validateParams(params: IdleAnimationParams) {
     throw new Error("INVALID_IDLE_REQUEST: Supply a prompt and either firstFramePath or replacementModel for generate, or firstFramePath and videoPath for local process.");
   }
   if (frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256)) {
-    throw new Error("INVALID_IDLE_REQUEST: Choose 2 to 256 output frames or omit frameCount.");
+    throw new Error("INVALID_IDLE_REQUEST: frameCount must be an integer from 2 to 256.");
   }
 }
 

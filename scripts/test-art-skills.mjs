@@ -123,6 +123,25 @@ for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-
   });
 }
 
+test("idle tools describe each parameter and leave workflows in the animation skill", () => {
+  for (const [verb, count] of [["generate", 10], ["apply", 6]]) {
+    const source = read("extensions/" + verb + "-2d-animation.ts");
+    const schema = source.split("parameters: Type.Object({")[1].split("async execute")[0];
+    assert.equal(schema.match(/description: "/g)?.length, count);
+    const guidance = source.match(/promptGuidelines:\s*\[([\s\S]*?)\]/)[1];
+    assert.ok(guidance.includes(verb + "_2d_animation"));
+    assert.doesNotMatch(guidance, /firstFramePath|manifestPath|frameCount|replacementModel/);
+    assert.doesNotMatch(source, /\bomit\b/i);
+    if (verb === "generate") {
+      assert.match(source, /Ark credits/);
+      assert.match(guidance, /2d-animation-design/);
+    } else assert.match(guidance, /player confirms/);
+  }
+  assert.doesNotMatch(read("lib/idle-animation-tool.ts"), /INVALID_IDLE_REQUEST:[^\n]*\bomit\b/i);
+  for (const field of ["firstFramePath","replacementModel","manifestPath","frameCount","frameDuration"])
+    assert.ok(skill("2d-animation-design").includes(field));
+});
+
 test("generation guidance delegates business rules to page commands and art skills", () => {
   const source = read("extensions/generate-2d-asset.ts");
   const guidance = source.match(/promptGuidelines:\s*\[([\s\S]*?)\]/)?.[1] ?? "";

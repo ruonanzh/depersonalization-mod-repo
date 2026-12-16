@@ -32,24 +32,23 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "generate_2d_animation",
     label: "Generate 2D Animation",
-    description: "Create an idle animation preview from an approved first frame. Generate one Seedance video using Ark credits, check an existing job, or process an existing local MP4. Save transparent PNG frames, APNG, diagnostics, and a shareable preview page in the bound mod.",
+    description: "Preview an idle animation in the bound mod. New Seedance videos use Ark credits.",
     promptGuidelines: [
-      "Use generate_2d_animation after the player approves the idle first frame and asks for motion. Read 2d-animation-design. Supply the approved firstFramePath returned by generate_2d_asset, or omit it with replacementModel to animate that model's current idle. Set frameCount and frameDuration (seconds per frame) for new and replacement idles. Use replacementModel only for the target.",
-      "Use generate_2d_animation with action check or process and the returned job path to resume work. Share the returned page link with the player.",
+      "Use generate_2d_animation for idle previews. Follow 2d-animation-design.",
     ],
     parameters: Type.Object({
-      modDir: Type.String({ minLength: 1, description: "The folder bound to this mod session, for example your_mods/night_train." }),
-      type: Type.Literal("idle", { description: "Create an idle animation." }),
+      modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
+      type: Type.Literal("idle", { description: "Animation type." }),
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
-        description: "Generate and process a new Seedance video, check an existing job, or process a saved MP4.",
+        description: "Generate a video, check a job, or process a saved video.",
       }),
-      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "The approved firstFramePath returned by generate_2d_asset. Omit for generate with replacementModel to reuse its current idle. Required for a new local process job." })),
-      prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Motion direction and rhythm for Seedance. Supply for generate." })),
-      replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Existing RoleModel key. Preserve loop mode and account for playback speed." })),
+      firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Path to the high-resolution first frame PNG." })),
+      prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Motion prompt for Seedance." })),
+      replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Target RoleModel name for playback settings and current frame lookup." })),
       frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Number of output frames. Defaults to 18." })),
-      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Seconds per frame. Defaults to 0.15. Cycle length equals frameCount times frameDuration." })),
-      job: Type.Optional(Type.String({ minLength: 1, description: "The job path returned by generate_2d_animation. Supply without generation inputs for check or process." })),
-      videoPath: Type.Optional(Type.String({ minLength: 1, description: "An existing MP4 inside the bound mod. For a new local process job, supply it with firstFramePath." })),
+      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Seconds per frame. Defaults to 0.15." })),
+      job: Type.Optional(Type.String({ minLength: 1, description: "Existing job path for check or process." })),
+      videoPath: Type.Optional(Type.String({ minLength: 1, description: "Local MP4 path in the bound mod." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await runIdleAnimationTool(ctx.cwd, ctx.sessionManager.getEntries(), params, {

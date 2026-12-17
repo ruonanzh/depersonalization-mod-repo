@@ -14,6 +14,14 @@ const CATALOG_TEXT_FIELD = /^catalogtext\/(?:BattleSkill|MonsterBattleSkill|Expl
 const EVENT_TEXT_FIELD = /^eventtext\/(?:Game\/[^/\\]+|GameModules\/[^/\\]+(?:\/Room)?)\/[^/\\]+\.txt\/[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_0-9-]+|\[\d+\])+$/u;
 
 function isSupportedFieldControl(type, field) {
+  const combat = /^characterBattle\.(?:0|[1-9]\d{0,9})\.([A-Za-z_]+)$/.exec(field);
+  if (combat) {
+    const key = combat[1];
+    if (key === "CharacterType" || key === "CanControlInBattle") return type === "select-one";
+    if (key === "DB_Extra") return type === "text";
+    return type === "number" && ["Strength", "Dexterity", "Intelligence", "WillPower", "Constitution", "Luck",
+      "HP_Extra", "MP_Extra", "Dodge_Extra", "Speed_Extra", "Armor", "AutoRecoverHp", "AutoRecoverMp"].includes(key);
+  }
   if (MODULE_FIELD.test(field) && field.endsWith("/cover")) return type === "select-one";
   if (TEXT_ROOM_FIELD.test(field) || QUEST_FIELD.test(field) || MODULE_FIELD.test(field) || CATALOG_TEXT_FIELD.test(field) || EVENT_TEXT_FIELD.test(field))
     return type === "textarea" || type === "text";

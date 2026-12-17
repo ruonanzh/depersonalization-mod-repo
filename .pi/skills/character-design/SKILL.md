@@ -41,6 +41,8 @@ description: 制作或修改房间 NPC、选择人物记录和外观、制作总
 
 每张 NPC 卡展示默认头像和场内形象。按 [角色外观页](../role-model-design/SKILL.md#制作角色外观页) 插入 `card`，用 `npc.<角色ID>.model` 保存外观选择。用「编辑角色外观」链接同目录的独立页。只在外观页编辑默认头像。
 
+需要配置人物战斗属性或展示战斗 AI 时，按 [角色战斗能力](../character-battle-design/SKILL.md) 制作独立页，从对应人物卡链接。
+
 房间有模型覆盖时，给 `tools/list-character-art.mjs` 加 `--room <房间.txt>` 读取 `roomInstances`。在房间页展示实例外观。人物卡保留角色记录的外观，并说明哪些房间另有设置。
 
 可编辑的静态立绘按 [素材控件](../mod-page/SKILL.md#素材控件) 添加「生成提示词」，用角色 ID 和实际立绘字段定位。

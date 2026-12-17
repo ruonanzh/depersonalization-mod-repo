@@ -11,7 +11,7 @@ import { isMagicField, planMagicFields } from "./apply-magic-fields";
 import { isModuleField, planModuleFields } from "./apply-module-fields";
 import { isPartnerUnlockField, planPartnerUnlocks } from "./apply-partner-unlocks";
 import { planProfileFields, type ProfileFieldChange } from "./apply-profile-fields";
-import { isRoleField, planRoleFields } from "./apply-role-model-fields";
+import { isRoleField, planCharacterBattleFields, planRoleFields } from "./apply-role-model-fields";
 import { isQuestField, planQuestFields } from "./apply-quest-fields";
 import { isShopField, planShopFields } from "./apply-shop-fields";
 import { isGeneratedRoomTextField, isTextRoomField, planTextRoomFields } from "./apply-text-room-fields";
@@ -190,6 +190,7 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const parser = game?.ok && generated
         ? await loadTextParserConfig(game.streamingAssets) : undefined;
       const plan = role ? await planRoleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : typeof firstField === "string" && firstField.startsWith("characterBattle.") ? await planCharacterBattleFields(parent, paths, state.changes)
         : textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)

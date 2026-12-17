@@ -1,5 +1,6 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { battleFieldKeys } from "./character-battle-fields";
 import { areaMapPoints } from "./apply-area-map-fields";
 import { battleDefinitions } from "./apply-battle-fields";
 import { careerDefinitions } from "./apply-career-fields";
@@ -32,6 +33,7 @@ const lists = {
 };
 
 const profiles = {
+  characterBattle: { table: "Charator", slots: battleFieldKeys },
   npc: { table: "Charator", slots: ["name", "description", "model"] },
   investigator: { table: "CharacterCreation", slots: ["name", "portrait", "model"] },
   partner: { table: "PartnerData", slots: ["name", "description", "portrait", "defaultUnlock", "endings"] },

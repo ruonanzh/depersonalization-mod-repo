@@ -95,6 +95,46 @@ test("an explicitly keyed NPC edit leaves the other target and its shared transl
   await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
+test("character battle edits preserve unrelated ES3 and reject stale or derived fields", async t => {
+  const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
+  const cwd = await mkdtemp(join(tmpdir(), "dp-character-battle-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const modDir = "your_mods/tailor";
+  const root = join(cwd, modDir, "Project_Depersonal");
+  const file = join(root, "Assets/Resources/Config/Game/Charator/900301.txt");
+  await cp(new URL("../reference/old_tailor_shop/Project_Depersonal/", import.meta.url), root, { recursive: true });
+  const page = modDir + "/.preview/battle.modpage.html";
+  await mkdir(dirname(join(cwd, page)));
+  await writeFile(join(cwd, page), "<body>battle</body>");
+  const doc = parseEs3(await readFile(file, "utf8"));
+  Object.assign(doc.Data.value, { Strength: 70, DB_Extra: null, CanControlInBattle: false, CharacterType: 0 });
+  delete doc.Data.value.Speed_Extra;
+  const original = JSON.stringify(doc).replace('"Strength":70', '"extra":9223372036854775807,"Strength":70');
+  await writeFile(file, original);
+  const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
+  let seq = 0;
+  const change = (key, expectedValue, newValue) => ({ field: "characterBattle.900301." + key, expectedValue, newValue });
+  const save = (...changes) => saveOnPage(applyFieldPage, cwd, entries, page, "battle-" + ++seq, changes);
+  const ok = await save(change("Strength","70","75"), change("CanControlInBattle","false","true"),
+    change("DB_Extra","","1D4+2"), change("Speed_Extra","0","-3"), change("CharacterType","0","1"));
+  assert.equal(ok.result.status, "saved", JSON.stringify(ok.result));
+  const saved = await readFile(file, "utf8");
+  assert.ok(saved.includes("9223372036854775807"));
+  const data = parseEs3(saved).Data.value;
+  assert.deepEqual([data.Strength,data.CanControlInBattle,data.DB_Extra,data.Speed_Extra,data.CharacterType], [75,true,"1D4+2",-3,1]);
+  for (const invalid of [change("Strength","70","20"), change("CharacterType","1","6"), change("HP","","2"),
+    change("DB_Extra","1D4+2","bad"), change("Speed_Extra","-3","3.5"), change("CanControlInBattle","true","yes")]) {
+    assert.equal((await save(invalid)).result.status, "error");
+    assert.equal(await readFile(file, "utf8"), saved);
+  }
+  assert.equal((await save(change("DB_Extra","1D4+2","1d8"))).result.status, "saved");
+  assert.equal((await save(change("DB_Extra","1d8",""))).result.status, "saved");
+  assert.equal(parseEs3(await readFile(file, "utf8")).Data.value.DB_Extra, null);
+  const legacy = (await readFile(file, "utf8")).replace("MOD.CharacterData,Assembly-CSharp", "MOD.CharacterData,Project.Scripts.Runtime");
+  await writeFile(file, legacy);
+  assert.equal((await save(change("DB_Extra","","1D3+-3"))).result.status, "saved");
+});
+
 test("the appearance page saves the model default and isolates a private copy from shared users", async t => {
   const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
   const cwd = await mkdtemp(join(tmpdir(), "dp-npc-portrait-"));

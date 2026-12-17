@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { battleFieldLiteral, battleFieldValue } from "./character-battle-fields";
 import { join } from "node:path";
 import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import type { ProfileFieldChange } from "./apply-profile-fields";
@@ -7,7 +8,7 @@ import { npcPortraitSlotType, resolveEditorTexture } from "./editor-assets";
 import { type Es3PropertyRanges, fieldText, parseEs3, quoteEs3String } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
-import { defaultHead, defaultPortrait, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
+import { defaultHead, defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
 
 const modelBinding = /^npc\.(0|[1-9]\d{0,9})\.model$/;
 export function isRoleField(field: unknown): boolean {
@@ -127,7 +128,7 @@ async function character(root: string, paths: Set<string>, id: number) {
   const npc = await document(join(root, path));
   const data = object(npc.doc.Data);
   const row = object(data?.value);
-  if (!row || row.CharacterId !== Number(id) || (row.__type ?? data?.__type) !== "MOD.CharacterData,Assembly-CSharp")
+  if (!row || row.CharacterId !== Number(id) || !isRoleType(row.__type ?? data?.__type, "MOD.CharacterData"))
     throw new Error("INVALID_NPC_RECORD");
   return { npc, row };
 }
@@ -190,6 +191,27 @@ export async function planNpcModel(parent: string, paths: Set<string>, id: numbe
     await inheritRooms(root, paths, id, old, writes);
   } else writes.push(update(model, false));
   return { writes, modelName, copied };
+}
+
+export async function planCharacterBattleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[]) {
+  if (!Array.isArray(changes) || !changes.length) throw new Error("INVALID_NPC_FIELDS");
+  const seen = new Set<string>();
+  const records = new Map<number, Awaited<ReturnType<typeof character>>>();
+  for (const change of changes) {
+    const match = typeof change?.field === "string" && /^characterBattle\.(0|[1-9]\d{0,9})\.(\w+)$/.exec(change.field);
+    if (!match || seen.has(change.field) || typeof change.expectedValue !== "string" || typeof change.newValue !== "string")
+      throw new Error("INVALID_NPC_FIELDS");
+    seen.add(change.field);
+    const id = Number(match[1]), key = match[2];
+    const record = records.get(id) ?? await character(join(parent, PROJECT_NAME), paths, id);
+    records.set(id, record);
+    const before = battleFieldValue(record.row, key);
+    if (before === undefined) throw new Error("INVALID_NPC_FIELDS");
+    if (before !== change.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
+    record.npc.set(record.row, key, battleFieldLiteral(key, change.newValue));
+  }
+  return { changes: changes.map(c => ({ field: c.field, after: c.newValue })),
+    writes: [...records.values()].map(({ npc }) => npc.write()), workbookChecks: [], overrides: [] };
 }
 
 export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {

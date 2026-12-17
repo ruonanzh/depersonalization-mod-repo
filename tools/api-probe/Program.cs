@@ -41,7 +41,7 @@ static class ApiProbe
             missing.Add(key);
         }
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes" };
+            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes", "page-bytes" };
         var unknown = opt.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0 || missing.Count > 0)
         {
@@ -54,15 +54,22 @@ static class ApiProbe
         var managed = Get(opt, "managed");
         var action = Get(opt, "action");
         var dllArg = Get(opt, "dll");
-        if (dllArg == null)
+        if (dllArg == null || dllArg.Split(',').Any(string.IsNullOrWhiteSpace))
         {
             Console.Error.WriteLine("api-probe: --dll is required (a DLL name without .dll, a comma list, an absolute path, or '*' for every non-framework DLL under --managed)");
             return 2;
         }
         var target = Get(opt, "target");
         var member = Get(opt, "member");
-        int limit = int.TryParse(Get(opt, "limit"), out var ln) ? ln : 2000;
-        int offset = int.TryParse(Get(opt, "offset"), out var ofs) ? Math.Max(0, ofs) : 0;
+        bool paged = action is "search" or "strings";
+        if (!int.TryParse(Get(opt, "limit") ?? "2000", out int limit) || limit < 1 || limit > 2000 ||
+            !int.TryParse(Get(opt, "offset") ?? "0", out int offset) || offset < 0 ||
+            (!paged && opt.ContainsKey("offset")) || (member != null && action is not ("decompile" or "il")) ||
+            (target != null && string.IsNullOrWhiteSpace(target)) || (member != null && string.IsNullOrWhiteSpace(member)))
+        {
+            Console.Error.WriteLine("api-probe: invalid arguments (limit 1-2000, offset >= 0 for search/strings, member for decompile/il)");
+            return 2;
+        }
         if (managed == null || action == null)
         {
             Console.Error.WriteLine("usage: api-probe --managed <dir> --dll <name[,name]|path|*> --action <search|members|decompile|il|strings|dump> [--target <t>] [--member <m>] [--limit N] [--offset N] [--out <dir> --budget <bytes>]");
@@ -92,36 +99,22 @@ static class ApiProbe
             Console.Error.WriteLine($"api-probe: action '{action}' needs --target <TypeName>");
             return 2;
         }
-        foreach (var k in new[] { "limit", "offset" })
-        {
-            var v = Get(opt, k);
-            if (v != null && !int.TryParse(v, out _))
-            { Console.Error.WriteLine($"api-probe: --{k} needs an integer, got '{v}'"); return 2; }
-        }
         // Extension only. Keep the standalone CLI's original exit codes.
         bool detailed = Get(opt, "result-codes") == "detailed";
-        bool incomplete = false;
         var unmatched = new List<string>();
-        var dlls = ResolveDlls(managed, dllArg, detailed ? unmatched : null);
+        var dlls = ResolveDlls(managed, dllArg, unmatched);
         if (dlls.Count == 0) { Console.Error.WriteLine($"api-probe: no DLL matched '{dllArg}' under {managed}"); return detailed ? 4 : 1; }
-        if (detailed && unmatched.Count > 0)
-        {
-            incomplete = true;
+        bool incomplete = unmatched.Count > 0;
+        if (incomplete)
             Console.Error.WriteLine($"api-probe: --dll matched nothing for: {string.Join(", ", unmatched)} (searched under {managed})");
-        }
-        else if (!detailed && !dllArg.Contains('*'))
-        {
-            // 只有**精确名**才做「有没有匹配到」的告警：通配（`Unity*.dll`）本来就可能匹配到好几个，
-            // 用字面量去比会误报「matched nothing」。
-            // DLL 名本身可以带点。只去掉末尾的 .dll。
-            var got = new HashSet<string>(dlls.Select(DllStem), StringComparer.OrdinalIgnoreCase);
-            var absent = dllArg.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)
-                .Where(w => !got.Contains(DllStem(w))).ToList();
-            if (absent.Count > 0)
-                Console.Error.WriteLine($"api-probe: --dll matched nothing for: {string.Join(", ", absent)} (searched under {managed})");
-        }
 
+        if (!int.TryParse(Get(opt, "page-bytes") ?? "51200", out int pageBytes) || pageBytes <= 0)
+        {
+            Console.Error.WriteLine("api-probe: invalid page byte budget");
+            return 2;
+        }
         var outLines = new List<string>();
+        var page = paged ? new MatchPage(offset, limit, pageBytes) : null;
         int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
         if (action == "dump")
             return DumpAll(dlls, managed, outDir!, budget);
@@ -129,8 +122,11 @@ static class ApiProbe
         {
             try
             {
-                var lines = RunOne(dll, managed, action, target, member, offset);
-                outLines.AddRange(lines);
+                var label = Path.GetDirectoryName(dll) == Path.TrimEndingDirectorySeparator(Path.GetFullPath(managed))
+                    ? Path.GetFileName(dll) : dll;
+                var lines = RunOne(dll, managed, action, target, member, label);
+                if (paged) page.Add(label, action, target, lines);
+                else outLines.AddRange(lines);
             }
             catch (Exception ex)
             {
@@ -140,6 +136,11 @@ static class ApiProbe
             }
         }
         if (detailed && failedDlls == dlls.Count) return 1;
+        if (paged && !page.Finish(outLines))
+        {
+            Console.Error.WriteLine("api-probe: a single match exceeds the output budget");
+            return 1;
+        }
         bool partial = detailed && (incomplete || failedDlls > 0);
         bool missed = outLines.Count == 0 && action is not ("search" or "strings");
         if (partial && outLines.Count == 0)
@@ -168,7 +169,7 @@ static class ApiProbe
 
         var text = string.Join("\n", outLines);
         var lines2 = text.Split('\n');
-        if (lines2.Length > limit) text = string.Join("\n", lines2.Take(limit)) + $"\n... ({lines2.Length - limit} more lines truncated)";
+        if (!paged && lines2.Length > limit) text = string.Join("\n", lines2.Take(limit)) + $"\n... ({lines2.Length - limit} more lines truncated)";
         Console.Write(text);
         if (!text.EndsWith("\n")) Console.WriteLine();
         // exit 1 = 参数合法但目标不存在 / 有 DLL 解析失败；0 = 成功（含「合法空结果」，那也有 # WARNING）
@@ -236,53 +237,58 @@ static class ApiProbe
         return n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n.Substring(0, n.Length - 4) : n;
     }
 
-    static List<string> ResolveDlls(string managed, string dllArg, List<string>? unmatched = null)
+    static List<string> ResolveDlls(string managed, string dllArg, List<string> unmatched = null)
     {
-        if (dllArg == "*")
+        var directories = new Dictionary<string, string[]>();
+        string[] Files(string directory)
         {
+            if (directories.TryGetValue(directory, out var files)) return files;
             try
             {
-                return Assemblies(managed)
-                    .Where(p => !IsFrameworkDll(p))
+                return directories[directory] = Assemblies(directory)
                     .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                    .ThenBy(x => x, StringComparer.Ordinal).ToArray();
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"api-probe: cannot list '*.dll' under '{managed}': {e.Message}");
-                return new List<string>();
+                Console.Error.WriteLine($"api-probe: cannot list '*.dll' under '{directory}': {e.Message}");
+                return directories[directory] = Array.Empty<string>();
             }
         }
+        managed = Path.GetFullPath(managed);
         var list = new List<string>();
-        var all = (Func<List<string>>)(() =>
-        {
-            try { return Assemblies(managed).ToList(); }
-            catch { return new List<string>(); }
-        });
         foreach (var raw in dllArg.Split(','))
         {
-            var n = LogicalName(raw.Trim());
-            if (n.Length == 0) continue;
-            if (n.Contains('*'))
+            var token = raw.Trim();
+            var bytesOnly = token.EndsWith(".dll.bytes", StringComparison.OrdinalIgnoreCase);
+            var n = LogicalName(token);
+            var pattern = n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n : n + ".dll";
+            int before = list.Count;
+            if (token == "*")
             {
-                // 通配（例如 `Unity*.dll`）：按 managed 下的文件名匹配。
-                // 这条路让「游戏自有 DLL 有哪些」由调用方/仓库配置决定，探针里不再写死游戏名。
-                var rx = "^" + System.Text.RegularExpressions.Regex.Escape(
-                    n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n : n + ".dll")
-                    .Replace(@"\*", ".*") + "$";
-                var re = new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                int before = list.Count;
-                foreach (var f in all().OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    if (re.IsMatch(LogicalName(Path.GetFileName(f)))) list.Add(f);
-                if (list.Count == before) unmatched?.Add(n);
-                continue;
+                list.AddRange(Files(managed).Where(p => !IsFrameworkDll(p)));
             }
-            var p = Path.Combine(managed, n.EndsWith(".dll") ? n : n + ".dll");
-            if (raw.Trim().EndsWith(".dll.bytes", StringComparison.OrdinalIgnoreCase) || !File.Exists(p)) p += ".bytes";
-            if (File.Exists(p)) list.Add(p);
-            else unmatched?.Add(n);
+            else
+            {
+                var full = Path.GetFullPath(pattern, managed);
+                var file = Path.GetFileName(full);
+                var candidates = Files(Path.GetDirectoryName(full))
+                    .Where(p => !bytesOnly || p.EndsWith(".bytes", StringComparison.OrdinalIgnoreCase));
+                if (file.Contains('*'))
+                {
+                    list.AddRange(candidates.Where(p => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(
+                        file, LogicalName(Path.GetFileName(p)), ignoreCase: true)));
+                }
+                else
+                {
+                    var match = candidates.FirstOrDefault(p =>
+                        string.Equals(file, LogicalName(Path.GetFileName(p)), StringComparison.OrdinalIgnoreCase));
+                    if (match != null) list.Add(match);
+                }
+            }
+            if (list.Count == before) unmatched?.Add(token);
         }
-        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return list.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToList();
     }
 
     /// `dump`：每个 DLL 一份可 grep 的树，一个顶层类型一个文件。
@@ -363,7 +369,7 @@ static class ApiProbe
         return Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
     }
 
-    static List<string> RunOne(string dll, string managed, string action, string target, string member, int offset)
+    static List<string> RunOne(string dll, string managed, string action, string target, string member, string label)
     {
         var pe = new PEFile(dll);
         var resolver = new UniversalAssemblyResolver(dll, false, pe.Metadata.DetectTargetFrameworkId());
@@ -371,11 +377,11 @@ static class ApiProbe
         var dc = new CSharpDecompiler(pe, resolver, new DecompilerSettings());
         return action switch
         {
-            "search" => Search(dll, dc, target, offset),
-            "members" => Members(dll, dc, target),
-            "decompile" => Decompile(dll, dc, target, member),
-            "il" => Il(dll, pe, dc, target, member),
-            "strings" => Strings(dll, target, offset),
+            "search" => Search(dc, target),
+            "members" => Members(label, dc, target),
+            "decompile" => Decompile(label, dc, target, member),
+            "il" => Il(label, pe, dc, target, member),
+            "strings" => Strings(dll, target),
             _ => new List<string> { $"// unknown action '{action}'" },
         };
     }
@@ -447,7 +453,66 @@ static class ApiProbe
         return direct;
     }
 
-    static List<string> Search(string dll, CSharpDecompiler dc, string target, int offset)
+    // One cursor over the ordered DLLs. Keep counting after the page fills so
+    // the footer covers the whole query, but retain only complete visible rows.
+    sealed class MatchPage(int offset, int limit, int byteBudget)
+    {
+        readonly List<string> lines = new();
+        int remaining = byteBudget - 160; // reserve the continuation line
+        int total, shown;
+        bool full;
+        string lastHeader;
+
+        public void Add(string label, string action, string target, List<string> hits)
+        {
+            if (hits.Count == 0) return;
+            int skip = Math.Max(0, offset - total);
+            total += hits.Count;
+            if (full) return;
+            var unit = action == "search" ? "match(es)" : "string(s)";
+            var header = $"## {label} - {action} '{target}'  ({hits.Count} {unit})";
+            lastHeader = header;
+            if (skip >= hits.Count) return;
+
+            int start = lines.Count;
+            // A header must fit together with its first row. At limit=1
+            // keep both on one line so a nonempty page still advances.
+            int used = Encoding.UTF8.GetByteCount(header) + 1 + (skip > 0 ? 48 : 0);
+            int count = 0;
+            for (int i = skip; i < hits.Count; i++)
+            {
+                used += Encoding.UTF8.GetByteCount(hits[i]) + 1;
+                if (shown >= 500 || lines.Count + 2 > Math.Max(2, limit) || used > remaining)
+                {
+                    full = true;
+                    break;
+                }
+                remaining -= used;
+                used = 0;
+                lines.Add(hits[i]);
+                count++;
+                shown++;
+            }
+            if (count == 0) return;
+            if (skip > 0) header += $" (offset {skip}, showing {count})";
+            if (limit == 1) lines[start] = header + "\t" + lines[start];
+            else lines.Insert(start, header);
+        }
+
+        public bool Finish(List<string> output)
+        {
+            if (shown == 0 && total > offset) return false;
+            if (total > 0 && offset >= total)
+                lines.Add(lastHeader + $" (offset {offset}, showing 0)");
+            output.AddRange(lines);
+            int last = offset + shown;
+            if (last < total)
+                output.Add($"... (showing {offset + 1}-{last} of {total}; refine --target, or use --offset {last} for the next page)");
+            return true;
+        }
+    }
+
+    static List<string> Search(CSharpDecompiler dc, string target)
     {
         var t = target ?? "";
         var hits = new List<string>();
@@ -458,23 +523,14 @@ static class ApiProbe
                 if (m.Name.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0)
                     hits.Add($"  {KindName(m.SymbolKind)} {type.FullName}.{m.Name}");
         }
-        if (hits.Count == 0) return new List<string>();
-        const int cap = 500;
-        var page = hits.Skip(offset).Take(cap).ToList();
-        var outp = new List<string> { $"## {Path.GetFileName(dll)} - search '{target}'  ({hits.Count} match(es))" };
-        if (offset > 0) outp[0] += $" (offset {offset}, showing {page.Count})";
-        outp.AddRange(page);
-        int last = offset + page.Count;
-        if (last < hits.Count)
-            outp.Add($"... (showing {offset + 1}-{last} of {hits.Count}; refine --target, or use --offset {last} for the next page)");
-        return outp;
+        return hits;
     }
 
     static List<string> Members(string dll, CSharpDecompiler dc, string target)
     {
         var type = FindType(dc, target);
         if (type == null) return new List<string>();
-        var outp = new List<string> { $"## {Path.GetFileName(dll)} - members of {type.FullName}" };
+        var outp = new List<string> { $"## {dll} - members of {type.FullName}" };
         var bases = type.DirectBaseTypes.Where(b => b.Kind != TypeKind.Unknown).Select(b => b.FullName);
         outp.Add($"  base: {string.Join(", ", bases)}");
         outp.AddRange(type.Members.Select(Sig).Select(s => "  " + s));
@@ -485,7 +541,7 @@ static class ApiProbe
     {
         var type = FindType(dc, target);
         if (type == null) return new List<string>();
-        var outp = new List<string> { $"## {Path.GetFileName(dll)} - decompile {type.FullName}{(member != null ? "." + member : "")}" };
+        var outp = new List<string> { $"## {dll} - decompile {type.FullName}{(member != null ? "." + member : "")}" };
         if (member != null)
         {
             var ms = ResolveMembers(type, member);
@@ -509,12 +565,12 @@ static class ApiProbe
             foreach (var m in ms) dis.DisassembleMethod(pe, (MethodDefinitionHandle)m.MetadataToken);
         }
         else dis.DisassembleType(pe, (TypeDefinitionHandle)type.MetadataToken);
-        var outp = new List<string> { $"## {Path.GetFileName(dll)} - IL {type.FullName}{(member != null ? "." + member : "")}" };
+        var outp = new List<string> { $"## {dll} - IL {type.FullName}{(member != null ? "." + member : "")}" };
         outp.AddRange(sw.ToString().Split('\n'));
         return outp;
     }
 
-    static List<string> Strings(string dll, string target, int offset)
+    static List<string> Strings(string dll, string target)
     {
         var bytes = File.ReadAllBytes(dll);
         var hits = new List<string>();
@@ -567,15 +623,6 @@ static class ApiProbe
                 hits.Add(tail);
         }
 
-        if (hits.Count == 0) return new List<string>();
-        const int cap = 500;
-        var page = hits.Skip(offset).Take(cap).ToList();
-        var outp = new List<string> { $"## {Path.GetFileName(dll)} - strings '{target}'  ({hits.Count} string(s))" };
-        if (offset > 0) outp[0] += $" (offset {offset}, showing {page.Count})";
-        outp.AddRange(page);
-        int last = offset + page.Count;
-        if (last < hits.Count)
-            outp.Add($"... (showing {offset + 1}-{last} of {hits.Count}; refine --target, or use --offset {last} for the next page)");
-        return outp;
+        return hits;
     }
 }

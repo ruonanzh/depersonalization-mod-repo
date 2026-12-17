@@ -1,4 +1,4 @@
-const MAX_BYTES = 50 * 1024;
+export const MAX_BYTES = 50 * 1024;
 const MAX_LINES = 2000;
 const TRUNCATED = "\n... (output truncated)";
 

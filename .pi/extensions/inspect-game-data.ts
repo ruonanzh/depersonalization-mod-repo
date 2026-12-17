@@ -22,12 +22,23 @@ export default function (pi: ExtensionAPI) {
       table: Type.Optional(Type.String({ description: "Exact name under StreamingAssets/Game, for example Charator, CharacterCreation, or MOD_GlobalData.txt." })),
       id: Type.Optional(Type.String({ description: "Exact record filename stem, or the filename including .txt." })),
       query: Type.Optional(Type.String({ description: "Case-insensitive substring for tables, ids, resources, and samples." })),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Maximum list entries (default 50). Narrow a longer list with query." })),
-    }),
+      // pi-schema coerces integer inputs by truncating fractions before validation.
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum list entries (default 50). Narrow a longer list with query." })),
+    }, { additionalProperties: false }),
     async execute(_id, params, _signal, _update, ctx) {
       const { action, table, id, query, limit = 50 } = params;
+      const allowed = {
+        tables: ["query", "limit"], samples: ["query", "limit"],
+        ids: ["table", "query", "limit"], record: ["table", "id"],
+        resources: ["table", "id", "query", "limit"],
+      };
+      if (!Object.hasOwn(allowed, action)) throw new Error("INVALID_DATA_PARAMETER: action");
+      const invalid = Object.entries(params).find(([key, value]) => value !== undefined && key !== "action" && !allowed[action].includes(key));
+      if (invalid) throw new Error("INVALID_DATA_PARAMETER: " + invalid[0]);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error("INVALID_DATA_PARAMETER: limit");
+      if (query !== undefined && typeof query !== "string") throw new Error("INVALID_DATA_PARAMETER: query");
       for (const value of [table, id]) {
-        if (value !== undefined && (!value.trim() || value === "." || value === ".." || /[\\/:\x00-\x1f]/.test(value))) {
+        if (value !== undefined && (typeof value !== "string" || !value.trim() || value === "." || value === ".." || /[\\/:\x00-\x1f]/.test(value))) {
           throw new Error("INVALID_DATA_KEY: Pass a single table name or record ID.");
         }
       }

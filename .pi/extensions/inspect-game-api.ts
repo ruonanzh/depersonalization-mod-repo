@@ -5,7 +5,7 @@ import { appIdFor, GAME_SENTINEL, manifestForGame, readModRepoConfig } from "../
 import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
 import { probeUpToDate } from "../lib/probe";
 import { runAsync, serialize } from "../lib/proc";
-import { boundedText } from "../lib/tool-output";
+import { boundedText, MAX_BYTES } from "../lib/tool-output";
 
 const DEFAULT_DLL = GAME_SENTINEL.replace(/\.dll$/, "");
 const DOTNET = "dotnet";
@@ -37,15 +37,26 @@ export default function (pi: ExtensionAPI) {
       target: Type.Optional(Type.String({ description: "Type name for members, decompile, or il. Substring for search or strings." })),
       member: Type.Optional(Type.String({ description: "Method or field name for decompile or il." })),
       dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. Defaults to all baseline assemblies on hotfix builds and Assembly-CSharp on Mono." })),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000, description: "Maximum probe output lines (default 2000)." })),
-      offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 2147483647, description: "Number of search or strings matches to skip." })),
-    }),
+      // Validate fractions before pi-schema can coerce them to integers.
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Maximum probe output lines (default 2000)." })),
+      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Number of search or strings matches to skip." })),
+    }, { additionalProperties: false }),
     async execute(_id, params, signal, _update, ctx) {
       const { action, target, member, limit = 2000, offset } = params;
-      if (["members", "decompile", "il"].includes(action) && !target?.trim()) {
+      const paged = action === "search" || action === "strings";
+      const allowed = ["action", "target", "dll", "limit"];
+      if (paged) allowed.push("offset");
+      if (action === "decompile" || action === "il") allowed.push("member");
+      const invalid = Object.entries(params).find(([key, value]) => value !== undefined && !allowed.includes(key));
+      if (invalid) throw new Error("INVALID_API_PARAMETER: " + invalid[0]);
+      if (!paged && !["members", "decompile", "il"].includes(action)) throw new Error("INVALID_API_PARAMETER: action");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new Error("INVALID_API_PARAMETER: limit");
+      if (offset !== undefined && (!Number.isInteger(offset) || offset < 0 || offset > 2147483647)) throw new Error("INVALID_API_PARAMETER: offset");
+      if (!paged && (typeof target !== "string" || !target.trim())) {
         throw new Error("MISSING_API_TARGET: Pass a game type name, or find it with action=search.");
       }
-      if ([target, member, params.dll].some((value) => value !== undefined && (!value.trim() || value.startsWith("--") || value.includes("\0")))) {
+      if ([target, member, params.dll].some(value => value !== undefined && (typeof value !== "string" || !value.trim() || value.startsWith("--") || /[\0\r\n]/.test(value))) ||
+          params.dll?.split(",").some(part => !part.trim())) {
         throw new Error("INVALID_API_PARAMETER: Pass a non-empty type, member, or DLL value.");
       }
       const game = recordedGame(ctx.cwd);
@@ -85,6 +96,13 @@ export default function (pi: ExtensionAPI) {
       }
 
       const args = [probeDll, "--result-codes", "detailed", "--managed", game.managedDir, "--action", action, "--dll", dll, "--limit", String(limit)];
+      if (paged) {
+        // Leave room for the source, status, and partial-coverage diagnostics
+        // (up to 1000 UTF-16 code units) before the probe commits its cursor.
+        const budget = MAX_BYTES - Buffer.byteLength(source + dll) - 4096;
+        if (budget <= 0) throw new Error("INVALID_API_PARAMETER: dll");
+        args.push("--page-bytes", String(budget));
+      }
       if (target) args.push("--target", target);
       if (member) args.push("--member", member);
       if (offset !== undefined) args.push("--offset", String(offset));

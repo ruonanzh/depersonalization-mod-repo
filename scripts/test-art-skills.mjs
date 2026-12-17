@@ -180,3 +180,11 @@ test("generation guidance delegates business rules to page commands and art skil
   assert.match(skill("module-art-design"), /替换已有封面时.*原图宽高/);
   for (const topic of ["character", ...Object.keys(types)]) assert.match(skill(topic + "-art-design"), /generate_2d_asset/);
 });
+
+test("motion guidance reserves the closing pose constraint for idle", () => {
+  const skillText = skill("2d-animation-design");
+  assert.ok(skillText.includes("行走和奔跑只约束视频起始帧"));
+  assert.ok(skillText.includes("工具跳过起步"));
+  assert.ok(skillText.includes("待机首尾姿势对齐"));
+  assert.ok(!skillText.includes("只用它参考外观与构图"));
+});

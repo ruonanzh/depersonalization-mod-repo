@@ -82,7 +82,7 @@ async function fixture(t) {
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
 
-test("movement requests use one reference, a continuous gait, and no idle prompt", async t => {
+test("movement requests constrain the starting frame, a continuous gait, and no idle prompt", async t => {
   const f = await fixture(t);
   for (const type of ["walk", "run"]) {
     let body;
@@ -91,8 +91,14 @@ test("movement requests use one reference, a continuous gait, and no idle prompt
       return Response.json({ error: { code: "InvalidParameter" } }, { status: 400 });
     } });
     assert.equal(result.code, "ARK_VIDEO_SUBMIT_REJECTED");
-    assert.deepEqual(body.content.slice(1).map(image => image.role), ["reference_image"]);
+    assert.deepEqual(body.content.slice(1).map(image => image.role), ["first_frame"]);
+    const request = JSON.parse(await readFile(join(f.cwd, result.job, "request.json")));
+    assert.equal(request.firstFrame, "first-frame.png");
+    assert.equal(request.lastFrame, undefined);
+    assert.equal(request.referenceImage, undefined);
+    assert.equal(request.ratio, "adaptive");
     assert.match(body.content[0].text, new RegExp(type + " in place", "i"));
+    assert.match(body.content[0].text, /Start from the supplied first frame/);
     assert.match(body.content[0].text, /Face screen right throughout/);
     assert.doesNotMatch(body.content[0].text, /idle cycle|facing direction/);
   }
@@ -101,7 +107,10 @@ test("movement requests use one reference, a continuous gait, and no idle prompt
 test("movement jobs publish the selected action and reject cross-action recovery", async t => {
   const f = await fixture(t);
   for (const type of ["walk", "run"]) {
-    const result = await f.call({ ...f.local, type });
+    const result = await f.call({ ...f.local, type }, { renderFrames(options) {
+      assert.equal(options.type, type);
+      return f.renderFixture(options);
+    } });
     assert.equal(result.ok, true);
     assert(result.job.includes("/" + type + "-animation-"));
     assert.equal(JSON.parse(await readFile(join(f.cwd, result.manifestPath))).type, type);

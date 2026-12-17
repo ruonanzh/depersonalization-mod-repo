@@ -5,12 +5,12 @@ import { submitIdleVideo } from "../.pi/lib/ark-video.ts";
 import { writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
 import { inspectIdleVideo, findIdleVideoDecoder, decodeIdleFrameGroup } from "../.pi/lib/idle-animation-decode.ts";
 
-test("Seedance uses the canvas ratio and only movement uses a single reference", async () => {
+test("Seedance uses adaptive canvas and only idle locks the last frame", async () => {
   const config = { models: { video: "model" }, baseUrl: "https://example.test", apiKey: "test" };
   for (const [type, width, height, ratio] of [
-    ["walk", 128, 96, "4:3"], ["run", 128, 96, "4:3"], ["idle", 64, 64, "adaptive"], ["walk", 96, 128, "3:4"],
-    ["idle", 128, 96, "adaptive"], ["run", 64, 64, "1:1"], ["walk", 19, 56, "adaptive"],
-    ["idle", 19, 56, "adaptive"], ["walk", 752, 560, "4:3"],
+    ["walk", 128, 96, "adaptive"], ["run", 128, 96, "adaptive"], ["idle", 64, 64, "adaptive"], ["walk", 96, 128, "adaptive"],
+    ["idle", 128, 96, "adaptive"], ["run", 64, 64, "adaptive"], ["walk", 19, 56, "adaptive"],
+    ["idle", 19, 56, "adaptive"], ["walk", 752, 560, "adaptive"],
   ]) {
     const png = writeRgbaPng({ width, height, rgba: Buffer.alloc(width * height * 4) });
     let body;
@@ -20,7 +20,7 @@ test("Seedance uses the canvas ratio and only movement uses a single reference",
     }, undefined, type);
     assert.equal(body.ratio, ratio);
     assert.deepEqual(body.content.slice(1).map(c => c.role),
-      type === "idle" ? ["first_frame", "last_frame"] : ["reference_image"]);
+      type === "idle" ? ["first_frame", "last_frame"] : ["first_frame"]);
   }
 });
 

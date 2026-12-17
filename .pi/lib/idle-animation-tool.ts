@@ -39,6 +39,7 @@ export type IdleAnimationParams = {
 type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
 type Recipe = Input & {
+  stableCycle?: true;
   type?: AnimationType; // Pre-movement jobs have no type and always represent idle.
   version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
 } & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
@@ -100,7 +101,7 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
 
 function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
   if (type !== "idle") {
-    return `${prompt}\n\nUse the reference for appearance and composition. ${type === "walk" ? "Walk" : "Run"} in place at a steady pace from the first frame through the last. ` +
+    return `${prompt}\n\nStart from the supplied first frame. ${type === "walk" ? "Walk" : "Run"} in place immediately and maintain a steady pace through the end. ` +
       `Repeat the gait without pausing or returning to a standing pose. ` +
       `Face screen right throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. ` +
       `Keep the entire background flat and uniformly ${chromaKey}. Preserve empty margins and sharp pixel edges. No scenery, shadows, effects, text, or additional objects.`;
@@ -193,7 +194,7 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
   const stage = await mkdtemp(join(job.path, ".result-"));
   try {
     const result = await (services.renderFrames ?? renderIdleAnimationFrames)({
-      ...tools, videoPath: join(job.path, "source.mp4"), outputDir: stage,
+      ...tools, type: recipe.stableCycle ? recipe.type : undefined, videoPath: join(job.path, "source.mp4"), outputDir: stage,
       frameDurationsMs: recipe.timing.durationsMs, loop: recipe.timing.loop,
       gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight, scale: recipe.scale, chromaKey: recipe.chromaKey,
       palette: recipe.paletteSha256
@@ -230,8 +231,8 @@ async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: A
   signal?.throwIfAborted();
   if (!await publishJobFile(job.mod, claim, jsonBytes({
     version: 1, endpoint: arkVideoEndpoint(config), region: config.region, billing: config.billing,
-    model: config.models.video, ...idleVideoOptions(png, recipe.type), prompt: recipe.prompt,
-    ...(recipe.type && recipe.type !== "idle" ? { referenceImage: "first-frame.png" } :
+    model: config.models.video, ...idleVideoOptions(), prompt: recipe.prompt,
+    ...(recipe.type && recipe.type !== "idle" ? { firstFrame: "first-frame.png" } :
       { firstFrame: "first-frame.png", lastFrame: "first-frame.png" }),
     sha256: recipe.sha256,
   }))) return;
@@ -305,7 +306,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
-      const input = { ...info, version: 1, type: params.type, timing } as const;
+      const input = { ...info, version: 1, type: params.type, timing, ...(params.type === "idle" ? {} : { stableCycle: true as const }) } as const;
       let recipe: Recipe;
       let raw: Buffer | undefined;
       if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey, params.type) };

@@ -5,11 +5,13 @@ import { cleanIdleAlpha, despillIdleEdges, idleKeyColor, idleVisiblePalette } fr
 import { decodeIdleFrameGroup, inspectIdleVideo, sampleIdleFrameIndices, type IdleVideoDecoder } from "./idle-animation-decode.ts";
 import { imageLimit, readRgbaPng, writeRgbaApng, writeRgbaPng } from "./mod-asset-image.ts";
 import { runUnfake } from "./static-asset-unfake.ts";
+import { sampleMovementCycle, selectMovementCycle } from "./movement-cycle.ts";
 
 export { findIdleVideoDecoder } from "./idle-animation-decode.ts";
 
 type Frame = NonNullable<ReturnType<typeof readRgbaPng>>;
 type IdleAnimationFrameOptions = {
+  type?: "idle" | "walk" | "run";
   palette?: [number, number, number][];
   decoder: IdleVideoDecoder;
   unfake: string;
@@ -84,8 +86,27 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   const { timestamps, ...source } = await inspectIdleVideo(decoder, videoPath, { width, height }, signal);
   // Only resumed jobs created before starting palettes shipped lack a snapshot.
   const palette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
-  const sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs);
-  const tailFrame = source.frameCount - 1;
+  let tailFrame = source.frameCount - 1;
+  let sampledFrames: number[];
+  if (options.type === "walk" || options.type === "run") {
+    // One bounded preview decode before processing the selected full-resolution frames.
+    const candidates = [...new Set(sampleIdleFrameIndices(timestamps, Array(Math.min(96, tailFrame)).fill(1)))];
+    if (candidates.length < 8) {
+      sampledFrames = sampleMovementCycle(timestamps, frameDurationsMs, 1, tailFrame);
+    } else {
+      const factor = Math.min(1, 160 / Math.max(gameWidth, gameHeight));
+      const previews = await decodeIdleFrameGroup(decoder, videoPath, candidates,
+        Math.max(1, Math.round(gameWidth * factor)), Math.max(1, Math.round(gameHeight * factor)), signal);
+      const [start, end] = selectMovementCycle(previews.map(image => {
+        cleanIdleAlpha(image, isBackground);
+        return image.rgba;
+      }));
+      tailFrame = candidates[end];
+      sampledFrames = sampleMovementCycle(timestamps, frameDurationsMs, candidates[start], tailFrame);
+    }
+  } else {
+    sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs);
+  }
   const used = [...new Set([...sampledFrames, tailFrame])].sort((a, b) => a - b);
   const reduced = new Map<number, Frame>();
   const batchSize = Math.min(5, Math.floor(decodeBatchBytes / (width * height * 4)));

@@ -7,6 +7,7 @@ import { parseEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
 import { roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
+import { AssetRank, assetKeywords, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type Source = ReturnType<typeof roomFiles>[number];
 type Data = Record<string, any>;
@@ -200,15 +201,26 @@ export async function roomIndex(assets: string): Promise<Index> {
 
 function choices(assets: string, index: Index, terms: string[] = []) {
   const templates = new Map(index.entries.filter((e) => e.template).map((e) => [e.root + ":" + e.key, e]));
-  const matches = (name?: string) =>
-    typeof name === "string" && terms.some((term) => name.toLowerCase().includes(term));
+  const keywords = assetKeywords(terms);
+  // A pure Han keyword requires a literal substring after width normalization.
+  // Skip unrelated scene objects before allocating and scoring field records.
+  const literal = keywords.every(term => /^\p{Script=Han}+$/u.test(term));
+  function possibleHit(object: string) {
+    if (!literal) return true;
+    const name = object.normalize("NFKC");
+    return keywords.some(term => name.includes(term));
+  }
   return index.entries.flatMap((e) =>
     e.branches.map((b) => {
       const scene =
         b.BranchSceneKey &&
         (templates.get(e.root + ":" + b.BranchSceneKey) ?? templates.get(assets + ":" + b.BranchSceneKey));
-      const named = [e.key, e.label, basename(e.file), b.BranchSceneKey].filter(matches);
-      const hits = terms.length ? [...new Set([...e.objects, ...(scene ? scene.objects : [])].filter(matches))] : [];
+      const rank = rankAssetMatch(keywords, { key: e.key, name: e.label, file: basename(e.file), scene: b.BranchSceneKey });
+      const exact = rank.score === 100;
+      const hits = keywords.length ? [...new Set([...e.objects, ...(scene ? scene.objects : [])])]
+        .filter(possibleHit)
+        .map(object => ({ object, score: rank.add(keywords, { object }, 0.8) }))
+        .filter(hit => hit.score).sort((a, b) => b.score - a.score).map(hit => hit.object) : [];
       const choice: RoomChoice = {
         roomId: roomIdentity(assets, e.file, b.BranchId),
         name: e.label || e.key || basename(e.file),
@@ -218,10 +230,10 @@ function choices(assets: string, index: Index, terms: string[] = []) {
         branch: b.BranchId,
         scene: b.BranchSceneKey,
         sceneFile: scene ? scene.file : undefined,
-        exact: named.length > 0,
+        exact,
         matches: hits.length,
       };
-      return { choice, hits, summaryOnly: e.summaryOnly || !!(scene && scene.summaryOnly) };
+      return { choice, hits, rank, summaryOnly: e.summaryOnly || !!(scene && scene.summaryOnly) };
     }),
   );
 }
@@ -229,19 +241,20 @@ function choices(assets: string, index: Index, terms: string[] = []) {
 export async function searchRoomPage(assets: string, terms: string[], page: number) {
   const index = await roomIndex(assets);
   const ranked = choices(assets, index, terms)
-    .filter(({ choice: c }) => c.exact || c.matches)
+    .filter(({ rank }) => rank.score)
     .sort(
       (a, b) =>
-        Number(b.choice.exact) - Number(a.choice.exact) ||
+        AssetRank.compare(a.rank, b.rank) ||
         Number(a.choice.template) - Number(b.choice.template) ||
         b.choice.matches - a.choice.matches ||
         a.choice.branch - b.choice.branch ||
         a.choice.roomId.localeCompare(b.choice.roomId),
     );
   const from = (page - 1) * roomPageSize;
-  const rooms = ranked.slice(from, from + roomPageSize).map(({ choice: c, hits, summaryOnly }) => ({
+  const rooms = ranked.slice(from, from + roomPageSize).map(({ choice: c, hits, rank, summaryOnly }) => ({
     roomId: c.roomId,
     name: c.name,
+    ...rank.result(),
     branch: c.branch,
     source: relative(assets, c.file),
     template: c.sceneFile && relative(assets, c.sceneFile),

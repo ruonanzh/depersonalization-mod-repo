@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
+import { searchRoomPage, resolveIndexedRoom } from "../tools/room-search-index.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
 import { renderProjectRoom } from "../tools/project-room-preview.ts";
 import { templateSpriteNames } from "../tools/scene-sprite-references.ts";
@@ -71,6 +72,41 @@ test("TailorShop preview stays within the asset worker budget with or without it
   assert(partial.rendered > 0 && partial.rendered < complete.rendered);
 });
 
+test("room ranking precedes pagination and retains stable branch IDs and matching objects", async t => {
+  const { assets, write } = fixture(t);
+  for (let i = 0; i < 11; i++) {
+    write(join(assets, "GameModules/M/Room/R" + i + ".txt"), {
+      Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "R" + i,
+        Localization_RoomName: { InputText: i === 10 ? "医院" : i === 9 ? "大厅" : "医院" + i } } },
+      Design: { value: { name: i === 9 ? "医院" : "门" } },
+    });
+  }
+  const first = await searchRoomPage(assets, ["医院"], 1);
+  const last = await searchRoomPage(assets, ["医院","医院"], 2);
+  assert.deepEqual([first.total,first.shown,first.hasMore,last.shown,last.hasMore], [11,8,true,3,false]);
+  assert.equal(first.rooms[0].score, 100);
+  assert.equal(first.rooms[0].name, "医院");
+  assert.equal(new Set([...first.rooms,...last.rooms].map(r => r.roomId)).size,11);
+  const object = last.rooms.at(-1);
+  assert.equal(object.score,80);
+  assert.deepEqual(object.matchedFields,["object"]);
+  assert.deepEqual(object.matchedObjects,["医院"]);
+  assert.equal((await resolveIndexedRoom(assets,object.roomId)).choice.name,"大厅");
+  assert.equal((await searchRoomPage(assets, ["医生"], 1)).total,0);
+});
+
+test("item rank weights description and keeps numeric IDs exact", async t => {
+  const { assets, run, write } = fixture(t);
+  for (const [id, name] of [[1002,"刀"],[1003,"小刀"],[10020,"物品"]]) {
+    write(join(assets, "Game/Item/" + id + ".txt"), { Data: { value: { ItemId:id,
+      ItemName:{ InputText:name }, ItemDes:{ InputText:"刀" } } } });
+  }
+  assert.deepEqual((await run("item","１００２")).candidates.map(c=>c.id), [1002]);
+  const hits = (await run("item","刀")).candidates;
+  assert.deepEqual(hits.map(c=>c.score),[100,95,40]);
+  assert.deepEqual(hits[2].matchedFields,["description"]);
+});
+
 test("NPC search joins a room alias to its scoped definition and separates model from portrait", async t => {
   const { assets, project, run, write } = fixture(t);
   for (const [dir, name] of [[assets, "Builtin"], [join(project, "Config"), "Bundled"]]) {
@@ -85,6 +121,9 @@ test("NPC search joins a room alias to its scoped definition and separates model
   write(join(project, "Config/Game/RoleModel/CUSTOM.txt"), { Data: { value: { ModelName: "Custom",
     AnimationList: [{ Key: "idle", SpriteDatas: [{ AnimSprite: { ReferenceType: 1018, Key: "Idle1" } }] }] } } });
   const [result] = (await run("character", "curator")).candidates;
+  assert.equal(result.score, 100);
+  assert.deepEqual(result.matchedFields, ["object"]);
+  assert.deepEqual(result.matchedKeywords, ["curator"]);
   assert.equal(result.name, "Bundled");
   assert.equal(result.model.key, "Named");
   assert.equal(result.portraitKey, "Head");
@@ -117,6 +156,9 @@ test("item search extracts PNG previews, reports typed usage and excludes player
     { __type: "GamePlayEvent.Drop.AddItemOption", Id: 9, Target_Role: { IsHero: true } },
     { NeedItems: { Ids: [9] } }, { __type: "GamePlayEvent.Drop.DeleteItemOption", IdList: [9] }, { RandomNumber: 9 }] } } });
   const output = await run("item", "glass");
+  const resource = (await run("item", "ＰＡＲＴ")).assetMatches[0];
+  assert.equal(resource.score, 100);
+  assert.deepEqual(resource.matchedFields, ["key"]);
   assert.equal(output.definitionMatches, 1);
   assert.deepEqual(readFileSync(output.candidates[0].preview.image), png);
   assert.deepEqual(output.candidates[0].places.map(p => p.via).sort(), ["deleteItem", "grant", "required"]);

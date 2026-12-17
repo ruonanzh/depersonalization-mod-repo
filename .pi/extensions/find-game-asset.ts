@@ -7,6 +7,11 @@ import { boundedText } from "../lib/tool-output";
 import type { roomStructure } from "../../tools/room-structure";
 
 const rows = Type.Array(Type.Record(Type.String(), Type.Unknown()));
+const rankedRows = Type.Array(Type.Object({
+  score: Type.Integer({ minimum: 1, maximum: 100 }),
+  matchedFields: Type.Array(Type.String()),
+  matchedKeywords: Type.Array(Type.String()),
+}, { additionalProperties: true }));
 type Matches = {
   stage?: "candidates" | "detail";
   page?: number;
@@ -33,10 +38,13 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Return matching records and previews. Search rooms by keywords and page. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Keyword searches rank candidates by relevance and return matching records and previews. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Search rooms by keywords and page. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+    promptGuidelines: [
+      "Use find_game_asset scores and matched fields to compare candidates. Verify the selected asset against its name, source, and preview before using it.",
+    ],
     parameters: Type.Object({
       kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item")]),
-      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
+      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Search terms for names, IDs, resource keys, or descriptions. Matching any term can return a candidate. Repeated terms do not increase its score." })),
       roomId: Type.Optional(Type.String({ minLength: 1 })),
       page: Type.Optional(Type.Integer({ minimum: 1 })),
     }),
@@ -51,7 +59,7 @@ export default function (pi: ExtensionAPI) {
         hasMore: Type.Optional(Type.Boolean()),
         partialSources: Type.Optional(Type.Array(Type.String())),
         unreadable: Type.Optional(Type.Array(Type.String())),
-        rooms: Type.Optional(rows),
+        rooms: Type.Optional(Type.Union([rankedRows, rows])),
         roomStructure: Type.Optional(
           Type.Object({
             nodes: rows,
@@ -63,8 +71,8 @@ export default function (pi: ExtensionAPI) {
         ),
         roomRecords: Type.Optional(Type.Record(Type.String(), Type.Record(Type.String(), Type.Unknown()))),
         kind: Type.String(),
-        candidates: Type.Optional(rows),
-        assetMatches: Type.Optional(rows),
+        candidates: Type.Optional(rankedRows),
+        assetMatches: Type.Optional(rankedRows),
         previews: Type.Optional(rows),
         definitionMatches: Type.Optional(Type.Number()),
         resourceMatches: Type.Optional(Type.Number()),
@@ -79,7 +87,7 @@ export default function (pi: ExtensionAPI) {
       }),
     ]),
     async execute(_id, { kind, keywords, roomId, page }, signal, _update, ctx) {
-      const terms = (keywords ?? []).map((word) => word.trim().toLowerCase()).filter(Boolean);
+      const terms = (keywords ?? []).map((word) => word.trim()).filter(Boolean);
       if (roomId !== undefined && (kind !== "room" || keywords !== undefined || !/^[a-f0-9]{24}$/.test(roomId)))
         throw new Error("INVALID_ROOM_ID: Pass kind room and one roomId from a search.");
       if (page !== undefined && (kind !== "room" || roomId || !Number.isSafeInteger(page) || page < 1))

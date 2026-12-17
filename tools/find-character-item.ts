@@ -8,6 +8,7 @@ import { candidateSheet } from "./candidate-sheet.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
 import type { Preview } from "./asset-previews.ts";
+import { AssetRank, assetKeywords, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type ItemUse = { key: number, kind?: string, via?: string, node?: string, path: string };
 
@@ -22,18 +23,7 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     if (!result) unreadable.push(fromAssets(file));
     return result;
   }
-  function score(...values) {
-    let best = 0;
-    for (const value of values) {
-      if (value == null || value === "") continue;
-      const text = String(value).toLowerCase();
-      for (const term of terms) {
-        if (text === term) best = 3;
-        else if (text.includes(term)) best = Math.max(best, 2);
-      }
-    }
-    return best;
-  }
+  const keywords = assetKeywords(terms);
   const catalog = previewCatalog(roots, read);
   const entries = new Map();
   function record(root, id) {
@@ -48,7 +38,8 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
       const description = (character ? row.CharacterDes : row.ItemDes)?.InputText;
       const ref = character ? row.ModelPathReference : row.IconPathReference;
       const key = character ? modelKey(row) : ref?.Key || row.IconPath?.split("/").pop();
-      const rank = Math.max(score(id, name, key) * 3, score(description));
+      const rank = rankAssetMatch(keywords, { id, name, key });
+      rank.add(keywords, { description }, 0.4);
       entries.set(root + ":" + id, { root, file: fromAssets(file), id, name, description, rank,
         ref, key, legacyIconPath: row.IconPath,
         itemType: row.ItemType, effect: row.ItemEffectDes?.InputText, places: [] });
@@ -61,21 +52,22 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     for (const child of node.children ?? []) visitNodes(child, fn);
   }
   function findNpc(root, file, room, node, npc) {
-    const rank = score(node.name, npc.RoleKey, npc.Localization_OverrideName?.InputText, npc.ModelRes?.Key, npc.OverrideModelName) * 3;
-    let entry = record(root, npc.RoleConfigId);
+    const index = file + ":" + npc.RoleKey;
+    let entry = record(root, npc.RoleConfigId) ?? entries.get(index);
+    const match = entry?.rank ?? new AssetRank();
+    const rank = match.add(keywords, { object: node.name, roleKey: npc.RoleKey,
+      overrideName: npc.Localization_OverrideName?.InputText, modelKey: npc.ModelRes?.Key, overrideModel: npc.OverrideModelName });
     if (!entry) {
       if (!rank) return;
-      const index = file + ":" + npc.RoleKey;
-      entry = entries.get(index) ?? { root, id: npc.RoleConfigId, name: npc.RoleKey, rank: 0, places: [] };
+      entry = { root, id: npc.RoleConfigId, name: npc.RoleKey, rank: match, places: [] };
       entries.set(index, entry);
     }
-    entry.rank = Math.max(entry.rank, rank);
     entry.places.push({ root, file, room, object: node.name, roleKey: npc.RoleKey,
       overrideName: npc.OverrideModelName || undefined, modelKey: npc.ModelRes?.Key || undefined,
       serializedModel: npc.Model?._ES3Ref, rank });
   }
 
-  const itemCandidates = new Set([...entries.values()].filter(e => e.rank).map(e => e.id));
+  const itemCandidates = new Set([...entries.values()].filter(e => e.rank.score).map(e => e.id));
   function itemUses(root, file, data) {
     const group = { sources: [] as ItemUse[], npcHoldings: [] as ItemUse[], shopOffers: [] as ItemUse[], merchants: [], shopAccess: new Map() };
     function note(id, via, at) {
@@ -139,9 +131,10 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     return { key, config: config?.file, idleFrame: config?.idle?.Key, preview: image ?? null };
   }
 
-  const ordered = [...entries.values()].filter(e => e.rank).sort((a, b) => b.rank - a.rank || a.id - b.id);
+  const ordered = [...entries.values()].filter(e => e.rank.score).sort((a, b) =>
+    AssetRank.compare(a.rank, b.rank) || a.id - b.id || (a.file ?? a.root).localeCompare(b.file ?? b.root));
   const candidates = ordered.slice(0, 8).map(e => {
-    const result = { id: e.id, name: e.name, description: e.description?.slice(0, 180), definition: e.file };
+    const result = { id: e.id, name: e.name, ...e.rank.result(), description: e.description?.slice(0, 180), definition: e.file };
     if (character) {
       const matchingPlaces = e.places.filter(p => p.rank);
       const places = (matchingPlaces.length ? matchingPlaces : e.places)
@@ -158,9 +151,11 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
       usageMatches: e.places.length, places: e.places.slice(0, 5) };
   });
   const resourceType = character ? 10002 : 1004;
-  const resources = catalog.resources.filter(r => r.type === resourceType && score(r.key))
-    .sort((a, b) => score(b.key) - score(a.key));
-  const assetMatches = resources.slice(0, 8).map(r => ({ key: r.key, source: fromAssets(r.file),
+  const resources = catalog.resources.filter(r => r.type === resourceType)
+    .map(r => ({ r, rank: rankAssetMatch(keywords, { key: r.key }) }))
+    .filter(({ rank }) => rank.score)
+    .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.r.key.localeCompare(b.r.key) || a.r.file.localeCompare(b.r.file));
+  const assetMatches = resources.slice(0, 8).map(({ r, rank }) => ({ key: r.key, ...rank.result(), source: fromAssets(r.file),
     preview: catalog.find(r.root, { Key: r.key, ReferenceType: r.type }) ?? null }));
   const missing: {key: string, target: {preview: Preview | null}}[] = [];
   for (const candidate of candidates) {

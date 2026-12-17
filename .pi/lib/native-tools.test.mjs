@@ -291,7 +291,41 @@ test("read-only data index finds tables, raw records, resource keys, and sample 
   assert.match((await get("resources", { query: "sample_head" })).content[0].text, /sample_head/);
   assert.match((await get("samples")).content[0].text, /ExtraUGCProject.*200.*ModuleForm\.txt/);
   await assert.rejects(get("record", { table: "..", id: "1" }), /INVALID_DATA_KEY:/);
-  assert.match((await get("record", { table: "Charator", id: "99" })).content[0].text, /^FAIL:.*\nNEXT:/);
+  assert.match((await get("record", { table: "Charator", id: "99" })).content[0].text, /^WARN:.*Charator.*99$/);
+  assert.match((await get("tables", { query: "absent" })).content[0].text, /^PASS: 0 of 0/);
+  assert.match((await get("ids", { table: "Charator", limit: 1 })).content[0].text, /^PASS: 1 of 2/);
+  assert.match((await get("ids", { table: "Missing" })).content[0].text, /^WARN:.*Missing$/);
+  assert.match((await get("resources", { table: "Charator", id: "99" })).content[0].text, /^WARN:.*99$/);
+  const config = join(f.assets, "InternalConfigure.txt");
+  f.put(config, '{"Key":"kept","Key":"unfinished');
+  assert.match((await get("resources")).content[0].text, /^PARTIAL:[\s\S]*kept\nNEXT:/);
+  rmSync(config);
+  assert.match((await get("resources")).content[0].text, /^FAIL:.*InternalConfigure.*\nNEXT:/);
+});
+
+test("inspect API distinguishes misses, partial coverage, unavailable DLLs and probe errors", async t => {
+  const { runAsync } = await jiti.import(join(root, ".pi", "lib", "proc.ts"));
+  const { stdout } = await runAsync("dotnet", ["--version"]).catch(() => ({ stdout: "" }));
+  const major = parseInt(stdout, 10);
+  if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const dir = join(f.cwd, "tools", "api-probe");
+  cpSync(join(root, "tools", "api-probe"), dir, { recursive: true, filter: path => !/[\\/](?:bin|obj)$/.test(path) });
+  const inspect = async args => (await call("inspect-game-api", f, { action: "search", target: "ApiProbe", ...args })).content[0].text;
+  await assert.rejects(inspect({ action: "members", target: "" }), /MISSING_API_TARGET/);
+  assert.match(await inspect({ dll: "Missing" }), /^FAIL:.*Missing.*\nNEXT:/);
+  cpSync(join(dir, "bin", "Release", "net" + major + ".0", "api-probe.dll"), f.marker);
+  assert.match(await inspect({ target: "MissingType" }), /^PASS:[\s\S]*0 match/);
+  assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*offset 9999, showing 0/);
+  assert.match(await inspect({ action: "members", target: "MissingType" }), /^WARN:[\s\S]*MissingType/);
+  assert.match(await inspect({ action: "il", member: "MissingMethod" }), /^WARN:[\s\S]*MissingMethod/);
+  f.put(join(dirname(f.marker), "Broken.dll"), "invalid");
+  for (const name of ["Missing", "Broken", "Absent*"]) {
+    assert.match(await inspect({ dll: "Assembly-CSharp," + name }), /^PARTIAL:[\s\S]*ApiProbe[\s\S]*\nNEXT:/);
+  }
+  await assert.rejects(inspect({ dll: "Broken" }), /PROBE_FAILED/);
+  assert.match(await inspect({ action: "members" }), /^PASS:[\s\S]*ApiProbe/);
 });
 
 test("macOS bundle layout and Steam manifest discovery use local evidence", async (t) => {

@@ -34,7 +34,7 @@ export function recordPath(assets: string, table: string, id?: string): string |
   return isFile(path) ? path : null;
 }
 
-export function resourceKeys(file: string): string[] {
+export function resourceKeys(file: string) {
   const source = readFileSync(file, "utf8");
   // Scan quoted tokens independently of opaque table structures.
   const quotes = /["“”]/g;
@@ -53,8 +53,9 @@ export function resourceKeys(file: string): string[] {
     }
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
+    return { keys: [...keys], complete: false };
   }
-  return [...keys];
+  return { keys: [...keys], complete: true };
 }
 
 export function samplePaths(assets: string): string[] {

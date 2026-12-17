@@ -41,7 +41,7 @@ static class ApiProbe
             missing.Add(key);
         }
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget" };
+            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes" };
         var unknown = opt.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0 || missing.Count > 0)
         {
@@ -98,9 +98,18 @@ static class ApiProbe
             if (v != null && !int.TryParse(v, out _))
             { Console.Error.WriteLine($"api-probe: --{k} needs an integer, got '{v}'"); return 2; }
         }
-        var dlls = ResolveDlls(managed, dllArg);
-        if (dlls.Count == 0) { Console.Error.WriteLine($"api-probe: no DLL matched '{dllArg}' under {managed}"); return 1; }
-        if (dllArg != "*" && !dllArg.Contains('*'))
+        // Extension only. Keep the standalone CLI's original exit codes.
+        bool detailed = Get(opt, "result-codes") == "detailed";
+        bool incomplete = false;
+        var unmatched = new List<string>();
+        var dlls = ResolveDlls(managed, dllArg, detailed ? unmatched : null);
+        if (dlls.Count == 0) { Console.Error.WriteLine($"api-probe: no DLL matched '{dllArg}' under {managed}"); return detailed ? 4 : 1; }
+        if (detailed && unmatched.Count > 0)
+        {
+            incomplete = true;
+            Console.Error.WriteLine($"api-probe: --dll matched nothing for: {string.Join(", ", unmatched)} (searched under {managed})");
+        }
+        else if (!detailed && !dllArg.Contains('*'))
         {
             // 只有**精确名**才做「有没有匹配到」的告警：通配（`Unity*.dll`）本来就可能匹配到好几个，
             // 用字面量去比会误报「matched nothing」。
@@ -126,9 +135,15 @@ static class ApiProbe
             catch (Exception ex)
             {
                 failedDlls++;
-                outLines.Add($"## {Path.GetFileName(dll)}\n# ERROR: {ex.Message}");
+                if (detailed) Console.Error.WriteLine($"{Path.GetFileName(dll)}: {ex.Message}");
+                else outLines.Add($"## {Path.GetFileName(dll)}\n# ERROR: {ex.Message}");
             }
         }
+        if (detailed && failedDlls == dlls.Count) return 1;
+        bool partial = detailed && (incomplete || failedDlls > 0);
+        bool missed = outLines.Count == 0 && action is not ("search" or "strings");
+        if (partial && outLines.Count == 0)
+            outLines.Add($"# No matches in {dlls.Count - failedDlls} successfully inspected DLL(s) for target='{target}' member='{member}'.");
         bool legalEmpty = false;
         if (outLines.Count == 0 && action is "search" or "strings")
         {
@@ -138,7 +153,7 @@ static class ApiProbe
         if (outLines.Count == 0)
         {
             // A1/A3：不再只是一句 "no result" —— 告诉它搜过哪些 DLL、类型可能在哪、能不能换个 --dll。
-            outLines.Add($"# ERROR: no result for target='{target}' member='{member}' in {dlls.Count} DLL(s)");
+            outLines.Add((detailed ? "# " : "# ERROR: ") + $"no result for target='{target}' member='{member}' in {dlls.Count} DLL(s)");
             outLines.Add($"#   searched: {string.Join(", ", dlls.Select(Path.GetFileName))}");
             var all = ResolveDlls(managed, "*");
             if (all.Count > dlls.Count)
@@ -157,6 +172,8 @@ static class ApiProbe
         Console.Write(text);
         if (!text.EndsWith("\n")) Console.WriteLine();
         // exit 1 = 参数合法但目标不存在 / 有 DLL 解析失败；0 = 成功（含「合法空结果」，那也有 # WARNING）
+        if (partial) return 5;
+        if (detailed && missed) return 3;
         if (failedDlls > 0) return 1;
         if (legalEmpty) return 0;
         return outLines.Count > 0 && outLines[0].StartsWith("# ERROR:") ? 1 : 0;
@@ -215,7 +232,7 @@ static class ApiProbe
         return n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n.Substring(0, n.Length - 4) : n;
     }
 
-    static List<string> ResolveDlls(string managed, string dllArg)
+    static List<string> ResolveDlls(string managed, string dllArg, List<string>? unmatched = null)
     {
         if (dllArg == "*")
         {
@@ -250,12 +267,15 @@ static class ApiProbe
                     n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n : n + ".dll")
                     .Replace(@"\*", ".*") + "$";
                 var re = new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int before = list.Count;
                 foreach (var f in all().OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                     if (re.IsMatch(Path.GetFileName(f))) list.Add(f);
+                if (list.Count == before) unmatched?.Add(n);
                 continue;
             }
             var p = Path.Combine(managed, n.EndsWith(".dll") ? n : n + ".dll");
             if (File.Exists(p)) list.Add(p);
+            else unmatched?.Add(n);
         }
         return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -437,6 +457,7 @@ static class ApiProbe
         const int cap = 500;
         var page = hits.Skip(offset).Take(cap).ToList();
         var outp = new List<string> { $"## {Path.GetFileName(dll)} - search '{target}'  ({hits.Count} match(es))" };
+        if (offset > 0) outp[0] += $" (offset {offset}, showing {page.Count})";
         outp.AddRange(page);
         int last = offset + page.Count;
         if (last < hits.Count)
@@ -545,6 +566,7 @@ static class ApiProbe
         const int cap = 500;
         var page = hits.Skip(offset).Take(cap).ToList();
         var outp = new List<string> { $"## {Path.GetFileName(dll)} - strings '{target}'  ({hits.Count} string(s))" };
+        if (offset > 0) outp[0] += $" (offset {offset}, showing {page.Count})";
         outp.AddRange(page);
         int last = offset + page.Count;
         if (last < hits.Count)

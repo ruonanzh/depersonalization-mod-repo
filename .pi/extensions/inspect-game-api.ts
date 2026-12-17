@@ -78,7 +78,7 @@ export default function (pi: ExtensionAPI) {
         return fail("PROBE_BUILD_FAILED", "could not build the inspection probe: " + diagnostic(error), "check the SDK and the tools/api-probe files, then retry inspect_game_api.");
       }
 
-      const args = [probeDll, "--managed", game.managedDir, "--action", action, "--dll", dll, "--limit", String(limit)];
+      const args = [probeDll, "--result-codes", "detailed", "--managed", game.managedDir, "--action", action, "--dll", dll, "--limit", String(limit)];
       if (target) args.push("--target", target);
       if (member) args.push("--member", member);
       if (offset !== undefined) args.push("--offset", String(offset));
@@ -93,7 +93,24 @@ export default function (pi: ExtensionAPI) {
         };
       } catch (error) {
         if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
-        return fail("PROBE_FAILED", "api-probe could not inspect " + dll + ": " + diagnostic(error), "verify the DLL name or run inspect_game_api action=search with a shorter type name.");
+        const { code, stdout = "" } = error as { code?: number | string; stdout?: string };
+        if (code === 3) {
+          return {
+            content: [{ type: "text" as const, text: boundedText("WARN: no match in " + dll + " (" + action + ").\n" + stdout.trimEnd()) }],
+            details: { ok: false, reason: "API_TARGET_NOT_FOUND" },
+          };
+        }
+        if (code === 4) {
+          return fail("DLL_NOT_FOUND", diagnostic(error), "verify the DLL name and the installed game build, then inspect the available DLL.");
+        }
+        if (code === 5) {
+          const text = "PARTIAL: incomplete DLL coverage (" + action + ").\n" + diagnostic(error) + "\n" + stdout.trimEnd();
+          return {
+            content: [{ type: "text" as const, text: boundedText(text, "NEXT: verify the missing or unreadable DLLs and inspect them separately.") }],
+            details: { ok: false, reason: "INCOMPLETE_DLL_COVERAGE", action, dll },
+          };
+        }
+        throw new Error("PROBE_FAILED: " + diagnostic(error));
       }
     },
   });

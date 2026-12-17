@@ -58,6 +58,13 @@ export function scoreAssetName(query: string, name: string) {
 
 export const assetPageSize = 10;
 
+// Apply once to a complete, score-descending group before slicing any page.
+export function filterRankedAssets<T extends { rank: AssetRank }>(ranked: T[]) {
+  const cutoff = ranked.findIndex(({ rank }, index) => index >= assetPageSize && rank.score < 50);
+  if (cutoff < 0) return { kept: ranked, filteredCount: 0 };
+  return { kept: ranked.slice(0, cutoff), filteredCount: ranked.length - cutoff };
+}
+
 type Keywords = string[] & { pinyin?: ReturnType<typeof pinyinMatcher> };
 
 // The game's table supplies the first reading of each character. Keep it and

@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AssetRank, assetKeywords, normalizeAssetName, rankAssetMatch, scoreAssetName } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, filterRankedAssets, normalizeAssetName, rankAssetMatch, scoreAssetName } from "../.pi/lib/asset-search.ts";
+
+test("ranked assets keep every score of 50 or more and only fill the first page with weaker hits", () => {
+  for (const [strong, weak, expected] of [
+    [0, 0, 0], [0, 4, 4], [0, 30, 10], [6, 30, 10], [9, 1, 10],
+    [10, 50, 10], [11, 1, 11], [15, 61, 15], [25, 0, 25],
+  ]) {
+    const ranked = Array.from({ length: strong + weak }, (_, id) => {
+      const rank = new AssetRank();
+      rank.score = id < strong ? 50 : 49;
+      return { id, rank };
+    });
+    const prefix = ranked.slice(0, expected);
+    const { kept, filteredCount } = filterRankedAssets(ranked);
+    assert.deepEqual(kept, prefix);
+    assert.equal(filteredCount, strong + weak - expected);
+    assert.equal(ranked.length, strong + weak);
+  }
+});
 
 test("asset names normalize width, separators, camel case and case", () => {
   assert.equal(normalizeAssetName("ＩｃｏｎItem－Key_12"), "icon item key 12");

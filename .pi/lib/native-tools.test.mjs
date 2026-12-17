@@ -417,6 +417,23 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
   assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
 });
 
+test("asset filter reports retained and removed counts to both text and structured callers", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path: f.gameDir});
+  for (let id = 1; id <= 13; id++) {
+    f.put(join(f.assets, "Game/Item", id + ".txt"), JSON.stringify({ Data: { value: {
+      ItemId: id, ItemName: { InputText: id <= 11 ? "小刀" : "纸" }, ItemDes: { InputText: "刀" },
+    } } }));
+  }
+  for (const [page, shown, hasMore] of [[1,10,true], [2,1,false], [3,0,false]]) {
+    const result = await call("find-game-asset", f, {kind:"item", keywords:["刀"], page});
+    for (const data of [result.structuredContent, JSON.parse(result.content[0].text.split("\n")[1])]) {
+      assert.deepEqual([data.total, data.definitionMatches, data.filteredCount, data.resourceFilteredCount], [11,11,2,0]);
+      assert.deepEqual([data.shown, data.hasMore, data.candidates.length], [shown,hasMore,shown]);
+    }
+  }
+});
+
 test("asset worker receives verified pinyin, pages by ten and falls back if the table is stale", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path: f.gameDir});
@@ -482,6 +499,8 @@ test("asset extension reads all three kinds and reports a missing game or unread
   const room = await query("room");
   assert.equal(room.structuredContent.stage, "candidates");
   assert.equal(room.structuredContent.total, 1);
+  assert.equal(room.structuredContent.filteredCount, 0);
+  assert.match(room.content[0].text, /"filteredCount":0/);
   assert.equal(room.structuredContent.hasMore, false);
   assert.equal(room.structuredContent.preview, undefined);
   const candidate = room.structuredContent.rooms[0];

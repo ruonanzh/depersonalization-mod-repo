@@ -141,6 +141,43 @@ test("Han keywords match pinyin on room objects, character names and item resour
   }
 });
 
+test("dynamic filtering keeps all strong items but only fills the first resource page", async t => {
+  const { assets, project, write } = fixture(t);
+  const table = new Map([["刀", "DAO"]]);
+  for (let id = 1; id <= 15; id++) {
+    write(join(assets, "Game/Item/" + id + ".txt"), { Data: { value: {
+      ItemId: id, ItemName: { InputText: id <= 11 ? "短刀" + id : "daolu" + id },
+    } } });
+    const key = (id <= 3 ? "knife_dao_" : "daolu") + id;
+    write(join(project, "Texture/Item/" + key + ".txt.rtview"), Buffer.from("no preview"));
+  }
+  const first = await findCharacterItem(assets, "item", ["刀"], 1, table);
+  assert.equal(first.definitionMatches, 11);
+  assert.deepEqual([first.total, first.filteredCount, first.shown, first.hasMore], [11, 4, 10, true]);
+  assert.deepEqual([first.resourceMatches, first.resourceFilteredCount, first.resourceShown], [10, 5, 10]);
+  assert.deepEqual(first.assetMatches.map(r => r.score), [65, 65, 65, 40, 40, 40, 40, 40, 40, 40]);
+  const last = await findCharacterItem(assets, "item", ["刀"], 2, table);
+  assert.deepEqual(last.candidates.map(c => c.id), [11]);
+  assert.deepEqual([last.resourceShown, last.hasMore, last.filteredCount, last.resourceFilteredCount], [0, false, 4, 5]);
+});
+
+test("dynamic filtering drops weak room objects once ten strong rooms exist", async t => {
+  const { assets, write } = fixture(t);
+  const table = new Map([["刀", "DAO"]]);
+  for (let id = 1; id <= 14; id++) {
+    write(join(assets, "GameModules/M/Room/R" + id + ".txt"), {
+      Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "R" + id } },
+      Design: { value: { name: id <= 4 ? "daolu" : "短刀" } },
+    });
+  }
+  const first = await searchRoomPage(assets, ["刀"], 1, table);
+  assert.equal(first.total, 10);
+  assert.deepEqual([first.filteredCount, first.hasMore, first.shown], [4, false, 10]);
+  assert.ok(first.rooms.every(r => r.score === 76));
+  const past = await searchRoomPage(assets, ["刀"], 2, table);
+  assert.deepEqual([past.total, past.shown, past.filteredCount, past.hasMore], [10, 0, 4, false]);
+});
+
 test("item rank weights description and keeps numeric IDs exact", async t => {
   const { assets, run, write } = fixture(t);
   for (const [id, name] of [[1002,"刀"],[1003,"小刀"],[10020,"物品"]]) {

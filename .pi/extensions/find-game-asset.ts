@@ -18,6 +18,8 @@ type Matches = {
   stage?: "candidates" | "detail";
   page?: number;
   total?: number;
+  filteredCount?: number;
+  resourceFilteredCount?: number;
   shown?: number;
   resourceShown?: number;
   hasMore?: boolean;
@@ -58,6 +60,8 @@ export default function (pi: ExtensionAPI) {
         stage: Type.Optional(Type.Union([Type.Literal("candidates"), Type.Literal("detail")])),
         page: Type.Optional(Type.Integer()),
         total: Type.Optional(Type.Integer()),
+        filteredCount: Type.Optional(Type.Integer()),
+        resourceFilteredCount: Type.Optional(Type.Integer()),
         shown: Type.Optional(Type.Integer()),
         resourceShown: Type.Optional(Type.Integer()),
         hasMore: Type.Optional(Type.Boolean()),
@@ -153,6 +157,7 @@ export default function (pi: ExtensionAPI) {
                   stage: result.stage,
                   page: result.page,
                   total: result.total,
+                  filteredCount: result.filteredCount,
                   shown: result.shown,
                   hasMore: result.hasMore,
                   rooms: result.rooms,
@@ -185,6 +190,7 @@ export default function (pi: ExtensionAPI) {
                   ? {
                       page: result.page,
                       total: result.total,
+                      filteredCount: result.filteredCount,
                       shown: result.shown,
                       hasMore: result.hasMore,
                       partialSources: result.partialSources,
@@ -195,6 +201,9 @@ export default function (pi: ExtensionAPI) {
             : {
                 candidates: result.candidates ?? [],
                 page: result.page,
+                total: result.total,
+                filteredCount: result.filteredCount,
+                resourceFilteredCount: result.resourceFilteredCount,
                 shown: result.shown,
                 resourceShown: result.resourceShown,
                 hasMore: result.hasMore,

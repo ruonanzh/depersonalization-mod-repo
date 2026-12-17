@@ -7,7 +7,7 @@ import { parseEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
 import { roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
-import { AssetRank, assetKeywords, assetPageSize, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetPageSize, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type Source = ReturnType<typeof roomFiles>[number];
 type Data = Record<string, any>;
@@ -231,7 +231,7 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
 
 export async function searchRoomPage(assets: string, terms: string[], page: number, table?: Map<string, string>) {
   const index = await roomIndex(assets);
-  const ranked = choices(assets, index, terms, table)
+  const rankedRooms = choices(assets, index, terms, table)
     .filter(({ rank }) => rank.score)
     .sort(
       (a, b) =>
@@ -241,6 +241,7 @@ export async function searchRoomPage(assets: string, terms: string[], page: numb
         a.choice.branch - b.choice.branch ||
         a.choice.roomId.localeCompare(b.choice.roomId),
     );
+  const { kept: ranked, filteredCount } = filterRankedAssets(rankedRooms);
   const from = (page - 1) * roomPageSize;
   const rooms = ranked.slice(from, from + roomPageSize).map(({ choice: c, hits, rank, summaryOnly }) => ({
     roomId: c.roomId,
@@ -256,6 +257,7 @@ export async function searchRoomPage(assets: string, terms: string[], page: numb
     stage: "candidates",
     page,
     total: ranked.length,
+    filteredCount,
     shown: rooms.length,
     hasMore: from + rooms.length < ranked.length,
     rooms,

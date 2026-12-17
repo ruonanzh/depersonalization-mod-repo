@@ -8,7 +8,7 @@ import { candidateSheet } from "./candidate-sheet.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
 import type { Preview } from "./asset-previews.ts";
-import { AssetRank, assetKeywords, assetPageSize, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetPageSize, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type ItemUse = { key: number, kind?: string, via?: string, node?: string, path: string };
 
@@ -133,8 +133,9 @@ export async function findCharacterItem(
     return { key, config: config?.file, idleFrame: config?.idle?.Key, preview: image ?? null };
   }
 
-  const ordered = [...entries.values()].filter(e => e.rank.score).sort((a, b) =>
+  const rankedEntries = [...entries.values()].filter(e => e.rank.score).sort((a, b) =>
     AssetRank.compare(a.rank, b.rank) || a.id - b.id || (a.file ?? a.root).localeCompare(b.file ?? b.root));
+  const { kept: ordered, filteredCount } = filterRankedAssets(rankedEntries);
   const from = (page - 1) * assetPageSize;
   const end = from + assetPageSize;
   const candidates = ordered.slice(from, end).map(e => {
@@ -155,10 +156,11 @@ export async function findCharacterItem(
       usageMatches: e.places.length, places: e.places.slice(0, 5) };
   });
   const resourceType = character ? 10002 : 1004;
-  const resources = catalog.resources.filter(r => r.type === resourceType)
+  const rankedResources = catalog.resources.filter(r => r.type === resourceType)
     .map(r => ({ r, rank: rankAssetMatch(keywords, { key: r.key }) }))
     .filter(({ rank }) => rank.score)
     .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.r.key.localeCompare(b.r.key) || a.r.file.localeCompare(b.r.file));
+  const { kept: resources, filteredCount: resourceFilteredCount } = filterRankedAssets(rankedResources);
   const assetMatches = resources.slice(from, end).map(({ r, rank }) => ({ key: r.key, ...rank.result(), source: fromAssets(r.file),
     preview: catalog.find(r.root, { Key: r.key, ReferenceType: r.type }) ?? null }));
   const missing: {key: string, target: {preview: Preview | null}}[] = [];
@@ -173,6 +175,7 @@ export async function findCharacterItem(
   }
   await fillGamePreviews(assets, missing, unreadable);
   return { source: assets, kind, page, shown: candidates.length, resourceShown: assetMatches.length,
+    total: ordered.length, filteredCount, resourceFilteredCount,
     hasMore: end < ordered.length || end < resources.length, definitionMatches: ordered.length, candidates,
     resourceMatches: resources.length, assetMatches, unreadable, ...await candidateSheet(candidates, assetMatches, kind) };
 }

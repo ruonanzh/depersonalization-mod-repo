@@ -81,7 +81,7 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   assert.equal(await check(), true);
   const dependency = join(origin, ".pi", "lib", "game-paths.ts");
   const original = readFileSync(dependency, "utf8");
-  const changed = original.replace('"Assembly-CSharp.dll"', '"Fixture-Missing.dll"');
+  const changed = original.replace('join(streamingAssets, "Game")', 'join(streamingAssets, "Fixture-Missing")');
   assert.notEqual(original, changed);
   for (const [source, expected] of [[changed, false], [original, true]]) {
     writeFileSync(dependency, source);

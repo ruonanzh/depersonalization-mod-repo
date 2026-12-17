@@ -225,10 +225,14 @@ static class ApiProbe
 
     static string Get(Dictionary<string, string> o, string k) => o.TryGetValue(k, out var v) ? v : null;
 
-    /// 只去掉末尾的 `.dll`，保留程序集名称本身的点。
+    static string LogicalName(string path) =>
+        path.EndsWith(".dll.bytes", StringComparison.OrdinalIgnoreCase) ? path[..^6] : path;
+
+    static IEnumerable<string> Assemblies(string dir) => Directory.EnumerateFiles(dir)
+        .Where(path => LogicalName(path).EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
     static string DllStem(string x)
     {
-        var n = Path.GetFileName(x);
+        var n = LogicalName(Path.GetFileName(x));
         return n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? n.Substring(0, n.Length - 4) : n;
     }
 
@@ -238,7 +242,7 @@ static class ApiProbe
         {
             try
             {
-                return Directory.GetFiles(managed, "*.dll")
+                return Assemblies(managed)
                     .Where(p => !IsFrameworkDll(p))
                     .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                     .ToList();
@@ -252,12 +256,12 @@ static class ApiProbe
         var list = new List<string>();
         var all = (Func<List<string>>)(() =>
         {
-            try { return Directory.GetFiles(managed, "*.dll").ToList(); }
+            try { return Assemblies(managed).ToList(); }
             catch { return new List<string>(); }
         });
         foreach (var raw in dllArg.Split(','))
         {
-            var n = raw.Trim();
+            var n = LogicalName(raw.Trim());
             if (n.Length == 0) continue;
             if (n.Contains('*'))
             {
@@ -269,11 +273,12 @@ static class ApiProbe
                 var re = new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 int before = list.Count;
                 foreach (var f in all().OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    if (re.IsMatch(Path.GetFileName(f))) list.Add(f);
+                    if (re.IsMatch(LogicalName(Path.GetFileName(f)))) list.Add(f);
                 if (list.Count == before) unmatched?.Add(n);
                 continue;
             }
             var p = Path.Combine(managed, n.EndsWith(".dll") ? n : n + ".dll");
+            if (raw.Trim().EndsWith(".dll.bytes", StringComparison.OrdinalIgnoreCase) || !File.Exists(p)) p += ".bytes";
             if (File.Exists(p)) list.Add(p);
             else unmatched?.Add(n);
         }

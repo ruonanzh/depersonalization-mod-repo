@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { join } from "node:path";
-import { GAME_SENTINEL } from "../lib/game-paths";
+import { appIdFor, GAME_SENTINEL, manifestForGame, readModRepoConfig } from "../lib/game-paths";
 import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
 import { probeUpToDate } from "../lib/probe";
 import { runAsync, serialize } from "../lib/proc";
@@ -26,7 +26,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_api",
     label: "Inspect Game API",
-    description: "Read Depersonalization's Mono assemblies for types, members, C# or IL, and string literals. The vendored probe may build under tools/api-probe. It reads assembly files without executing the inspected code.",
+    description: "Read Depersonalization's managed assemblies from Mono or HotfixBaseline/pc for types, members, C# or IL, and string literals. The vendored probe may build under tools/api-probe. It reads assembly files without executing the inspected code.",
     promptSnippet: "Inspect managed game types and code with the read-only Mono probe",
     promptGuidelines: [
       "Use inspect_game_api to check game code when inspect_game_data does not answer the question.",
@@ -36,21 +36,27 @@ export default function (pi: ExtensionAPI) {
       action: Type.Union([Type.Literal("search"), Type.Literal("members"), Type.Literal("decompile"), Type.Literal("il"), Type.Literal("strings")]),
       target: Type.Optional(Type.String({ description: "Type name for members, decompile, or il. Substring for search or strings." })),
       member: Type.Optional(Type.String({ description: "Method or field name for decompile or il." })),
-      dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. Defaults to Assembly-CSharp." })),
+      dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. Defaults to all baseline assemblies on hotfix builds and Assembly-CSharp on Mono." })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000, description: "Maximum probe output lines (default 2000)." })),
       offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 2147483647, description: "Number of search or strings matches to skip." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
-      const { action, target, member, dll = DEFAULT_DLL, limit = 2000, offset } = params;
+      const { action, target, member, limit = 2000, offset } = params;
       if (["members", "decompile", "il"].includes(action) && !target?.trim()) {
         throw new Error("MISSING_API_TARGET: Pass a game type name, or find it with action=search.");
       }
-      if ([target, member, dll].some((value) => value !== undefined && (!value.trim() || value.startsWith("--") || value.includes("\0")))) {
+      if ([target, member, params.dll].some((value) => value !== undefined && (!value.trim() || value.startsWith("--") || value.includes("\0")))) {
         throw new Error("INVALID_API_PARAMETER: Pass a non-empty type, member, or DLL value.");
       }
       const game = recordedGame(ctx.cwd);
       if (!game.ok) return fail("GAME_DIRECTORY_NOT_FOUND", game.reason, GAME_PATH_NEXT);
 
+      if (game.codeSource === "unavailable") {
+        return fail("DLL_NOT_FOUND", "no managed assemblies in HotfixBaseline/pc or Managed.", "verify the installed game files and check whether this build ships managed assemblies.");
+      }
+      const dll = params.dll ?? (game.codeSource === "hotfix" ? "*" : DEFAULT_DLL);
+      const build = manifestForGame(game.gameDir, appIdFor(readModRepoConfig(ctx.cwd)))?.buildId;
+      const source = (build ? "Build: " + build + "\n" : "") + "Source: " + game.managedDir;
       const probeDir = join(ctx.cwd, "tools", "api-probe");
       let sdkMajor: number;
       try {
@@ -84,7 +90,7 @@ export default function (pi: ExtensionAPI) {
       if (offset !== undefined) args.push("--offset", String(offset));
       try {
         const { stderr, stdout } = await runAsync(DOTNET, args, { cwd: ctx.cwd, signal });
-        const text = ["PASS: inspected " + dll + " (" + action + ")."];
+        const text = ["PASS: inspected " + dll + " (" + action + ").", source];
         if (stderr.trim()) text.push("WARN: " + stderr.trim());
         if (stdout.trim()) text.push(stdout.trimEnd());
         return {
@@ -96,7 +102,7 @@ export default function (pi: ExtensionAPI) {
         const { code, stdout = "" } = error as { code?: number | string; stdout?: string };
         if (code === 3) {
           return {
-            content: [{ type: "text" as const, text: boundedText("WARN: no match in " + dll + " (" + action + ").\n" + stdout.trimEnd()) }],
+            content: [{ type: "text" as const, text: boundedText("WARN: no match in " + dll + " (" + action + ").\n" + source + "\n" + stdout.trimEnd()) }],
             details: { ok: false, reason: "API_TARGET_NOT_FOUND" },
           };
         }
@@ -104,7 +110,7 @@ export default function (pi: ExtensionAPI) {
           return fail("DLL_NOT_FOUND", diagnostic(error), "verify the DLL name and the installed game build, then inspect the available DLL.");
         }
         if (code === 5) {
-          const text = "PARTIAL: incomplete DLL coverage (" + action + ").\n" + diagnostic(error) + "\n" + stdout.trimEnd();
+          const text = "PARTIAL: incomplete DLL coverage (" + action + ").\n" + source + "\n" + diagnostic(error) + "\n" + stdout.trimEnd();
           return {
             content: [{ type: "text" as const, text: boundedText(text, "NEXT: verify the missing or unreadable DLLs and inspect them separately.") }],
             details: { ok: false, reason: "INCOMPLETE_DLL_COVERAGE", action, dll },

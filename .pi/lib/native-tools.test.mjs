@@ -168,7 +168,7 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   await assert.rejects(run({ candidate: "external/candidate.txt" }), /INVALID_ES3_PATH/);
 });
 
-test("path state is idempotent and read-only checks see a removed and restored marker", async (t) => {
+test("path checks are read-only and data stays available without code", async (t) => {
   const f = fixture(t);
   f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir, modInstallDir: f.workshopDir, runtime: { saved: true } }));
   const setup = await call("try-set-game-dir", f);
@@ -187,8 +187,13 @@ test("path state is idempotent and read-only checks see a removed and restored m
   assert.equal(checked.details.modInstallDir, f.modInstallDir);
   assert.ok(checked.content[0].text.includes("modInstallDir: " + f.modInstallDir));
   renameSync(f.marker, f.marker + ".bak");
+  assert.equal((await check()).details.ok, true);
+  assert.match((await call("inspect-game-data", f, { action: "tables" })).content[0].text, /^PASS:/);
+  assert.match((await call("inspect-game-api", f, { action: "search" })).content[0].text, /^FAIL:.*\nNEXT:/);
+  renameSync(join(f.assets, "Game"), join(f.assets, "Game.bak"));
   const missing = await check();
-  assert.match(missing.content[0].text, /FAIL:.*Assembly-CSharp.dll/s);
+  assert.match(missing.content[0].text, /FAIL:.*StreamingAssets.*Game/s);
+  renameSync(join(f.assets, "Game.bak"), join(f.assets, "Game"));
   assert.match(missing.content[0].text, /NEXT:.*try_set_game_dir/s);
   renameSync(f.marker + ".bak", f.marker);
   assert.equal((await check()).details.ok, true);
@@ -326,6 +331,16 @@ test("inspect API distinguishes misses, partial coverage, unavailable DLLs and p
   }
   await assert.rejects(inspect({ dll: "Broken" }), /PROBE_FAILED/);
   assert.match(await inspect({ action: "members" }), /^PASS:[\s\S]*ApiProbe/);
+  const pc = join(f.assets, "HotfixBaseline", "pc");
+  mkdirSync(pc, { recursive: true });
+  const baseline = join(pc, "Project.Scripts.Runtime.dll.bytes");
+  renameSync(f.marker, baseline);
+  for (const dll of [undefined, "Project.Scripts.Runtime", "Project.Scripts.Runtime.dll", "Project.*", baseline]) {
+    assert.match(await inspect({ dll }), /^PASS:[\s\S]*HotfixBaseline[\s\S]*Project\.Scripts\.Runtime\.dll\.bytes[\s\S]*ApiProbe/);
+  }
+  assert.match(await inspect({ dll: "Project.Scripts.Runtime,Missing" }), /^PARTIAL:[\s\S]*ApiProbe[\s\S]*NEXT:/);
+  renameSync(baseline, f.marker);
+  assert.match(await inspect({}), /^PASS: inspected Assembly-CSharp /);
 });
 
 test("macOS bundle layout and Steam manifest discovery use local evidence", async (t) => {
@@ -357,7 +372,7 @@ test("macOS bundle layout and Steam manifest discovery use local evidence", asyn
   assert.equal(paths.checkGameDir(f.gameDir, f.config, "mac").ok, false);
 });
 
-test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL_LIVE !== "1" }, async (t) => {
+test("optional live Steam and managed API verification", { skip: process.env.DEPERSONAL_LIVE !== "1" }, async (t) => {
   const f = fixture(t, false);
   f.put(join(f.cwd, "mod-repo.json"), readFileSync(join(root, "mod-repo.json")));
   const found = await call("try-set-game-dir", f);
@@ -379,6 +394,21 @@ test("optional live Steam and Mono verification", { skip: process.env.DEPERSONAL
   assert.equal(method.details.ok, true, method.content[0].text);
   assert.match(method.content[0].text, /OpenProject/);
   t.diagnostic("Verified members of CreatorProjectManager and decompiled OpenProject.");
+  const api = async args => (await tool.execute("test", args, undefined, undefined, { cwd: f.cwd })).content[0].text;
+  for (const action of ["search", "strings", "il"]) {
+    const text = await api({ action, target: "CreatorProjectManager", member: action === "il" ? "OpenProject" : undefined });
+    assert.match(text, /^PASS:[\s\S]*CreatorProjectManager/);
+    if (action === "il") assert.match(text, /IL_0000/);
+    t.diagnostic(action + " " + text.split("\n").slice(0, 4).join(" "));
+  }
+  assert.match(await api({ action: "members", target: "AbsentFixtureType12345" }), /^WARN:/);
+  const inspectData = async args => (await call("inspect-game-data", f, args)).content[0].text;
+  for (const action of ["tables", "ids", "resources", "samples"]) {
+    const text = await inspectData({ action, table: action === "ids" ? "CharacterCreation" : undefined, limit: 3 });
+    t.diagnostic(action + " " + text.split("\n")[0]);
+    assert.match(text, /^PASS: [1-9]/);
+  }
+  assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
 });
 
 test("asset extension reads all three kinds and reports a missing game or unreadable record", async t => {

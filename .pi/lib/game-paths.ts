@@ -25,6 +25,7 @@ export interface RuntimeState {
 export interface GamePaths {
   gameDir: string;
   managedDir: string;
+  codeSource: "hotfix" | "mono" | "unavailable";
   streamingAssets: string;
   modInstallDir: string;
 }
@@ -117,17 +118,19 @@ export function checkGameDir(dir: string | null | undefined, cfg: ModRepoConfig,
       const result = checkData(bundle, join(contents, "Resources", "Data"), cfg, platform);
       if (result.ok) return result;
     }
-    return { ok: false, path, reason: "could not find the game's app bundle with Contents/Resources/Data/Managed/" + GAME_SENTINEL + " and StreamingAssets/Game under " + path };
+    return { ok: false, path, reason: "could not find the game's app bundle with Contents/Resources/Data/StreamingAssets/Game under " + path };
   }
   const reason = platform === "mac" ? "missing directory " + path : "unsupported platform: " + platform;
   return { ok: false, path, reason };
 }
 
 function checkData(gameDir: string, dataDir: string, cfg: ModRepoConfig, platform: string): GameVerdict {
-  const managedDir = join(dataDir, "Managed");
   const streamingAssets = join(dataDir, "StreamingAssets");
-  const marker = join(managedDir, GAME_SENTINEL);
-  if (!isFile(marker)) return { ok: false, path: gameDir, reason: "missing " + marker };
+  const baseline = join(streamingAssets, "HotfixBaseline", "pc");
+  const mono = join(dataDir, "Managed");
+  const hotfix = isDirectory(baseline) && readdirSync(baseline).some(name => /\.dll\.bytes$/i.test(name));
+  const managedDir = hotfix ? baseline : mono;
+  const codeSource = hotfix ? "hotfix" : isFile(join(mono, GAME_SENTINEL)) ? "mono" : "unavailable";
   const tables = join(streamingAssets, "Game");
   if (!isDirectory(tables)) return { ok: false, path: gameDir, reason: "missing " + tables };
   const target = cfg.modInstall;
@@ -136,7 +139,7 @@ function checkData(gameDir: string, dataDir: string, cfg: ModRepoConfig, platfor
   if (target?.relativeTo !== "gameDir" || typeof relative !== "string" || isAbsolute(relative) || resolve(gameDir, relative) !== modInstallDir) {
     throw new Error("INVALID_WORKSPACE_CONFIG: modInstall must resolve to StreamingAssets/ExtraUGCProject. Update the game workspace.");
   }
-  return { ok: true, path: gameDir, gameDir, managedDir, streamingAssets, modInstallDir };
+  return { ok: true, path: gameDir, gameDir, managedDir, codeSource, streamingAssets, modInstallDir };
 }
 
 function installRootFor(gameDir: string): string {

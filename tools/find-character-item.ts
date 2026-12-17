@@ -8,11 +8,13 @@ import { candidateSheet } from "./candidate-sheet.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
 import type { Preview } from "./asset-previews.ts";
-import { AssetRank, assetKeywords, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetPageSize, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type ItemUse = { key: number, kind?: string, via?: string, node?: string, path: string };
 
-export async function findCharacterItem(assets: string, kind: "character" | "item", terms: string[]) {
+export async function findCharacterItem(
+  assets: string, kind: "character" | "item", terms: string[], page = 1, table?: Map<string, string>,
+) {
   const character = kind === "character";
   const roots = shippedConfigs(assets);
   const fromAssets = file => relative(assets, file);
@@ -23,7 +25,7 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     if (!result) unreadable.push(fromAssets(file));
     return result;
   }
-  const keywords = assetKeywords(terms);
+  const keywords = assetKeywords(terms, table);
   const catalog = previewCatalog(roots, read);
   const entries = new Map();
   function record(root, id) {
@@ -133,7 +135,9 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
 
   const ordered = [...entries.values()].filter(e => e.rank.score).sort((a, b) =>
     AssetRank.compare(a.rank, b.rank) || a.id - b.id || (a.file ?? a.root).localeCompare(b.file ?? b.root));
-  const candidates = ordered.slice(0, 8).map(e => {
+  const from = (page - 1) * assetPageSize;
+  const end = from + assetPageSize;
+  const candidates = ordered.slice(from, end).map(e => {
     const result = { id: e.id, name: e.name, ...e.rank.result(), description: e.description?.slice(0, 180), definition: e.file };
     if (character) {
       const matchingPlaces = e.places.filter(p => p.rank);
@@ -155,7 +159,7 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     .map(r => ({ r, rank: rankAssetMatch(keywords, { key: r.key }) }))
     .filter(({ rank }) => rank.score)
     .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.r.key.localeCompare(b.r.key) || a.r.file.localeCompare(b.r.file));
-  const assetMatches = resources.slice(0, 8).map(({ r, rank }) => ({ key: r.key, ...rank.result(), source: fromAssets(r.file),
+  const assetMatches = resources.slice(from, end).map(({ r, rank }) => ({ key: r.key, ...rank.result(), source: fromAssets(r.file),
     preview: catalog.find(r.root, { Key: r.key, ReferenceType: r.type }) ?? null }));
   const missing: {key: string, target: {preview: Preview | null}}[] = [];
   for (const candidate of candidates) {
@@ -168,6 +172,7 @@ export async function findCharacterItem(assets: string, kind: "character" | "ite
     }
   }
   await fillGamePreviews(assets, missing, unreadable);
-  return { source: assets, kind, definitionMatches: ordered.length, candidates,
+  return { source: assets, kind, page, shown: candidates.length, resourceShown: assetMatches.length,
+    hasMore: end < ordered.length || end < resources.length, definitionMatches: ordered.length, candidates,
     resourceMatches: resources.length, assetMatches, unreadable, ...await candidateSheet(candidates, assetMatches, kind) };
 }

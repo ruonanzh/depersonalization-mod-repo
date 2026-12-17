@@ -11,12 +11,15 @@ const rankedRows = Type.Array(Type.Object({
   score: Type.Integer({ minimum: 1, maximum: 100 }),
   matchedFields: Type.Array(Type.String()),
   matchedKeywords: Type.Array(Type.String()),
+  matchType: Type.Optional(Type.Literal("pinyin")),
+  matchedPinyin: Type.Optional(Type.String()),
 }, { additionalProperties: true }));
 type Matches = {
   stage?: "candidates" | "detail";
   page?: number;
   total?: number;
   shown?: number;
+  resourceShown?: number;
   hasMore?: boolean;
   partialSources?: string[];
   unreadable: string[];
@@ -38,7 +41,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Keyword searches rank candidates by relevance and return matching records and previews. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Search rooms by keywords and page. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+      "Find exploration rooms, scene objects, character models, or inventory item icons in original game data and bundled projects. Keyword searches rank candidates by relevance and return matching records and previews. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Search by keywords and page. Each page returns up to 10 rooms, or up to 10 records and 10 resources. Check hasMore before continuing. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
     promptGuidelines: [
       "Use find_game_asset scores and matched fields to compare candidates. Verify the selected asset against its name, source, and preview before using it.",
     ],
@@ -56,6 +59,7 @@ export default function (pi: ExtensionAPI) {
         page: Type.Optional(Type.Integer()),
         total: Type.Optional(Type.Integer()),
         shown: Type.Optional(Type.Integer()),
+        resourceShown: Type.Optional(Type.Integer()),
         hasMore: Type.Optional(Type.Boolean()),
         partialSources: Type.Optional(Type.Array(Type.String())),
         unreadable: Type.Optional(Type.Array(Type.String())),
@@ -90,8 +94,8 @@ export default function (pi: ExtensionAPI) {
       const terms = (keywords ?? []).map((word) => word.trim()).filter(Boolean);
       if (roomId !== undefined && (kind !== "room" || keywords !== undefined || !/^[a-f0-9]{24}$/.test(roomId)))
         throw new Error("INVALID_ROOM_ID: Pass kind room and one roomId from a search.");
-      if (page !== undefined && (kind !== "room" || roomId || !Number.isSafeInteger(page) || page < 1))
-        throw new Error("INVALID_PAGE: Use a positive page number with room keywords.");
+      if (page !== undefined && (roomId || !Number.isSafeInteger(page) || page < 1))
+        throw new Error("INVALID_PAGE: Use a positive page number with keywords.");
       if (!roomId && !terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
       const game = recordedGame(ctx.cwd);
       if (!game.ok)
@@ -101,7 +105,7 @@ export default function (pi: ExtensionAPI) {
         };
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
       const { roomRecords, roomStructure, ...result } = await runAssetWorker<Matches>(
-        { assets: game.streamingAssets, kind, keywords: terms, roomId, page },
+        { assets: game.streamingAssets, managedDir: game.managedDir, kind, keywords: terms, roomId, page },
         signal,
       );
       const partial = result.unreadable.length > 0 || !!result.missing?.length;
@@ -190,6 +194,10 @@ export default function (pi: ExtensionAPI) {
               }
             : {
                 candidates: result.candidates ?? [],
+                page: result.page,
+                shown: result.shown,
+                resourceShown: result.resourceShown,
+                hasMore: result.hasMore,
                 assetMatches: result.assetMatches ?? [],
                 previews: result.previews ?? [],
                 definitionMatches: result.definitionMatches,

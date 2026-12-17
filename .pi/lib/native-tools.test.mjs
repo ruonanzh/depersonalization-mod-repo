@@ -417,6 +417,35 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
   assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
 });
 
+test("asset worker receives verified pinyin, pages by ten and falls back if the table is stale", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path: f.gameDir});
+  const { createHash } = await import("node:crypto");
+  const dll = join(dirname(f.marker), "PinYinConverterCore.dll");
+  const file = join(f.cwd, "table.txt");
+  const old = process.env.DEPERSONAL_PINYIN_TABLE;
+  t.after(() => {
+    if (old === undefined) delete process.env.DEPERSONAL_PINYIN_TABLE;
+    else process.env.DEPERSONAL_PINYIN_TABLE = old;
+  });
+  f.put(dll, "test");
+  f.put(file, "sha256=" + createHash("sha256").update("test").digest("hex") + "\nbytes=4\nYI:医\nSHENG:生\n");
+  process.env.DEPERSONAL_PINYIN_TABLE = file;
+  for (let id=1; id<=11; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
+    JSON.stringify({Data:{value:{ItemId:id,ItemName:{InputText:"Model_YiSheng_"+id}}}}));
+  const lookup = (word,page) => call("find-game-asset",f,{kind:"item",keywords:[word],page});
+  const first = (await lookup("医生",1)).structuredContent;
+  assert.deepEqual([first.definitionMatches,first.shown,first.resourceShown,first.hasMore],[11,10,0,true]);
+  const last = (await lookup("医生",2)).structuredContent;
+  assert.deepEqual([last.page,last.shown,last.hasMore,last.candidates[0].id],[2,1,false,11]);
+  assert.equal(last.candidates[0].matchedPinyin,"yisheng");
+  assert.equal(last.candidates[0].matchType,"pinyin");
+  await assert.rejects(lookup("医生",0),/INVALID_PAGE/);
+  f.put(dll,"changed");
+  assert.equal((await lookup("医生",1)).structuredContent.definitionMatches,0);
+  assert.equal((await lookup("Model_YiSheng_1",1)).structuredContent.candidates[0].score,100);
+});
+
 test("asset extension reads all three kinds and reports a missing game or unreadable record", async t => {
   const f = fixture(t);
   const query = kind => call("find-game-asset", f, {kind, keywords: ["sample"]});

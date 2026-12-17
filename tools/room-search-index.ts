@@ -7,7 +7,7 @@ import { parseEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
 import { roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
-import { AssetRank, assetKeywords, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetPageSize, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type Source = ReturnType<typeof roomFiles>[number];
 type Data = Record<string, any>;
@@ -20,7 +20,7 @@ type Entry = Source & {
   incomplete?: boolean;
 };
 type Index = { entries: Entry[]; unreadable: string[]; partialSources: string[] };
-export const roomPageSize = 8;
+export const roomPageSize = assetPageSize;
 const maxFullIndexBytes = 128 * 1024;
 export const maxDetailBytes = 16 * 1024 * 1024;
 const maxLine = 512 * 1024;
@@ -199,17 +199,9 @@ export async function roomIndex(assets: string): Promise<Index> {
   return index;
 }
 
-function choices(assets: string, index: Index, terms: string[] = []) {
+function choices(assets: string, index: Index, terms: string[] = [], table?: Map<string, string>) {
   const templates = new Map(index.entries.filter((e) => e.template).map((e) => [e.root + ":" + e.key, e]));
-  const keywords = assetKeywords(terms);
-  // A pure Han keyword requires a literal substring after width normalization.
-  // Skip unrelated scene objects before allocating and scoring field records.
-  const literal = keywords.every(term => /^\p{Script=Han}+$/u.test(term));
-  function possibleHit(object: string) {
-    if (!literal) return true;
-    const name = object.normalize("NFKC");
-    return keywords.some(term => name.includes(term));
-  }
+  const keywords = assetKeywords(terms, table);
   return index.entries.flatMap((e) =>
     e.branches.map((b) => {
       const scene =
@@ -218,7 +210,6 @@ function choices(assets: string, index: Index, terms: string[] = []) {
       const rank = rankAssetMatch(keywords, { key: e.key, name: e.label, file: basename(e.file), scene: b.BranchSceneKey });
       const exact = rank.score === 100;
       const hits = keywords.length ? [...new Set([...e.objects, ...(scene ? scene.objects : [])])]
-        .filter(possibleHit)
         .map(object => ({ object, score: rank.add(keywords, { object }, 0.8) }))
         .filter(hit => hit.score).sort((a, b) => b.score - a.score).map(hit => hit.object) : [];
       const choice: RoomChoice = {
@@ -238,9 +229,9 @@ function choices(assets: string, index: Index, terms: string[] = []) {
   );
 }
 
-export async function searchRoomPage(assets: string, terms: string[], page: number) {
+export async function searchRoomPage(assets: string, terms: string[], page: number, table?: Map<string, string>) {
   const index = await roomIndex(assets);
-  const ranked = choices(assets, index, terms)
+  const ranked = choices(assets, index, terms, table)
     .filter(({ rank }) => rank.score)
     .sort(
       (a, b) =>

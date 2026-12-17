@@ -56,26 +56,93 @@ export function scoreAssetName(query: string, name: string) {
   return Math.min(99, Math.round(sum / terms.length));
 }
 
-export function assetKeywords(keywords: string[]) {
-  return [...new Set(keywords.map(normalizeAssetName).filter(Boolean))];
+export const assetPageSize = 10;
+
+type Keywords = string[] & { pinyin?: ReturnType<typeof pinyinMatcher> };
+
+// The game's table supplies the first reading of each character. Keep it and
+// all converted names local to this query, including searches across branches.
+function pinyinMatcher(terms: string[], table: ReadonlyMap<string, string>) {
+  const cache = new Map<string, string>();
+  function convert(text: string) {
+    const saved = cache.get(text);
+    if (saved !== undefined) return saved;
+    const spelling = text.replace(/\p{Script=Han}/gu, ch => table.get(ch)?.toLowerCase() ?? ch);
+    cache.set(text, spelling);
+    return spelling;
+  }
+  const queries = new Map(terms.map(term => {
+    const chinese = /^\p{Script=Han}+$/u.test(term);
+    const spelling = convert(term).replaceAll(" ", "");
+    return [term, { chinese, spelling }];
+  }));
+  return (term: string, name: string) => {
+    const query = queries.get(term);
+    if (!query || !/^[a-z]+$/.test(query.spelling)) return;
+    const { spelling, chinese } = query;
+    let single = term.length === 1;
+    if (!chinese) {
+      // A reverse hit must span whole syllables, never a fragment like "eng"
+      // inside "sheng". Count characters to apply the single-Han discount.
+      if (!/^[a-z ]+$/.test(term) || !/\p{Script=Han}/u.test(name)) return;
+      if (!convert(name).replaceAll(" ", "").includes(spelling)) return;
+      let count = 0;
+      for (const [run] of name.matchAll(/\p{Script=Han}+/gu)) {
+        for (let i = 0; i < run.length && !count; i++) {
+          let prefix = "";
+          for (let j = i; j < run.length; j++) {
+            prefix += convert(run[j]);
+            if (!spelling.startsWith(prefix)) break;
+            if (prefix === spelling) { count = j - i + 1; break; }
+          }
+        }
+      }
+      if (!count) return;
+      single = count === 1;
+    }
+    const text = convert(name);
+    const compact = text.replaceAll(" ", "");
+    if (!compact.includes(spelling)) return;
+    if (compact === spelling) return { spelling, score: single ? 70 : 88 };
+    const whole = text.split(" ").some((_, i, words) => {
+      let part = "";
+      for (let j = i; j < words.length && part.length < spelling.length; j++) part += words[j];
+      return part === spelling;
+    });
+    return { spelling, score: whole ? (single ? 65 : 85) : (single ? 40 : 75) };
+  };
+}
+
+export function assetKeywords(keywords: string[], table?: ReadonlyMap<string, string>): Keywords {
+  const terms: Keywords = [...new Set(keywords.map(normalizeAssetName).filter(Boolean))];
+  if (table?.size) terms.pinyin = pinyinMatcher(terms, table);
+  return terms;
 }
 
 // Keep the best contribution per keyword across fields and NPC appearances.
 export class AssetRank {
   private scores = new Map<string, number>();
   private fields = new Set<string>();
+  private matchedPinyin?: string;
   score = 0;
   total = 0;
 
-  add(terms: string[], fields: Record<string, unknown>, weight = 1) {
+  add(terms: Keywords, fields: Record<string, unknown>, weight = 1) {
     let best = 0;
     for (const [field, value] of Object.entries(fields)) {
       if (value == null || value === "") continue;
       const name = normalizeAssetName(String(value));
       for (const term of terms) {
         if (field === "id" && name !== term) continue;
-        const score = Math.round(scoreAssetName(term, name) * weight);
+        const literal = scoreAssetName(term, name);
+        const phonetic = field !== "id" && literal < 88 ? terms.pinyin?.(term, name) : undefined;
+        const usePinyin = phonetic && phonetic.score > literal;
+        const score = Math.round((usePinyin ? phonetic.score : literal) * weight);
         if (!score) continue;
+        if (score > this.score || (score === this.score && !usePinyin)) {
+          this.score = score;
+          this.matchedPinyin = usePinyin ? phonetic.spelling : undefined;
+        }
         this.fields.add(field);
         best = Math.max(best, score);
         const previous = this.scores.get(term) ?? 0;
@@ -85,12 +152,12 @@ export class AssetRank {
         }
       }
     }
-    this.score = Math.max(this.score, best);
     return best;
   }
 
   result() {
-    return { score: this.score, matchedFields: [...this.fields], matchedKeywords: [...this.scores.keys()] };
+    return { score: this.score, matchedFields: [...this.fields], matchedKeywords: [...this.scores.keys()],
+      ...(this.matchedPinyin ? { matchType: "pinyin" as const, matchedPinyin: this.matchedPinyin } : {}) };
   }
 
   static compare(a: AssetRank, b: AssetRank) {

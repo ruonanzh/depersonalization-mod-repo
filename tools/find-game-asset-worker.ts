@@ -1,4 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
+import { loadPinyinTable } from "../.pi/lib/pinyin.ts";
 import { findCharacterItem } from "./find-character-item.ts";
 import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
@@ -19,7 +20,7 @@ async function execute() {
     const { prepareReference } = await import("../.pi/lib/idle-reference.ts");
     return prepareReference(assets, workerData.model, workerData.size);
   }
-  if (kind === "room" && !roomId) return searchRoomPage(assets, keywords, page ?? 1);
+  if (kind === "room" && !roomId) return searchRoomPage(assets, keywords, page ?? 1, searchTable());
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);
     if (summaryOnly)
@@ -46,6 +47,12 @@ async function execute() {
     if (kind === "room-props") return readRoomProps(match.choice, workerData.refs);
     return buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey, match.choice);
   }
-  return findCharacterItem(assets, kind, keywords);
+  return findCharacterItem(assets, kind, keywords, page ?? 1, searchTable());
+}
+
+function searchTable() {
+  if (!workerData.managedDir) return;
+  const state = loadPinyinTable(workerData.managedDir);
+  return state.ok ? state.first : undefined;
 }
 parentPort!.postMessage(await execute());

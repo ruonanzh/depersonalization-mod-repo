@@ -29,3 +29,35 @@ test("ranking counts each normalized keyword once and compares score, coverage, 
   assert.deepEqual([a,b,c,d].sort(AssetRank.compare), [c,b,a,d]);
   assert.deepEqual(b.result(), {score:100, matchedFields:["name","description"], matchedKeywords:["医生","刀"]});
 });
+
+const table = new Map([["医","YI"],["生","SHENG"],["刀","DAO"],["螺","LUO"],["丝","SI"],["移","YI"],["声","SHENG"]]);
+
+test("pinyin matches in both directions and respects single-character tiers", () => {
+  for (const [term, key, score, spelling] of [
+    ["医生","YISHENG",88,"yisheng"], ["医生","YiSheng",88,"yisheng"],
+    ["医生","yi_sheng",88,"yisheng"], ["医生","Model_YiSheng_01",85,"yisheng"],
+    ["医生","xiaopuyisheng",75,"yisheng"], ["医生","移声",88,"yisheng"],
+    ["YISHENG","医生",88,"yisheng"], ["yi_sheng","医生",88,"yisheng"],
+    ["刀","dao",70,"dao"], ["刀","weapon_dao_01",65,"dao"], ["刀","daolu",40,"dao"],
+    ["dao","刀",70,"dao"], ["dao","螺丝刀",40,"dao"], ["LUOSIDAO","螺丝刀",88,"luosidao"],
+  ]) {
+    const result = rankAssetMatch(assetKeywords([term,term], table), { key }).result();
+    assert.deepEqual(result,{score,matchedFields:["key"],matchedKeywords:[normalizeAssetName(term)],
+      matchType:"pinyin",matchedPinyin:spelling},term+" / "+key);
+  }
+});
+
+test("pinyin leaves literal winners, IDs, unknown characters and missing tables intact", () => {
+  const terms = assetKeywords(["医生"], table);
+  const rank = rankAssetMatch(terms, { key: "yisheng" });
+  rank.add(terms, { name:"医生" });
+  assert.equal(rank.score,100);
+  assert.ok(!("matchType" in rank.result()));
+  assert.equal(rankAssetMatch(terms,{id:"yisheng"}).score,0);
+  assert.equal(rankAssetMatch(assetKeywords(["医生"]),{name:"YISHENG"}).score,0);
+  assert.equal(rankAssetMatch(assetKeywords(["医师"],table),{name:"YI"}).score,0);
+  assert.equal(rankAssetMatch(assetKeywords(["1002"],table),{id:1003}).score,0);
+  assert.equal(rankAssetMatch(assetKeywords(["sheng"],table),{name:"医生"}).score,40);
+  assert.equal(rankAssetMatch(assetKeywords(["eng"],table),{name:"医生"}).score,0);
+  assert.equal(rankAssetMatch(terms,{name:"YiShengZi"}).score,85);
+});

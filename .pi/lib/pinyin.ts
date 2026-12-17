@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { isBaseline, knownRuntime } from "./game-build";
+import { isBaseline, knownRuntime } from "./game-build.ts";
 
 // The pinyin table is data extracted from the game's own PinYinConverterCore.dll.
 // It is not part of this repository: tools/pinyin-table.ps1 writes it to the

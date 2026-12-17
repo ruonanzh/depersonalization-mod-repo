@@ -97,10 +97,34 @@ function spillIsPlausible(key: Rgb, r: number, g: number, b: number) {
   return low - high >= 5;
 }
 
-// C from the DP P1 edge review. Snap only likely spill near transparency to an approved color.
+// Search inward without crossing transparent gaps. Only sample pixels that
+// despill won't modify, so the result does not depend on scan order.
+function localColor(image: RgbaFrame, distance: Uint8Array, i: number, radius: number, key: Rgb) {
+  const { width, height, rgba } = image;
+  const x = i % width, y = Math.floor(i / width);
+  let closest = Infinity, sample = -1;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    for (let step = 1; step <= 2 * radius; step++) {
+      const nx = x + step * dx, ny = y + step * dy;
+      const d = step * step * (dx * dx + dy * dy);
+      if (d >= closest || nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+      const j = ny * width + nx;
+      if (!distance[j]) break;
+      const p = j * 4;
+      if (spillIsPlausible(key, rgba[p], rgba[p + 1], rgba[p + 2])) continue;
+      closest = d;
+      sample = p;
+    }
+  }
+  return sample;
+}
+
+// Snap only likely spill near transparency to an approved color.
 export function despillIdleEdges(image: RgbaFrame, palette: readonly Rgb[], key: Rgb, radius: number) {
   const { rgba } = image;
   const distance = distanceToTransparency(image);
+  const source = { ...image, rgba: Buffer.from(rgba) };
   const cache = new Map<number, number>();
   const candidates = palette.map(([r, g, b]) => {
     const dr = key[0] - r, dg = key[1] - g, db = key[2] - b;
@@ -112,24 +136,34 @@ export function despillIdleEdges(image: RgbaFrame, palette: readonly Rgb[], key:
     const r = rgba[offset], g = rgba[offset + 1], b = rgba[offset + 2];
     if (!spillIsPlausible(key, r, g, b)) continue;
     const original = rgba.readUIntBE(offset, 3);
-    let corrected = cache.get(original);
+    const near = localColor(source, distance, i, radius, key);
+    const cacheKey = original * 0x1000001 + (near < 0 ? 0 : 1 + source.rgba.readUIntBE(near, 3));
+    let corrected = cache.get(cacheKey);
     if (corrected === undefined) {
-      let best = Infinity, plain = Infinity, mix = 0;
+      let best = Infinity, bestFit = Infinity, plain = Infinity, mix = 0;
       corrected = original;
       for (const color of candidates) {
         const dr = r - color.r, dg = g - color.g, db = b - color.b;
         plain = Math.min(plain, dr * dr + dg * dg + db * db);
         const amount = Math.max(0, Math.min(0.85, (color.dr * dr + color.dg * dg + color.db * db) / color.squared));
-        const score = (dr - color.dr * amount) ** 2 + (dg - color.dg * amount) ** 2 +
+        const local = near < 0 ? 0 : (source.rgba[near] - color.r) ** 2 +
+          (source.rgba[near + 1] - color.g) ** 2 + (source.rgba[near + 2] - color.b) ** 2;
+        // Keep spill detection independent of the local color preference.
+        const fit = (dr - color.dr * amount) ** 2 + (dg - color.dg * amount) ** 2 +
           (db - color.db * amount) ** 2 + 270 * amount * amount;
+        if (fit < bestFit) {
+          bestFit = fit;
+          mix = amount;
+        }
+        // A nearby clean foreground sample is more reliable than the mixed edge.
+        const score = fit + 9 * local;
         if (score < best) {
           best = score;
           corrected = color.rgb;
-          mix = amount;
         }
       }
-      if (mix < 0.027 || plain - best < 65) corrected = original;
-      cache.set(original, corrected);
+      if (mix < 0.027 || plain - bestFit < 65) corrected = original;
+      cache.set(cacheKey, corrected);
     }
     rgba.writeUIntBE(corrected, offset, 3);
   }

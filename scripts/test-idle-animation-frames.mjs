@@ -50,6 +50,22 @@ test("source sampling uses timestamp phases and keeps the last decoded frame out
     Array.from({ length: 16 }, (_, i) => i * 6));
 });
 
+test("identical magenta fringe pixels follow the adjacent fabric on each side of a gap", () => {
+  const brown = [62, 37, 29], green = [75, 90, 57];
+  for (const pair of [[brown, green], [green, brown]]) {
+    const image = { width: 13, height: 7, rgba: Buffer.alloc(13 * 7 * 4) };
+    const at = x => (3 * 13 + x) * 4;
+    for (let y = 1; y <= 5; y++) for (let x = 1; x <= 11; x++) {
+      if (x !== 6) image.rgba.set([...pair[Number(x > 6)], 255], (y * 13 + x) * 4);
+    }
+    for (const x of [5, 7]) image.rgba.writeUInt32BE(0x773c6cff, at(x));
+    despillIdleEdges(image, [brown, green], [255, 0, 255], 1);
+    assert.equal(image.rgba.readUInt32BE(at(6)), 0);
+    for (const [j, x] of [5, 7].entries())
+      assert.deepEqual([...image.rgba.subarray(at(x), at(x) + 4)], [...pair[j], 255]);
+  }
+});
+
 test("C despill corrects magenta contamination at the edge while preserving alpha and the interior", () => {
   const rgba = Buffer.alloc(7 * 7 * 4);
   const clean = [30, 50, 70], spill = [98, 35, 126];

@@ -138,19 +138,23 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
       // Extract the frame declared by this model, including older serialized sprite references.
       serializedFrames.push({ key: sprite.resourceKey ?? "", scene: sprite, target: { preview: null }, asset });
     }
-    if (includeIdle && firstIdle && asset.key === modelKey(row)) {
-      const frames = [idle];
-      for (const frame of animation.SpriteDatas.slice(1)) {
-        const part = await locateTexture(refSlot(frame, "AnimSprite"), false);
-        frames.push(part);
-        const scene = sceneSprite(frame.AnimSprite, frame.Sprite?._ES3Ref);
-        if (game && !part.previewFile && part.source !== "project" && (scene.resourceKey || scene.spriteRef))
-          serializedFrames.push({ key: scene.resourceKey ?? "", scene, target: { preview: null }, asset: part });
+    if (includeIdle && Array.isArray(found.model.AnimationList) && asset.key === modelKey(row)) {
+      asset.animations = {};
+      for (const action of found.model.AnimationList) {
+        if (!["idle", "walk", "run"].includes(action.Key) || !action.SpriteDatas?.length) continue;
+        const frames = action.Key === "idle" ? [idle] : [];
+        for (const frame of action.SpriteDatas.slice(frames.length)) {
+          const part = await locateTexture(refSlot(frame, "AnimSprite"), false);
+          frames.push(part);
+          const scene = sceneSprite(frame.AnimSprite, frame.Sprite?._ES3Ref);
+          if (game && !part.previewFile && part.source !== "project" && (scene.resourceKey || scene.spriteRef))
+            serializedFrames.push({ key: scene.resourceKey ?? "", scene, target: { preview: null }, asset: part });
+        }
+        asset.animations[action.Key] = {
+          frames, loop: action.IsLoop !== false,
+          delays: action.SpriteDatas.map(frame => Math.round(100 * (frame.ShowCount ?? 1) / Math.abs(found.model.AnimSpeed ?? 1))),
+        };
       }
-      asset.animation = {
-        frames, loop: animation.IsLoop !== false,
-        delays: animation.SpriteDatas.map(frame => Math.round(100 * (frame.ShowCount ?? 1) / Math.abs(found.model.AnimSpeed ?? 1))),
-      };
     }
     return asset;
   }
@@ -226,7 +230,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
       }
     }
   }
-  if (model.animation) model.animation.frames[0].previewFile = model.previewFile;
+  if (model.animations?.idle) model.animations.idle.frames[0].previewFile = model.previewFile;
   function finish(asset) {
     asset.status = asset.previewFile ? "available" : asset.source ? "unavailable" : asset.key ? "unresolved" : "unconfigured";
     if (!asset.previewFile && "previewKind" in asset) asset.previewKind = null;

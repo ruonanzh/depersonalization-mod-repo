@@ -310,14 +310,19 @@ function isAssetPromptControl(control, name) {
     control.type === "textarea" && control.getAttribute("data-asset-prompt-for") !== null;
 }
 
+function motionType(target) {
+  return /^roleModel\..+\.(idle|walk|run)$/.exec(target)?.[1];
+}
+
 function generationLabel(target) {
   if (/^roleModel\..+\.idleFrame$/.test(target)) return "generateIdleFrame";
-  if (/^roleModel\..+\.idle$/.test(target)) return "generateIdle";
+  const motion = motionType(target);
+  if (motion) return { idle: "generateIdle", walk: "generateWalk", run: "generateRun" }[motion];
   return "generateAsset";
 }
 
-function idleTiming(target, values) {
-  if (generationLabel(target) !== "generateIdle") return {};
+function motionTiming(target, values) {
+  if (!motionType(target)) return {};
   const fields = values ?? readControls();
   const names = ["frameCount." + target, "frameDuration." + target];
   return Object.fromEntries(names.filter(name => name in fields).map(name => [name, fields[name]]));
@@ -1131,7 +1136,7 @@ function canSubmitFeedback() {
 
 function artFeedbackKey(name, value, sourcePage = "", values) {
   const target = name.slice(ART_PROMPT_PREFIX.length);
-  if (generationLabel(target) === "generateIdle") return JSON.stringify([sourcePage, name, value, idleTiming(target, values)]);
+  if (motionType(target)) return JSON.stringify([sourcePage, name, value, motionTiming(target, values)]);
   return JSON.stringify([sourcePage, name, value]);
 }
 
@@ -1145,7 +1150,7 @@ function pendingAssetFeedback() {
   if (!prefix || typeof value !== "string") return;
   const page = block.sourcePage || "";
   const target = name.slice(prefix.length);
-  if (Object.keys(block.controls).length !== 1 + Object.keys(idleTiming(target, block.controls)).length) return;
+  if (Object.keys(block.controls).length !== 1 + Object.keys(motionTiming(target, block.controls)).length) return;
   const action = prefix === ART_SOURCE_PREFIX ? "replaceAsset" : generationLabel(target);
   return { page, target: name.slice(prefix.length), key: artFeedbackKey(name, value, page, block.controls), action };
 }
@@ -1175,7 +1180,7 @@ async function clearAssetFeedback(button) {
 
 function assetSkill(target, control) {
   if (generationLabel(target) === "generateIdleFrame") return "animation-art-design";
-  if (generationLabel(target) === "generateIdle") return "2d-animation-design";
+  if (motionType(target)) return "2d-animation-design";
   const picker = boundFields.get(target)?.control;
   for (const element of [control, picker?.type === "select-one" ? picker : null]) {
     const skill = element?.getAttribute("data-asset-skill")?.trim();
@@ -1213,7 +1218,7 @@ async function submitAssetPrompt(name) {
   if (staleFields.has(target)) return;
   if (!path || /["\r\n]/.test(target) || path.includes('"')) { say("writeDenied"); return; }
   const targetArg = /[\s']/.test(target) ? `"${target}"` : target;
-  const action = replacing ? "/dp-replace-asset" : generationLabel(target) === "generateIdle" ? "/dp-generate-animation" : "/dp-generate-asset";
+  const action = replacing ? "/dp-replace-asset" : motionType(target) ? "/dp-generate-animation" : "/dp-generate-asset";
   const command = `${action} "${path}" ${targetArg} ${assetSkill(target, prompt.prompt ?? prompt.control)}`;
   const value = prompt.control.value;
   const key = artFeedbackKey(name, value);
@@ -1224,7 +1229,7 @@ async function submitAssetPrompt(name) {
     say("assetFeedbackPending");
     return;
   }
-  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value, ...idleTiming(target) }), command, { artKey: key, replacing, prompt, value });
+  await writeFeedback(retry ? source : withBlock(source, [], { [name]: value, ...motionTiming(target) }), command, { artKey: key, replacing, prompt, value });
 }
 
 async function submitFeedback() {
@@ -1260,7 +1265,7 @@ async function writeFeedback(next, text, { artKey, controls, replacing, prompt, 
       if (artKey) {
         sentArtFeedback = "";
         prompt.initial = value;
-        Object.assign(baseline, idleTiming(prompt.control.getAttribute("data-asset-prompt-for"), readBlock(next).controls));
+        Object.assign(baseline, motionTiming(prompt.control.getAttribute("data-asset-prompt-for"), readBlock(next).controls));
       } else {
         baseline = controls;
         baselineComments = JSON.stringify(readBlock(next).comments);

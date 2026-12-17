@@ -414,4 +414,33 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
   await assert.rejects(apply({ firstFramePath }), /NPC_FIELD_CONFLICT/);
   assert.equal((await apply({ firstFramePath, modelName: result.modelName })).copied, false);
   assert.equal((await read())[1].SpriteDatas.length, 1);
+  const approvedIdle = (await read())[1];
+  for (const type of ["walk", "run"]) {
+    const before = await read();
+    const options = { type, modelName: result.modelName };
+    const motionTiming = { ...timing, model: result.modelName };
+    const motionRecipe = JSON.stringify({ ...JSON.parse(recipe), timing: motionTiming, type });
+    const folder = modDir + "/.preview/" + type + "-animation-" + digest(motionRecipe).slice(0, 32);
+    const motionManifest = folder + "/result/manifest.json";
+    const candidate = { version: 1, timing: motionTiming, width, height, frameFiles: ["frame-01.png", "frame-02.png"] };
+    await write(cwd, folder + "/recipe.json", motionRecipe);
+    for (const file of ["game-frame.png", "first-frame.png", "result/frame-01.png", "result/frame-02.png"]) {
+      await write(cwd, folder + "/" + file, cover);
+    }
+    await write(cwd, motionManifest, JSON.stringify({ ...candidate, type: "idle" }));
+    await assert.rejects(apply({ ...options, manifestPath: motionManifest }));
+    await assert.rejects(apply({ ...options, firstFramePath }));
+    assert.deepEqual(await read(), before);
+    await write(cwd, motionManifest, JSON.stringify({ ...candidate, type }));
+    const applied = await apply({ ...options, manifestPath: motionManifest });
+    assert.equal(applied.copied, false);
+    const after = await read();
+    assert.deepEqual(after.filter(a => a.Key !== type), before.filter(a => a.Key !== type));
+    assert.deepEqual(after[1], approvedIdle);
+    assert.equal(after.filter(a => a.Key === type).length, 1);
+    const motion = after.find(a => a.Key === type);
+    assert.equal(motion.IsLoop, true);
+    assert.equal(motion.SpriteDatas.length, 2);
+    assert.ok(motion.SpriteDatas[0].AnimSprite.Key.toLowerCase().includes("_" + type + "_"));
+  }
 });

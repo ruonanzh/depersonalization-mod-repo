@@ -1350,6 +1350,8 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["module/Old Shop/background", null, "", generalArt],
   ["module/Old\\Shop/cover", null, "", generalArt],
   ["roleModel.NPC_001.idle", null, "", "2d-animation-design"],
+  ["roleModel.NPC_001.walk", null, "", "2d-animation-design"],
+  ["roleModel.NPC_001.run", null, "", "2d-animation-design"],
   ["roleModel.NPC_001.idleFrame", null, "", "animation-art-design"],
   ["module/Old Shop/cover", null, "", moduleArt],
   ["npc.900301.illustration", null, "", characterArt],
@@ -1360,7 +1362,7 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["roleModel.NPC_900301.portrait", "untrusted", null, characterArt],
 ]) {
   const select = pickerSkill === null ? null : withSkill(picker(slot), pickerSkill);
-  const timing = slot.endsWith(".idle") ? ["frameCount","frameDuration"].map((key,i)=>({
+  const timing = /\.(idle|walk|run)$/.test(slot) ? ["frameCount","frameDuration"].map((key,i)=>({
     type:"number",value:i?"0.12":"19", getAttribute:attr=>attr==="name"?key+"."+slot:null,
   })) : [];
   const manual = promptSkill === null ? null : withSkill(newArtPrompt(slot), promptSkill);

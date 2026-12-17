@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { MAX_DOWNLOAD_BYTES } from "./download-body.ts";
+import { matchesCanvas } from "./animation-ratio.ts";
 
 const run = promisify(execFile);
 const sourceDurationSeconds = 4;
@@ -92,9 +93,8 @@ export async function inspectIdleVideo(decoder: IdleVideoDecoder, path: string, 
     throw new Error("IDLE_VIDEO_TRACKS: Expected one H.264 video track without audio.");
   }
   const { width = 0, height = 0, sample_aspect_ratio } = track;
-  const expectedHeight = width * canvas.height / canvas.width;
   if (width < 1 || height < 1 || width * height > 8_294_400 ||
-      Math.abs(height - expectedHeight) > Math.max(2, expectedHeight * 0.005) ||
+      !matchesCanvas(width, height, canvas.width, canvas.height) ||
       (sample_aspect_ratio && !["1:1", "N/A", "0:1"].includes(sample_aspect_ratio))) {
     throw new Error("IDLE_VIDEO_GEOMETRY: The MP4 aspect ratio or pixel geometry differs from the approved frame.");
   }
@@ -135,14 +135,19 @@ export function sampleIdleFrameIndices(timestamps: readonly number[], durationsM
 
 export async function decodeIdleFrameGroup(decoder: IdleVideoDecoder, path: string, indices: readonly number[],
   width: number, height: number, signal?: AbortSignal,
+  source?: { width: number; height: number; key: readonly [number, number, number] },
 ) {
-  const frameBytes = width * height * 4;
+  const scale = source ? Math.min(width / source.width, height / source.height) : 1;
+  const w = source ? Math.max(1, Math.round(source.width * scale)) : width;
+  const h = source ? Math.max(1, Math.round(source.height * scale)) : height;
+  const frameBytes = w * h * 4;
   const expectedBytes = indices.length * frameBytes;
   const select = indices.map(index => `eq(n,${index})`).join("+");
+  const filters = `select='${select}',scale=${w}:${h}:flags=neighbor`;
   let pixels: Buffer;
   try {
     const { stdout } = await run(decoder.ffmpeg, [...localMov, "-nostdin", "-noautorotate", "-i", path,
-      "-map", "0:v:0", "-an", "-vf", `select='${select}',scale=${width}:${height}:flags=neighbor`,
+      "-map", "0:v:0", "-an", "-vf", filters,
       "-fps_mode", "passthrough", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1",
     ], { signal, encoding: "buffer", windowsHide: true, timeout: 120_000, maxBuffer: expectedBytes + 1024 });
     pixels = stdout;
@@ -151,5 +156,15 @@ export async function decodeIdleFrameGroup(decoder: IdleVideoDecoder, path: stri
     throw new Error("IDLE_VIDEO_DECODE_FAILED: FFmpeg could not decode the source frames.");
   }
   if (pixels.length !== expectedBytes) throw new Error("IDLE_VIDEO_DECODE_FRAMES: The MP4 did not contain all requested frames.");
-  return indices.map((_, i) => ({ width, height, rgba: pixels.subarray(i * frameBytes, (i + 1) * frameBytes) }));
+  return indices.map((_, i) => {
+    const frame = pixels.subarray(i * frameBytes, (i + 1) * frameBytes);
+    if (!source || (w === width && h === height)) return { width, height, rgba: frame };
+    // The bundled FFmpeg lacks the pad filter. Preserve the baseline and the exact key.
+    const rgba = Buffer.alloc(width * height * 4, Buffer.from([...source.key, 255]));
+    const left = Math.floor((width - w) / 2);
+    for (let y = 0; y < h; y++) {
+      frame.copy(rgba, ((height - h + y) * width + left) * 4, y * w * 4, (y + 1) * w * 4);
+    }
+    return { width, height, rgba };
+  });
 }

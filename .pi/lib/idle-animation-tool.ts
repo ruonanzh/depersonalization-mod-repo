@@ -12,7 +12,7 @@ import { MAX_DOWNLOAD_BYTES } from "./download-body.ts";
 import { findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "./idle-animation-frames.ts";
 import { readIdleAnimationInput, readIdleAnimationTiming } from "./idle-animation-input.ts";
 import {
-  boundedFile, checksum, ensurePreview, IdleAnimationError, jobPattern, jsonBytes, pathEntry, portablePath,
+  animationJobName, type AnimationType, boundedFile, checksum, ensurePreview, IdleAnimationError, jobPattern, jsonBytes, pathEntry, portablePath,
   publishJobFile, readJobJson, resolveIdlePath,
 } from "./idle-animation-job.ts";
 import { idleAnimationPage } from "./idle-animation-page.ts";
@@ -25,7 +25,7 @@ const activeJobs = new Set<string>();
 
 export type IdleAnimationParams = {
   action: "generate" | "check" | "process";
-  type: "idle";
+  type: AnimationType;
   modDir: string;
   firstFramePath?: string;
   videoPath?: string;
@@ -39,9 +39,11 @@ export type IdleAnimationParams = {
 type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
 type Recipe = Input & {
+  type?: AnimationType; // Pre-movement jobs have no type and always represent idle.
   version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
 } & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
 type Manifest = {
+  type?: AnimationType;
   version: 1; width: number; height: number; source: unknown; qa: unknown; sampledFrames: number[]; tailFrame: number;
   timing: Timing; sourceSha256: string; frameFiles: string[];
 };
@@ -69,8 +71,8 @@ type Job = { cwd: string; mod: string; path: string; trace: Trace };
 function validateParams(params: IdleAnimationParams) {
   if ("duration" in params) throw new Error("INVALID_IDLE_REQUEST: Use frameDuration in seconds per frame.");
   const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration } = params;
-  if (type !== "idle" || !["generate", "check", "process"].includes(action)) {
-    throw new Error("INVALID_IDLE_REQUEST: Select idle and an action of generate, check, or process.");
+  if (!["idle", "walk", "run"].includes(type) || !["generate", "check", "process"].includes(action)) {
+    throw new Error("INVALID_IDLE_REQUEST: Select idle, walk, or run and an action of generate, check, or process.");
   }
   if (job !== undefined || action === "check") {
     if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
@@ -93,7 +95,13 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
   return { first, game, info: { ...info, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } };
 }
 
-function videoPrompt(prompt: string, chromaKey: string) {
+function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
+  if (type !== "idle") {
+    return `${prompt}\n\nUse the reference for appearance and composition. ${type === "walk" ? "Walk" : "Run"} in place at a steady pace from the first frame through the last. ` +
+      `Repeat the gait without pausing or returning to a standing pose. ` +
+      `Keep the camera, framing, facing direction, character proportions, pixel scale, and costume fixed. ` +
+      `Keep the entire background flat and uniformly ${chromaKey}. Preserve empty margins and sharp pixel edges. No scenery, shadows, effects, text, or additional objects.`;
+  }
   return `${prompt}\n\nComplete one idle cycle over four seconds and return to the exact starting pose. ` +
     "Keep the camera, framing, facing direction, character proportions, pixel scale, and costume fixed. " +
     `Keep the entire background flat and uniformly ${chromaKey}. ` +
@@ -101,7 +109,7 @@ function videoPrompt(prompt: string, chromaKey: string) {
 }
 
 function nameFor(recipe: Recipe) {
-  return "idle-animation-" + checksum(JSON.stringify(recipe)).slice(0, 32);
+  return animationJobName(recipe.type ?? "idle", recipe);
 }
 
 async function moveDirectory(job: Job, stage: string, destination: string) {
@@ -142,7 +150,8 @@ async function readResult(job: Job, recipe: Recipe): Promise<IdleAnimationResult
   const { frameFiles } = data;
   const apng = join(dir, "idle.apng");
   const digits = Math.max(2, String(recipe.timing.durationsMs.length).length);
-  if (data.version !== 1 || JSON.stringify(data.timing) !== JSON.stringify(recipe.timing) ||
+  if (data.version !== 1 || (data.type === undefined ? "idle" : data.type) !== (recipe.type ?? "idle") ||
+      JSON.stringify(data.timing) !== JSON.stringify(recipe.timing) ||
       !Array.isArray(frameFiles) || frameFiles.length !== recipe.timing.durationsMs.length ||
       !frameFiles.every((file, i) => file === `frame-${String(i + 1).padStart(digits, "0")}.png`) ||
       !await pathEntry(job.mod, apng, "file") ||
@@ -189,13 +198,13 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
     if (!apng) throw new IdleAnimationError("IDLE_PROCESS_FAILED");
     const { width, height, source, qa, sampledFrames, tailFrame } = result;
     const page = (services.page ?? idleAnimationPage)({
-      apng, width, height, frameDurationsMs: recipe.timing.durationsMs,
+      type: recipe.type, apng, width, height, frameDurationsMs: recipe.timing.durationsMs,
       replacementModel: recipe.timing.model, loop: recipe.timing.loop,
     });
     if (page.length > maxPreviewBytes) throw new IdleAnimationError("IDLE_FILE_TOO_LARGE");
     await writeFile(join(stage, "preview.html"), page, { signal });
     await writeFile(join(stage, "manifest.json"), jsonBytes({
-      version: 1, width, height, source, qa, sampledFrames, tailFrame, timing: recipe.timing,
+      version: 1, type: recipe.type ?? "idle", width, height, source, qa, sampledFrames, tailFrame, timing: recipe.timing,
       sourceSha256: checksum(raw), frameFiles: result.framePaths.map(file => basename(file)),
     } satisfies Manifest), { signal });
     signal?.throwIfAborted();
@@ -214,12 +223,14 @@ async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: A
   signal?.throwIfAborted();
   if (!await publishJobFile(job.mod, claim, jsonBytes({
     version: 1, endpoint: arkVideoEndpoint(config), region: config.region, billing: config.billing,
-    model: config.models.video, ...idleVideoOptions, prompt: recipe.prompt,
-    firstFrame: "first-frame.png", lastFrame: "first-frame.png", sha256: recipe.sha256,
+    model: config.models.video, ...idleVideoOptions(png, recipe.type), prompt: recipe.prompt,
+    ...(recipe.type && recipe.type !== "idle" ? { referenceImage: "first-frame.png" } :
+      { firstFrame: "first-frame.png", lastFrame: "first-frame.png" }),
+    sha256: recipe.sha256,
   }))) return;
 
   try {
-    const id = await submitIdleVideo(config, recipe.prompt, png, services.fetch ?? fetch, signal);
+    const id = await submitIdleVideo(config, recipe.prompt, png, services.fetch ?? fetch, signal, recipe.type);
     job.trace.taskId = id;
     // Persist the paid task ID even if the session cancelled while the response was in flight.
     await publishJobFile(job.mod, join(job.path, "task.json"), jsonBytes({ id }));
@@ -288,10 +299,10 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
-      const input = { ...info, version: 1, timing } as const;
+      const input = { ...info, version: 1, type: params.type, timing } as const;
       let recipe: Recipe;
       let raw: Buffer | undefined;
-      if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey) };
+      if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey, params.type) };
       else {
         const videoPath = resolveIdlePath(workspace, mod, params.videoPath!, cwd);
         if (extname(videoPath).toLowerCase() !== ".mp4") throw new Error("INVALID_IDLE_SOURCE: Supply an MP4 within the bound mod.");
@@ -335,6 +346,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
     }
 
     const recipe = await readRecipe(job);
+    if ((recipe.type === undefined ? "idle" : recipe.type) !== params.type) throw new IdleAnimationError("IDLE_JOB_INVALID");
     const task = await readJobJson(mod, join(path, "task.json"));
     if (task) {
       if (!isIdleVideoTaskId(task.id) || recipe.mode !== "ark") throw new IdleAnimationError("IDLE_JOB_INVALID");

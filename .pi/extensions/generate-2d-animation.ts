@@ -32,21 +32,21 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "generate_2d_animation",
     label: "Generate 2D Animation",
-    description: "Preview an idle animation in the bound mod. New Seedance videos use Ark credits.",
+    description: "Preview an idle, walk, or run animation in the bound mod. New Seedance videos use Ark credits.",
     promptGuidelines: [
-      "Use generate_2d_animation for idle previews. Follow 2d-animation-design.",
+      "Use generate_2d_animation for idle, walk, or run previews. Follow 2d-animation-design.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
-      type: Type.Literal("idle", { description: "Animation type." }),
+      type: Type.Union([Type.Literal("idle"), Type.Literal("walk"), Type.Literal("run")], { description: "Animation type." }),
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
         description: "Generate a video, check a job, or process a saved video.",
       }),
       firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution first frame PNG path. Required for generate without replacementModel and for process without job." })),
       prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedance motion prompt. Required for generate." })),
       replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Optional. Target RoleModel name for playback settings. Required for generate without firstFramePath." })),
-      frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Optional. Number of output frames. Defaults to 18." })),
-      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.15." })),
+      frameCount: Type.Optional(Type.Integer({ minimum: 2, maximum: 256, description: "Optional. Number of output frames. Defaults to 18 for idle and 8 for walk or run." })),
+      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.15 for idle and 0.1 for walk or run." })),
       job: Type.Optional(Type.String({ minLength: 1, description: "Optional. Existing job path. Required for check. For process, replaces all generation inputs." })),
       videoPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local MP4 path in the bound mod. Required for process without job." })),
     }),
@@ -55,11 +55,11 @@ export default function (pi: ExtensionAPI) {
         getConfig: () => loadArkConfig(pi),
         confirm: config => askAssetPermissionResult(ctx, config, {
           title: "Use Ark generation credits?",
-          message: "Generate one silent idle video with Seedance? This sends the motion prompt and approved first frame to the selected Ark site and may incur a charge.",
+          message: "Generate one silent animation with Seedance? This sends the motion prompt and approved first frame to the selected Ark site and may incur a charge.",
           purposeByLanguage: {
-            "en-US": "Generate one idle video for this mod",
-            "zh-CN": "为当前模组生成一段待机动画",
-            "zh-TW": "為目前模組生成一段待機動畫",
+            "en-US": "Generate one animation for this mod",
+            "zh-CN": "为当前模组生成一段角色动画",
+            "zh-TW": "為目前模組生成一段角色動畫",
           },
           signal,
         }, { provider: "ark", operation: "video", model: config.models.video }),
@@ -69,10 +69,10 @@ export default function (pi: ExtensionAPI) {
         },
       }, signal);
       if (result.ok) {
-        const pageLink = `[View idle animation](<${result.pagePath}>)`;
+        const pageLink = `[View ${params.type} animation](<${result.pagePath}>)`;
         return {
           content: [{ type: "text", text: boundedText(
-            "PASS: Idle animation preview ready.\n" + JSON.stringify(result, null, 2),
+            "PASS: Animation preview ready.\n" + JSON.stringify(result, null, 2),
             "Share this page link in your final reply.\n" + pageLink,
           ) }],
           details: { ...result, pageLink },
@@ -82,7 +82,7 @@ export default function (pi: ExtensionAPI) {
       const context = [job && "Job: " + job, videoPath && "Saved MP4: " + videoPath, taskId && "Ark task: " + taskId,
         ...arkDiagnosticLines(result)].filter(Boolean);
       const pending = code === "ARK_VIDEO_PENDING" || code === "IDLE_JOB_BUSY";
-      const prefix = pending ? "PARTIAL: Idle animation job is pending." : "FAIL: Idle animation preview unavailable.";
+      const prefix = pending ? "PARTIAL: Animation job is pending." : "FAIL: Animation preview unavailable.";
       const next = providerCode && isModerationCode(providerCode) ? "Explain that Ark flagged the content (" + providerCode + "). Wait for the player's direction." :
         recovery[code] ?? (videoPath ?
         "Check the reported cause and resume with action process and this job path." :

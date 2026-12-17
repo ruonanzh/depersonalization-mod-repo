@@ -9,7 +9,7 @@ import { legacyResourceLists } from "./editor-assets";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
-import { boundedFile, checksum, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
+import { animationJobName, boundedFile, checksum, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
 import { planNpcModel, planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
 import { readState } from "./game-paths";
 import { recordedGame } from "./native-runtime";
@@ -259,14 +259,15 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
 }
 
 type IdleRequest = {
-  modDir: string; roleId: number; modelName: string; type: "idle"; firstFramePath?: string; manifestPath?: string;
+  modDir: string; roleId: number; modelName: string; type: "idle" | "walk" | "run"; firstFramePath?: string; manifestPath?: string;
 };
 function validIdle(value: unknown): asserts value {
   if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target NPC before retrying.");
 }
 
 async function idleCandidate(cwd: string, parent: string, request: IdleRequest, signal?: AbortSignal) {
-  validIdle(request.type === "idle" && !!request.firstFramePath !== !!request.manifestPath);
+  validIdle(["idle", "walk", "run"].includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
+  validIdle(request.type === "idle" || !!request.manifestPath);
   const read = async (file: string) => {
     const bytes = await boundedFile(parent, file, 16 * 1024 * 1024, signal);
     validIdle(bytes);
@@ -282,10 +283,13 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   const job = dirname(dirname(file));
   const recipe = object(await readJobJson(parent, join(job, "recipe.json")));
   validIdle(recipe && recipe.version === 1 && file === join(parent, ".preview",
-    "idle-animation-" + checksum(JSON.stringify(recipe)).slice(0,32), "result", "manifest.json"));
+    animationJobName(request.type, recipe), "result", "manifest.json"));
   const manifest = object(await readJobJson(parent, file));
   const timing = object(recipe.timing);
   validIdle(manifest?.version === 1 && timing && JSON.stringify(timing) === JSON.stringify(manifest.timing));
+  // Pre-movement jobs did not record a type and could only be idle.
+  validIdle((recipe.type === undefined ? "idle" : recipe.type) === request.type &&
+    (manifest.type === undefined ? "idle" : manifest.type) === request.type);
   validIdle(timing.model === undefined || timing.model === request.modelName);
   validIdle(typeof recipe.firstFramePath === "string");
   // Both approved and reused sources are snapshotted by the generator in the job folder.
@@ -321,27 +325,27 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
     const { frames, durations, loop } = await idleCandidate(cwd, parent, request, signal);
     const paths = new Set((await projectTree(parent, signal)).filter(entry => !entry.directory).map(entry => entry.path));
     const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
-    const { roleId, modelName } = request;
-    const prefix = "NPC_" + roleId + "_Idle_" + randomUUID().slice(0,8);
+    const { roleId, modelName, type } = request;
+    const prefix = "NPC_" + roleId + "_" + type[0].toUpperCase() + type.slice(1) + "_" + randomUUID().slice(0,8);
     const keys = frames.map((_, i) => prefix + "_" + String(i + 1).padStart(3,"0"));
     const plan = await planNpcModel(parent, paths, roleId, modelName, game?.ok ? game.streamingAssets : undefined, (model, copied) => {
       const speed = model.row.AnimSpeed ?? 1;
       const list = model.row.AnimationList ?? [];
       validIdle(typeof speed === "number" && Number.isFinite(speed) && speed !== 0 && Array.isArray(list));
-      const idle = list.filter(row => object(row)?.Key === "idle");
-      validIdle(idle.length <= 1);
+      const matches = list.filter(row => object(row)?.Key === type);
+      validIdle(matches.length <= 1);
       const sprites = keys.map((Key, index) => ({
         Sprite: null, AnimSprite: { ReferenceType: 1018, Key }, ShowCount: durations[index] * Math.abs(speed) / 100,
         ActiveChild: false, ChildSprites: [],
       }));
-      if (idle.length) {
-        model.set(idle[0], "SpriteDatas", JSON.stringify(sprites));
-        if (object(idle[0])?.IsUseOldMode === true) model.set(idle[0], "IsUseOldMode", "false");
-        model.set(idle[0], "IsLoop", JSON.stringify(loop));
+      if (matches.length) {
+        model.set(matches[0], "SpriteDatas", JSON.stringify(sprites));
+        if (object(matches[0])?.IsUseOldMode === true) model.set(matches[0], "IsUseOldMode", "false");
+        model.set(matches[0], "IsLoop", JSON.stringify(loop));
       } else {
         const range = model.properties.get(model.row)?.get("AnimationList");
         const before = range && list.length ? model.source.slice(range[0], range[1] - 1) + "," : "[";
-        model.set(model.row, "AnimationList", before + JSON.stringify({ Key: "idle", IsLoop: loop, SpriteDatas: sprites }) + "]");
+        model.set(model.row, "AnimationList", before + JSON.stringify({ Key: type, IsLoop: loop, SpriteDatas: sprites }) + "]");
       }
       return model.write(copied);
     });

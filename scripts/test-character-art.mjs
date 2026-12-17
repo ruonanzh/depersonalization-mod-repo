@@ -16,7 +16,7 @@ test("role page renders the configured idle animation and independent generation
   const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
   for (const key of ["a","b"]) write("Texture/Idle/" + key + ".png", writeRgbaPng({width:2,height:2,rgba:Buffer.alloc(16,key==="a"?255:120)}));
   registry({1018:["a","b"].map(Key => ({ Key, Path:"Resources/Texture/Idle/"+Key, Ext:".png" }))});
-  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:[{Key:"idle", SpriteDatas:["a","b"].map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}]});
+  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:["idle","walk"].map(Key => ({Key, SpriteDatas:["a","b"].map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}))});
   const npc = record("Charator",10,"MOD.CharacterData",{CharacterId:10,RoleModeName:"M"});
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const {html} = await roleModelPage(npc);
@@ -24,6 +24,10 @@ test("role page renders the configured idle animation and independent generation
   assert.doesNotMatch(html, /data-idle-size=/);
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
+  assert.ok(html.includes('alt="当前行走动画"'));
+  assert.ok(html.includes('name="frameCount.roleModel.M.run" value="8"'));
+  assert.ok(html.includes('name="frameDuration.roleModel.M.run" value="0.1"'));
+  assert.equal(html.match(/首帧设计/g).length,1);
   const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");
   assert.equal(apng.readUInt32BE(apng.indexOf("acTL")+4),2);
   assert.match(html,/0\.25 秒/);

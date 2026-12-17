@@ -7,7 +7,11 @@ export const missing = (error: unknown) => (error as NodeJS.ErrnoException).code
 export const exists = (error: unknown) => (error as NodeJS.ErrnoException).code === "EEXIST";
 export const checksum = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 export const portablePath = (root: string, file: string) => relative(root, file).split(sep).join("/");
-export const jobPattern = /^idle-animation-[a-f0-9]{32}$/;
+export type AnimationType = "idle" | "walk" | "run";
+export const jobPattern = /^(?:idle|walk|run)-animation-[a-f0-9]{32}$/;
+export function animationJobName(type: string, recipe: object) {
+  return type + "-animation-" + checksum(JSON.stringify(recipe)).slice(0, 32);
+}
 
 export class IdleAnimationError extends Error {
   readonly code: string;

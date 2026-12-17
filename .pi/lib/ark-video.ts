@@ -1,4 +1,5 @@
 import type { ArkConfig } from "./ark.ts";
+import { animationRatio } from "./animation-ratio.ts";
 import { arkDiagnostics, readArkFailure, type ArkDiagnostics } from "./ark-diagnostics.ts";
 import { MAX_DOWNLOAD_BYTES, readDownloadBody } from "./download-body.ts";
 
@@ -6,9 +7,11 @@ const maxResponseBytes = 64 * 1024;
 export const isIdleVideoTaskId = (id: unknown): id is string =>
   typeof id === "string" && /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,160}$/.test(id);
 
-export const idleVideoOptions = {
-  resolution: "480p", duration: 4, ratio: "adaptive", generate_audio: false, watermark: false,
-} as const;
+export function idleVideoOptions(png: Buffer, type: "idle" | "walk" | "run" = "idle") {
+  // Seedance rejects explicit ratios for first/last-frame jobs.
+  const ratio = type === "idle" ? "adaptive" : animationRatio(png.readUInt32BE(16), png.readUInt32BE(20));
+  return { resolution: "480p", duration: 4, ratio, generate_audio: false, watermark: false } as const;
+}
 export const arkVideoEndpoint = (config: Pick<ArkConfig, "baseUrl">) =>
   config.baseUrl + "/contents/generations/tasks";
 
@@ -63,13 +66,16 @@ async function request(url: string, apiKey: string, fetcher: typeof fetch, signa
   }
 }
 
-export async function submitIdleVideo(config: ArkConfig, prompt: string, png: Buffer, fetcher: typeof fetch, signal?: AbortSignal) {
+export async function submitIdleVideo(config: ArkConfig, prompt: string, png: Buffer, fetcher: typeof fetch, signal?: AbortSignal,
+  type: "idle" | "walk" | "run" = "idle",
+) {
   const url = "data:image/png;base64," + png.toString("base64");
+  const roles = type === "idle" ? ["first_frame", "last_frame"] : ["reference_image"];
   const {task, diagnostics} = await request(arkVideoEndpoint(config), config.apiKey, fetcher, signal, {
-    model: config.models.video, ...idleVideoOptions,
+    model: config.models.video, ...idleVideoOptions(png, type),
     content: [
       { type: "text", text: prompt },
-      ...["first_frame", "last_frame"].map(role => ({ type: "image_url", role, image_url: { url } })),
+      ...roles.map(role => ({ type: "image_url", role, image_url: { url } })),
     ],
   });
   if (!isIdleVideoTaskId(task?.id)) throw new ArkVideoError("ARK_VIDEO_SUBMIT_UNCERTAIN", diagnostics);

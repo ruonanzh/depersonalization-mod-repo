@@ -98,25 +98,26 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     ${different.length ? `<p>另有场内设置，保留原样 · ${different.map(r => esc(r.label)).join("、")}</p>` : ""}
   </div>`;
 
-  function idlePanel(model, field) {
-    const target = esc(field.replace(/\.portrait$/, ".idle"));
-    const { frames = [], delays = [], loop } = model.animation ?? {};
+  function animationPanel(model, field, kind) {
+    const title = { idle: "待机", walk: "行走", run: "奔跑" }[kind];
+    const target = esc(field.replace(/\.portrait$/, "." + kind));
+    const { frames = [], delays = [], loop } = model.animations?.[kind] ?? {};
     const total = delays.reduce((sum, ms) => sum + ms, 0);
-    const duration = delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : 0.15;
-    const count = frames.length > 1 ? frames.length : 18;
+    const duration = delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : kind === "idle" ? 0.15 : 0.1;
+    const count = frames.length > 1 ? frames.length : kind === "idle" ? 18 : 8;
     let preview = "暂无动画预览";
     try {
       const images = frames.map(f => f.previewFile && readRgbaPng(readFileSync(f.previewFile)));
       if (images.length && images.every(Boolean)) {
         const bytes = writeRgbaApng(images, delays, loop);
-        preview = `<img alt="当前待机动画" src="data:image/png;base64,${bytes.toString("base64")}">`;
+        preview = `<img alt="当前${title}动画" src="data:image/png;base64,${bytes.toString("base64")}">`;
       }
     } catch { /* Preserve the static frame when a legacy sequence is incomplete. */ }
-    return `<section class="rm-box"><h2>待机动画</h2>
+    return `<section class="rm-box"><h2>${title}动画</h2>
       <div class="rm-grid"><div><div class="rm-frame">${preview}</div>
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
-      <div><label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame"></textarea></label>
-      <span data-idle-candidate></span>
+      <div>${kind === "idle" ? `<label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame"></textarea></label>
+      <span data-idle-candidate></span>` : ""}
       <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}" data-first-frame-path=""></textarea></label>
       <label>帧数 <input type="number" min="2" max="256" name="frameCount.${target}" value="${count}"></label>
       <label>每帧秒数 <input type="number" min="0.001" max="65.535" step="0.001" name="frameDuration.${target}" value="${duration}"></label>
@@ -142,7 +143,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
       </section><section class="rm-box"><h2>场内形象</h2>
         <div class="rm-frame">${img(model,"场内形象")}<span>暂无预览</span></div>
         <p>语音　${esc(speaker || "未配置")}</p><small>待机首帧　${esc(model.idleFrame || "未配置")}</small>
-      </section></div>${idlePanel(model,field)}<section class="rm-box"><h2>表情头像</h2>
+      </section></div>${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}<section class="rm-box"><h2>表情头像</h2>
         ${expressions.map(e=>`<div class="rm-expression">${img(e.image,"表情头像")}<small>表情 ${esc(e.type)} · ${esc(e.image.key)}</small></div>`).join("") || "暂无其他表情"}
       </section></section>`;
   }

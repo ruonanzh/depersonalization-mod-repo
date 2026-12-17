@@ -91,7 +91,7 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   for (let offset = 0; offset < used.length; offset += batchSize) {
     signal?.throwIfAborted();
     const indices = used.slice(offset, offset + batchSize);
-    const images = await decodeIdleFrameGroup(decoder, videoPath, indices, width, height, signal);
+    const images = await decodeIdleFrameGroup(decoder, videoPath, indices, width, height, signal, { ...source, key });
     for (const [i, image] of images.entries()) {
       cleanIdleAlpha(image, isBackground);
       despillIdleEdges(image, palette, key, radius);

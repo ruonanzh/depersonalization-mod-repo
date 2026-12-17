@@ -136,7 +136,7 @@ description: '按 mod-creator 制作可点开的方案页。工程完成后，�
 
 默认选择不适用时，在提示词文本域或素材下拉框上用 `data-asset-skill` 指定表中的美术 SKILL 名或 `general`。优先用文本域的有效值，其次用下拉框的有效值。例如人物静态立绘的目标没有人物前缀时，填 `data-asset-skill="character-art-design"`。
 
-角色外观页直接使用 [角色外观页生成器](../role-model-design/SKILL.md#制作角色外观页) 的待机控件。首帧入口发送 `/dp-generate-asset` 并指定 `animation-art-design`。动画入口发送 `/dp-generate-animation` 并指定 `2d-animation-design`，同时提交帧数和每帧秒数。两者都只生成候选。
+角色外观页直接使用 [角色外观页生成器](../role-model-design/SKILL.md#制作角色外观页) 的首帧、待机、行走和奔跑控件。首帧入口发送 `/dp-generate-asset` 并指定 `animation-art-design`。动画入口发送 `/dp-generate-animation` 并指定 `2d-animation-design`，同时提交帧数和每帧秒数。两者都只生成候选。
 
 只通过 Agent 更换的静态素材，在预览下方添加「生成提示词」文本域。用对象的稳定 ID 和实际素材位置填写 `data-asset-prompt-for`。`name` 用 `assetPrompt.` 加同一个目标，页内唯一。文本域不加 `data-field-binding`。编辑器自动添加「生成候选图」和使用玩家成品图的控件。
 

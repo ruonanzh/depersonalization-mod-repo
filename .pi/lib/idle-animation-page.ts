@@ -1,4 +1,7 @@
+import type { AnimationType } from "./idle-animation-job.ts";
+
 type IdleAnimationPreview = {
+  type?: AnimationType;
   apng: Buffer;
   width: number;
   height: number;
@@ -11,7 +14,8 @@ function escapeHtml(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-export function idleAnimationPage({ apng, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
+export function idleAnimationPage({ type = "idle", apng, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
+  const label = { idle: "待机", walk: "行走", run: "奔跑" }[type];
   const seconds = (frameDurationsMs.reduce((total, delay) => total + delay, 0) / 1000).toLocaleString("zh-CN", {
     maximumFractionDigits: 3,
     useGrouping: false,
@@ -22,7 +26,7 @@ export function idleAnimationPage({ apng, width, height, frameDurationsMs, repla
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>待机动画预览</title>
+<title>${label}动画预览</title>
 <style>
 body:has(> .dp-idle-animation) {margin:0;background:#151422}
 .dp-idle-animation {box-sizing:border-box;max-width:780px;margin:auto;padding:clamp(14px,4vw,32px);background:#151422;color:#f5eee6;font:15px/1.6 system-ui,sans-serif}
@@ -36,10 +40,10 @@ body:has(> .dp-idle-animation) {margin:0;background:#151422}
 </head>
 <body>
 <main class="dp-idle-animation">
-<h1>待机动画预览</h1>
+<h1>${label}动画预览</h1>
 <p>${target} · 尚未应用到模组</p>
 <figure>
-<div class="dp-idle-animation-stage"><img alt="待机动画" width="${width}" height="${height}" style="--preview-width:${width * 3}px" src="data:image/png;base64,${apng.toString("base64")}"></div>
+<div class="dp-idle-animation-stage"><img alt="${label}动画" width="${width}" height="${height}" style="--preview-width:${width * 3}px" src="data:image/png;base64,${apng.toString("base64")}"></div>
 <figcaption><span>${width} × ${height} 像素</span><span>${frameDurationsMs.length} 帧</span><span>${seconds} 秒</span><span>${loop ? "循环播放" : "播放一次"}</span></figcaption>
 </figure>
 </main>

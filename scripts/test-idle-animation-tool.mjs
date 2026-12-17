@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts")
@@ -32,7 +33,7 @@ async function fixture(t) {
   await mkdir(preview);
   const firstFramePath = join(preview, "asset-video.png");
   const gameFramePath = join(preview, "asset-generated.png");
-  const first = Buffer.from("fake approved high-res PNG");
+  const first = writeRgbaPng({ width: 2, height: 2, rgba: Buffer.alloc(16, 255) });
   const game = Buffer.from("fake approved game-size PNG");
   await writeFile(firstFramePath, first);
   await writeFile(gameFramePath, game);
@@ -75,6 +76,36 @@ async function fixture(t) {
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
 
+test("movement requests use one reference, a continuous gait, and no idle prompt", async t => {
+  const f = await fixture(t);
+  for (const type of ["walk", "run"]) {
+    let body;
+    const result = await f.call({ ...f.generate, type, prompt: "Move steadily." }, { async fetch(_, options) {
+      body = JSON.parse(options.body);
+      return Response.json({ error: { code: "InvalidParameter" } }, { status: 400 });
+    } });
+    assert.equal(result.code, "ARK_VIDEO_SUBMIT_REJECTED");
+    assert.deepEqual(body.content.slice(1).map(image => image.role), ["reference_image"]);
+    assert.match(body.content[0].text, new RegExp(type + " in place", "i"));
+    assert.doesNotMatch(body.content[0].text, /idle cycle/);
+  }
+});
+
+test("movement jobs publish the selected action and reject cross-action recovery", async t => {
+  const f = await fixture(t);
+  for (const type of ["walk", "run"]) {
+    const result = await f.call({ ...f.local, type });
+    assert.equal(result.ok, true);
+    assert(result.job.includes("/" + type + "-animation-"));
+    assert.equal(JSON.parse(await readFile(join(f.cwd, result.manifestPath))).type, type);
+    assert.match(await readFile(join(f.cwd, result.pagePath), "utf8"), type === "walk" ? /行走动画/ : /奔跑动画/);
+    for (const action of ["process", "check"]) {
+      assert.equal((await f.call({ ...base, type, action, job: result.job })).ok, true);
+      assert.equal((await f.call({ ...base, action, job: result.job })).code, "IDLE_JOB_INVALID");
+    }
+  }
+});
+
 test("generation preflights and confirms before one POST, then republishes its completed page without Ark", async t => {
   const f = await fixture(t);
   const network = [];
@@ -89,6 +120,7 @@ test("generation preflights and confirms before one POST, then republishes its c
       assert.equal(url, config.baseUrl + "/contents/generations/tasks");
       const body = JSON.parse(options.body);
       assert.deepEqual([body.duration, body.resolution, body.generate_audio, body.ratio], [4, "480p", false, "adaptive"]);
+      assert.equal(JSON.parse(saved).ratio, body.ratio);
       assert.match(body.content[0].text, /Breathe once\.[\s\S]+#FF00FF/);
       assert.deepEqual(body.content.slice(1).map(attachment => attachment.role), ["first_frame", "last_frame"]);
       assert.deepEqual(body.content.slice(1).map(attachment => attachment.image_url.url),

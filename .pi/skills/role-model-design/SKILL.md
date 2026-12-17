@@ -34,9 +34,9 @@ const { card, filename, html } = await roleModelPage("<人物记录.txt>", "<Str
 
 切换外观或保存头像后，先核对工程。更新设计文档时，重新生成对应人物卡和外观页，核对两页的预览、字段和链接。交付前运行 `validate_mod`。游戏内验收时进目标房间，核对场内形象、普通对白头像和保留的特殊表情。
 
-## 待机制作
+## 动画制作
 
-外观页展示工程中的待机首帧和动画。首帧按 [绘制首帧](../animation-art-design/SKILL.md) 处理，动画按 [待机动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物的待机。
+外观页展示工程中的待机首帧和待机、行走、奔跑动画。首帧按 [绘制首帧](../animation-art-design/SKILL.md) 处理，动画按 [场内动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物选定的动作。
 
 在工作区根目录运行以下命令。把尖括号换成实际值。页面传当前外观页路径。
 - 仅确认新首帧时运行 `node tools/role-idle-feedback.ts stage "<页面>" "<firstFramePath>" "<pagePath>"`，把已确认首帧留给动画入口。

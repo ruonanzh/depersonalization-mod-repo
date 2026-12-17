@@ -7,7 +7,7 @@ const escapeHtml = (s: string) =>
 const feedback = /<script\b[^>]*id="pi-page-feedback"[^>]*>([\s\S]*?)<\/script>/i;
 const edits = /<script\b[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const area =
-  /(<textarea\b[^>]*name="assetPrompt\.(roleModel\.[^"]+?\.(idleFrame|idle))"[^>]*>)([\s\S]*?)<\/textarea>/g;
+  /(<textarea\b[^>]*name="assetPrompt\.(roleModel\.[^"]+?\.(idleFrame|idle|walk|run))"[^>]*>)([\s\S]*?)<\/textarea>/g;
 const role = (s: string) => s.match(/<main\b[^>]*data-role-id="(\d+)"/)?.[1];
 const payload = (data: unknown) => JSON.stringify(data).replaceAll("<", "\\u003c");
 
@@ -26,19 +26,21 @@ export function updateIdlePage(old: string, change: { path: string; link: string
     const key = "assetPrompt." + target;
     const selected = stage
       ? kind === "idleFrame"
-      : kind === "idle" || !Object.keys(data.controls).some((k) => k.endsWith(".idle"));
+      : typeof data.controls[key] === "string";
     values.set(kind, selected && typeof data.controls[key] === "string" ? escapeHtml(data.controls[key]) : value);
     if (selected)
       for (const prefix of ["assetPrompt.", "frameCount.", "frameDuration."])
         delete data.controls[prefix + target];
   }
-  if (values.size !== 2 || [...html.matchAll(area)].length !== 2) throw Error("PAGE_TARGET_INVALID");
+  const targets = [...html.matchAll(area)].map(match => match[3]);
+  if (!values.has("idleFrame") || !values.has("idle") || !targets.includes("idleFrame") || !targets.includes("idle") ||
+      values.size !== [...old.matchAll(area)].length || new Set(targets).size !== targets.length) throw Error("PAGE_TARGET_INVALID");
   html = html
-    .replace(area, (_, start, target, kind) => start + values.get(kind) + "</textarea>")
+    .replace(area, (_, start, target, kind) => start + (values.get(kind) ?? "") + "</textarea>")
     .replace(feedback, "");
   if (stage) {
     html = html
-      .replace(/data-first-frame-path="[^"]*"/, () => 'data-first-frame-path="' + escapeHtml(change.path) + '"')
+      .replace(/data-first-frame-path="[^"]*"/g, () => 'data-first-frame-path="' + escapeHtml(change.path) + '"')
       .replace(
         /<span data-idle-candidate>[\s\S]*?<\/span>/,
         () => '<span data-idle-candidate><a href="' + encodeURIComponent(change.link) + '">已确认首帧</a></span>',

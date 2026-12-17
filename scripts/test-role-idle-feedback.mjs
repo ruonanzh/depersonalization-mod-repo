@@ -16,6 +16,17 @@ const feedback = (target) =>
     comments: ["保留"],
   }) +
   "</script>";
+test("all motion targets share a staged frame and retain separate prompts after a split", () => {
+  const many = name => page(name).replace("</main>", ["walk","run"].map(k =>
+    `<textarea name="assetPrompt.roleModel.${name}.${k}" data-first-frame-path="">${k}</textarea>`).join("")+"</main>");
+  const stage = updateIdlePage(many("A"), {path:"new.png",link:"frame.html"});
+  assert.equal(stage.match(/data-first-frame-path="new.png"/g).length,3);
+  const out = updateIdlePage(stage+feedback("walk"),{html:many("B")});
+  assert.match(out,/B.walk" data-first-frame-path="">&lt;hey/);
+  assert.match(out,/B.run" data-first-frame-path="">run/);
+  assert.doesNotMatch(out,/assetPrompt.roleModel.A.walk/);
+  assert.doesNotMatch(updateIdlePage(page("A"),{html:many("B")}),/undefined/);
+});
 test("stage keeps current art and unrelated feedback, refresh rebases prompt names on split", () => {
   const staged = updateIdlePage(page("A") + feedback("idleFrame"), {
     path: "your_mods/a/.preview/asset-video-z.png",

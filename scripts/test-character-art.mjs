@@ -16,7 +16,7 @@ test("role page renders the configured idle animation and independent generation
   const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
   for (const key of ["a","b"]) write("Texture/Idle/" + key + ".png", writeRgbaPng({width:2,height:2,rgba:Buffer.alloc(16,key==="a"?255:120)}));
   registry({1018:["a","b"].map(Key => ({ Key, Path:"Resources/Texture/Idle/"+Key, Ext:".png" }))});
-  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:["idle","walk","attack","death"].map(Key => ({Key, SpriteDatas:(Key==="death"?["a"]:["a","b"]).map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}))});
+  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:["idle","move","walk","attack","death"].map(Key => ({Key, SpriteDatas:(Key==="death"?["a"]:["a","b"]).map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}))});
   const npc = record("Charator",10,"MOD.CharacterData",{CharacterId:10,RoleModeName:"M"});
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const {html} = await roleModelPage(npc);
@@ -25,6 +25,7 @@ test("role page renders the configured idle animation and independent generation
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
   assert.ok(html.includes('class="rm-frame rm-motion"><img alt="当前行走动画"'));
+  assert.ok(html.includes('alt="当前通用移动动画"'));
   assert.ok(html.includes('class="rm-frame rm-model"'));
   assert.ok(html.includes('[data-approved-starting-frame] .rm-frame'));
   assert.doesNotMatch(html, /rm-motion">暂无动画预览/);
@@ -47,7 +48,7 @@ test("role page renders the configured idle animation and independent generation
   assert.doesNotMatch(updated,/old.png/);
   const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");
   assert.equal(apng.readUInt32BE(apng.indexOf("acTL")+4),2);
-  for (const kind of ["idle", "walk"]) {
+  for (const kind of ["idle", "move", "walk"]) {
     assert.ok(html.includes(`name="frameCount.roleModel.M.${kind}" value="18"`));
     assert.ok(html.includes(`name="frameDuration.roleModel.M.${kind}" value="0.1"`));
   }

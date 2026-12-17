@@ -84,7 +84,7 @@ async function fixture(t) {
 
 test("movement requests constrain the starting frame, a continuous gait, and no idle prompt", async t => {
   const f = await fixture(t);
-  for (const type of ["walk", "run"]) {
+  for (const type of ["move", "walk", "run"]) {
     let body;
     const result = await f.call({ ...f.generate, type, prompt: "Move steadily." }, { async fetch(_, options) {
       body = JSON.parse(options.body);
@@ -106,7 +106,7 @@ test("movement requests constrain the starting frame, a continuous gait, and no 
 
 test("movement jobs publish the selected action and reject cross-action recovery", async t => {
   const f = await fixture(t);
-  for (const type of ["walk", "run"]) {
+  for (const type of ["move", "walk", "run"]) {
     const result = await f.call({ ...f.local, type }, { renderFrames(options) {
       assert.equal(options.type, type);
       return f.renderFixture(options);
@@ -114,7 +114,7 @@ test("movement jobs publish the selected action and reject cross-action recovery
     assert.equal(result.ok, true);
     assert(result.job.includes("/" + type + "-animation-"));
     assert.equal(JSON.parse(await readFile(join(f.cwd, result.manifestPath))).type, type);
-    assert.match(await readFile(join(f.cwd, result.pagePath), "utf8"), type === "walk" ? /行走动画/ : /奔跑动画/);
+    assert.match(await readFile(join(f.cwd, result.pagePath), "utf8"), type === "move" ? /通用移动动画/ : type === "walk" ? /行走动画/ : /奔跑动画/);
     for (const action of ["process", "check"]) {
       assert.equal((await f.call({ ...base, type, action, job: result.job })).ok, true);
       assert.equal((await f.call({ ...base, action, job: result.job })).code, "IDLE_JOB_INVALID");
@@ -327,7 +327,7 @@ test("local MP4 processing resumes from a saved source, with source and job path
 test("idle, walk and run share one approved frame and palette", async t => {
   const f = await fixture(t);
   const expected = await readFile(join(f.preview, "asset-video.gpl"));
-  for (const type of ["idle","walk","run"]) {
+  for (const type of ["idle","move","walk","run"]) {
     const result = await f.call({...f.local, type});
     assert.equal(result.ok, true);
     const dir = join(f.cwd, result.job);

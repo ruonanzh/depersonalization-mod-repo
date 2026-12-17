@@ -10,7 +10,7 @@ const escapeHtml = (s: string) =>
 const feedback = /<script\b[^>]*id="pi-page-feedback"[^>]*>([\s\S]*?)<\/script>/i;
 const edits = /<script\b[^>]*id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/i;
 const area =
-  /(<textarea\b[^>]*name="assetPrompt\.(roleModel\.[^"]+?\.(idleFrame|idle|walk|run|attack|shoot|magic|throw|brawl|death))"[^>]*>)([\s\S]*?)<\/textarea>/g;
+  /(<textarea\b[^>]*name="assetPrompt\.(roleModel\.[^"]+?\.(idleFrame|idle|move|walk|run|attack|shoot|magic|throw|brawl|death))"[^>]*>)([\s\S]*?)<\/textarea>/g;
 const role = (s: string) => s.match(/<main\b[^>]*data-role-id="(\d+)"/)?.[1];
 const payload = (data: unknown) => JSON.stringify(data).replaceAll("<", "\\u003c");
 
@@ -40,7 +40,7 @@ export function updateIdlePage(old: string, change: Basis | { html: string }) {
   };
   const data = JSON.parse(script?.[1] || '{"controls":{},"comments":[]}');
   const split = isPrivateRoleModel(model(html), "NPC_" + role(old)) &&
-    Object.keys(data.controls).some(k => /^assetPrompt\.roleModel\..+\.(?:idleFrame|idle|walk|run|attack|shoot|magic|throw|brawl|death)$/.test(k));
+    Object.keys(data.controls).some(k => /^assetPrompt\.roleModel\..+\.(?:idleFrame|idle|move|walk|run|attack|shoot|magic|throw|brawl|death)$/.test(k));
   const values = new Map<string, string>();
   for (const [, , target, kind, value] of old.matchAll(area)) {
     const key = "assetPrompt." + target;

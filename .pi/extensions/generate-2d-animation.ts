@@ -1,4 +1,4 @@
-import { isCombatAction } from "../lib/movement-defaults.ts";
+import { animationTypes, isCombatAction } from "../lib/movement-defaults.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { arkDiagnosticLines, isModerationCode } from "../lib/ark-diagnostics.ts";
@@ -40,14 +40,14 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
-      type: Type.Union([Type.Literal("idle"), Type.Literal("walk"), Type.Literal("run"), Type.Literal("attack"), Type.Literal("shoot"), Type.Literal("magic"), Type.Literal("throw"), Type.Literal("brawl"), Type.Literal("death")], { description: "Animation type." }),
+      type: Type.Union(animationTypes.map(type => Type.Literal(type)), { description: "Animation type." }),
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
         description: "Generate a preview, check a job, or process a saved video. Combat poses use generate.",
       }),
       firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution approved starting frame PNG with a matching .gpl palette. Required for generate and for process without job." })),
       prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Motion or pose prompt. Required for generate." })),
       replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Optional. Target RoleModel name for playback settings." })),
-      frameCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 256, description: "Optional. Frame count. Defaults to 18 for idle or walk, 36 for run. Combat poses use 1." })),
+      frameCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 256, description: "Optional. Frame count. Defaults to 18 for idle, move, or walk, 36 for run. Combat poses use 1." })),
       frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.1 for movement and idle, or the action default for combat." })),
       job: Type.Optional(Type.String({ minLength: 1, description: "Optional. Existing job path. Required for check. For process, replaces all generation inputs." })),
       videoPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local MP4 path in the bound mod. Required for process without job." })),

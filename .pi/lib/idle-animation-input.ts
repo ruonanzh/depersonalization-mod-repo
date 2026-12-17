@@ -153,7 +153,7 @@ export async function readIdleAnimationTiming(
   const ms = frameDuration * 1000;
   if (!Number.isInteger(frameCount) || (combat ? frameCount !== 1 : frameCount < 2 || frameCount > 256) ||
       !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)
-    throw new Error("IDLE_TIMING_INVALID: Supply one frame for combat or 2 to 256 frames for idle, walk, or run, and 0.001 to 65.535 seconds per frame.");
+    throw new Error("IDLE_TIMING_INVALID: Supply one frame for combat or 2 to 256 frames for idle, move, walk, or run, and 0.001 to 65.535 seconds per frame.");
   const durationsMs = Array<number>(frameCount).fill(ms);
   // PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
   const showCounts = Array<number>(frameCount).fill(ms * Math.abs(animSpeed) / 100);

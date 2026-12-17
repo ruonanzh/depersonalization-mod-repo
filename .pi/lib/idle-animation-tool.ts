@@ -1,4 +1,4 @@
-import { isCombatAction } from "./movement-defaults.ts";
+import { isCombatAction, videoActions } from "./movement-defaults.ts";
 import { combatPose } from "./combat-pose.ts";
 import { AssetGenerationError } from "./asset-generation-error.ts";
 import type { VideoAnimationType } from "./idle-animation-job.ts";
@@ -84,8 +84,8 @@ function validateParams(params: IdleAnimationParams) {
       throw new Error("INVALID_IDLE_REQUEST: Combat poses require generate, firstFramePath, a prompt and one frame.");
     return;
   }
-  if (!["idle", "walk", "run"].includes(type) || !["generate", "check", "process"].includes(action)) {
-    throw new Error("INVALID_IDLE_REQUEST: Select idle, walk, or run and an action of generate, check, or process.");
+  if (!videoActions.includes(type) || !["generate", "check", "process"].includes(action)) {
+    throw new Error("INVALID_IDLE_REQUEST: Select idle, move, walk, or run and an action of generate, check, or process.");
   }
   if (job !== undefined || action === "check") {
     if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
@@ -113,8 +113,8 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
 
 function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
   if (type !== "idle") {
-    return `${prompt}\n\nStart from the supplied first frame. ${type === "walk" ? "Walk" : "Run"} in place immediately and maintain a steady pace through the end. ` +
-      `Repeat the gait without pausing or returning to a standing pose. ` +
+    return `${prompt}\n\nStart from the supplied first frame. ${type === "move" ? "Move" : type === "walk" ? "Walk" : "Run"} in place immediately and maintain a steady pace through the end. ` +
+      (type === "move" ? "Repeat the described motion continuously without changing position or returning to idle. " : `Repeat the gait without pausing or returning to a standing pose. `) +
       `Face screen right throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. ` +
       `Keep the entire background flat and uniformly ${chromaKey}. Preserve empty margins and sharp pixel edges. No scenery, shadows, effects, text, or additional objects.`;
   }

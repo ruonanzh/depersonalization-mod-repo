@@ -15,7 +15,7 @@ function escapeHtml(text: string) {
 }
 
 export function idleAnimationPage({ type = "idle", apng, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
-  const label = { idle: "待机", walk: "行走", run: "奔跑" }[type];
+  const label = { idle: "待机", move: "通用移动", walk: "行走", run: "奔跑" }[type];
   const seconds = (frameDurationsMs.reduce((total, delay) => total + delay, 0) / 1000).toLocaleString("zh-CN", {
     maximumFractionDigits: 3,
     useGrouping: false,

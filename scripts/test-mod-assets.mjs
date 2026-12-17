@@ -454,7 +454,7 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
     assert.equal(pose.SpriteDatas[0].ShowCount,3);
     assert.ok((await readFile(registry,"utf8")).includes(pose.SpriteDatas[0].AnimSprite.Key));
   }
-  for (const type of ["walk", "run"]) {
+  for (const type of ["move", "walk", "run"]) {
     const before = await read();
     const options = { type, modelName: result.modelName };
     const motionTiming = { ...timing, model: result.modelName };

@@ -1,5 +1,6 @@
 export const combatActions = ["attack", "shoot", "magic", "throw", "brawl", "death"] as const;
-export const animationTypes = ["idle", "walk", "run", ...combatActions] as const;
+export const videoActions = ["idle", "move", "walk", "run"] as const;
+export const animationTypes = [...videoActions, ...combatActions] as const;
 export type CombatAction = typeof combatActions[number];
 export type AnimationType = typeof animationTypes[number];
 export const combatLabels: Record<CombatAction, string> = {

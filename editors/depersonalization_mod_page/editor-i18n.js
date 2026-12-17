@@ -11,6 +11,7 @@ const messages = {
   pickImage: ["选择图片", "Choose image", "選擇圖片"],
   replaceAsset: ["替换图片", "Replace image", "替換圖片"],
   replaceHint: ["先预览，确认后再使用。", "Preview first. Confirm to use the image.", "先預覽，確認後再使用。"],
+  generateMove: ["生成通用移动动画", "Generate movement animation", "生成通用移動動畫"],
   generateWalk: ["生成行走动画", "Generate walk animation", "生成行走動畫"],
   generateRun: ["生成奔跑动画", "Generate run animation", "生成奔跑動畫"],
   generateCombat: ["生成单帧动作", "Generate single-frame action", "生成單幀動作"],

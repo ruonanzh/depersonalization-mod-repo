@@ -4,7 +4,7 @@ import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
 import { readRgbaPng, writeRgbaApng } from "../.pi/lib/mod-asset-image.ts";
-import { animationDefaults, combatActions, combatLabels } from "../.pi/lib/movement-defaults.ts";
+import { animationDefaults, combatActions, combatLabels, videoActions } from "../.pi/lib/movement-defaults.ts";
 import { characterArt } from "./list-character-art.mjs";
 
 const esc = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -109,7 +109,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
 
   function animationPanel(model, field, kind) {
     const combat = combatActions.includes(kind);
-    const title = combat ? combatLabels[kind] : { idle: "待机", walk: "行走", run: "奔跑" }[kind];
+    const title = combat ? combatLabels[kind] : { idle: "待机", move: "通用移动", walk: "行走", run: "奔跑" }[kind];
     const target = esc(field.replace(/\.portrait$/, "." + kind));
     const { frames = [], delays = [], loop } = model.animations?.[kind] ?? {};
     const total = delays.reduce((sum, ms) => sum + ms, 0);
@@ -163,7 +163,8 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
         <span data-idle-candidate>暂无已确认起始帧</span>
         <label>角色描述<textarea rows="3" name="assetPrompt.${esc(field.replace(/\.portrait$/, ".idleFrame"))}" data-asset-prompt-for="${esc(field.replace(/\.portrait$/, ".idleFrame"))}"></textarea></label>
       </section>
-      ${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}
+      <p>通用移动可供行走和奔跑共用。对应状态指定了动作时优先播放指定动作，否则优先播放已有的行走或奔跑动画。</p>
+      ${videoActions.map(kind => animationPanel(model, field, kind)).join("")}
       <h2>战斗动作</h2><div class="rm-combat">${combatActions.map(kind => animationPanel(model, field, kind)).join("")}</div>
       <section class="rm-box"><h2>表情头像</h2>
         ${expressions.map(e=>`<div class="rm-expression">${img(e.image,"表情头像")}<small>表情 ${esc(e.type)} · ${esc(e.image.key)}</small></div>`).join("") || "暂无其他表情"}

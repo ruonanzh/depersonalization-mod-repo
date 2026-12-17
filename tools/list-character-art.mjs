@@ -1,6 +1,6 @@
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { combatActions } from "../.pi/lib/movement-defaults.ts";
+import { animationTypes } from "../.pi/lib/movement-defaults.ts";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
@@ -142,7 +142,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     if (includeIdle && Array.isArray(found.model.AnimationList) && asset.key === modelKey(row)) {
       asset.animations = {};
       for (const action of found.model.AnimationList) {
-        if (!["idle", "walk", "run", ...combatActions].includes(action.Key) || !action.SpriteDatas?.length) continue;
+        if (!animationTypes.includes(action.Key) || !action.SpriteDatas?.length) continue;
         const frames = action.Key === "idle" ? [idle] : [];
         for (const frame of action.SpriteDatas.slice(frames.length)) {
           const part = await locateTexture(refSlot(frame, "AnimSprite"), false);

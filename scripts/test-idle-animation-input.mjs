@@ -41,7 +41,7 @@ test("new and replacement idles use uniform seconds per frame and preserve model
     assert.equal(matched.loop,false);
     assert.deepEqual(matched.showCounts,[5]);
   }
-  for (const type of ["walk", "run"]) {
+  for (const type of ["walk", "move", "run"]) {
     const fresh = await readIdleAnimationTiming(root, root, { type });
     const expected = Array(type === "run" ? 36 : 18).fill(100);
     assert.deepEqual(fresh.durationsMs, expected);
@@ -54,7 +54,7 @@ test("new and replacement idles use uniform seconds per frame and preserve model
     assert.equal(match.loop, false);
     const other = await readIdleAnimationTiming(root, root, { type, replacementModel: "walk", frameCount: 4, frameDuration: 0.08 });
     assert.deepEqual(other.durationsMs, Array(4).fill(80));
-    assert.equal(other.loop, type === "run");
+    assert.equal(other.loop, type !== "walk");
   }
   await save("walk-only", { Key: "walk" }, 2);
   const added = await readIdleAnimationTiming(root, root, { replacementModel: "walk-only" });

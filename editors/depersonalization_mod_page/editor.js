@@ -311,18 +311,18 @@ function isAssetPromptControl(control, name) {
 }
 
 function motionType(target) {
-  return /^roleModel\..+\.(idle|walk|run|attack|shoot|magic|throw|brawl|death)$/.exec(target)?.[1];
+  return /^roleModel\..+\.(idle|move|walk|run|attack|shoot|magic|throw|brawl|death)$/.exec(target)?.[1];
 }
 
 function generationLabel(target) {
   if (/^roleModel\..+\.idleFrame$/.test(target)) return "generateIdleFrame";
   const motion = motionType(target);
-  if (motion) return { idle: "generateIdle", walk: "generateWalk", run: "generateRun" }[motion] ?? "generateCombat";
+  if (motion) return { idle: "generateIdle", move: "generateMove", walk: "generateWalk", run: "generateRun" }[motion] ?? "generateCombat";
   return "generateAsset";
 }
 
 function motionTiming(target, values) {
-  if (!["idle", "walk", "run"].includes(motionType(target))) return {};
+  if (!["idle", "move", "walk", "run"].includes(motionType(target))) return {};
   const fields = values ?? readControls();
   const names = ["frameCount." + target, "frameDuration." + target];
   return Object.fromEntries(names.filter(name => name in fields).map(name => [name, fields[name]]));

@@ -1,3 +1,4 @@
+import type { VideoAnimationType } from "./idle-animation-job.ts";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -11,7 +12,7 @@ export { findIdleVideoDecoder } from "./idle-animation-decode.ts";
 
 type Frame = NonNullable<ReturnType<typeof readRgbaPng>>;
 type IdleAnimationFrameOptions = {
-  type?: "idle" | "walk" | "run";
+  type?: VideoAnimationType;
   palette?: [number, number, number][];
   decoder: IdleVideoDecoder;
   unfake: string;
@@ -88,7 +89,7 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   const palette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
   let tailFrame = source.frameCount - 1;
   let sampledFrames: number[];
-  if (options.type === "walk" || options.type === "run") {
+  if (options.type && options.type !== "idle") {
     // One bounded preview decode before processing the selected full-resolution frames.
     const candidates = [...new Set(sampleIdleFrameIndices(timestamps, Array(Math.min(96, tailFrame)).fill(1)))];
     if (candidates.length < 8) {

@@ -28,6 +28,10 @@ test("image search separates original and shipped registrations and verifies loc
   const result = await findImage(root, ["医生"], new Map([["医", "yi"], ["生", "sheng"]]));
   assert.equal(result.resourceMatches, 2);
   assert.equal(new Set(result.assetMatches.map(m => m.source)).size, 2);
+  for (const image of result.assetMatches) {
+    assert.equal(image.sourceType, image.source === "InternalConfigure.txt" ? "base_game" : "bundled_project");
+    assert.deepEqual(image.reference, { ReferenceType: 1001, Key: entry.Key });
+  }
   assert.deepEqual(result.assetMatches.map(m => m.fileAvailable).sort(), [false, true]);
   assert.ok(result.assetMatches.every(m => m.type === 1001 && m.key === entry.Key && m.matchType === "pinyin"));
   assert.equal((await findImage(root, ["escape"])).assetMatches[0].fileAvailable, false);

@@ -417,7 +417,19 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
   assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
 });
 
-test("asset filter reports retained and removed counts to both text and structured callers", async t => {
+function checkReturnedCounts(result, summary) {
+  const text = result.content[0].text;
+  assert.equal(text.split("\n")[0], "PASS: Returned " + summary + ".");
+  assert.equal(result.structuredContent.text, text);
+  for (const data of [result.structuredContent, JSON.parse(text.split("\n").find(line => line.startsWith("{")))]) {
+    for (const key of ["total", "definitionMatches", "resourceMatches", "filteredCount", "resourceFilteredCount"])
+      assert.ok(!(key in data), key);
+    assert.equal(data.shown, (data.rooms ?? data.candidates).length);
+    if (!data.rooms) assert.equal(data.resourceShown, data.assetMatches.length);
+  }
+}
+
+test("asset filter exposes only returned counts to both text and structured callers", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path: f.gameDir});
   for (let id = 1; id <= 13; id++) {
@@ -427,10 +439,10 @@ test("asset filter reports retained and removed counts to both text and structur
   }
   const result = await call("find-game-asset", f, {kind:"item", keywords:["刀"]});
   for (const data of [result.structuredContent, JSON.parse(result.content[0].text.split("\n")[1])]) {
-    assert.deepEqual([data.total, data.definitionMatches, data.filteredCount, data.resourceFilteredCount], [11,11,2,0]);
     assert.deepEqual([data.shown, data.candidates.length], [11,11]);
     for (const field of ["page","hasMore","previews","preview"]) assert.ok(!(field in data));
   }
+  checkReturnedCounts(result, "11 records and 0 resources");
   assert.doesNotMatch(result.content[0].text, /Narrow the keywords|next page/);
 });
 
@@ -451,9 +463,10 @@ test("asset worker caps verified pinyin hits at 20 and falls back if the table i
   for (let id=1; id<=21; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
     JSON.stringify({Data:{value:{ItemId:id,ItemName:{InputText:"Model_YiSheng_"+id}}}}));
   const lookup = word => call("find-game-asset",f,{kind:"item",keywords:[word]});
-  const first = (await lookup("医生")).structuredContent;
-  assert.deepEqual([first.definitionMatches,first.shown,first.resourceShown,first.filteredCount],[21,20,0,0]);
-  assert.match(first.text, /Showing 20 of 21 records.*\nNOTE: Narrow the keywords/);
+  const result = await lookup("医生");
+  checkReturnedCounts(result, "20 records and 0 resources");
+  const first = result.structuredContent;
+  assert.match(first.text, /\nNOTE: More matches exist\. Narrow the keywords for more specific results\.\n/);
   assert.equal(first.candidates[19].matchedPinyin,"yisheng");
   assert.equal(first.candidates[19].matchType,"pinyin");
   const tool = await loadTool("find-game-asset");
@@ -462,8 +475,45 @@ test("asset worker caps verified pinyin hits at 20 and falls back if the table i
     await assert.rejects(call("find-game-asset",f,{kind,keywords:["医生"],page:1}),/INVALID_PAGE/);
   }
   f.put(dll,"changed");
-  assert.equal((await lookup("医生")).structuredContent.definitionMatches,0);
+  checkReturnedCounts(await lookup("医生"), "0 records and 0 resources");
   assert.equal((await lookup("Model_YiSheng_1")).structuredContent.candidates[0].score,100);
+});
+
+test("asset worker suggests narrower terms only when the resource limit hides a match", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path:f.gameDir});
+  for (const length of [20, 21]) {
+    const icons = Array.from({length}, (_, i) => ({Key:"sample"+i, Path:"UI/sample"+i}));
+    f.put(join(f.assets,"InternalConfigure.txt"), JSON.stringify({ResourceReferenceConfigure:{
+      value:{ResourceMap:{1008:icons}}
+    }}));
+    const result = await call("find-game-asset", f, {kind:"image",keywords:["sample"]});
+    checkReturnedCounts(result, "0 records and 20 resources");
+    assert.equal(result.structuredContent.text.includes("NOTE: More matches exist. Narrow the keywords for more specific results."), length > 20);
+  }
+});
+
+test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path:f.gameDir});
+  const bundled = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
+    ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}
+  }));
+  register(f.assets, "sunset");
+  register(bundled, "moonlight");
+  for (const [kind,keywords,base,dlc] of [
+    ["image",["sunset"],true,false], ["magic",["moonlight"],false,true],
+    ["magic",["sunset","moonlight"],true,true], ["image",["zzzzzz"],false,false],
+  ]) {
+    const result = await call("find-game-asset", f, {kind,keywords});
+    const text = result.content[0].text;
+    assert.equal(text.includes("To reuse an original image, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
+    assert.equal(text.includes("Verify that the target mod can resolve this bundled resource before referencing it."), dlc);
+    assert.equal(text.includes("NEXT:"), base || dlc);
+    for (const row of result.structuredContent.assetMatches)
+      assert.deepEqual(row.reference, {ReferenceType:1008, Key:row.key});
+  }
 });
 
 test("asset worker routes image, magic and animation searches to distinct text-only results", async t => {
@@ -479,7 +529,7 @@ test("asset worker routes image, magic and animation searches to distinct text-o
     assert.ok(tool.parameters.properties.kind.anyOf.some(x => x.const === kind), kind);
     const result = await call("find-game-asset", f, {kind,keywords:["sample"]});
     assert.deepEqual(result.content.map(c => c.type), ["text"]);
-    assert.match(result.content[0].text, /^PASS: Showing/);
+    checkReturnedCounts(result, Number(kind !== "image") + " records and " + Number(kind !== "animation") + " resources");
     const r = result.structuredContent;
     assert.equal(r.kind,kind);
     assert.deepEqual([r.shown,r.resourceShown], [Number(kind !== "image"),Number(kind !== "animation")]);
@@ -508,7 +558,7 @@ test("asset extension reads character, room and item and reports a missing game 
   assert.equal(item.structuredContent.candidates[0].id, 9);
   f.put(join(project, "Texture/Item/sample-spare.txt.rtview"), png);
   const assetOnly = await call("find-game-asset", f, {kind:"item", keywords:["spare"]});
-  assert.equal(assetOnly.details.result.definitionMatches, 0);
+  checkReturnedCounts(assetOnly, "0 records and 1 resources");
   assert.equal(assetOnly.structuredContent.assetMatches[0].key, "sample-spare");
   assert.doesNotMatch(JSON.stringify(assetOnly), /"preview(s)?"|image\/png|candidate sheet/);
   for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
@@ -522,9 +572,7 @@ test("asset extension reads character, room and item and reports a missing game 
   }));
   const room = await query("room");
   assert.equal(room.structuredContent.stage, "candidates");
-  assert.equal(room.structuredContent.total, 1);
-  assert.equal(room.structuredContent.filteredCount, 0);
-  assert.match(room.content[0].text, /"filteredCount":0/);
+  checkReturnedCounts(room, "1 room candidates");
   assert.ok(!("hasMore" in room.structuredContent));
   assert.equal(room.structuredContent.preview, undefined);
   const candidate = room.structuredContent.rooms[0];

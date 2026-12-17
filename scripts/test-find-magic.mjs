@@ -41,6 +41,13 @@ test("magic keeps distinct origins and searches only magic icons, with pinyin an
   assert.equal(result.resourceShown,2);
   assert.equal(result.assetMatches[0].matchType,"pinyin");
   assert.equal(new Set(result.assetMatches.map(r=>r.source)).size,2);
+  assert.deepEqual(result.assetMatches.map(r => r.sourceType).sort(), ["base_game", "bundled_project"]);
+  for (const image of result.assetMatches) {
+    assert.deepEqual(image.reference, { ReferenceType: 1008, Key: "icon_magic_kuweishu" });
+  }
+  const unregistered = await findMagic(base, ["icon_other"]);
+  assert.ok(unregistered.candidates.some(r => r.key === "icon_other"));
+  assert.ok(!unregistered.assetMatches.some(r => r.reference.Key === "icon_other"));
   const ids = await findMagic(base,["1"]);
   assert.equal(ids.shown,2);
   assert.equal(new Set(ids.candidates.map(r=>r.source)).size,2);

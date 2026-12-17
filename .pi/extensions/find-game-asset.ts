@@ -41,7 +41,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, inventory items, images, magic spells, and animations in original game data and bundled projects. Use image for textures and icons, magic for spell definitions and icons, and animation for animation configurations and available clips. Keyword searches rank candidates by relevance and return text only. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Return up to 20 rooms, or up to 20 records and 20 resources. Counts exclude filtered matches. Narrow the keywords for more specific results. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+      "Find exploration rooms, scene objects, character models, inventory items, images, magic spells, and animations in original game data and bundled projects. Use image for textures and icons, magic for spell definitions and icons, and animation for animation configurations and available clips. Keyword searches rank candidates by relevance and return text only. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Return up to 20 rooms, or up to 20 records and 20 resources. Narrow the keywords for more specific results. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
     promptGuidelines: [
       "Use find_game_asset scores and matched fields to compare candidates. Verify the selected asset against its name, source, and matched fields before using it.",
       "Use find_game_asset with kind image to locate artwork across resource categories. Use kind magic for spells and kind animation for model actions, sprite animations, and Spine clips. A registered resource or animation reference does not confirm that its file is available or playable.",
@@ -56,9 +56,6 @@ export default function (pi: ExtensionAPI) {
       Type.Object({
         text: Type.String(),
         stage: Type.Optional(Type.Union([Type.Literal("candidates"), Type.Literal("detail")])),
-        total: Type.Optional(Type.Integer()),
-        filteredCount: Type.Optional(Type.Integer()),
-        resourceFilteredCount: Type.Optional(Type.Integer()),
         shown: Type.Optional(Type.Integer()),
         resourceShown: Type.Optional(Type.Integer()),
         partialSources: Type.Optional(Type.Array(Type.String())),
@@ -77,8 +74,6 @@ export default function (pi: ExtensionAPI) {
         kind: Type.String(),
         candidates: Type.Optional(rankedRows),
         assetMatches: Type.Optional(rankedRows),
-        definitionMatches: Type.Optional(Type.Number()),
-        resourceMatches: Type.Optional(Type.Number()),
         missing: Type.Array(Type.String()),
         preview: Type.Optional(
           Type.Object({
@@ -103,7 +98,8 @@ export default function (pi: ExtensionAPI) {
           details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
         };
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
-      const { roomRecords, roomStructure, ...result } = await runAssetWorker<Matches>(
+      const { roomRecords, roomStructure, total, resourceMatches, definitionMatches, filteredCount: _filtered,
+        resourceFilteredCount: _resourceFiltered, ...result } = await runAssetWorker<Matches>(
         { assets: game.streamingAssets, managedDir: game.managedDir, kind, keywords: terms, roomId },
         signal,
       );
@@ -112,22 +108,26 @@ export default function (pi: ExtensionAPI) {
       const prefix = partial ? "PARTIAL: " : "PASS: ";
       let status: string;
       if (roomSearch) {
-        status = prefix + `Showing ${result.shown} of ${result.total} room candidates.`;
+        status = prefix + `Returned ${result.shown} room candidates.`;
       } else if (kind !== "room") {
-        status = prefix + `Showing ${result.shown} of ${result.definitionMatches} records and ${result.resourceShown} of ${result.resourceMatches} resources.`;
+        status = prefix + `Returned ${result.shown} records and ${result.resourceShown} resources.`;
       } else {
         status = result.unreadable.length
           ? "PARTIAL: Some source files could not be read."
           : prefix + `${result.matches ?? 0} matching records, ${result.previews?.length ?? 0} matching resources.`;
       }
-      if ((result.shown ?? 0) < (result.total ?? 0) || (result.resourceShown ?? 0) < (result.resourceMatches ?? 0))
-        status += "\nNOTE: Narrow the keywords for more specific results.";
+      if ((result.shown ?? 0) < (total ?? definitionMatches ?? 0) || (result.resourceShown ?? 0) < (resourceMatches ?? 0))
+        status += "\nNOTE: More matches exist. Narrow the keywords for more specific results.";
       const steps: string[] = [];
       if (roomSearch && result.shown) {
         steps.push("Inspect a candidate with its roomId.");
       } else if (kind === "room" && !result.image && result.previews?.length) {
         steps.push("Open the labeled PNG previews before choosing a room or scene object.");
       }
+      if (result.assetMatches?.some(row => row.sourceType === "base_game"))
+        steps.push("To reuse an original image, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations.");
+      if (result.assetMatches?.some(row => row.sourceType === "bundled_project"))
+        steps.push("Verify that the target mod can resolve this bundled resource before referencing it.");
       if (partial) steps.push("Inspect the listed sources or verify the appearance in game.");
       const text = boundedText(
         status +
@@ -136,8 +136,6 @@ export default function (pi: ExtensionAPI) {
             roomSearch
               ? {
                   stage: result.stage,
-                  total: result.total,
-                  filteredCount: result.filteredCount,
                   shown: result.shown,
                   rooms: result.rooms,
                   partialSources: result.partialSources,
@@ -167,8 +165,6 @@ export default function (pi: ExtensionAPI) {
                 stage: result.stage,
                 ...(roomSearch
                   ? {
-                      total: result.total,
-                      filteredCount: result.filteredCount,
                       shown: result.shown,
                       partialSources: result.partialSources,
                       unreadable: result.unreadable.slice(0, 8),
@@ -177,14 +173,9 @@ export default function (pi: ExtensionAPI) {
               }
             : {
                 candidates: result.candidates ?? [],
-                total: result.total,
-                filteredCount: result.filteredCount,
-                resourceFilteredCount: result.resourceFilteredCount,
                 shown: result.shown,
                 resourceShown: result.resourceShown,
                 assetMatches: result.assetMatches ?? [],
-                definitionMatches: result.definitionMatches,
-                resourceMatches: result.resourceMatches,
               }),
           ...(preview ? { preview } : {}),
         },

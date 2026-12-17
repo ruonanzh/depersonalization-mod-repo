@@ -25,11 +25,12 @@ test("role page renders the configured idle animation and independent generation
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
   assert.ok(html.includes('alt="当前行走动画"'));
-  assert.ok(html.includes('name="frameCount.roleModel.M.run" value="8"'));
+  assert.ok(html.includes('name="frameCount.roleModel.M.run" value="24"'));
   assert.ok(html.includes('name="frameDuration.roleModel.M.run" value="0.1"'));
   assert.equal(html.match(/首帧设计/g).length,1);
   const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");
   assert.equal(apng.readUInt32BE(apng.indexOf("acTL")+4),2);
+  assert.ok(html.includes('name="frameCount.roleModel.M.walk" value="24"'));
   assert.match(html,/0\.25 秒/);
 });
 

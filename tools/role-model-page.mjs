@@ -4,6 +4,7 @@ import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
 import { readRgbaPng, writeRgbaApng } from "../.pi/lib/mod-asset-image.ts";
+import { movementDefaults } from "../.pi/lib/movement-defaults.ts";
 import { characterArt } from "./list-character-art.mjs";
 
 const esc = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -103,8 +104,11 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     const target = esc(field.replace(/\.portrait$/, "." + kind));
     const { frames = [], delays = [], loop } = model.animations?.[kind] ?? {};
     const total = delays.reduce((sum, ms) => sum + ms, 0);
-    const duration = delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : kind === "idle" ? 0.15 : 0.1;
-    const count = frames.length > 1 ? frames.length : kind === "idle" ? 18 : 8;
+    const { frameCount: count, frameDuration: duration } = kind === "idle" ? {
+      frameCount: frames.length > 1 ? frames.length : 18,
+      frameDuration: delays.length > 1 && delays.every(v => v === delays[0]) ? delays[0] / 1000 : 0.15,
+    } : movementDefaults(frames.length);
+
     let preview = "暂无动画预览";
     try {
       const images = frames.map(f => f.previewFile && readRgbaPng(readFileSync(f.previewFile)));

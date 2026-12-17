@@ -8,6 +8,7 @@ import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
 import type { AnimationType } from "./idle-animation-job.ts";
+import { movementDefaults } from "./movement-defaults.ts";
 
 const videoName = /^asset-video-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.png$/i;
 const keyColors = new Set(["#FF00FF", "#00FF00", "#00FFFF", "#0000FF", "#FFFF00", "#FF0000"]);
@@ -141,13 +142,9 @@ export async function readIdleAnimationTiming(
   const old = anim?.IsUseOldMode === true;
   const frames = old ? anim?.Sprites : anim?.SpriteDatas;
   const count = Array.isArray(frames) ? frames.length : 0;
-  const first = old ? anim?.IntervalTime : object(Array.isArray(frames) && frames[0])?.ShowCount;
-  const seconds = typeof first === "number" ? (old ? first : first / 10) / Math.abs(animSpeed) : NaN;
-  const uniform = old || (Array.isArray(frames) && frames.every(frame => object(frame)?.ShowCount === first));
-  const reuse = type !== "idle" && count >= 2 && count <= 256;
-  const frameCount = options.frameCount ?? (reuse ? count : type === "idle" ? 18 : 8);
-  const frameDuration = options.frameDuration ?? (reuse && uniform && seconds >= 0.001 && seconds <= 65.535
-    ? seconds : type === "idle" ? 0.15 : 0.1);
+  const defaults = type === "idle" ? { frameCount: 18, frameDuration: 0.15 } : movementDefaults(count);
+  const frameCount = options.frameCount ?? defaults.frameCount;
+  const frameDuration = options.frameDuration ?? defaults.frameDuration;
   const ms = frameDuration * 1000;
   if (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256 ||
       !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)

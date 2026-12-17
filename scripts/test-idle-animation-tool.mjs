@@ -87,7 +87,8 @@ test("movement requests use one reference, a continuous gait, and no idle prompt
     assert.equal(result.code, "ARK_VIDEO_SUBMIT_REJECTED");
     assert.deepEqual(body.content.slice(1).map(image => image.role), ["reference_image"]);
     assert.match(body.content[0].text, new RegExp(type + " in place", "i"));
-    assert.doesNotMatch(body.content[0].text, /idle cycle/);
+    assert.match(body.content[0].text, /Face screen left throughout/);
+    assert.doesNotMatch(body.content[0].text, /idle cycle|facing direction/);
   }
 });
 

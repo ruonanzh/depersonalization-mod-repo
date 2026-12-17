@@ -7,8 +7,9 @@ export function quoteEs3String(value: string): string {
   return '"' + value.replace(/["“”/\\\b\f\n\r\t]/g, c => "\\" + (controlCodes.get(c) ?? c)) + '"';
 }
 
-function isQuote(c: string): boolean {
-  return c === '"' || c === "“" || c === "”";
+// ES3JSONReader.IsQuotationMark in 27439983 accepts only U+0022.
+function isQuote(c: string, asciiOnly = false): boolean {
+  return c === '"' || (!asciiOnly && (c === "“" || c === "”"));
 }
 
 class Es3StringError extends SyntaxError {
@@ -19,11 +20,11 @@ class Es3StringError extends SyntaxError {
   }
 }
 
-export function readEs3String(text: string, start: number): { value: string; end: number } {
-  if (!isQuote(text[start])) throw new Es3StringError(start, "Expected opening quotation mark");
+export function readEs3String(text: string, start: number, asciiOnly = false): { value: string; end: number } {
+  if (!isQuote(text[start], asciiOnly)) throw new Es3StringError(start, "Expected opening quotation mark");
   let pos = start + 1;
   let value = "";
-  const boundary = /["“”\\]/g;
+  const boundary = asciiOnly ? /["\\]/g : /["“”\\]/g;
   boundary.lastIndex = pos;
   for (let match; (match = boundary.exec(text));) {
     value += text.slice(pos, match.index);
@@ -70,7 +71,7 @@ export function readEs3Int32(token: string): Es3Int32 {
 
 // Parse the text ES3 structures used by native projects. A confirmed string error
 // has a location; callers keep their existing partial result for opaque structures.
-export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges): Record<string, unknown> | undefined {
+export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges, asciiOnly = false): Record<string, unknown> | undefined {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   const integerKey = /-?\d+/y;
@@ -79,14 +80,14 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     while (text[pos] === " " || text[pos] === "\t" || text[pos] === "\r" || text[pos] === "\n") pos++;
   }
   function readString(): string {
-    const token = readEs3String(text, pos);
+    const token = readEs3String(text, pos, asciiOnly);
     pos = token.end;
     return token.value;
   }
 
   function readValue(key?: string): unknown {
     whitespace();
-    if (isQuote(text[pos])) return readString();
+    if (isQuote(text[pos], asciiOnly)) return readString();
     if (text[pos] === "{") {
       const start = pos;
       const result = readObject();
@@ -100,7 +101,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       pos++;
       whitespace();
       while (text[pos] !== "]") {
-        const quoted = isQuote(text[pos]);
+        const quoted = isQuote(text[pos], asciiOnly);
         const start = pos;
         items.push(readValue());
         fields?.set(String(items.length - 1), [start, pos]);
@@ -143,7 +144,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     const fields = properties && new Map<string, [number, number, number?]>();
     while (text[pos] !== "}") {
       const keyStart = pos;
-      const quotedKey = isQuote(text[pos]);
+      const quotedKey = isQuote(text[pos], asciiOnly);
       let key: string;
       if (quotedKey) key = readString();
       else {
@@ -162,7 +163,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       }
       pos++;
       whitespace();
-      const quotedValue = isQuote(text[pos]);
+      const quotedValue = isQuote(text[pos], asciiOnly);
       const start = pos;
       const value = readValue(key);
       fields?.set(key, [start, pos, keyStart]);
@@ -182,7 +183,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
         if (text[pos] === "}") throw new SyntaxError("Missing property");
       }
       // ReadPropertyName also accepts a quoted key immediately after the previous value.
-      else if (!isQuote(text[pos])) {
+      else if (!isQuote(text[pos], asciiOnly)) {
         if (quotedValue && key !== "__type" && pos < text.length) throw new Es3StringError(end, "Unexpected text after closing quotation mark");
         throw new SyntaxError("Unsupported ES3 property separator");
       }

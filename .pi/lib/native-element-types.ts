@@ -1,3 +1,6 @@
+import type { ReaderBuild } from "./game-build";
+import { addedTypes } from "./es3-27439983";
+
 // Types from the game build that deserialize into the two element hierarchies
 // that this check understands. Build 21475384, Assembly-CSharp.dll SHA-256
 // 456552dae90bcdc19835eaf67ded204f2614933319c6bf61daff8cd295518fff.
@@ -1671,10 +1674,15 @@ export function slotShapeIssue(value: unknown, slot: ElementSlot, method: string
   };
 }
 
+// ES3Reflection.TryResolveProjectMovedType retries only project assemblies.
+const projectAssemblies = new Set([...checkedAssemblies, "Project.Scripts.Runtime",
+  "Project.Data.Runtime", "Project.ES3.Generated", "Project.Plugins"]);
+
 export function slotElementIssue(
   element: unknown,
   slot: ElementSlot,
   method: string,
+  build: ReaderBuild = "legacy",
 ): SlotIssue | undefined {
   const expected = baseName(slot.base);
   const slotText =
@@ -1702,6 +1710,16 @@ export function slotElementIssue(
   // ES3 reads an element without __type as the declared base instance.
   if (typeof typeText !== "string" || !typeText.trim()) return undefined;
   const { name, assembly } = splitTypeName(typeText);
+  if (build !== "legacy") {
+    const source = assembly.split(",")[0].trim();
+    const base = addedTypes.get(name) ?? declaredTypes.get(name)?.base;
+    if (build === "unverified" || (source && !projectAssemblies.has(source)) ||
+        !base || name === "GamePlayEvent.Drop.AddAllItemOption") {
+      return { checked: false, message: `Element type ${JSON.stringify(typeText)} could not be verified against this build. ${slotText}. Expected ${expected}.` };
+    }
+    if (base === slot.base) return undefined;
+    return { checked: true, message: `element __type ${JSON.stringify(typeText)} is a ${base} type, not the expected ${expected}. ${slotText}.` };
+  }
   if (!assembly) {
     return {
       checked: false,

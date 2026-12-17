@@ -27,10 +27,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ManagedDir = (Resolve-Path -LiteralPath $ManagedDir).Path
+$hotfix = (Split-Path -Leaf $ManagedDir) -eq 'pc' -and (Split-Path -Leaf (Split-Path -Parent $ManagedDir)) -eq 'HotfixBaseline'
+if ($hotfix) {
+  $game = [IO.Path]::GetFullPath((Join-Path $ManagedDir '../../../..'))
+  $ManagedDir = Join-Path $game 'Depersonalization-Release_BackUpThisFolder_ButDontShipItWithYourGame/Managed'
+  if (-not $PSBoundParameters.ContainsKey('OutFile')) {
+    $OutFile = Join-Path $HOME '.gamer-agent-pi/pinyin/table-27439983.txt'
+  }
+}
 $dll = Join-Path $ManagedDir 'PinYinConverterCore.dll'
 if (-not (Test-Path -LiteralPath $dll)) { throw "not found: $dll" }
 $dll = (Resolve-Path -LiteralPath $dll).Path
 $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($hotfix -and $hash -ne '49bad1f59bd9b20e71caaa8ff349ab04d9b4ec05dc88ce69e5eaada70af9bb54') {
+  throw 'Verify the installed PinYinConverterCore.dll before regenerating the table.'
+}
 $bytes = (Get-Item -LiteralPath $dll).Length
 $assembly = [Reflection.Assembly]::LoadFile($dll)
 $type = $assembly.GetType('Microsoft.International.Converters.PinYinConverter.ChineseChar')
@@ -48,7 +60,7 @@ for ($code = $firstCode; $code -le $lastCode; $code++) {
     $chinese = New-Object Microsoft.International.Converters.PinYinConverter.ChineseChar($char)
     $pinyin = $chinese.Pinyins[0]
   } catch {
-    # ToPinYin throws for a character the library has no entry for.
+    # Keep the table sparse. The caller applies the verified build-specific fallback.
     $missing++
     continue
   }

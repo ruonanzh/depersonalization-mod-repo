@@ -1,5 +1,6 @@
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { readerBuild, type ReaderBuild } from "./game-build";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
@@ -169,10 +170,10 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
 // The parsed document plus a reader of the original text of any property or
 // array item. Reference fields that the game reads as an Int32 are checked on
 // that text, never on the parsed JavaScript value.
-function parseFileEs3(text: string, path: string, report: FileFindings) {
+function parseFileEs3(text: string, path: string, report: FileFindings, build: ReaderBuild) {
   let stringError: string | undefined;
   const properties: Es3PropertyRanges = new WeakMap();
-  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties);
+  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties, build === "27439983");
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
   } else if (!es3) {
@@ -182,8 +183,8 @@ function parseFileEs3(text: string, path: string, report: FileFindings) {
   return { es3, raw: fieldText(text, properties) };
 }
 
-async function readEs3(root: string, path: string, report: Report) {
-  return parseFileEs3(await readFile(join(root, path), "utf8"), path, report);
+async function readEs3(root: string, path: string, report: Report, build: ReaderBuild) {
+  return parseFileEs3(await readFile(join(root, path), "utf8"), path, report, build);
 }
 
 function referenceAssetSections(path: string): readonly string[] {
@@ -213,8 +214,13 @@ function checkRoomRecord(es3: Es3Object, path: string, report: FileFindings) {
   return roomKey;
 }
 
-function moduleRecordKey(form: Es3Object, path: string, report: FileFindings) {
-  const moduleKey = string(payload(form, "Module")?.ModuleKey);
+function moduleRecordKey(form: Es3Object, path: string, report: FileFindings, build: ReaderBuild) {
+  const module = payload(form, "Module");
+  // MOD_Pack_MainHall.GetFolderName uses a constant independent of ModuleKey.
+  if (build === "27439983" && /^MOD_Pack_MainHall,\s*(Assembly-CSharp|Project\.Scripts\.Runtime)$/.test(string(module?.__type))) {
+    return "主神空间";
+  }
+  const moduleKey = string(module?.ModuleKey);
   if (!isSafeSegment(moduleKey)) {
     report.errors.push(`${path}: missing or unsafe Module.value.ModuleKey ${JSON.stringify(moduleKey)}.`);
     return "";
@@ -232,19 +238,20 @@ function slotFinding(report: FileFindings, path: string, field: string, issue: {
 }
 
 // The candidate is classified by its intended Config path. No project or game
-// lookup is needed for these file-local checks.
-export function checkEs3File(path: string, text: string): FileFindings {
+// lookup is required. A recorded assembly directory selects the reader version.
+export function checkEs3File(path: string, text: string, gameManagedDir?: string): FileFindings {
   const report: FileFindings = { errors: [], warnings: [], partial: false };
-  const { es3, raw } = parseFileEs3(text, path, report);
+  const build = readerBuild(gameManagedDir);
+  const { es3, raw } = parseFileEs3(text, path, report, build);
   if (!es3) return report;
   const configPath = path.slice(configDir.length + 1);
   const sections = referenceAssetSections(configPath);
   const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(configPath);
   if (sections.length) checkReferenceAsset(es3, path, sections, report);
   if (/^GameModules\/[^/]+\/Room\/[^/]+\.txt$/.test(configPath)) checkRoomRecord(es3, path, report);
-  if (/^GameModules\/[^/]+\/ModuleForm\.txt$/.test(configPath)) moduleRecordKey(es3, path, report);
+  if (/^GameModules\/[^/]+\/ModuleForm\.txt$/.test(configPath)) moduleRecordKey(es3, path, report, build);
   const loaded = table ? new TableChecks().inspectTable(table[1], path, es3, report, raw) : es3;
-  if (loaded) visitRecords(loaded, "", () => {}, (issue, field) => slotFinding(report, path, field, issue));
+  if (loaded) visitRecords(loaded, "", () => {}, (issue, field) => slotFinding(report, path, field, issue), build);
   return report;
 }
 
@@ -614,6 +621,7 @@ export async function validateProject(
   // loaded here and handed to both folder-name checks. Missing or stale data is
   // reported once, when a check needs it.
   const pinyin = loadPinyinTable(gameManagedDir);
+  const build = readerBuild(gameManagedDir);
   const tables = new TableChecks();
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
@@ -643,7 +651,7 @@ export async function validateProject(
   const models = new NpcModelIndex();
   const sceneNpcs: SceneNpc[] = [];
   async function inspectFile(path: string) {
-    const { es3: doc, raw } = await readEs3(root, path, report);
+    const { es3: doc, raw } = await readEs3(root, path, report, build);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
     const loaded = table ? tables.inspectTable(table[1], path, doc, report, raw) : doc;
     const folder = path.startsWith(modulePrefix) ? path.slice(modulePrefix.length).split("/")[0] : undefined;
@@ -674,7 +682,7 @@ export async function validateProject(
         actions.push({ row, source: location });
         moduleActions.set(folder, actions);
       }
-    }, (issue, field) => slotFinding(report, path, field, issue));
+    }, (issue, field) => slotFinding(report, path, field, issue), build);
     if (loaded && folder) {
       // MODHelper.LoadRoom loads Design always, Art/BattleRoot/Light when the key
       // exists, and PathFind only for ExploreRoomConfig rooms. Components hang
@@ -751,7 +759,7 @@ export async function validateProject(
     const form = entryMap.get(formPath) === false ? await inspectFile(formPath) : undefined;
     if (entryMap.get(formPath) === false) tables.registerForm(form, formPath);
     const module = form && payload(form, "Module");
-    const moduleKey = form ? moduleRecordKey(form, formPath, report) : "";
+    const moduleKey = form ? moduleRecordKey(form, formPath, report, build) : "";
     if (moduleKey && editorTransliterates(moduleKey)) {
       // The editor names a module folder after ToPinYin(moduleKey): the pinyin of a
       // key that starts with a CJK ideograph. GetRecordSign reads the same name, so

@@ -5,6 +5,8 @@ import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { characterSources } from "./npc-model-check";
 import { itemEffectiveId } from "./item-id";
+import { additionalSlots } from "./es3-27439983";
+import type { ReaderBuild } from "./game-build";
 import { readerChildFields } from "./native-reader-fields";
 import {
   actionSlotReader,
@@ -82,6 +84,7 @@ export function visitRecords(
   path: string,
   visit: (row: Row, path: string) => void,
   onSlotIssue?: (issue: SlotIssue, path: string) => void,
+  build: ReaderBuild = "legacy",
 ) {
   function walk(value: unknown, path: string, declaredType?: string) {
     if (!value || typeof value !== "object") return;
@@ -109,7 +112,30 @@ export function visitRecords(
     // Lists this row type's own reader reads as List<BaseBuffCheck> or
     // List<BattleSkillBaseCheck>, keyed the same way.
     const nestedCheck = rowType ? nestedCheckListSchemas.get(rowType) : undefined;
+    const extra = rowType && build === "27439983" ? additionalSlots.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
+      const field = extra?.get(key);
+      if (field) {
+        const method = actionSlotReader(rowType!);
+        const inspect = (item: unknown, location: string) => {
+          const issue = slotElementIssue(item, field, method, build);
+          if (issue) onSlotIssue?.(issue, location);
+          walk(item, location);
+        };
+        const inspectList = (list: unknown, location: string) => {
+          const shape = slotShapeIssue(list, field, method);
+          if (shape) onSlotIssue?.(shape, location);
+          if (Array.isArray(list)) list.forEach((item, i) => inspect(item, location + "[" + i + "]"));
+        };
+        const location = path + "." + key;
+        if (field.shape === "single") inspect(child, location);
+        else if (field.shape === "list") inspectList(child, location);
+        else if (field.shape === "nested" && Array.isArray(child)) child.forEach((list, i) => inspectList(list, location + "[" + i + "]"));
+        else if (field.shape === "dictionary" && object(child)) {
+          for (const [id, list] of Object.entries(object(child)!)) inspectList(list, location + "." + id);
+        }
+        continue;
+      }
       // Skip the entire subtree before either slot checks or the reference visitor can see it.
       if (schema ? !schema.fields.has(key) : children && !children.includes(key)) continue;
       const slot = schema?.slots.find((entry) => entry.field === key);
@@ -120,7 +146,7 @@ export function visitRecords(
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
             const location = path + "." + key + "[" + i + "]";
-            const issue = slotElementIssue(element, slot, schema!.method);
+            const issue = slotElementIssue(element, slot, schema!.method, build);
             if (issue) onSlotIssue?.(issue, location);
             walk(element, location);
           });
@@ -141,11 +167,11 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (action[2] && Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, actionSlot, method);
+            const issue = slotElementIssue(element, actionSlot, method, build);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         } else if (!action[2] && child && typeof child === "object" && !Array.isArray(child)) {
-          const issue = slotElementIssue(child, actionSlot, method);
+          const issue = slotElementIssue(child, actionSlot, method, build);
           if (issue) onSlotIssue?.(issue, path + "." + key);
         }
       }
@@ -162,7 +188,7 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, nestedSlot, nested.method);
+            const issue = slotElementIssue(element, nestedSlot, nested.method, build);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         }
@@ -178,7 +204,7 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, checkSlot, nestedCheck.method);
+            const issue = slotElementIssue(element, checkSlot, nestedCheck.method, build);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         }

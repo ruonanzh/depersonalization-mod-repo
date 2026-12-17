@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { isBaseline, knownRuntime } from "./game-build";
 
 // The pinyin table is data extracted from the game's own PinYinConverterCore.dll.
 // It is not part of this repository: tools/pinyin-table.ps1 writes it to the
@@ -27,8 +28,9 @@ export function editorTransliterates(key: string): boolean {
   return /^[\u4e00-\u9fbb]/.test(key);
 }
 
-function tablePath(): string {
-  return process.env[PINYIN_TABLE_ENV]?.trim() || PINYIN_TABLE_PATH;
+function tablePath(hotfix: boolean): string {
+  return process.env[PINYIN_TABLE_ENV]?.trim() || (hotfix
+    ? join(homedir(), ".gamer-agent-pi", "pinyin", "table-27439983.txt") : PINYIN_TABLE_PATH);
 }
 
 function generationCommand(path: string, managedDir: string | undefined): string {
@@ -75,7 +77,17 @@ function installedDll(managedDir: string | undefined): DllFingerprint | undefine
 // Loads the local pinyin table and checks the DLL fingerprint it records against
 // the installed PinYinConverterCore.dll. Never throws for missing or stale data.
 export function loadPinyinTable(managedDir?: string): PinyinTableState {
-  const path = tablePath();
+  const hotfix = !!managedDir && isBaseline(managedDir);
+  const path = tablePath(hotfix);
+  const source = hotfix ? resolve(managedDir!, "../../../..", "Depersonalization-Release_BackUpThisFolder_ButDontShipItWithYourGame", "Managed") : managedDir;
+  const dll = installedDll(source);
+  const unverified = {
+    ok: false as const, path,
+    message: path + ": could not verify module folder names for this build. Verify the installed PinYinConverterCore.dll before regenerating the table.",
+  };
+  if (hotfix && (!dll || !knownRuntime(managedDir!))) {
+    return unverified;
+  }
   const command = generationCommand(path, managedDir);
   let text: string;
   try {
@@ -95,7 +107,6 @@ export function loadPinyinTable(managedDir?: string): PinyinTableState {
       message: `${path}: could not verify module folder names, because the pinyin table has no syllable lines and DLL fingerprint the tool can read. Regenerate it with: ${command}`,
     };
   }
-  const dll = installedDll(managedDir);
   if (!dll) {
     return {
       ok: false,
@@ -111,6 +122,18 @@ export function loadPinyinTable(managedDir?: string): PinyinTableState {
       path,
       message: `${path}: could not verify module folder names, because the pinyin table records PinYinConverterCore.dll${version} with SHA-256 ${recorded.sha256} (${recorded.bytes} bytes), but the installed game has SHA-256 ${dll.sha256} (${dll.bytes} bytes). Regenerate it with: ${command}`,
     };
+  }
+  // GameHelper.ConvertChineseCharactersToPinYin in 27439983 uses U{0:X4}
+  // for unsupported characters. Never fill holes in an incomplete table.
+  if (hotfix) {
+    const digest = createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+    if (digest !== "9746aabf7896f412c023a3fd84ff3ab2b017f703243d9d75037850319bbeffc4") {
+      return unverified;
+    }
+    for (let code = 0x4e00; code <= 0x9fbb; code++) {
+      const char = String.fromCharCode(code);
+      if (!parsed.first.has(char)) parsed.first.set(char, "U" + code.toString(16).toUpperCase());
+    }
   }
   return { ok: true, path, first: parsed.first };
 }

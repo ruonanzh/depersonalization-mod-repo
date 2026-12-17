@@ -68,7 +68,25 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
   for (const path of [a, b, join(managed, "System.Test.dll.bytes")]) cpSync(probe, path);
   const inspect = async args => (await execute(api, { action: "search", target: "ApiProbe", ...args }, cwd)).content[0].text;
   const headers = text => text.split("\n").filter(line => line.startsWith("## "));
-  const rows = text => text.split("\n").filter(line => !/^(PASS:|Build:|Source:|## |\.\.\.|PARTIAL:|NEXT:|api-probe:)/.test(line));
+  const rows = text => text.split("\n").filter(line => !/^(PASS:|Build:|Source:|#|PARTIAL:|NEXT:|api-probe:)/.test(line));
+  function summary(text) {
+    assert.doesNotMatch(text, /for the next page|\(offset \d+, showing|output truncated/);
+    const pages = text.split("\n").filter(line => line.startsWith("# Page:"));
+    assert.equal(pages.length, 1, text.slice(0, 500));
+    const match = pages[0].match(/^# Page: returned=(\d+), total=(\d+), offset=(\d+), next_offset=(\d+|none)$/);
+    assert.ok(match, pages[0]);
+    const [, returned, total, offset, next] = match;
+    let displayed = 0;
+    for (const header of headers(text)) {
+      assert.ok(text.indexOf(pages[0]) < text.indexOf(header));
+      const counts = header.match(/ \(dll_total=(\d+), dll_returned=(\d+)\)(?:\t|$)/);
+      assert.ok(counts, header);
+      assert.ok(+counts[1] >= +counts[2] && +counts[2] > 0);
+      displayed += +counts[2];
+    }
+    assert.equal(displayed, +returned);
+    return { returned: +returned, total: +total, offset: +offset, next: next === "none" ? null : +next };
+  }
   await t.test("canonical paths deduplicate aliases and retain distinct same-name sources", async () => {
     const external = join(cwd, "A.dll.bytes");
     cpSync(probe, external);
@@ -92,22 +110,34 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
       const expected = rows(full);
       assert.equal(headers(full).length, 2, full);
       assert.ok(expected.length >= 2);
+      assert.deepEqual(summary(full), { returned: expected.length, total: expected.length, offset: 0, next: null });
+      const perDll = expected.length / 2;
+      for (const header of headers(full)) assert.ok(header.endsWith("(dll_total=" + perDll + ", dll_returned=" + perDll + ")"));
       const tiny = await inspect({ action, target, dll: "A,B", limit: 1 });
       assert.ok(tiny.includes(expected[0]));
-      assert.match(tiny, /--offset 1 for the next page/);
+      assert.deepEqual(summary(tiny), { returned: 1, total: expected.length, offset: 0, next: 1 });
       const actual = [];
       for (let offset = 0; offset < expected.length;) {
         const page = await inspect({ action, target, dll: "A,B", limit: 2, offset });
         const records = rows(page);
         assert.ok(records.length > 0, page);
         actual.push(...records);
-        offset += records.length;
-        const next = page.match(/--offset (\d+) for the next page/);
-        if (offset < expected.length) assert.equal(Number(next?.[1]), offset, page);
-        else assert.equal(next, null);
+        const stats = summary(page);
+        assert.deepEqual(stats, { returned: records.length, total: expected.length, offset,
+          next: actual.length < expected.length ? actual.length : null });
+        if (stats.next === null) break;
+        offset = stats.next;
       }
       assert.deepEqual(actual, expected);
-      assert.match(await inspect({ action, target, dll: "A,B", offset: 9999 }), /offset 9999, showing 0/);
+      const past = await inspect({ action, target, dll: "A,B", offset: 9999 });
+      assert.deepEqual(summary(past), { returned: 0, total: expected.length, offset: 9999, next: null });
+      assert.equal(headers(past).length, 0);
+      const empty = await inspect({ action, target: "AbsentFixtureValue777", dll: "A,B" });
+      assert.match(empty, /^PASS:[\s\S]*0 match/);
+      assert.deepEqual(summary(empty), { returned: 0, total: 0, offset: 0, next: null });
+      const incomplete = await inspect({ action, target: "AbsentFixtureValue777", dll: "A,Missing" });
+      assert.match(incomplete, /^PARTIAL:[\s\S]*No matches in 1 successfully inspected DLL[\s\S]*NEXT:/);
+      assert.deepEqual(summary(incomplete), { returned: 0, total: 0, offset: 0, next: null });
     });
   }
   await t.test("the UTF-8 cap preserves the cursor and only counts complete rows", async () => {
@@ -117,15 +147,31 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     appendFileSync(file, "\0" + records.join("\0") + "\0");
     const args = { action: "strings", dll: "Large", target: "RowForAudit" };
     const first = await inspect(args);
-    const cursor = Number(first.match(/--offset (\d+) for the next page/)?.[1]);
+    const cursor = summary(first).next;
     assert.ok(cursor > 0 && cursor < 400);
     assert.ok(Buffer.byteLength(first) <= 50 * 1024);
     assert.equal(rows(first).length, cursor);
     const second = await inspect({ ...args, offset: cursor });
+    assert.deepEqual(summary(first), { returned: cursor, total: 400, offset: 0, next: cursor });
+    assert.deepEqual(summary(second), { returned: 400 - cursor, total: 400, offset: cursor, next: null });
     assert.deepEqual([...rows(first), ...rows(second)], records);
     const partial = await inspect({ ...args, dll: "Large,Missing" });
-    assert.match(partial, /^PARTIAL:[\s\S]*--offset \d+ for the next page[\s\S]*NEXT:/);
+    assert.match(partial, /^PARTIAL:[\s\S]*Missing[\s\S]*# Page:[\s\S]*NEXT:/);
+    assert.deepEqual(summary(partial), { returned: rows(partial).length, total: 400, offset: 0, next: rows(partial).length });
     assert.ok(Buffer.byteLength(partial) <= 50 * 1024);
+  });
+  await t.test("the global 500-match cap counts only data rows across DLLs", async () => {
+    const records = Array.from({ length: 260 }, (_, i) => "ShortFixtureMatch" + i);
+    for (const file of [a, b]) appendFileSync(file, "\0" + records.join("\0") + "\0");
+    const args = { action: "strings", dll: "A,B", target: "ShortFixtureMatch" };
+    const first = await inspect(args);
+    assert.deepEqual(summary(first), { returned: 500, total: 520, offset: 0, next: 500 });
+    assert.match(headers(first)[1], /dll_total=260, dll_returned=240/);
+    const last = await inspect({ ...args, offset: 500 });
+    assert.deepEqual(summary(last), { returned: 20, total: 520, offset: 500, next: null });
+    assert.match(headers(last)[0], /dll_total=260, dll_returned=20/);
+    assert.deepEqual([...rows(first), ...rows(last)], [...records, ...records]);
+    assert.doesNotMatch(await inspect({ action: "members", dll: "A" }), /# Page:|dll_returned=/);
   });
   await t.test("standalone CLI rejects invalid ranges and empty DLL tokens", () => {
     for (const args of [["--limit", "0"], ["--offset", "-1"], ["--limit", "1.5"], ["--dll", "A,"]]) {

@@ -38,8 +38,8 @@ export default function (pi: ExtensionAPI) {
       member: Type.Optional(Type.String({ description: "Method or field name for decompile or il." })),
       dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. Defaults to all baseline assemblies on hotfix builds and Assembly-CSharp on Mono." })),
       // Validate fractions before pi-schema can coerce them to integers.
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Maximum probe output lines (default 2000)." })),
-      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Number of search or strings matches to skip." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum probe output lines, including DLL headers. Defaults to 2000. Search and strings return at most 500 matches per page. The byte limit may reduce this number. Read returned from the Page summary for the actual count." })),
+      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Number of matches to skip across all selected DLLs for search or strings. Defaults to 0. For the next page, use next_offset from the Page summary. Stop when next_offset=none. Do not calculate the offset from limit or count output lines." })),
     }, { additionalProperties: false }),
     async execute(_id, params, signal, _update, ctx) {
       const { action, target, member, limit = 2000, offset } = params;

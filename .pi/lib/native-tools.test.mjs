@@ -328,7 +328,7 @@ test("inspect API distinguishes misses, partial coverage, unavailable DLLs and p
   assert.match(await inspect({ dll: "Missing" }), /^FAIL:.*Missing.*\nNEXT:/);
   cpSync(join(dir, "bin", "Release", "net" + major + ".0", "api-probe.dll"), f.marker);
   assert.match(await inspect({ target: "MissingType" }), /^PASS:[\s\S]*0 match/);
-  assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*offset 9999, showing 0/);
+  assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*# Page: returned=0, total=[1-9]\d*, offset=9999, next_offset=none/);
   assert.match(await inspect({ action: "members", target: "MissingType" }), /^WARN:[\s\S]*MissingType/);
   assert.match(await inspect({ action: "il", member: "MissingMethod" }), /^WARN:[\s\S]*MissingMethod/);
   f.put(join(dirname(f.marker), "Broken.dll"), "invalid");

@@ -143,14 +143,11 @@ static class ApiProbe
         }
         bool partial = detailed && (incomplete || failedDlls > 0);
         bool missed = outLines.Count == 0 && action is not ("search" or "strings");
-        if (partial && outLines.Count == 0)
+        bool noMatches = paged ? page.Total == 0 : missed;
+        if (partial && noMatches)
             outLines.Add($"# No matches in {dlls.Count - failedDlls} successfully inspected DLL(s) for target='{target}' member='{member}'.");
-        bool legalEmpty = false;
-        if (outLines.Count == 0 && action is "search" or "strings")
-        {
-            legalEmpty = true;
+        else if (paged && noMatches)
             outLines.Add($"# {action}: 0 match(es) for '{target}' in {dlls.Count} DLL(s) - this is a legal empty result");
-        }
         if (outLines.Count == 0)
         {
             // A1/A3：不再只是一句 "no result" —— 告诉它搜过哪些 DLL、类型可能在哪、能不能换个 --dll。
@@ -176,7 +173,6 @@ static class ApiProbe
         if (partial) return 5;
         if (detailed && missed) return 3;
         if (failedDlls > 0) return 1;
-        if (legalEmpty) return 0;
         return outLines.Count > 0 && outLines[0].StartsWith("# ERROR:") ? 1 : 0;
     }
 
@@ -454,35 +450,35 @@ static class ApiProbe
     }
 
     // One cursor over the ordered DLLs. Keep counting after the page fills so
-    // the footer covers the whole query, but retain only complete visible rows.
+    // the summary covers the whole query, but retain only complete visible rows.
     sealed class MatchPage(int offset, int limit, int byteBudget)
     {
+        const int MaxMatches = 500;
         readonly List<string> lines = new();
-        int remaining = byteBudget - 160; // reserve the continuation line
-        int total, shown;
+        int remaining = byteBudget - 160; // reserve the page summary
+        public int Total { get; private set; }
+        int shown;
         bool full;
-        string lastHeader;
 
         public void Add(string label, string action, string target, List<string> hits)
         {
             if (hits.Count == 0) return;
-            int skip = Math.Max(0, offset - total);
-            total += hits.Count;
+            int skip = Math.Max(0, offset - Total);
+            Total += hits.Count;
             if (full) return;
-            var unit = action == "search" ? "match(es)" : "string(s)";
-            var header = $"## {label} - {action} '{target}'  ({hits.Count} {unit})";
-            lastHeader = header;
             if (skip >= hits.Count) return;
+            var header = $"## {label} - {action} '{target}' (dll_total={hits.Count}, dll_returned=";
 
             int start = lines.Count;
             // A header must fit together with its first row. At limit=1
             // keep both on one line so a nonempty page still advances.
-            int used = Encoding.UTF8.GetByteCount(header) + 1 + (skip > 0 ? 48 : 0);
+            // Reserve the largest possible count, closing parenthesis and separator.
+            int used = Encoding.UTF8.GetByteCount(header) + MaxMatches.ToString().Length + 2;
             int count = 0;
             for (int i = skip; i < hits.Count; i++)
             {
                 used += Encoding.UTF8.GetByteCount(hits[i]) + 1;
-                if (shown >= 500 || lines.Count + 2 > Math.Max(2, limit) || used > remaining)
+                if (shown >= MaxMatches || lines.Count + 2 > Math.Max(2, limit) || used > remaining)
                 {
                     full = true;
                     break;
@@ -494,20 +490,18 @@ static class ApiProbe
                 shown++;
             }
             if (count == 0) return;
-            if (skip > 0) header += $" (offset {skip}, showing {count})";
+            header += $"{count})";
             if (limit == 1) lines[start] = header + "\t" + lines[start];
             else lines.Insert(start, header);
         }
 
         public bool Finish(List<string> output)
         {
-            if (shown == 0 && total > offset) return false;
-            if (total > 0 && offset >= total)
-                lines.Add(lastHeader + $" (offset {offset}, showing 0)");
-            output.AddRange(lines);
+            if (shown == 0 && Total > offset) return false;
             int last = offset + shown;
-            if (last < total)
-                output.Add($"... (showing {offset + 1}-{last} of {total}; refine --target, or use --offset {last} for the next page)");
+            string next = last < Total ? last.ToString() : "none";
+            output.Insert(0, $"# Page: returned={shown}, total={Total}, offset={offset}, next_offset={next}");
+            output.AddRange(lines);
             return true;
         }
     }

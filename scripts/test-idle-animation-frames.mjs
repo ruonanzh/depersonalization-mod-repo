@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { cleanIdleAlpha, despillIdleEdges, idleKeyColor } from "../.pi/lib/idle-animation-color.ts";
+import { cleanIdleAlpha, despillIdleEdges, idleKeyColor, idleVisiblePalette } from "../.pi/lib/idle-animation-color.ts";
 import { inspectIdleVideo, sampleIdleFrameIndices } from "../.pi/lib/idle-animation-decode.ts";
 import { findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "../.pi/lib/idle-animation-frames.ts";
 import { readRgbaPng, writeRgbaApng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
@@ -48,6 +48,16 @@ test("source sampling uses timestamp phases and keeps the last decoded frame out
   assert.deepEqual(sampleIdleFrameIndices([0, 1, 2, 3, 4], [1, 999, 1, 1]), [0, 0, 3, 3]);
   assert.deepEqual(sampleIdleFrameIndices(Array.from({ length: 97 }, (_, i) => i * 512), Array(16).fill(250)),
     Array.from({ length: 16 }, (_, i) => i * 6));
+});
+
+test("animation palette fits 64 foreground colors and ignores transparent padding", { skip: !supported }, async () => {
+  const unfake = await findUnfake();
+  const rgba = Buffer.alloc(256 * 4);
+  for (let i = 0; i < 256; i++) rgba.set([i, 255 - i, i ^ 91, 255], i * 4);
+  const palette = await idleVisiblePalette(unfake, { width: 16, height: 16, rgba });
+  assert.equal(new Set(palette.map(c => c.join(","))).size, 64);
+  const padded = Buffer.concat([rgba, Buffer.alloc(rgba.length, Buffer.from([255, 0, 255, 0]))]);
+  assert.deepEqual(await idleVisiblePalette(unfake, { width: 16, height: 32, rgba: padded }), palette);
 });
 
 test("identical magenta fringe pixels follow the adjacent fabric on each side of a gap", () => {
@@ -121,6 +131,11 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   assert.deepEqual(stdout, Buffer.concat(result.frames.map(frame => frame.rgba)));
   for (const [i, path] of result.framePaths.entries()) assert.deepEqual(readRgbaPng(await readFile(path)), result.frames[i]);
   assert.equal(result.frames[0].rgba.readUInt32BE(0), 0);
+  for (const { rgba } of result.frames) {
+    for (let p = 0; p < rgba.length; p += 4) {
+      if (rgba[p + 3]) assert.equal(rgba.readUInt32BE(p), 0x111827ff);
+    }
+  }
   assert(result.qa.uniqueFrames >= 1 && result.qa.uniqueFrames <= 4);
   assert(result.qa.tailVsStart.comparedPixels > 0);
   await assert.rejects(inspectIdleVideo(decoder, fixture("idle-animation-audio"), { width: 240, height: 204 }), /IDLE_VIDEO_TRACKS/);

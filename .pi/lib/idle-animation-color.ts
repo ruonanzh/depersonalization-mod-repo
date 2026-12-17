@@ -54,12 +54,12 @@ export async function idleVisiblePalette(unfake: string, approved: RgbaFrame, si
   }
   if (!length) throw new Error("IDLE_VIDEO_PALETTE: The approved game preview has no visible pixels.");
   try {
-    // AOTA's 16-color sample is fitted only on foreground, in original pixel order.
+    // Fit one shared palette from the approved foreground in original pixel order.
     const width = Math.min(length / 4, 32768);
     const height = Math.ceil(length / 4 / width);
     const rgba = Buffer.alloc(width * height * 4);
     visible.copy(rgba, 0, 0, length);
-    const palette = await runUnfakePalette(unfake, writeRgbaPng({ width, height, rgba }), signal);
+    const palette = await runUnfakePalette(unfake, writeRgbaPng({ width, height, rgba }), signal, 64);
     return palette.map(rgb);
   } catch {
     signal?.throwIfAborted();

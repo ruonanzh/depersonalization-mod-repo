@@ -29,33 +29,50 @@ export async function findUnfake() {
 
 export async function runUnfake(
   command: string, input: string | Buffer,
-  plan: { factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number },
+  plan: {
+    factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number;
+    palette?: readonly (readonly [number, number, number])[];
+  },
   signal?: AbortSignal,
 ) {
   return withUnfakeDirectory(signal, async dir => {
     const inputPath = typeof input === "string" ? input : join(dir, "input." + (plan.inputFormat ?? "png"));
     if (typeof input !== "string") await writeFile(inputPath, input, { signal });
-    const output = join(dir, "reduced.png");
-    await run(command, ["downscale", inputPath, "--output", output, "--scale", String(plan.factor),
-      "--method", "dominant", "--no-align", "--no-elastic"],
-    { signal, timeout: 60_000, maxBuffer: 512 * 1024, windowsHide: true });
-    if (plan.maxOutputBytes !== undefined && (await stat(output)).size > plan.maxOutputBytes)
-      throw new RangeError("Unfake output exceeds the image limit.");
+    const palettePath = join(dir, "palette.txt");
+    const execute = async (args: string[], name: string) => {
+      const output = join(dir, name);
+      await run(command, [...args, "--output", output],
+        { signal, timeout: 60_000, maxBuffer: 512 * 1024, windowsHide: true });
+      if (plan.maxOutputBytes !== undefined && (await stat(output)).size > plan.maxOutputBytes)
+        throw new RangeError("Unfake output exceeds the image limit.");
+      return output;
+    };
+    let source = inputPath;
+    if (plan.palette) {
+      const colors = plan.palette.map(rgb => "#" + Buffer.from(rgb).toString("hex"));
+      await writeFile(palettePath, colors.join("\n") + "\n", { signal });
+      source = await execute(["quantize", inputPath, "--palette", palettePath], "mapped.png");
+    }
+    const reduced = await execute(["downscale", source, "--scale", String(plan.factor),
+      "--method", plan.palette ? "nearest" : "dominant", "--no-align", "--no-elastic"], "reduced.png");
+    const output = plan.palette
+      ? await execute(["quantize", reduced, "--palette", palettePath], "final.png")
+      : reduced;
     return await readFile(output, { signal });
   });
 }
 
-export async function runUnfakePalette(command: string, visiblePng: Buffer, signal?: AbortSignal) {
+export async function runUnfakePalette(command: string, visiblePng: Buffer, signal?: AbortSignal, maxColors = 16) {
   return withUnfakeDirectory(signal, async dir => {
     const input = join(dir, "visible.png");
     const output = join(dir, "reduced.png");
     const manifest = join(dir, "palette.json");
     await writeFile(input, visiblePng, { signal });
-    await run(command, ["quantize", input, "-c", "16", "-o", output, "--manifest", manifest],
+    await run(command, ["quantize", input, "-c", String(maxColors), "-o", output, "--manifest", manifest],
       { signal, timeout: 60_000, maxBuffer: 512 * 1024, windowsHide: true });
     const data = JSON.parse(await readFile(manifest, { encoding: "utf8", signal })) as { quantize?: { palette?: unknown } };
     const palette = data.quantize?.palette;
-    if (!Array.isArray(palette) || palette.length < 1 || palette.length > 16 ||
+    if (!Array.isArray(palette) || palette.length < 1 || palette.length > maxColors ||
         !palette.every(color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color))) {
       throw new Error("INVALID_UNFAKE_PALETTE");
     }

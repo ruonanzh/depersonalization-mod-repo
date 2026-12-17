@@ -97,7 +97,9 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
       despillIdleEdges(image, palette, key, radius);
       let frame: Frame | undefined;
       try {
-        const bytes = await runUnfake(unfake, writeRgbaPng(image), { factor: scale, maxOutputBytes: imageLimit }, signal);
+        const bytes = await runUnfake(unfake, writeRgbaPng(image), {
+          factor: scale, palette, maxOutputBytes: imageLimit,
+        }, signal);
         frame = readRgbaPng(bytes);
       } catch {
         signal?.throwIfAborted();

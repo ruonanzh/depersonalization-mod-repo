@@ -1,6 +1,3 @@
 {
-  "defaultTools": ["+codemode"],
-  "codemode": {
-    "mode": "only"
-  }
+  "defaultTools": ["+codemode"]
 }

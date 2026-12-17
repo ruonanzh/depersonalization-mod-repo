@@ -173,7 +173,12 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
 function parseFileEs3(text: string, path: string, report: FileFindings, build: ReaderBuild) {
   let stringError: string | undefined;
   const properties: Es3PropertyRanges = new WeakMap();
-  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties, build === "27439983");
+  const checkResourceKey = (key: string, start: number, end: number) => {
+    const result = readEs3Int32(text.slice(start, end));
+    if (!result.ok) report.errors.push(int32TokenError(path + ": ResourceMap[" + key + "]", result));
+  };
+  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties, build === "27439983",
+    path === resourceRegistry ? checkResourceKey : undefined);
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
   } else if (!es3) {

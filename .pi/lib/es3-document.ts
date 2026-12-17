@@ -1,4 +1,4 @@
-import { parseEs3, quoteEs3String, type Es3PropertyRanges } from "./es3.ts";
+import { parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
 
 type RecordData = Record<string, any>;
 
@@ -58,5 +58,22 @@ export function es3Document(source: string, editable = false) {
     originals.set(next, originals.get(original) ?? original);
     return next;
   }
-  return { data, encode, ranges, fields, revise, reviseArray, readFragment };
+  // A reused wrapper or map can bypass encodeField. Normalize only the key
+  // tokens, preserving raw IDs, enum encodings and unrelated string keys.
+  function encodeDocument(value: any): string {
+    const text = encode(value);
+    if (!value?.ResourceReferenceConfigure?.value?.ResourceMap) return text;
+    const parts: string[] = [];
+    let offset = 0;
+    const parsed = parseEs3(text, undefined, undefined, undefined, false, (key, start, end) => {
+      const number = readEs3Int32(key);
+      if (!number.ok) throw new Error("ASSET_REGISTRY_INVALID: ResourceMap keys must be Int32 values.");
+      if (text.slice(start, end) === key) return;
+      parts.push(text.slice(offset, start), String(number.value));
+      offset = end;
+    });
+    if (!parsed) throw new Error("INVALID_ES3: Cannot read the source record.");
+    return parts.length ? parts.join("") + text.slice(offset) : text;
+  }
+  return { data, encode: encodeDocument, ranges, fields, revise, reviseArray, readFragment };
 }

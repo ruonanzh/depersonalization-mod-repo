@@ -24,6 +24,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseEs3 } from "../.pi/lib/room-design.ts";
 import { quoteEs3String } from "../.pi/lib/es3.ts";
+import { es3Document } from "../.pi/lib/es3-document.ts";
+
+const encodeRegistry = value => es3Document("{}").encode(value);
 
 // Load the registration code in an isolated process without a desktop install.
 const extensionDir = new URL("../.pi/extensions/", import.meta.url);
@@ -3107,6 +3110,25 @@ test("room search resolves nested sprite positions and ignores unrelated install
   assert.equal((await runSearch("absent")).matches, 0);
 });
 
+test("resource keys stay bare through registry edits and invalid keys block validation", async t => {
+  const { cwd, parent } = fixture(t);
+  const file = join(config, "InternalConfigure.txt");
+  const input = '{"ResourceReferenceConfigure":{"value":{"ResourceMap":{"1013":[],"1020":[]},"Other":{"1009":99999999999999999}}}}';
+  const doc = es3Document(input, true);
+  const clean = doc.encode(doc.data);
+  assert.equal(clean.replace(/\s/g, ""), input.replace('"1013"', "1013").replace('"1020"', "1020"));
+  for (const bad of [input, clean.replace("1013:", "2147483648:"), clean.replace("1013:", '"oops":')]) {
+    write(parent, file, bad);
+    const result = await run("validate_mod", cwd, parent);
+    assert.equal(result.details.ok, false);
+    assert.match(result.details.errors[0], /InternalConfigure.*ResourceMap.*Int32/);
+    assert.equal(readFileSync(join(parent, file), "utf8"), bad);
+  }
+  assert.throws(() => encodeRegistry({ResourceReferenceConfigure:{value:{ResourceMap:{bad:[]}}}}), /ASSET_REGISTRY_INVALID/);
+  write(parent, file, clean);
+  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+});
+
 test("a referenced local fuse PNG needs a type-1004 registration, even with a reference sidecar", async (t) => {
   const { cwd, parent } = fixture(t);
   const key = "icon_item_baoxiansi";
@@ -3117,7 +3139,7 @@ test("a referenced local fuse PNG needs a type-1004 registration, even with a re
   const putItem = (key) => write(parent, itemFile, JSON.stringify({
     Data: { value: { ItemId: 990001, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  const putRegistry = (value) => write(parent, registryFile, JSON.stringify({ ResourceReferenceConfigure: { value } }));
+  const putRegistry = (value) => write(parent, registryFile, encodeRegistry({ ResourceReferenceConfigure: { value } }));
   const validate = () => run("validate_mod", cwd, parent);
   putItem(key);
   const pngPath = join(project, "Assets", iconPath + ".png");
@@ -3162,7 +3184,7 @@ test("registered inventory icons accept external PNG dimensions and warn once fo
       Data: { value: { ItemId: id, IconPathReference: { ReferenceType: type, Key: key } } },
     }));
   }
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [unused, selected] } } },
   }));
   for (const image of [correct, square32, rectangle35x36]) {
@@ -3186,7 +3208,7 @@ test("a registered external item icon PNG must exist at the player's two load pa
   write(parent, join(config, "Game", "Item", "990101.txt"), JSON.stringify({
     Data: { value: { ItemId: 990101, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  const putRegistry = (rows) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  const putRegistry = (rows) => write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: rows } } },
   }));
   const validate = () => run("validate_mod", cwd, parent);
@@ -3227,7 +3249,7 @@ test("the last type-1004 registration for an icon key decides which PNG must exi
   write(parent, join(config, "Game", "Item", "990102.txt"), JSON.stringify({
     Data: { value: { ItemId: 990102, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  const putMap = (rows) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  const putMap = (rows) => write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: rows } } },
   }));
   const validate = () => run("validate_mod", cwd, parent);
@@ -3243,7 +3265,7 @@ test("the last type-1004 registration for an icon key decides which PNG must exi
   putMap([bad, good]);
   assert.equal((await validate()).details.ok, true);
   // The legacy item icon list is the same source when ResourceMap is empty.
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ItemIconResUnitDaras: [bad] } },
   }));
   const legacy = await validate();
@@ -3270,7 +3292,7 @@ test("an internal or non-PNG icon registration is not read as a missing external
   write(parent, join(config, "Game", "Item", "990201.txt"), item(990201, "t9_internal"));
   write(parent, join(config, "Game", "Item", "990202.txt"), item(990202, "t9_other_ext"));
   write(parent, join(config, "Game", "Item", "990203.txt"), item(990203, "t9_unregistered"));
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
       { Key: "t9_internal", Path: "Resources/Texture/Item/t9_internal", Ext: "" },
       { Key: "t9_other_ext", Path: "Resources/Texture/Item/t9_other_ext", Ext: ".jpg" },
@@ -3290,7 +3312,7 @@ test("a registered item icon Path follows the file system's own lookup", async (
   write(parent, join(config, "Game", "Item", "990302.txt"), JSON.stringify({
     Data: { value: { ItemId: 990302, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  const putRegistry = (path) => write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  const putRegistry = (path) => write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: path, Ext: ".png" }] } } },
   }));
   const validate = () => run("validate_mod", cwd, parent);
@@ -4921,7 +4943,7 @@ installTest("install_mod ships a package-root fallback icon the player loads", a
   write(parent, join(config, "Game", "Item", "990301.txt"), JSON.stringify({
     Data: { value: { ItemId: 990301, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: rowPath, Ext: ".png" }] } } },
   }));
   // Only the package-root copy exists, and the player's second candidate is the
@@ -4968,7 +4990,7 @@ installTest("one install directory file with two spellings is placed once", asyn
   write(parent, join(config, "Game", "Item", "990322.txt"), JSON.stringify({
     Data: { value: { ItemId: 990322, IconPathReference: { ReferenceType: 1004, Key: "t9cs_upper" } } },
   }));
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
       { Key: "t9cs_lower", Path: lower, Ext: ".png" },
       { Key: "t9cs_upper", Path: upper, Ext: ".png" },
@@ -5004,7 +5026,7 @@ installTest("a parent directory spelling that names one install directory places
   write(parent, join(config, "Game", "Item", "990342.txt"), JSON.stringify({
     Data: { value: { ItemId: 990342, IconPathReference: { ReferenceType: 1004, Key: "t9pd_upper" } } },
   }));
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [
       { Key: "t9pd_lower", Path: lower, Ext: ".png" },
       { Key: "t9pd_upper", Path: upper, Ext: ".png" },
@@ -5039,7 +5061,7 @@ installTest("a failed package icon copy restores the icons installed before the 
     // Only the package-root copy exists, so each icon ships beside the project.
     write(parent, row, old);
   }
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004:
       icons.map(({ key, row }) => ({ Key: key, Path: row, Ext: ".png" })) } } },
   }));
@@ -5083,7 +5105,7 @@ installTest("install_mod keeps the player's own package icon when it adopts a ma
   write(parent, join(config, "Game", "Item", "990321.txt"), JSON.stringify({
     Data: { value: { ItemId: 990321, IconPathReference: { ReferenceType: 1004, Key: key } } },
   }));
-  write(parent, join(config, "InternalConfigure.txt"), JSON.stringify({
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
     ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: rowPath, Ext: ".png" }] } } },
   }));
   write(parent, rowPath, icon);

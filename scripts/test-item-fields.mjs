@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { es3Document } from "../.pi/lib/es3-document.ts";
 import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -108,7 +109,7 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon equipmen
   await put(cwd, "mod-repo.json", await readFile(new URL("../mod-repo.json", import.meta.url)));
   await put(cwd, itemPage, '<body><a href="overview.modpage.html">返回总页</a></body>');
   const loc = (InputText, TarKey = "") => ({ InputText, TarKey, SheetKey: "", Characteristic: null });
-  const registry = (rows, mythical = []) => ({ ResourceReferenceConfigure: { value: authentic
+  const registry = (rows, mythical = []) => es3Document("{}").encode({ ResourceReferenceConfigure: { value: authentic
     ? { ResourceMap: { 1004: rows, 1005: mythical } } : { ItemIconResUnitDaras: rows, MythologicalResUnitDatas: mythical } } });
   const missingRow = { Key: "missing-png", Path: "Resources/Texture/Item/no-file", Ext: ".png" };
   await put(config, "InternalConfigure.txt", registry([...iconRows.slice(0, 2), missingRow], [...iconRows.slice(2), missingRow]));

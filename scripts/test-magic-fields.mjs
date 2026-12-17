@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { es3Document } from "../.pi/lib/es3-document.ts";
 import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -89,9 +90,9 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball
   }
   if (authentic) await put(config, "Game/Item/720902.txt", await readFile(join(workshop, "Game/Item/720902.txt")));
   const rows = ["huoqiushu", "zhaoleishu", "missing-png"].map(Key => ({ Key, Path: `Resources/Texture/MagicCard/${Key}`, Ext: ".png" }));
-  await put(config, registry, { ResourceReferenceConfigure: { value: { ResourceMap: {
+  await put(config, registry, es3Document("{}").encode({ ResourceReferenceConfigure: { value: { ResourceMap: {
     1008: rows, 1004: [{ ...rows[0], Key: "item-only" }],
-  } } } });
+  } } } }));
   for (const key of ["huoqiushu", "zhaoleishu"]) {
     const file = `Texture/MagicCard/${key}.png`;
     await put(resources, file, authentic ? await readFile(join(dirname(workshop), file)) : png);

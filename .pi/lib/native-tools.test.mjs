@@ -146,6 +146,12 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   const run = (args = {}, binding = entries) => tool.execute("check", { modDir, file, ...args }, undefined, undefined,
     { cwd: f.cwd, sessionManager: { getEntries: () => binding } });
 
+  const registry = join(parent, "Project_Depersonal/Assets/Resources/Config/InternalConfigure.txt");
+  f.put(registry, '{"ResourceReferenceConfigure":{"value":{"ResourceMap":{"1013":[],1020:[]}}}}');
+  const rejectedKey = await run({file: "InternalConfigure.txt"});
+  assert.match(rejectedKey.content[0].text, /^FAIL:[\s\S]*ResourceMap\[1013\].*FormatException/);
+  f.put(registry, '{"ResourceReferenceConfigure":{"value":{"ResourceMap":{1013:[],1020:[]}}}}');
+  assert.equal((await run({file: "InternalConfigure.txt"})).details.ok, true);
   const saved = await run();
   assert.equal(saved.details.ok, true);
   assert.match(saved.content[0].text, /^PASS: Single-file ES3 checks passed\.$/);

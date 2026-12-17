@@ -71,7 +71,9 @@ export function readEs3Int32(token: string): Es3Int32 {
 
 // Parse the text ES3 structures used by native projects. A confirmed string error
 // has a location; callers keep their existing partial result for opaque structures.
-export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges, asciiOnly = false): Record<string, unknown> | undefined {
+export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges, asciiOnly = false,
+  onResourceKey?: (key: string, start: number, end: number) => void,
+): Record<string, unknown> | undefined {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   const integerKey = /-?\d+/y;
@@ -90,7 +92,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     if (isQuote(text[pos], asciiOnly)) return readString();
     if (text[pos] === "{") {
       const start = pos;
-      const result = readObject();
+      const result = readObject(key);
       ranges?.set(result, [start, pos]);
       return result;
     }
@@ -137,7 +139,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     return token === "null" ? null : Number(token);
   }
 
-  function readObject(): Record<string, unknown> {
+  function readObject(field?: string): Record<string, unknown> {
     pos++;
     whitespace();
     const entries: [string, unknown][] = [];
@@ -155,6 +157,8 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
         key = match[0];
         pos = integerKey.lastIndex;
       }
+      // Inspect the spelling before Object.fromEntries loses quotes and duplicate keys.
+      if (field === "ResourceMap") onResourceKey?.(key, keyStart, pos);
       const keyEnd = pos - 1;
       whitespace();
       if (text[pos] !== ":") {

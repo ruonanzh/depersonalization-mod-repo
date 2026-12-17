@@ -24,6 +24,13 @@ const data = await load("data"), api = await load("api");
 const validate = (tool, args) => validateToolArguments(tool, { name: tool.name, arguments: args });
 const execute = (tool, args, cwd) => tool.execute("test", args, undefined, undefined, { cwd });
 
+test("inspect_game_api directs the agent to respect scope and qualify partial results", () => {
+  const guidance = api.promptGuidelines.join("\n");
+  assert.match(guidance, /one assembly.*exact name.*dll parameter.*Do not broaden/);
+  assert.match(guidance, /DLLs checked.*DLLs with matches.*Scope summary/);
+  assert.match(guidance, /PARTIAL.*unchecked DLLs.*absent, unique, or safe to reuse/);
+});
+
 test("inspect rejects invalid parameters before either data access or argument coercion can hide them", async () => {
   for (const [tool, action, bad] of [
     [data, "ids", [{ limit: 0 }, { limit: 201 }, { limit: 1.2 }, { offset: 2 }, { typeid: 1 }]],
@@ -68,7 +75,7 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
   for (const path of [a, b, join(managed, "System.Test.dll.bytes")]) cpSync(probe, path);
   const inspect = async args => (await execute(api, { action: "search", target: "ApiProbe", ...args }, cwd)).content[0].text;
   const headers = text => text.split("\n").filter(line => line.startsWith("## "));
-  const rows = text => text.split("\n").filter(line => !/^(PASS:|Build:|Source:|#|PARTIAL:|NEXT:|api-probe:)/.test(line));
+  const rows = text => text.split("\n").filter(line => !/^(PASS:|Build:|Source:|#|PARTIAL:|NOTE:|NEXT:|api-probe:)/.test(line));
   function summary(text) {
     assert.doesNotMatch(text, /for the next page|\(offset \d+, showing|output truncated/);
     const pages = text.split("\n").filter(line => line.startsWith("# Page:"));
@@ -103,6 +110,35 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     assert.deepEqual(headers(await inspect({ dll: "*,A" })), headers(await inspect({ dll: "*" })));
     assert.match(await inspect({ dll: "A*,Missing" }), /^PARTIAL:[\s\S]*Missing[\s\S]*NEXT:/);
   });
+  await t.test("scope separates checked DLLs from hits, even on a one-row page", async () => {
+    appendFileSync(b, "\0OnlyInSecond777\0");
+    const hit = await inspect({ action: "strings", target: "OnlyInSecond777", limit: 1 });
+    assert.match(hit, /# Scope: requested=\*, checked=2, matched=1, failed=0\n# Checked DLLs: A.dll.bytes, B.dll.bytes\n# Matched DLLs: B.dll.bytes\n# Page:/);
+    assert.doesNotMatch(hit, /# Failed DLLs:|NOTE:/);
+    const one = await inspect({ action: "strings", target: "OnlyInSecond777", dll: "A" });
+    assert.match(one, /^PASS:[\s\S]*# Scope: requested=A, checked=1, matched=0, failed=0\n# Checked DLLs: A.dll.bytes\n# Matched DLLs: none/);
+    assert.doesNotMatch(one, /B.dll.bytes|Zero matches do not prove/);
+    const miss = await inspect({ action: "members", target: "AbsentFixtureValue777", dll: "A" });
+    assert.match(miss, /^WARN:[\s\S]*# Scope: requested=A, checked=1, matched=0, failed=0/);
+    const exact = await inspect({ action: "members", dll: "A", limit: 1 });
+    assert.match(exact, /^PASS:[\s\S]*# Scope: requested=A, checked=1, matched=1, failed=0/);
+  });
+  await t.test("partial coverage reports failed selectors and unreadable files separately from hits", async () => {
+    const broken = join(managed, "Broken.dll.bytes");
+    writeFileSync(broken, "broken");
+    try {
+      const dll = "A,A.dll,Missing,Broken";
+      const hit = await inspect({ dll });
+      assert.match(hit, /^PARTIAL:[\s\S]*# Scope: requested=A,A.dll,Missing,Broken, checked=1, matched=1, failed=2\n# Checked DLLs: A.dll.bytes\n# Matched DLLs: A.dll.bytes\n# Failed DLLs: Missing, Broken.dll.bytes/);
+      assert.match(hit, /NOTE: Results cover only the successfully checked DLLs\.[\s\S]*NEXT:/);
+      assert.doesNotMatch(hit, /Zero matches do not prove/);
+      const past = await inspect({ dll, offset: 9999 });
+      assert.match(past, /matched=1, failed=2[\s\S]*# Page: returned=0, total=[1-9]/);
+      assert.doesNotMatch(past, /Zero matches do not prove/);
+      const miss = await inspect({ action: "members", dll, target: "AbsentFixtureValue777", limit: 1 });
+      assert.match(miss, /^PARTIAL:[\s\S]*matched=0, failed=2[\s\S]*NOTE: Zero matches do not prove that the name is absent or safe to reuse\.[\s\S]*NEXT:/);
+    } finally { rmSync(broken); }
+  });
   for (const action of ["search", "strings"]) {
     await t.test(action + " pages reconstruct both DLLs without gaps or repeats", async () => {
       const target = action === "strings" ? "ApiProbe" : "ResolveDlls";
@@ -114,6 +150,7 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
       const perDll = expected.length / 2;
       for (const header of headers(full)) assert.ok(header.endsWith("(dll_total=" + perDll + ", dll_returned=" + perDll + ")"));
       const tiny = await inspect({ action, target, dll: "A,B", limit: 1 });
+      assert.match(tiny, /checked=2, matched=2, failed=0[\s\S]*# Matched DLLs: A.dll.bytes, B.dll.bytes/);
       assert.ok(tiny.includes(expected[0]));
       assert.deepEqual(summary(tiny), { returned: 1, total: expected.length, offset: 0, next: 1 });
       const actual = [];
@@ -136,6 +173,7 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
       assert.match(empty, /^PASS:[\s\S]*0 match/);
       assert.deepEqual(summary(empty), { returned: 0, total: 0, offset: 0, next: null });
       const incomplete = await inspect({ action, target: "AbsentFixtureValue777", dll: "A,Missing" });
+      assert.match(incomplete, /# Matched DLLs: none\n# Failed DLLs: Missing\nNOTE: Results cover only the successfully checked DLLs\.\nNOTE: Zero matches do not prove that the name is absent or safe to reuse\./);
       assert.match(incomplete, /^PARTIAL:[\s\S]*No matches in 1 successfully inspected DLL[\s\S]*NEXT:/);
       assert.deepEqual(summary(incomplete), { returned: 0, total: 0, offset: 0, next: null });
     });
@@ -159,6 +197,12 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     assert.match(partial, /^PARTIAL:[\s\S]*Missing[\s\S]*# Page:[\s\S]*NEXT:/);
     assert.deepEqual(summary(partial), { returned: rows(partial).length, total: 400, offset: 0, next: rows(partial).length });
     assert.ok(Buffer.byteLength(partial) <= 50 * 1024);
+    const missing = Array.from({ length: 90 }, (_, i) => "MissingForScope" + i);
+    const many = await inspect({ ...args, dll: ["Large", ...missing].join(",") });
+    assert.match(many, /# Scope: requested=Large,.*\.\.\., checked=1, matched=1, failed=90/);
+    assert.match(many, /# Failed DLLs: MissingForScope0, .*\.\.\.\nNOTE:/);
+    assert.equal(summary(many).next, rows(many).length);
+    assert.ok(Buffer.byteLength(many) <= 50 * 1024);
   });
   await t.test("the global 500-match cap counts only data rows across DLLs", async () => {
     const records = Array.from({ length: 260 }, (_, i) => "ShortFixtureMatch" + i);
@@ -174,6 +218,8 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     assert.doesNotMatch(await inspect({ action: "members", dll: "A" }), /# Page:|dll_returned=/);
   });
   await t.test("standalone CLI rejects invalid ranges and empty DLL tokens", () => {
+    const basic = execFileSync("dotnet", [probe, "--managed", managed, "--action", "search", "--dll", "A", "--target", "ApiProbe"], { encoding: "utf8" });
+    assert.doesNotMatch(basic, /# Scope:|# Checked DLLs:|# Matched DLLs:/);
     for (const args of [["--limit", "0"], ["--offset", "-1"], ["--limit", "1.5"], ["--dll", "A,"]]) {
       assert.throws(() => execFileSync("dotnet", [probe, "--managed", managed, "--action", "search", "--dll", "A", ...args],
         { stdio: "pipe" }), error => error.status === 2);

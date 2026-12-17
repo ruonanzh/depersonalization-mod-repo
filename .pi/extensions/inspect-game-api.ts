@@ -31,6 +31,9 @@ export default function (pi: ExtensionAPI) {
     promptGuidelines: [
       "Use inspect_game_api to check game code when inspect_game_data does not answer the question.",
       "Use inspect_game_api action=search to find a type name, then members, decompile, or il to inspect it.",
+      "When the user specifies one assembly, pass its exact name in inspect_game_api's dll parameter. Do not broaden the scope without permission.",
+      "When reporting inspect_game_api results, distinguish the DLLs checked from the DLLs with matches. Use the Scope summary to report coverage.",
+      "When inspect_game_api returns PARTIAL, report matches from the checked DLLs and identify the unchecked DLLs. Do not use incomplete coverage to claim that a name is absent, unique, or safe to reuse.",
     ],
     parameters: Type.Object({
       action: Type.Union([Type.Literal("search"), Type.Literal("members"), Type.Literal("decompile"), Type.Literal("il"), Type.Literal("strings")]),

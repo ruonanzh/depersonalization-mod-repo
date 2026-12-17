@@ -114,23 +114,40 @@ static class ApiProbe
             return 2;
         }
         var outLines = new List<string>();
+        var checkedDlls = new List<string>();
+        var matchedDlls = new List<string>();
+        var failed = new List<string>(unmatched.Distinct(StringComparer.Ordinal));
+        string Label(string dll) => Path.GetDirectoryName(dll) == Path.TrimEndingDirectorySeparator(Path.GetFullPath(managed))
+            ? Path.GetFileName(dll) : dll;
+        // Each DLL can appear in both checked and matched. Unresolved selectors
+        // can appear in both requested and failed. Reserve space before paging.
+        if (detailed && paged)
+        {
+            int labels = dlls.Sum(dll => Encoding.UTF8.GetByteCount(Label(dll)) + 2);
+            int request = Encoding.UTF8.GetByteCount(dllArg);
+            int failures = labels + failed.Sum(name => Encoding.UTF8.GetByteCount(name) + 2);
+            pageBytes -= 512 + Math.Min(request, ScopeListBytes) + 2 * Math.Min(labels, ScopeListBytes)
+                + Math.Min(failures, ScopeListBytes);
+        }
         var page = paged ? new MatchPage(offset, limit, pageBytes) : null;
         int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
         if (action == "dump")
             return DumpAll(dlls, managed, outDir!, budget);
         foreach (var dll in dlls)
         {
+            var label = Label(dll);
             try
             {
-                var label = Path.GetDirectoryName(dll) == Path.TrimEndingDirectorySeparator(Path.GetFullPath(managed))
-                    ? Path.GetFileName(dll) : dll;
                 var lines = RunOne(dll, managed, action, target, member, label);
                 if (paged) page.Add(label, action, target, lines);
                 else outLines.AddRange(lines);
+                checkedDlls.Add(label);
+                if (lines.Count > 0) matchedDlls.Add(label);
             }
             catch (Exception ex)
             {
                 failedDlls++;
+                failed.Add(label);
                 if (detailed) Console.Error.WriteLine($"{Path.GetFileName(dll)}: {ex.Message}");
                 else outLines.Add($"## {Path.GetFileName(dll)}\n# ERROR: {ex.Message}");
             }
@@ -167,6 +184,19 @@ static class ApiProbe
         var text = string.Join("\n", outLines);
         var lines2 = text.Split('\n');
         if (!paged && lines2.Length > limit) text = string.Join("\n", lines2.Take(limit)) + $"\n... ({lines2.Length - limit} more lines truncated)";
+        if (detailed)
+        {
+            var requested = ScopeList(dllArg.Split(','), ",");
+            Console.Write($"# Scope: requested={requested}, checked={checkedDlls.Count}, matched={matchedDlls.Count}, failed={failed.Count}\n");
+            Console.Write($"# Checked DLLs: {ScopeList(checkedDlls)}\n");
+            Console.Write($"# Matched DLLs: {ScopeList(matchedDlls)}\n");
+            if (partial)
+            {
+                Console.Write($"# Failed DLLs: {ScopeList(failed)}\n");
+                Console.Write("NOTE: Results cover only the successfully checked DLLs.\n");
+                if (noMatches) Console.Write("NOTE: Zero matches do not prove that the name is absent or safe to reuse.\n");
+            }
+        }
         Console.Write(text);
         if (!text.EndsWith("\n")) Console.WriteLine();
         // exit 1 = 参数合法但目标不存在 / 有 DLL 解析失败；0 = 成功（含「合法空结果」，那也有 # WARNING）
@@ -174,6 +204,23 @@ static class ApiProbe
         if (detailed && missed) return 3;
         if (failedDlls > 0) return 1;
         return outLines.Count > 0 && outLines[0].StartsWith("# ERROR:") ? 1 : 0;
+    }
+
+    const int ScopeListBytes = 1024;
+
+    static string ScopeList(IEnumerable<string> names, string separator = ", ")
+    {
+        var list = new StringBuilder();
+        int remaining = ScopeListBytes - 5; // leave room for ", ..."
+        foreach (var name in names)
+        {
+            if (list.Length > 0) list.Append(separator);
+            remaining -= Encoding.UTF8.GetByteCount(name);
+            if (remaining < 0) return list.Append("...").ToString();
+            list.Append(name);
+            remaining -= separator.Length;
+        }
+        return list.Length == 0 ? "none" : list.ToString();
     }
 
     /// 只在「什么都没找到」时算一次：给出拼写最接近的类型名（避免 agent 以为游戏里没有）

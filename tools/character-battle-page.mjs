@@ -37,6 +37,16 @@ function picture(asset, title) {
     : "<small>暂无预览</small>"}<figcaption>${title}</figcaption></figure>`;
 }
 
+const description = item => esc(item.description || "暂无说明");
+const battleKey = item => item.kind + ":" + item.id;
+
+function icon(item, field) {
+  return `<div class="cb-icon">
+    <img alt="招式图标"${field ? ` data-battle-icon-for="${field}"` : ""}${item.icon ? ` src="${esc(item.icon)}"` : " hidden"}>
+    <span${field ? ` data-battle-empty-for="${field}"` : ""}${item.icon ? " hidden" : ""}>暂无图</span>
+  </div>`;
+}
+
 function skill(item) {
   const kind = item.throwItem ? "投掷道具" : item.item ? "使用道具" : kinds[item.kind] ?? "行动";
   return `<span>${kind} · ${esc(item.id)}</span>
@@ -66,22 +76,24 @@ function group(data, title, special = false) {
   const mode = data.random ? "随机选择" : data.fixed ? "固定顺序" : "优先级";
   return `<article><h3>${esc(title)}</h3><small>${mode} · ${data.reserve ? "选取后保留" : "选取后移出本轮行动池"}</small>
     ${data.actions.length ? `<ol>${data.actions.map(a =>
-      `<li>${skill(a)}<small>${a.hasPriority ? "优先级 " + esc(a.priority) : "未配置优先级"}${data.fixed || data.random ? "（当前模式不使用）" : ""}</small>${preference(a)}</li>`
+      `<li><div class="cb-with-icon">${icon(a)}<div>${skill(a)}<small>${a.hasPriority ? "优先级 " + esc(a.priority) : "未配置优先级"}${data.fixed || data.random ? "（当前模式不使用）" : ""}</small>${preference(a)}</div></div></li>`
     ).join("")}</ol>` : "<p>行动列表为空</p>"}${special ? references(data.references ?? []) : ""}</article>`;
 }
 
 function select(id, slot, title, current, options) {
-  return `<label>${title}<select name="characterBattle.${id}.${slot}" data-field-binding>${options.map(([value,name]) =>
-    `<option value="${esc(value)}"${value === current ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
+  return `<label>${title}<select name="characterBattle.${id}.${slot}" data-field-binding>${options.map(([value,name,ref]) =>
+    `<option value="${esc(value)}"${value === current ? " selected" : ""}${ref ? ` data-battle-ref="${esc(ref)}"` : ""}>${esc(name)}</option>`).join("")}</select></label>`;
 }
 
 function skillSlot(data, item) {
   const list = data.skillOptions[item.kind];
   const label = kinds[item.kind] + " · " + (item.index + 1);
   if (item.locked || !list.some(s=>s.id === item.id))
-    return `<article>${skill(item)}<br><small>${item.locked ? "AI 正在使用" : "当前记录无法核实"}</small></article>`;
-  const options = list.map(s=>[String(s.id), `${s.name || "未命名"} · ${s.id} · ${sources[s.source]}`]);
-  return `<article>${select(data.id, "skills."+item.kind+"."+item.index, label, String(item.id), options)}</article>`;
+    return `<article><div class="cb-with-icon">${icon(item)}<div>${skill(item)}<br><small>${item.locked ? "AI 正在使用" : "当前记录无法核实"}</small></div></div><p>${description(item)}</p></article>`;
+  const options = list.map(s=>[String(s.id), `${s.name || "未命名"} · ${s.id} · ${sources[s.source]}`,battleKey(s)]);
+  const slot = "skills."+item.kind+"."+item.index;
+  const field = "characterBattle."+data.id+"."+slot;
+  return `<article><div class="cb-with-icon">${icon(item,field)}${select(data.id,slot,label,String(item.id),options)}</div><p data-battle-description-for="${field}">${description(item)}</p></article>`;
 }
 
 function commonActions({id, ai, aiOptions}) {
@@ -97,9 +109,9 @@ function commonActions({id, ai, aiOptions}) {
       if (a.item || a.throwItem) return `<li>${skill(a)} · 只读${preference(a)}</li>`;
       const slot = "ai."+a.index+".", value = a.kind+":"+a.id;
       const options = choices.some(([v])=>v===value) ? choices : [[value,kinds[a.kind]+" · "+(a.name || a.label || "名称未核实")+" · "+a.id], ...choices];
-      const pick = choices.length ? select(id,slot+"skill","招式",value,options) : skill(a);
+      const pick = choices.length ? select(id,slot+"skill","招式",value,options.map(([v,n])=>[v,n,v])) : skill(a);
       const priority = a.hasPriority ? `<label>优先级<input type="number" step="1" name="characterBattle.${id}.${slot}priority" data-field-binding value="${a.priority}"></label>` : "<small>未配置优先级</small>";
-      return `<li><section>${pick}${priority}</section>${preference(a)}</li>`;
+      return `<li><div class="cb-with-icon">${icon(a,choices.length ? "characterBattle."+id+"."+slot+"skill" : "")}<div><section>${pick}${priority}</section>${preference(a)}</div></div></li>`;
     }).join("")}</ol></article>`;
 }
 
@@ -126,7 +138,14 @@ main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padd
 .cb-page article {margin-top:10px;padding:16px;border-radius:6px;background:#fffdf7;border:1px solid #d7dbc9}
 .cb-page ol,.cb-page ul {margin:8px 0 0;padding-left:24px}
 .cb-page li {padding:8px 0;border-top:1px solid #d7dbc9}
-.cb-page li>section {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.cb-page .cb-skills {grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.cb-page .cb-skills p {white-space:pre-line;margin:10px 0 0}
+.cb-page .cb-with-icon {display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center}
+.cb-page .cb-icon {width:48px;height:48px;border-radius:6px;background:#243b3c;display:grid;place-items:center}
+.cb-page .cb-icon img {width:44px;height:44px;object-fit:contain;image-rendering:pixelated}
+.cb-page .cb-icon span {font-size:12px;color:#f2ede2}
+.cb-page [hidden] {display:none}
+.cb-page li section {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
 .cb-page li>span,.cb-page strong {margin-right:14px}
 .cb-page article section {margin-top:8px}
 .cb-page li span {color:#825023;font-size:13px}
@@ -141,12 +160,35 @@ main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padd
 .cb-page .cb-ref code {display:block;font-size:12px;color:#465d57;white-space:normal}
 `;
 
+export function renderBattleSections(data) {
+  const { skills, ai, aiOptions, skillOptions } = data;
+  const catalog = new Map();
+  function include(items) {
+    for (const item of items) catalog.set(battleKey(item), item);
+  }
+  for (const kind of new Set(skills.filter(s=>!s.locked).map(s=>s.kind))) include(skillOptions[kind]);
+  if (ai) {
+    include(ai.common.actions.filter(a=>!a.item && !a.throwItem));
+    include(aiOptions);
+  }
+  const bank = [...catalog].map(([key,item]) =>
+    `<span hidden data-battle-key="${esc(key)}" data-battle-description="${description(item)}"${item.icon ? ` data-battle-icon="${esc(item.icon)}"` : ""}></span>`
+  ).join("");
+  return `${bank}
+<h2>战技与魔法</h2>
+<p>仅列出角色配置中指定的技能。角色类型还会影响游戏自动提供的战技。</p>
+<p>AI 正在使用的技能请让助手一起调整，或先更换引用它的行动，保存后请助手更新页面。增删、重排和修改特殊策略也可告诉助手。</p>
+${skills.length ? `<section class="cb-skills">${skills.map(item=>skillSlot(data,item)).join("")}</section>` : "<p>未单独指定技能</p>"}
+<h2>战斗 AI</h2>
+${ai ? commonActions(data) + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key} · 只读`,true)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}`;
+}
+
 export async function characterBattlePage(record, game, { entry = "index.modpage.html", rolePage } = {}) {
   for (const link of rolePage === undefined ? [entry] : [entry, rolePage]) {
     if (!/^[^/\\:?#%\x00-\x1f]+\.modpage\.html$/.test(link)) throw new Error("PAGE_PATH_INVALID");
   }
   const data = await characterBattleData(record, game);
-  const { id, name, base, skills, ai } = data;
+  const { id, name, base } = data;
   const art = await characterArt(record, game);
   const filename = `character-battle-${id}.modpage.html`;
   if (entry === filename || rolePage === filename) throw new Error("PAGE_PATH_INVALID");
@@ -165,12 +207,7 @@ ${fields("CharacterType","CanControlInBattle")}
 <aside>${Object.entries(computed).map(([key,label]) => `<div>${label}<b>${esc(base[key] ?? "—")}</b></div>`).join("")}</aside>
 <p>以上为生成页面时的基础估算，生命和魔法按默认系数 0.2 计算，未计入战斗中的临时修正。保存后可请助手更新页面。</p>
 ${fields("HP_Extra","MP_Extra","Dodge_Extra","Speed_Extra","DB_Extra","Armor","AutoRecoverHp","AutoRecoverMp")}
-<h2>战技与魔法</h2>
-<p>仅列出角色配置中指定的技能。角色类型还会影响游戏自动提供的战技。</p>
-<p>AI 正在使用的技能请让助手一起调整，或先更换引用它的行动，保存后请助手更新页面。增删、重排和修改特殊策略也可告诉助手。</p>
-${skills.length ? `<section>${skills.map(item=>skillSlot(data,item)).join("")}</section>` : "<p>未单独指定技能</p>"}
-<h2>战斗 AI</h2>
-${ai ? commonActions(data) + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key} · 只读`,true)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}
+${renderBattleSections(data)}
 </main></body></html>`;
   return { filename, html };
 }

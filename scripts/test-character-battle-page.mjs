@@ -89,3 +89,23 @@ test("shows preference on each action and separates checks from phase switches",
   assert.doesNotMatch(b,/data-field-binding|未找到切换引用/);
   assert.match(other,/未找到切换引用/);
 });
+
+test("battle previews reuse option art and render readable skills, actions and special phases", async () => {
+  const { renderBattleSections } = await import("../tools/character-battle-page.mjs");
+  const icon="data:image/png;base64,iVBORw0KGgo=";
+  const a={kind:"monster",id:9,name:"拳",icon,description:"打击 <目标>",source:"project",index:0};
+  const b={kind:"magic",id:9,name:"冰",icon,description:"冰冻",source:"game",index:0};
+  const c={...a,id:10,index:1,icon:undefined,description:""};
+  const html=renderBattleSections({id:42,skills:[{...a,locked:true},b,c],
+    skillOptions:{monster:[a,c],magic:[b]},aiOptions:[a,b],
+    ai:{common:{actions:[a,{...a,index:1}]},strategies:[{key:"怒",actions:[b]}]}});
+  assert.equal(html.match(/data-battle-key="monster:9"/g)?.length,1);
+  assert.equal(html.match(/data-battle-key="magic:9"/g)?.length,1);
+  assert.ok(html.includes('data-battle-icon-for="characterBattle.42.ai.0.skill"'));
+  assert.ok(html.includes('data-battle-description-for="characterBattle.42.skills.magic.0"'));
+  assert.equal(html.split('src="'+icon+'"').length-1,5);
+  assert.match(html,/打击 &lt;目标&gt;/);
+  assert.match(html,/暂无说明/);
+  assert.match(html,/data-battle-empty-for="characterBattle.42.skills.monster.1"/);
+  assert.doesNotMatch(html,/<目标>|data-asset-|<script/);
+});

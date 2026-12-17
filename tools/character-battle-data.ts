@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isRoleType } from "../.pi/lib/role-model.ts";
-import { skillCatalog, configuredBattleSkills, configuredAiSkills, skillInUse } from "../.pi/lib/character-battle-skills.ts";
+import { battleSkillArt } from "./battle-skill-art.ts";
+import { type Skill, skillCatalog, configuredBattleSkills, configuredAiSkills, skillInUse } from "../.pi/lib/character-battle-skills.ts";
 
 type Row = Record<string, unknown>;
 
@@ -72,6 +73,24 @@ export async function characterBattleData(record: string, game?: string) {
   const strategies = rows(ai?.Strategys).map(entry => group(entry));
   const keys = strategies.map(s => s.key).filter(Boolean);
   const refs = keys.length ? battleStrategyReferences(dirname(dirname(dir)), game, row.CharacterId, keys) : [];
-  return {id:row.CharacterId, name:text(object(row.CharacterName)?.InputText), row, base:baseValues(row), skills, skillOptions, aiOptions,
-    ai:ai ? {common:group(ai,true), strategies:strategies.map(s => ({ ...s, references:refs.filter(r => r.key === s.key) }))} : null};
+  const common = ai ? group(ai,true) : null;
+  // Locked slots need only their current image. Do not unpack every game icon for a read-only list.
+  const options = skills.flatMap(s => !s.locked && skillOptions[s.kind].some(x=>x.id === s.id) ? [s.kind] : []);
+  const actions = [...(common?.actions ?? []), ...strategies.flatMap(s=>s.actions)];
+  const previews = [...skills, ...actions.filter(a=>!a.item && !a.throwItem),
+    ...[...new Set(options)].flatMap(kind=>skillOptions[kind])];
+  const byKey = new Map(previews.map(s=>[s.kind+":"+s.id,s]));
+  const art = await battleSkillArt([...byKey.values()], dirname(dirname(dir)), game);
+  function withArt<T extends Skill>(skill: T) {
+    return { ...skill, ...art.get(skill.kind+":"+skill.id) };
+  }
+  function withActions(g: ReturnType<typeof group>) {
+    return { ...g, actions:g.actions.map(a=>a.item || a.throwItem ? a : withArt(a)) };
+  }
+  return {id:row.CharacterId, name:text(object(row.CharacterName)?.InputText), row, base:baseValues(row),
+    skills:skills.map(withArt), aiOptions:aiOptions.map(withArt),
+    skillOptions:{monster:skillOptions.monster.map(withArt), character:skillOptions.character.map(withArt),
+      magic:skillOptions.magic.map(withArt)},
+    ai:common ? {common:withActions(common), strategies:strategies.map(s => ({ ...withActions(s),
+      references:refs.filter(r => r.key === s.key) }))} : null};
 }

@@ -597,7 +597,25 @@ function setAssetPreview(image, url) {
   }
 }
 
+function refreshBattlePreviews() {
+  const icons = page.querySelectorAll("img[data-battle-icon-for]");
+  if (!icons.length) return;
+  const catalog = new Map(Array.from(page.querySelectorAll("[data-battle-key]"),
+    node => [node.dataset.battleKey, node.dataset]));
+  const selected = field => {
+    const ref = boundFields.get(field)?.control.selectedOptions?.[0]?.dataset.battleRef;
+    return catalog.get(ref);
+  };
+  for (const image of icons)
+    setAssetPreview(image, selected(image.dataset.battleIconFor)?.battleIcon);
+  for (const empty of page.querySelectorAll("[data-battle-empty-for]"))
+    empty.hidden = PNG_DATA_URL.test(selected(empty.dataset.battleEmptyFor)?.battleIcon ?? "");
+  for (const description of page.querySelectorAll("[data-battle-description-for]"))
+    description.textContent = selected(description.dataset.battleDescriptionFor)?.battleDescription ?? "";
+}
+
 function refreshAssetPreviews() {
+  refreshBattlePreviews();
   for (const card of page.querySelectorAll("[data-role-card]")) {
     const select = boundFields.get(card.dataset.roleCard)?.control;
     const head = card.querySelector("img[data-role-head]");
@@ -1024,6 +1042,7 @@ page.addEventListener("change", (event) => {
   if (artPrompts.has(event.target.getAttribute("name"))) { updateBar(); return; }
   refreshEditedField(event.target);
   if (isAssetField(event.target.getAttribute("name"))) refreshAssetPreviews();
+  else if (event.target.getAttribute("name")?.startsWith("characterBattle.")) refreshBattlePreviews();
   updateBar();
   if (isFieldControl(event.target, event.target.getAttribute("name"))) return;
   if (comments.length === 0) say("changedControl");

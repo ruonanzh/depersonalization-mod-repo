@@ -21,6 +21,22 @@ function setup(t) {
   return {npc, save, game:join(root,"game")};
 }
 
+test("battle previews follow table and slot across configured skills, choices and strategy actions", async t => {
+  const {npc,save}=setup(t);
+  save("mod/Game/MonsterBattleSkill/7.txt",{Id:7,Name:{InputText:"焰"},Description:{InputText:"火焰"}});
+  save("mod/Game/Magic/7.txt",{Id:7,Name:{InputText:"冰"},MagicDesc:{InputText:"冰霜"}});
+  save("mod/Game/Magic/8.txt",{Id:8,Name:{InputText:"雷"},MagicDesc:{InputText:"雷电"}});
+  const data=await characterBattleData(npc({MonsterSkillList:{Ids:[7]},Magiclist:{Ids:[7]},
+    AI:{CommonActions:[{Id:7,IsMonster:true}],Strategys:[{Key:"第二阶段",Actions:[{Id:7,IsMagic:true}]}]}}));
+  assert.deepEqual(data.skills.map(s=>s.description),["火焰","冰霜"]);
+  assert.equal(data.ai.common.actions[0].description,"火焰");
+  assert.equal(data.ai.strategies[0].actions[0].description,"冰霜");
+  assert.equal(data.aiOptions.find(x=>x.kind==="magic").description,"冰霜");
+  assert.equal(data.skills[0].icon,undefined);
+  const free=await characterBattleData(npc({Magiclist:{Ids:[7]}}));
+  assert.equal(free.skillOptions.magic.find(s=>s.id===8).description,"雷电");
+});
+
 test("base values ignore stale derived fields and distinguish absent AI from an empty action pool", async t => {
   const {npc}=setup(t);
   const data=await characterBattleData(npc({AI:null,HP:0,Speed:999}));

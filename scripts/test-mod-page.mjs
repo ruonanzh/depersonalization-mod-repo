@@ -449,6 +449,39 @@ const generatedSingleEnding = {
   options: [{ value: endingOne, selected: true, defaultSelected: false }],
   get selectedOptions() { return this.options.filter(option => option.selected); },
 };
+for (const slot of ["skills.monster.0", "ai.0.skill"]) {
+  const field = "characterBattle.20738." + slot;
+  const select = {
+    ...makeField(field, "11"), type: "select-one",
+    options: ["11","12","13"].map(value => ({value,dataset:{battleRef:"monster:"+value}})),
+    get selectedOptions() { return this.options.filter(o=>o.value===this.value); },
+  };
+  const icon = { ...coverImage, dataset:{battleIconFor:field} };
+  const empty = {dataset:{battleEmptyFor:field}};
+  const description = {dataset:{battleDescriptionFor:field}};
+  const nodes = {
+    "[data-battle-key]": [pngA, pngB, "javascript:alert()"].map((battleIcon,i)=>({
+      dataset:{battleKey:"monster:"+(11+i), battleIcon, battleDescription:"<b>"+i+"</b>"},
+    })),
+    "img[data-battle-icon-for]":[icon], "[data-battle-empty-for]":[empty],
+    "[data-battle-description-for]":[description],
+  };
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] : nodes[selector] ?? [];
+  message({ type:"editor:init", writable:true, file:{path:"your_mods/Old Shop/.preview/battle.modpage.html"} });
+  await respond(originalPage,"battle-choice");
+  assert.equal(description.textContent,"<b>0</b>");
+  select.value="13";
+  panel.listeners.get("change")({target:select});
+  assert.equal(imageAttributes.has("src"),false);
+  assert.equal(empty.hidden,false);
+  select.value="11";
+  panel.listeners.get("change")({target:select});
+  assert.equal(imageAttributes.get("src"),pngA);
+  host.syncFieldValues({saved:{[field]:"12"}});
+  assert.equal(imageAttributes.get("src"),pngB);
+  assert.equal(description.textContent,"<b>1</b>");
+  assert.equal(empty.hidden,true);
+}
 const testControls = [nameField, descriptionField, portraitField, partnerPortrait, defaultUnlock, endings, generatedSingleEnding, cover];
 panel.querySelectorAll = (selector) => {
   if (selector.includes("input[name]")) return testControls;

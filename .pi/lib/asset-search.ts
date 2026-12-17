@@ -163,6 +163,24 @@ export class AssetRank {
     return best;
   }
 
+  addRelated(parent: AssetRank) {
+    // A reference is weaker evidence than a direct name match.
+    const score = Math.max(1, Math.round(parent.score * 0.6));
+    this.fields.add("linkedRecord");
+    for (const [term, value] of parent.scores) {
+      const contribution = Math.max(1, Math.round(value * 0.6));
+      const previous = this.scores.get(term) ?? 0;
+      if (contribution > previous) {
+        this.scores.set(term, contribution);
+        this.total += contribution - previous;
+      }
+    }
+    if (score > this.score) {
+      this.score = score;
+      this.matchedPinyin = parent.matchedPinyin;
+    }
+  }
+
   result() {
     return { score: this.score, matchedFields: [...this.fields], matchedKeywords: [...this.scores.keys()],
       ...(this.matchedPinyin ? { matchType: "pinyin" as const, matchedPinyin: this.matchedPinyin } : {}) };

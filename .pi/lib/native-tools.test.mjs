@@ -417,6 +417,36 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
   assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
 });
 
+test("combat kinds route through the worker with typed references and conditional guidance", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path:f.gameDir});
+  const tool = await loadTool("find-game-asset");
+  const icon = (ReferenceType) => ({ReferenceType, Key:"linked"});
+  const cases = [
+    ["skill","BattleSkill",{Id:10,Name:{InputText:"sunset"},BattleSkillIconReference:icon(1006),UseCustomIcon:true},1006,"Match the skill table"],
+    ["buff","Buff",{Id:627,Name:{InputText:"sunset"},IconPathReference:icon(1007)},1007,"Use the Buff ID"],
+    ["mythicalItem","MythicalItem",{Index:10,ItemId:0,Localization_Name:{InputText:"sunset"},IconReference:icon(1005)},1005,"Use Index"],
+    ["effect","CommonBattleEffectShow",{Id:9,Key:"sunset",EffectShow:{EffectShows:[{FxPath:"Effect/linked"}]}},10001,"Match the target field"],
+  ];
+  f.put(join(f.assets,"InternalConfigure.txt"),JSON.stringify({ResourceReferenceConfigure:{value:{
+    ResourceMap:Object.fromEntries(cases.map(([, , ,type])=>[type,[{Key:"linked",Path:"Effect/linked"},{Key:"sunset",Path:"UI/direct"}]]))
+  }}}));
+  for (const [kind,table,value,type,next] of cases) {
+    assert.ok(tool.parameters.properties.kind.anyOf.some(x => x.const === kind),kind);
+    f.put(join(f.assets,"Game",table,"1.txt"),JSON.stringify({Data:{value}}));
+    const query = word => call("find-game-asset", f, {kind, keywords:[word]});
+    const result = await query("sunset");
+    checkReturnedCounts(result,"1 records and 2 resources");
+    const {text,candidates,assetMatches} = result.structuredContent;
+    assert.equal(candidates[0].table,table);
+    assert.ok(text.includes(next) && text.includes("original registered resource"));
+    assert.deepEqual(assetMatches.map(x => x.key),["sunset","linked"]);
+    assert.equal(assetMatches[1].reference.ReferenceType,type);
+    assert.ok(assetMatches[1].score < assetMatches[0].score);
+    assert.doesNotMatch((await query("zzzzzzz")).structuredContent.text,/NEXT:/);
+  }
+});
+
 function checkReturnedCounts(result, summary) {
   const text = result.content[0].text;
   assert.equal(text.split("\n")[0], "PASS: Returned " + summary + ".");
@@ -508,7 +538,7 @@ test("image and magic NEXT instructions follow returned registrations, including
   ]) {
     const result = await call("find-game-asset", f, {kind,keywords});
     const text = result.content[0].text;
-    assert.equal(text.includes("To reuse an original image, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
+    assert.equal(text.includes("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
     assert.equal(text.includes("Verify that the target mod can resolve this bundled resource before referencing it."), dlc);
     assert.equal(text.includes("NEXT:"), base || dlc);
     for (const row of result.structuredContent.assetMatches)

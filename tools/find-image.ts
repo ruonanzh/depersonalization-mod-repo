@@ -6,7 +6,7 @@ import { object } from "../.pi/lib/room-design.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
 
 const imageTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
-type ImageEntry = { type: number, key: string, path: string, ext: string, source: string,
+export type ImageEntry = { type: number, key: string, path: string, ext: string, source: string,
   sourceType: "base_game" | "bundled_project" };
 
 export async function imageCatalog(assets: string, types: number[], unreadable: string[]) {
@@ -55,14 +55,16 @@ function fileAvailable(assets: string, entry: ImageEntry) {
 }
 
 export async function rankedImages(assets: string, terms: string[], table: Map<string, string> | undefined,
-  types: number[], unreadable: string[]) {
+  types: number[], unreadable: string[],
+  relate?: (entries: ImageEntry[]) => (entry: ImageEntry, rank: AssetRank) => Record<string, unknown>) {
   const keywords = assetKeywords(terms, table);
   const entries = await imageCatalog(assets, types, unreadable);
+  const annotate = relate?.(entries);
   return entries.map(entry => {
     const rank = rankAssetMatch(keywords, { key: entry.key });
     rank.add(keywords, { path: entry.path }, 0.8);
     // assetResults spreads only the displayed rows, so broad searches avoid thousands of disk checks.
-    return { ...entry, rank,
+    return { ...entry, rank, ...annotate?.(entry, rank),
       get reference() { return { ReferenceType: entry.type, Key: entry.key }; },
       get fileAvailable() { return fileAvailable(assets, entry); } };
   }).filter(entry => entry.rank.score)

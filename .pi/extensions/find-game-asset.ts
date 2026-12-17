@@ -36,19 +36,28 @@ type Matches = {
   roomRecords?: Record<string, Record<string, unknown>>;
 };
 
+const combatGuidance = {
+  skill: "Match the skill table and ID to the target field. Different skill tables can share the same ID. Use icon references only for artwork.",
+  buff: "Use the Buff ID in a compatible buff operation or condition. Use the icon reference only for artwork. Verify stacking, duration, and trigger behavior before reuse.",
+  mythicalItem: "Use Index for mythical item references and ItemId for inventory item references. Verify the linked records before use. Keep normal and projection icons separate.",
+  effect: "Match the target field to the effect type. Use ReferenceType 10001 for effect prefabs, CommonEffectId for common battle presentations, and EffectName for frame effects. ReferenceType 1023 identifies individual effect frames.",
+};
+
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, inventory items, images, magic spells, and animations in original game data and bundled projects. Use image for textures and icons, magic for spell definitions and icons, and animation for animation configurations and available clips. Keyword searches rank candidates by relevance and return text only. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Return up to 20 rooms, or up to 20 records and 20 resources. Narrow the keywords for more specific results. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+      "Find exploration rooms, scene objects, character models, inventory items, images, magic spells, animations, skills, buffs, mythical items, and visual effects in original game data and bundled projects. Use image for textures and icons, magic for spell definitions and icons, and animation for animation configurations and available clips. Keyword searches rank candidates by relevance and return text only. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Return up to 20 rooms, or up to 20 records and 20 resources. Narrow the keywords for more specific results. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
     promptGuidelines: [
       "Use find_game_asset scores and matched fields to compare candidates. Verify the selected asset against its name, source, and matched fields before using it.",
       "Use find_game_asset with kind image to locate artwork across resource categories. Use kind magic for spells and kind animation for model actions, sprite animations, and Spine clips. A registered resource or animation reference does not confirm that its file is available or playable.",
+      "Use find_game_asset with kind skill for character combat skills, monster combat skills, exploration skills, and relationship skills. Use buff for status effects, mythicalItem for mythical items and their linked inventory items, and effect for visual effect prefabs, frame effects, and common battle presentations.",
     ],
     parameters: Type.Object({
-      kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation")]),
-      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Search terms for names, IDs, resource keys, paths, animation names, or descriptions. Matching any term can return a candidate. Repeated terms do not increase its score." })),
+      kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
+        Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")]),
+      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Search terms for names, IDs, resource keys, paths, animation names, effect names, or descriptions. Matching any term can return a candidate. Repeated terms do not increase its score." })),
       roomId: Type.Optional(Type.String({ minLength: 1 })),
     }, { additionalProperties: false }),
     outputSchema: Type.Union([
@@ -124,8 +133,10 @@ export default function (pi: ExtensionAPI) {
       } else if (kind === "room" && !result.image && result.previews?.length) {
         steps.push("Open the labeled PNG previews before choosing a room or scene object.");
       }
+      const guidance = combatGuidance[kind as keyof typeof combatGuidance];
+      if (guidance && (result.shown || (kind === "effect" && result.resourceShown))) steps.push(guidance);
       if (result.assetMatches?.some(row => row.sourceType === "base_game"))
-        steps.push("To reuse an original image, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations.");
+        steps.push("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations.");
       if (result.assetMatches?.some(row => row.sourceType === "bundled_project"))
         steps.push("Verify that the target mod can resolve this bundled resource before referencing it.");
       if (partial) steps.push("Inspect the listed sources or verify the appearance in game.");

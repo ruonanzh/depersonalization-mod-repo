@@ -1,0 +1,74 @@
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { AssetRank, assetKeywords, assetResults, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { legacyResourceLists, readAssetConfig, resourceRows } from "../.pi/lib/editor-assets.ts";
+import { object } from "../.pi/lib/room-design.ts";
+import { shippedConfigs } from "./shipped-configs.ts";
+
+const imageTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
+type ImageEntry = { type: number, key: string, path: string, ext: string, source: string };
+
+export async function imageCatalog(assets: string, types: number[], unreadable: string[]) {
+  const entries: ImageEntry[] = [];
+  for (const root of shippedConfigs(assets)) {
+    const file = join(root, "InternalConfigure.txt");
+    if (root !== assets && !existsSync(file)) continue;
+    const source = relative(assets, file);
+    const data = await readAssetConfig(file).catch(() => undefined);
+    const registry = object(object(data?.ResourceReferenceConfigure)?.value);
+    if (!registry) {
+      unreadable.push(source);
+      continue;
+    }
+    const seen = new Set<string>();
+    for (const type of types) {
+      for (const row of resourceRows(registry, type)) {
+        const { Key: key, Path: path, Ext } = object(row) ?? {};
+        if (typeof key !== "string" || !key || typeof path !== "string" || !path) continue;
+        const ext = typeof Ext === "string" ? Ext : "";
+        const id = JSON.stringify([type, key, path, ext]);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        entries.push({ type, key, path, ext, source });
+      }
+    }
+  }
+  return entries;
+}
+
+// Registration is not proof that a texture exists as a loose file.
+function fileAvailable(assets: string, entry: ImageEntry) {
+  const root = dirname(join(assets, entry.source));
+  const path = (entry.path + entry.ext).replaceAll("\\", "/");
+  if (path.includes(":") || path.split("/").includes("..")) return false;
+  const base = root === assets ? assets : dirname(root);
+  if (root !== assets && !path.startsWith("Resources/")) return false;
+  const file = resolve(base, root === assets ? path : path.slice("Resources/".length));
+  if (!file.startsWith(resolve(base) + sep)) return false;
+  try {
+    const actual = realpathSync(file);
+    return actual.startsWith(realpathSync(base) + sep) && statSync(actual).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export async function rankedImages(assets: string, terms: string[], table: Map<string, string> | undefined,
+  types: number[], unreadable: string[]) {
+  const keywords = assetKeywords(terms, table);
+  const entries = await imageCatalog(assets, types, unreadable);
+  return entries.map(entry => {
+    const rank = rankAssetMatch(keywords, { key: entry.key });
+    rank.add(keywords, { path: entry.path }, 0.8);
+    // assetResults spreads only the displayed rows, so broad searches avoid thousands of disk checks.
+    return { ...entry, rank, get fileAvailable() { return fileAvailable(assets, entry); } };
+  }).filter(entry => entry.rank.score)
+    .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.key.localeCompare(b.key) ||
+      a.type - b.type || a.source.localeCompare(b.source) || a.path.localeCompare(b.path));
+}
+
+export async function findImage(assets: string, terms: string[], table?: Map<string, string>) {
+  const unreadable: string[] = [];
+  const ranked = await rankedImages(assets, terms, table, imageTypes, unreadable);
+  return assetResults(assets, "image", [], ranked, unreadable);
+}

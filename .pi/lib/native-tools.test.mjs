@@ -466,7 +466,29 @@ test("asset worker caps verified pinyin hits at 20 and falls back if the table i
   assert.equal((await lookup("Model_YiSheng_1")).structuredContent.candidates[0].score,100);
 });
 
-test("asset extension reads all three kinds and reports a missing game or unreadable record", async t => {
+test("asset worker routes image, magic and animation searches to distinct text-only results", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, {path:f.gameDir});
+  const tool = await loadTool("find-game-asset");
+  f.put(join(f.assets,"InternalConfigure.txt"), JSON.stringify({ResourceReferenceConfigure:{value:{
+    ResourceMap:{1008:[{Key:"sample",Path:"UI/sample"}]}
+  }}}));
+  f.put(join(f.assets,"Game/Magic/1.txt"), JSON.stringify({Data:{value:{Id:1,Name:{InputText:"sample"}}}}));
+  f.put(join(f.assets,"Game/ExtraAnim/test.txt"), JSON.stringify({Data:{value:{EffectName:"sample",AnimationList:[]}}}));
+  for (const kind of ["image","magic","animation"]) {
+    assert.ok(tool.parameters.properties.kind.anyOf.some(x => x.const === kind), kind);
+    const result = await call("find-game-asset", f, {kind,keywords:["sample"]});
+    assert.deepEqual(result.content.map(c => c.type), ["text"]);
+    assert.match(result.content[0].text, /^PASS: Showing/);
+    const r = result.structuredContent;
+    assert.equal(r.kind,kind);
+    assert.deepEqual([r.shown,r.resourceShown], [Number(kind !== "image"),Number(kind !== "animation")]);
+    assert.equal((r.candidates[0] ?? r.assetMatches[0]).score,100);
+    assert.ok(!("preview" in r) && !("page" in r));
+  }
+});
+
+test("asset extension reads character, room and item and reports a missing game or unreadable record", async t => {
   const f = fixture(t);
   const query = kind => call("find-game-asset", f, {kind, keywords: ["sample"]});
   assert.match((await query("item")).content[0].text, /^FAIL:/);

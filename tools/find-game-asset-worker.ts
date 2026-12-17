@@ -21,6 +21,9 @@ async function execute() {
     return prepareReference(assets, workerData.model, workerData.size);
   }
   if (kind === "room" && !roomId) return searchRooms(assets, keywords, searchTable());
+  if (kind === "image") return (await import("./find-image.ts")).findImage(assets, keywords, searchTable());
+  if (kind === "magic") return (await import("./find-magic.ts")).findMagic(assets, keywords, searchTable());
+  if (kind === "animation") return (await import("./find-animation.ts")).findAnimation(assets, keywords, searchTable());
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);
     if (summaryOnly)

@@ -178,3 +178,20 @@ export function rankAssetMatch(terms: string[], fields: Record<string, unknown>)
   rank.add(terms, fields);
   return rank;
 }
+
+function resultGroup<T extends { rank: AssetRank }>(ranked: T[]) {
+  const { kept, filteredCount } = filterRankedAssets(ranked);
+  const rows = kept.slice(0, assetResultLimit).map(({ rank, ...row }) => ({ ...row, ...rank.result() }));
+  return { rows, total: kept.length, filteredCount };
+}
+
+export function assetResults<T extends { rank: AssetRank }, U extends { rank: AssetRank }>(
+  source: string, kind: string, rankedRecords: T[], rankedResources: U[], unreadable: string[],
+) {
+  const records = resultGroup(rankedRecords);
+  const resources = resultGroup(rankedResources);
+  return { source, kind, unreadable, total: records.total,
+    definitionMatches: records.total, shown: records.rows.length, filteredCount: records.filteredCount,
+    resourceMatches: resources.total, resourceShown: resources.rows.length, resourceFilteredCount: resources.filteredCount,
+    candidates: records.rows, assetMatches: resources.rows };
+}

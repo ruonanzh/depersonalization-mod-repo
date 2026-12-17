@@ -54,8 +54,8 @@ main.rm-page {background:#f7f4ea;color:#243b39;padding:clamp(16px,4vw,42px);max-
 .rm-page .rm-frame {display:grid;place-items:center;height:162px;border-radius:4px;background:#e7ece4;margin-bottom:12px}
 .rm-page img,.rm-card img {object-fit:contain;image-rendering:pixelated}
 .rm-page .rm-frame img {height:132px;width:100%;max-width:185px}
-.rm-page .rm-motion {height:312px;grid-template-columns:minmax(0,1fr)}
-.rm-page .rm-motion img {height:288px;max-width:384px}
+.rm-page :is(.rm-motion,.rm-model,[data-approved-starting-frame] .rm-frame) {height:312px;grid-template-columns:minmax(0,1fr)}
+.rm-page :is(.rm-motion,.rm-model,[data-approved-starting-frame] .rm-frame) img {height:288px;max-width:384px}
 .rm-page select {width:100%;max-width:100%;padding:8px}
 .rm-page .rm-note {padding:10px 14px;background:#f2e4ca;border-left:3px solid #b27c38}
 .rm-page .rm-expression {display:inline-grid;justify-items:center;margin:0 14px 8px 0}
@@ -143,7 +143,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
           ${art.portraitOptions.map(p => `<option value="${esc(p.key)}" data-asset-preview="${image(p)}"${p.key === portrait.key ? " selected" : ""}>${esc(p.key)}（${source(p)}）</option>`).join("")}
         </select>
       </section><section class="rm-box"><h2>场内形象</h2>
-        <div class="rm-frame">${img(model,"场内形象")}<span>暂无预览</span></div>
+        <div class="rm-frame rm-model">${img(model,"场内形象")}<span>暂无预览</span></div>
         <p>语音　${esc(speaker || "未配置")}</p><small>待机首帧　${esc(model.idleFrame || "未配置")}</small>
       </section></div>
       <section class="rm-box"><h2>起始帧设计</h2>

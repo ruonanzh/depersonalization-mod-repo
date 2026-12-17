@@ -25,6 +25,8 @@ test("role page renders the configured idle animation and independent generation
   assert.ok(html.includes('data-asset-prompt-for="roleModel.M.idle"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
   assert.ok(html.includes('class="rm-frame rm-motion"><img alt="当前行走动画"'));
+  assert.ok(html.includes('class="rm-frame rm-model"'));
+  assert.ok(html.includes('[data-approved-starting-frame] .rm-frame'));
   assert.doesNotMatch(html, /rm-motion">暂无动画预览/);
   assert.ok(html.includes('name="frameCount.roleModel.M.run" value="36"'));
   assert.ok(html.includes('name="frameDuration.roleModel.M.run" value="0.1"'));

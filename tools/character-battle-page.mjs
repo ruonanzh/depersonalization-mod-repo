@@ -51,6 +51,39 @@ function group(data, title) {
     ).join("")}</ol>` : "<p>行动列表为空</p>"}</article>`;
 }
 
+function select(id, slot, title, current, options) {
+  return `<label>${title}<select name="characterBattle.${id}.${slot}" data-field-binding>${options.map(([value,name]) =>
+    `<option value="${esc(value)}"${value === current ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
+}
+
+function skillSlot(data, item) {
+  const list = data.skillOptions[item.kind];
+  const label = kinds[item.kind] + " · " + (item.index + 1);
+  if (item.locked || !list.some(s=>s.id === item.id))
+    return `<article>${skill(item)}<br><small>${item.locked ? "AI 正在使用" : "当前记录无法核实"}</small></article>`;
+  const options = list.map(s=>[String(s.id), `${s.name || "未命名"} · ${s.id} · ${sources[s.source]}`]);
+  return `<article>${select(data.id, "skills."+item.kind+"."+item.index, label, String(item.id), options)}</article>`;
+}
+
+function commonActions({id, ai, aiOptions}) {
+  const pool = ai.common;
+  if (!pool.actions.length) return group(pool, "常规行动");
+  const mode = pool.random ? "random" : pool.fixed ? "fixed" : "priority";
+  const choices = [...new Map(aiOptions.map(s => [s.kind + ":" + s.id, kinds[s.kind]+" · "+s.name+" · "+s.id]))];
+  return `<article><h3>常规行动</h3><section>
+    ${select(id,"ai.mode","行动模式",mode,[["priority","优先级"],["fixed","固定顺序"],["random","随机选择"]])}
+    ${select(id,"ai.reserve","选取后保留",String(pool.reserve),[["false","否，移出本轮行动池"],["true","是，可再次选取"]])}
+    </section><p>只有优先级模式使用优先级，数值越大越优先。</p>
+    <ol>${pool.actions.map(a=>{
+      if (a.item || a.throwItem) return `<li>${skill(a)} · 只读</li>`;
+      const slot = "ai."+a.index+".", value = a.kind+":"+a.id;
+      const options = choices.some(([v])=>v===value) ? choices : [[value,kinds[a.kind]+" · "+(a.name || a.label || "名称未核实")+" · "+a.id], ...choices];
+      const pick = choices.length ? select(id,slot+"skill","招式",value,options) : skill(a);
+      const priority = a.hasPriority ? `<label>优先级<input type="number" step="1" name="characterBattle.${id}.${slot}priority" data-field-binding value="${a.priority}"></label>` : "<small>未配置优先级</small>";
+      return `<li><section>${pick}${priority}</section></li>`;
+    }).join("")}</ol></article>`;
+}
+
 const css = `
 main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padding:clamp(14px,3vw,32px);font:15px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
 .cb-page * {box-sizing:border-box;min-width:0}
@@ -74,7 +107,9 @@ main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padd
 .cb-page article {margin-top:10px;padding:16px;border-radius:6px;background:#fffdf7;border:1px solid #d7dbc9}
 .cb-page ol,.cb-page ul {margin:8px 0 0;padding-left:24px}
 .cb-page li {padding:8px 0;border-top:1px solid #d7dbc9}
-.cb-page li>* {display:inline-block;max-width:100%;margin-right:14px}
+.cb-page li>section {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.cb-page li>span,.cb-page strong {margin-right:14px}
+.cb-page article section {margin-top:8px}
 .cb-page li span {color:#825023;font-size:13px}
 `;
 
@@ -102,11 +137,12 @@ ${fields("CharacterType","CanControlInBattle")}
 <aside>${Object.entries(computed).map(([key,label]) => `<div>${label}<b>${esc(base[key] ?? "—")}</b></div>`).join("")}</aside>
 <p>以上为生成页面时的基础估算，生命和魔法按默认系数 0.2 计算，未计入战斗中的临时修正。保存后可请助手更新页面。</p>
 ${fields("HP_Extra","MP_Extra","Dodge_Extra","Speed_Extra","DB_Extra","Armor","AutoRecoverHp","AutoRecoverMp")}
-<h2>战技与魔法 · 只读</h2>
+<h2>战技与魔法</h2>
 <p>仅列出角色配置中指定的技能。角色类型还会影响游戏自动提供的战技。</p>
-${skills.length ? `<ul>${skills.map(item=>`<li>${skill(item)}</li>`).join("")}</ul>` : "<p>未单独指定技能</p>"}
-<h2>战斗 AI · 只读</h2>
-${ai ? group(ai.common,"常规行动") + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key}`)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}
+<p>AI 正在使用的技能请让助手一起调整，或先更换引用它的行动，保存后请助手更新页面。增删、重排和修改特殊策略也可告诉助手。</p>
+${skills.length ? `<section>${skills.map(item=>skillSlot(data,item)).join("")}</section>` : "<p>未单独指定技能</p>"}
+<h2>战斗 AI</h2>
+${ai ? commonActions(data) + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key} · 只读`)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}
 </main></body></html>`;
   return { filename, html };
 }

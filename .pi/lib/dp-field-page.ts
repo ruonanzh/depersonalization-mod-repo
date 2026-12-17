@@ -190,7 +190,7 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const parser = game?.ok && generated
         ? await loadTextParserConfig(game.streamingAssets) : undefined;
       const plan = role ? await planRoleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
-        : typeof firstField === "string" && firstField.startsWith("characterBattle.") ? await planCharacterBattleFields(parent, paths, state.changes)
+        : typeof firstField === "string" && firstField.startsWith("characterBattle.") ? await planCharacterBattleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
         : textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)

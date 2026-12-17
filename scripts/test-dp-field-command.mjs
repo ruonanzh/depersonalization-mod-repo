@@ -133,6 +133,29 @@ test("character battle edits preserve unrelated ES3 and reject stale or derived 
   const legacy = (await readFile(file, "utf8")).replace("MOD.CharacterData,Assembly-CSharp", "MOD.CharacterData,Project.Scripts.Runtime");
   await writeFile(file, legacy);
   assert.equal((await save(change("DB_Extra","","1D3+-3"))).result.status, "saved");
+  const fixture = parseEs3(await readFile(file, "utf8"));
+  Object.assign(fixture.Data.value, {
+    MonsterSkillList: { Ids: [41,42] },
+    AI: { CommonActions: [{Id:41,Name:"A",IsMonster:true,IsMagic:false,IsThrowItem:false,IsItemUsage:false,PreferData:{Priority:9}}],
+      FixedOrderAction:true,RandomAction:false,ReserveAfterSelect:false,Strategys:[] }
+  });
+  await writeFile(file, JSON.stringify(fixture));
+  const table = join(dirname(file),"../MonsterBattleSkill");
+  await mkdir(table, {recursive:true});
+  for (const Id of [41,42,43]) await writeFile(join(table,Id+".txt"), JSON.stringify({Data:{value:{
+    __type:"MOD.BattleSkillTableData,Assembly-CSharp",Id,Name:{InputText:"skill"+Id},IsCover:false}}}));
+  for (const args of [["ai.mode","fixed","priority"],["ai.reserve","false","true"],["ai.0.priority","9","15"],
+    ["ai.0.skill","monster:41","monster:42"],["skills.monster.0","41","43"]]) {
+    const res=await save(change(...args));
+    assert.equal(res.result.status,"saved",args.join(" ")+JSON.stringify(res.result));
+  }
+  const updated=parseEs3(await readFile(file,"utf8")).Data.value;
+  assert.deepEqual(updated.MonsterSkillList.Ids,[43,42]);
+  assert.equal(updated.AI.CommonActions[0].Id,42);
+  assert.equal(updated.AI.CommonActions[0].PreferData.Priority,15);
+  assert.equal(updated.AI.FixedOrderAction,false);
+  assert.equal(updated.AI.ReserveAfterSelect,true);
+  assert.equal((await save(change("skills.monster.1","42","41"))).result.status,"error");
 });
 
 test("the appearance page saves the model default and isolates a private copy from shared users", async t => {

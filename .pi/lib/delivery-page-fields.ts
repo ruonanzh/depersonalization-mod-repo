@@ -132,7 +132,8 @@ export function deliveryFieldIndex(root: string, options: DeliveryFieldOptions, 
       if (Object.hasOwn(profiles, type)) {
         const profile = profiles[type as keyof typeof profiles];
         const path = `Game/${profile.table}/${id}.txt`;
-        if (Number(id) >= 0 && profile.slots.includes(slot) && await read(path) !== undefined) return path;
+        const battleSlot = type === "characterBattle" && /^(?:ai\.(?:mode|reserve|(?:0|[1-9]\d{0,9})\.(?:skill|priority))|skills\.(?:monster|character|magic)\.(?:0|[1-9]\d{0,9}))$/.test(slot);
+        if (Number(id) >= 0 && (profile.slots.includes(slot) || battleSlot) && await read(path) !== undefined) return path;
         return;
       }
     }

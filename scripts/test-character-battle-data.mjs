@@ -41,6 +41,8 @@ test("resolve skills by table and record ID, keep AI order, duplicate entries an
   const data=await characterBattleData(npc({MonsterSkillList:{Ids:[9,88]},CharacterSkillList:{Ids:[9]},Magiclist:{Ids:[9]},
     AI:{FixedOrderAction:true,CommonActions:[action,action,{Id:9}],Strategys:[{Key:"治疗",RandomAction:true,ReserveAfterSelect:true,Actions:[{Id:9,IsMagic:true}]}]}}),game);
   assert.equal(data.skills.length,4);
+  assert.deepEqual(data.ai.common.actions.map(a=>a.index), [0,1,2]);
+  assert.deepEqual(data.skillOptions.monster.map(a=>a.name), ["新"]);
   assert.equal(data.skills.find(x=>x.id===88).source,"unknown");
   assert.equal(data.skills.find(x=>x.name==="新").source,"project");
   assert.equal(data.ai.common.fixed,true);

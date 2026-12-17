@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { applyBattleSkill, configuredAiSkills, skillCatalog } from "./character-battle-skills";
+import { planBattleAi } from "./character-battle-ai";
 import { battleFieldLiteral, battleFieldValue } from "./character-battle-fields";
 import { join } from "node:path";
 import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
@@ -193,18 +195,30 @@ export async function planNpcModel(parent: string, paths: Set<string>, id: numbe
   return { writes, modelName, copied };
 }
 
-export async function planCharacterBattleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[]) {
+export async function planCharacterBattleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
   if (!Array.isArray(changes) || !changes.length) throw new Error("INVALID_NPC_FIELDS");
   const seen = new Set<string>();
   const records = new Map<number, Awaited<ReturnType<typeof character>>>();
   for (const change of changes) {
-    const match = typeof change?.field === "string" && /^characterBattle\.(0|[1-9]\d{0,9})\.(\w+)$/.exec(change.field);
+    const match = typeof change?.field === "string" && /^characterBattle\.(0|[1-9]\d{0,9})\.([\w.]+)$/.exec(change.field);
     if (!match || seen.has(change.field) || typeof change.expectedValue !== "string" || typeof change.newValue !== "string")
       throw new Error("INVALID_NPC_FIELDS");
     seen.add(change.field);
     const id = Number(match[1]), key = match[2];
     const record = records.get(id) ?? await character(join(parent, PROJECT_NAME), paths, id);
     records.set(id, record);
+    if (key.startsWith("ai.") || key.startsWith("skills.")) {
+      // One page control per request. Validate references against the latest file.
+      if (changes.length !== 1) throw new Error("INVALID_NPC_FIELDS");
+      const catalog = skillCatalog(join(parent, PROJECT_NAME, configDir), game);
+      if (key.startsWith("skills.")) {
+        applyBattleSkill(record.row, record.npc, key, change.expectedValue, change.newValue, catalog);
+      } else {
+        const choices = key.endsWith(".skill") ? configuredAiSkills(record.row, catalog) : [];
+        planBattleAi(record.row, record.npc.set, key, change.expectedValue, change.newValue, choices);
+      }
+      continue;
+    }
     const before = battleFieldValue(record.row, key);
     if (before === undefined) throw new Error("INVALID_NPC_FIELDS");
     if (before !== change.expectedValue) throw new Error("NPC_FIELD_CONFLICT");

@@ -14,6 +14,8 @@ const CATALOG_TEXT_FIELD = /^catalogtext\/(?:BattleSkill|MonsterBattleSkill|Expl
 const EVENT_TEXT_FIELD = /^eventtext\/(?:Game\/[^/\\]+|GameModules\/[^/\\]+(?:\/Room)?)\/[^/\\]+\.txt\/[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_0-9-]+|\[\d+\])+$/u;
 
 function isSupportedFieldControl(type, field) {
+  const action = /^characterBattle\.(?:0|[1-9]\d{0,9})\.(ai\.(?:mode|reserve|(?:0|[1-9]\d{0,9})\.(?:skill|priority))|skills\.(?:monster|character|magic)\.(?:0|[1-9]\d{0,9}))$/.exec(field);
+  if (action) return type === (action[1].endsWith(".priority") ? "number" : "select-one");
   const combat = /^characterBattle\.(?:0|[1-9]\d{0,9})\.([A-Za-z_]+)$/.exec(field);
   if (combat) {
     const key = combat[1];

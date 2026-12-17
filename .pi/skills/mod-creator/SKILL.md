@@ -51,7 +51,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 |---|---|
 | 新建探索团，让玩家在房间里走动 | 按 [`room-design`](../room-design/SKILL.md) 选择和布置探索房间。[《废弃仓库》](../../../reference/abandoned_warehouse/Project_Depersonal/Assets/Resources/Config/GameModules/AbandonedWarehouse/)可供核对出生点、交谈、战斗和离场结局。 |
 | 让一个 NPC 在房间里说话 | 选择或修改 NPC 时，按 [`character-design`](../character-design/SKILL.md) 查角色和模型。从房间实例 `MOD_Data_Npc.RoleConfigId` 追到 `Game/Charator` 的角色条目。改台词时定位交互触发器和对白动作。改外观时核对实例的外观覆盖和角色条目的模型引用。 |
-| 调整角色、怪物的战斗属性或查看出招策略 | 按 [角色战斗能力](../character-battle-design/SKILL.md) 制作角色战斗能力页。 |
+| 调整角色、怪物的战斗属性、技能或出招策略 | 按 [角色战斗能力](../character-battle-design/SKILL.md) 制作角色战斗能力页。 |
 | 制作背包物品或更换图标 | 按 [`item-design`](../item-design/SKILL.md) 选择物品和图标，核对物品的获得和使用位置。 |
 | 加一条玩家可以接取并完成的支线任务 | 按 [`quest-design`](../quest-design/SKILL.md) 查任务链、节点和房间动作。核对两端的 `ChainKey`、`NodeKey`。任务要求玩家交出物品时，查 `Game/Item` 中对应的条目。 |
 | 让玩家获得一条线索 | 背包物品按 [`item-design`](../item-design/SKILL.md) 核对。调查记录里的线索和任务追踪的进度按 [`quest-design`](../quest-design/SKILL.md) 核对。 |

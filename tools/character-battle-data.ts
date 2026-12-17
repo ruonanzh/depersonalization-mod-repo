@@ -2,12 +2,10 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isRoleType } from "../.pi/lib/role-model.ts";
-import { buildInConfigs, tableFiles } from "./shipped-configs.ts";
+import { skillCatalog, configuredBattleSkills, configuredAiSkills, skillInUse } from "../.pi/lib/character-battle-skills.ts";
 
 type Row = Record<string, unknown>;
-const tables = { character: "BattleSkill", monster: "MonsterBattleSkill", magic: "Magic" } as const;
-type Kind = keyof typeof tables;
-type Skill = { kind: Kind; id: number; name: string; source: "project" | "game" | "unknown"; file?: string };
+
 const text = (value: unknown) => typeof value === "string" ? value : "";
 const integer = (value: unknown) => typeof value === "number" && Number.isInteger(value) ? value : 0;
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.filter(item => object(item)) : [];
@@ -31,27 +29,6 @@ function baseValues(row: Row) {
   };
 }
 
-function catalog(project: string, game?: string) {
-  const indexes = new Map<Kind, Map<number, Skill>>();
-  return (kind: Kind, id: number): Skill => {
-    let index = indexes.get(kind);
-    if (!index) {
-      index = new Map();
-      indexes.set(kind, index);
-      for (const root of [project, ...(game ? buildInConfigs(resolve(game)) : [])]) {
-        for (const file of tableFiles(join(root, "Game", tables[kind]))) {
-          let row;
-          try { row = recordData(file); } catch { continue; }
-          if (!row || typeof row.Id !== "number" || index.has(row.Id)) continue;
-          index.set(row.Id, {kind, id:row.Id, name:text(object(row.Name)?.InputText),
-            source:root === project ? "project" : "game", file});
-        }
-      }
-    }
-    return index.get(id) ?? {kind, id, name:"", source:"unknown"};
-  };
-}
-
 export async function characterBattleData(record: string, game?: string) {
   const file = resolve(record), dir = dirname(file);
   const row = recordData(file);
@@ -59,20 +36,28 @@ export async function characterBattleData(record: string, game?: string) {
       !row || !isRoleType(row.__type, "MOD.CharacterData") ||
       typeof row.CharacterId !== "number" || !Number.isInteger(row.CharacterId) || basename(file) !== row.CharacterId + ".txt")
     throw new Error("Invalid Game/Charator record");
-  const lookup = catalog(dirname(dirname(dir)), game);
-  const skills: Skill[] = [];
-  for (const [field, kind] of [["CharacterSkillList","character"],["MonsterSkillList","monster"],["Magiclist","magic"]] as const) {
-    const ids = object(row[field])?.Ids;
-    if (Array.isArray(ids)) for (const id of ids) if (Number.isInteger(id)) skills.push(lookup(kind, id));
-  }
+  const catalog = skillCatalog(dirname(dirname(dir)), game);
+  const skills = configuredBattleSkills(row, catalog).map(skill => ({
+    ...skill, locked: skillInUse(row, skill.kind, skill.id),
+  }));
+  const skillOptions = {
+    monster: skills.some(s => s.kind === "monster") ? catalog.list("monster") : [],
+    character: skills.some(s => s.kind === "character") ? catalog.list("character") : [],
+    magic: skills.some(s => s.kind === "magic") ? catalog.list("magic") : [],
+  };
+  const aiOptions = configuredAiSkills(row, catalog);
   function group(data: Row, common = false) {
+    const pool = common ? data.CommonActions : data.Actions;
     return {
       key: common ? "" : text(data.Key), fixed:data.FixedOrderAction === true,
       random:data.RandomAction === true, reserve:data.ReserveAfterSelect === true,
-      actions: rows(common ? data.CommonActions : data.Actions).map(action => {
+      actions: (Array.isArray(pool) ? pool : []).flatMap((item, index) => {
+        const action = object(item);
+        if (!action) return [];
         const prefer = object(action.PreferData);
         return {
-          ...lookup(action.IsMagic ? "magic" : action.IsMonster ? "monster" : "character", integer(action.Id)),
+          ...catalog.lookup(action.IsMagic ? "magic" : action.IsMonster ? "monster" : "character", integer(action.Id)),
+          index, hasPriority:Number.isInteger(prefer?.Priority),
           label:text(action.Name), priority:integer(prefer?.Priority),
           prefer:typeof prefer?.Type === "number" ? prefer.Type : undefined,
           item:action.IsItemUsage === true, throwItem:action.IsThrowItem === true,
@@ -81,6 +66,6 @@ export async function characterBattleData(record: string, game?: string) {
     };
   }
   const ai = object(row.AI);
-  return {id:row.CharacterId, name:text(object(row.CharacterName)?.InputText), row, base:baseValues(row), skills,
+  return {id:row.CharacterId, name:text(object(row.CharacterName)?.InputText), row, base:baseValues(row), skills, skillOptions, aiOptions,
     ai:ai ? {common:group(ai,true), strategies:rows(ai.Strategys).map(data => group(data))} : null};
 }

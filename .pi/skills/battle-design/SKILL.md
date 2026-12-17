@@ -25,7 +25,7 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 敌人卡沿角色 ID 找 `Game/Charator`，按 [character-design](../character-design/SKILL.md) 展示该位置实际使用的头像或模型。场内单位有外观覆盖时按实例核对。新选敌人外观或战斗场景时，先核对同类原版素材。
 
-敌人已有战斗能力页时，链接到该页。需要配置敌人自身的属性或查看技能和 AI 时，按 [角色战斗能力](../character-battle-design/SKILL.md) 处理。
+敌人已有战斗能力页时，链接到该页。需要配置敌人自身的属性、技能或战斗 AI 时，按 [角色战斗能力](../character-battle-design/SKILL.md) 处理。
 
 按 [battle-art-design](../battle-art-design/SKILL.md) 核实并展示当前战技图标。敌方战技用 `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference`，我方战技用 `BattleSkill.<正整数ID>.BattleSkillIconReference`。核对 `Game/MonsterBattleSkill/<ID>.txt` 或 `Game/BattleSkill/<ID>.txt` 中对应的引用。
 

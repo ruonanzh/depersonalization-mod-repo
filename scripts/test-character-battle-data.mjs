@@ -37,6 +37,8 @@ test("resolve skills by table and record ID, keep AI order, duplicate entries an
   const {npc,save,game}=setup(t);
   for(const [src,table,name] of [["game","Magic","魔法"],["game","BattleSkill","战技"],["game","MonsterBattleSkill","旧"],["mod","MonsterBattleSkill","新"]])
     save(src+"/Game/"+table+"/alt.txt",{Id:9,Name:{InputText:name}});
+  save("mod/Game/Buff/12.txt", {Entries:[{__type:"MOD.Buff_ChangeAIStrategyOption,Assembly-CSharp",
+    UseSameKey:false,BindingElements:[{StrategyKey:"治疗",CharacterIds:[10]}]}]});
   const action={Id:9,IsMonster:true,PreferData:{Priority:3,Type:0}};
   const data=await characterBattleData(npc({MonsterSkillList:{Ids:[9,88]},CharacterSkillList:{Ids:[9]},Magiclist:{Ids:[9]},
     AI:{FixedOrderAction:true,CommonActions:[action,action,{Id:9}],Strategys:[{Key:"治疗",RandomAction:true,ReserveAfterSelect:true,Actions:[{Id:9,IsMagic:true}]}]}}),game);
@@ -49,5 +51,8 @@ test("resolve skills by table and record ID, keep AI order, duplicate entries an
   assert.deepEqual(data.ai.common.actions.map(a=>a.name),["新","新","战技"]);
   assert.equal(data.ai.common.actions[0].priority,3);
   const [s]=data.ai.strategies;
+  assert.equal(data.ai.common.actions[0].preference,"无偏好");
+  assert.equal(s.actions[0].preference,"未配置");
+  assert.deepEqual(s.references.map(r=>[r.file,r.target,r.action]),[["Game/Buff/12.txt","character","switch"]]);
   assert.deepEqual([s.key,s.random,s.reserve,s.actions[0].source,s.actions[0].name],["治疗",true,true,"game","魔法"]);
 });

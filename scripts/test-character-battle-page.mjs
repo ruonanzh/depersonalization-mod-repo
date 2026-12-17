@@ -64,5 +64,28 @@ test("battle strategies and explicit empty common pool remain read-only", async 
   assert.match(html, /&lt;狂暴&gt;/);
   assert.match(html, /固定顺序/);
   assert.match(html, /优先级 16/);
+  assert.match(html, /未找到切换引用/);
   assert.doesNotMatch(html, /<狂暴>|<直拳>|默认徒手攻击/);
+});
+
+test("shows preference on each action and separates checks from phase switches", async t => {
+  const a = {Id:9, IsMonster:true, PreferData:{Type:1,Priority:8}};
+  const record = npc(t,{CommonActions:[a,{...a,IsItemUsage:true}],Strategys:[
+    {Key:"B",Actions:[a]}, {Key:"A",Actions:[]}
+  ]},[9,10]);
+  const file = join(record,"../../MonsterBattleSkill/9.txt");
+  writeFileSync(file, JSON.stringify({Data:{value:{Id:9, Name:{InputText:"拳"}, Events:[
+    {__type:"BattleSkillEvent.AIStrategyKeyCheck,Assembly-CSharp", CharacterId:42, StrategyKeys:["B"]},
+    {__type:"BattleSkillEvent.ChangeAIStrategyOption,Assembly-CSharp",UseSameKey:false,
+      BindingElements:[{CharacterIds:[42],StrategyKey:"B"}]}
+  ]}}}));
+  const { html } = await characterBattlePage(record);
+  assert.equal(html.match(/目标偏好/g)?.length,3);
+  const [b,other] = html.split("特殊策略 · ").slice(1);
+  assert.match(b,/切换策略/);
+  assert.match(b,/检查策略/);
+  assert.match(b,/Game\/MonsterBattleSkill\/9.txt/);
+  assert.match(b,/Events/);
+  assert.doesNotMatch(b,/data-field-binding|未找到切换引用/);
+  assert.match(other,/未找到切换引用/);
 });

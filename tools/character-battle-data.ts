@@ -1,3 +1,5 @@
+import { battleStrategyReferences } from "./battle-strategy-references.ts";
+import { targetPreference } from "./battle-target-preference.ts";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
@@ -59,6 +61,7 @@ export async function characterBattleData(record: string, game?: string) {
           ...catalog.lookup(action.IsMagic ? "magic" : action.IsMonster ? "monster" : "character", integer(action.Id)),
           index, hasPriority:Number.isInteger(prefer?.Priority),
           label:text(action.Name), priority:integer(prefer?.Priority),
+          preference:targetPreference(prefer),
           prefer:typeof prefer?.Type === "number" ? prefer.Type : undefined,
           item:action.IsItemUsage === true, throwItem:action.IsThrowItem === true,
         };
@@ -66,6 +69,9 @@ export async function characterBattleData(record: string, game?: string) {
     };
   }
   const ai = object(row.AI);
+  const strategies = rows(ai?.Strategys).map(entry => group(entry));
+  const keys = strategies.map(s => s.key).filter(Boolean);
+  const refs = keys.length ? battleStrategyReferences(dirname(dirname(dir)), game, row.CharacterId, keys) : [];
   return {id:row.CharacterId, name:text(object(row.CharacterName)?.InputText), row, base:baseValues(row), skills, skillOptions, aiOptions,
-    ai:ai ? {common:group(ai,true), strategies:rows(ai.Strategys).map(data => group(data))} : null};
+    ai:ai ? {common:group(ai,true), strategies:strategies.map(s => ({ ...s, references:refs.filter(r => r.key === s.key) }))} : null};
 }

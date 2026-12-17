@@ -43,12 +43,31 @@ function skill(item) {
     <strong>${esc(item.name || item.label || "名称未核实")}</strong><small>${sources[item.source] ?? "来源未核实"}</small>`;
 }
 
-function group(data, title) {
+function preference(action) {
+  return `<div class="cb-prefer"><span>目标偏好</span> ${esc(action.preference || "未配置")}</div>`;
+}
+
+function references(refs) {
+  const scope = {character:"指定本角色", all:"全场统一设置", dynamic:"目标待核实"};
+  const rows = refs.map(ref => {
+    const check = ref.action === "check";
+    return `<div class="cb-ref">
+      <div><span class="${check ? "cb-check" : "cb-switch"}">${check ? "检查策略" : "切换策略"}</span>
+        <small>${scope[ref.target] ?? "目标待核实"} · ${sources[ref.source]}</small></div>
+      <div>${esc(ref.file)}<code>${esc(ref.path)}</code></div></div>`;
+  });
+  return `<div class="cb-refs"><strong>阶段切换引用</strong>
+    ${refs.some(ref => ref.action === "switch") ? "" : "<p>已查配置中未找到切换引用。</p>"}
+    ${rows.length ? "<p>检查只读取策略。切换能否生效还取决于战斗中的触发条件和目标。</p>" : ""}
+    ${rows.join("")}</div>`;
+}
+
+function group(data, title, special = false) {
   const mode = data.random ? "随机选择" : data.fixed ? "固定顺序" : "优先级";
   return `<article><h3>${esc(title)}</h3><small>${mode} · ${data.reserve ? "选取后保留" : "选取后移出本轮行动池"}</small>
     ${data.actions.length ? `<ol>${data.actions.map(a =>
-      `<li>${skill(a)}<small>优先级 ${esc(a.priority)}${data.fixed || data.random ? "（当前模式不使用）" : ""}</small></li>`
-    ).join("")}</ol>` : "<p>行动列表为空</p>"}</article>`;
+      `<li>${skill(a)}<small>${a.hasPriority ? "优先级 " + esc(a.priority) : "未配置优先级"}${data.fixed || data.random ? "（当前模式不使用）" : ""}</small>${preference(a)}</li>`
+    ).join("")}</ol>` : "<p>行动列表为空</p>"}${special ? references(data.references ?? []) : ""}</article>`;
 }
 
 function select(id, slot, title, current, options) {
@@ -75,12 +94,12 @@ function commonActions({id, ai, aiOptions}) {
     ${select(id,"ai.reserve","选取后保留",String(pool.reserve),[["false","否，移出本轮行动池"],["true","是，可再次选取"]])}
     </section><p>只有优先级模式使用优先级，数值越大越优先。</p>
     <ol>${pool.actions.map(a=>{
-      if (a.item || a.throwItem) return `<li>${skill(a)} · 只读</li>`;
+      if (a.item || a.throwItem) return `<li>${skill(a)} · 只读${preference(a)}</li>`;
       const slot = "ai."+a.index+".", value = a.kind+":"+a.id;
       const options = choices.some(([v])=>v===value) ? choices : [[value,kinds[a.kind]+" · "+(a.name || a.label || "名称未核实")+" · "+a.id], ...choices];
       const pick = choices.length ? select(id,slot+"skill","招式",value,options) : skill(a);
       const priority = a.hasPriority ? `<label>优先级<input type="number" step="1" name="characterBattle.${id}.${slot}priority" data-field-binding value="${a.priority}"></label>` : "<small>未配置优先级</small>";
-      return `<li><section>${pick}${priority}</section></li>`;
+      return `<li><section>${pick}${priority}</section>${preference(a)}</li>`;
     }).join("")}</ol></article>`;
 }
 
@@ -111,6 +130,15 @@ main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padd
 .cb-page li>span,.cb-page strong {margin-right:14px}
 .cb-page article section {margin-top:8px}
 .cb-page li span {color:#825023;font-size:13px}
+.cb-page .cb-prefer {margin:5px 0;font-size:14px}
+.cb-page .cb-prefer span {margin-right:8px}
+.cb-page .cb-refs {margin-top:14px;padding:14px;background:#f0f3ea;border-radius:6px}
+.cb-page .cb-refs p {margin:5px 0}
+.cb-page .cb-ref {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:6px 12px;padding:10px 0;border-top:1px solid #c9d4c9;font-size:14px}
+.cb-page .cb-ref span {display:inline-block;padding:2px 8px;border-radius:4px;font-size:13px;margin-right:6px}
+.cb-page .cb-switch {background:#215a4e;color:white}
+.cb-page .cb-check {background:#f6e3c4;color:#673b12}
+.cb-page .cb-ref code {display:block;font-size:12px;color:#465d57;white-space:normal}
 `;
 
 export async function characterBattlePage(record, game, { entry = "index.modpage.html", rolePage } = {}) {
@@ -142,7 +170,7 @@ ${fields("HP_Extra","MP_Extra","Dodge_Extra","Speed_Extra","DB_Extra","Armor","A
 <p>AI 正在使用的技能请让助手一起调整，或先更换引用它的行动，保存后请助手更新页面。增删、重排和修改特殊策略也可告诉助手。</p>
 ${skills.length ? `<section>${skills.map(item=>skillSlot(data,item)).join("")}</section>` : "<p>未单独指定技能</p>"}
 <h2>战斗 AI</h2>
-${ai ? commonActions(data) + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key} · 只读`)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}
+${ai ? commonActions(data) + ai.strategies.map(s=>group(s,`特殊策略 · ${s.key} · 只读`,true)).join("") : "<p>未配置战斗 AI，使用默认徒手攻击。</p>"}
 </main></body></html>`;
   return { filename, html };
 }

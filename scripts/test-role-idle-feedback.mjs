@@ -19,10 +19,11 @@ const feedback = (target) =>
   }) +
   "</script>";
 test("all motion targets share a staged frame and retain separate prompts after a split", () => {
-  const many = name => page(name).replace("</main>", ["walk","run"].map(k =>
+  const many = name => page(name).replace("</main>", ["walk","run","attack"].map(k =>
     `<textarea name="assetPrompt.roleModel.${name}.${k}" data-first-frame-path="">${k}</textarea>`).join("")+"</main>");
   const stage = updateIdlePage(many("A"), {thumbnail:"xyz", colors:[[0,0,0]], path:"new.png",link:"frame.html"});
   assert.equal(stage.match(/data-first-frame-path="new.png"/g).length,1);
+  assert.match(updateIdlePage(stage+feedback("attack"),{html:many("NPC_2")}),/NPC_2.attack">&lt;hey/);
   const out = updateIdlePage(stage+feedback("walk"),{html:many("NPC_2")});
   assert.match(out,/NPC_2.walk">&lt;hey/);
   assert.match(out,/NPC_2.run">run/);

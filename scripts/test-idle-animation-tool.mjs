@@ -407,3 +407,41 @@ test("existing tight investigator keeps pixel colors on a bottom aligned game ca
   const narrow = prepareCurrentFrame(game, "Other");
   assert.deepEqual([narrow.info.gameWidth, narrow.info.gameHeight], [23,56]);
 });
+
+test("combat sends only centered transparent input and grounds a single quantized frame", async t => {
+  const f = await fixture(t);
+  const { readRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+  const file = f.generate.firstFramePath;
+  const raw = Buffer.alloc(8*8*4, Buffer.from([255,0,255,255]));
+  raw.writeUInt32BE(0x112233ff, 56*4);
+  const first = writeRgbaPng({width:8,height:8,rgba:raw});
+  const game = writeRgbaPng({width:4,height:4,rgba:Buffer.alloc(64,255)});
+  await writeFile(file,first);
+  await writeFile(join(f.preview,"asset-generated.png"),game);
+  for (const type of ["attack","shoot","magic","throw","brawl","death"]) {
+    const result = await f.call({...f.generate,type,frameCount:1}, {
+      async readInput(...args) { return {...await f.services.readInput(...args),sha256:sha256(first),gameSha256:sha256(game),gameWidth:4,gameHeight:4,scale:2}; },
+      async readTiming(){ return {durationsMs:[300],showCounts:[3],loop:false,animSpeed:1}; },
+      async generateImage(route,input){
+        assert.equal(input.references.length,1);
+        const b=readRgbaPng(input.references[0]).rgba;
+        assert.deepEqual([...b].filter(x=>x>0),[17,34,51,255]);
+        assert.equal(b.readUInt32BE(36*4),0x112233ff);
+        assert.ok(input.prompt.startsWith(f.generate.prompt));
+        return input.references[0];
+      },
+      async unfake(command,bytes,plan){
+        assert.equal(plan.factor,2);
+        assert.deepEqual(plan.palette,[[12,34,56]]);
+        const rgba=Buffer.alloc(64);rgba.writeUInt32BE(0x0c2238ff,20);
+        return writeRgbaPng({width:4,height:4,rgba});
+      }
+    });
+    assert.equal(result.ok,true,result.code);
+    assert.equal(result.framePaths.length,1);
+    const out=readRgbaPng(await readFile(join(f.cwd,result.framePaths[0])));
+    assert.equal(out.rgba.readUInt32BE(52),0x0c2238ff);
+    assert.match(await readFile(join(f.cwd,result.pagePath),"utf8"),/data:image/);
+  }
+  assert.ok(!f.events.includes("preflight-decode"));
+});

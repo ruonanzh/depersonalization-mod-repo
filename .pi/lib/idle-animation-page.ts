@@ -1,7 +1,7 @@
-import type { AnimationType } from "./idle-animation-job.ts";
+import type { VideoAnimationType } from "./idle-animation-job.ts";
 
 type IdleAnimationPreview = {
-  type?: AnimationType;
+  type?: VideoAnimationType;
   apng: Buffer;
   width: number;
   height: number;

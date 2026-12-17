@@ -16,7 +16,7 @@ test("role page renders the configured idle animation and independent generation
   const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
   for (const key of ["a","b"]) write("Texture/Idle/" + key + ".png", writeRgbaPng({width:2,height:2,rgba:Buffer.alloc(16,key==="a"?255:120)}));
   registry({1018:["a","b"].map(Key => ({ Key, Path:"Resources/Texture/Idle/"+Key, Ext:".png" }))});
-  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:["idle","walk"].map(Key => ({Key, SpriteDatas:["a","b"].map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}))});
+  record("RoleModel","M","RoleModelData",{ModelName:"M",AnimSpeed:2,AnimationList:["idle","walk","attack","death"].map(Key => ({Key, SpriteDatas:(Key==="death"?["a"]:["a","b"]).map((Key,i)=>({AnimSprite:{ReferenceType:1018,Key}, ShowCount:i+2}))}))});
   const npc = record("Charator",10,"MOD.CharacterData",{CharacterId:10,RoleModeName:"M"});
   const { roleModelPage } = await import("../tools/role-model-page.mjs");
   const {html} = await roleModelPage(npc);
@@ -30,6 +30,13 @@ test("role page renders the configured idle animation and independent generation
   assert.doesNotMatch(html, /rm-motion">暂无动画预览/);
   assert.ok(html.includes('name="frameCount.roleModel.M.run" value="36"'));
   assert.ok(html.includes('name="frameDuration.roleModel.M.run" value="0.1"'));
+  for (const k of ["attack","shoot","throw","brawl","magic","death"]) {
+    assert.ok(html.includes(`data-asset-prompt-for="roleModel.M.${k}"`));
+    assert.ok(!html.includes(`name="frameCount.roleModel.M.${k}"`));
+    assert.ok(!html.includes(`name="frameDuration.roleModel.M.${k}"`));
+  }
+  assert.match(html,/alt="当前近战攻击动作"/);
+  assert.match(html,/alt="当前倒地动作"/);
   assert.equal(html.match(/起始帧设计/g).length,1);
   assert.doesNotMatch(html, /data-first-frame-path/);
   const { updateIdlePage } = await import("../tools/role-idle-feedback.ts");

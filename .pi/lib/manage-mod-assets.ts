@@ -9,6 +9,7 @@ import { legacyResourceLists } from "./editor-assets";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
+import { animationTypes, isCombatAction } from "./movement-defaults.ts";
 import { animationJobName, boundedFile, checksum, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
 import { planNpcModel, planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
 import { readState } from "./game-paths";
@@ -259,14 +260,14 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
 }
 
 type IdleRequest = {
-  modDir: string; roleId: number; modelName: string; type: "idle" | "walk" | "run"; firstFramePath?: string; manifestPath?: string;
+  modDir: string; roleId: number; modelName: string; type: (typeof animationTypes)[number]; firstFramePath?: string; manifestPath?: string;
 };
 function validIdle(value: unknown): asserts value {
   if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target NPC before retrying.");
 }
 
 async function idleCandidate(cwd: string, parent: string, request: IdleRequest, signal?: AbortSignal) {
-  validIdle(["idle", "walk", "run"].includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
+  validIdle(animationTypes.includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
   validIdle(request.type === "idle" || !!request.manifestPath);
   const read = async (file: string) => {
     const bytes = await boundedFile(parent, file, 16 * 1024 * 1024, signal);
@@ -301,7 +302,12 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   validIdle(input.gameSha256 === recipe.gameSha256 && input.sha256 === recipe.sha256 &&
     manifest.width === input.gameWidth && manifest.height === input.gameHeight);
   const files = manifest.frameFiles, durations = timing.durationsMs;
-  validIdle(Array.isArray(files) && files.length >= 2 && files.length <= 256 &&
+  const combat = isCombatAction(request.type);
+  if (combat) {
+    validIdle(recipe.mode === "combat" && typeof timing.loop === "boolean");
+    validIdle(digest(await read(join(job, "palette.gpl"))) === recipe.paletteSha256);
+  }
+  validIdle(Array.isArray(files) && (combat ? files.length === 1 : files.length >= 2 && files.length <= 256) &&
     Array.isArray(durations) && durations.length === files.length && durations.every(ms => Number.isFinite(ms) && ms >= 1 && ms <= 65535));
   const frames: Buffer[] = [];
   const digits = Math.max(2, String(files.length).length);
@@ -309,6 +315,7 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   for (const [index, name] of files.entries()) {
     validIdle(name === "frame-" + String(index + 1).padStart(digits, "0") + ".png");
     const bytes = await read(join(dirname(file), name));
+    if (combat) validIdle(digest(bytes) === manifest.frameSha256);
     const info = pngInfo(bytes);
     total += bytes.length;
     validIdle(info.width === manifest.width && info.height === manifest.height && total <= 256 * 1024 * 1024);

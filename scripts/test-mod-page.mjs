@@ -1352,6 +1352,7 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
   ["roleModel.NPC_001.idle", null, "", "2d-animation-design"],
   ["roleModel.NPC_001.walk", null, "", "2d-animation-design"],
   ["roleModel.NPC_001.run", null, "", "2d-animation-design"],
+  ...["attack","shoot","magic","throw","brawl","death"].map(kind=>["roleModel.NPC_001."+kind, null, "", "2d-animation-design"]),
   ["roleModel.NPC_001.idleFrame", null, "", "animation-art-design"],
   ["module/Old Shop/cover", null, "", moduleArt],
   ["npc.900301.illustration", null, "", characterArt],
@@ -1389,7 +1390,7 @@ for (const [slot, pickerSkill, promptSkill, expected] of [
     assert.equal(controls["frameDuration."+slot],"0.12");
     assert.equal(controls["frameCount."+slot],"20");
   }
-  assert.equal(outgoing.at(-1).text, `/dp-generate-${timing.length?"animation":"asset"} "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
+  assert.equal(outgoing.at(-1).text, `/dp-generate-${expected==="2d-animation-design"?"animation":"asset"} "your_mods/Old Shop/.preview/index.modpage.html" ${target} ${expected}`);
   message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
   await sending;
   assert.equal(dirtyEvents.at(-1), false, "submitting the sole prompt clears the dirty hint");

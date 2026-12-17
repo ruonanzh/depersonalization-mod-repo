@@ -415,6 +415,45 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
   assert.equal((await apply({ firstFramePath, modelName: result.modelName })).copied, false);
   assert.equal((await read())[1].SpriteDatas.length, 1);
   const approvedIdle = (await read())[1];
+  await write(parent, config + "/Charator/103.txt", JSON.stringify({
+    Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: 103, RoleModeName: modelName } },
+  }));
+  let combatModel = modelName;
+  const combatList = async () => parseEs3(await readFile(join(parent, config, "RoleModel",
+    (combatModel === modelName ? "town" : combatModel) + ".txt"), "utf8")).Data.value.AnimationList;
+  for (const type of ["attack", "shoot", "magic", "throw", "brawl", "death", "attack"]) {
+    const before = await combatList();
+    const palette = Buffer.from("GIMP Palette\n0 0 0\n");
+    const single = { ...timing, model: combatModel, loop: type === "death", durationsMs: [300], showCounts: [3] };
+    const action = JSON.stringify({ ...JSON.parse(recipe), mode: "combat", timing: single, type, paletteSha256: digest(palette) });
+    const folder = modDir + "/.preview/" + type + "-animation-" + digest(action).slice(0,32);
+    const req = { type, roleId:102, modelName: combatModel, manifestPath: folder + "/result/manifest.json" };
+    await write(cwd, folder + "/recipe.json", action);
+    const manifest = { version:1, timing:single, type, width, height, frameFiles:["frame-01.png"], frameSha256:digest(cover) };
+    for (const file of ["first-frame.png","game-frame.png","result/frame-01.png"]) await write(cwd, folder + "/" + file, cover);
+    await write(cwd, req.manifestPath, JSON.stringify(manifest));
+    await assert.rejects(apply(req));
+    await write(cwd, folder + "/palette.gpl", palette);
+    await write(cwd, req.manifestPath, JSON.stringify({ ...manifest, frameSha256: digest("mismatch") }));
+    await assert.rejects(apply(req));
+    await write(cwd, req.manifestPath, JSON.stringify(manifest));
+    await assert.rejects(apply({ ...req, type:"idle" }));
+    await assert.rejects(apply({ type, modelName:result.modelName, firstFramePath }));
+    assert.deepEqual(await combatList(), before);
+    const applied = await apply(req);
+    assert.equal(applied.frameCount,1);
+    assert.equal(applied.copied,combatModel === modelName);
+    combatModel = applied.modelName;
+    assert.equal(await readFile(join(parent,config,"RoleModel/town.txt"),"utf8"),original);
+    const after = await combatList();
+    assert.deepEqual(after.filter(a => a.Key !== type), before.filter(a => a.Key !== type));
+    assert.equal(after.filter(a => a.Key === type).length,1);
+    const pose = after.find(a => a.Key === type);
+    assert.equal(pose.IsLoop,type === "death");
+    assert.equal(pose.SpriteDatas.length,1);
+    assert.equal(pose.SpriteDatas[0].ShowCount,3);
+    assert.ok((await readFile(registry,"utf8")).includes(pose.SpriteDatas[0].AnimSprite.Key));
+  }
   for (const type of ["walk", "run"]) {
     const before = await read();
     const options = { type, modelName: result.modelName };

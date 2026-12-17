@@ -7,8 +7,10 @@ export const missing = (error: unknown) => (error as NodeJS.ErrnoException).code
 export const exists = (error: unknown) => (error as NodeJS.ErrnoException).code === "EEXIST";
 export const checksum = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 export const portablePath = (root: string, file: string) => relative(root, file).split(sep).join("/");
-export type AnimationType = "idle" | "walk" | "run";
-export const jobPattern = /^(?:idle|walk|run)-animation-[a-f0-9]{32}$/;
+import { animationTypes, type AnimationType, type CombatAction } from "./movement-defaults.ts";
+export type { AnimationType };
+export type VideoAnimationType = Exclude<AnimationType, CombatAction>;
+export const jobPattern = new RegExp("^(?:" + animationTypes.join("|") + ")-animation-[a-f0-9]{32}$");
 export function animationJobName(type: string, recipe: object) {
   return type + "-animation-" + checksum(JSON.stringify(recipe)).slice(0, 32);
 }

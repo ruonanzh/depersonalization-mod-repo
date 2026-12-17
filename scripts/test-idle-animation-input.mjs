@@ -30,6 +30,17 @@ test("new and replacement idles use uniform seconds per frame and preserve model
       }),
     );
   const defaultTiming = await readIdleAnimationTiming(root, root, {});
+  for (const [type, ms] of Object.entries({ attack:300, shoot:800, magic:1000, throw:300, brawl:300, death:100 })) {
+    const fresh = await readIdleAnimationTiming(root, root, { type });
+    assert.deepEqual(fresh.durationsMs, [ms]);
+    assert.equal(fresh.loop, type === "death");
+    await assert.rejects(readIdleAnimationTiming(root, root, { type, frameCount: 2 }), /TIMING_INVALID/);
+    await save(type, { Key:type, IsLoop:false, SpriteDatas:[{ ShowCount: 5 }] }, 2);
+    const matched = await readIdleAnimationTiming(root, root, { type, replacementModel:type });
+    assert.deepEqual(matched.durationsMs,[250]);
+    assert.equal(matched.loop,false);
+    assert.deepEqual(matched.showCounts,[5]);
+  }
   for (const type of ["walk", "run"]) {
     const fresh = await readIdleAnimationTiming(root, root, { type });
     const expected = Array(type === "run" ? 36 : 18).fill(100);

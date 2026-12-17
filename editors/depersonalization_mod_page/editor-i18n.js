@@ -13,6 +13,7 @@ const messages = {
   replaceHint: ["先预览，确认后再使用。", "Preview first. Confirm to use the image.", "先預覽，確認後再使用。"],
   generateWalk: ["生成行走动画", "Generate walk animation", "生成行走動畫"],
   generateRun: ["生成奔跑动画", "Generate run animation", "生成奔跑動畫"],
+  generateCombat: ["生成单帧动作", "Generate single-frame action", "生成單幀動作"],
   generateIdle: ["生成待机动画", "Generate idle animation", "生成待機動畫"],
   generateIdleFrame: ["生成起始帧", "Generate starting frame", "生成起始幀"],
   generateAsset: ["生成候选图", "Generate candidate", "產生候選圖片"],

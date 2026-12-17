@@ -1,3 +1,7 @@
+import { isCombatAction } from "./movement-defaults.ts";
+import { combatPose } from "./combat-pose.ts";
+import { AssetGenerationError } from "./asset-generation-error.ts";
+import type { VideoAnimationType } from "./idle-animation-job.ts";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -40,21 +44,23 @@ type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
 type Recipe = Input & {
   stableCycle?: true;
-  type?: AnimationType; // Pre-movement jobs have no type and always represent idle.
+  type?: VideoAnimationType; // Pre-movement jobs have no type and always represent idle.
   version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
 } & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
 type Manifest = {
-  type?: AnimationType;
+  type?: VideoAnimationType;
   version: 1; width: number; height: number; source: unknown; qa: unknown; sampledFrames: number[]; tailFrame: number;
   timing: Timing; sourceSha256: string; frameFiles: string[];
 };
 type Trace = ArkDiagnostics & { job: string; taskId?: string; videoPath?: string };
 export type IdleAnimationResult = Trace & ({ ok: false; code: string } | {
-  ok: true; pagePath: string; apngPath: string; framePaths: string[]; manifestPath: string; timing: Timing;
+  ok: true; pagePath: string; apngPath?: string; framePaths: string[]; manifestPath: string; timing: Timing;
 });
 
 type Services = {
   getConfig: () => Promise<ArkConfig>;
+  generateImage?: typeof import("./ark-image.ts").requestArkImage;
+  unfake?: typeof import("./static-asset-unfake.ts").runUnfake;
   confirm: (config: ArkConfig) => Promise<"confirmed" | "cancelled" | "unconfirmed">;
   getStreamingAssets: () => string | undefined;
   readInput?: typeof readIdleAnimationInput;
@@ -72,6 +78,12 @@ type Job = { cwd: string; mod: string; path: string; trace: Trace };
 function validateParams(params: IdleAnimationParams) {
   if ("duration" in params) throw new Error("INVALID_IDLE_REQUEST: Use frameDuration in seconds per frame.");
   const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration } = params;
+  if (isCombatAction(type)) {
+    if (action !== "generate" || !firstFramePath || !prompt?.trim() || prompt.length > 12_000 ||
+        job !== undefined || videoPath !== undefined || (frameCount !== undefined && frameCount !== 1))
+      throw new Error("INVALID_IDLE_REQUEST: Combat poses require generate, firstFramePath, a prompt and one frame.");
+    return;
+  }
   if (!["idle", "walk", "run"].includes(type) || !["generate", "check", "process"].includes(action)) {
     throw new Error("INVALID_IDLE_REQUEST: Select idle, walk, or run and an action of generate, check, or process.");
   }
@@ -305,6 +317,14 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
         resolveIdlePath(workspace, mod, params.firstFramePath!, cwd), services, signal);
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
+      if (isCombatAction(params.type)) {
+        const command = await (services.findUnfake ?? findUnfake)();
+        const config = await services.getConfig();
+        const consent = await services.confirm(config);
+        if (consent !== "confirmed") return failure(consent === "cancelled" ? "ARK_VIDEO_DECLINED" : "ARK_VIDEO_NOT_CONFIRMED");
+        return await combatPose(workspace, mod, params.type, params.prompt!, timing, {info, first, game, palette},
+          command, config, trace, services.generateImage, services.unfake, signal);
+      }
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
       const input = { ...info, version: 1, type: params.type, timing, ...(params.type === "idle" ? {} : { stableCycle: true as const }) } as const;
       let recipe: Recipe;
@@ -394,7 +414,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
     if (!isIdleMp4(raw) || recipe.mode === "local" && recipe.sourceSha256 !== checksum(raw)) throw new IdleAnimationError("IDLE_SOURCE_INVALID");
     return await renderJob(job, recipe, raw, tools ?? await preflight(services, signal), services, signal);
   } catch (error) {
-    if (error instanceof ArkVideoError) {
+    if (error instanceof ArkVideoError || error instanceof AssetGenerationError) {
       Object.assign(trace, error.diagnostics);
       return failure(error.code);
     }

@@ -36,7 +36,7 @@ const { card, filename, html } = await roleModelPage("<人物记录.txt>", "<Str
 
 ## 动画制作
 
-外观页展示工程中的待机首帧和待机、行走、奔跑动画。每个角色单独展示一份已确认起始帧和调色板。设计按 [起始帧设计](../animation-art-design/SKILL.md) 处理，动画按 [场内动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物选定的动作。
+外观页展示工程中的待机首帧和待机、行走、奔跑动画，以及近战攻击、远程射击、施法、投掷、徒手攻击和倒地。缺少动作时保留对应的生成入口。每个角色单独展示一份已确认起始帧和调色板。设计按 [起始帧设计](../animation-art-design/SKILL.md) 处理，动画按 [场内动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物选定的动作。
 
 在工作区根目录运行以下命令。把尖括号换成实际值。页面传当前外观页路径。
 - 玩家确认起始帧和调色板后运行 `node tools/role-idle-feedback.ts stage "<页面>" "<firstFramePath>" "<pagePath>"`，在当前页记录设计页链接、已确认起始帧和调色板。保留工程动画。

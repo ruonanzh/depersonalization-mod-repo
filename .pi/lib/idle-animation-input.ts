@@ -8,7 +8,7 @@ import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
 import type { AnimationType } from "./idle-animation-job.ts";
-import { animationDefaults } from "./movement-defaults.ts";
+import { animationDefaults, isCombatAction } from "./movement-defaults.ts";
 
 const videoName = /^asset-video-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.png$/i;
 const keyColors = new Set(["#FF00FF", "#00FF00", "#00FFFF", "#0000FF", "#FFFF00", "#FF0000"]);
@@ -144,15 +144,22 @@ export async function readIdleAnimationTiming(
   const anim = current?.anim;
   const defaults = animationDefaults(type);
   const frameCount = options.frameCount ?? defaults.frameCount;
-  const frameDuration = options.frameDuration ?? defaults.frameDuration;
+  const combat = isCombatAction(type);
+  const sprites = anim?.SpriteDatas;
+  const prior = combat && Array.isArray(sprites) && sprites.length === 1 ? object(sprites[0]) : undefined;
+  const count = prior?.ShowCount;
+  const originalDuration = typeof count === "number" && count > 0 ? count / (10 * Math.abs(animSpeed)) : undefined;
+  const frameDuration = options.frameDuration ?? originalDuration ?? defaults.frameDuration;
   const ms = frameDuration * 1000;
-  if (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256 ||
+  if (!Number.isInteger(frameCount) || (combat ? frameCount !== 1 : frameCount < 2 || frameCount > 256) ||
       !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)
-    throw new Error("IDLE_TIMING_INVALID: Supply 2 to 256 frames and 0.001 to 65.535 seconds per frame.");
+    throw new Error("IDLE_TIMING_INVALID: Supply one frame for combat or 2 to 256 frames for idle, walk, or run, and 0.001 to 65.535 seconds per frame.");
   const durationsMs = Array<number>(frameCount).fill(ms);
   // PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
   const showCounts = Array<number>(frameCount).fill(ms * Math.abs(animSpeed) / 100);
-  return { durationsMs, showCounts, loop: anim?.IsLoop !== false, animSpeed,
+  const loop = combat ? (typeof prior !== "undefined" && typeof anim?.IsLoop === "boolean" ? anim.IsLoop : type === "death")
+    : anim?.IsLoop !== false;
+  return { durationsMs, showCounts, loop, animSpeed,
     ...(options.replacementModel ? { model: options.replacementModel } : {}) };
 }
 

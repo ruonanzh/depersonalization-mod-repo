@@ -4,7 +4,7 @@ import { object, parseEs3 } from "../.pi/lib/room-design.ts";
 import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
 import { readRgbaPng, writeRgbaApng } from "../.pi/lib/mod-asset-image.ts";
-import { animationDefaults } from "../.pi/lib/movement-defaults.ts";
+import { animationDefaults, combatActions, combatLabels } from "../.pi/lib/movement-defaults.ts";
 import { characterArt } from "./list-character-art.mjs";
 
 const esc = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -50,6 +50,12 @@ main.rm-page {background:#f7f4ea;color:#243b39;padding:clamp(16px,4vw,42px);max-
 .rm-page p {margin:8px 0}
 .rm-page small,.rm-page code {color:#536964;font-size:13px}
 .rm-page .rm-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:14px;margin:16px 0}
+.rm-page .rm-combat {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(268px,100%),1fr));gap:12px;margin:14px 0}
+.rm-page .rm-combat .rm-box {padding:12px}
+.rm-page .rm-combat .rm-frame {height:210px;grid-template-columns:minmax(0,1fr)}
+.rm-page .rm-combat .rm-frame img {height:192px;max-width:256px}
+.rm-page .rm-combat label {display:block;margin-top:8px}
+.rm-page .rm-combat textarea {width:100%;display:block}
 .rm-page .rm-box {min-width:0;padding:18px;border:1px solid #d2d6c8;background:#fffdf7;border-radius:6px}
 .rm-page .rm-frame {display:grid;place-items:center;height:162px;border-radius:4px;background:#e7ece4;margin-bottom:12px}
 .rm-page img,.rm-card img {object-fit:contain;image-rendering:pixelated}
@@ -102,25 +108,32 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
   </div>`;
 
   function animationPanel(model, field, kind) {
-    const title = { idle: "待机", walk: "行走", run: "奔跑" }[kind];
+    const combat = combatActions.includes(kind);
+    const title = combat ? combatLabels[kind] : { idle: "待机", walk: "行走", run: "奔跑" }[kind];
     const target = esc(field.replace(/\.portrait$/, "." + kind));
     const { frames = [], delays = [], loop } = model.animations?.[kind] ?? {};
     const total = delays.reduce((sum, ms) => sum + ms, 0);
     const { frameCount: count, frameDuration: duration } = animationDefaults(kind);
 
-    let preview = "暂无动画预览";
+    let preview = combat ? "暂无动作预览" : "暂无动画预览";
     try {
-      const images = frames.map(f => f.previewFile && readRgbaPng(readFileSync(f.previewFile)));
+      const files = frames.map(f => f.previewFile && readFileSync(f.previewFile));
+      const images = files.map(file => file && readRgbaPng(file));
       if (images.length && images.every(Boolean)) {
-        const bytes = writeRgbaApng(images, delays, loop);
-        preview = `<img alt="当前${title}动画" src="data:image/png;base64,${bytes.toString("base64")}">`;
+        const bytes = images.length === 1 && combat ? files[0] : writeRgbaApng(images, delays, loop);
+        preview = `<img alt="当前${title}${combat ? "动作" : "动画"}" src="data:image/png;base64,${bytes.toString("base64")}">`;
       }
     } catch { /* Preserve the static frame when a legacy sequence is incomplete. */ }
+    const prompt = `<label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}"></textarea></label>`;
+    if (combat) return `<section class="rm-box"><h2>${title}</h2>
+      <div class="rm-frame">${preview}</div>
+      <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"} · 生成单帧</small>
+      ${prompt}</section>`;
     return `<section class="rm-box"><h2>${title}动画</h2>
       <div class="rm-grid"><div><div class="rm-frame${preview.startsWith("<img") ? " rm-motion" : ""}">${preview}</div>
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
       <div>
-      <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}"></textarea></label>
+      ${prompt}
       <label>帧数 <input type="number" min="2" max="256" name="frameCount.${target}" value="${count}"></label>
       <label>每帧秒数 <input type="number" min="0.001" max="65.535" step="0.001" name="frameDuration.${target}" value="${duration}"></label>
       </div></div></section>`;
@@ -150,7 +163,9 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
         <span data-idle-candidate>暂无已确认起始帧</span>
         <label>角色描述<textarea rows="3" name="assetPrompt.${esc(field.replace(/\.portrait$/, ".idleFrame"))}" data-asset-prompt-for="${esc(field.replace(/\.portrait$/, ".idleFrame"))}"></textarea></label>
       </section>
-      ${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}<section class="rm-box"><h2>表情头像</h2>
+      ${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}
+      <h2>战斗动作</h2><div class="rm-combat">${combatActions.map(kind => animationPanel(model, field, kind)).join("")}</div>
+      <section class="rm-box"><h2>表情头像</h2>
         ${expressions.map(e=>`<div class="rm-expression">${img(e.image,"表情头像")}<small>表情 ${esc(e.type)} · ${esc(e.image.key)}</small></div>`).join("") || "暂无其他表情"}
       </section></section>`;
   }

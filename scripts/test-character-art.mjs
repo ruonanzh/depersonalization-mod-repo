@@ -26,6 +26,9 @@ test("role page renders the configured idle animation and independent generation
   assert.ok(html.includes('name="frameCount.roleModel.M.idle"'));
   assert.ok(html.includes('class="rm-frame rm-motion"><img alt="当前行走动画"'));
   assert.ok(html.includes('alt="当前通用移动动画"'));
+  for (const label of ["行走", "奔跑"]) {
+    assert.ok(html.includes(`<h2>${label}动画</h2>\n      <p>未配置${label}动画且未另行指定动作时，会使用通用移动动画。</p>`));
+  }
   assert.ok(html.includes('class="rm-frame rm-model"'));
   assert.ok(html.includes('[data-approved-starting-frame] .rm-frame'));
   assert.doesNotMatch(html, /rm-motion">暂无动画预览/);

@@ -130,6 +130,7 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"} · 生成单帧</small>
       ${prompt}</section>`;
     return `<section class="rm-box"><h2>${title}动画</h2>
+      ${kind === "walk" || kind === "run" ? `<p>未配置${title}动画且未另行指定动作时，会使用通用移动动画。</p>` : ""}
       <div class="rm-grid"><div><div class="rm-frame${preview.startsWith("<img") ? " rm-motion" : ""}">${preview}</div>
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
       <div>

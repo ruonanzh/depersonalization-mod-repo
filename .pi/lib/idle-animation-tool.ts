@@ -99,11 +99,11 @@ function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
   if (type !== "idle") {
     return `${prompt}\n\nUse the reference for appearance and composition. ${type === "walk" ? "Walk" : "Run"} in place at a steady pace from the first frame through the last. ` +
       `Repeat the gait without pausing or returning to a standing pose. ` +
-      `Face screen left throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. ` +
+      `Face screen right throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. ` +
       `Keep the entire background flat and uniformly ${chromaKey}. Preserve empty margins and sharp pixel edges. No scenery, shadows, effects, text, or additional objects.`;
   }
   return `${prompt}\n\nComplete one idle cycle over four seconds and return to the exact starting pose. ` +
-    "Keep the camera, framing, facing direction, character proportions, pixel scale, and costume fixed. " +
+    "Face screen right throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. " +
     `Keep the entire background flat and uniformly ${chromaKey}. ` +
     "Preserve the empty margins, sharp pixel edges, and any planted points. Keep the scene free from scenery, shadows, effects, text, and additional objects.";
 }

@@ -32,13 +32,14 @@ test("new and replacement idles use uniform seconds per frame and preserve model
   const defaultTiming = await readIdleAnimationTiming(root, root, {});
   for (const type of ["walk", "run"]) {
     const fresh = await readIdleAnimationTiming(root, root, { type });
-    assert.deepEqual(fresh.durationsMs, Array(24).fill(100));
+    const expected = Array(type === "run" ? 36 : 18).fill(100);
+    assert.deepEqual(fresh.durationsMs, expected);
     await save(type, { Key: type, IsLoop: false, SpriteDatas: [{ ShowCount: 3 }, { ShowCount: 3 }] }, 2);
     const match = await readIdleAnimationTiming(root, root, { type, replacementModel: type });
-    assert.deepEqual(match.durationsMs, Array(24).fill(100));
-    await save(type + "-long", { Key: type, SpriteDatas: Array(32).fill({ ShowCount: 2 }) });
+    assert.deepEqual(match.durationsMs, expected);
+    await save(type + "-long", { Key: type, SpriteDatas: Array(48).fill({ ShowCount: 2 }) });
     const longer = await readIdleAnimationTiming(root, root, { type, replacementModel: type + "-long" });
-    assert.deepEqual(longer.durationsMs, Array(32).fill(100));
+    assert.deepEqual(longer.durationsMs, expected);
     assert.equal(match.loop, false);
     const other = await readIdleAnimationTiming(root, root, { type, replacementModel: "walk", frameCount: 4, frameDuration: 0.08 });
     assert.deepEqual(other.durationsMs, Array(4).fill(80));
@@ -46,8 +47,8 @@ test("new and replacement idles use uniform seconds per frame and preserve model
   }
   await save("walk-only", { Key: "walk" }, 2);
   const added = await readIdleAnimationTiming(root, root, { replacementModel: "walk-only" });
-  assert.equal(added.showCounts[0], 3);
-  assert.deepEqual(defaultTiming.durationsMs, Array(18).fill(150));
+  assert.equal(added.showCounts[0], 2);
+  assert.deepEqual(defaultTiming.durationsMs, Array(18).fill(100));
   await save("nonuniform", { SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 3 }] }, 2);
   const replacement = await readIdleAnimationTiming(root, root, {
     replacementModel: "nonuniform", frameCount: 8, frameDuration: 0.2,

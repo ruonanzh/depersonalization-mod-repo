@@ -8,7 +8,7 @@ import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
 import type { AnimationType } from "./idle-animation-job.ts";
-import { movementDefaults } from "./movement-defaults.ts";
+import { animationDefaults } from "./movement-defaults.ts";
 
 const videoName = /^asset-video-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.png$/i;
 const keyColors = new Set(["#FF00FF", "#00FF00", "#00FFFF", "#0000FF", "#FFFF00", "#FF0000"]);
@@ -139,10 +139,7 @@ export async function readIdleAnimationTiming(
     await currentIdle(modRoot, streamingAssets, options.replacementModel, type);
   const animSpeed = current?.animSpeed ?? 1;
   const anim = current?.anim;
-  const old = anim?.IsUseOldMode === true;
-  const frames = old ? anim?.Sprites : anim?.SpriteDatas;
-  const count = Array.isArray(frames) ? frames.length : 0;
-  const defaults = type === "idle" ? { frameCount: 18, frameDuration: 0.15 } : movementDefaults(count);
+  const defaults = animationDefaults(type);
   const frameCount = options.frameCount ?? defaults.frameCount;
   const frameDuration = options.frameDuration ?? defaults.frameDuration;
   const ms = frameDuration * 1000;

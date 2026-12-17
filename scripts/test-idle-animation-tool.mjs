@@ -87,7 +87,7 @@ test("movement requests use one reference, a continuous gait, and no idle prompt
     assert.equal(result.code, "ARK_VIDEO_SUBMIT_REJECTED");
     assert.deepEqual(body.content.slice(1).map(image => image.role), ["reference_image"]);
     assert.match(body.content[0].text, new RegExp(type + " in place", "i"));
-    assert.match(body.content[0].text, /Face screen left throughout/);
+    assert.match(body.content[0].text, /Face screen right throughout/);
     assert.doesNotMatch(body.content[0].text, /idle cycle|facing direction/);
   }
 });
@@ -122,6 +122,7 @@ test("generation preflights and confirms before one POST, then republishes its c
       const body = JSON.parse(options.body);
       assert.deepEqual([body.duration, body.resolution, body.generate_audio, body.ratio], [4, "480p", false, "adaptive"]);
       assert.equal(JSON.parse(saved).ratio, body.ratio);
+      assert.match(body.content[0].text, /Face screen right throughout/);
       assert.match(body.content[0].text, /Breathe once\.[\s\S]+#FF00FF/);
       assert.deepEqual(body.content.slice(1).map(attachment => attachment.role), ["first_frame", "last_frame"]);
       assert.deepEqual(body.content.slice(1).map(attachment => attachment.image_url.url),

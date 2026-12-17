@@ -82,6 +82,9 @@ test("idle reference controls the canvas and gap, with explicit ground and float
     assert.equal(result.bottomGap, gap);
     assert.equal(result.modelName, "Model_NPC_148");
     assert.equal(result.gameReference, "extracted.png");
+    const page = await readFile(join(root, result.pagePath), "utf8");
+    assert.match(page, /玩家参考图/);
+    assert.doesNotMatch(page, /cat\.png/);
     const image = readRgbaPng(await readFile(join(root, result.previewPath)));
     assert.equal(image.rgba.findLastIndex((v, i) => i % 4 === 3 && v > 0), ((63-gap)*64+10)*4-1);
   }
@@ -125,16 +128,22 @@ test("idleFrame delivers a single page with clickable originals and aligned game
     assert.equal(rgba.readUInt32BE(foot - 4), k === 1 ? 0 : 0xff00ffff);
   }
   const page = (await load(art.pagePath)).toString();
-  assert.match(page, /<title>待机首帧/);
-  assert.match(page, /高分辨率基准帧/);
+  assert.match(page, /<title>起始帧设计/);
+  assert.match(page, /调色板/);
+  assert.match(page, /游戏风格参考/);
+  const palette = await load(art.palettePath);
+  assert.match(palette.toString(), /60\s+60\s+60/);
+  assert.equal(JSON.parse(await load(art.firstFramePath.replace(".png",".json"))).paletteSha256,
+    (await import("node:crypto")).createHash("sha256").update(palette).digest("hex"));
+  assert.match(page, /高分辨率起始帧/);
   assert.match(page, /#FF00FF/);
   assert.deepEqual([...page.matchAll(/href="([^"]+)"/g)].map(m => m[1]).sort(),
-    [art.rawPath, art.unfakePath, art.previewPath, art.firstFramePath].map(file => file.split("/").at(-1)).sort());
-  assert.equal(page.match(/data:image\/png;base64,/g).length, 4);
+    [art.rawPath, art.unfakePath, art.previewPath, art.firstFramePath, art.palettePath].map(file => file.split("/").at(-1)).sort());
+  assert.equal(page.match(/data:image\/png;base64,/g).length, 5);
   const metadata = JSON.parse(await readFile(join(root, art.firstFramePath.replace(/\.png$/, ".json")), "utf8"));
   assert.equal(metadata.gameFile, art.previewPath.split("/").at(-1));
   assert.equal(metadata.chromaKey, art.chromaKey);
-  assert.equal((await readdir(preview)).length, 6);
+  assert.equal((await readdir(preview)).length, 7);
   assert.deepEqual(await readdir(project), ["untouched.txt"]);
 });
 
@@ -157,8 +166,8 @@ test("explicit idleFrame canvas stays fixed and floating subjects retain their b
     const image = readRgbaPng(await readFile(join(root, art.previewPath)));
     assert.equal(image.rgba[4*48*63+3], floating ? 0 : 255);
     const html = await readFile(join(root, art.pagePath), "utf8");
-    assert.equal(html.match(/href="/g).length, floating ? 3 : 4);
-    assert.equal(html.includes("游戏首帧 / Unfake 成图"), floating);
+    assert.equal(html.match(/href="/g).length, floating ? 4 : 5);
+    assert.equal(html.includes("游戏尺寸起始帧 / Unfake 成图"), floating);
     assert.doesNotMatch(html, /class="idle-narrow"|两张扩边图/);
   }
   for (const params of [{ type: "idleFrame", floating: true }, { type: "idleFrame", background: "opaque" }, { floating: true }])
@@ -174,8 +183,8 @@ test("a 1:1 idleFrame labels a shared raw image and leaves the raw PNG available
   assert.equal(result.rawPath, result.previewPath);
   assert.equal(result.unfakePath, undefined);
   const page = await readFile(join(root, result.pagePath), "utf8");
-  assert.equal(page.match(/href="/g).length, 2);
-  assert.match(page, /游戏首帧 \/ Seedream 原图/);
+  assert.equal(page.match(/href="/g).length, 3);
+  assert.match(page, /游戏尺寸起始帧 \/ Seedream 原图/);
   assert.doesNotMatch(page, /Unfake/);
   assert.notEqual(result.firstFramePath, result.previewPath);
   const empty = png(960, 960, 0, [0, 0, 0, 0]);
@@ -185,7 +194,7 @@ test("a 1:1 idleFrame labels a shared raw image and leaves the raw PNG available
     return error.code === "IDLE_FRAME_FAILED";
   });
   assert.deepEqual(await readFile(join(root, original)), empty);
-  assert.equal((await readdir(preview)).length, 5);
+  assert.equal((await readdir(preview)).length, 6);
 });
 
 test("video key protects magenta artwork and leaves the transparent sources untouched", async t => {
@@ -534,4 +543,34 @@ test("bundled Unfake reduces a known RGBA canvas to its exact integer target", a
   const result = await runUnfake(await findUnfake(), input, { factor: 4, output: { width: 24, height: 20 } });
   assert.deepEqual(pngInfo(result), { width: 24, height: 20 });
   assert.equal(result[25], 6, "preserve an RGBA channel");
+});
+
+test("existing model starting frame is free and includes a companion palette", async t => {
+  const { root } = await fixture(t);
+  const { currentIdleInput } = await import("../.pi/lib/current-idle-input.ts");
+  const config = join(root, modDir, "Project_Depersonal/Assets/Resources/Config");
+  await mkdir(join(config, "Game/RoleModel"), {recursive:true});
+  await writeFile(join(config, "Game/RoleModel/model.txt"), JSON.stringify({ Data: {
+    __type: "RoleModelData,Assembly-CSharp", value: { ModelName: "Model_Custom_005",
+      AnimationList: [{Key:"idle",SpriteDatas:[{AnimSprite:{ReferenceType:1018,Key:"sprite"}}]}],
+    },
+  }}));
+  await writeFile(join(config, "InternalConfigure.txt"), JSON.stringify({ResourceReferenceConfigure:{value:{
+    ResourceMap: {1018:[{Key:"sprite",Path:"Resources/original",Ext:".png"}]},
+  }}}));
+  await writeFile(join(config, "../original.png"), png(19, 56, 42));
+  const options = { modDir, type: "idleFrame", modelName: "Model_Custom_005" };
+  const result = await generateStaticAsset(root, entries, options, {
+    async extractIdle(parent, model) {
+      assert.equal(model, options.modelName);
+      return currentIdleInput(parent, undefined, model);
+    }
+  });
+  assert.equal(result.width,128);
+  assert.equal(result.height,96);
+  const html = await readFile(join(root,result.pagePath),"utf8");
+  assert.doesNotMatch(html,/Seedream|Unfake/);
+  assert.match(html,/调色板/);
+  assert.match(await readFile(join(root,result.palettePath),"utf8"),/GIMP Palette/);
+  await assert.rejects(generateStaticAsset(root, entries, {...options,playerReference:"player.png"},{}),/ASSET_PROMPT_INVALID/);
 });

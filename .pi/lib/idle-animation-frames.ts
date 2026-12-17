@@ -10,6 +10,7 @@ export { findIdleVideoDecoder } from "./idle-animation-decode.ts";
 
 type Frame = NonNullable<ReturnType<typeof readRgbaPng>>;
 type IdleAnimationFrameOptions = {
+  palette?: [number, number, number][];
   decoder: IdleVideoDecoder;
   unfake: string;
   videoPath: string;
@@ -81,7 +82,8 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   }
   const { key, isBackground } = idleKeyColor(chromaKey, approved);
   const { timestamps, ...source } = await inspectIdleVideo(decoder, videoPath, { width, height }, signal);
-  const palette = await idleVisiblePalette(unfake, approved, signal);
+  // Only resumed jobs created before starting palettes shipped lack a snapshot.
+  const palette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
   const sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs);
   const tailFrame = source.frameCount - 1;
   const used = [...new Set([...sampledFrames, tailFrame])].sort((a, b) => a - b);

@@ -7,7 +7,10 @@ import { resolveUserPath } from "./game-paths.ts";
 import { prepareIdleFrames } from "./idle-frame.ts";
 import { idleFramePage } from "./idle-frame-page.ts";
 import { idleFrameMetadata } from "./idle-animation-input.ts";
-import { preparePng, pngInfo } from "./mod-asset-image.ts";
+import { idleVisiblePalette } from "./idle-animation-color.ts";
+import { encodeStartingPalette } from "./starting-palette.ts";
+import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
+import { preparePng, pngInfo, readRgbaPng } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
 import { frameItemForUnfake } from "./static-item-framing.ts";
 
@@ -21,12 +24,13 @@ type AssetRequest = {
   grounded?: boolean;
   modelName?: string;
   background?: "opaque" | "transparent";
-  prompt: string;
+  prompt?: string;
   size?: string;
   playerReference?: string;
   gameReference?: string;
 };
 type AssetServices = {
+  extractIdle: (mod: string, modelName: string, signal?: AbortSignal) => ReturnType<typeof import("./current-idle-input.ts").currentIdleInput>;
   resolveIdleReference: (model: string, size?: string, signal?: AbortSignal) => Promise<Awaited<ReturnType<typeof import("./idle-reference.ts").prepareReference>>>;
   resolveDefaultStyle: (reference: OriginalStyleReference, signal?: AbortSignal) => Promise<string | undefined>;
   confirm: () => Promise<boolean>;
@@ -109,6 +113,39 @@ function containsSize(image: ImageSize, target: ImageSize) {
   return image.width === target.width && image.height === target.height;
 }
 
+type Picture = { file: string; bytes: Buffer };
+
+async function deliverFrame(
+  workspace: string, dir: string, id: string, game: Picture, high: Buffer, chromaKey: string,
+  generated: { raw: Picture; reduced: Picture; expand: boolean; references: Buffer[] } | undefined, signal?: AbortSignal,
+) {
+  const frame = readRgbaPng(game.bytes);
+  if (!frame) throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a modelName with a readable idle frame for extraction.");
+  const hires = { file: join(dir, "asset-video-" + id + ".png"), bytes: high };
+  const command = await findUnfake();
+  const colors = await idleVisiblePalette(command, frame, signal).catch(() => {
+    signal?.throwIfAborted();
+    throw new AssetGenerationError("IDLE_VIDEO_PALETTE", "Unfake could not derive the starting frame palette.");
+  });
+  const palette = { file: join(dir, "asset-video-" + id + ".gpl"), bytes: encodeStartingPalette(colors) };
+  const references = [...(generated?.references ?? [])];
+  if (references[1]) {
+    // Share only the decoded player image, never its ancillary PNG chunks or source path.
+    references[1] = await runUnfake(command, references[1], { factor: 1, maxOutputBytes: 64 * 1024 * 1024 }, signal);
+  }
+  const page = {
+    file: join(dir, "idle-" + id + ".modpage.html"),
+    bytes: idleFramePage(game, generated?.raw ?? game, generated?.reduced ?? game, hires, chromaKey,
+      generated?.expand ?? false, { file: palette.file, colors }, references, !generated),
+  };
+  await checkPreviewDirectory(dir, true);
+  await applyWrites([...(game === generated?.reduced ? [] : [game]), hires, palette,
+    idleFrameMetadata(game, hires, chromaKey, palette.bytes), page], signal);
+  return { pagePath: portable(workspace, page.file), previewPath: portable(workspace, game.file),
+    width: frame.width, height: frame.height, firstFramePath: portable(workspace, hires.file),
+    palettePath: portable(workspace, palette.file), chromaKey };
+}
+
 export async function generateStaticAsset(
   cwd: string, entries: readonly unknown[], request: AssetRequest, services: AssetServices, signal?: AbortSignal,
 ) {
@@ -117,7 +154,18 @@ export async function generateStaticAsset(
   const workspace = await realpath(cwd);
   const dir = join(parent, ".preview");
   await checkPreviewDirectory(dir);
-  if (!request.prompt.trim() || request.prompt.length > 12_000)
+  if (request.prompt === undefined && request.type === "idleFrame" && request.modelName?.trim() &&
+      [request.size, request.background, request.floating, request.grounded, request.playerReference, request.gameReference].every(v => v === undefined)) {
+    const { game, first, info } = await services.extractIdle(parent, request.modelName, signal).catch(() => {
+      signal?.throwIfAborted();
+      throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a modelName with a readable idle frame for extraction.");
+    });
+    const id = randomUUID();
+    const picture = { file: join(dir, "asset-expanded-" + id + ".png"), bytes: game };
+    return { modelName: request.modelName, processing: "extracted",
+      ...await deliverFrame(workspace, dir, id, picture, first, info.chromaKey, undefined, signal) };
+  }
+  if (!request.prompt?.trim() || request.prompt.length > 12_000)
     throw new AssetGenerationError("ASSET_PROMPT_INVALID", "Provide a nonblank image prompt of at most 12000 characters.");
   const type = request.type ?? "general";
   const { modelName, grounded, floating } = request;
@@ -192,23 +240,16 @@ export async function generateStaticAsset(
     const frame = prepareIdleFrames(bytes, reduced.bytes, plan.factor, expand, preserveSpace, targetGap);
     const base = join(dir, (expand ? "asset-expanded-" : "asset-grounded-") + id);
     const game = frame.game === reduced.bytes ? reduced : { file: base + ".png", bytes: frame.game };
-    const hires = { file: join(dir, "asset-video-" + id + ".png"), bytes: frame.hires };
-    const page = {
-      file: join(dir, "idle-" + id + ".modpage.html"),
-      bytes: idleFramePage(game, { file: rawFile, bytes }, reduced, hires, frame.chromaKey, expand),
-    };
-    await checkPreviewDirectory(dir);
-    await applyWrites([...(game === reduced ? [] : [game]), hires, idleFrameMetadata(game, hires, frame.chromaKey), page], signal);
     return {
-      pagePath: portable(workspace, page.file), ...result,
+      ...result, ...await deliverFrame(workspace, dir, id, game, frame.hires, frame.chromaKey,
+        { raw: { file: rawFile, bytes }, reduced, expand, references }, signal),
       ...(reference && { modelName, referenceFrame: reference.frame, gameReference: reference.gameReference,
         size: reference.size, referenceBottomGap: reference.bottomGap, bottomGap: frame.bottomGap }),
-      previewPath: portable(workspace, game.file), width: frame.width, height: frame.height,
       ...(command ? { unfakePath: result.previewPath } : {}),
-      firstFramePath: portable(workspace, hires.file), chromaKey: frame.chromaKey,
     };
   } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof AssetGenerationError) throw error;
     if (error instanceof Error && error.message.startsWith("IDLE_FRAME_INVALID: The reference bottom margin"))
       throw new AssetGenerationError("IDLE_FRAME_INVALID", error.message.slice("IDLE_FRAME_INVALID: ".length), rawPath);
     throw new AssetGenerationError("IDLE_FRAME_FAILED", "Check the generated PNGs before retrying.", rawPath);

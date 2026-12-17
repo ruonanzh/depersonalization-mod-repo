@@ -117,9 +117,8 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
     return `<section class="rm-box"><h2>${title}动画</h2>
       <div class="rm-grid"><div><div class="rm-frame">${preview}</div>
       <small>${frames.length ? frames.length + " 帧 · " + total / 1000 + " 秒" : "未配置"}</small></div>
-      <div>${kind === "idle" ? `<label>首帧设计<textarea rows="3" name="assetPrompt.${target}Frame" data-asset-prompt-for="${target}Frame"></textarea></label>
-      <span data-idle-candidate></span>` : ""}
-      <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}" data-first-frame-path=""></textarea></label>
+      <div>
+      <label>动作描述<textarea rows="3" name="assetPrompt.${target}" data-asset-prompt-for="${target}"></textarea></label>
       <label>帧数 <input type="number" min="2" max="256" name="frameCount.${target}" value="${count}"></label>
       <label>每帧秒数 <input type="number" min="0.001" max="65.535" step="0.001" name="frameDuration.${target}" value="${duration}"></label>
       </div></div></section>`;
@@ -144,7 +143,12 @@ export async function roleModelPage(record, game, { entry = "index.modpage.html"
       </section><section class="rm-box"><h2>场内形象</h2>
         <div class="rm-frame">${img(model,"场内形象")}<span>暂无预览</span></div>
         <p>语音　${esc(speaker || "未配置")}</p><small>待机首帧　${esc(model.idleFrame || "未配置")}</small>
-      </section></div>${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}<section class="rm-box"><h2>表情头像</h2>
+      </section></div>
+      <section class="rm-box"><h2>起始帧设计</h2>
+        <span data-idle-candidate>暂无已确认起始帧</span>
+        <label>角色描述<textarea rows="3" name="assetPrompt.${esc(field.replace(/\.portrait$/, ".idleFrame"))}" data-asset-prompt-for="${esc(field.replace(/\.portrait$/, ".idleFrame"))}"></textarea></label>
+      </section>
+      ${["idle","walk","run"].map(kind => animationPanel(model, field, kind)).join("")}<section class="rm-box"><h2>表情头像</h2>
         ${expressions.map(e=>`<div class="rm-expression">${img(e.image,"表情头像")}<small>表情 ${esc(e.type)} · ${esc(e.image.key)}</small></div>`).join("") || "暂无其他表情"}
       </section></section>`;
   }

@@ -36,8 +36,8 @@ const { card, filename, html } = await roleModelPage("<人物记录.txt>", "<Str
 
 ## 动画制作
 
-外观页展示工程中的待机首帧和待机、行走、奔跑动画。首帧按 [绘制首帧](../animation-art-design/SKILL.md) 处理，动画按 [场内动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物选定的动作。
+外观页展示工程中的待机首帧和待机、行走、奔跑动画。每个角色单独展示一份已确认起始帧和调色板。设计按 [起始帧设计](../animation-art-design/SKILL.md) 处理，动画按 [场内动画](../2d-animation-design/SKILL.md) 处理。原版或共用外观在应用时自动分离，只改当前人物选定的动作。
 
 在工作区根目录运行以下命令。把尖括号换成实际值。页面传当前外观页路径。
-- 仅确认新首帧时运行 `node tools/role-idle-feedback.ts stage "<页面>" "<firstFramePath>" "<pagePath>"`，把已确认首帧留给动画入口。
-- 工程应用成功后运行 `node tools/role-idle-feedback.ts refresh "<页面>" "<人物记录.txt>" "<StreamingAssets>"`，回读工程并更新当前页。核对动画、外观名和提示词。刷新失败时只修复页面，避免重复写入工程。
+- 玩家确认起始帧和调色板后运行 `node tools/role-idle-feedback.ts stage "<页面>" "<firstFramePath>" "<pagePath>"`，在当前页记录设计页链接、已确认起始帧和调色板。保留工程动画。
+- 工程应用成功后运行 `node tools/role-idle-feedback.ts refresh "<页面>" "<人物记录.txt>" "<StreamingAssets>"`，回读工程并更新当前页。核对动画、外观名和提示词。同一人物应用动作后保留已确认起始帧和调色板，共用外观自动分离时也保留。玩家主动换用其他外观时重新核对设计。刷新失败时只修复页面，避免重复写入工程。

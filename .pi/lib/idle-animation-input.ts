@@ -18,6 +18,7 @@ export function idleFrameMetadata(
   game: { file: string; bytes: Buffer },
   hires: { file: string; bytes: Buffer },
   chromaKey: string,
+  palette?: Buffer,
 ) {
   return {
     file: hires.file.replace(/\.png$/, ".json"),
@@ -28,6 +29,7 @@ export function idleFrameMetadata(
         chromaKey,
         sha256: hash(hires.bytes),
         gameSha256: hash(game.bytes),
+        ...(palette && { paletteSha256: hash(palette) }),
       }),
     ),
   };
@@ -124,6 +126,7 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
     chromaKey,
     sha256,
     gameSha256,
+    ...(typeof metadata?.paletteSha256 === "string" ? { paletteSha256: metadata.paletteSha256 } : {}),
   };
 }
 

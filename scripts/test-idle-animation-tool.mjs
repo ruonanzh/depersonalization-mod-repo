@@ -35,6 +35,8 @@ async function fixture(t) {
   const gameFramePath = join(preview, "asset-generated.png");
   const first = writeRgbaPng({ width: 2, height: 2, rgba: Buffer.alloc(16, 255) });
   const game = Buffer.from("fake approved game-size PNG");
+  const palette = Buffer.from("GIMP Palette\nName: Starting Frame\nColumns: 8\n#\n12 34 56\n");
+  await writeFile(join(preview,"asset-video.gpl"),palette);
   await writeFile(firstFramePath, first);
   await writeFile(gameFramePath, game);
   await writeFile(join(mod, "saved.mp4"), mp4);
@@ -47,7 +49,7 @@ async function fixture(t) {
       assert.equal(workspace, cwd);
       assert.equal(file, firstFramePath);
       return { firstFramePath, gameFramePath, gameWidth: 64, gameHeight: 64, scale: 16, chromaKey: "#FF00FF",
-        sha256: sha256(first), gameSha256: sha256(game) };
+        sha256: sha256(first), gameSha256: sha256(game), paletteSha256: sha256(palette) };
     },
     async readTiming(_bound, _streaming, params) { return { ...timing, ...(params.replacementModel ? { model: params.replacementModel } : {}) }; },
     getStreamingAssets: () => undefined,
@@ -56,6 +58,12 @@ async function fixture(t) {
     async getConfig() { events.push("config"); return config; },
     async confirm() { events.push("confirm"); return "confirmed"; },
     async renderFrames(options) {
+      assert.deepEqual(options.palette, [[12,34,56]]);
+      return renderFixture(options);
+    },
+    pollMs: 1,
+  };
+  async function renderFixture(options) {
       events.push("render");
       assert.deepEqual(options.gamePreview, game);
       assert.deepEqual(options.frameDurationsMs, timing.durationsMs);
@@ -68,10 +76,8 @@ async function fixture(t) {
         return file;
       }));
       return { width: 64, height: 64, apngPath, framePaths, sampledFrames: [0, 19, 48], tailFrame: 96, source: { fps: 24 }, qa: { uniqueFrames: 3 } };
-    },
-    pollMs: 1,
-  };
-  return { cwd, mod, preview, generate, first, game, events, services,
+  }
+  return { cwd, mod, preview, generate, first, game, events, services, renderFixture,
     call: (params, overrides = {}, signal) => runIdleAnimationTool(sessionCwd, entries, params, { ...services, ...overrides }, signal),
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
@@ -282,7 +288,7 @@ test("a decoder failure and declined charge make no paid request or job reservat
   assert.deepEqual(f.events, []);
   const declined = await f.call(f.generate, { fetch, confirm: async () => "cancelled" });
   assert.equal(declined.code, "ARK_VIDEO_DECLINED");
-  assert.deepEqual((await readdir(f.preview)).sort(), ["asset-generated.png", "asset-video.png"]);
+  assert.deepEqual((await readdir(f.preview)).sort(), ["asset-generated.png", "asset-video.gpl", "asset-video.png"]);
 });
 
 test("local MP4 processing resumes from a saved source, with source and job paths scoped to this mod", async t => {
@@ -292,6 +298,13 @@ test("local MP4 processing resumes from a saved source, with source and job path
   assert.equal(failed.code, "DECODE_FAILED");
   assert.deepEqual(await readFile(join(f.cwd, failed.videoPath)), mp4);
   await rm(join(f.mod, "saved.mp4"));
+  const copy=join(f.cwd,failed.job,"palette.gpl");
+  const original=await readFile(join(f.preview,"asset-video.gpl"));
+  assert.deepEqual(await readFile(copy),original);
+  assert.equal(JSON.parse(await readFile(join(f.cwd,failed.job,"recipe.json"))).paletteSha256,sha256(original));
+  await writeFile(copy,"changed");
+  assert.equal((await f.call({...base, action:"process", job:failed.job},noArk)).code,"IDLE_JOB_INVALID");
+  await writeFile(copy,original);
   const retry = await f.call({ ...base, action: "process", job: failed.job }, noArk);
   assert.equal(retry.ok, true, JSON.stringify(retry));
   await assert.rejects(f.call({ ...f.local, videoPath: "other.mp4" }, noArk), /INVALID_IDLE_PATH/);
@@ -302,7 +315,47 @@ test("local MP4 processing resumes from a saved source, with source and job path
   catch (error) { if (error.code === "EPERM") return; throw error; }
   await assert.rejects(f.call({ ...f.local, videoPath: modDir + "/link.mp4" }, noArk), /INVALID_IDLE_PATH/);
 });
-test("reuse current model idle without a generated frame, preserve canvas and transparency before charging", async t => {
+test("idle, walk and run share one approved frame and palette", async t => {
+  const f = await fixture(t);
+  const expected = await readFile(join(f.preview, "asset-video.gpl"));
+  for (const type of ["idle","walk","run"]) {
+    const result = await f.call({...f.local, type});
+    assert.equal(result.ok, true);
+    const dir = join(f.cwd, result.job);
+    const recipe = JSON.parse(await readFile(join(dir, "recipe.json")));
+    assert.equal(recipe.sha256, sha256(f.first));
+    assert.equal(recipe.gameSha256, sha256(f.game));
+    assert.equal(recipe.paletteSha256, sha256(expected));
+    assert.deepEqual(await readFile(join(dir,"palette.gpl")), expected);
+  }
+});
+
+test("old jobs can resume without a palette snapshot", async t => {
+  const f = await fixture(t);
+  const failed = await f.call(f.local, { renderFrames() { throw new Error("DECODE_FAILED"); } });
+  const dir = join(f.cwd, failed.job);
+  const recipe = JSON.parse(await readFile(join(dir, "recipe.json")));
+  delete recipe.paletteSha256;
+  const old = join(f.preview,"idle-animation-" + sha256(JSON.stringify(recipe)).slice(0,32));
+  await mkdir(old);
+  await writeFile(join(old, "recipe.json"),JSON.stringify(recipe));
+  await writeFile(join(old, "game-frame.png"),f.game);
+  await writeFile(join(old, "first-frame.png"),f.first);
+  await writeFile(join(old, "source.mp4"),mp4);
+  const resumed = await f.call({...base,action:"process",job:old}, { renderFrames(options) {
+    assert.equal(options.palette,undefined);
+    return f.renderFixture(options);
+  }});
+  assert.equal(resumed.ok,true,JSON.stringify(resumed));
+});
+
+test("reject changed palette before charging", async t=>{
+  const f=await fixture(t);
+  await writeFile(join(f.preview,"asset-video.gpl"),"tampered");
+  assert.equal((await f.call(f.generate)).code,"IDLE_INPUT_INVALID");
+  assert.deepEqual(f.events,[]);
+});
+test("replacement model alone cannot authorize the current frame", async t => {
   const f = await fixture(t);
   const {writeRgbaPng,readRgbaPng} = await import("../.pi/lib/mod-asset-image.ts");
   const {restoreIdleSprite} = await import("../.pi/lib/idle-reference.ts");
@@ -317,17 +370,16 @@ test("reuse current model idle without a generated frame, preserve canvas and tr
     1018:[{Key:"custom",Path:"Resources/original",Ext:".png"}]}}}}));
   const params={...f.generate,firstFramePath:undefined,replacementModel:"Test"};
   const opts={readTiming:undefined,readInput:undefined,confirm:async()=>"cancelled"};
-  assert.equal((await f.call(params,opts)).ok,false);
+  await assert.rejects(f.call(params,opts), /INVALID_IDLE_REQUEST/);
   assert.deepEqual(f.events,[]);
   await writeFile(join(config,"../original.png"),game);
-  assert.equal((await f.call(params,opts)).code,"ARK_VIDEO_DECLINED");
-  const result=await f.call(params,{...opts,confirm:async()=>"confirmed",fetch:async()=>Response.json({error:{code:"BadRequest"}},{status:400})});
-  const job=join(f.cwd,result.job);
-  const recipe=JSON.parse(await readFile(join(job,"recipe.json"),"utf8"));
-  assert.equal(recipe.scale,15);
-  assert.notEqual(recipe.chromaKey,"#FF00FF");
-  assert.deepEqual(await readFile(join(job,"game-frame.png")),game);
-  const enlarged=readRgbaPng(await readFile(join(job,"first-frame.png")));
+  await assert.rejects(f.call(params,opts), /INVALID_IDLE_REQUEST/);
+  const { currentIdleInput } = await import("../.pi/lib/current-idle-input.ts");
+  const frame = await currentIdleInput(f.mod,undefined,"Test");
+  assert.equal(frame.info.scale,15);
+  assert.notEqual(frame.info.chromaKey,"#FF00FF");
+  assert.deepEqual(frame.game,game);
+  const enlarged=readRgbaPng(frame.first);
   assert.equal(enlarged.width,960);
   assert.equal(enlarged.rgba.readUInt32BE((810*960+60)*4),0xff00ffff);
 });

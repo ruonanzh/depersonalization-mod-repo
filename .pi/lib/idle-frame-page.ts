@@ -8,7 +8,7 @@ function thumbnail(bytes: Buffer, width: number, height: number) {
   const scale = Math.ceil(Math.max(width, height) / 480);
   if (scale <= 1) return bytes;
   const image = readRgbaPng(bytes);
-  if (!image) throw new Error("Invalid frame thumbnail.");
+  if (!image) return bytes;
   const w = Math.ceil(width / scale), h = Math.ceil(height / scale);
   const rgba = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
@@ -21,20 +21,24 @@ function thumbnail(bytes: Buffer, width: number, height: number) {
   return writeRgbaPng({ width: w, height: h, rgba });
 }
 
-export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hires: Picture, chromaKey: string, expand: boolean) {
+export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hires: Picture, chromaKey: string, expand: boolean,
+  palette: { file: string; colors: readonly (readonly number[])[] }, references: Buffer[], extracted: boolean) {
   const cards: string[] = [];
   function add(title: string, picture: Picture, use: string, narrow = false) {
     const { width, height } = pngInfo(picture.bytes);
     const src = thumbnail(picture.bytes, width, height).toString("base64");
-    cards.push(`<a href="${basename(picture.file)}">
+    cards.push(`<a${picture.file ? ` href="${basename(picture.file)}"` : ""}>
       <div class="idle-caption"><strong>${title}</strong><span>${width} × ${height}</span></div>
       <div class="idle-stage"><img class="${narrow ? "idle-narrow" : "idle-full"}" alt="${title}" src="data:image/png;base64,${src}"></div>
       <div class="idle-use">${use}</div>
     </a>`);
   }
-  const shared = game.file === raw.file ? " / Seedream 原图" : game.file === reduced.file ? " / Unfake 成图" : "";
-  add("游戏首帧" + shared, game, "游戏内使用 · 透明背景");
-  add("高分辨率基准帧", hires, "视频生成用 · 抽帧时去除底色 " + chromaKey);
+  for (const [index, bytes] of references.entries()) {
+    add(index ? "玩家参考图" : "游戏风格参考", { bytes, file: "" }, index ? "角色外观" : "像素比例与画风");
+  }
+  const shared = extracted ? " / 已有形象" : game.file === raw.file ? " / Seedream 原图" : game.file === reduced.file ? " / Unfake 成图" : "";
+  add("游戏尺寸起始帧" + shared, game, "游戏内使用 · 透明背景");
+  add("高分辨率起始帧", hires, "视频生成用 · 抽帧时去除底色 " + chromaKey);
   if (reduced.file !== game.file && reduced.file !== raw.file)
     add("Unfake 成图", reduced, expand ? "像素化后，扩边前" : "像素化后，位置调整前", expand);
   if (raw.file !== game.file) add("Seedream 原图", raw, "保留生成时的尺寸和位置", expand);
@@ -43,7 +47,7 @@ export function idleFramePage(game: Picture, raw: Picture, reduced: Picture, hir
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>待机首帧 · 候选图</title>
+<title>起始帧设计 · 候选图</title>
 <style>
 body:has(> .idle-page) {margin:0;background:#141422}
 .idle-page {margin:auto;max-width:920px;padding:clamp(12px,3vw,32px);color:#f7f3ee;font:15px/1.6 system-ui,sans-serif;background:#141422;container-type:inline-size}
@@ -53,7 +57,10 @@ body:has(> .idle-page) {margin:0;background:#141422}
 .idle-page p {color:#c4b8c6;margin:12px 0 18px;font-size:14px}
 .idle-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .idle-grid a {display:block;color:#f5e7cf;border-radius:8px;padding:12px;background:#222137;border:1px solid #514258;text-decoration:none}
-.idle-grid a:hover,.idle-grid a:focus-visible {border-color:#e9783d;outline:1px solid #e9783d}
+.idle-page .colors {display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:12px 0}
+.idle-page .colors span {aspect-ratio:1.6;border-radius:3px;border:1px solid #ffffff22}
+.idle-caption a {color:#ffc069}
+.idle-grid a[href]:hover,.idle-grid a:focus-visible {border-color:#e9783d;outline:1px solid #e9783d}
 .idle-caption {display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;margin-bottom:10px}
 .idle-caption span {color:#ffc069;font:13px monospace}
 .idle-use {margin-top:9px;color:#c4b8c6;font-size:13px}
@@ -66,11 +73,19 @@ body:has(> .idle-page) {margin:0;background:#141422}
 </head>
 <body>
 <main class="idle-page">
-<header><h1>待机首帧</h1><small>尚未应用</small></header>
-<p>点击图片查看完整 PNG。${expand ? "两张扩边图保留人物比例，为其他动作预留空间。" : ""}</p>
+<header><h1>起始帧设计</h1><small>设计对照</small></header>
+<p>点击成图查看完整 PNG。${expand ? "两张扩边图保留人物比例，为其他动作预留空间。" : ""}</p>
 <div class="idle-grid">
 ${cards.join("\n")}
 </div>
+<section style="margin-top:24px">
+<div class="idle-caption"><strong>调色板 · ${palette.colors.length} 色</strong><a href="${basename(palette.file)}">下载 GPL</a></div>
+<div class="colors">${palette.colors.map(rgb => {
+    const hex = "#" + Buffer.from(rgb).toString("hex").toUpperCase();
+    return `<span style="background:${hex}" title="${hex}" aria-label="${hex}"></span>`;
+  }).join("")}</div>
+<p>从透明游戏尺寸起始帧的人物像素中提取，供同一角色的各动作共用。</p>
+</section>
 </main>
 </body>
 </html>`);

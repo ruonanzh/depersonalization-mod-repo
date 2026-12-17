@@ -4,6 +4,18 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
 const skill = name => read(`skills/${name}/SKILL.md`);
+test("animation requests require a shared approved starting frame and palette", () => {
+  const design = skill("animation-art-design"), motion = skill("2d-animation-design");
+  for (const doc of [design, motion]) {
+    assert.ok(doc.includes("Approved Starting Frame") && doc.includes("Approved Palette"));
+  }
+  assert.ok(design.includes("palettePath"));
+  assert.ok(motion.indexOf("Approved Starting Frame") < motion.indexOf("frameCount"));
+  assert.match(motion, /更换服装.*起始帧设计/);
+  const command = read("prompts/dp-generate-animation.md");
+  assert.match(command, /data-approved-starting-frame.*data-palette-path/);
+  assert.doesNotMatch(command, /否则复用当前待机首帧/);
+});
 const types = {
   item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general",
   map: "general", room: "general", trait: "general", battle: "general",

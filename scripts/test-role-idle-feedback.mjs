@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {writeRgbaPng} from "../.pi/lib/mod-asset-image.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,26 +21,30 @@ const feedback = (target) =>
 test("all motion targets share a staged frame and retain separate prompts after a split", () => {
   const many = name => page(name).replace("</main>", ["walk","run"].map(k =>
     `<textarea name="assetPrompt.roleModel.${name}.${k}" data-first-frame-path="">${k}</textarea>`).join("")+"</main>");
-  const stage = updateIdlePage(many("A"), {path:"new.png",link:"frame.html"});
-  assert.equal(stage.match(/data-first-frame-path="new.png"/g).length,3);
-  const out = updateIdlePage(stage+feedback("walk"),{html:many("B")});
-  assert.match(out,/B.walk" data-first-frame-path="">&lt;hey/);
-  assert.match(out,/B.run" data-first-frame-path="">run/);
+  const stage = updateIdlePage(many("A"), {thumbnail:"xyz", colors:[[0,0,0]], path:"new.png",link:"frame.html"});
+  assert.equal(stage.match(/data-first-frame-path="new.png"/g).length,1);
+  const out = updateIdlePage(stage+feedback("walk"),{html:many("NPC_2")});
+  assert.match(out,/NPC_2.walk">&lt;hey/);
+  assert.match(out,/NPC_2.run">run/);
+  assert.match(out,/data-approved-starting-frame/);
+  assert.match(updateIdlePage(out,{html:many("NPC_2")}),/data-first-frame-path="new.png"/);
+  assert.doesNotMatch(updateIdlePage(out,{html:many("Other")}),/data-approved-starting-frame/);
   assert.doesNotMatch(out,/assetPrompt.roleModel.A.walk/);
   assert.doesNotMatch(updateIdlePage(page("A"),{html:many("B")}),/undefined/);
 });
 test("stage keeps current art and unrelated feedback, refresh rebases prompt names on split", () => {
   const staged = updateIdlePage(page("A") + feedback("idleFrame"), {
+    thumbnail:"xyz", colors:[[0,0,0]],
     path: "your_mods/a/.preview/asset-video-z.png",
     link: "idle-z.modpage.html",
   });
-  assert.match(staged, /已确认首帧/);
+  assert.match(staged, /已确认起始帧/);
   assert.match(staged, /data-first-frame-path="your_mods/);
   assert.ok(staged.includes("&lt;hey&gt;&amp;$&"));
   assert.match(staged, /retain/);
   const applied = updateIdlePage(staged.split("<script")[0] + feedback("idle"), { html: page("B") });
   assert.match(applied, /roleModel.B.idleFrame">&lt;hey/);
-  assert.doesNotMatch(applied, /已确认首帧/);
+  assert.doesNotMatch(applied, /已确认起始帧/);
   assert.match(applied, /保留/);
   assert.match(applied, /retain/);
   assert.throws(() => updateIdlePage(staged, { html: page("B", 3) }));
@@ -56,7 +62,7 @@ test("idle commands separate candidate and application and never use generic pre
   ])
     assert.ok(cmd.includes(k));
 });
-test("staged frame paths remain workspace-relative across alternate workspace spellings", (t) => {
+test("staged frame paths remain workspace-relative across alternate workspace spellings", async (t) => {
   const parent = mkdtempSync(join(tmpdir(), "role-stage-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const cwd = join(parent, "app"),
@@ -69,12 +75,24 @@ test("staged frame paths remain workspace-relative across alternate workspace sp
     first = dir + "asset-video-" + id + ".png",
     link = dir + "idle-" + id + ".modpage.html";
   writeFileSync(join(src, file), page("A") + feedback("idleFrame"));
-  for (const path of [first, link]) writeFileSync(join(src, path), "candidate");
+  const {encodeStartingPalette} = await import("../.pi/lib/starting-palette.ts");
+  const png = writeRgbaPng({width:1,height:1,rgba:Buffer.from([12,23,34,255])});
+  const gameFile = "asset-expanded-" + id + ".png";
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+  const palette = encodeStartingPalette([[12,23,34]]);
+  writeFileSync(join(src, first), png);
+  writeFileSync(join(src, link), "candidate");
+  writeFileSync(join(src, dir, gameFile), png);
+  writeFileSync(join(src, first.replace(".png", ".gpl")), palette);
+  writeFileSync(join(src, first.replace(".png", ".json")), JSON.stringify({
+    version:1,gameFile,chromaKey:"#FF00FF",gameSha256:hash(png),sha256:hash(png),paletteSha256:hash(palette)
+  }));
   execFileSync(
     process.execPath,
     [fileURLToPath(new URL("../tools/role-idle-feedback.ts", import.meta.url)), "stage", file, first, link],
     { cwd },
   );
+  assert.match(readFileSync(join(src,file),"utf8"),/data-palette-path="your_mods[^"]+gpl"[\s\S]*title="#0c1722"/);
   assert.ok(readFileSync(join(src, file), "utf8").includes('data-first-frame-path="' + first + '"'));
 });
 test("page refresh keeps unrelated requests inside the document and refuses a pending field write", () => {

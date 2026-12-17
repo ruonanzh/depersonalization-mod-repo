@@ -27,7 +27,14 @@ test("role page renders the configured idle animation and independent generation
   assert.ok(html.includes('alt="当前行走动画"'));
   assert.ok(html.includes('name="frameCount.roleModel.M.run" value="36"'));
   assert.ok(html.includes('name="frameDuration.roleModel.M.run" value="0.1"'));
-  assert.equal(html.match(/首帧设计/g).length,1);
+  assert.equal(html.match(/起始帧设计/g).length,1);
+  assert.doesNotMatch(html, /data-first-frame-path/);
+  const { updateIdlePage } = await import("../tools/role-idle-feedback.ts");
+  const stage = (old,path) => updateIdlePage(old,{path,link:"review.html",thumbnail:png.toString("base64"),colors:[[1,2,3]]});
+  const updated = updateIdlePage(stage(stage(html,"old.png"),"new.png"), {html});
+  assert.equal(updated.match(/data-first-frame-path="new.png"/g).length,1);
+  assert.equal(updated.match(/data-palette-path="new.gpl"/g).length,1);
+  assert.doesNotMatch(updated,/old.png/);
   const apng=Buffer.from(html.match(/data:image\/png;base64,([^"]+)/g).find(x=>Buffer.from(x.split(",")[1],"base64").includes("acTL")).split(",")[1],"base64");
   assert.equal(apng.readUInt32BE(apng.indexOf("acTL")+4),2);
   for (const kind of ["idle", "walk"]) {

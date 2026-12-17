@@ -198,7 +198,7 @@ test("idle generation uses a dedicated type and shares the generated page", () =
   assert.equal(example.size, undefined);
   const tool = read("extensions/generate-2d-asset.ts");
   assert.match(tool, /Share this page link in your final reply/);
-  assert.ok(tool.includes("[查看待机首帧](<${result.pagePath}>)"));
+  assert.ok(tool.includes("[查看起始帧设计](<${result.pagePath}>)"));
   assert.equal(example.modelName, "<modelName>");
   assert.match(skill, /新建和替换首帧都省略 .size./);
   assert.doesNotMatch(skill, /data-idle-size|替换已有首帧时，用 .size./);
@@ -211,7 +211,7 @@ test("idle generation uses a dedicated type and shares the generated page", () =
     Array.from({ length: 8 }, (_, i) => "Model_Custom_00" + i));
   assert.doesNotMatch(skill, /Model_NPC_04[79]|81%|46%/);
   assert.doesNotMatch(skill, /idle-frame\.mjs (ground|expand)|将返回的 .size. 和/);
-  assert.match(skill, /查看待机首帧.*pagePath/);
+  assert.match(skill, /查看起始帧设计.*pagePath/);
   assert.match(skill, /保留工具生成的全部 PNG 和页面原样/);
   assert.match(skill, /firstFramePath.*chromaKey/);
   assert.match(skill, /grounded: false/);

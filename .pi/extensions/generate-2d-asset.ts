@@ -8,6 +8,7 @@ import { runAssetWorker } from "../lib/asset-worker.ts";
 import { recordedGame } from "../lib/native-runtime.ts";
 import { serialize } from "../lib/proc.ts";
 import { AssetGenerationError, generateStaticAsset, generationTypes } from "../lib/static-asset-generation.ts";
+import { currentIdleInput } from "../lib/current-idle-input.ts";
 import { findUnfake, runUnfake } from "../lib/static-asset-unfake.ts";
 import { boundedText } from "../lib/tool-output.ts";
 
@@ -15,7 +16,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "generate_2d_asset",
     label: "Generate 2D Asset",
-    description: "Generate one PNG with Seedream and return preview paths for the bound mod. Project assets stay unchanged.",
+    description: "Generate an image with Seedream or extract an existing starting frame. Project assets stay unchanged.",
     promptGuidelines: [
       "Use generate_2d_asset to create or redraw an image. Follow the page command when present. Otherwise use the relevant art skill.",
     ],
@@ -27,10 +28,10 @@ export default function (pi: ExtensionAPI) {
       background: Type.Optional(Type.Union([Type.Literal("transparent"), Type.Literal("opaque")], {
         description: "Optional. Background for general images. Defaults to automatic selection.",
       })),
-      prompt: Type.String({ minLength: 1, maxLength: 12_000, description: "Image prompt sent to Seedream." }),
+      prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedream prompt. With idleFrame and modelName, a missing prompt extracts the existing starting frame." })),
       playerReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local path to the player's reference image." })),
       gameReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local game style image path. Mutually exclusive with modelName." })),
-      modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. Original RoleModel name. Required for idleFrame unless using a legacy gameReference." })),
+      modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. RoleModel name for idleFrame. Extraction supports project and original models." })),
       size: Type.Optional(Type.String({ description: "Optional. Final canvas size in WIDTHxHEIGHT pixels. Defaults depend on type and reference model." })),
       grounded: Type.Optional(Type.Boolean({ description: "Optional. Idle frame alignment. True aligns to the bottom. False keeps the generated margin. Defaults to the reference margin." })),
       floating: Type.Optional(Type.Boolean({ description: "Optional. Legacy idleFrame flag for gameReference only. True keeps the generated margin and requires size. Incompatible with grounded." })),
@@ -39,6 +40,10 @@ export default function (pi: ExtensionAPI) {
       let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;
       try {
         const result = await serialize("ark-image-generation", () => generateStaticAsset(ctx.cwd, ctx.sessionManager.getEntries(), params, {
+          extractIdle(mod, modelName, signal) {
+            const game = recordedGame(ctx.cwd);
+            return currentIdleInput(mod, game.ok ? game.streamingAssets : undefined, modelName, signal);
+          },
           async resolveIdleReference(model, size, referenceSignal) {
             const game = recordedGame(ctx.cwd);
             if (!game.ok) throw new AssetGenerationError("IDLE_GAME_MISSING", "Use try_set_game_dir to locate the game.");
@@ -79,10 +84,10 @@ export default function (pi: ExtensionAPI) {
           },
         }, signal));
         const pageLink = "pagePath" in result
-          ? `Share this page link in your final reply. Use it instead of individual PNGs.\n[查看待机首帧](<${result.pagePath}>)`
+          ? `Share this page link in your final reply. Use it instead of individual PNGs.\n[查看起始帧设计](<${result.pagePath}>)`
           : undefined;
         return {
-          content: [{ type: "text", text: boundedText("PASS: Static image generated.\n" + JSON.stringify(result, null, 2), pageLink) }],
+          content: [{ type: "text", text: boundedText((pageLink ? "PASS: Starting frame and palette ready.\n" : "PASS: Static image generated.\n") + JSON.stringify(result, null, 2), pageLink) }],
           details: { ok: true, ...result },
         };
       } catch (error) {

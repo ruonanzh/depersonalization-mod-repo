@@ -1,4 +1,4 @@
-import { currentIdleInput } from "./current-idle-input.ts";
+import { parseStartingPalette } from "./starting-palette.ts";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -78,9 +78,9 @@ function validateParams(params: IdleAnimationParams) {
     if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
       throw new Error("INVALID_IDLE_REQUEST: Use the returned job with check or process without generation inputs.");
     }
-  } else if ((!firstFramePath && !(action === "generate" && firstFramePath === undefined && replacementModel?.trim())) || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
+  } else if (!firstFramePath || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
       (action === "process" && (!videoPath || prompt !== undefined))) {
-    throw new Error("INVALID_IDLE_REQUEST: Supply a prompt and either firstFramePath or replacementModel for generate, or firstFramePath and videoPath for local process.");
+    throw new Error("INVALID_IDLE_REQUEST: Supply firstFramePath with a prompt for generate or with videoPath for local process.");
   }
   if (frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256)) {
     throw new Error("INVALID_IDLE_REQUEST: frameCount must be an integer from 2 to 256.");
@@ -92,7 +92,10 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
   const first = await boundedFile(mod, info.firstFramePath, maxPngBytes, signal);
   const game = await boundedFile(mod, info.gameFramePath, maxPngBytes, signal);
   if (!first || !game || checksum(first) !== info.sha256 || checksum(game) !== info.gameSha256) throw new IdleAnimationError("IDLE_INPUT_CHANGED");
-  return { first, game, info: { ...info, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } };
+  const palette = await boundedFile(mod, info.firstFramePath.replace(/\.png$/i, ".gpl"), 16384, signal);
+  if (!palette || checksum(palette) !== info.paletteSha256) throw new IdleAnimationError("IDLE_INPUT_INVALID");
+  parseStartingPalette(palette);
+  return { first, game, palette, info: { ...info, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } };
 }
 
 function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
@@ -121,11 +124,12 @@ async function moveDirectory(job: Job, stage: string, destination: string) {
   }
 }
 
-async function prepareJob(job: Job, recipe: Recipe, first: Buffer, game: Buffer, raw?: Buffer) {
+async function prepareJob(job: Job, recipe: Recipe, first: Buffer, game: Buffer, palette: Buffer, raw?: Buffer) {
   const stage = await mkdtemp(join(dirname(job.path), ".idle-stage-"));
   try {
     await writeFile(join(stage, "first-frame.png"), first, { flush: true });
     await writeFile(join(stage, "game-frame.png"), game, { flush: true });
+    await writeFile(join(stage, "palette.gpl"), palette, { flush: true });
     if (raw) await writeFile(join(stage, "source.mp4"), raw, { flush: true });
     await writeFile(join(stage, "recipe.json"), jsonBytes(recipe), { flush: true });
     await moveDirectory(job, stage, job.path);
@@ -192,6 +196,9 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
       ...tools, videoPath: join(job.path, "source.mp4"), outputDir: stage,
       frameDurationsMs: recipe.timing.durationsMs, loop: recipe.timing.loop,
       gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight, scale: recipe.scale, chromaKey: recipe.chromaKey,
+      palette: recipe.paletteSha256
+        ? parseStartingPalette(await checkedSnapshot(job, "palette.gpl", recipe.paletteSha256, signal))
+        : undefined,
       gamePreview, signal,
     });
     const apng = await boundedFile(job.mod, result.apngPath, maxPreviewBytes, signal);
@@ -286,16 +293,15 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
   let owned: string | undefined;
   try {
     signal?.throwIfAborted();
-    let prepared: { recipe: Recipe; first: Buffer; game: Buffer; raw?: Buffer } | undefined;
+    let prepared: { recipe: Recipe; first: Buffer; game: Buffer; palette: Buffer; raw?: Buffer } | undefined;
     let path: string;
     if (params.job) {
       path = resolveIdlePath(workspace, mod, params.job, cwd);
       if (dirname(path) !== preview || !jobPattern.test(basename(path))) throw new Error("INVALID_IDLE_JOB: Use the exact job path returned by generate_2d_animation.");
       if (!await pathEntry(mod, path, "directory")) throw new IdleAnimationError("IDLE_JOB_MISSING");
     } else {
-      const { info, first, game } = params.firstFramePath
-        ? await approvedInput(workspace, mod, resolveIdlePath(workspace, mod, params.firstFramePath, cwd), services, signal)
-        : await currentIdleInput(mod, services.getStreamingAssets(), params.replacementModel!, signal);
+      const { info, first, game, palette } = await approvedInput(workspace, mod,
+        resolveIdlePath(workspace, mod, params.firstFramePath!, cwd), services, signal);
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
@@ -322,7 +328,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
           path = join(preview, nameFor(recipe));
         }
       }
-      prepared = { recipe, first, game, raw };
+      prepared = { recipe, first, game, palette, raw };
     }
     trace.job = portablePath(workspace, path);
     const job = { cwd: workspace, mod, path, trace };
@@ -342,7 +348,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       }
       signal?.throwIfAborted();
       await ensurePreview(mod);
-      await prepareJob(job, prepared.recipe, prepared.first, prepared.game, prepared.raw);
+      await prepareJob(job, prepared.recipe, prepared.first, prepared.game, prepared.palette, prepared.raw);
     }
 
     const recipe = await readRecipe(job);

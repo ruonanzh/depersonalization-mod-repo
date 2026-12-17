@@ -56,11 +56,12 @@ export function scoreAssetName(query: string, name: string) {
   return Math.min(99, Math.round(sum / terms.length));
 }
 
-export const assetPageSize = 10;
+const minimumCandidates = 10;
+export const assetResultLimit = 20;
 
-// Apply once to a complete, score-descending group before slicing any page.
+// Fill up to ten even with weak matches, independently of the display limit.
 export function filterRankedAssets<T extends { rank: AssetRank }>(ranked: T[]) {
-  const cutoff = ranked.findIndex(({ rank }, index) => index >= assetPageSize && rank.score < 50);
+  const cutoff = ranked.findIndex(({ rank }, index) => index >= minimumCandidates && rank.score < 50);
   if (cutoff < 0) return { kept: ranked, filteredCount: 0 };
   return { kept: ranked.slice(0, cutoff), filteredCount: ranked.length - cutoff };
 }

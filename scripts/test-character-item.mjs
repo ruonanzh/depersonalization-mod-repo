@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
-import { searchRoomPage, resolveIndexedRoom } from "../tools/room-search-index.ts";
+import { searchRooms, resolveIndexedRoom } from "../tools/room-search-index.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
 import { renderProjectRoom } from "../tools/project-room-preview.ts";
 import { templateSpriteNames } from "../tools/scene-sprite-references.ts";
@@ -72,7 +72,7 @@ test("TailorShop preview stays within the asset worker budget with or without it
   assert(partial.rendered > 0 && partial.rendered < complete.rendered);
 });
 
-test("room ranking precedes pagination and retains stable branch IDs and matching objects", async t => {
+test("room ranking returns up to twenty stable branch IDs and matching objects without pagination", async t => {
   const { assets, write } = fixture(t);
   for (let i = 0; i < 11; i++) {
     write(join(assets, "GameModules/M/Room/R" + i + ".txt"), {
@@ -81,42 +81,49 @@ test("room ranking precedes pagination and retains stable branch IDs and matchin
       Design: { value: { name: i === 9 ? "医院" : "门" } },
     });
   }
-  const first = await searchRoomPage(assets, ["医院"], 1);
-  const last = await searchRoomPage(assets, ["医院","医院"], 2);
-  assert.deepEqual([first.total,first.shown,first.hasMore,last.shown,last.hasMore], [11,10,true,1,false]);
+  const first = await searchRooms(assets, ["医院"]);
+  assert.deepEqual([first.total, first.shown, first.filteredCount], [11, 11, 0]);
+  assert.ok(!("page" in first) && !("hasMore" in first));
   assert.equal(first.rooms[0].score, 100);
   assert.equal(first.rooms[0].name, "医院");
-  assert.equal(new Set([...first.rooms,...last.rooms].map(r => r.roomId)).size,11);
-  const object = last.rooms.at(-1);
+  assert.equal(new Set(first.rooms.map(r => r.roomId)).size,11);
+  const object = first.rooms.at(-1);
   assert.equal(object.score,80);
   assert.deepEqual(object.matchedFields,["object"]);
   assert.deepEqual(object.matchedObjects,["医院"]);
   assert.equal((await resolveIndexedRoom(assets,object.roomId)).choice.name,"大厅");
-  assert.equal((await searchRoomPage(assets, ["医生"], 1)).total,0);
+  assert.equal((await searchRooms(assets, ["医生"])).total,0);
+  for (let i = 11; i < 25; i++) {
+    write(join(assets, "GameModules/M/Room/R" + i + ".txt"), {
+      Room: { value: { __type: "ExploreRoomConfig,Assembly-CSharp", RoomKey: "医院" + i } },
+    });
+  }
+  const capped = await searchRooms(assets, ["医院","医院"]);
+  assert.deepEqual([capped.total, capped.shown, capped.filteredCount], [25, 20, 0]);
+  assert.equal(capped.rooms.length, 20);
+  assert.equal(capped.rooms[0].roomId, first.rooms[0].roomId);
+  assert.ok(!capped.rooms.some(r => r.roomId === object.roomId));
 });
 
-test("item and character searches page definitions and resources independently in tens", async t => {
+test("item and character searches cap definitions and resources independently at twenty", async t => {
   const { assets, project, write } = fixture(t);
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 23; i++) {
     write(join(assets, "Game/Charator/" + i + ".txt"), { Data: { value: {
-      CharacterId: i, CharacterName: { InputText: i === 12 ? "医生" : "医生" + i },
+      CharacterId: i, CharacterName: { InputText: i === 23 ? "医生" : "医生" + i },
     } } });
     write(join(project, "Texture/Item/医生" + i + ".txt.rtview"), Buffer.from("no preview"));
   }
   write(join(assets, "Game/Item/1.txt"), { Data: { value: { ItemId: 1, ItemName: { InputText: "医生" } } } });
   for (const kind of ["item", "character"]) {
-    const pages = [];
-    for (const page of [1, 2, 3]) pages.push(await findCharacterItem(assets, kind, ["医生"], page));
-    const [first, last, past] = pages;
-    assert.deepEqual(pages.map(p => [p.page, p.hasMore]), [[1,true],[2,false],[3,false]]);
-    assert.deepEqual(pages.map(p => [p.shown,p.resourceShown]), kind === "item"
-      ? [[1,10],[0,2],[0,0]] : [[10,0],[2,0],[0,0]]);
-    assert.equal(past.definitionMatches, kind === "item" ? 1 : 12);
-    assert.equal(past.resourceMatches, kind === "item" ? 12 : 0);
-    assert.equal(new Set([first,last].flatMap(p => kind === "item"
-      ? p.assetMatches.map(a => a.key) : p.candidates.map(c => c.id))).size, 12);
-    if (kind === "character") assert.equal(first.candidates[0].id, 12);
-    assert.deepEqual(past.previews, []);
+    const result = await findCharacterItem(assets, kind, ["医生"]);
+    assert.deepEqual([result.shown, result.resourceShown], kind === "item" ? [1,20] : [20,0]);
+    assert.equal(result.definitionMatches, kind === "item" ? 1 : 23);
+    assert.equal(result.resourceMatches, kind === "item" ? 23 : 0);
+    assert.equal(result.filteredCount + result.resourceFilteredCount, 0);
+    assert.equal(new Set(kind === "item"
+      ? result.assetMatches.map(a => a.key) : result.candidates.map(c => c.id)).size, 20);
+    if (kind === "character") assert.equal(result.candidates[0].id, 23);
+    assert.ok(!("page" in result) && !("hasMore" in result));
   }
 });
 
@@ -131,17 +138,17 @@ test("Han keywords match pinyin on room objects, character names and item resour
     CharacterId: 1, CharacterName: { InputText: "YISHENG" },
   } } });
   write(join(project, "Texture/Item/YISHENG.txt.rtview"), Buffer.from("no preview"));
-  const room = await searchRoomPage(assets, ["医生"], 1, table);
+  const room = await searchRooms(assets, ["医生"], table);
   assert.deepEqual(room.rooms[0]?.matchedObjects, ["Model_YiSheng_01"]);
-  const npc = await findCharacterItem(assets, "character", ["医生"], 1, table);
-  const item = await findCharacterItem(assets, "item", ["医生"], 1, table);
+  const npc = await findCharacterItem(assets, "character", ["医生"], table);
+  const item = await findCharacterItem(assets, "item", ["医生"], table);
   for (const match of [room.rooms[0], npc.candidates[0], item.assetMatches[0]]) {
     assert.equal(match.matchType, "pinyin");
     assert.equal(match.matchedPinyin, "yisheng");
   }
 });
 
-test("dynamic filtering keeps all strong items but only fills the first resource page", async t => {
+test("dynamic filtering keeps eleven strong items but only fills ten resource slots", async t => {
   const { assets, project, write } = fixture(t);
   const table = new Map([["刀", "DAO"]]);
   for (let id = 1; id <= 15; id++) {
@@ -151,14 +158,12 @@ test("dynamic filtering keeps all strong items but only fills the first resource
     const key = (id <= 3 ? "knife_dao_" : "daolu") + id;
     write(join(project, "Texture/Item/" + key + ".txt.rtview"), Buffer.from("no preview"));
   }
-  const first = await findCharacterItem(assets, "item", ["刀"], 1, table);
+  const first = await findCharacterItem(assets, "item", ["刀"], table);
   assert.equal(first.definitionMatches, 11);
-  assert.deepEqual([first.total, first.filteredCount, first.shown, first.hasMore], [11, 4, 10, true]);
+  assert.deepEqual([first.total, first.filteredCount, first.shown], [11, 4, 11]);
   assert.deepEqual([first.resourceMatches, first.resourceFilteredCount, first.resourceShown], [10, 5, 10]);
   assert.deepEqual(first.assetMatches.map(r => r.score), [65, 65, 65, 40, 40, 40, 40, 40, 40, 40]);
-  const last = await findCharacterItem(assets, "item", ["刀"], 2, table);
-  assert.deepEqual(last.candidates.map(c => c.id), [11]);
-  assert.deepEqual([last.resourceShown, last.hasMore, last.filteredCount, last.resourceFilteredCount], [0, false, 4, 5]);
+  assert.equal(first.candidates.at(-1).id, 11);
 });
 
 test("dynamic filtering drops weak room objects once ten strong rooms exist", async t => {
@@ -170,12 +175,11 @@ test("dynamic filtering drops weak room objects once ten strong rooms exist", as
       Design: { value: { name: id <= 4 ? "daolu" : "短刀" } },
     });
   }
-  const first = await searchRoomPage(assets, ["刀"], 1, table);
+  const first = await searchRooms(assets, ["刀"], table);
   assert.equal(first.total, 10);
-  assert.deepEqual([first.filteredCount, first.hasMore, first.shown], [4, false, 10]);
+  assert.deepEqual([first.filteredCount, first.shown], [4, 10]);
+  assert.ok(!("page" in first) && !("hasMore" in first));
   assert.ok(first.rooms.every(r => r.score === 76));
-  const past = await searchRoomPage(assets, ["刀"], 2, table);
-  assert.deepEqual([past.total, past.shown, past.filteredCount, past.hasMore], [10, 0, 4, false]);
 });
 
 test("item rank weights description and keeps numeric IDs exact", async t => {
@@ -213,21 +217,18 @@ test("NPC search joins a room alias to its scoped definition and separates model
   assert.equal(result.places[0].modelKey, "RoomModel");
   assert.equal(result.places[0].model.key, "Custom");
   assert.equal(result.places[0].model.idleFrame, "Idle1");
-  assert.equal(result.places[0].model.preview, null);
+  assert.ok(!("preview" in result.places[0].model));
   const frame = join(project, "Texture/Charator/Test/first-frame.png");
   write(frame, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64"));
   write(join(project, "Config/InternalConfigure.txt"), { ResourceReferenceConfigure: { value: {
     RoleModelAnimDatas: [{ Key: "Idle1", Path: "Resources/Texture/Charator/Test/first-frame", Ext: ".png" }],
   } } });
   const found = await run("character", "curator");
-  assert.equal(found.candidates[0].places[0].model.preview.image, frame);
-  assert.equal(found.previews[0].number, 1);
-  assert.equal(found.previews[0].image, frame);
-  assert.equal(found.previews[0].uses[0].object, "Curator");
-  assert.ok(readFileSync(found.image).length > 0);
+  assert.equal(found.candidates[0].places[0].model.idleFrame, "Idle1");
+  assert.doesNotMatch(JSON.stringify(found), /"(preview|image|previews|portraitPreview)":/);
 });
 
-test("item search extracts PNG previews, reports typed usage and excludes player directories", async t => {
+test("item search returns icon references without images, reports typed usage and excludes player directories", async t => {
   const { assets, project, run, write } = fixture(t);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
   const entry = { Data: { value: { ItemId: 9, ItemName: { InputText: "Fitting" },
@@ -243,12 +244,12 @@ test("item search extracts PNG previews, reports typed usage and excludes player
   assert.equal(resource.score, 100);
   assert.deepEqual(resource.matchedFields, ["key"]);
   assert.equal(output.definitionMatches, 1);
-  assert.deepEqual(readFileSync(output.candidates[0].preview.image), png);
+  assert.equal(output.candidates[0].icon.Key, "part");
+  assert.ok(resource.source.endsWith("part.txt.rtview"));
+  assert.doesNotMatch(JSON.stringify([output, resource]), /"(preview|image|previews)":/);
   assert.deepEqual(output.candidates[0].places.map(p => p.via).sort(), ["deleteItem", "grant", "required"]);
-  assert.equal(output.previews[0].uses[0].key, "part");
-  assert.ok(readFileSync(output.image).length > 0);
   const none = await run("item", "absent");
-  assert.deepEqual(none.previews, []);
+  assert.deepEqual(none.candidates, []);
   assert.equal(none.image, undefined);
 });
 

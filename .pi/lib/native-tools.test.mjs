@@ -425,16 +425,16 @@ test("asset filter reports retained and removed counts to both text and structur
       ItemId: id, ItemName: { InputText: id <= 11 ? "小刀" : "纸" }, ItemDes: { InputText: "刀" },
     } } }));
   }
-  for (const [page, shown, hasMore] of [[1,10,true], [2,1,false], [3,0,false]]) {
-    const result = await call("find-game-asset", f, {kind:"item", keywords:["刀"], page});
-    for (const data of [result.structuredContent, JSON.parse(result.content[0].text.split("\n")[1])]) {
-      assert.deepEqual([data.total, data.definitionMatches, data.filteredCount, data.resourceFilteredCount], [11,11,2,0]);
-      assert.deepEqual([data.shown, data.hasMore, data.candidates.length], [shown,hasMore,shown]);
-    }
+  const result = await call("find-game-asset", f, {kind:"item", keywords:["刀"]});
+  for (const data of [result.structuredContent, JSON.parse(result.content[0].text.split("\n")[1])]) {
+    assert.deepEqual([data.total, data.definitionMatches, data.filteredCount, data.resourceFilteredCount], [11,11,2,0]);
+    assert.deepEqual([data.shown, data.candidates.length], [11,11]);
+    for (const field of ["page","hasMore","previews","preview"]) assert.ok(!(field in data));
   }
+  assert.doesNotMatch(result.content[0].text, /Narrow the keywords|next page/);
 });
 
-test("asset worker receives verified pinyin, pages by ten and falls back if the table is stale", async t => {
+test("asset worker caps verified pinyin hits at 20 and falls back if the table is stale", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path: f.gameDir});
   const { createHash } = await import("node:crypto");
@@ -448,19 +448,22 @@ test("asset worker receives verified pinyin, pages by ten and falls back if the 
   f.put(dll, "test");
   f.put(file, "sha256=" + createHash("sha256").update("test").digest("hex") + "\nbytes=4\nYI:医\nSHENG:生\n");
   process.env.DEPERSONAL_PINYIN_TABLE = file;
-  for (let id=1; id<=11; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
+  for (let id=1; id<=21; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
     JSON.stringify({Data:{value:{ItemId:id,ItemName:{InputText:"Model_YiSheng_"+id}}}}));
-  const lookup = (word,page) => call("find-game-asset",f,{kind:"item",keywords:[word],page});
-  const first = (await lookup("医生",1)).structuredContent;
-  assert.deepEqual([first.definitionMatches,first.shown,first.resourceShown,first.hasMore],[11,10,0,true]);
-  const last = (await lookup("医生",2)).structuredContent;
-  assert.deepEqual([last.page,last.shown,last.hasMore,last.candidates[0].id],[2,1,false,11]);
-  assert.equal(last.candidates[0].matchedPinyin,"yisheng");
-  assert.equal(last.candidates[0].matchType,"pinyin");
-  await assert.rejects(lookup("医生",0),/INVALID_PAGE/);
+  const lookup = word => call("find-game-asset",f,{kind:"item",keywords:[word]});
+  const first = (await lookup("医生")).structuredContent;
+  assert.deepEqual([first.definitionMatches,first.shown,first.resourceShown,first.filteredCount],[21,20,0,0]);
+  assert.match(first.text, /Showing 20 of 21 records.*\nNOTE: Narrow the keywords/);
+  assert.equal(first.candidates[19].matchedPinyin,"yisheng");
+  assert.equal(first.candidates[19].matchType,"pinyin");
+  const tool = await loadTool("find-game-asset");
+  assert.ok(!("page" in tool.parameters.properties));
+  for (const kind of ["room","character","item"]) {
+    await assert.rejects(call("find-game-asset",f,{kind,keywords:["医生"],page:1}),/INVALID_PAGE/);
+  }
   f.put(dll,"changed");
-  assert.equal((await lookup("医生",1)).structuredContent.definitionMatches,0);
-  assert.equal((await lookup("Model_YiSheng_1",1)).structuredContent.candidates[0].score,100);
+  assert.equal((await lookup("医生")).structuredContent.definitionMatches,0);
+  assert.equal((await lookup("Model_YiSheng_1")).structuredContent.candidates[0].score,100);
 });
 
 test("asset extension reads all three kinds and reports a missing game or unreadable record", async t => {
@@ -470,7 +473,6 @@ test("asset extension reads all three kinds and reports a missing game or unread
   await call("set-game-dir", f, {path: f.gameDir});
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
   const project = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
-  const hint = "NEXT: Open the candidate sheet with image(result.preview). Use the numbered list to identify each preview.";
   f.put(join(f.assets, "Game/Item/9.txt"), JSON.stringify({Data:{value:{
     ItemId:9, ItemName:{InputText:"Sample"}, IconPathReference:{ReferenceType:1004, Key:"glass"}
   }}}));
@@ -478,15 +480,15 @@ test("asset extension reads all three kinds and reports a missing game or unread
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHV8AAAAASUVORK5CYII=", "base64");
   f.put(join(project, "Texture/Item/glass.txt.rtview"), png);
   const item = await query("item");
-  assert.ok(item.content[0].text.endsWith(hint));
-  assert.deepEqual(item.structuredContent.preview, item.content[1]);
-  assert.equal(item.structuredContent.previews[0].uses[0].key, "glass");
+  assert.deepEqual(item.content.map(c => c.type), ["text"]);
+  assert.doesNotMatch(JSON.stringify(item), /"preview(s)?"|image\/png|candidate sheet/);
+  assert.equal(item.structuredContent.candidates[0].icon.Key, "glass");
   assert.equal(item.structuredContent.candidates[0].id, 9);
   f.put(join(project, "Texture/Item/sample-spare.txt.rtview"), png);
   const assetOnly = await call("find-game-asset", f, {kind:"item", keywords:["spare"]});
   assert.equal(assetOnly.details.result.definitionMatches, 0);
-  assert.equal(assetOnly.structuredContent.previews[0].uses[0].key, "sample-spare");
-  assert.ok(assetOnly.content[0].text.endsWith(hint));
+  assert.equal(assetOnly.structuredContent.assetMatches[0].key, "sample-spare");
+  assert.doesNotMatch(JSON.stringify(assetOnly), /"preview(s)?"|image\/png|candidate sheet/);
   for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
   f.put(join(project, "Texture/SceneTexture/station_bg.txt.rtview"), png);
   const layer = { name: "Backdrop", components: [{Config:{SpriteTexture:{ReferenceType:1021, Key:"station_bg"}}}] };
@@ -501,7 +503,7 @@ test("asset extension reads all three kinds and reports a missing game or unread
   assert.equal(room.structuredContent.total, 1);
   assert.equal(room.structuredContent.filteredCount, 0);
   assert.match(room.content[0].text, /"filteredCount":0/);
-  assert.equal(room.structuredContent.hasMore, false);
+  assert.ok(!("hasMore" in room.structuredContent));
   assert.equal(room.structuredContent.preview, undefined);
   const candidate = room.structuredContent.rooms[0];
   assert.equal(candidate.name, "Sample");
@@ -511,7 +513,7 @@ test("asset extension reads all three kinds and reports a missing game or unread
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
-  assert.ok(partial.endsWith(hint + " Inspect the listed sources or verify the appearance in game."));
+  assert.ok(partial.endsWith("NEXT: Inspect the listed sources or verify the appearance in game."));
 });
 
 test("copy_room_to_mod copies the selected branch and its registered scenery into a bound empty project", async t => {

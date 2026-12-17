@@ -7,7 +7,7 @@ import { parseEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
 import { roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
-import { AssetRank, assetKeywords, assetPageSize, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type Source = ReturnType<typeof roomFiles>[number];
 type Data = Record<string, any>;
@@ -20,7 +20,6 @@ type Entry = Source & {
   incomplete?: boolean;
 };
 type Index = { entries: Entry[]; unreadable: string[]; partialSources: string[] };
-export const roomPageSize = assetPageSize;
 const maxFullIndexBytes = 128 * 1024;
 export const maxDetailBytes = 16 * 1024 * 1024;
 const maxLine = 512 * 1024;
@@ -229,7 +228,7 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
   );
 }
 
-export async function searchRoomPage(assets: string, terms: string[], page: number, table?: Map<string, string>) {
+export async function searchRooms(assets: string, terms: string[], table?: Map<string, string>) {
   const index = await roomIndex(assets);
   const rankedRooms = choices(assets, index, terms, table)
     .filter(({ rank }) => rank.score)
@@ -242,8 +241,7 @@ export async function searchRoomPage(assets: string, terms: string[], page: numb
         a.choice.roomId.localeCompare(b.choice.roomId),
     );
   const { kept: ranked, filteredCount } = filterRankedAssets(rankedRooms);
-  const from = (page - 1) * roomPageSize;
-  const rooms = ranked.slice(from, from + roomPageSize).map(({ choice: c, hits, rank, summaryOnly }) => ({
+  const rooms = ranked.slice(0, assetResultLimit).map(({ choice: c, hits, rank, summaryOnly }) => ({
     roomId: c.roomId,
     name: c.name,
     ...rank.result(),
@@ -255,11 +253,9 @@ export async function searchRoomPage(assets: string, terms: string[], page: numb
   }));
   return {
     stage: "candidates",
-    page,
     total: ranked.length,
     filteredCount,
     shown: rooms.length,
-    hasMore: from + rooms.length < ranked.length,
     rooms,
     unreadable: index.unreadable,
     partialSources: index.partialSources,

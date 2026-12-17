@@ -3,17 +3,14 @@ import { join, relative } from "node:path";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 import { defaultHead, modelKey } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
-import { fillGamePreviews } from "./game-sprites.ts";
-import { candidateSheet } from "./candidate-sheet.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
-import type { Preview } from "./asset-previews.ts";
-import { AssetRank, assetKeywords, assetPageSize, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 type ItemUse = { key: number, kind?: string, via?: string, node?: string, path: string };
 
 export async function findCharacterItem(
-  assets: string, kind: "character" | "item", terms: string[], page = 1, table?: Map<string, string>,
+  assets: string, kind: "character" | "item", terms: string[], table?: Map<string, string>,
 ) {
   const character = kind === "character";
   const roots = shippedConfigs(assets);
@@ -26,7 +23,8 @@ export async function findCharacterItem(
     return result;
   }
   const keywords = assetKeywords(terms, table);
-  const catalog = previewCatalog(roots, read);
+  const resourceType = character ? 10002 : 1004;
+  const catalog = previewCatalog(roots, read, [resourceType]);
   const entries = new Map();
   function record(root, id) {
     return entries.get(root + ":" + id) ?? entries.get(assets + ":" + id);
@@ -128,17 +126,13 @@ export async function findCharacterItem(
   function appearance(root, key) {
     if (!key) return;
     const config = model(root, key);
-    // Prefer this model's own idle frame when a custom configuration supplies one.
-    const image = catalog.find(root, config?.idle) ?? catalog.find(root, { ReferenceType: 10002, Key: key });
-    return { key, config: config?.file, idleFrame: config?.idle?.Key, preview: image ?? null };
+    return { key, config: config?.file, idleFrame: config?.idle?.Key };
   }
 
   const rankedEntries = [...entries.values()].filter(e => e.rank.score).sort((a, b) =>
     AssetRank.compare(a.rank, b.rank) || a.id - b.id || (a.file ?? a.root).localeCompare(b.file ?? b.root));
   const { kept: ordered, filteredCount } = filterRankedAssets(rankedEntries);
-  const from = (page - 1) * assetPageSize;
-  const end = from + assetPageSize;
-  const candidates = ordered.slice(from, end).map(e => {
+  const candidates = ordered.slice(0, assetResultLimit).map(e => {
     const result = { id: e.id, name: e.name, ...e.rank.result(), description: e.description?.slice(0, 180), definition: e.file };
     if (character) {
       const matchingPlaces = e.places.filter(p => p.rank);
@@ -147,35 +141,23 @@ export async function findCharacterItem(
           ...p, model: appearance(root, p.overrideName || p.modelKey || (p.serializedModel ? null : e.key)) }));
       const portrait = model(e.root, e.key)?.portrait;
       return { ...result, model: appearance(e.root, e.key), portraitKey: portrait?.Key,
-        portraitPreview: catalog.find(e.root, portrait), appearances: e.places.length, places };
+        appearances: e.places.length, places };
     }
     const legacyType = e.legacyIconPath?.includes("/Item/") ? 1004 :
       e.legacyIconPath?.includes("/BattleSkill/") ? 1006 : undefined;
     const icon = e.ref?.Key ? e.ref : { ReferenceType: legacyType, Key: e.key };
-    return { ...result, itemType: e.itemType, effect: e.effect, icon, legacyIconPath: e.legacyIconPath, preview: catalog.find(e.root, icon) ?? null,
+    return { ...result, itemType: e.itemType, effect: e.effect, icon, legacyIconPath: e.legacyIconPath,
       usageMatches: e.places.length, places: e.places.slice(0, 5) };
   });
-  const resourceType = character ? 10002 : 1004;
-  const rankedResources = catalog.resources.filter(r => r.type === resourceType)
+  const rankedResources = catalog.resources
     .map(r => ({ r, rank: rankAssetMatch(keywords, { key: r.key }) }))
     .filter(({ rank }) => rank.score)
     .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.r.key.localeCompare(b.r.key) || a.r.file.localeCompare(b.r.file));
   const { kept: resources, filteredCount: resourceFilteredCount } = filterRankedAssets(rankedResources);
-  const assetMatches = resources.slice(from, end).map(({ r, rank }) => ({ key: r.key, ...rank.result(), source: fromAssets(r.file),
-    preview: catalog.find(r.root, { Key: r.key, ReferenceType: r.type }) ?? null }));
-  const missing: {key: string, target: {preview: Preview | null}}[] = [];
-  for (const candidate of candidates) {
-    if ("model" in candidate) {
-      for (const target of [candidate.model, ...candidate.places.map(p => p.model)]) {
-        if (target?.idleFrame && !target.preview) missing.push({ key: target.idleFrame, target });
-      }
-    } else if (!candidate.preview && candidate.icon.Key) {
-      missing.push({ key: candidate.icon.Key, target: candidate });
-    }
-  }
-  await fillGamePreviews(assets, missing, unreadable);
-  return { source: assets, kind, page, shown: candidates.length, resourceShown: assetMatches.length,
+  const assetMatches = resources.slice(0, assetResultLimit).map(({ r, rank }) => ({
+    key: r.key, ...rank.result(), source: fromAssets(r.file) }));
+  return { source: assets, kind, shown: candidates.length, resourceShown: assetMatches.length,
     total: ordered.length, filteredCount, resourceFilteredCount,
-    hasMore: end < ordered.length || end < resources.length, definitionMatches: ordered.length, candidates,
-    resourceMatches: resources.length, assetMatches, unreadable, ...await candidateSheet(candidates, assetMatches, kind) };
+    definitionMatches: ordered.length, candidates,
+    resourceMatches: resources.length, assetMatches, unreadable };
 }

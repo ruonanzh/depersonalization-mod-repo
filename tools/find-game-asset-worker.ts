@@ -5,12 +5,12 @@ import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
 import { resolveRoomPreviewTexture } from "./room-preview-textures.ts";
 import { buildRoomCopy } from "./copy-room.ts";
-import { resolveIndexedRoom, searchRoomPage } from "./room-search-index.ts";
+import { resolveIndexedRoom, searchRooms } from "./room-search-index.ts";
 import { readRoomProps } from "./room-props.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { registeredResource } from "../.pi/lib/editor-assets.ts";
 
-const { assets, kind, keywords, roomId, page } = workerData;
+const { assets, kind, keywords, roomId } = workerData;
 async function execute() {
   if (kind === "current-idle") {
     const { gameIdleSprite } = await import("../.pi/lib/idle-reference.ts");
@@ -20,7 +20,7 @@ async function execute() {
     const { prepareReference } = await import("../.pi/lib/idle-reference.ts");
     return prepareReference(assets, workerData.model, workerData.size);
   }
-  if (kind === "room" && !roomId) return searchRoomPage(assets, keywords, page ?? 1, searchTable());
+  if (kind === "room" && !roomId) return searchRooms(assets, keywords, searchTable());
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);
     if (summaryOnly)
@@ -47,7 +47,7 @@ async function execute() {
     if (kind === "room-props") return readRoomProps(match.choice, workerData.refs);
     return buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey, match.choice);
   }
-  return findCharacterItem(assets, kind, keywords, page ?? 1, searchTable());
+  return findCharacterItem(assets, kind, keywords, searchTable());
 }
 
 function searchTable() {

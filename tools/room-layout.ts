@@ -166,6 +166,11 @@ export function designBranches(design: RoomComponent | undefined, branch: number
   return branches;
 }
 
+// Build 27439983: MODHelper.LoadSceneTemplate activates the loaded root.
+export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
+  return key === "SceneTemplate" && root?.active === false ? { ...root, active: true } : root;
+}
+
 export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[],
   edit?: {refs: Set<string>; record?: Record<string, any>}) {
   const layers: SceneLayer[] = [],
@@ -229,7 +234,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
         walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs);
     }
     for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
-      walk(data?.[key]?.value, [key], [], new Map());
+      walk(loadedRoomRoot(key, data?.[key]?.value), [key], [], new Map());
   }
   if (choice.sceneFile) collect(choice.sceneFile, true);
   else if (choice.scene) missing.push(choice.scene);

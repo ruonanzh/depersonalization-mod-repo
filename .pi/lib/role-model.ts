@@ -15,10 +15,15 @@ export function isPrivateRoleModel(name: unknown, privateKey: string): boolean {
     /^(?:[2-9]|[1-9]\d+)$/.test(name.slice(privateKey.length + 1)));
 }
 
+// Both names occur in build 27439983. Preserve the original tag on write.
+export function isRoleType(tag: unknown, type: string) {
+  return tag === type + ",Assembly-CSharp" || tag === type + ",Project.Scripts.Runtime";
+}
+
 export function roleModelData(data: unknown) {
   const record = object(data);
   const row = object(record?.value);
-  if (row && (row.__type ?? record?.__type) === "RoleModelData,Assembly-CSharp" &&
+  if (row && isRoleType(row.__type ?? record?.__type, "RoleModelData") &&
       typeof row.ModelName === "string" && row.ModelName) return row;
 }
 
@@ -34,7 +39,7 @@ export function defaultPortrait(row?: Record<string, unknown>) {
 export function visitRoomNpcs(value: unknown, visit: (row: Record<string, unknown>) => void) {
   if (!value || typeof value !== "object") return;
   const row = object(value);
-  if (row?.__type === "MOD_Data_Npc,Assembly-CSharp" && !row.IsPartner && !row.IsHeroNpc) visit(row);
+  if (row && isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
   for (const child of Object.values(value)) visitRoomNpcs(child, visit);
 }
 

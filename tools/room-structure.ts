@@ -1,4 +1,4 @@
-import { designBranches, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
+import { designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 import { sceneSprite } from "./scene-sprite-references.ts";
 
 type Data = Record<string, any>;
@@ -70,7 +70,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         walk(child, [...path, "children", i], node + "/" + child.name, hierarchy, branches, branchId, inPreviewBranch, active, inPathfinding, gameplay);
     }
     for (const key of ["SceneTemplate", "Art", "PathFind", "Design"]) {
-      const root = data[key]?.value;
+      const root = loadedRoomRoot(key, data[key]?.value);
       if (root) walk(root, [key, "value"], key + "/" + root.name, [], new Map(), null, true, true, false, false);
     }
   }

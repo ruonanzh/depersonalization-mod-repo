@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -10,6 +10,8 @@ import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { findRoomContent } from "../tools/find-room-content.ts";
 import { renderProjectRoom } from "../tools/project-room-preview.ts";
+import { templateSpriteNames } from "../tools/scene-sprite-references.ts";
+import { roomStructure } from "../tools/room-structure.ts";
 import { roomIdentity, roomLayers } from "../tools/room-layout.ts";
 import { quoteEs3String } from "../.pi/lib/es3.ts";
 import { npcModelResolver } from "../tools/room-npc-model.ts";
@@ -123,6 +125,39 @@ test("item search extracts PNG previews, reports typed usage and excludes player
   const none = await run("item", "absent");
   assert.deepEqual(none.previews, []);
   assert.equal(none.image, undefined);
+});
+
+test("template lookup preserves conflicting sprite names and excludes project data", t => {
+  const { assets, project, write } = fixture(t);
+  const sprite = (name, id) => ({ name, components: [
+    { __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule", sprite: { _ES3Ref: id } },
+  ] });
+  const save = (dir, name) => write(join(dir, "Game/SceneTemplate/Hall.txt"), {
+    SceneTemplate: { value: { children: [sprite(name, "23"), sprite("B", "23"), sprite("Other", "24")] } },
+  });
+  save(assets, "A");
+  save(join(project, "Config"), "Mod");
+  assert.deepEqual(templateSpriteNames(assets, new Set(["23"])), new Map([["23", new Set(["A", "B"])]]));
+});
+
+test("loading activates only the template root for rendering and prop selection", t => {
+  const { assets, write } = fixture(t);
+  const file = join(assets, "Scene.txt");
+  const sprite = (name, active, ref) => ({ name, active, _ES3Ref: ref, components: [
+    { __type: "Transform", localPosition: {x:0,y:0,z:0}, localScale: {x:1,y:1,z:1}, localRotation: {x:0,y:0,z:0,w:1} },
+    { __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule", sprite: { _ES3Ref: ref } },
+  ] });
+  const root = { name: "Hall", active: false, children: [sprite("Visible", true, "11"), sprite("Hidden", false, "12")] };
+  for (const key of ["SceneTemplate", "Art"]) {
+    const record = { [key]: { value: root } };
+    write(file, record);
+    const { layers } = roomLayers(assets, { file, root: assets, branch: 0, template: key === "SceneTemplate" });
+    const { props } = roomStructure({ Scene: record }, 0, [], true);
+    const expected = key === "SceneTemplate" ? ["11"] : [];
+    assert.deepEqual(layers.map(layer => layer.ref), expected);
+    assert.deepEqual(props.map(prop => prop.ref), expected);
+    assert.equal(root.active, false);
+  }
 });
 
 test("preview lists NPCs disabled directly or by a parent within the selected branch", t => {
@@ -532,7 +567,11 @@ test(
     skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
   },
   async () => {
-    // Steam build 21475384. Three registered names each occur twice in resources.assets.
+    // Unity path IDs are local to a build. Assert sprite identity and the
+    // specific path IDs observed in both supported Steam archives.
+    const currentIds = new Map([["141187", "48759"], ["141836", "49480"], ["124892", "30560"],
+      ["133248", "39904"], ["137388", "44502"]]);
+    const hotfix = existsSync(join(process.env.DEPERSONALIZATION_STREAMING_ASSETS, "HotfixBaseline", "pc", "Project.Scripts.Runtime.dll.bytes"));
     const requests = [
       { key: "chandelier_1", scene: { resourceKey: "chandelier_1" }, expected: ["chandelier_1", "141187"] },
       {
@@ -566,7 +605,8 @@ test(
     await fillGamePreviews(process.env.DEPERSONALIZATION_STREAMING_ASSETS, jobs, errors, true);
     assert.deepEqual(errors, []);
     for (const { target, expected } of jobs) {
-      assert.deepEqual(target.preview && [target.preview.sprite, target.preview.pathId], expected);
+      const pair = expected && hotfix ? [expected[0], currentIds.get(expected[1])] : expected;
+      assert.deepEqual(target.preview && [target.preview.sprite, target.preview.pathId], pair);
       if (expected) assert.ok(target.geometry?.width > 0 && readFileSync(target.preview.image).length > 0);
     }
   },

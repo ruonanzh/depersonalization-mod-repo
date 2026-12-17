@@ -2,7 +2,7 @@ import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { object, parseEs3 } from "../.pi/lib/room-design.ts";
-import { defaultPortrait, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
+import { defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
 import { cachePng, previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -54,7 +54,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   const document = object(readConfig(file)?.Data);
   const row = object(document?.value);
   const id = row?.[profile.id];
-  if ((row?.__type ?? document?.__type) !== profile.type + ",Assembly-CSharp" || !Number.isInteger(id))
+  if (!isRoleType(row?.__type ?? document?.__type, profile.type) || !Number.isInteger(id))
     throw new Error("CHARACTER_ART_RECORD_INVALID: the file does not contain the expected character record.");
 
   const config = dirname(dirname(dir));
@@ -196,7 +196,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
     if (!room) throw new Error("CHARACTER_ART_ROOM_INVALID: the room file is not readable ES3.");
     async function visit(node, path) {
       for (const [index, component] of (node.components ?? []).entries()) {
-        if (component.__type !== "MOD_Data_Npc,Assembly-CSharp" || component.RoleConfigId !== id ||
+        if (!isRoleType(component.__type, "MOD_Data_Npc") || component.RoleConfigId !== id ||
             Boolean(component.IsPartner) !== (profile.kind === "partner") || profile.kind === "investigator") continue;
         const serialized = component.Model?._ES3Ref;
         const override = slot("OverrideModelName", component.OverrideModelName, null);

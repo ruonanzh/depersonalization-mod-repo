@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { RoomNode } from "./room-layout.ts";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 
 export type SceneSprite = { resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string } };
@@ -16,6 +17,36 @@ export function sceneSprite(
     resourceType: typed?.ReferenceType,
     spriteRef: rendererRef && String(rendererRef) !== "0" ? String(rendererRef) : undefined,
   };
+}
+
+// Build 27439983 ships empty ES3GlobalReferences arrays. For previews only,
+// use names attached to the same SpriteRenderer reference in shipped templates.
+export function templateSpriteNames(assets: string, ids: Set<string>) {
+  const names = new Map<string, Set<string>>();
+  const dir = join(assets, "Game", "SceneTemplate");
+  if (!ids.size || !existsSync(dir)) return names;
+  function visit(node: RoomNode | undefined) {
+    if (!node || typeof node !== "object") return;
+    if (typeof node.name === "string" && Array.isArray(node.components)) {
+      for (const component of node.components) {
+        const id = component?.sprite?._ES3Ref;
+        if (!id || !ids.has(id) || component?.__type?.split(",")[0] !== "UnityEngine.SpriteRenderer") continue;
+        const set = names.get(id) ?? new Set<string>();
+        set.add(node.name);
+        names.set(id, set);
+      }
+    }
+    if (Array.isArray(node.children)) node.children.forEach(visit);
+  }
+  const wanted = [...ids];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
+    const bytes = readFileSync(join(dir, entry.name));
+    if (!wanted.some(id => bytes.includes(id))) continue;
+    const template = parseEs3(bytes.toString("utf8"))?.SceneTemplate as { value?: RoomNode } | undefined;
+    visit(template?.value);
+  }
+  return names;
 }
 
 export function registrationId(scene?: SceneSprite) {

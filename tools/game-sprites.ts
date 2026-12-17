@@ -2,7 +2,7 @@ import { existsSync, readSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { openUnityArchive, unity, type ObjectInfo } from "./unity-archive.ts";
 import { cachePng, type Preview } from "./asset-previews.ts";
-import { readGlobalSpriteRefs, readResourceContainer, registrationId, sceneResourcePaths, type SceneSprite } from "./scene-sprite-references.ts";
+import { readGlobalSpriteRefs, readResourceContainer, registrationId, sceneResourcePaths, templateSpriteNames, type SceneSprite } from "./scene-sprite-references.ts";
 
 
 export type SpriteGeometry = { width: number, height: number, ppu: number, pivotX: number, pivotY: number,
@@ -63,6 +63,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
         break;
       }
     }
+    let emptyGlobalTable = false;
     const serialized = new Map<string, { name: string; info: ObjectInfo }>();
     for (const ptr of container.get(globals) ?? []) {
       const hit = locate(ptr, { fileName: managers });
@@ -70,7 +71,10 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       try {
         const reader = object(hit.name, hit.info);
         if (reader.read().m_Name !== "ES3GlobalReferences") continue;
-        for (const [id, pointer] of readGlobalSpriteRefs(reader, refIds)) {
+        const size = reader.length - reader.position;
+        const pointers = readGlobalSpriteRefs(reader, refIds);
+        emptyGlobalTable = size === 8;
+        for (const [id, pointer] of pointers) {
           const sprite = locate(pointer, { fileName: hit.name });
           if (sprite && sprite.info.classId === unity.ClassID.Sprite) serialized.set(id, sprite);
         }
@@ -78,7 +82,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
         unreadable.push(join(dir, hit.name) + "#" + hit.info.pathId);
       }
     }
-    return { named, serialized, paths };
+    return { named, serialized, paths, emptyGlobalTable };
   }
   try {
     const file = index(basename(source));
@@ -109,6 +113,20 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       else if (!key || !refs?.paths.has(key)) fallback.push(job);
     }
     const keys = new Set(fallback.map((m) => m.key));
+    const ids = new Set<string>();
+    if (refs?.emptyGlobalTable) {
+      for (const job of fallback) {
+        const id = job.scene?.spriteRef;
+        if (id && /^[1-9]\d{0,18}$/.test(id)) ids.add(id);
+      }
+    }
+    let aliases = new Map<string, Set<string>>();
+    try {
+      aliases = templateSpriteNames(assets, ids);
+    } catch {
+      unreadable.push(join(assets, "Game", "SceneTemplate"));
+    }
+    for (const names of aliases.values()) for (const name of names) keys.add(name);
     const hits = new Map<string, ObjectInfo | null>();
     const prefix = Buffer.alloc(4 + Math.max(0, ...Array.from(keys, (key) => Buffer.byteLength(key))));
     for (const entry of file.byId.values()) {
@@ -122,7 +140,8 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       if (keys.has(key)) hits.set(key, hits.has(key) ? null : entry);
     }
     for (const job of fallback) {
-      const info = hits.get(job.key);
+      const candidates = [...(aliases.get(job.scene?.spriteRef ?? "") ?? [])].filter(name => hits.has(name));
+      const info = candidates.length === 1 ? hits.get(candidates[0]) : candidates.length ? null : hits.get(job.key);
       if (info) enqueue({ name: basename(source), info }, job);
     }
     await unity.initTexture();

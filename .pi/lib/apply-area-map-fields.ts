@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isGameType } from "./editor-types";
+import { isGameType, newGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { readAssetConfig } from "./editor-assets";
@@ -153,7 +153,8 @@ function changeRoute(document: Document, point: Row, current: NonNullable<Return
     const updated = document.revise(current.group, { Options: document.reviseArray(oldActions, next) });
     patch.OptionsDatas = document.reviseArray(groups, groups.flatMap(group => group !== current.group ? [group] : next.length ? [updated] : []));
   } else if (branch !== null) {
-    const action = { __type: switchType + ",Assembly-CSharp", UseHeroRoom: false, RoomKey: key, Index: branch, CloseOpenRoomTrigger: false };
+    const action = { __type: newGameType(switchType, point.__type, current.target.__type),
+      UseHeroRoom: false, RoomKey: key, Index: branch, CloseOpenRoomTrigger: false };
     patch.OptionsDatas = document.reviseArray(groups, [{ EType: enter, Checks: [], Options: [action] }, ...groups]);
   }
   return document.revise(point, patch);

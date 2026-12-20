@@ -11,3 +11,19 @@ export function gameTypeName(tag: unknown): string | undefined {
 export function isGameType(tag: unknown, type: string): boolean {
   return gameTypeName(tag) === type;
 }
+
+// Callers order tags by proximity to the new node. Never copy a foreign assembly.
+export function newGameType(name: string, ...tags: unknown[]): string {
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const normalized = tag.trim().replace(/,\s*/, ",");
+    if (gameTypeName(normalized)) return name + normalized.slice(normalized.indexOf(","));
+  }
+  return name + ",Assembly-CSharp";
+}
+
+export function blankResourceRegistry(...tags: unknown[]): string {
+  return JSON.stringify({
+    ResourceReferenceConfigure: { __type: newGameType("ResourceReferenceConfigure", ...tags), value: {} },
+  });
+}

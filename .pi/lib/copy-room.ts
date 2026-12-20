@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { es3Document } from "./es3-document";
+import { blankResourceRegistry, newGameType } from "./editor-types";
 import {
   boundProjectParent,
   configDir,
@@ -30,13 +31,13 @@ async function readExisting(file: string) {
   }
 }
 
-function blankModule(key: string, author?: string) {
+function blankModule(key: string, assemblyTag: string, author?: string) {
   const loc = (text: string) => ({ TarKey: "", SheetKey: "", InputText: text });
   return {
     Module: {
-      __type: "BaseSheetData,Assembly-CSharp",
+      __type: newGameType("BaseSheetData", assemblyTag),
       value: {
-        __type: "ModuleConfig,Assembly-CSharp",
+        __type: newGameType("ModuleConfig", assemblyTag),
         ModuleKey: key,
         Type: 0,
         PersonDialog: { PersonDialogs: [] },
@@ -69,8 +70,8 @@ function blankModule(key: string, author?: string) {
 
 // Keep an existing form byte-for-byte outside the stage's Rooms array. This
 // matters for ES3 dictionaries, duplicate fields and original localization.
-function moduleForm(old: Buffer | undefined, moduleKey: string, roomKey: string, author?: string) {
-  const source = old?.toString("utf8") ?? es3Document("{}").encode(blankModule(moduleKey, author));
+function moduleForm(old: Buffer | undefined, moduleKey: string, roomKey: string, assemblyTag: string, author?: string) {
+  const source = old?.toString("utf8") ?? es3Document("{}").encode(blankModule(moduleKey, assemblyTag, author));
   const { data, encode, ranges } = es3Document(source);
   const mod = data.Module?.value;
   if (mod?.ModuleKey !== moduleKey || mod.Type !== 0 || !mod.Stages?.length || !Array.isArray(mod.Stages[0].Rooms))
@@ -103,7 +104,7 @@ const legacyLists: Record<number, string> = {
   10002: "RoleModelUnitDatas",
 };
 
-export async function dependencies(assets: string, config: string, draft: {root: string; template?: string; resourceRefs: Draft["resourceRefs"]}, writes = new Map<string, Write>()): Promise<Write[]> {
+export async function dependencies(assets: string, config: string, draft: {root: string; template?: string; resourceRefs: Draft["resourceRefs"]; assemblyTag?: unknown}, writes = new Map<string, Write>()): Promise<Write[]> {
   async function include(src: string, dest: string) {
     const bytes = await readFile(src);
     const existing = writes.get(dest)?.bytes ?? (await readExisting(dest));
@@ -118,14 +119,12 @@ export async function dependencies(assets: string, config: string, draft: {root:
   if (resolve(draft.root) === resolve(assets)) return [...writes.values()];
   const registration = await readExisting(join(draft.root, registryName));
   if (!registration) return [...writes.values()];
-  const source = es3Document(registration.toString()).data.ResourceReferenceConfigure.value;
+  const registry = es3Document(registration.toString()).data.ResourceReferenceConfigure;
+  const source = registry.value;
   const file = join(config, registryName);
   const pending = writes.get(file);
   const old = pending?.bytes ?? await readExisting(file);
-  const doc = es3Document(
-    old?.toString() ??
-      '{"ResourceReferenceConfigure":{"__type":"ResourceReferenceConfigure,Assembly-CSharp","value":{}}}',
-  );
+  const doc = es3Document(old?.toString() ?? blankResourceRegistry(draft.assemblyTag, registry.__type));
   const wrapped = doc.data.ResourceReferenceConfigure;
   const value = { ...wrapped.value };
   const useMap = Object.keys(value.ResourceMap ?? {}).length > 0 || !old;
@@ -238,12 +237,13 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
     const old = await readExisting(file);
     const room = join(base, "Room", roomKey + ".txt");
     if (await readExisting(room)) throw new Error("ROOM_EXISTS: Choose an unused room key.");
-    const form = moduleForm(old, moduleKey, roomKey, request.author);
+    const form = moduleForm(old, moduleKey, roomKey, draft.roomTag, request.author);
     const assetsToWrite = new Map<string, Write>();
     await dependencies(game.streamingAssets, config, draft, assetsToWrite);
     if (!old) {
       await dependencies(game.streamingAssets, config, {
         root: resolve(__dirname, "../../reference/default-cover/Config"),
+        assemblyTag: draft.roomTag,
         resourceRefs: [{ type: defaultCover.ReferenceType, key: defaultCover.Key }],
       }, assetsToWrite);
     }

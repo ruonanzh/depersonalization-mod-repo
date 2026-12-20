@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isGameType } from "./editor-types";
+import { isGameType, newGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import { defaultCover, type Write } from "./copy-room";
 import { resolveFieldTexture } from "./editor-assets";
@@ -145,8 +145,12 @@ function appendEnding(form: Source, room: Source, legacy: Settlement, moduleKey:
     const updated = document.revise(record, { EndingConfig: document.reviseArray(endings, [...endings, ending]) });
     return replaceDocument(form.text, document, record, updated, "ModuleRecord.value.EndingConfig");
   }
-  const registered = { __type: "BaseSheetData,Assembly-CSharp",
-    value: { __type: "RecordSignConfig,Assembly-CSharp", ModuleKey: moduleKey, EndingConfig: [ending] } };
+  const module = object(document.data.Module);
+  const configType = object(module?.value)?.__type;
+  const value = { __type: newGameType("RecordSignConfig", wrapper?.__type, configType, module?.__type, legacy.action.__type),
+    ModuleKey: moduleKey, EndingConfig: [ending] };
+  const registered = wrapper ? document.revise(wrapper, { value })
+    : { __type: newGameType("BaseSheetData", module?.__type, configType, legacy.action.__type), value };
   const encoded = document.encode(registered);
   const span = document.fields?.get(document.data)?.get("ModuleRecord");
   if (span) return form.text.slice(0, span[0]) + encoded + form.text.slice(span[1]);

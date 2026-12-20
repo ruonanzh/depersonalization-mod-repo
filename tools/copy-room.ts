@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { roomReferenceErrors } from "../.pi/lib/room-design.ts";
 import { es3Document } from "../.pi/lib/es3-document.ts";
+import { newGameType } from "../.pi/lib/editor-types.ts";
 import { scanRoomSources } from "./find-room-content.ts";
 import { designBranches, positionInRoot, type RoomChoice } from "./room-layout.ts";
 
@@ -56,7 +57,7 @@ function layoutNode(
 }
 
 function entrance(root: RecordData | undefined, branch: number) {
-  const points: { born: boolean; position: typeof zero }[] = [];
+  const points: { born: boolean; position: typeof zero; tag: unknown }[] = [];
   function walk(n: RecordData, ancestors: RecordData[], inherited: ReturnType<typeof designBranches>) {
     const parts = n.components ?? [];
     const transform = parts.find((c: RecordData) => typeOf(c) === "Transform");
@@ -65,7 +66,7 @@ function entrance(root: RecordData | undefined, branch: number) {
     const point = parts.find((c: RecordData) => c.IsBornNode || typeOf(c) === "MOD_Data_Door");
     if (point && transform) {
       const position = positionInRoot(transform.localPosition, ancestors);
-      if (position) points.push({ born: !!point.IsBornNode, position });
+      if (position) points.push({ born: !!point.IsBornNode, position, tag: point.__type });
     }
     const branches = designBranches(
       parts.find((c: RecordData) => typeOf(c) === "MapRoomDesignRoot"),
@@ -78,7 +79,7 @@ function entrance(root: RecordData | undefined, branch: number) {
   return points.find((p) => p.born) ?? points[0];
 }
 
-function addSpawn(design: RecordData | undefined, position: typeof zero, source: string) {
+function addSpawn(design: RecordData | undefined, position: typeof zero, source: string, pointTag: unknown, roomTag: string) {
   const generated = new Set<string>();
   function id(): string {
     let value: string;
@@ -128,7 +129,7 @@ function addSpawn(design: RecordData | undefined, position: typeof zero, source:
   const local = positionInRoot({ x: position.x - p.x, y: position.y - p.y, z: position.z - p.z }, [null, inverse])!;
   const spawn = node("SpawnPoint", common.transformID, { x: local.x / s.x, y: local.y / s.y, z: local.z / s.z });
   spawn.components.push({
-    __type: "MOD_Data_Node,Assembly-CSharp",
+    __type: newGameType("MOD_Data_Node", pointTag, rootConfig?.__type, roomTag),
     _ES3Ref: id(),
     goID: spawn._ES3Ref,
     Key: "SpawnPoint",
@@ -152,7 +153,7 @@ function addSpawn(design: RecordData | undefined, position: typeof zero, source:
     return { ...root, children: root.children.map((c: RecordData) => (c === common ? updated : c)) };
   const config = {
     ...rootConfig,
-    __type: "MapRoomDesignRoot,Assembly-CSharp",
+    __type: rootConfig?.__type ?? newGameType("MapRoomDesignRoot", roomTag),
     _ES3Ref: rootConfig?._ES3Ref ?? id(),
     goID: root._ES3Ref,
     Common: { _ES3Ref: common.transformID },
@@ -176,11 +177,12 @@ export function buildRoomCopy(assets: string, roomId: string, moduleKey: string,
   if (scene && !template) throw new Error("MISSING_TEMPLATE: The selected branch's scene template cannot be resolved.");
   const point = entrance(data.Design?.value, choice.branch);
   const design = data.Design && layoutNode(data.Design.value, choice.branch);
+  const roomTag = newGameType("ExploreRoomConfig", old.__type, data.Room?.__type, data.Data?.value?.__type, data.Data?.__type);
   const room: RecordData = {
     Room: {
-      __type: "BaseRoomConfig,Assembly-CSharp",
+      __type: newGameType("BaseRoomConfig", data.Room?.__type, roomTag),
       value: {
-        __type: "ExploreRoomConfig,Assembly-CSharp",
+        __type: roomTag,
         ModuleKey: moduleKey,
         RoomKey: roomKey,
         Localization_RoomName: localization(roomKey),
@@ -214,7 +216,7 @@ export function buildRoomCopy(assets: string, roomId: string, moduleKey: string,
   }
   if (!choice.template && data.PathFindScript) room.PathFindScript = data.PathFindScript;
   if (design) checkScenery(design);
-  room.Design = { __type: "GameObject", value: addSpawn(design, point?.position ?? zero, source) };
+  room.Design = { __type: "GameObject", value: addSpawn(design, point?.position ?? zero, source, point?.tag, roomTag) };
   const sceneData = template && es3Document(readFileSync(template, "utf8")).data;
   if (sceneData) checkScenery(sceneData.SceneTemplate.value);
   const resources = new Map<string, { type: number; key: string }>();
@@ -231,6 +233,7 @@ export function buildRoomCopy(assets: string, roomId: string, moduleKey: string,
   if (errors.length) throw new Error("INVALID_ROOM: " + errors[0]);
   return {
     roomText,
+    roomTag,
     source: relative(assets, choice.file),
     branch: choice.branch,
     spawn: { source: point ? (point.born ? "spawn" : "door") : "origin", position: point?.position ?? zero },

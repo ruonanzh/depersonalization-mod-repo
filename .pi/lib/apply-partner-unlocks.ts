@@ -1,4 +1,4 @@
-import { isGameType } from "./editor-types.ts";
+import { isGameType, newGameType } from "./editor-types.ts";
 import { readFile } from "node:fs/promises";
 import { posix, join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
@@ -137,7 +137,8 @@ async function editRoute(root: string, paths: Set<string>, drafts: Map<string, W
   let nextBefore = beforeClear;
   let nextOpts = opts;
   if (add && !effects.some(item => unlocks(item, id))) {
-    nextOpts = [...opts, { __type: unlockType + ",Assembly-CSharp", Ids: [id] }];
+    const sibling = opts.findLast(item => typeOf(item) === unlockType);
+    nextOpts = [...opts, { __type: newGameType(unlockType, object(sibling)?.__type, action.__type), Ids: [id] }];
   } else if (!add) {
     if (beforeClear.some(item => unlocks(item, id))) nextBefore = withoutPartner(beforeClear);
     if (opts.some(item => unlocks(item, id))) nextOpts = withoutPartner(opts);

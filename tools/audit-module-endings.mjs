@@ -2,7 +2,8 @@
 // Read-only corpus experiment. Paths describe serialized branches, not walkable routes.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
-import { parseEs3, referenceRangeErrors, roomReferenceErrors } from "../.pi/lib/room-design.ts";
+import { es3ReadMode, parseCompatibleEs3 } from "../.pi/lib/es3.ts";
+import { referenceRangeErrors, roomReferenceErrors } from "../.pi/lib/room-design.ts";
 import { collectSources, linkItemEffects, loadItemCatalog, worldLookup } from "./module-audit-sources.ts";
 import { describeWorldGate, indexAction, indexOwner, indexTag, interactionIndex } from "./module-audit-interactions.mjs";
 
@@ -103,10 +104,14 @@ for (const relative of files) {
   group.counts.files++;
   if (room) group.counts.rooms++;
   const text = readFileSync(join(root, relative), "utf8");
-  const markers = [...text.matchAll(/"__type"\s*:\s*"GamePlayEvent\.ModuleClearOption,Assembly-CSharp"/g)].length;
+  // Count declarations independently of object traversal, including duplicate keys.
+  // Curly quotes in modern strings are dialogue, not ES3 delimiters.
+  const legacy = text.includes(clearType) && /[“”]/.test(text) && es3ReadMode(text) === false;
+  const raw = legacy ? text.replace(/[“”]/g, '"') : text;
+  const markers = [...raw.matchAll(/"__type"\s*:\s*"GamePlayEvent\.ModuleClearOption,\s*(?:Assembly-CSharp|Project\.Scripts\.Runtime)"/g)].length;
   group.counts.rawClearMarkers += markers;
   let stringError;
-  const data = parseEs3(text, message => { stringError = message; });
+  const data = parseCompatibleEs3(text, message => { stringError = message; });
   if (!data) {
     issues.push({ file, error: stringError ?? "Unreadable ES3", markers });
     continue;
@@ -121,7 +126,8 @@ for (const relative of files) {
   }
   const before = group.endings.length;
   inspectFile(data, file, group);
-  if (group.endings.length - before !== markers) issues.push({ file, error: "Clear marker count mismatch" });
+  const parsed = group.endings.length - before;
+  if (parsed !== markers) issues.push({ file, error: `Ending action count mismatch. Found ${markers} type markers and ${parsed} parsed actions. Check the __type values and ES3 structure in this file.` });
 }
 
 const totals = counts();

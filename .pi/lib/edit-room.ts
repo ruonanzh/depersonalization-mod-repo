@@ -10,6 +10,7 @@ import { dependencies, applyWrites, type Write } from "./copy-room";
 import { gameNotReady, recordedGame } from "./native-runtime";
 import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
+import { newGameType } from "./editor-types";
 import { parseCompatibleEs3 } from "./es3";
 import { previewAfterSave } from "./project-room-preview";
 import {
@@ -331,9 +332,13 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
             c === npc ? doc.revise(c, {IsHideCreate: false, ...appearance}) : c) }));
         ref = existing.node._ES3Ref;
       } else {
+        const sibling = parent.children?.flatMap((node: Data) => node.components ?? [])
+          .findLast((c: Data) => typeOf(c) === "MOD_Data_Npc");
+        const designRoot = room.Design.value.components?.find((c: Data) => typeOf(c) === "MapRoomDesignRoot");
+        const npcTag = newGameType("MOD_Data_Npc", sibling?.__type, designRoot?.__type, room.Room.value.__type, room.Room.__type);
         const added = newNode({ name: roleKey, active: true, layer: 0, tag: "Untagged", children: [], components: [
           { __type: "Transform", localPosition: local, localRotation: identity, localScale: unit },
-          { __type: "MOD_Data_Npc,Assembly-CSharp", RoleKey: roleKey, RoleConfigId: roleConfigId, Key: key,
+          { __type: npcTag, RoleKey: roleKey, RoleConfigId: roleConfigId, Key: key,
             Type: 1, OriginDir: 1, IsHideCreate: false, SeekerLayer: 1, ...appearance,
             PosData: { IsWorld: false, Pos: zero }, InteractivePosDatas: [], Trans_Nodes: [],
             EventData: { Scenario: null, Search: null, RelationEvent: null, Triggers: [], Tags: { Tags: [], BaseContent: null } } },

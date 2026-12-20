@@ -6,6 +6,7 @@ import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room
 import { es3Document } from "./es3-document";
 import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
+import { blankResourceRegistry } from "./editor-types";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
@@ -28,7 +29,6 @@ type Operation =
   | ({ action: "register"; type: number; key: string; npcPortrait?: NpcPortrait } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
 const registryFile = `${configDir}/InternalConfigure.txt`;
-const blankRegistry = '{"ResourceReferenceConfigure":{"__type":"ResourceReferenceConfigure,Assembly-CSharp","value":{}}}';
 const textureTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const candidateName = (hash: string) => `asset-candidate-${hash}.png`;
@@ -42,7 +42,7 @@ type Usage = { file: string; field: string };
 const assetId = (type: number, key: string) => JSON.stringify([type, key]);
 
 function readRegistry(previous?: Buffer) {
-  const document = es3Document(previous?.toString() ?? blankRegistry, true);
+  const document = es3Document(previous?.toString() ?? blankResourceRegistry(), true);
   const wrapper = object(document.data.ResourceReferenceConfigure);
   const value = object(wrapper?.value);
   if (!wrapper || !value) throw new Error("ASSET_REGISTRY_INVALID: Expected ResourceReferenceConfigure.value.");
@@ -156,6 +156,7 @@ async function applyDefaultCover(root: string, moduleKey: string, signal?: Abort
   if (typeof cover?.Key === "string" && cover.Key) return { key: cover.Key, preserved: true };
   const config = join(root, configDir);
   const writes = await dependencies(config, config, {
+    assemblyTag: value.__type ?? module.__type,
     root: fileURLToPath(new URL("../../reference/default-cover/Config/", import.meta.url)),
     resourceRefs: [{ type: defaultCover.ReferenceType, key: defaultCover.Key }],
   });

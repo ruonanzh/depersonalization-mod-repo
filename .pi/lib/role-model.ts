@@ -1,3 +1,4 @@
+import { isGameType } from "./editor-types.ts";
 import { object } from "./room-design.ts";
 
 export function modelKey(row: Record<string, unknown>) {
@@ -17,7 +18,7 @@ export function isPrivateRoleModel(name: unknown, privateKey: string): boolean {
 
 // Both names occur in build 27439983. Preserve the original tag on write.
 export function isRoleType(tag: unknown, type: string) {
-  return tag === type + ",Assembly-CSharp" || tag === type + ",Project.Scripts.Runtime";
+  return isGameType(tag, type);
 }
 
 export function roleModelData(data: unknown) {

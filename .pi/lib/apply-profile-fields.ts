@@ -1,3 +1,4 @@
+import { isGameType } from "./editor-types.ts";
 import { readFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { Write } from "./copy-room";
@@ -14,8 +15,8 @@ type Binding = ProfileFieldChange & { property: "CharacterName" | "CharacterDes"
 type Override = { file: string; roleKey: string | null; value: string; key: string };
 type Translation = Map<string, string>;
 const profiles = {
-  npc: { table: "Charator", type: "MOD.CharacterData,Assembly-CSharp", id: "CharacterId", workbook: "NPC" },
-  partner: { table: "PartnerData", type: "PartnerData,Assembly-CSharp", id: "PartnerId", workbook: "Partner" },
+  npc: { table: "Charator", type: "MOD.CharacterData", id: "CharacterId", workbook: "NPC" },
+  partner: { table: "PartnerData", type: "PartnerData", id: "PartnerId", workbook: "Partner" },
 } as const;
 type Profile = keyof typeof profiles;
 const fields = { name: "CharacterName", description: "CharacterDes" } as const;
@@ -51,7 +52,7 @@ function recordValues(source: string, id: string, kind: Profile) {
   const record = object(data?.value);
   const idToken = record && fieldText(source, ranges)(record, profile.id);
   const int32 = readEs3Int32(idToken ?? "");
-  if (!record || (record.__type ?? data?.__type) !== profile.type || !int32.ok || int32.value !== Number(id))
+  if (!record || !isGameType(record.__type ?? data?.__type, profile.type) || !int32.ok || int32.value !== Number(id))
     throw new Error(`INVALID_${kind.toUpperCase()}_RECORD: The ES3 ${profile.id} or record type does not match ${id}.`);
   return { record, ranges };
 }
@@ -76,7 +77,7 @@ async function readOverrides(root: string, projectPath: string, paths: Set<strin
     function visit(value: unknown) {
       if (!value || typeof value !== "object") return;
       const row = object(value);
-      if (row?.__type === "MOD_Data_Npc,Assembly-CSharp" && typeof row.RoleConfigId === "number" && records.has(row.RoleConfigId)) {
+      if (row && isGameType(row.__type, "MOD_Data_Npc") && typeof row.RoleConfigId === "number" && records.has(row.RoleConfigId)) {
         const override = object(row.Localization_OverrideName);
         const name = typeof override?.InputText === "string" ? override.InputText : "";
         const key = typeof override?.TarKey === "string" ? override.TarKey : "";

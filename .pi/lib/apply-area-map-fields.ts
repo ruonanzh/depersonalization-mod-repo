@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { readAssetConfig } from "./editor-assets";
@@ -13,8 +14,7 @@ import { object } from "./room-design";
 type Row = Record<string, unknown>;
 type Document = ReturnType<typeof es3Document>;
 type Gate = "DisplayChecks" | "TriggerChecks";
-const pointType = "MOD_Data_MapNode,Assembly-CSharp";
-const switchType = "GamePlayEvent.Transfer.SwitchRoomIndexOption,Assembly-CSharp";
+const switchType = "GamePlayEvent.Transfer.SwitchRoomIndexOption";
 const enter = 3; // EMapTrigger.Enter
 const fieldPattern = /^map\/([^/]+)\/([^/]+)\/(\d{1,20})\/(x|y|target|description|(?:DisplayChecks|TriggerChecks)\/(?:0|[1-9]\d*))$/u;
 const rows = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -26,9 +26,9 @@ export function isAreaMapField(field: unknown): boolean {
 }
 
 function gateText(row: Row) {
-  if (row.__type === "ClueCheck,Assembly-CSharp" && typeof row.ClueKey === "string" && (row.Type === 0 || row.Type === 1))
+  if (isGameType(row.__type, "ClueCheck") && typeof row.ClueKey === "string" && (row.Type === 0 || row.Type === 1))
     return { kind: "clue", key: "ClueKey", state: "Type", value: JSON.stringify([row.ClueKey, row.Type]) };
-  if (row.__type === "RecordCheck,Assembly-CSharp" && row.Type === 1 && !row.UseCustomWorldKey && typeof row.WorldKey === "string" && (row.State === 0 || row.State === 1))
+  if (isGameType(row.__type, "RecordCheck") && row.Type === 1 && !row.UseCustomWorldKey && typeof row.WorldKey === "string" && (row.State === 0 || row.State === 1))
     return { kind: "record", key: "WorldKey", state: "State", value: JSON.stringify([row.WorldKey, row.State]) };
 }
 
@@ -43,7 +43,7 @@ function route(point: Row) {
   const groups = rows(point.OptionsDatas);
   const actions: Row[] = [];
   visitRecords({ groups: groups.filter(group => object(group)?.EType === enter) }, "", row => {
-    if (row.__type === switchType) actions.push(row);
+    if (isGameType(row.__type, switchType)) actions.push(row);
   });
   if (!actions.length) return { target, value: JSON.stringify([target.RoomKey, null]) };
   if (actions.length !== 1) return undefined;
@@ -81,11 +81,11 @@ function pointFields(point: Row, prefix: string) {
 
 export function areaMapPoints(data: Row, directory: string, filename: string) {
   const room = payload(data, "Room");
-  if (room?.__type !== "MapRoomConfig,Assembly-CSharp" || typeof room.RoomKey !== "string")
+  if (!room || !isGameType(room.__type, "MapRoomConfig") || typeof room.RoomKey !== "string")
     throw new Error("AREA_MAP_REQUIRED: This file does not define an area-map room.");
   const found: Row[] = [];
   visitRecords(data, "", (row, location) => {
-    if (location.startsWith(".Design.value.") && row.__type === pointType) found.push(row);
+    if (location.startsWith(".Design.value.") && isGameType(row.__type, "MOD_Data_MapNode")) found.push(row);
   });
   const refCounts = new Map<unknown, number>();
   for (const point of found) refCounts.set(point._ES3Ref, (refCounts.get(point._ES3Ref) ?? 0) + 1);
@@ -123,7 +123,7 @@ export async function areaMapContext(config: string, directory: string, mapKey: 
     const data = await readAssetConfig(join(moduleDir, "Room", `${stem}.txt`));
     if (payload(data, "Room")?.RoomKey !== key) return undefined;
     const design = payload(data, "Design");
-    const root = rows(design?.components).map(object).find(row => row?.__type === "MapRoomDesignRoot,Assembly-CSharp");
+    const root = rows(design?.components).map(object).find(row => isGameType(row?.__type, "MapRoomDesignRoot"));
     const branches = new Set<number>();
     for (const [index, value] of rows(root?.Branchs).entries()) if (object(value)?._ES3Ref) branches.add(index);
     for (const value of rows(root?.BranchDatas)) {
@@ -153,7 +153,7 @@ function changeRoute(document: Document, point: Row, current: NonNullable<Return
     const updated = document.revise(current.group, { Options: document.reviseArray(oldActions, next) });
     patch.OptionsDatas = document.reviseArray(groups, groups.flatMap(group => group !== current.group ? [group] : next.length ? [updated] : []));
   } else if (branch !== null) {
-    const action = { __type: switchType, UseHeroRoom: false, RoomKey: key, Index: branch, CloseOpenRoomTrigger: false };
+    const action = { __type: switchType + ",Assembly-CSharp", UseHeroRoom: false, RoomKey: key, Index: branch, CloseOpenRoomTrigger: false };
     patch.OptionsDatas = document.reviseArray(groups, [{ EType: enter, Checks: [], Options: [action] }, ...groups]);
   }
   return document.revise(point, patch);

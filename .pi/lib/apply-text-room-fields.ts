@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { gameTypeName } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
@@ -14,9 +15,9 @@ type FieldKind = "room-name" | "menu-title" | "button" | "button-hint" | "dialog
   | "option-title" | "option" | "option-hint" | "npc-name" | "map-point-name";
 type RoomTextField = { text: string; kind: FieldKind; location: string; slot: Row; speaker?: Row; newOverrideOn?: Row;
   generated?: GeneratedDialogue & { option: Row } };
-const textRoom = "TextRoomConfig,Assembly-CSharp";
-const explorationRoom = "ExploreRoomConfig,Assembly-CSharp";
-const areaMapRoom = "MapRoomConfig,Assembly-CSharp";
+const textRoom = "TextRoomConfig";
+const explorationRoom = "ExploreRoomConfig";
+const areaMapRoom = "MapRoomConfig";
 const npcOverride = "Localization_OverrideName";
 const fieldPattern = /^textroom\/([^/]+)\/([^/]+)\/(?:Room\.value\.Localization_RoomName|Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+)$/u;
 
@@ -26,7 +27,7 @@ export function isTextRoomField(field: unknown): boolean {
 
 export function textRoomFields(data: Row, module: string, room: string, parser?: TextParserConfigData) {
   const config = object(object(data.Room)?.value);
-  const roomType = config?.__type;
+  const roomType = gameTypeName(config?.__type);
   if (roomType !== textRoom && roomType !== explorationRoom && roomType !== areaMapRoom)
     throw new Error("TEXT_ROOM_REQUIRED: This file must define a text, exploration, or area-map room.");
   const fields = new Map<string, RoomTextField>();
@@ -58,54 +59,54 @@ export function textRoomFields(data: Row, module: string, room: string, parser?:
     if (!path.startsWith(".Design.value.") || path.includes(".OptLines[") || path.includes(".List[") ||
         editorOnly.some(prefix => path === prefix || path.startsWith(`${prefix}.`))) return;
     if (roomType === areaMapRoom) {
-      if (row.__type === "MOD_Data_MapNode,Assembly-CSharp") add(path + ".NodeName", row.NodeName, "map-point-name");
+      if (gameTypeName(row.__type) === "MOD_Data_MapNode") add(path + ".NodeName", row.NodeName, "map-point-name");
       return;
     }
-    switch (row.__type) {
-      case "GamePlayEvent.OptionsToCommandLine,Assembly-CSharp": {
+    switch (gameTypeName(row.__type)) {
+      case "GamePlayEvent.OptionsToCommandLine": {
         // Run executes TextParser; Options is only used by the editor's conversion button.
         editorOnly.push(`${path}.Options`);
         const live = object(row.TextParser);
         if (live && live.__type == null) addGenerated(live, `${path}.TextParser`);
         break;
       }
-      case "GamePlayEvent.TextParserOption,Assembly-CSharp":
+      case "GamePlayEvent.TextParserOption":
         addGenerated(row, path);
         break;
-      case "GamePlayTag.TouchTriggerConfig,Assembly-CSharp":
+      case "GamePlayTag.TouchTriggerConfig":
         add(path + ".Localization_ButtonName", row.Localization_ButtonName, "button");
         add(path + ".Localization_ButtonDes", row.Localization_ButtonDes, "button-hint");
         break;
-      case "MOD_Data_BaseUnit,Assembly-CSharp":
-      case "MOD_Data_Node,Assembly-CSharp":
-      case "MOD_Data_Door,Assembly-CSharp":
+      case "MOD_Data_BaseUnit":
+      case "MOD_Data_Node":
+      case "MOD_Data_Door":
         add(path + ".NodeName", row.NodeName, "menu-title");
         break;
-      case "MOD_Data_Npc,Assembly-CSharp":
+      case "MOD_Data_Npc":
         add(path + ".NodeName", row.NodeName, "menu-title");
         if (row[npcOverride] == null) {
           add(`${path}.${npcOverride}`, { TarKey: "", SheetKey: "", InputText: null, Characteristic: null },
             "npc-name", { newOverrideOn: row });
         } else add(`${path}.${npcOverride}`, row[npcOverride], "npc-name");
         break;
-      case "GamePlayEvent.ShowEventSelectOption,Assembly-CSharp":
+      case "GamePlayEvent.ShowEventSelectOption":
         add(path + ".Localization_Name", row.Localization_Name, "option-title");
         addOptions(row, path, "Opts");
         break;
-      case "GamePlayEvent.ShowSelectPanelOption,Assembly-CSharp":
+      case "GamePlayEvent.ShowSelectPanelOption":
         addOptions(row, path, row.NOptions == null ? "Options" : "NOptions");
         break;
-      case "GamePlayEvent.ShowContent,Assembly-CSharp":
+      case "GamePlayEvent.ShowContent":
         if (Array.isArray(row.Localization_ShowDesList)) {
           for (const [index, value] of row.Localization_ShowDesList.entries())
             add(`${path}.Localization_ShowDesList[${index}]`, value, "narration");
         }
         addOptions(row, path, "Options");
         break;
-      case "GamePlayEvent.ShowNarratorOption,Assembly-CSharp":
+      case "GamePlayEvent.ShowNarratorOption":
         add(path + ".Localization_Des", row.Localization_Des, "narration");
         break;
-      case "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp":
+      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
         if (!Array.isArray(row.Dialogs)) break;
         for (const [index, value] of row.Dialogs.entries()) {
           const line = object(object(value)?.Data);

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
+import { isGameType } from "../.pi/lib/editor-types.ts";
 import { basename, dirname, join, resolve } from "node:path";
 
 const [filename, streamingAssets, ...extra] = process.argv.slice(2);
@@ -38,7 +39,7 @@ for (const [root, source] of roots) {
     seen.add(candidate);
     const entry = (await readAssetConfig(candidate))?.Data;
     const item = entry?.value;
-    if (!item || (item.__type ?? entry.__type) !== "MOD.ItemData,Assembly-CSharp") return;
+    if (!item || !isGameType(item.__type ?? entry.__type, "MOD.ItemData")) return;
     const id = itemEffectiveId(item);
     if (remaining.delete(id)) items.set(id, { id, name: item.ItemName?.InputText ?? "", source });
   }

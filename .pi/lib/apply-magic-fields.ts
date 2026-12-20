@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { resolveEditorTexture } from "./editor-assets";
@@ -21,7 +22,7 @@ export function isMagicField(field: unknown) {
 
 function magicRecord(document: Document) {
   const data = object(document.data.Data), record = object(data?.value);
-  return (record?.__type ?? data?.__type) === "MOD.MagicData,Assembly-CSharp" ? record : undefined;
+  return isGameType(record?.__type ?? data?.__type, "MOD.MagicData") ? record : undefined;
 }
 
 function iconType(slot: Row | undefined) {

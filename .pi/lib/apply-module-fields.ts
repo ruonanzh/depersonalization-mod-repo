@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import { defaultCover, type Write } from "./copy-room";
 import { resolveEditorTexture } from "./editor-assets";
@@ -15,7 +16,6 @@ type Document = ReturnType<typeof es3Document>;
 type Source = { file: string; previous: Buffer; text: string; document: Document };
 type Settlement = { room: string; file: string; location: string; key: string; inline: boolean; action: Row };
 type Field = { field: string; text: string; slot: Row; legacy?: Settlement };
-const clearType = "GamePlayEvent.ModuleClearOption,Assembly-CSharp";
 const fieldPattern = /^module\/([^/]+)\/(?:name|description|cover|ending\/[^/]+\/(?:name|body\/(?:0|[1-9]\d*)))$/u;
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object).filter((row): row is Row => row !== undefined) : [];
 const text = (value: unknown): string => typeof value === "string" ? value : "";
@@ -39,7 +39,7 @@ export function settlementActions(data: Row, file: string): Settlement[] {
   if (!room) return [];
   const actions: Settlement[] = [];
   visitRecords(data, "", (action, path) => {
-    if (action.__type !== clearType) return;
+    if (!isGameType(action.__type, "GamePlayEvent.ModuleClearOption")) return;
     const key = text(action.EndingKey);
     const effectiveKey = key || rawText(action.Localization_Name);
     if (effectiveKey && effectiveKey.isWellFormed())

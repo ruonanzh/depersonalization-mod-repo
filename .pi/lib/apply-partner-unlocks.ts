@@ -1,3 +1,4 @@
+import { isGameType } from "./editor-types.ts";
 import { readFile } from "node:fs/promises";
 import { posix, join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
@@ -176,7 +177,7 @@ export async function planPartnerUnlocks(parent: string, paths: Set<string>, cha
     const record = object(object(parseEs3(source, undefined, undefined, fields)?.Data)?.value);
     const token = record && fields.get(record)?.get("PartnerId");
     const id = readEs3Int32(token ? source.slice(token[0], token[1]) : "");
-    if (!record || record.__type !== "PartnerData,Assembly-CSharp" || !id.ok || id.value !== Number(index))
+    if (!record || !isGameType(record.__type, "PartnerData") || !id.ok || id.value !== Number(index))
       throw new Error(`INVALID_PARTNER_RECORD: The ES3 PartnerId or record type does not match ${index}.`);
 
     const property = field === "defaultUnlock" ? "DefaultUnLock" : "EndingKeys";

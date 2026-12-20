@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { resolveEditorTexture } from "./editor-assets";
@@ -25,13 +26,13 @@ export function isItemField(field: unknown) {
 function itemRecord(document: Document) {
   const data = object(document.data.Data);
   const record = object(data?.value);
-  return (record?.__type ?? data?.__type) === "MOD.ItemData,Assembly-CSharp" ? record : undefined;
+  return isGameType(record?.__type ?? data?.__type, "MOD.ItemData") ? record : undefined;
 }
 
 function descriptionEquipment(record: Row) {
   const equipment = object(record.EquipmentConfigData);
   if (equipment?.EnableOverrideDesc === true &&
-      (equipment.__type === "MOD.EquipConfigData,Assembly-CSharp" || equipment.__type === "MOD.WeaponConfigData,Assembly-CSharp"))
+      (isGameType(equipment.__type, "MOD.EquipConfigData") || isGameType(equipment.__type, "MOD.WeaponConfigData")))
     return equipment;
 }
 

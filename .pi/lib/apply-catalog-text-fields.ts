@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { readEs3Int32 } from "./es3";
@@ -12,16 +13,16 @@ type Field = "name" | "description" | "effectDescription";
 type TextProperties = Partial<Record<Field, string>>;
 type Row = Record<string, unknown>;
 
-const battle = { type: "MOD.BattleSkillTableData,Assembly-CSharp", id: "Id",
+const battle = { types: ["MOD.BattleSkillTableData"], id: "Id",
   properties: { name: "Name", description: "Description", effectDescription: "EffectDesc" } };
 const tables = {
   BattleSkill: battle,
-  MonsterBattleSkill: battle,
-  ExploreInitiativeSkill: { type: "MOD.ExploreInitiativeSkillData,Assembly-CSharp", id: "Id",
+  MonsterBattleSkill: { ...battle, types: [...battle.types, "MOD.MonsterBattleSkillTableData"] },
+  ExploreInitiativeSkill: { types: ["MOD.ExploreInitiativeSkillData"], id: "Id",
     properties: { name: "Name", description: "Des" } },
-  MythicalItem: { type: "MOD.MythicalItemData,Assembly-CSharp", id: "Index",
+  MythicalItem: { types: ["MOD.MythicalItemData"], id: "Index",
     properties: { name: "Localization_Name", description: "Localization_Des", effectDescription: "Localization_Effct" } },
-} satisfies Record<string, { type: string; id: string; properties: TextProperties }>;
+} satisfies Record<string, { types: string[]; id: string; properties: TextProperties }>;
 type Table = keyof typeof tables;
 
 const fieldPattern = /^catalogtext\/([^/]+)\/(0|-?[1-9][0-9]{0,9})\/(name|description|effectDescription)$/u;
@@ -39,7 +40,7 @@ function recordIdentity(source: string, document: ReturnType<typeof es3Document>
   const definition = tables[table];
   const data = object(document.data.Data);
   const record = object(data?.value);
-  if (!record || (record.__type ?? data?.__type) !== definition.type) return undefined;
+  if (!record || !definition.types.some(type => isGameType(record.__type ?? data?.__type, type))) return undefined;
   const span = document.fields?.get(record)?.get(definition.id);
   if (!span) return undefined;
   const id = readEs3Int32(source.slice(span[0], span[1]));
@@ -53,7 +54,10 @@ function textValue(slot: Row | undefined) {
 
 export function catalogTextFields(source: string, table: Table) {
   const identity = recordIdentity(source, es3Document(source, true), table);
-  if (!identity) throw new Error("CATALOG_TEXT_RECORD_INVALID: Expected Data.value in a supported catalog record.");
+  if (!identity) {
+    const { types, id } = tables[table];
+    throw new Error(`CATALOG_TEXT_RECORD_INVALID: Expected ${types.join(" or ")} in ${table} with an Int32 ${id}.`);
+  }
   const { record, id } = identity;
   const fields = Object.entries(tables[table].properties).flatMap(([key, property]) => {
     const text = textValue(object(record[property]));

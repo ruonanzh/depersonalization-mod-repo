@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { readEs3Int32 } from "./es3";
@@ -13,14 +14,14 @@ type Document = ReturnType<typeof es3Document>;
 type Kind = "trait" | "buff";
 type Editable = { property: string; owner?: string; format: "text" | "boolean" | "duration" };
 const tables = {
-  trait: { table: "Trait", type: "MOD.TraitData,Assembly-CSharp", keys: {
+  trait: { table: "Trait", type: "MOD.TraitData", keys: {
     name: { property: "Localization_Name", format: "text" }, description: { property: "Localization_Des", format: "text" },
     canCreate: { property: "IsCanCreateGet", format: "boolean" },
     createDescription: { owner: "CreateEvent", property: "Localization_Functin", format: "text" },
     wakeDescription: { owner: "WakeEvent", property: "Localization_Functin", format: "text" },
     sleepDescription: { owner: "SleepyEvent", property: "Localization_Functin", format: "text" },
   } },
-  buff: { table: "Buff", type: "MOD.BuffTableData,Assembly-CSharp", keys: {
+  buff: { table: "Buff", type: "MOD.BuffTableData", keys: {
     name: { property: "Name", format: "text" }, description: { property: "Des", format: "text" },
     duration: { property: "Duration", format: "duration" }, deathClear: { property: "IsDeathClear", format: "boolean" },
   } },
@@ -33,7 +34,7 @@ export function isTraitField(field: unknown) {
 
 function configRecord(document: Document, kind: Kind) {
   const data = object(document.data.Data), record = object(data?.value);
-  return (record?.__type ?? data?.__type) === tables[kind].type ? record : undefined;
+  return isGameType(record?.__type ?? data?.__type, tables[kind].type) ? record : undefined;
 }
 
 function fieldOwner(record: Row, binding: Editable) {

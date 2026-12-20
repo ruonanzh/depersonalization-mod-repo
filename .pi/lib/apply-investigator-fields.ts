@@ -1,3 +1,4 @@
+import { isGameType } from "./editor-types.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Write } from "./copy-room";
@@ -37,7 +38,7 @@ function record(source: string, index: string) {
   const document = parseEs3(source, undefined, undefined, ranges);
   const data = object(object(document?.Data)?.value);
   const parsed = readEs3Int32(data ? fieldText(source, ranges)(data, "Index") ?? "" : "");
-  if (!data || data.__type !== "CharacterCreationData,Assembly-CSharp" || !parsed.ok || parsed.value !== Number(index))
+  if (!data || !isGameType(data.__type, "CharacterCreationData") || !parsed.ok || parsed.value !== Number(index))
     throw new Error(`INVALID_INVESTIGATOR_RECORD: The ES3 Index or record type does not match ${index}.`);
   return { data, ranges };
 }

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { fieldText, readEs3Int32 } from "./es3";
@@ -25,7 +26,7 @@ export function isCareerField(field: unknown): boolean {
 
 function careerRecord(document: Document) {
   const record = object(object(document.data.Data)?.value);
-  return record?.__type === "MOD.CareerData,Assembly-CSharp" ? record : undefined;
+  return isGameType(record?.__type, "MOD.CareerData") ? record : undefined;
 }
 
 function intList(value: unknown): number[] | undefined {

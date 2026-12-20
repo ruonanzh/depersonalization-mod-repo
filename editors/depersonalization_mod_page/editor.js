@@ -18,7 +18,7 @@ const ART_SKILLS = new Set([
   "general", "character-art-design", "item-art-design", "magic-art-design", "module-art-design",
   "shop-art-design", "text-room-art-design", "map-art-design", "room-art-design", "trait-art-design", "battle-art-design",
 ]);
-const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+const PNG_DATA_URL = /^data:image\/png;base64,[a-z0-9+/\s]+={0,2}$/i;
 
 const state = document.getElementById("state");
 const count = document.getElementById("count");
@@ -194,6 +194,44 @@ function withFieldEdits(content, block) {
 
 /* ---------- Render the page ---------- */
 
+// The manifest only matches your_mods/*/.preview/*.modpage.html.
+// The host reads from the mod root, while HTML paths start beside the page.
+const PAGE_DIR = ".preview";
+function modPngPath(src) {
+  if (!/\.png$/i.test(src)) return null;
+  const parts = [PAGE_DIR];
+  for (const segment of src.split("/")) {
+    if (segment === ".") continue;
+    if (segment === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+      continue;
+    }
+    let name;
+    try {
+      name = decodeURIComponent(segment);
+    } catch {
+      return null;
+    }
+    if (!name || /[/\\:\x00-\x1f?#]|[. ]$/.test(name)) return null;
+    parts.push(name);
+  }
+  return parts.join("/");
+}
+
+let imageReads = new Map();
+const imageRequests = new WeakMap();
+
+function readPng(path) {
+  if (!imageReads.has(path)) imageReads.set(path, request("editor:readFile", { path }));
+  return imageReads.get(path);
+}
+
+function isPng(result) {
+  return result?.type === "editor:fileContent" && result.encoding === "base64" &&
+    result.mime === "image/png" && !!result.data;
+}
+
 function renderPage(content) {
   const doc = new DOMParser().parseFromString(content, "text/html");
   doc.querySelector(`#${FEEDBACK_ID}`)?.remove();
@@ -201,7 +239,13 @@ function renderPage(content) {
 
   page.replaceChildren();
   doc.head.querySelectorAll("style").forEach((element) => page.append(element.cloneNode(true)));
-  Array.from(doc.body.childNodes).forEach((node) => page.append(node.cloneNode(true)));
+  imageReads = new Map();
+  doc.body.querySelectorAll("img[srcset], picture source[srcset]").forEach(node => node.removeAttribute("srcset"));
+  for (const image of doc.body.querySelectorAll("img[src]")) {
+    const src = image.getAttribute("src").trim();
+    if (!PNG_DATA_URL.test(src)) void setAssetPreview(image, src, true);
+  }
+  page.append(...doc.body.childNodes);
 }
 
 /* ---------- Form controls ---------- */
@@ -224,9 +268,9 @@ function isFrameImage(href) {
 
 async function showAssetPreview(name, label) {
   const ticket = ++assetPreviewRequest;
-  const result = await request("editor:readFile", { path: name });
+  const result = await request("editor:readFile", { path: `${PAGE_DIR}/${name}` });
   if (ticket !== assetPreviewRequest) return;
-  if (result?.type !== "editor:fileContent" || result.encoding !== "base64" || result.mime !== "image/png") {
+  if (!isPng(result)) {
     say("assetPreviewFailed");
     return;
   }
@@ -587,14 +631,37 @@ function isAssetField(field) {
     ((ITEM_FIELD.test(field) || MAGIC_FIELD.test(field)) && field.endsWith(".icon"));
 }
 
-function setAssetPreview(image, url) {
+async function setAssetPreview(image, url, initial = false) {
+  imageRequests.delete(image);
+  image.onerror = null;
   if (PNG_DATA_URL.test(url ?? "")) {
     image.setAttribute("src", url);
     image.hidden = false;
-  } else {
-    image.removeAttribute("src");
-    image.hidden = true;
+    return;
   }
+  image.removeAttribute("src");
+  if (!initial) image.hidden = true;
+  if (!url) return;
+  const path = modPngPath(url);
+  const failed = () => {
+    image.onerror = null;
+    image.removeAttribute("src");
+    if (initial && !image.hidden && !image.matches("[data-asset-field],[data-role-head],[data-item-icon],[data-magic-icon],[data-battle-icon-for]")) {
+      image.replaceWith(t("assetPreviewFailed") + " " + url);
+      return;
+    }
+    image.hidden = true;
+    say("assetPreviewFailed");
+  };
+  if (!path) return failed();
+  const pendingRead = readPng(path);
+  imageRequests.set(image, pendingRead);
+  const result = await pendingRead;
+  if (!image.isConnected || imageRequests.get(image) !== pendingRead) return;
+  if (!isPng(result)) return failed();
+  image.onerror = failed;
+  image.setAttribute("src", "data:image/png;base64," + result.data);
+  if (!initial) image.hidden = false;
 }
 
 function refreshBattlePreviews() {
@@ -638,8 +705,10 @@ function refreshBattlePreviews() {
   }
   for (const image of icons)
     setAssetPreview(image, selected(image.dataset.battleIconFor)?.battleIcon);
-  for (const empty of page.querySelectorAll("[data-battle-empty-for]"))
-    empty.hidden = PNG_DATA_URL.test(selected(empty.dataset.battleEmptyFor)?.battleIcon ?? "");
+  for (const empty of page.querySelectorAll("[data-battle-empty-for]")) {
+    const icon = selected(empty.dataset.battleEmptyFor)?.battleIcon ?? "";
+    empty.hidden = PNG_DATA_URL.test(icon) || !!modPngPath(icon);
+  }
   for (const description of page.querySelectorAll("[data-battle-description-for]"))
     description.textContent = selected(description.dataset.battleDescriptionFor)?.battleDescription ?? "";
 }
@@ -1094,7 +1163,7 @@ page.addEventListener("click", (event) => {
     // Desktop owns tab reuse and discard confirmation. Leave this form intact on cancellation.
     const requestId = "r" + ++seq;
     openRequestId = requestId;
-    post({ type: "editor:openFile", requestId, path: name });
+    post({ type: "editor:openFile", requestId, path: `${PAGE_DIR}/${name}` });
     return;
   }
   const mark = event.target.closest?.("mark[data-comment]");

@@ -10,7 +10,7 @@ const manifest = JSON.parse(read("editors/depersonalization_mod_page/.editor.too
 assert.equal(manifest.apiVersion, 1);
 assert.equal(manifest.id, "depersonalization_mod_page");
 assert.equal(manifest.entry, "index.html");
-assert.equal(manifest.readScope, "siblings");
+assert.equal(manifest.readScope, "mod");
 assert.equal(manifest.applyCommand, "dp-apply-fields");
 assert.deepEqual(manifest.match, ["your_mods/*/.preview/*.modpage.html"]);
 
@@ -32,6 +32,8 @@ assert.match(read(".pi/skills/mod-creator/SKILL.md"), /共享键若还供未修�
 
 const pageSkill = read(".pi/skills/mod-page/SKILL.md");
 assert.ok(pageSkill.includes("data:image/png;base64"));
+for (const file of ["placeholder.png", "assets/detail.png", "../preview.png", "../Textures/Items/watch.png"])
+  assert.ok(pageSkill.includes('src="' + file + '"'));
 assert.ok(pageSkill.includes("对白"));
 assert.ok(pageSkill.includes("没有可写的绑定目录时，用聊天文字"));
 
@@ -56,9 +58,10 @@ const callbacks = new Map();
 const outgoing = [];
 const dirtyEvents = [];
 const previewUrls = new Map();
+let parsedImages = [];
 const documentElement = { lang: "zh-CN", style: { setProperty() {} } };
 const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls}\n${editor}\n({ say, renderCount, comments, locales, messages, readControls, readBlock, readFieldEdits, withBlock, siblingName,
-  syncFieldValues,
+  syncFieldValues, modPngPath, setAssetPreview, renderPage,
   beginReplacement(quote) { pending = { kind: "replace", quote, occurrence: 0 }; } })`, {
   document: {
     documentElement,
@@ -112,7 +115,7 @@ const host = runInNewContext(`${translations}\n${mapProjection}\n${fieldControls
   crypto: { randomUUID: () => "117549fa-759b-4fd9-83fd-f36c110f7df7" },
   DOMParser: class {
     parseFromString() {
-      return { querySelector: () => null, querySelectorAll: () => [], head: { querySelectorAll: () => [] }, body: { childNodes: [] } };
+      return { querySelector: () => null, querySelectorAll: () => [], head: { querySelectorAll: () => [] }, body: { childNodes: parsedImages, querySelectorAll: selector => selector === "img[src]" ? parsedImages : [] } };
     }
   },
 });
@@ -223,6 +226,7 @@ for (const href of ["../room.modpage.html", "a%2fb.modpage.html", "x%5cy.modpage
 }
 const panel = get("page");
 panel.replaceChildren = () => {};
+panel.append = () => {};
 panel.querySelectorAll = () => [];
 const go = (href) => {
   let prevented = false;
@@ -243,7 +247,7 @@ const activateLinked = async (data, revision) => {
   const open = outgoing.at(-1);
   assert.equal(open.type, "editor:openFile");
   assert.ok(open.requestId);
-  const path = activePath.replace(/[^\\/]+$/, () => open.path);
+  const path = activePath.replace(/\.preview[\\/][^\\/]+$/, () => open.path);
   message({ type: "editor:opened", requestId: open.requestId, path });
   await new Promise(setImmediate);
   assert.equal(outgoing.at(-1), open, "the old document does not load the destination");
@@ -271,9 +275,18 @@ get("promptCancel").listeners.get("click")();
 assert.equal(dirtyEvents.at(-1), false);
 go("room-one.modpage.html");
 assert.equal(outgoing.at(-1).type, "editor:openFile", "route design document links through the desktop file host");
-assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
+assert.equal(outgoing.at(-1).path, ".preview/room-one.modpage.html");
 await activateLinked("first room body", "room1-v1");
 const candidate = `asset-candidate-${"a".repeat(64)}.png`;
+for (const [src, expected] of [
+  ["placeholder.png", ".preview/placeholder.png"], ["assets/detail.png", ".preview/assets/detail.png"],
+  ["../preview.png", "preview.png"], ["../Textures/Items/watch.png", "Textures/Items/watch.png"],
+  ["./a/../../icons/%E8%A1%A8%20A.PNG", "icons/表 A.PNG"],
+]) assert.equal(host.modPngPath(src), expected);
+for (const bad of ["../../outside.png", "../a/../../watch.png", "//server/x.png", "/root.png",
+  "C:/file.png", "https://example.org/i.png", "%2e%2e/out.png", "dir%2Fout.png", "dir%5Cout.png",
+  "a\\b.png", "%00.png", "foo.png/..", "foo.svg", "bad%zz.png", "foo.png?x.png", "x:foo.png",
+  "..%20/secret.png", "a.png#b.png", "a//b.png"]) assert.equal(host.modPngPath(bad), null, bad);
 const imageDialog = get("asset-preview");
 const previewImage = get("asset-preview-image");
 previewImage.removeAttribute = (name) => delete previewImage[name];
@@ -288,7 +301,7 @@ for (const path of [`../${candidate}`, `https://example.com/${candidate}`, "othe
 assert.equal(outgoing.length, beforeImage, "only same-directory candidate links use the read bridge");
 go(`./${candidate}`);
 assert.equal(outgoing.at(-1).type, "editor:readFile");
-assert.equal(outgoing.at(-1).path, candidate);
+assert.equal(outgoing.at(-1).path, ".preview/" + candidate);
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
 await new Promise(setImmediate);
@@ -306,7 +319,7 @@ for (const file of ["asset-generated-ID.raw.png", "asset-generated-ID.png", "ass
   assert.equal(outgoing.length, before);
   go(path);
   assert.equal(outgoing.at(-1).type, "editor:readFile");
-  assert.equal(outgoing.at(-1).path, path);
+  assert.equal(outgoing.at(-1).path, ".preview/" + path);
   message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
   await new Promise(setImmediate);
   assert.equal(imageDialog.open, true);
@@ -317,11 +330,58 @@ message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "REA
 await new Promise(setImmediate);
 assert.equal(imageDialog.open, false, "a missing image leaves the room open");
 assert.ok(host.messages.assetPreviewFailed.includes(get("state").textContent));
+{
+  const img = () => ({ isConnected: true, setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; } });
+  const createPreview = src => Object.assign(img(), {
+    src, getAttribute(k) { return this[k]; }, matches() { return false; }, replaceWith(text) { this.failure = text; },
+  });
+  const file = createPreview("placeholder.png"), inline = createPreview("data:image/png;base64," + png);
+  const outside = createPreview("../../Other/secret.png");
+  const before = outgoing.length;
+  const wrapped = createPreview("data:image/PNG;base64,YQ\n==");
+  parsedImages = [file, inline, wrapped, outside];
+  host.renderPage("images");
+  assert.equal(outgoing.length, before + 1);
+  assert.equal(outgoing.at(-1).path, ".preview/placeholder.png");
+  assert.equal(file.src, undefined);
+  assert.ok(outside.failure.includes("secret.png"));
+  assert.equal(wrapped.src, "data:image/PNG;base64,YQ\n==");
+  assert.equal(inline.src, "data:image/png;base64," + png);
+  file.isConnected = false;
+  const stale = outgoing.at(-1);
+  parsedImages = [createPreview("placeholder.png")];
+  host.renderPage("refreshed");
+  assert.equal(outgoing.length, before + 2);
+  message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
+  message({ type: "editor:fileContent", requestId: stale.requestId, data: "YQ==", encoding: "base64", mime: "image/png" });
+  await new Promise(setImmediate);
+  assert.equal(parsedImages[0].src, inline.src);
+  assert.equal(file.src, undefined);
+  parsedImages = [];
+  const a = img(), b = img();
+  const start = outgoing.length;
+  const first = host.setAssetPreview(a, "../Textures/Items/watch.png");
+  const duplicate = host.setAssetPreview(b, "../Textures/Items/./watch.png");
+  assert.equal(outgoing.length, start + 1);
+  assert.equal(outgoing.at(-1).path, "Textures/Items/watch.png");
+  await host.setAssetPreview(a, "data:image/png;base64,YQ==");
+  message({ type: "editor:fileContent", requestId: outgoing.at(-1).requestId, data: png, encoding: "base64", mime: "image/png" });
+  await Promise.all([first, duplicate]);
+  assert.equal(a.src, "data:image/png;base64,YQ==", "late reads cannot overwrite a new field selection");
+  assert.equal(b.src, "data:image/png;base64," + png);
+  await host.setAssetPreview(b, "../../outside.png");
+  assert.equal(b.src, undefined);
+  assert.equal(outgoing.length, start + 1);
+  const missing = host.setAssetPreview(a, "missing.png");
+  message({ type: "editor:error", requestId: outgoing.at(-1).requestId, code: "READ_FAILED" });
+  await missing;
+  assert.equal(a.src, undefined);
+}
 go("room-two.modpage.html");
-assert.equal(outgoing.at(-1).path, "room-two.modpage.html");
+assert.equal(outgoing.at(-1).path, ".preview/room-two.modpage.html");
 await activateLinked("second room body", "room2-v1");
 go("room-one.modpage.html");
-assert.equal(outgoing.at(-1).path, "room-one.modpage.html");
+assert.equal(outgoing.at(-1).path, ".preview/room-one.modpage.html");
 await activateLinked("first room body", "room1-v1");
 go("room-two.modpage.html");
 panel.querySelectorAll = (s) => s.includes("input[name]") ? [dialogue] : [];
@@ -336,7 +396,7 @@ for (const code of ["CANCELLED", "SCOPE_DENIED"]) {
   go("room-one.modpage.html");
   const open = outgoing.at(-1);
   assert.equal(open.type, "editor:openFile", "the host handles the dirty prompt");
-  assert.equal(open.path, "room-one.modpage.html");
+  assert.equal(open.path, ".preview/room-one.modpage.html");
   message({ type: "editor:error", requestId: open.requestId, code });
   await new Promise(setImmediate);
   assert.equal(outgoing.length, beforeGo + 1, "failed navigation does not read or save anything");
@@ -375,7 +435,7 @@ message({ type: "editor:sent", requestId: outgoing.at(-1).requestId });
 await submitRoom;
 assert.equal(dirtyEvents.at(-1), false);
 go("home.modpage.html");
-assert.equal(outgoing.at(-1).path, "home.modpage.html");
+assert.equal(outgoing.at(-1).path, ".preview/home.modpage.html");
 await activateLinked("updated overview content", "home-v3");
 
 const directField = "npc.900301.name";

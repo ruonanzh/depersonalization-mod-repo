@@ -567,7 +567,10 @@ function actualOf(action: Row): Actual | undefined {
         field: ".Localization_Des.InputText",
       };
     case "GamePlayEvent.TimeLine.NpcEachDialogOption": {
-      const data = object(object(array(action.Dialogs)[0])?.Data);
+      const dialogs = array(action.Dialogs);
+      const data = object(object(dialogs[0])?.Data);
+      // UIDialogBoxElement.EType.Expression (1) plays an emote, even when ExpressionBox is zero.
+      if (dialogs.length === 1 && data?.ShowType === 1 && data.IsNarrator !== true) return undefined;
       const role = object(data?.Target_Role);
       return {
         family: "dialog",

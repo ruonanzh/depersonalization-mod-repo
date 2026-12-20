@@ -2316,6 +2316,38 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const alignedSpeech = await validate(speechOption);
   assert.equal(alignedSpeech.details.ok, true, output(alignedSpeech));
 
+  await t.test("BEIKEJIE expression actions do not consume dialogue or narration", async () => {
+    const expression = (npc, box) => {
+      const option = dialogue(null, false, npc);
+      Object.assign(option.Dialogs[0].Data, { ShowType: 1, ExpressionBox: box });
+      return option;
+    };
+    const think = "【道尔顿表情思考】";
+    const angry = "【工人表情愤怒】";
+    const option = {
+      __type: "GamePlayEvent.TextParserOption,Assembly-CSharp",
+      Content: [think, "道尔顿:", "稍等。", angry, "旁白:", "门开了。", "工人:", "让开！"].join("\n"),
+      List: [commandLine(think), dialogLine("道尔顿:", "稍等。"), commandLine(angry),
+        dialogLine("旁白:", "门开了。"), dialogLine("工人:", "让开！")],
+      OptLines: [expression("道尔顿", 13), dialogue("稍等。", false, "道尔顿"),
+        expression("工人", 0), narrator("门开了。"), dialogue("让开！", false, "工人")],
+    };
+    const aligned = await validate(option);
+    assert.deepEqual(aligned.details.errors, [], output(aligned));
+
+    const spoken = option.OptLines[1].Dialogs[0].Data;
+    spoken.ShowType = 0;
+    spoken.Localization_DesKey.InputText = null;
+    const blank = await validate(option);
+    assert.equal(blank.details.errors.length, 1, output(blank));
+    assert.match(blank.details.errors[0], /OptLines\[1\].*Content line 2/);
+    spoken.Localization_DesKey.InputText = "稍等。";
+    option.OptLines[4].Dialogs[0].Data.Target_Role.TargetNpcKey = "道尔顿";
+    const wrongSpeaker = await validate(option);
+    assert.equal(wrongSpeaker.details.errors.length, 1, output(wrongSpeaker));
+    assert.match(wrongSpeaker.details.errors[0], /OptLines\[4\].*Content line 7/);
+  });
+
   // A field the reader does not declare never reaches the game, so an action
   // there is not executed and must not be reported. The same element in the
   // reader's OptLines is reported.

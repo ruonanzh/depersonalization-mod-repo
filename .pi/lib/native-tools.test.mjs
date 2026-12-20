@@ -327,11 +327,17 @@ test("inspect API distinguishes misses, partial coverage, unavailable DLLs and p
   await assert.rejects(inspect({ action: "members", target: "" }), /MISSING_API_TARGET/);
   assert.match(await inspect({ dll: "Missing" }), /^FAIL:.*Missing.*\nNEXT:/);
   cpSync(join(dir, "bin", "Release", "net" + major + ".0", "api-probe.dll"), f.marker);
+  const refs = options => inspect({action:"references",member:"Main",...options});
+  assert.match(await refs({}), /^PASS: No static references found[\s\S]*Zero static references/);
+  assert.match(await refs({member:"Search",access:"call",targetDll:"Assembly-CSharp"}), /CALL .*RunOne.*count=/);
+  assert.match(await refs({member:"MissingMethod"}), /^WARN: Target member not found[\s\S]*NEXT:/);
+  await assert.rejects(refs({access:"write"}), /INVALID_API_ACCESS/);
   assert.match(await inspect({ target: "MissingType" }), /^PASS:[\s\S]*0 match/);
   assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*# Page: returned=0, total=[1-9]\d*, offset=9999, next_offset=none/);
   assert.match(await inspect({ action: "members", target: "MissingType" }), /^WARN:[\s\S]*MissingType/);
   assert.match(await inspect({ action: "il", member: "MissingMethod" }), /^WARN:[\s\S]*MissingMethod/);
   f.put(join(dirname(f.marker), "Broken.dll"), "invalid");
+  assert.match(await refs({member:"Search",dll:"Assembly-CSharp,Broken",targetDll:"Assembly-CSharp"}), /^PARTIAL:[\s\S]*CALL [\s\S]*NEXT:/);
   for (const name of ["Missing", "Broken", "Absent*"]) {
     assert.match(await inspect({ dll: "Assembly-CSharp," + name }), /^PARTIAL:[\s\S]*ApiProbe[\s\S]*\nNEXT:/);
   }
@@ -415,6 +421,18 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
     assert.match(text, /^PASS: [1-9]/);
   }
   assert.match(await inspectData({ action: "record", table: "CharacterCreation", id: "AbsentFixtureId" }), /^WARN:/);
+});
+
+test("references validates member, access, target DLL and scope before inspecting the game", async t => {
+  const f = fixture(t);
+  const query = args => call("inspect-game-api",f,{action:"references",target:"ApiProbe",member:"Main",...args});
+  await assert.rejects(query({member:undefined}),/MISSING_API_MEMBER/);
+  await assert.rejects(query({target:undefined}),/MISSING_API_TARGET/);
+  await assert.rejects(query({access:"invalid"}),/INVALID_API_ACCESS/);
+  for (const targetDll of ["", "X,Y", "X*", "../X", "X?", "A\\B", "--action"])
+    await assert.rejects(query({targetDll}),/INVALID_TARGET_DLL/);
+  for (const key of ["access","targetDll"])
+    await assert.rejects(query({action:"members",member:undefined,[key]:"X"}),new RegExp("INVALID_API_PARAMETER: "+key));
 });
 
 test("combat kinds route through the worker with typed references and conditional guidance", async t => {

@@ -41,7 +41,7 @@ static class ApiProbe
             missing.Add(key);
         }
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes", "page-bytes" };
+            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes", "page-bytes", "target-dll", "access" };
         var unknown = opt.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0 || missing.Count > 0)
         {
@@ -61,23 +61,34 @@ static class ApiProbe
         }
         var target = Get(opt, "target");
         var member = Get(opt, "member");
-        bool paged = action is "search" or "strings";
+        bool refs = action == "references";
+        bool paged = refs || action is "search" or "strings";
+        var targetDll = Get(opt, "target-dll");
+        var access = Get(opt, "access");
+        if (!refs && (targetDll != null || access != null) ||
+            refs && (string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(member)) ||
+            targetDll != null && (string.IsNullOrWhiteSpace(targetDll) || targetDll.IndexOfAny(",\\/:*?\0\r\n".ToCharArray()) >= 0) ||
+            access is not (null or "all" or "call" or "read" or "write" or "address" or "method_ref"))
+        {
+            Console.Error.WriteLine("api-probe: references requires --target and --member; --target-dll must be an exact name and --access must be all, call, read, write, address or method_ref");
+            return 2;
+        }
         if (!int.TryParse(Get(opt, "limit") ?? "2000", out int limit) || limit < 1 || limit > 2000 ||
             !int.TryParse(Get(opt, "offset") ?? "0", out int offset) || offset < 0 ||
-            (!paged && opt.ContainsKey("offset")) || (member != null && action is not ("decompile" or "il")) ||
+            (!paged && opt.ContainsKey("offset")) || (member != null && !refs && action is not ("decompile" or "il")) ||
             (target != null && string.IsNullOrWhiteSpace(target)) || (member != null && string.IsNullOrWhiteSpace(member)))
         {
-            Console.Error.WriteLine("api-probe: invalid arguments (limit 1-2000, offset >= 0 for search/strings, member for decompile/il)");
+            Console.Error.WriteLine("api-probe: invalid arguments (limit 1-2000, offset >= 0 for search/strings/references, member for decompile/il/references)");
             return 2;
         }
         if (managed == null || action == null)
         {
-            Console.Error.WriteLine("usage: api-probe --managed <dir> --dll <name[,name]|path|*> --action <search|members|decompile|il|strings|dump> [--target <t>] [--member <m>] [--limit N] [--offset N] [--out <dir> --budget <bytes>]");
+            Console.Error.WriteLine("usage: api-probe --managed <dir> --dll <name[,name]|path|*> --action <search|members|decompile|il|strings|references|dump> [--access <kind>] [--target-dll <name>] [--target <t>] [--member <m>] [--limit N] [--offset N] [--out <dir> --budget <bytes>]");
             return 2;
         }
-        if (action is not ("search" or "members" or "decompile" or "il" or "strings" or "dump"))
+        if (!refs && action is not ("search" or "members" or "decompile" or "il" or "strings" or "dump"))
         {
-            Console.Error.WriteLine($"api-probe: unknown action '{action}' (known: search members decompile il strings dump)");
+            Console.Error.WriteLine($"api-probe: unknown action '{action}' (known: search members decompile il strings references dump)");
             return 2;
         }
         // `dump` writes a tree instead of answering about one type.
@@ -129,6 +140,31 @@ static class ApiProbe
             pageBytes -= 512 + Math.Min(request, ScopeListBytes) + 2 * Math.Min(labels, ScopeListBytes)
                 + Math.Min(failures, ScopeListBytes);
         }
+        References.Result scan = null;
+        if (refs)
+        {
+            var definitions = targetDll == null ? dlls : ResolveDlls(managed, targetDll);
+            if (definitions.Count == 0)
+            {
+                Console.Error.WriteLine($"api-probe: target DLL not found: {targetDll}");
+                return detailed ? 4 : 1;
+            }
+            scan = References.Scan(managed, definitions, dlls, target, member, access);
+            if (scan.Code == 2)
+            {
+                Console.Error.WriteLine("INVALID_API_ACCESS: Choose an access kind compatible with the target member.");
+                return 2;
+            }
+            if (scan.Code is 3 or 6 && !incomplete)
+            {
+                Console.WriteLine(scan.Code == 3 ? "WARN: Target member not found." :
+                    "WARN: The target type exists in multiple assemblies.");
+                Console.WriteLine(string.Join("\n", scan.Headers));
+                return detailed ? scan.Code : 1;
+            }
+            foreach (var error in scan.Errors) Console.Error.WriteLine(error);
+            pageBytes -= 512 + scan.Headers.Sum(line => Encoding.UTF8.GetByteCount(line) + 1);
+        }
         var page = paged ? new MatchPage(offset, limit, pageBytes) : null;
         int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
         if (action == "dump")
@@ -138,8 +174,21 @@ static class ApiProbe
             var label = Label(dll);
             try
             {
+                if (refs)
+                {
+                    if (!scan.Hits.TryGetValue(dll, out var rows))
+                    {
+                        failedDlls++;
+                        failed.Add(label);
+                        continue;
+                    }
+                    page.Add(label, action, target, rows.Count, i => rows[i].Text, i => rows[i].Sites);
+                    checkedDlls.Add(label);
+                    if (rows.Count > 0) matchedDlls.Add(label);
+                    continue;
+                }
                 var lines = RunOne(dll, managed, action, target, member, label);
-                if (paged) page.Add(label, action, target, lines);
+                if (paged) page.Add(label, action, target, lines.Count, i => lines[i]);
                 else outLines.AddRange(lines);
                 checkedDlls.Add(label);
                 if (lines.Count > 0) matchedDlls.Add(label);
@@ -152,16 +201,26 @@ static class ApiProbe
                 else outLines.Add($"## {Path.GetFileName(dll)}\n# ERROR: {ex.Message}");
             }
         }
-        if (detailed && failedDlls == dlls.Count) return 1;
+        if (!refs && detailed && failedDlls == dlls.Count) return 1;
         if (paged && !page.Finish(outLines))
         {
             Console.Error.WriteLine("api-probe: a single match exceeds the output budget");
             return 1;
         }
-        bool partial = detailed && (incomplete || failedDlls > 0);
+        bool partial = (detailed || refs) && (incomplete || failedDlls > 0 || scan?.Code == 5);
         bool missed = outLines.Count == 0 && action is not ("search" or "strings");
         bool noMatches = paged ? page.Total == 0 : missed;
-        if (partial && noMatches)
+        if (refs)
+        {
+            outLines.Insert(1, $"# References: groups_returned={page.Shown}, sites_returned={page.Sites} (sum of count on this page)");
+            outLines.InsertRange(0, scan.Headers);
+            if (scan.Code == 5 && failedDlls == 0)
+                outLines.Add("PARTIAL: Some method bodies or member references could not be inspected.");
+            outLines.Add(noMatches
+                ? "NOTE: Zero static references do not prove that the member is unused. Reflection, dynamic dispatch, or indirect calls may be missed."
+                : "NOTE: Static references only. Runtime and indirect accesses may be missed.");
+        }
+        else if (partial && noMatches)
             outLines.Add($"# No matches in {dlls.Count - failedDlls} successfully inspected DLL(s) for target='{target}' member='{member}'.");
         else if (paged && noMatches)
             outLines.Add($"# {action}: 0 match(es) for '{target}' in {dlls.Count} DLL(s) - this is a legal empty result");
@@ -448,14 +507,58 @@ static class ApiProbe
         _ => k.ToString().ToLowerInvariant()
     };
 
-    static string Sig(IMember m)
+    static string TypeName(IType type)
     {
+        if (type is ByReferenceType byRef) return "ref " + TypeName(byRef.ElementType);
+        if (type is ArrayType array) return TypeName(array.ElementType) + "[" + new string(',', array.Dimensions - 1) + "]";
+        if (type is PointerType pointer) return TypeName(pointer.ElementType) + "*";
+        if (type.TypeArguments.Count == 0) return type.FullName;
+        var outer = type.DeclaringType;
+        var name = outer == null ? type.FullName : TypeName(outer) + "." + type.Name;
+        var args = type.TypeArguments.Skip(outer?.TypeParameterCount ?? 0).Select(TypeName).ToList();
+        return args.Count == 0 ? name : name + "<" + string.Join(", ", args) + ">";
+    }
+
+    static string ParameterSig(IParameter parameter)
+    {
+        var modifier = parameter.ReferenceKind switch
+        {
+            ReferenceKind.Ref => "ref ",
+            ReferenceKind.Out => "out ",
+            ReferenceKind.In => "in ",
+            ReferenceKind.RefReadOnly => "ref readonly ",
+            _ => parameter.IsParams ? "params " : ""
+        };
+        var type = parameter.Type is ByReferenceType byRef ? byRef.ElementType : parameter.Type;
+        return modifier + TypeName(type) + " " + parameter.Name;
+    }
+
+    static string Sig(IMember m) => Sig(m, false);
+
+    static string Sig(IMember m, bool qualified)
+    {
+        var kind = KindName(m.SymbolKind);
+        var name = m.Name;
+        if (qualified)
+        {
+            kind = kind.ToUpperInvariant();
+            name = m.DeclaringType.FullName + "." + name;
+        }
+        var result = TypeName(m.ReturnType);
         if (m is IMethod meth)
         {
-            var ps = string.Join(", ", meth.Parameters.Select(p => p.Type.FullName + " " + p.Name));
-            return $"{KindName(m.SymbolKind)} {meth.ReturnType.FullName} {meth.Name}({ps})";
+            if (meth.TypeParameters.Count > 0)
+                name += "<" + string.Join(", ", meth.TypeParameters.Select(t => t.Name)) + ">";
+            name += "(" + string.Join(", ", meth.Parameters.Select(ParameterSig)) + ")";
         }
-        return $"{KindName(m.SymbolKind)} {m.ReturnType.FullName} {m.Name}";
+        else if (m is IProperty prop)
+        {
+            if (prop.IsIndexer) name += "[" + string.Join(", ", prop.Parameters.Select(ParameterSig)) + "]";
+            var get = prop.CanGet ? "get; " : "";
+            var set = !prop.CanSet ? "" : prop.Setter.IsInitOnly ? "init; " : "set; ";
+            name += " { " + get + set + "}";
+        }
+        return $"{kind} {result} {name}";
     }
 
     // 成员解析：先按名字直接找；找不到时把 get_X/set_X（属性）与 add_X/remove_X（事件）映射回去
@@ -505,16 +608,18 @@ static class ApiProbe
         int remaining = byteBudget - 160; // reserve the page summary
         public int Total { get; private set; }
         int shown;
+        public int Shown => shown;
+        public long Sites { get; private set; }
         bool full;
 
-        public void Add(string label, string action, string target, List<string> hits)
+        public void Add(string label, string action, string target, int countInDll, Func<int,string> row, Func<int,int> sites = null)
         {
-            if (hits.Count == 0) return;
+            if (countInDll == 0) return;
             int skip = Math.Max(0, offset - Total);
-            Total += hits.Count;
+            Total += countInDll;
             if (full) return;
-            if (skip >= hits.Count) return;
-            var header = $"## {label} - {action} '{target}' (dll_total={hits.Count}, dll_returned=";
+            if (skip >= countInDll) return;
+            var header = $"## {label} - {action} '{target}' (dll_total={countInDll}, dll_returned=";
 
             int start = lines.Count;
             // A header must fit together with its first row. At limit=1
@@ -522,9 +627,10 @@ static class ApiProbe
             // Reserve the largest possible count, closing parenthesis and separator.
             int used = Encoding.UTF8.GetByteCount(header) + MaxMatches.ToString().Length + 2;
             int count = 0;
-            for (int i = skip; i < hits.Count; i++)
+            for (int i = skip; i < countInDll; i++)
             {
-                used += Encoding.UTF8.GetByteCount(hits[i]) + 1;
+                var line = row(i);
+                used += Encoding.UTF8.GetByteCount(line) + 1;
                 if (shown >= MaxMatches || lines.Count + 2 > Math.Max(2, limit) || used > remaining)
                 {
                     full = true;
@@ -532,7 +638,8 @@ static class ApiProbe
                 }
                 remaining -= used;
                 used = 0;
-                lines.Add(hits[i]);
+                lines.Add(line);
+                Sites += sites?.Invoke(i) ?? 0;
                 count++;
                 shown++;
             }
@@ -562,7 +669,7 @@ static class ApiProbe
             if (type.FullName.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) hits.Add($"TYPE  {type.FullName}");
             foreach (var m in type.Members)
                 if (m.Name.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0)
-                    hits.Add($"  {KindName(m.SymbolKind)} {type.FullName}.{m.Name}");
+                    hits.Add(Sig(m, true));
         }
         return hits;
     }

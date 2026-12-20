@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { liveGame } from "./live-game.mjs";
 import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -209,7 +210,7 @@ test("Old Tailor Shop keeps the implicit ending's old identity, both paragraphs 
   assert.deepEqual(await readEndingWorkbook(join(project, workbook)), rows);
   assert.equal(rows[1][1], change.newValue);
   if (assets) {
-    const report = await validateProject(parent, await projectTree(parent), undefined, assets, join(dirname(assets), "Managed"));
+    const report = await validateProject(parent, await projectTree(parent), undefined, assets, liveGame(assets).managedDir);
     assert.deepEqual(report.errors, []);
     assert.equal(report.partial, false, report.warnings.join("\n"));
   }

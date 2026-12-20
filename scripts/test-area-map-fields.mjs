@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import { liveGame } from "./live-game.mjs";
 import { saveOnPage } from "./field-page-test-helper.mjs";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -138,7 +139,7 @@ test("Reversal Summon harbor gates and west-wing entrances use the project's act
   assert.equal(value(training, "DisplayChecks/0").value, '["解锁西区",0]');
   assert.equal(value(office, "target").value, '["研究所西区",3]');
   assert.equal(value(training, "target").value, '["研究所西区",0]');
-  const managed = join(dirname(assets), "Managed");
+  const managed = liveGame(assets).managedDir;
   const context = await areaMapContext(join(project, config), directory, labMap.roomKey, managed, paths);
   assert.deepEqual((await context.target("研究所西区")).branches, [0, 1, 2, 3, 4]);
   const edit = (point, field, newValue) => ({ field: value(point, field).field, expectedValue: value(point, field).value, newValue });

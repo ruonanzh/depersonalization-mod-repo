@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { openUnityArchive, unity } from "../tools/unity-archive.ts";
 import { fillGamePreviews } from "../tools/game-sprites.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { searchRooms, resolveIndexedRoom } from "../tools/room-search-index.ts";
@@ -693,36 +694,31 @@ test(
     skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
   },
   async () => {
-    // Unity path IDs are local to a build. Assert sprite identity and the
-    // specific path IDs observed in both supported Steam archives.
-    const currentIds = new Map([["141187", "48759"], ["141836", "49480"], ["124892", "30560"],
-      ["133248", "39904"], ["137388", "44502"]]);
-    const hotfix = existsSync(join(process.env.DEPERSONALIZATION_STREAMING_ASSETS, "HotfixBaseline", "pc", "Project.Scripts.Runtime.dll.bytes"));
     const requests = [
-      { key: "chandelier_1", scene: { resourceKey: "chandelier_1" }, expected: ["chandelier_1", "141187"] },
+      { key: "chandelier_1", scene: { resourceKey: "chandelier_1" }, expected: "chandelier_1" },
       {
         key: "luxury_table_5",
         scene: { resourceKey: "luxury_table_5" },
-        expected: ["luxury_table_5", "141836"],
+        expected: "luxury_table_5",
       },
       {
         key: "bookshelf_1",
         scene: { resourceKey: "bookshelf_1", spriteRef: "3793045889970964279" },
-        expected: ["bookshelf_1", "124892"],
+        expected: "bookshelf_1",
       },
-      { key: "same node name", scene: { spriteRef: "3793045889970964279" }, expected: ["tape_1", "133248"] },
-      { key: "same node name", scene: { spriteRef: "6333402199046670309" }, expected: ["tape_2", "137388"] },
+      { key: "same node name", scene: { spriteRef: "3793045889970964279" }, expected: "tape_1" },
+      { key: "same node name", scene: { spriteRef: "6333402199046670309" }, expected: "tape_2" },
       {
         key: "chandelier_1",
         scene: { resourceType: 1004, resourceKey: "chandelier_1", spriteRef: "6333402199046670309" },
-        expected: ["tape_2", "137388"],
+        expected: "tape_2",
       },
       {
         key: "unused alias",
         scene: { resourceKey: "unused alias", spriteRef: "6333402199046670309" },
-        expected: ["tape_2", "137388"],
+        expected: "tape_2",
       },
-      { key: "tape_1", scene: {}, expected: ["tape_1", "133248"] },
+      { key: "tape_1", scene: {}, expected: "tape_1" },
       { key: "bookshelf_1", scene: {}, expected: null },
       { key: "no such object", scene: { spriteRef: "-1" }, expected: null },
     ];
@@ -730,10 +726,35 @@ test(
     const errors = [];
     await fillGamePreviews(process.env.DEPERSONALIZATION_STREAMING_ASSETS, jobs, errors, true);
     assert.deepEqual(errors, []);
-    for (const { target, expected } of jobs) {
-      const pair = expected && hotfix ? [expected[0], currentIds.get(expected[1])] : expected;
-      assert.deepEqual(target.preview && [target.preview.sprite, target.preview.pathId], pair);
-      if (expected) assert.ok(target.geometry?.width > 0 && readFileSync(target.preview.image).length > 0);
+    // Unity file-local IDs change across builds. Resolve each ID in this installation.
+    const archive = openUnityArchive(dirname(process.env.DEPERSONALIZATION_STREAMING_ASSETS));
+    const identities = new Map();
+    try {
+      for (const { target, expected } of jobs) {
+        const preview = target.preview;
+        if (!expected) {
+          assert.equal(preview, null);
+          continue;
+        }
+        assert.equal(preview?.sprite, expected);
+        assert.match(preview.pathId, /^-?[1-9]\d*$/);
+        const file = basename(preview.source);
+        const info = archive.index(file).byId.get(BigInt(preview.pathId));
+        assert.equal(info?.classId, unity.ClassID.Sprite);
+        const sprite = archive.object(file, info);
+        assert.equal(sprite.readAlignedString(), expected);
+        const identity = [file, preview.pathId, preview.image];
+        if (identities.has(expected)) assert.deepEqual(identity, identities.get(expected));
+        identities.set(expected, identity);
+        const png = readFileSync(preview.image);
+        assert.equal(png.toString("ascii", 1, 4), "PNG");
+        assert.ok(target.geometry.width > 0 && target.geometry.height > 0);
+        assert.equal(png.readUInt32BE(16), target.geometry.width);
+        assert.equal(png.readUInt32BE(20), target.geometry.height);
+      }
+      assert.equal(identities.size, 5);
+    } finally {
+      archive.close();
     }
   },
 );

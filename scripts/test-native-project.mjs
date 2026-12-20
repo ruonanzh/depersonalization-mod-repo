@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 import { parseEs3 } from "../.pi/lib/room-design.ts";
 import { quoteEs3String } from "../.pi/lib/es3.ts";
 import { es3Document } from "../.pi/lib/es3-document.ts";
+import { appIdFor, readModRepoConfig, workshopPath } from "../.pi/lib/game-paths.ts";
+import { liveGame } from "./live-game.mjs";
 
 const encodeRegistry = value => es3Document("{}").encode(value);
 
@@ -5441,31 +5443,49 @@ test("original clock shop and winery gates respond to changed clues, transfers a
     save(1, street);
     assert.equal(scan()[1].use, "unclassified");
   });
-test(
-  "bundled editor projects pass read-only validation, including non-strict room data",
-  {
+test("read-only validation accepts non-strict ES3 room data", async t => {
+  const { cwd, parent } = fixture(t);
+  assert.throws(() => JSON.parse(roomText), SyntaxError);
+  assert.equal(parseEs3(roomText).Room.value.RoomKey, "WaitingRoom");
+  const result = await run("validate_mod", cwd, parent);
+  assert.equal(result.details.ok, true, output(result));
+  assert.equal(readFileSync(join(parent, room), "utf8"), roomText);
+});
+
+function sampleParent(candidates) {
+  // Only an absent sample may fall back. Broken projects must reach validate_mod.
+  return candidates.find(path => lstatSync(path, { throwIfNoEntry: false }));
+}
+
+test("bundled editor projects take precedence even when incomplete", t => {
+  const { cwd, parent } = fixture(t);
+  const local = join(cwd, "local");
+  assert.equal(sampleParent([local]), undefined);
+  assert.equal(sampleParent([local, parent]), parent);
+  mkdirSync(local);
+  assert.equal(sampleParent([local, parent]), local);
+});
+
+for (const sample of ["ExtraUGCProject/3149119351", "ExtraUGCProject/3098816861", "DLCUGCProject/MDJX"]) {
+  test(`bundled editor projects pass read-only validation: ${sample}`, {
     skip: !streamingAssets && "set DEPERSONALIZATION_STREAMING_ASSETS to a verified installation",
-  },
-  async () => {
+  }, async t => {
     const cwd = fileURLToPath(new URL("..", import.meta.url));
-    for (const path of ["ExtraUGCProject/3149119351", "ExtraUGCProject/3098816861", "DLCUGCProject/MDJX"]) {
-      const parent = join(streamingAssets, path);
-      const result = await run("validate_mod", cwd, parent);
-      assert.equal(result.details.ok, true, `${path}\n${output(result)}`);
+    const { gameDir } = liveGame(streamingAssets);
+    const candidates = [join(streamingAssets, sample)];
+    const workshop = workshopPath(gameDir, appIdFor(readModRepoConfig(cwd)));
+    if (workshop && sample.startsWith("ExtraUGCProject/")) candidates.push(join(workshop, basename(sample)));
+    const parent = sampleParent(candidates);
+    if (!parent) return t.skip("Sample not installed at " + candidates.join(" or "));
+    t.diagnostic(parent);
+    const result = await run("validate_mod", cwd, parent);
+    assert.equal(result.details.ok, true, `${parent}\n${output(result)}`);
+    if (sample === "ExtraUGCProject/3149119351") {
+      const realRoom = join(parent, config, "GameModules", "GUIJIANMIZONG", "Room", "CHUANSUOJICANGNEI.txt");
+      assert.ok(parseEs3(readFileSync(realRoom, "utf8")));
     }
-    const realRoom = join(
-      streamingAssets,
-      "ExtraUGCProject",
-      "3149119351",
-      config,
-      "GameModules",
-      "GUIJIANMIZONG",
-      "Room",
-      "CHUANSUOJICANGNEI.txt",
-    );
-    assert.throws(() => JSON.parse(readFileSync(realRoom, "utf8")), SyntaxError);
-  },
-);
+  });
+}
 
 // Every slot the action table registers is checked, not just the ones a real
 // project happens to use. This sweep builds one typed row per slot-owning type,

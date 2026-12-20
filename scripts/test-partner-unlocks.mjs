@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { liveGame } from "./live-game.mjs";
 import { parseEs3 } from "../.pi/lib/es3.ts";
 
 const hooks = registerHooks({
@@ -139,7 +140,7 @@ test("Reversal Summon · Kujo Yuki keeps the other partner and the original pack
   assert.equal(partner.Data.value.CharacterName.InputText, "九条有希");
   const ending = ["逆转召唤", "转向结局NE"];
   const expected = JSON.stringify([ending]);
-  const managedDir = join(dirname(gameAssets), "Managed");
+  const managedDir = liveGame(gameAssets).managedDir;
   const readPlan = (plan, file) => parseEs3(plan.writes.find(write => write.file === join(root, file)).bytes.toString());
   const result = await planPartnerUnlocks(parent, paths, [{ field: "partner.720103.defaultUnlock", expectedValue: "false", newValue: "true" }], managedDir);
   assert.equal(result.writes.length, 1);

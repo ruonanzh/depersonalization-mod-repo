@@ -43,6 +43,18 @@
 
 这些原件可以作为修改已有工程的依据。
 
+### 查找原版字段与引用
+
+`inspect_game_data` 的 `search` 只查 `StreamingAssets/Game` 下的原版表。以下示例在 Windows Steam 构建 `27502592` 核对。
+
+| 要查什么 | 调用参数 | 可核对的结果 |
+|---|---|---|
+| 状态 1 的记录中哪些行包含 `Duration`？ | `{"action":"search","table":"Buff","id":"1","query":"Duration","context":1}` | 第 20、159、259 行都有这段文字。第 159 行是 `"FieldName" : "Duration"`。 |
+| 哪些行直接给 `Duration` 赋值？ | `{"action":"search","table":"Buff","id":"1","field":"Duration"}` | 只命中第 20、259 行。两处的值都是数字 `0`。 |
+| 哪些背包物品的 `MythicalId` 等于数字 1？ | `{"action":"search","table":"Item","field":"MythicalId","value":1}` | 命中 `30073.txt` 第 179 行和 `30074.txt` 第 50 行。字符串 `"1"` 与数字 `1` 分开匹配。 |
+
+`query` 按子串查找，忽略大小写，路径中的 `/` 和 `\/` 都能匹配。`field` 按完整字段名查找，区分大小写。结果中的 `>` 标出命中行，`context` 指定前后各显示几行（默认 2，范围 0～5）。`limit` 默认返回 20 个命中行，上下文不计入限额。核对引用关系时，用结果中的表名和记录编号调用 `record` 查看原文。若返回 `PARTIAL`，还有文件未能完整检查。
+
 ## 《最后一盏灯》的实机验证
 
 《最后一盏灯》从空工程制作，安装时只包含以下三份配置。路径相对于该工程的 `Project_Depersonal/Assets/Resources/Config/`。

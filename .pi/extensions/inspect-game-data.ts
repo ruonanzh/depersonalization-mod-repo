@@ -6,37 +6,61 @@ import { isFile } from "../lib/game-paths";
 import { assetPath, recordPath, resourceKeys, samplePaths, tableNames, tableRecordPaths } from "../lib/native-data";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
+import { searchGameData } from "../lib/search-game-data";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_data",
     label: "Inspect Game Data",
-    description: "Read original data directly from the game's StreamingAssets. List tables, list IDs in a table, read one record as raw text, find serialized resource Key fields, or list built-in and bundled ModuleForm.txt paths. This tool reads files without creating an index on disk.",
-    promptSnippet: "Find original tables, records, resource keys, and module sample paths",
+    description: "Read original game data directly from StreamingAssets. Search table contents by text, exact field name, or exact field and value. Search results include full file paths, record IDs, line numbers, and surrounding lines. List tables and record IDs, read one record as raw text, extract serialized resource keys, or list built-in and bundled ModuleForm.txt paths. This tool reads files without creating an index on disk.",
+    promptSnippet: "Search original game data by text, field, or value with file paths and context. Read records and find resource keys and module sample paths.",
     promptGuidelines: [
       "Use inspect_game_data with action=tables or ids to find original table and record names. Use action=record for exact fields and raw values.",
       "Use inspect_game_data with action=samples to find shipped module paths. When reading ES3, preserve its raw text and unknown fields.",
+      "Use inspect_game_data action=search with query to find text, IDs, resource keys, or paths across original game tables. Use field to find an exact field name. Add value to find records with a specific field value.",
+      "Restrict searches with table and id when you know the source. Use context to inspect surrounding lines and action=record to verify the complete record. A matching value alone does not prove a reference relationship.",
+      "Use find_game_asset to discover assets by category. Use inspect_game_data action=resources to list serialized resource keys in the registry or one record. Use action=search to find where a key appears in original game tables.",
     ],
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("tables"), Type.Literal("ids"), Type.Literal("record"), Type.Literal("resources"), Type.Literal("samples")]),
+      action: Type.Union([Type.Literal("tables"), Type.Literal("ids"), Type.Literal("record"), Type.Literal("search"), Type.Literal("resources"), Type.Literal("samples")]),
       table: Type.Optional(Type.String({ description: "Exact name under StreamingAssets/Game, for example Charator, CharacterCreation, or MOD_GlobalData.txt." })),
       id: Type.Optional(Type.String({ description: "Exact record filename stem, or the filename including .txt." })),
-      query: Type.Optional(Type.String({ description: "Case-insensitive substring for tables, ids, resources, and samples." })),
+      query: Type.Optional(Type.String({ description: "Case-insensitive substring for search, tables, ids, resources, and samples. For search, pass either query or field. Resource paths match both plain and escaped forward slashes." })),
+      field: Type.Optional(Type.String({ description: "Exact, case-sensitive field name to search at any nesting level, for example MythicalId, Duration, or IconPathReference. Pass either field or query." })),
+      value: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()], {
+        description: "Exact scalar value to match with field. Accepts a string, number, boolean, or null. Matching preserves the value type. Omit value to find all occurrences of the field.",
+      })),
       // pi-schema coerces integer inputs by truncating fractions before validation.
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum list entries (default 50). Narrow a longer list with query." })),
+      context: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 5, description: "Number of lines before and after each matching line for search. Use 0 to return matching lines only. Default 2, maximum 5." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum matching lines for search (default 20) or list entries for other actions (default 50). Maximum 200. Context lines do not count toward this limit." })),
     }, { additionalProperties: false }),
     async execute(_id, params, _signal, _update, ctx) {
-      const { action, table, id, query, limit = 50 } = params;
+      const { action, table, id, query } = params;
       const allowed = {
         tables: ["query", "limit"], samples: ["query", "limit"],
         ids: ["table", "query", "limit"], record: ["table", "id"],
+        search: ["table", "id", "query", "field", "value", "context", "limit"],
         resources: ["table", "id", "query", "limit"],
       };
       if (!Object.hasOwn(allowed, action)) throw new Error("INVALID_DATA_PARAMETER: action");
       const invalid = Object.entries(params).find(([key, value]) => value !== undefined && key !== "action" && !allowed[action].includes(key));
       if (invalid) throw new Error("INVALID_DATA_PARAMETER: " + invalid[0]);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error("INVALID_DATA_PARAMETER: limit");
+      if (params.limit !== undefined && (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 200)) {
+        throw new Error("INVALID_DATA_PARAMETER: limit");
+      }
       if (query !== undefined && typeof query !== "string") throw new Error("INVALID_DATA_PARAMETER: query");
+      if (action === "search") {
+        const { field, value, context } = params;
+        if (value !== undefined && field === undefined) throw new Error("MISSING_SEARCH_FIELD: Pass field when filtering by value.");
+        if (query === undefined && field === undefined) throw new Error("MISSING_SEARCH_TERM: Pass either query or field.");
+        if (query !== undefined && field !== undefined) throw new Error("INVALID_SEARCH_TERM: Pass either query or field, not both.");
+        if (query !== undefined && !query.trim()) throw new Error("INVALID_SEARCH_QUERY: Pass non-empty search text.");
+        if (field !== undefined && (typeof field !== "string" || !field.trim())) throw new Error("INVALID_SEARCH_FIELD: Pass a non-empty field name.");
+        if (value !== undefined && value !== null && typeof value !== "boolean" && typeof value !== "string" && !Number.isFinite(value)) {
+          throw new Error("INVALID_SEARCH_VALUE: Pass a string, number, boolean, or null.");
+        }
+        if (context !== undefined && (!Number.isInteger(context) || context < 0 || context > 5)) throw new Error("INVALID_DATA_PARAMETER: context");
+      }
       for (const value of [table, id]) {
         if (value !== undefined && (typeof value !== "string" || !value.trim() || value === "." || value === ".." || /[\\/:\x00-\x1f]/.test(value))) {
           throw new Error("INVALID_DATA_KEY: Pass a single table name or record ID.");
@@ -44,7 +68,7 @@ export default function (pi: ExtensionAPI) {
       }
       if (["ids", "record"].includes(action) && !table) throw new Error("MISSING_TABLE: Pass the table name from inspect_game_data action=tables.");
       if (action === "record" && !table?.endsWith(".txt") && !id) throw new Error("MISSING_RECORD_ID: Pass a record ID from inspect_game_data action=ids.");
-      if (action === "resources" && id !== undefined && !table) throw new Error("MISSING_TABLE: Pass the table containing the record.");
+      if ((action === "resources" || action === "search") && id !== undefined && !table) throw new Error("MISSING_TABLE: Pass the table containing the record.");
       if (action === "resources" && table && !table.endsWith(".txt") && !id) throw new Error("MISSING_RECORD_ID: Pass a record ID to read its resource keys.");
 
       const game = recordedGame(ctx.cwd);
@@ -55,6 +79,8 @@ export default function (pi: ExtensionAPI) {
         };
       }
       const assets = game.streamingAssets;
+      if (action === "search") return searchGameData(assets, params, _signal);
+      const limit = params.limit ?? 50;
       const matching = (value: string): boolean => !query || value.toLowerCase().includes(query.toLowerCase());
       const list = (entries: string[], scope = assets, complete = true) => {
         const matches = entries.filter(matching);

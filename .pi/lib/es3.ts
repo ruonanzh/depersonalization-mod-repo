@@ -73,6 +73,7 @@ export function readEs3Int32(token: string): Es3Int32 {
 // has a location; callers keep their existing partial result for opaque structures.
 export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges, asciiOnly = false,
   onResourceKey?: (key: string, start: number, end: number) => void,
+  onProperty?: (key: string, keyStart: number, start: number, end: number, value: unknown) => void,
 ): Record<string, unknown> | undefined {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
@@ -170,6 +171,7 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       const quotedValue = isQuote(text[pos], asciiOnly);
       const start = pos;
       const value = readValue(key);
+      onProperty?.(key, keyStart, start, pos, value);
       fields?.set(key, [start, pos, keyStart]);
       entries.push([key, value]);
       const end = pos - 1;

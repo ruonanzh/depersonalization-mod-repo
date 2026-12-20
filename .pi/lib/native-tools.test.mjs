@@ -282,6 +282,63 @@ test("Workshop tracks subscription and confirmed install independently", async (
   await assert.rejects(check("../100"), /INVALID_WORKSHOP_ITEM_ID:/);
 });
 
+test("data search registers typed filters and rejects invalid combinations before reading files", async t => {
+  const tool = await loadTool("inspect-game-data");
+  const p = tool.parameters.properties;
+  assert.ok(p.action.anyOf.some(item => item.const === "search"));
+  assert.equal(p.field.type, "string");
+  assert.deepEqual(p.value.anyOf.map(item => item.type).sort(), ["boolean", "null", "number", "string"]);
+  assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 5, 1]);
+  assert.match(tool.description, /full file paths/);
+  assert.ok(tool.promptGuidelines.some(s => s.includes("action=search") && s.includes("find_game_asset")));
+  const { cwd } = fixture(t, false);
+  const run = args => tool.execute("test", { action: "search", ...args }, undefined, undefined, { cwd });
+  for (const [args, error] of [
+    [{}, /MISSING_SEARCH_TERM:/],
+    [{ query: "x", field: "Id" }, /INVALID_SEARCH_TERM:/],
+    [{ query: " " }, /INVALID_SEARCH_QUERY:/],
+    [{ field: "\t" }, /INVALID_SEARCH_FIELD:/],
+    [{ query: "x", value: null }, /MISSING_SEARCH_FIELD:/],
+    [{ value: false }, /MISSING_SEARCH_FIELD:/],
+    [{ query: "x", id: "1" }, /MISSING_TABLE:/],
+    [{ query: "x", table: ".." }, /INVALID_DATA_KEY:/],
+    [{ query: "x", table: "Item", id: "../1" }, /INVALID_DATA_KEY:/],
+    [{ action: "tables", field: "Key" }, /INVALID_DATA_PARAMETER: field/],
+    [{ action: "resources", value: null }, /INVALID_DATA_PARAMETER: value/],
+    [{ action: "record", context: 0 }, /INVALID_DATA_PARAMETER: context/],
+  ]) await assert.rejects(run(args), error);
+  for (const value of [{}, [], Infinity, NaN]) await assert.rejects(run({ field: "Id", value }), /INVALID_SEARCH_VALUE:/);
+  for (const context of [-1, 1.2, 6, null]) await assert.rejects(run({ query: "x", context }), /INVALID_DATA_PARAMETER: context/);
+  for (const limit of [0, 1.2, 201]) await assert.rejects(run({ query: "x", limit }), /INVALID_DATA_PARAMETER: limit/);
+  assert.equal((await run({ query: "x" })).details.reason, "GAME_DIRECTORY_NOT_FOUND");
+});
+
+test("data search passes exact scalar types, scope and context through the registered tool", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const tool = await loadTool("inspect-game-data");
+  const file = join(f.assets, "Game", "Item", "20.txt");
+  const values = [false, 0, "0", null, "", "UI/Item"];
+  f.put(file, JSON.stringify({ Data: values.map(Key => ({ Key })) }, null, 2).replace("UI/Item", "UI\\/Item"));
+  const search = async args => (await tool.execute("test", { action: "search", table: "Item", id: "20", ...args },
+    undefined, undefined, { cwd: f.cwd })).content[0].text;
+  for (const [i, value] of values.entries()) {
+    const text = await search({ field: "Key", value, context: 0 });
+    assert.match(text, /^PASS: Showing 1 matching line in 1 file\./);
+    assert.ok(text.includes("Source: " + file));
+    assert.match(text, new RegExp("^>\\s*" + (4 + i * 3) + "\\s*\\|", "m"));
+    assert.equal(text.match(/^\s*>?\s*\d+\s*\|/gm).length, 1);
+  }
+  assert.match(await search({ query: "ui/item", context: 5 }), /UI\\\/Item/);
+  assert.match(await search({ field: "key" }), /^PASS: No matches/);
+  assert.match(await search({ field: "Key", limit: 1 }), /NOTE: More matching lines/);
+  assert.match(await search({ query: "x", id: "21" }), /^WARN:.*21/);
+  f.put(file, JSON.stringify({ Data: Array.from({ length: 21 }, (_, Id) => ({ Id })) }, null, 2));
+  assert.match(await search({ field: "Id" }), /^PASS: Showing 20 matching lines in 1 file\.[\s\S]*NOTE: More matching lines/);
+  const last = await search({ field: "Id", value: 20 });
+  assert.deepEqual([...last.matchAll(/^[> ]\s*(\d+) \|/gm)].map(m => Number(m[1])), [62, 63, 64, 65, 66]);
+});
+
 test("read-only data index finds tables, raw records, resource keys, and sample paths", async (t) => {
   const f = fixture(t);
   await call("set-game-dir", f, { path: f.gameDir });

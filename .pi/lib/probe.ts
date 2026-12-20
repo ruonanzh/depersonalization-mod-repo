@@ -31,11 +31,11 @@ export function probeUpToDate(probeDir: string, probeDll: string): boolean {
   });
 }
 
-export async function ensureProbe(dotnet: string, probeDir: string, sdkMajor: number, signal?: AbortSignal) {
+export async function ensureProbe(dotnet: string, probeDir: string, sdkMajor: number, signal?: AbortSignal, verifyBuild = false) {
   const framework = "net" + sdkMajor + ".0";
   const probeDll = join(probeDir, "bin", "Release", framework, "api-probe.dll");
   await serialize(probeDir, async () => {
-    if (probeUpToDate(probeDir, probeDll)) return;
+    if (!verifyBuild && probeUpToDate(probeDir, probeDll)) return;
     await runAsync(dotnet, [
       "build", probeDir, "-c", "Release", "-v", "q", "-nologo",
       "-p:ApiProbeTargetFramework=" + framework, "-p:RestoreSources=" + join(probeDir, "lib"),

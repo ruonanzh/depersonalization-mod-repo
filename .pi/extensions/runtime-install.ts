@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { probeDotnet } from "../lib/dotnet";
+import { checkDotnet } from "../lib/dotnet";
 
 
 export default function (pi: ExtensionAPI) {
@@ -8,18 +8,24 @@ export default function (pi: ExtensionAPI) {
     name: "install_runtime",
     label: "Install Runtime",
     description:
-      "Returns instructions for installing .NET SDK >= 8 on this platform, or reports that it is already present. This tool only probes. It does not run an installer, does not download software, and does not locate the game.",
+      "Checks whether an existing .NET SDK 8 or later can build and run api-probe. Recommends .NET SDK 10 LTS if the SDK is missing or too old. Does not download or install software or locate the game.",
     promptSnippet: "Get SDK installation instructions when an SDK prerequisite is missing",
     promptGuidelines: ["Use install_runtime when check_runtime reports a missing dotnet SDK."],
     parameters: Type.Object({}),
-    async execute(_toolCallId, _params, _signal, _onUpdate, _ctx) {
-      const dotnet = probeDotnet();
-      if (dotnet.found && (dotnet.major ?? 0) >= 8) {
+    async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+      const dotnet = await checkDotnet(ctx.cwd, _signal);
+      if (!dotnet.ok && dotnet.message) {
+        return {
+          content: [{ type: "text", text: dotnet.message }],
+          details: { ok: false, diagnostic: dotnet.diagnostic },
+        };
+      }
+      if (dotnet.ok) {
         return {
           content: [
             {
               type: "text",
-              text: `PASS: dotnet SDK ${dotnet.version} already present. The tool performed no installation.`,
+              text: `PASS: .NET SDK ${dotnet.version} built and ran api-probe. No installation is needed.`,
             },
           ],
           details: { ok: true },
@@ -28,27 +34,24 @@ export default function (pi: ExtensionAPI) {
 
       const lines = [
         "FAIL: .NET SDK 8 or later is required. No installation has been performed.",
-        "Install .NET SDK 8.0 - user-level install (no admin/UAC, recommended):",
+        "Recommended: install .NET SDK 10 LTS for the current user (no admin rights required):",
       ];
       if (process.platform === "win32") {
         lines.push(
           "  PowerShell:",
-          '  iex "& { $(irm https://dot.net/v1/dotnet-install.ps1) } -Channel 8.0"',
+          '  iex "& { $(irm https://dot.net/v1/dotnet-install.ps1) } -Channel 10.0 -InstallDir ~/.dotnet"',
           "  -> installs to %USERPROFILE%\\.dotnet, no admin required",
           "",
           "Alternate (system-level, needs admin/UAC):",
-          "  winget install Microsoft.DotNet.SDK.8",
+          "  winget install Microsoft.DotNet.SDK.10",
         );
       } else if (process.platform === "darwin") {
         lines.push(
-          "  curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0",
+          "  curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0",
           "  -> installs to ~/.dotnet, no password required",
-          "",
-          "Alternate (system-level, needs password):",
-          "  brew install --cask dotnet-sdk",
         );
       } else {
-        lines.push("  curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0");
+        lines.push("  curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0");
       }
       lines.push(
         "",

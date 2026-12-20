@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { probeDotnet } from "../lib/dotnet";
+import { checkDotnet } from "../lib/dotnet";
 import { readState, writeState } from "../lib/game-paths";
 
 
@@ -9,7 +9,7 @@ export default function (pi: ExtensionAPI) {
     name: "check_runtime",
     label: "Check Runtime",
     description:
-      "Checks that the .NET SDK (>= 8.0) is installed. It records the resolved dotnet path in .gamer-agent.local.json. It does not locate the game.",
+      "Checks whether .NET SDK 8 or later can build and run api-probe. On success, records the dotnet path and SDK version in .gamer-agent.local.json. Does not locate the game.",
     promptSnippet: "Check the .NET SDK for game inspection and validation",
     promptGuidelines: [
       "Use check_runtime to check the .NET SDK for game inspection and validation.",
@@ -17,8 +17,14 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({}),
     async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
       const cwd = ctx.cwd;
-      const dotnet = probeDotnet();
-      if (!dotnet.found || (dotnet.major ?? 0) < 8) {
+      const dotnet = await checkDotnet(ctx.cwd, _signal);
+      if (!dotnet.ok && dotnet.message) {
+        return {
+          content: [{ type: "text", text: dotnet.message }],
+          details: { ...readState(cwd), ok: false, diagnostic: dotnet.diagnostic },
+        };
+      }
+      if (!dotnet.ok) {
         return {
           content: [
             {
@@ -40,7 +46,7 @@ export default function (pi: ExtensionAPI) {
         content: [
           {
             type: "text",
-            text: `PASS: dotnet ${dotnet.version} (${dotnet.path}) - .NET SDK is ready.`,
+            text: `PASS: .NET SDK ${dotnet.version} (${dotnet.path}) built and ran api-probe.`,
           },
         ],
         details: { ...readState(cwd), ok: true },

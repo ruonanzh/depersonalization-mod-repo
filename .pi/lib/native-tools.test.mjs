@@ -271,12 +271,32 @@ test("SDK runtime tools work without a game and preserve locally recorded paths"
     if (exe.toLowerCase() !== bin.toLowerCase() || !version || args[0] !== "--version") throw Error("no SDK");
     return version;
   });
+  let failAt;
+  const broken = new Set();
+  t.mock.method(cp, "execFile", (exe, args, options, done) => {
+    try {
+      if (args[0] === "--version") return done(null, cp.execFileSync(exe, args), "");
+      const stage = args[0] === "build" ? "build" : "run";
+      if (broken.has(exe) || stage === failAt) throw Error(stage + " failed");
+      if (stage === "build") {
+        const major = exe === userBin ? 10 : parseInt(version, 10);
+        assert.ok(args.includes("-p:ApiProbeTargetFramework=net" + major + ".0"));
+        return done(null, "", "");
+      }
+      assert.equal(args.at(2), dirname(args[0]));
+      done(null, "TYPE  ApiProbe", "");
+    } catch (e) { done(e, "", e.message); }
+  });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const run = tool => tool.execute("test", {}, undefined, undefined, { cwd: f.cwd });
   for (version of [undefined, "7.0.403"]) {
     assert.match((await run(check)).content[0].text, /^FAIL:.*\nNEXT:.*install_runtime/);
-    assert.match((await run(install)).content[0].text, /^FAIL:.*No installation has been performed/);
+    const instructions = (await run(install)).content[0].text;
+    assert.match(instructions, /^FAIL:.*No installation has been performed/);
+    assert.match(instructions, /SDK 10 LTS/);
+    assert.match(instructions, /-channel 10\.0/i);
+    if (process.platform === "win32") assert.match(instructions, /Microsoft\.DotNet\.SDK\.10/);
     assert.equal(existsSync(f.stateFile), false);
   }
   version = "9.0.202";
@@ -295,7 +315,21 @@ test("SDK runtime tools work without a game and preserve locally recorded paths"
   f.put(f.stateFile, JSON.stringify({ runtime: { dotnet: arbitrary } }));
   assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
   assert.ok(!probes.includes(arbitrary));
+  const prior = readFileSync(f.stateFile);
+  for (failAt of ["build", "run"]) {
+    const checked = await run(check);
+    assert.equal(checked.details.ok, false);
+    assert.match(checked.content[0].text, new RegExp("could not " + failAt + " api-probe"));
+    assert.equal((await run(install)).content[0].text, checked.content[0].text);
+    assert.deepEqual(readFileSync(f.stateFile), prior);
+  }
+  failAt = undefined;
   f.put(userBin, "");
+  broken.add(userBin);
+  version = "8.0.410";
+  assert.match((await run(install)).content[0].text, /PASS: .*8\.0\.410/);
+  assert.equal((await run(check)).details.runtime.dotnet, state.runtime.dotnet);
+  broken.clear();
   assert.equal((await run(check)).details.runtime.dotnet, userBin);
   assert.equal(resolveDotnet(f.cwd), userBin);
   rmSync(userBin);
@@ -488,10 +522,15 @@ test("inspect API distinguishes misses, partial coverage, unavailable DLLs and p
   await call("set-game-dir", f, { path: f.gameDir });
   const dir = join(f.cwd, "tools", "api-probe");
   cpSync(join(root, "tools", "api-probe"), dir, { recursive: true, filter: path => !/[\\/](?:bin|obj)$/.test(path) });
+  const checked = await call("runtime-check", f, {});
+  assert.match(checked.content[0].text, /^PASS: .*built and ran api-probe/);
+  const configPath = join(dir, "bin", "Release", "net" + parseInt(checked.details.runtime.dotnetVersion, 10) + ".0", "api-probe.runtimeconfig.json");
+  assert.equal(JSON.parse(readFileSync(configPath)).runtimeOptions.rollForward, "Major");
+  assert.equal((await call("runtime-install", f, {})).details.ok, true);
   const inspect = async args => (await call("inspect-game-api", f, { action: "search", target: "ApiProbe", ...args })).content[0].text;
   await assert.rejects(inspect({ action: "members", target: "" }), /MISSING_API_TARGET/);
   assert.match(await inspect({ dll: "Missing" }), /^FAIL:.*Missing.*\nNEXT:/);
-  cpSync(join(dir, "bin", "Release", "net" + major + ".0", "api-probe.dll"), f.marker);
+  cpSync(join(dirname(configPath), "api-probe.dll"), f.marker);
   const refs = options => inspect({action:"references",member:"Main",...options});
   assert.match(await refs({}), /^PASS: No static references found[\s\S]*Zero static references/);
   assert.match(await refs({member:"Search",access:"call",targetDll:"Assembly-CSharp"}), /CALL .*RunOne.*count=/);

@@ -1,7 +1,7 @@
 /**
  * .NET SDK 探测（**共享**：check_runtime 与 install_runtime 都用这一份，避免两边各写一套后漂移）。
  *
- * 判据：能在本机跑起来、且 `dotnet --version` 有输出的 dotnet 可执行文件。
+ * 判据：SDK >= 8，且能编译探针并读取探针自己的程序集。
  * 候选覆盖「PATH → 用户级 ~/.dotnet → 系统级」——用户级是 install_runtime 推荐的装法，
  * 默认**不在 PATH 上**；只看 PATH 会导致「按指引装完仍被判缺 SDK」，所以必须都探。
  *
@@ -10,17 +10,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readState } from "./game-paths.ts";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import os from "node:os";
-
-export interface DotnetProbe {
-  found: boolean;
-  /** 例如 "8.0.404" */
-  version: string | null;
-  major: number | null;
-  /** 实际可执行文件路径（**总是尽量给完整路径** ✓：来自 PATH 的裸名会被解析成绝对路径 ✓）*/
-  path: string | null;
-}
+import { ensureProbe } from "./probe.ts";
+import { runAsync } from "./proc.ts";
 
 /** 所有可能要探的 dotnet 位置（顺序仅用于展示，最终按版本选优） */
 export function dotnetCandidates(): string[] {
@@ -58,9 +51,13 @@ export function resolveOnPath(name: string): string | null {
   return null;
 }
 
-function runVersion(p: string): string | null {
+function sdkVersion(stdout: string): string | null {
+  return stdout.trim().match(/^\d+\.\d+\.\d+\S*$/m)?.[0] ?? null;
+}
+
+function runVersion(p: string, cwd: string): string | null {
   try {
-    return execFileSync(p, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim().match(/^\d+\.\d+\.\d+\S*$/m)?.[0] ?? null;
+    return sdkVersion(execFileSync(p, ["--version"], { cwd, encoding: "utf8", windowsHide: true, timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }));
   } catch {
     return null;
   }
@@ -79,21 +76,61 @@ function cmpVersion(a: string, b: string): number {
   return 0;
 }
 
-/** 探一次 .NET SDK：所有候选各跑一次 `--version`，选版本最高的那个。 */
-export function probeDotnet(): DotnetProbe {
-  const found: { path: string; version: string }[] = [];
+function installedPaths(): string[] {
+  const paths = new Map<string, string>();
   for (const raw of dotnetCandidates()) {
     // ⭐ 裸名（PATH 候选）先解析成**完整路径** ✓ —— 否则落库成 "dotnet" ✗，
     //    之后在**不带 PATH** 的进程里 execFile("dotnet") 会跑不起来 ✗（U42 B1 那条 ✓）
     const c = raw === "dotnet" ? resolveOnPath(raw) : raw;
-    if (!c || !existsSync(c) || found.some(item => item.path === c)) continue;
-    const v = runVersion(c);
-    if (v) found.push({ path: c, version: v });
+    if (!c || !existsSync(c)) continue;
+    const key = process.platform === "win32" ? c.toLowerCase() : c;
+    if (!paths.has(key)) paths.set(key, c);
   }
-  if (found.length === 0) return { found: false, version: null, major: null, path: null };
-  found.sort((a, b) => cmpVersion(b.version, a.version));
-  const best = found[0];
-  return { found: true, version: best.version, major: parts(best.version)[0] ?? null, path: best.path };
+  return [...paths.values()];
+}
+
+function rankSDKs(entries: { path: string; version: string | null }[]) {
+  return entries.flatMap(({ path, version }) => version ? [{ path, version, major: parts(version)[0] }] : [])
+    .sort((a, b) => cmpVersion(b.version, a.version));
+}
+
+// Always ask MSBuild to check the build, even if a previous SDK left a DLL.
+// Query our own assembly to exercise the runtime and metadata dependencies without a game.
+export async function checkDotnet(cwd: string, signal?: AbortSignal) {
+  const probeDir = join(cwd, "tools", "api-probe");
+  const candidates = rankSDKs(await Promise.all(installedPaths().map(async path => {
+    signal?.throwIfAborted();
+    try {
+      const result = await runAsync(path, ["--version"], { cwd, signal, timeoutMs: 5000 });
+      return { path, version: sdkVersion(result.stdout) };
+    } catch {
+      signal?.throwIfAborted();
+      return { path, version: null };
+    }
+  })));
+  let failure: { version: string; stage: string; diagnostic: string } | undefined;
+  for (const sdk of candidates) {
+    if (sdk.major < 8) break;
+    let stage = "build";
+    try {
+      const dll = await ensureProbe(sdk.path, probeDir, sdk.major, signal, true);
+      stage = "run";
+      const result = await runAsync(sdk.path, [dll, "--managed", dirname(dll), "--dll", "api-probe",
+        "--action", "search", "--target", "ApiProbe", "--limit", "1"], { cwd, signal, timeoutMs: 15000 });
+      if (!/TYPE\s+ApiProbe\b/.test(result.stdout)) throw new Error("ApiProbe type missing");
+      return { ok: true, ...sdk } as const;
+    } catch (error) {
+      signal?.throwIfAborted();
+      const e = error as Error & { stdout?: string; stderr?: string };
+      failure ??= { version: sdk.version, stage, diagnostic: (e.stderr || e.stdout || e.message).slice(0, 1500) };
+    }
+  }
+  if (failure) {
+    const { version, stage, diagnostic } = failure;
+    return { ok: false, version, diagnostic,
+      message: `FAIL: .NET SDK ${version} could not ${stage} api-probe. No installation has been performed.\nNEXT: check the SDK and tools/api-probe files, then retry check_runtime.` } as const;
+  }
+  return { ok: false, version: candidates[0]?.version } as const;
 }
 
 // The workspace file can contain arbitrary text. Only use a recorded path
@@ -102,6 +139,6 @@ export function resolveDotnet(cwd = process.cwd()): string {
   const recorded = readState(cwd).runtime?.dotnet;
   if (typeof recorded === "string" && isAbsolute(recorded) && existsSync(recorded)
       && (dotnetCandidates().includes(recorded) || resolveOnPath("dotnet") === recorded)
-      && parts(runVersion(recorded) ?? "")[0] >= 8) return recorded;
-  return probeDotnet().path ?? "dotnet";
+      && parts(runVersion(recorded, cwd) ?? "")[0] >= 8) return recorded;
+  return rankSDKs(installedPaths().map(path => ({ path, version: runVersion(path, cwd) })))[0]?.path ?? "dotnet";
 }

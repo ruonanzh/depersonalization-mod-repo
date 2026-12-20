@@ -84,23 +84,11 @@ test("finish a legacy room request without mirroring the saved field on the over
   assert.deepEqual(after, before);
 });
 
-test("model locations distinguish edits to a component's model from its own dialogue", () => {
-  const project = tmpdir();
-  const file = "GameModules/Station/Room/Office.txt";
-  const field = "Design.value.components[0]";
-  const errors = ["opaque diagnostic"];
-  const locations = new Map([[errors[0], { code: "NPC_MODEL_MISSING", file, field }]]);
-  const component = { RoleConfigId: 738, OverrideModelName: "", ModelRes: { Key: "" }, dialogue: "“你好”" };
-  const encode = npc => Buffer.from(JSON.stringify({ Design: { value: { components: [npc] } } }));
-  const blockers = (change, prior = errors) => fieldBlockers(prior, errors, project, [{
-    file: join(project, file), previous: encode(component), bytes: encode({ ...component, ...change }),
-  }], locations);
-  assert.deepEqual(blockers({ dialogue: "“再见”" }), []);
-  assert.deepEqual(blockers({ dialogue: "“再见”" }, []), errors);
-  assert.deepEqual(blockers({ RoleConfigId: 739 }), errors);
-  assert.deepEqual(blockers({ OverrideModelName: "missing" }), errors);
-  assert.deepEqual(blockers({ ModelRes: { Key: "missing" } }), errors);
-  assert.deepEqual(blockers({ Model: { _ES3Ref: "0" } }), errors);
+test("unchanged NPC diagnostics follow the same delta rule as other failures", () => {
+  const existing = "NPC_MODEL_MISSING: Office.txt: Design.value.components[0] (RoleConfigId 738)";
+  const changed = existing.replace("738", "739");
+  assert.deepEqual(fieldBlockers([existing], [existing]), []);
+  assert.deepEqual(fieldBlockers([existing], [changed]), [changed]);
 });
 
 test("dialogue saves despite an existing missing NPC model in the same room", async t => {

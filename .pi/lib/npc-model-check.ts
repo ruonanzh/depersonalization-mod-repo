@@ -9,8 +9,7 @@ import { object, parseEs3 } from "./room-design";
 
 type Row = Record<string, unknown>;
 type Sources = { name: string; prefab: string };
-export type ModelLocation = { code: "NPC_MODEL_MISSING"; file: string; field: string };
-export type SceneNpc = { id: number; source: string; file: string; field: string; room: Sources | null };
+export type SceneNpc = { id: number; source: string; room: Sources | null };
 
 // Build 21475384, MOD_Data_Npc.CreateModel, CreateModelByFactory and
 // CreateModelByEditor. The factory tries the character's model name first.
@@ -107,7 +106,7 @@ export class NpcModelIndex {
   }
 
   async check(npcs: SceneNpc[], refs: CharacterReference[], records: Map<string, Sources>,
-    report: { warnings: string[]; errors: string[]; errorLocations?: Map<string, ModelLocation> }, assets: string | undefined, pinyin: PinyinTableState,
+    report: { warnings: string[]; errors: string[] }, assets: string | undefined, pinyin: PinyinTableState,
     signal?: AbortSignal, missingPortraits?: Set<string>) {
     if (!npcs.length) return;
     const targets = new Map(refs.map(ref => [ref.id, ref.target]));
@@ -115,7 +114,7 @@ export class NpcModelIndex {
     const portraitKeys = new Set<string>();
     const known = (names: string[], prefabs: string[]) =>
       names.some(key => this.names.has(key)) || prefabs.some(key => this.prefabs.has(key));
-    for (const { id, source, room, file, field } of npcs) {
+    for (const { id, source, room } of npcs) {
       if (!room) continue;
       const character = records.get(targets.get(id) ?? "");
       if (!character) continue; // The existing character check owns missing/unreadable records.
@@ -134,14 +133,14 @@ export class NpcModelIndex {
         if (fileName) names.push(fileName);
         else uncertain = true;
       }
-      pending.push({ id, source, file, field, names, prefabs, keys, uncertain });
+      pending.push({ id, source, names, prefabs, keys, uncertain });
     }
     const needModels = pending.some(item => item.names.length > 0) ||
       [...portraitKeys].some(key => !this.names.has(key));
     const needPrefabs = pending.some(item => item.prefabs.length > 0);
     if (assets && (needModels || needPrefabs)) await this.readInstalled(assets, needModels, needPrefabs, signal);
     if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, pinyin, signal);
-    for (const { id, source, file, field, names, prefabs, keys, uncertain } of pending) {
+    for (const { id, source, names, prefabs, keys, uncertain } of pending) {
       if (known(names, prefabs)) continue;
       const location = source.replace(/\.RoleConfigId$/, "");
       if (uncertain || (names.length && (!assets || this.incompleteModels)) || (prefabs.length && (!assets || this.incompletePrefabs))) {
@@ -149,7 +148,6 @@ export class NpcModelIndex {
       } else {
         const message = `NPC_MODEL_MISSING: ${location} (RoleConfigId ${id}) has no usable room or character model. Checked ${keys}. Set a room model or reference an existing RoleModel in the character record.`;
         report.errors.push(message);
-        report.errorLocations?.set(message, { code: "NPC_MODEL_MISSING", file, field });
       }
     }
   }

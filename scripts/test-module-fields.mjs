@@ -162,6 +162,16 @@ test("save text and native cover on the module page and roll back a duplicate en
   assert.equal(cover.saved[field("cover")], "native cover");
   introduction.ModuleCoverReference = { ReferenceType: 1009, Key: "native cover" };
   assert.deepEqual(parseEs3(await readFile(join(root, form), "utf8")), actual);
+  // An existing room error must not hide a new collision or appear in the save receipt.
+  actual.Module.value.Stages[0].Rooms.push({ DataKey: "MissingPier", ModuleKey: "Lantern" });
+  await put(root, form, actual);
+  const prior = await readFile(join(root, form));
+  const conflict = await save("duplicate-with-existing-error", "ending/Tide/name", "潮声", "晨光");
+  assert.equal(conflict.result.status, "error");
+  assert.match(conflict.result.message, /distinct endings share the collection title/);
+  assert.doesNotMatch(conflict.result.message, /MissingPier/);
+  assert.deepEqual(await readFile(join(root, form)), prior);
+  assert.equal(await readFile(join(root, room), "utf8"), originalRoom);
   assert.deepEqual(await readFile(wb), originalBook);
 });
 

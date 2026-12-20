@@ -18,8 +18,6 @@ import { isGeneratedRoomTextField, isTextRoomField, planTextRoomFields } from ".
 import { isTraitField, planTraitFields } from "./apply-trait-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
-import type { ModelLocation } from "./npc-model-check";
-import { parseEs3 } from "./es3";
 import { readState } from "./game-paths";
 import { boundProjectParent, isSafeSegment, PROJECT_NAME, projectParent, projectTree, validateProject, type ProjectEntry } from "./native-project";
 import { loadTextParserConfig } from "./native-text-parser";
@@ -125,57 +123,16 @@ async function stageProject(parent: string, lock: string, entries: ProjectEntry[
   return root;
 }
 
-// Match validator locations against exact ES3 tokens, including array elements.
-// Keep file-level diagnostics blocking when the edited file has no narrower location.
-function fieldTokens(bytes: Buffer) {
-  const text = bytes.toString("utf8");
-  const fields = new Map<string, string | undefined>();
-  function record(start: number, end: number, path: readonly (string | number)[]) {
-    const key = path.map((part, i) => typeof part === "number" ? "[" + part + "]" : (i ? "." : "") + part).join("");
-    fields.set(key, fields.has(key) ? undefined : text.slice(start, end));
-  }
-  for (const ascii of [false, true]) {
-    if (parseEs3(text, undefined, undefined, undefined, ascii, undefined,
-      (_key, _pos, start, end, _value, path) => record(start, end, path), record)) break;
-    fields.clear();
-  }
-  return fields;
-}
-
-export function fieldBlockers(before: string[], after: string[], project: string, writes: Write[],
-  locations?: ReadonlyMap<string, ModelLocation>) {
+// Compare errors and unchecked findings separately. Each old occurrence
+// accounts for only one occurrence in the staged project.
+export function fieldBlockers(before: string[], after: string[]) {
   const counts = new Map<string, number>();
   for (const message of before) counts.set(message, (counts.get(message) ?? 0) + 1);
-  const files = writes.map(write => ({ path: relative(project, write.file).replaceAll("\\", "/"), write }));
-  const cache = new Map<Buffer, ReturnType<typeof fieldTokens>>();
-  function tokens(bytes: Buffer) {
-    if (!cache.has(bytes)) cache.set(bytes, fieldTokens(bytes));
-    return cache.get(bytes)!;
-  }
   return after.filter(message => {
     const count = counts.get(message);
     if (!count) return true;
     counts.set(message, count - 1);
-    const location = locations?.get(message);
-    return files.some(({ path, write }) => {
-      if (location) {
-        if (location.file !== path) return false;
-        if (!write.previous) return true;
-        const old = tokens(write.previous), next = tokens(write.bytes);
-        if (!old.get(location.field) || !next.get(location.field)) return true;
-        // A dialogue may belong to the same NPC. Compare only the model inputs.
-        return ["RoleConfigId", "Model", "ModelRes", "OverrideModelName"].some(key => {
-          const field = location.field + "." + key;
-          if (!old.has(field) && !next.has(field)) return false;
-          return old.get(field) === undefined || old.get(field) !== next.get(field);
-        });
-      }
-      if (!message.includes(path)) return false;
-      if (!write.previous || !path.endsWith(".txt") || !message.startsWith(path + ": ")) return true;
-      const field = message.slice(path.length + 2).split(": ", 1)[0];
-      const old = tokens(write.previous).get(field);
-      return old === undefined || old !== tokens(write.bytes).get(field);
-    });
+    return false;
   });
 }
 
@@ -288,10 +245,9 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       if (report.errors.length || report.partial) {
         const priorGaps: string[] = [];
         const prior = await inspect(parent, projectEntries, priorGaps);
-        const project = join(parent, PROJECT_NAME);
-        const errors = fieldBlockers(prior.errors, report.errors, project, plan.writes, report.errorLocations);
+        const errors = fieldBlockers(prior.errors, report.errors);
         if (errors.length) throw new Error(validation + ": " + errors.join("\n"));
-        const unresolved = fieldBlockers(priorGaps, gaps, project, plan.writes);
+        const unresolved = fieldBlockers(priorGaps, gaps);
         if (report.partial && (!gaps.length || unresolved.length))
           throw new Error(validation + ": PARTIAL\n" + (gaps.length ? unresolved : report.warnings).join("\n"));
       }

@@ -9,7 +9,7 @@ import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } fr
 import { eventActionFields, eventActionRoots } from "./native-element-types";
 import { loadEndingLocalization, type EndingLocalization } from "./ending-localization";
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
-import { NpcModelIndex, roomSources, type ModelLocation, type SceneNpc } from "./npc-model-check";
+import { NpcModelIndex, roomSources, type SceneNpc } from "./npc-model-check";
 import { TextCommandChecks } from "./native-text-parser";
 import {
   editorTransliterates,
@@ -38,7 +38,6 @@ export interface ProjectEntry {
 }
 
 interface Report extends PartialFindings {
-  errorLocations?: Map<string, ModelLocation>;
   errors: string[];
   references: (TableReference | PartnerEnding | CharacterReference | MonsterSkillReference)[];
   // Files under the package root, outside Project_Depersonal, that the player
@@ -465,8 +464,7 @@ function collectSceneNpcConfigs(
     const row = object(component);
     if (!row || typeof row.__type !== "string") continue;
     if (row.__type.split(",")[0].trim() !== "MOD_Data_Npc") continue;
-    const field = scenePath + ".components[" + index + "]";
-    const location = source + ": " + field + ".RoleConfigId";
+    const location = source + ": " + scenePath + ".components[" + index + "].RoleConfigId";
     // ES3UserType_MOD_Data_Npc.ReadObject reads RoleConfigId for every component
     // it loads, so a token the game's Int32 reader rejects breaks the load even
     // on the hero, partner and zero branches whose id is not looked up here.
@@ -483,7 +481,7 @@ function collectSceneNpcConfigs(
     }
     // MDJX also uses zero-id components for scenery without a character.
     if (row.IsHeroNpc || row.IsPartner || typeof id !== "number" || !Number.isSafeInteger(id) || id === 0) continue;
-    configs.push({ id, source: location, file: source, field, room: roomSources(row) });
+    configs.push({ id, source: location, room: roomSources(row) });
   }
   for (const [index, child] of array(node.children).entries()) {
     const next = object(child);
@@ -632,10 +630,7 @@ export async function validateProject(
   const tables = new TableChecks();
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
-  if (gaps) {
-    report.unchecked = gaps;
-    report.errorLocations = new Map();
-  }
+  if (gaps) report.unchecked = gaps;
   const textChecks = new TextCommandChecks(root, report);
 
   if (entryMap.get(configDir) !== true) {

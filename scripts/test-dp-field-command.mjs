@@ -95,22 +95,15 @@ test("an explicitly keyed NPC edit leaves the other target and its shared transl
   await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
-test("field validation blocks new findings, repeated findings and unresolved changes in a touched record", async () => {
+test("field validation blocks only new findings, including additional occurrences", async () => {
   const { fieldBlockers } = await import("../.pi/lib/dp-field-page.ts");
-  const project = tmpdir();
-  const writes = [{
-    file: join(project, "Game", "Charator", "900301.txt"),
-    previous: Buffer.from('{"Data":{"value":{"Ids":[123,456],"Type":1}}}'),
-    bytes: Buffer.from('{"Data":{"value":{"Ids":[123,567],"Type":2}}}'),
-  }];
-  const file = "Game/Charator/900301.txt: ";
-  const old = file + "Data.value.Ids[0]: unknown";
-  const touched = file + "Data.value.Ids[1]: unknown";
-  const broad = file + "Data.value: unknown";
-  const unrelated = "Game/Item/1.txt: invalid";
-  const added = "Game/Item/2.txt: invalid";
-  assert.deepEqual(fieldBlockers([old,touched,broad,unrelated], [old,touched,broad,unrelated,added,old], project, writes),
-    [touched,broad,added,old]);
+  const existing = "Game/Charator/900301.txt: unknown";
+  const added = "Game/Charator/900301.txt: different finding";
+  const crossFile = "Room.txt: unknown EndingKey in ModuleForm.txt";
+  assert.deepEqual(fieldBlockers([existing, crossFile], [crossFile, existing]), []);
+  assert.deepEqual(fieldBlockers([existing, existing], [existing]), []);
+  assert.deepEqual(fieldBlockers([existing], [existing, added, existing]), [added, existing]);
+  assert.deepEqual(fieldBlockers([], [added]), [added]);
 });
 
 test("character battle edits preserve unrelated ES3 and reject stale or derived fields", async t => {

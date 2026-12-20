@@ -32,6 +32,7 @@ test("references analyzes fixture assemblies without executing them", async t =>
     public class Box<T> { public T Value; }
     public class Target {
       public int Counter;
+      public int Frequent;
       public int Unused;
       public static int Iteration;
       public int Level {get;set;}
@@ -48,6 +49,10 @@ test("references analyzes fixture assemblies without executing them", async t =>
     public class Consumer {
       public int Unbox(Box<int> box) => box.Value;
       public void Twice(Target t) { t.Counter = 1; t.Counter = 2; }
+      public int Many(Target target, int value) {
+        ${"target.Frequent = value; ".repeat(17)}
+        return value;
+      }
       public int Read(Target t) => t.Counter;
       public ref int ByRef(Target t) => ref t.Counter;
       public void Other(Impostor t) { t.Counter = 5; Impostor.Run(0); }
@@ -80,6 +85,17 @@ test("references analyzes fixture assemblies without executing them", async t =>
     return text;
   }
 
+  await t.test("caller signatures include return type and parameter names in declaration order", () => {
+    assert.match(run("Frequent"), /WRITE System\.Int32 Sample\.Consumer\.Many\(Sample\.Target target, System\.Int32 value\) count=17 /);
+  });
+  await t.test("one group reports all 17 distinct IL positions in order", () => {
+    const text = run("Frequent", { extra: ["--limit", "1"] });
+    assert.match(text, /groups_returned=1, sites_returned=17 /);
+    const positions = text.match(/IL_[0-9A-F]+/g);
+    assert.equal(positions.length, 17, text);
+    assert.deepEqual(positions, [...new Set(positions)].sort());
+    assert.match(text, /count=17 IL_[0-9A-F]+(?:,IL_[0-9A-F]+){16} -> /);
+  });
   await t.test("generic declaring types accept the full name shown by search", () => {
     assert.match(run("Value", { target:"Sample.Box", access:"read" }), /READ .*Consumer\.Unbox/);
   });

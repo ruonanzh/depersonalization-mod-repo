@@ -32,7 +32,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_api",
     label: "Inspect Game API",
-    description: "Inspect managed game code from Mono or HotfixBaseline. Search symbols and string literals, trace static references, and read member signatures, C# or IL without executing game code. All actions support pagination.",
+    description: "Inspect managed game code from Mono or HotfixBaseline. Search symbols and string literals, trace static references with caller signatures and IL offsets, and read member signatures, C# or IL without executing game code. All actions support pagination.",
     promptSnippet: "Inspect game types, signatures, callers, field accesses, C# and IL with the read-only managed assembly probe",
     promptGuidelines: [
       "Use inspect_game_api references to find callers and member accesses. If the caller and IL offsets answer the question, stop there. Use decompile or il only when you need implementation details. Static references can miss reflection and indirect calls. Zero matches do not prove a member is unused.",

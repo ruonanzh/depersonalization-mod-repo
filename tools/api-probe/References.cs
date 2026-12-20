@@ -119,11 +119,11 @@ static class References
         return result;
     }
 
-    static string Parameters(MethodSignature<string> sig) => "(" + string.Join(", ", sig.ParameterTypes) + ")";
-    static string MethodName(string name, MethodSignature<string> sig) =>
-        name + (sig.GenericParameterCount == 0 ? "" : "``" + sig.GenericParameterCount) + Parameters(sig);
+    static string Parameters(IEnumerable<string> parameters) => "(" + string.Join(", ", parameters) + ")";
+    static string MethodName(string name, MethodSignature<string> sig, IEnumerable<string> parameters = null) =>
+        name + (sig.GenericParameterCount == 0 ? "" : "``" + sig.GenericParameterCount) + Parameters(parameters ?? sig.ParameterTypes);
     static string Signature(MethodSignature<string> sig) =>
-        $"{sig.Header.RawValue}:{sig.GenericParameterCount}:{sig.ReturnType}{Parameters(sig)}";
+        $"{sig.Header.RawValue}:{sig.GenericParameterCount}:{sig.ReturnType}{Parameters(sig.ParameterTypes)}";
 
     static string TypeName(MetadataReader md, EntityHandle handle, int depth = 0)
     {
@@ -258,7 +258,17 @@ static class References
                 if (groups == null) continue;
                 var type = TypeName(md, method.GetDeclaringType());
                 var name = md.GetString(method.Name);
-                var caller = type + "." + MethodName(name, method.DecodeSignature(Types.Instance, null));
+                var sig = method.DecodeSignature(Types.Instance, null);
+                var parameters = sig.ParameterTypes.ToArray();
+                foreach (var handle in method.GetParameters())
+                {
+                    var parameter = md.GetParameter(handle);
+                    // Sequence zero describes the return value. Unnamed parameters can have no row.
+                    int sequence = parameter.SequenceNumber;
+                    if (sequence > 0 && sequence <= parameters.Length && !parameter.Name.IsNil)
+                        parameters[sequence - 1] += " " + md.GetString(parameter.Name);
+                }
+                var caller = sig.ReturnType + " " + type + "." + MethodName(name, sig, parameters);
                 // Keep the emitted IL owner and add the source method on C# state machines.
                 int open = type.LastIndexOf("+<", StringComparison.Ordinal), close = type.LastIndexOf(">d__", StringComparison.Ordinal);
                 if (name == "MoveNext" && open >= 0 && close > open + 2)
@@ -266,8 +276,7 @@ static class References
                 else if (name.Contains('<') || type.Contains('<')) caller += " [generated]";
                 foreach (var ((member, kind), offsets) in groups)
                 {
-                    var positions = string.Join(",", offsets.Take(16).Select(i => $"IL_{i:X4}"));
-                    if (offsets.Count > 16) positions += ",...";
+                    var positions = string.Join(",", offsets.Select(i => $"IL_{i:X4}"));
                     rows.Add(($"{kind} {caller} count={offsets.Count} {positions} -> {member.Display}", offsets.Count));
                 }
             }

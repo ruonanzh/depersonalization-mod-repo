@@ -203,10 +203,12 @@ function loadDllTable(source: string | undefined, hotfix: boolean): PinyinTableS
 // Records one unverified result per run: the message names the table path, the
 // reason and the command that rebuilds the table from the installed game.
 export function notePinyinUnavailable(
-  report: { warnings: string[]; partial: boolean },
+  report: { warnings: string[]; partial: boolean; unchecked?: string[] },
   state: PinyinTableState & { ok: false },
+  source?: string,
 ): void {
   report.partial = true;
+  if (source) report.unchecked?.push(source + ": " + state.message);
   if (!report.warnings.includes(state.message)) report.warnings.push(state.message);
 }
 

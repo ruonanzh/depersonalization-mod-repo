@@ -71,7 +71,7 @@ test("the base Wither icon has a PNG preview in both base and project spell repo
 });
 
 for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball and Thunder retain their spell rules and localization"
-  : "spell saves supported fields and rejects invalid icon and load key atomically", async t => {
+  : "spell rejects invalid icons and permits a separate spell with a preexisting load-key error", async t => {
   if (authentic && !workshop) return t.skip("Set DP_INVESTIGATOR_REFERENCE.");
   const cwd = await mkdtemp(join(tmpdir(), "dp-magic-page-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -139,14 +139,16 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon Fireball
   const parent = join(cwd, mod);
   const staticReport = await validateProject(parent, await projectTree(parent));
   assert.ok(staticReport.errors.some(error => /Game\/Magic\/9001\.txt: missing required ES3 load key Data/.test(error)));
-  const badLoad = await save("bad-loading-key", [change("name", values.name, "不应写入")]);
-  assert.equal(badLoad.result.status, "error");
-  assert.match(badLoad.result.message, /Game\/Magic\/9001\.txt: missing required ES3 load key Data/);
   assert.deepEqual(await read(fireball), spellBytes);
   assert.deepEqual(await read(workbook), workbookBytes);
   assert.deepEqual(receipt(await readFile(join(cwd, page), "utf8")).saved, receipt(originalPage).saved);
+  const broken = await read(frost);
+  const edit = await save("other-load-key", [change("name", values.name, "星火")]);
+  assert.equal(edit.result.status, "saved", edit.result.message);
+  assert.deepEqual(await read(frost), broken);
+  assert.equal(receipt(await readFile(join(cwd, page), "utf8")).saved["magic.720401.name"], "星火");
   await put(config, frost, { Data: Buffer.isBuffer(badFrost) ? parseEs3(badFrost.toString()) : badFrost });
-  assert.equal((await save("restore-load-key", [change("name", values.name, values.name)])).result.status, "saved");
+  assert.equal((await save("restore-load-key", [change("name", "星火", values.name)])).result.status, "saved");
   const cli = fileURLToPath(new URL("../tools/list-magic-fields.mjs", import.meta.url));
   const listing = JSON.parse(execFileSync(process.execPath, [cli, join(config, fireball), "", "huoqiushu", "unknown-spell-icon"], { encoding: "utf8" }));
   assert.equal(listing.id, 720401);

@@ -114,3 +114,51 @@ test("Chinese module directories are checked even when ES3 is unverified", { ski
   const match = await check(dir);
   assert.ok(![...match.errors, ...match.warnings].some(e => /ToPinYin|folder names|directory name/.test(e)));
 });
+test("runtime hierarchy checks new, changed and unresolved types on updated builds", () => {
+  const types = new Map([["New", "Intermediate"], ["Intermediate", "MOD.BaseBuffOption"],
+    ["MOD.Buff_RoleAttrOption", "GamePlayEvent.BaseOption"], ["Cycle", "Cycle"]]);
+  const check = tag => slotElementIssue({ __type: tag }, {field:"Funcs", base:"BaseBuffOption"}, "test", "unverified", types);
+  assert.equal(check("New,Project.Scripts.Runtime"), undefined);
+  assert.equal(check("MOD.Buff_RoleAttrOption").checked, true);
+  for (const tag of ["New,Other", "Unknown", "Cycle"]) assert.equal(check(tag).checked, false);
+});
+test("updated assemblies check migrated slots by current field and type metadata", () => {
+  const hierarchy = new Map([
+    ["#BattleSkillEvent.CheckOption.Check", "BattleSkillEvent.BattleSkillBaseCheck"],
+    ["GamePlayEvent.BaseOption", "System.Object"],
+    ["BattleSkillEvent.BattleSkillBaseCheck", "System.Object"],
+  ]);
+  const issues = [];
+  const row = { __type: "BattleSkillEvent.CheckOption", Check: { __type: "GamePlayEvent.BaseOption,Assembly-CSharp" } };
+  const inspect = () => visitRecords({ Data: { value: row } }, "", () => {}, (issue, path) => issues.push([issue.checked, path]), "unverified", hierarchy);
+  inspect();
+  assert.deepEqual(issues, [[true, ".Data.value.Check"]]);
+  hierarchy.set("#BattleSkillEvent.CheckOption.Check", "Other.Check");
+  inspect();
+  assert.deepEqual(issues[1], [false, ".Data.value.Check"]);
+});
+test("cold probe reads current field types and invalidates changed runtime metadata", async t => {
+  const { execFileSync } = await import("node:child_process");
+  const { cpSync } = await import("node:fs");
+  const { runtimeHierarchy } = await jiti.import("../.pi/lib/runtime-hierarchy.ts");
+  let major;
+  try { major = parseInt(execFileSync("dotnet", ["--version"], { encoding: "utf8" }), 10); } catch {}
+  if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
+  const root = mkdtempSync(join(tmpdir(), "dp-runtime-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const probe = join(root, "tools", "api-probe");
+  cpSync(new URL("../tools/api-probe", import.meta.url), probe, { recursive: true, filter: p => !/[\\/](bin|obj)$/.test(p) });
+  const dir = join(root, "fixture");
+  mkdirSync(dir);
+  const framework = "net" + major + ".0";
+  writeFileSync(join(dir, "Fixture.csproj"), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>' + framework + '</TargetFramework></PropertyGroup></Project>');
+  for (const base of ["BaseBuffOption", "BaseBuffCheck"]) {
+    writeFileSync(join(dir, "Types.cs"), "namespace MOD; public class " + base + " {} public class Option : " + base + " { public " + base + " Child; }");
+    execFileSync("dotnet", ["build", dir, "-c", "Release", "-p:RestoreSources=" + join(probe, "lib")]);
+    cpSync(join(dir, "bin", "Release", framework, "Fixture.dll"), join(dir, "Project.Scripts.Runtime.dll.bytes"));
+    const rows = runtimeHierarchy(dir, root);
+    assert.equal(rows?.get("MOD.Option"), "MOD." + base);
+    assert.equal(rows?.get("#MOD.Option.Child"), "MOD." + base);
+    assert.equal(rows, runtimeHierarchy(dir, root));
+  }
+});

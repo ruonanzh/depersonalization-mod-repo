@@ -1,3 +1,4 @@
+import { unchecked, type PartialFindings } from "./unchecked-finding";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { EndingLocalization } from "./ending-localization";
@@ -10,6 +11,7 @@ import type { ReaderBuild } from "./game-build";
 import { readerChildFields } from "./native-reader-fields";
 import {
   actionSlotReader,
+  baseName,
   declaredElementTypes,
   eventActionFields,
   nestedCheckListSchemas,
@@ -31,7 +33,7 @@ import {
 } from "./pinyin";
 
 type Row = Record<string, unknown>;
-type Findings = { errors: string[]; warnings: string[]; partial: boolean };
+type Findings = PartialFindings & { errors: string[] };
 type EndingIndex = Map<string, string>;
 // One ModuleForm.txt as GetRecordSign reads it. "absent" means the file has no
 // ModuleRecord key, so the next source is read; "unreadable" means the file or
@@ -79,12 +81,22 @@ function rows(value: unknown): Row[] {
   return Array.isArray(value) ? value.map(object).filter((v): v is Row => !!v) : [];
 }
 
+function fieldMatches(type: string, slot: ElementSlot & { shape?: string }) {
+  const base = baseName(slot.base);
+  const list = "System.Collections.Generic.List<" + base + ">";
+  if (slot.read === "single") return type === base;
+  if (slot.shape === "nested") return type === "System.Collections.Generic.List<" + list + ">";
+  if (slot.shape === "dictionary") return type.startsWith("System.Collections.Generic.Dictionary<") && type.endsWith(", " + list + ">");
+  return type === list;
+}
+
 export function visitRecords(
   value: unknown,
   path: string,
   visit: (row: Row, path: string) => void,
   onSlotIssue?: (issue: SlotIssue, path: string) => void,
   build: ReaderBuild = "legacy",
+  hierarchy?: ReadonlyMap<string, string>,
 ) {
   function walk(value: unknown, path: string, declaredType?: string) {
     if (!value || typeof value !== "object") return;
@@ -112,13 +124,33 @@ export function visitRecords(
     // Lists this row type's own reader reads as List<BaseBuffCheck> or
     // List<BattleSkillBaseCheck>, keyed the same way.
     const nestedCheck = rowType ? nestedCheckListSchemas.get(rowType) : undefined;
-    const extra = rowType && build === "27439983" ? additionalSlots.get(rowType) : undefined;
+    const extra = rowType && (build === "27439983" || hierarchy) ? additionalSlots.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
       const field = extra?.get(key);
+      if (hierarchy && rowType && child != null) {
+        const entry = actionFields?.find(item => item[0] === key && item[3] === 1);
+        const known = field ?? schema?.slots.find(item => item.field === key)
+          ?? nested?.slots.find(item => item.field === key) ?? nestedCheck?.slots.find(item => item.field === key)
+          ?? (entry && { field: key, base: "BaseOption" as const, read: entry[2] ? "list" as const : "single" as const });
+        if (known) {
+          let owner: string | undefined = rowType;
+          const seen = new Set<string>();
+          while (owner && !seen.has(owner) && !hierarchy.has("#" + owner + "." + key)) {
+            seen.add(owner);
+            owner = hierarchy.get(owner);
+          }
+          const actual = owner && hierarchy.get("#" + owner + "." + key);
+          if (!actual || !fieldMatches(actual, known)) {
+            onSlotIssue?.({ checked: false, message: "Could not verify the current field type of " + rowType + "." + key + "." }, path + "." + key);
+            walk(child, path + "." + key);
+            continue;
+          }
+        }
+      }
       if (field) {
         const method = actionSlotReader(rowType!);
         const inspect = (item: unknown, location: string) => {
-          const issue = slotElementIssue(item, field, method, build);
+          const issue = slotElementIssue(item, field, method, build, hierarchy);
           if (issue) onSlotIssue?.(issue, location);
           walk(item, location);
         };
@@ -146,7 +178,7 @@ export function visitRecords(
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
             const location = path + "." + key + "[" + i + "]";
-            const issue = slotElementIssue(element, slot, schema!.method, build);
+            const issue = slotElementIssue(element, slot, schema!.method, build, hierarchy);
             if (issue) onSlotIssue?.(issue, location);
             walk(element, location);
           });
@@ -167,11 +199,11 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (action[2] && Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, actionSlot, method, build);
+            const issue = slotElementIssue(element, actionSlot, method, build, hierarchy);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         } else if (!action[2] && child && typeof child === "object" && !Array.isArray(child)) {
-          const issue = slotElementIssue(child, actionSlot, method, build);
+          const issue = slotElementIssue(child, actionSlot, method, build, hierarchy);
           if (issue) onSlotIssue?.(issue, path + "." + key);
         }
       }
@@ -188,7 +220,7 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, nestedSlot, nested.method, build);
+            const issue = slotElementIssue(element, nestedSlot, nested.method, build, hierarchy);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         }
@@ -204,7 +236,7 @@ export function visitRecords(
         if (shape) onSlotIssue?.(shape, path + "." + key);
         if (Array.isArray(child)) {
           child.forEach((element, i) => {
-            const issue = slotElementIssue(element, checkSlot, nestedCheck.method, build);
+            const issue = slotElementIssue(element, checkSlot, nestedCheck.method, build, hierarchy);
             if (issue) onSlotIssue?.(issue, path + "." + key + "[" + i + "]");
           });
         }
@@ -539,15 +571,13 @@ export class TableChecks {
       }
       const unreadable = unreadableFile.get(id);
       if (incomplete) {
-        report.partial = true;
         for (const ref of refs)
-          report.warnings.push(ref.source + ": could not verify character config " + id + " because the installed game's Game/Charator records could not be read.");
+          unchecked(report, ref.source + ": could not verify character config " + id + " because the installed game's Game/Charator records could not be read.");
         continue;
       }
       if (unreadable) {
-        report.partial = true;
         for (const ref of refs)
-          report.warnings.push(ref.source + ": could not verify character config " + id + " because " + unreadable + " could not be read as a character record.");
+          unchecked(report, ref.source + ": could not verify character config " + id + " because " + unreadable + " could not be read as a character record.");
         continue;
       }
       // A record whose CharacterId matches but whose file name does not still
@@ -641,15 +671,13 @@ export class TableChecks {
         continue;
       }
       if (incomplete) {
-        report.partial = true;
         for (const ref of refs)
-          report.warnings.push(ref.source + ": could not verify monster battle skill " + id + " because the installed game's Game/MonsterBattleSkill records could not be read.");
+          unchecked(report, ref.source + ": could not verify monster battle skill " + id + " because the installed game's Game/MonsterBattleSkill records could not be read.");
         continue;
       }
       if (unreadable.length) {
-        report.partial = true;
         for (const ref of refs)
-          report.warnings.push(ref.source + ": could not verify monster battle skill " + id + " because " + unreadable[0] + " could not be read as a battle skill record.");
+          unchecked(report, ref.source + ": could not verify monster battle skill " + id + " because " + unreadable[0] + " could not be read as a battle skill record.");
         continue;
       }
       for (const ref of refs)
@@ -699,8 +727,7 @@ export class TableChecks {
         if (ref.target) continue;
         const diagnostic = ref.source + ": " + table + " ID " + ref.id;
         if (incomplete) {
-          report.partial = true;
-          report.warnings.push(this.withNotes(ref.source, diagnostic + " could not be verified against the project and installed game."));
+          unchecked(report, this.withNotes(ref.source, diagnostic + " could not be verified against the project and installed game."));
         } else report.errors.push(this.withNotes(ref.source, diagnostic + " was not found in this project or the original Game/" + table + " records."));
       }
     }
@@ -814,16 +841,13 @@ export class TableChecks {
       }
       if (ref.target) continue;
       if (unconfirmed) {
-        report.partial = true;
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read. The project has ending key " + JSON.stringify(ref.endingKey) + " in " + unconfirmed + ", but GetRecordSign reads the installed game first, so this ending stays unconfirmed.");
+        unchecked(report, ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read. The project has ending key " + JSON.stringify(ref.endingKey) + " in " + unconfirmed + ", but GetRecordSign reads the installed game first, so this ending stays unconfirmed.");
       } else if (unreadable) {
-        report.partial = true;
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
+        unchecked(report, ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
       } else if (folderName === undefined && !table) {
-        if (!pinyin.ok) notePinyinUnavailable(report, pinyin);
+        if (!pinyin.ok) notePinyinUnavailable(report, pinyin, ref.source);
       } else if (!complete) {
-        report.partial = true;
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
+        unchecked(report, ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
       } else if (recordWithoutEnding) {
         report.errors.push(ref.source + ": no ending key " + JSON.stringify(ref.endingKey) + " in ModuleRecord.value.EndingConfig of " + recordWithoutEnding + " (module key " + JSON.stringify(ref.moduleKey) + "). PartnerLibraryData.Init keeps only this module record, so the experience is dropped.");
       } else if (recordedElsewhere) {
@@ -831,8 +855,7 @@ export class TableChecks {
       } else if (folderName === undefined) {
         const character = table ? unconvertibleCharacter(table, ref.moduleKey) : undefined;
         const codePoint = character ? " (U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + ")" : "";
-        report.partial = true;
-        report.warnings.push(ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey), and the game's pinyin converter has no entry for " + JSON.stringify(character ?? ref.moduleKey) + codePoint + ", so the folder name cannot be computed.");
+        unchecked(report, ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey), and the game's pinyin converter has no entry for " + JSON.stringify(character ?? ref.moduleKey) + codePoint + ", so the folder name cannot be computed.");
       } else {
         report.errors.push(ref.source + ": no module record for module key " + JSON.stringify(ref.moduleKey) + " in " + searched.join(" or ") + ". GetRecordSign reads the installed game and then the project, and neither has a ModuleRecord for this key, so the experience is dropped.");
       }

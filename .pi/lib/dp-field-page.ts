@@ -18,6 +18,7 @@ import { isGeneratedRoomTextField, isTextRoomField, planTextRoomFields } from ".
 import { isTraitField, planTraitFields } from "./apply-trait-fields";
 import { applyWrites, type Write } from "./copy-room";
 import { readEndingWorkbook } from "./ending-xlsx";
+import { parseEs3 } from "./es3";
 import { readState } from "./game-paths";
 import { boundProjectParent, isSafeSegment, PROJECT_NAME, projectParent, projectTree, validateProject, type ProjectEntry } from "./native-project";
 import { loadTextParserConfig } from "./native-text-parser";
@@ -123,6 +124,43 @@ async function stageProject(parent: string, lock: string, entries: ProjectEntry[
   return root;
 }
 
+// Match validator locations against exact ES3 tokens, including array elements.
+// Keep file-level diagnostics blocking when the edited file has no narrower location.
+function fieldTokens(bytes: Buffer) {
+  const text = bytes.toString("utf8");
+  const fields = new Map<string, string | undefined>();
+  function record(start: number, end: number, path: readonly (string | number)[]) {
+    const key = path.map((part, i) => typeof part === "number" ? "[" + part + "]" : (i ? "." : "") + part).join("");
+    fields.set(key, fields.has(key) ? undefined : text.slice(start, end));
+  }
+  if (!parseEs3(text, undefined, undefined, undefined, false, undefined,
+    (_key, _pos, start, end, _value, path) => record(start, end, path), record)) fields.clear();
+  return fields;
+}
+
+export function fieldBlockers(before: string[], after: string[], project: string, writes: Write[]) {
+  const counts = new Map<string, number>();
+  for (const message of before) counts.set(message, (counts.get(message) ?? 0) + 1);
+  const files = writes.map(write => ({ path: relative(project, write.file).replaceAll("\\", "/"), write }));
+  const cache = new Map<Buffer, ReturnType<typeof fieldTokens>>();
+  function token(bytes: Buffer, key: string) {
+    if (!cache.has(bytes)) cache.set(bytes, fieldTokens(bytes));
+    return cache.get(bytes)!.get(key);
+  }
+  return after.filter(message => {
+    const count = counts.get(message);
+    if (!count) return true;
+    counts.set(message, count - 1);
+    return files.some(({path, write}) => {
+      if (!message.includes(path)) return false;
+      if (!write.previous || !path.endsWith(".txt") || !message.startsWith(path + ": ")) return true;
+      const field = message.slice(path.length + 2).split(": ", 1)[0];
+      const old = token(write.previous, field);
+      return old === undefined || old !== token(write.bytes, field);
+    });
+  });
+}
+
 export async function applyFieldPage(cwd: string, entries: readonly unknown[], args: string) {
   const [, pagePath, id] = /^(.+?)\s+(\S+)$/u.exec(args.trim()) ?? [];
   const [, modName, pageName] = pagePattern.exec(pagePath ?? "") ?? [];
@@ -224,12 +262,21 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
             `${kind.toUpperCase()}_VALIDATION_FAILED: Profile localization does not round-trip.`);
         }
       }
-      const report = await validateProject(lock, await projectTree(lock), undefined,
-        game?.ok ? game.streamingAssets : undefined, game?.ok ? game.managedDir : undefined);
-      if (report.errors.length)
-        throw new Error(validation + ": " + report.errors.join("\n"));
-      if (report.partial)
-        throw new Error(validation + ": PARTIAL\n" + report.warnings.join("\n"));
+      const inspect = (dir: string, entries: ProjectEntry[], gaps: string[]) =>
+        validateProject(dir, entries, undefined, game?.ok ? game.streamingAssets : undefined,
+          game?.ok ? game.managedDir : undefined, undefined, gaps);
+      const gaps: string[] = [];
+      const report = await inspect(lock, await projectTree(lock), gaps);
+      if (report.errors.length || report.partial) {
+        const priorGaps: string[] = [];
+        const prior = await inspect(parent, projectEntries, priorGaps);
+        const project = join(parent, PROJECT_NAME);
+        const errors = fieldBlockers(prior.errors, report.errors, project, plan.writes);
+        if (errors.length) throw new Error(validation + ": " + errors.join("\n"));
+        const unresolved = fieldBlockers(priorGaps, gaps, project, plan.writes);
+        if (report.partial && (!gaps.length || unresolved.length))
+          throw new Error(validation + ": PARTIAL\n" + (gaps.length ? unresolved : report.warnings).join("\n"));
+      }
       const updated = Object.fromEntries(plan.changes.map(change => [change.field, change.after]));
       const staleField = "stale" in plan && plan.stale ? firstField : undefined;
       if (state.legacyPage !== undefined)

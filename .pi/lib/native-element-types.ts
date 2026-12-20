@@ -1603,7 +1603,7 @@ export function splitTypeName(typeText: string): { name: string; assembly: strin
   return { name, assembly };
 }
 
-function baseName(base: ElementBase): string {
+export function baseName(base: ElementBase): string {
   switch (base) {
     case "BaseOption":
       return "GamePlayEvent.BaseOption";
@@ -1678,11 +1678,29 @@ export function slotShapeIssue(value: unknown, slot: ElementSlot, method: string
 const projectAssemblies = new Set([...checkedAssemblies, "Project.Scripts.Runtime",
   "Project.Data.Runtime", "Project.ES3.Generated", "Project.Plugins"]);
 
+const runtimeBases = new Map<string, ElementBase>();
+for (const base of ["BaseOption", "BaseBranchCheck", "BaseBuffOption", "BattleSkillBaseOption",
+  "BaseBuffCheck", "BattleSkillBaseCheck", "BaseTraitOption", "BaseTraitCheck", "ItemBaseOption"] as const)
+  runtimeBases.set(baseName(base), base);
+
+function runtimeBase(name: string, hierarchy?: ReadonlyMap<string, string>): ElementBase | undefined {
+  if (!hierarchy?.has(name) || name.startsWith("#")) return;
+  const seen = new Set<string>();
+  while (name && !seen.has(name)) {
+    const base = runtimeBases.get(name);
+    if (base) return base;
+    seen.add(name);
+    name = hierarchy.get(name) ?? "";
+  }
+  return undefined;
+}
+
 export function slotElementIssue(
   element: unknown,
   slot: ElementSlot,
   method: string,
   build: ReaderBuild = "legacy",
+  hierarchy?: ReadonlyMap<string, string>,
 ): SlotIssue | undefined {
   const expected = baseName(slot.base);
   const slotText =
@@ -1712,8 +1730,8 @@ export function slotElementIssue(
   const { name, assembly } = splitTypeName(typeText);
   if (build !== "legacy") {
     const source = assembly.split(",")[0].trim();
-    const base = addedTypes.get(name) ?? declaredTypes.get(name)?.base;
-    if (build === "unverified" || (source && !projectAssemblies.has(source)) ||
+    const base = build === "unverified" ? runtimeBase(name, hierarchy) : addedTypes.get(name) ?? declaredTypes.get(name)?.base;
+    if ((source && !projectAssemblies.has(source)) ||
         !base || name === "GamePlayEvent.Drop.AddAllItemOption") {
       return { checked: false, message: `Element type ${JSON.stringify(typeText)} could not be verified against this build. ${slotText}. Expected ${expected}.` };
     }

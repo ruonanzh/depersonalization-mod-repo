@@ -1,5 +1,7 @@
+import { unchecked, type PartialFindings } from "./unchecked-finding";
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { runtimeHierarchy } from "./runtime-hierarchy";
 import { readerBuild, type ReaderBuild } from "./game-build";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
@@ -35,17 +37,15 @@ export interface ProjectEntry {
   directory: boolean;
 }
 
-interface Report {
+interface Report extends PartialFindings {
   errors: string[];
-  warnings: string[];
-  partial: boolean;
   references: (TableReference | PartnerEnding | CharacterReference | MonsterSkillReference)[];
   // Files under the package root, outside Project_Depersonal, that the player
   // loads for this project. Installation copies these beside the project.
   packageFiles: string[];
 }
 
-type FileFindings = Pick<Report, "errors" | "warnings" | "partial">;
+type FileFindings = PartialFindings & { errors: string[] };
 
 async function statIfPresent(path: string) {
   try {
@@ -182,8 +182,7 @@ function parseFileEs3(text: string, path: string, report: FileFindings, build: R
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
   } else if (!es3) {
-    report.warnings.push(`Could not inspect the ES3 keys in ${path}.`);
-    report.partial = true;
+    unchecked(report, `Could not inspect the ES3 keys in ${path}.`);
   }
   return { es3, raw: fieldText(text, properties) };
 }
@@ -237,8 +236,7 @@ function slotFinding(report: FileFindings, path: string, field: string, issue: {
   const location = path + ": " + field.slice(1);
   if (issue.checked) report.errors.push(location + ": " + issue.message);
   else {
-    report.partial = true;
-    report.warnings.push(location + ": " + issue.message);
+    unchecked(report, location + ": " + issue.message);
   }
 }
 
@@ -247,6 +245,7 @@ function slotFinding(report: FileFindings, path: string, field: string, issue: {
 export function checkEs3File(path: string, text: string, gameManagedDir?: string): FileFindings {
   const report: FileFindings = { errors: [], warnings: [], partial: false };
   const build = readerBuild(gameManagedDir);
+  const hierarchy = build === "unverified" ? runtimeHierarchy(gameManagedDir) : undefined;
   const { es3, raw } = parseFileEs3(text, path, report, build);
   if (!es3) return report;
   const configPath = path.slice(configDir.length + 1);
@@ -256,7 +255,7 @@ export function checkEs3File(path: string, text: string, gameManagedDir?: string
   if (/^GameModules\/[^/]+\/Room\/[^/]+\.txt$/.test(configPath)) checkRoomRecord(es3, path, report);
   if (/^GameModules\/[^/]+\/ModuleForm\.txt$/.test(configPath)) moduleRecordKey(es3, path, report, build);
   const loaded = table ? new TableChecks().inspectTable(table[1], path, es3, report, raw) : es3;
-  if (loaded) visitRecords(loaded, "", () => {}, (issue, field) => slotFinding(report, path, field, issue), build);
+  if (loaded) visitRecords(loaded, "", () => {}, (issue, field) => slotFinding(report, path, field, issue), build, hierarchy);
   return report;
 }
 
@@ -565,8 +564,7 @@ async function checkItemIconRegistrations(
       if (!/\.png$/i.test(ext)) continue;
       const rowNormalized = packageRelative(rowPath);
       if (rowNormalized === undefined) {
-        report.partial = true;
-        report.warnings.push(
+        unchecked(report,
           `${file}: could not verify that the registered item icon ${JSON.stringify(key)} has a PNG file, ` +
           `because the registration's Path ${JSON.stringify(rowPath)} leaves the project. ` +
           `The checked registration is ${resourceRegistry} ${location}.`,
@@ -619,6 +617,7 @@ export async function validateProject(
   gameAssets?: string,
   gameManagedDir?: string,
   missingPortraits?: Set<string>,
+  gaps?: string[],
 ): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
@@ -627,9 +626,11 @@ export async function validateProject(
   // reported once, when a check needs it.
   const pinyin = await loadPinyinTable(gameManagedDir);
   const build = readerBuild(gameManagedDir);
+  const hierarchy = build === "unverified" ? runtimeHierarchy(gameManagedDir) : undefined;
   const tables = new TableChecks();
   tables.registerModuleDir(modulesDir);
   const report: Report = { errors: [], warnings: [], partial: false, references: [], packageFiles: [] };
+  if (gaps) report.unchecked = gaps;
   const textChecks = new TextCommandChecks(root, report);
 
   if (entryMap.get(configDir) !== true) {
@@ -687,7 +688,7 @@ export async function validateProject(
         actions.push({ row, source: location });
         moduleActions.set(folder, actions);
       }
-    }, (issue, field) => slotFinding(report, path, field, issue), build);
+    }, (issue, field) => slotFinding(report, path, field, issue), build, hierarchy);
     if (loaded && folder) {
       // MODHelper.LoadRoom loads Design always, Art/BattleRoot/Light when the key
       // exists, and PathFind only for ExploreRoomConfig rooms. Components hang
@@ -770,13 +771,12 @@ export async function validateProject(
       // key that starts with a CJK ideograph. GetRecordSign reads the same name, so
       // a folder under another name never answers a lookup.
       if (!pinyin.ok) {
-        notePinyinUnavailable(report, pinyin);
+        notePinyinUnavailable(report, pinyin, formPath);
       } else {
         const expectedFolder = toPinYin(pinyin.first, moduleKey);
         if (expectedFolder === undefined) {
           const character = unconvertibleCharacter(pinyin.first, moduleKey);
-          report.partial = true;
-          report.warnings.push(
+          unchecked(report,
             `${formPath}: could not verify that the folder is named after ToPinYin(moduleKey) because the game's pinyin converter has no entry for ${JSON.stringify(character ?? moduleKey)}.`,
           );
         } else if (expectedFolder !== folder) {
@@ -837,8 +837,7 @@ export async function validateProject(
         }
         const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
         if (foreign) {
-          report.partial = true;
-          report.warnings.push(
+          unchecked(report,
             source + ": could not verify that " + label + " " + JSON.stringify(key) +
             " has a room file, because its registration names module " + JSON.stringify(foreign) +
             "; this check did not read that module's room files.",
@@ -848,13 +847,12 @@ export async function validateProject(
         let fileName: string | undefined = key;
         if (editorTransliterates(key)) {
           if (!pinyin.ok) {
-            notePinyinUnavailable(report, pinyin);
+            notePinyinUnavailable(report, pinyin, source);
             continue;
           }
           fileName = toPinYin(pinyin.first, key);
           if (fileName === undefined) {
-            report.partial = true;
-            report.warnings.push(
+            unchecked(report,
               source + ": could not verify that " + label + " " + JSON.stringify(key) +
               " has a room file, because the game's pinyin converter has no entry for " +
               JSON.stringify(unconvertibleCharacter(pinyin.first, key) ?? key) + ".",
@@ -895,8 +893,7 @@ export async function validateProject(
       // stays unverified instead of being reported missing here.
       const foreign = [...owners].find((owner) => owner && owner !== moduleKey);
       if (foreign) {
-        report.partial = true;
-        report.warnings.push(
+        unchecked(report,
           `${formPath}: could not verify room reference ${JSON.stringify(key)} because its registration names module ${JSON.stringify(foreign)}; this check did not read that module's room files.`,
         );
         continue;
@@ -907,7 +904,10 @@ export async function validateProject(
       }
     }
   }
-  if (unverifiedEndingFiles.size) report.partial = true;
+  if (unverifiedEndingFiles.size) {
+    report.partial = true;
+    gaps?.push(...unverifiedEndingFiles);
+  }
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
   await tables.resolve(gameAssets, report, pinyin, signal);
   models.addRegistry(registry, opaqueRegistry);

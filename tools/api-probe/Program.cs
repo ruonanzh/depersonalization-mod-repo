@@ -29,6 +29,28 @@ static class ApiProbe
     {
         // Windows：.NET 默认按控制台代码页（GBK/CP437）写 stdout，而调用方按 UTF-8 解码 → 非 ASCII 会乱码。
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
+        if (args.Length == 2 && args[0] == "--runtime-hierarchy")
+        {
+            var rows = new Dictionary<string,string>();
+            foreach (var file in new[] { "Project.Scripts.Runtime.dll.bytes", "Project.Data.Runtime.dll.bytes", "aot_meta/Project.Plugins.dll.bytes" })
+            {
+                var path = Path.Combine(args[1], file);
+                if (!File.Exists(path)) continue;
+                using var pe = new PEFile(path);
+                var resolver = new UniversalAssemblyResolver(path, false, pe.Metadata.DetectTargetFrameworkId());
+                resolver.AddSearchDirectory(args[1]);
+                var dc = new CSharpDecompiler(pe, resolver, new DecompilerSettings());
+                foreach (var type in dc.TypeSystem.MainModule.TypeDefinitions)
+                {
+                    var parent = type.DirectBaseTypes.FirstOrDefault(b => b.Kind != TypeKind.Interface);
+                    if (!rows.TryAdd(type.FullName, parent?.FullName ?? "")) rows[type.FullName] = "";
+                    foreach (var field in type.Fields)
+                        rows["#" + type.FullName + "." + field.Name] = TypeName(field.Type);
+                }
+            }
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(rows));
+            return 0;
+        }
         var opt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
         // 有值的 flag（其余视为开关：目前没有）；与 S6 一致：末尾缺值不再默默当 "true"。

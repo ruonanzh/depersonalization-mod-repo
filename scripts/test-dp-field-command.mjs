@@ -95,6 +95,24 @@ test("an explicitly keyed NPC edit leaves the other target and its shared transl
   await assert.rejects(planProfileFields(parent, paths, [edits[0]], "npc"), /NPC_FIELD_CONFLICT/);
 });
 
+test("field validation blocks new findings, repeated findings and unresolved changes in a touched record", async () => {
+  const { fieldBlockers } = await import("../.pi/lib/dp-field-page.ts");
+  const project = tmpdir();
+  const writes = [{
+    file: join(project, "Game", "Charator", "900301.txt"),
+    previous: Buffer.from('{"Data":{"value":{"Ids":[123,456],"Type":1}}}'),
+    bytes: Buffer.from('{"Data":{"value":{"Ids":[123,567],"Type":2}}}'),
+  }];
+  const file = "Game/Charator/900301.txt: ";
+  const old = file + "Data.value.Ids[0]: unknown";
+  const touched = file + "Data.value.Ids[1]: unknown";
+  const broad = file + "Data.value: unknown";
+  const unrelated = "Game/Item/1.txt: invalid";
+  const added = "Game/Item/2.txt: invalid";
+  assert.deepEqual(fieldBlockers([old,touched,broad,unrelated], [old,touched,broad,unrelated,added,old], project, writes),
+    [touched,broad,added,old]);
+});
+
 test("character battle edits preserve unrelated ES3 and reject stale or derived fields", async t => {
   const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
   const cwd = await mkdtemp(join(tmpdir(), "dp-character-battle-"));
@@ -144,6 +162,7 @@ test("character battle edits preserve unrelated ES3 and reject stale or derived 
   await mkdir(table, {recursive:true});
   for (const Id of [41,42,43]) await writeFile(join(table,Id+".txt"), JSON.stringify({Data:{value:{
     __type:"MOD.BattleSkillTableData,Assembly-CSharp",Id,Name:{InputText:"skill"+Id},IsCover:false,TargetSelectDatas:[{TargetType:Id===41?3:2} ]}}}));
+  await writeFile(join(dirname(file),"900302.txt"), "unreadable");
   const pref = "ai.0.preference";
   assert.equal((await save(change(pref,"1","2"))).result.status,"error"); // all enemies
   for (const args of [["ai.mode","fixed","priority"],["ai.reserve","false","true"],["ai.0.priority","9","15"],
@@ -474,30 +493,26 @@ test("the local page command commits validated NPC text and receipts without rew
 
   const request2 = { id: "invalid-project", changes: [{ ...description, expectedValue: "", newValue: " \t " }] };
   await save({ version: 1, saved: saved.saved, request: request2 });
-  const workbookBytes = await readFile(workbook);
   const validItem = path("Game/Item/906001.txt");
   const itemBytes = await readFile(validItem);
   await writeFile(validItem, '{"Data":{"value":{"broken": "quote"text"}}}');
   await run(request2.id);
   const invalid = await parse();
   assert.equal(invalid.request, undefined);
-  assert.equal(invalid.result.status, "error");
-  assert.match(invalid.result.message, /VALIDATION_FAILED/);
-  assert.equal(await readFile(character, "utf8"), patched);
-  assert.deepEqual(await readFile(workbook), workbookBytes);
+  assert.equal(invalid.result.status, "saved");
+  assert.deepEqual(await readFile(validItem,"utf8"), '{"Data":{"value":{"broken": "quote"text"}}}');
 
   await writeFile(validItem, itemBytes);
   const opaque = path("Game/Charator/900302.txt");
   await writeFile(opaque, "unrecognized ES3 test bytes");
-  await save({ version: 1, saved: saved.saved, request: { ...request2, id: "partial" } });
+  await save({ version: 1, saved: saved.saved, request: { id: "partial", changes: [{...description, expectedValue:" \t ",newValue:""}] } });
   await run("partial");
   const partial = await parse();
-  assert.equal(partial.result.status, "error");
-  assert.match(partial.result.message, /VALIDATION_FAILED.*partial/is);
+  assert.equal(partial.result.status, "saved");
   assert.equal(partial.result.id, "partial");
   assert.equal(partial.request, undefined);
   assert.equal(await readFile(character, "utf8"), patched);
-  assert.deepEqual(await readFile(workbook), workbookBytes);
+  assert.equal(await readFile(opaque,"utf8"), "unrecognized ES3 test bytes");
   await rm(opaque);
 
   await save({ version: 1, saved: saved.saved, request: { ...request2, id: "retry" } });

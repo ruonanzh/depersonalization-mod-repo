@@ -43,7 +43,17 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 查模块或房间时，用 `inspect_game_data` 的 `samples` 列 `ModuleForm.txt` 路径。`query` 筛路径。要找某种字段、房间类型或动作，在 `Source` 加返回路径指向的模块内用 `grep`，再用 `read` 读命中附近的记录。模块样例来自原版 `GameModules/` 或游戏随包工程。
 
-查表记录时，从 SKILL 给出的表里选与需求相关的表，用 `ids` 查文件名，用 `record` 读实际字段。`ids` 的 `query` 筛文件名。按游戏里的显示名或字段找记录时，用 `grep` 搜该表目录，再读命中项。按玩家意图选表时，见[原生内容表及加载范围](references/native-data.md)。
+查原版表记录时，使用 `inspect_game_data`。按玩家意图选表时，见[原生内容表及加载范围](references/native-data.md)。
+
+| 要查什么 | 调用方式 |
+|---|---|
+| 表名或记录文件名 | 用 `tables` 或 `ids`，用 `query` 筛名称。 |
+| 显示名、资源键或原文片段 | 用 `search` 的 `query`。 |
+| 指定字段 | 用 `search` 的 `field`，按完整字段名匹配。 |
+| 哪些记录的字段等于指定值 | 用 `search` 的 `field` 和 `value`，保留值的原始类型。 |
+| 一条记录的完整内容 | 用 `record`，传 `table` 和 `id`，不传 `limit`。 |
+
+查单条记录时，`search` 和 `record` 都传 `table` 和 `id`。查整张表时，传 `table`，不传 `id`。查全部原版表时，不传 `table` 和 `id`。对照返回的 `Path` 和行号区分同名字段。调用示例见[查找原版字段与引用](../../../docs/native-projects.md#查找原版字段与引用)。
 
 确认字段怎样生效、某类数据能否从模组加载，或样例写法不一致时，用 `inspect_game_api` 查游戏的 `Managed/Assembly-CSharp.dll`。从原件中的类型名入手，用 `members` 找方法，再用 `decompile` 读实际加载数据或执行动作的方法。
 

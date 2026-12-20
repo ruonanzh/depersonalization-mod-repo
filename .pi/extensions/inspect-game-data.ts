@@ -18,22 +18,22 @@ export default function (pi: ExtensionAPI) {
       "Use inspect_game_data with action=tables or ids to find original table and record names. Use action=record for exact fields and raw values.",
       "Use inspect_game_data with action=samples to find shipped module paths. When reading ES3, preserve its raw text and unknown fields.",
       "Use inspect_game_data action=search with query to find text, IDs, resource keys, or paths across original game tables. Use field to find an exact field name. Add value to find records with a specific field value.",
-      "When using inspect_game_data action=search, pass table whenever the table is known or requested. Pass both table and id for a specific record. Omit table only for cross-table searches. An unrestricted search scans all original game tables.",
+      "Use inspect_game_data action=search to search original game records. To search one record, pass both table and id. For example, use {\"action\":\"search\",\"table\":\"Buff\",\"id\":\"1\",\"field\":\"Duration\"}. Keep the same table and id when you change from query to field. To search an entire table, pass table without id. To search all tables, do not pass table or id.",
       "Use the field paths returned by inspect_game_data action=search to distinguish nested fields with the same name. Paths start at $ and use zero-based array indexes. Use context to inspect surrounding lines and action=record to verify the complete record. A matching value alone does not prove a reference relationship.",
       "Use find_game_asset to discover assets by category. Use inspect_game_data action=resources to list serialized resource keys in the registry or one record. Use action=search to find where a key appears in original game tables.",
     ],
     parameters: Type.Object({
       action: Type.Union([Type.Literal("tables"), Type.Literal("ids"), Type.Literal("record"), Type.Literal("search"), Type.Literal("resources"), Type.Literal("samples")]),
-      table: Type.Optional(Type.String({ description: "Exact table name under StreamingAssets/Game, for example Item, Buff, Charator, or MOD_GlobalData.txt. For search, pass this parameter when the table is known. Omitting it searches all original game tables." })),
-      id: Type.Optional(Type.String({ description: "Exact record filename stem, or the filename including .txt." })),
+      table: Type.Optional(Type.String({ description: "Exact table name under StreamingAssets/Game, for example Item, Buff, Charator, or MOD_GlobalData.txt. For search, pass this parameter when the table is known. Without table, the tool searches all original game tables." })),
+      id: Type.Optional(Type.String({ description: "The record filename with or without the .txt extension. To search one record, pass both table and id. For example, use table=\"Buff\" and id=\"1\" to search Buff/1.txt. Without id, the tool searches all records in the table." })),
       query: Type.Optional(Type.String({ description: "Case-insensitive substring for search, tables, ids, resources, and samples. For search, pass either query or field. Resource paths match both plain and escaped forward slashes." })),
       field: Type.Optional(Type.String({ description: "Exact, case-sensitive field name to search at any nesting level, for example MythicalId, Duration, or IconPathReference. Pass either field or query." })),
       value: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()], {
-        description: "Exact scalar value to match with field. Accepts a string, number, boolean, or null. Matching preserves the value type. Omit value to find all occurrences of the field.",
+        description: "Exact scalar value to match with field. Accepts a string, number, boolean, or null. Matching preserves the value type. To find all occurrences of the field, do not pass value.",
       })),
       // pi-schema coerces integer inputs by truncating fractions before validation.
       context: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 5, description: "Number of lines before and after each matching line for search. Use 0 to return matching lines only. Default 2, maximum 5." })),
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum matching lines for search (default 20) or list entries for tables, ids, resources, and samples (default 50). Maximum 200. Context lines do not count toward this limit. Omit limit for record." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum matching lines for search (default 20) or list entries for tables, ids, resources, and samples (default 50). Maximum 200. Context lines do not count toward this limit. For action=record, do not pass limit." })),
     }, { additionalProperties: false }),
     async execute(_id, params, _signal, _update, ctx) {
       const { action, table, id, query } = params;

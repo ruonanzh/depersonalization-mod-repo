@@ -13,6 +13,8 @@ description: 制作或修改背包物品，或从物品页编辑物品名称、�
 
 **查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})`，读原版螺丝刀的 `ItemId`、`ItemName` 和 `IconPathReference`。查其他表的写法时，同一调用可用 `ItemProcess` 和 `1001`、`MythicalItem` 和 `1`、`ExploreInitiativeSkill` 和 `1`。
 
+**按字段值反查物品。** 查哪些原版背包物品关联神话条目 1 时，调用 `inspect_game_data({"action":"search","table":"Item","field":"MythicalId","value":1})`。查整张 `Item` 表时，不传 `id`。`value` 传数字 `1`。字符串 `"1"` 和数字 `1` 匹配不同的值。按返回的记录编号用 `record` 核对 `ItemId`、`ItemName` 和 `MythicalId`。
+
 **按需求找样例。** 按物品用途、名称或外观找候选。先核对 `ItemType`，再看要复用的使用或装备字段。加工沿材料和产物 ID 找 `ItemProcess`，独立神话效果或探索主动能力用对应的记录表。需要核对获得方式时，到相关房间、职业或商店找该物品 ID。
 
 ### 查物品和图标

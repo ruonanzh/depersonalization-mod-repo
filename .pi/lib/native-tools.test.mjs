@@ -284,11 +284,51 @@ test("Workshop tracks subscription and confirmed install independently", async (
 
 test("data search describes table scope and nested field paths", async () => {
   const tool = await loadTool("inspect-game-data");
-  assert.match(tool.parameters.properties.table.description, /Omitting it searches all original game tables/);
-  assert.match(tool.parameters.properties.limit.description, /Omit limit for record/);
+  const { table, id, limit, value } = tool.parameters.properties;
+  assert.match(table.description, /Without table, the tool searches all original game tables/);
+  assert.match(id.description, /pass both table and id/);
+  assert.match(id.description, /Without id, the tool searches all records in the table/);
+  assert.match(limit.description, /For action=record, do not pass limit/);
+  assert.match(value.description, /do not pass value/);
+  assert.doesNotMatch(JSON.stringify([tool.parameters, tool.promptGuidelines]), /\bomit\w*\b/i);
   assert.match(tool.description, /field paths/);
-  assert.ok(tool.promptGuidelines.some(s => s.includes("pass table whenever the table is known or requested")));
+  assert.ok(tool.promptGuidelines.some(s => s.includes("Keep the same table and id")));
   assert.ok(tool.promptGuidelines.some(s => s.includes("Paths start at $ and use zero-based array indexes")));
+});
+
+test("the tool and skill examples search one record or the full requested table", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const tool = await loadTool("inspect-game-data");
+  const run = async args => (await tool.execute("test", args, undefined, undefined, { cwd: f.cwd })).content[0].text;
+  const example = text => {
+    const match = text.match(/\{\s*"action"\s*:\s*"search"[^}]*\}/);
+    assert.ok(match, "missing search example");
+    return JSON.parse(match[0]);
+  };
+  const skill = name => example(readFileSync(join(root, ".pi/skills", name + "-design/SKILL.md"), "utf8"));
+  for (const [name, table] of [["trait", "Buff"], ["magic", "Magic"]]) {
+    const args = skill(name);
+    assert.deepEqual(args, { action: "search", table, id: "1", field: "Duration" });
+    if (name === "trait") assert.deepEqual(example(tool.promptGuidelines.join("\n")), args);
+    f.put(join(f.assets, "Game", table, "1.txt"), '{\n"Duration":0,\n"FieldName":"Duration"\n}');
+    f.put(join(f.assets, "Game", table, "2.txt"), '{"Duration":99}');
+    const { field, ...scope } = args;
+    const exact = await run(args);
+    const text = await run({ ...scope, query: field });
+    assert.match(exact, /^PASS: Showing 1 matching line in 1 file/);
+    assert.match(text, /^PASS: Showing 2 matching lines in 1 file/);
+    for (const result of [exact, text]) {
+      assert.ok(result.includes("Scope: table=" + table + ", id=1"));
+      assert.doesNotMatch(result, /ID: 2/);
+    }
+  }
+  for (const id of [1, 2]) f.put(join(f.assets, "Game", "Item", id + ".txt"), '{"MythicalId":1}');
+  f.put(join(f.assets, "Game", "Item", "3.txt"), '{"MythicalId":"1"}');
+  f.put(join(f.assets, "Game", "Buff", "3.txt"), '{"MythicalId":1}');
+  const items = await run(skill("item"));
+  assert.match(items, /^PASS: Showing 2 matching lines in 2 files\.\nScope: table=Item\nField: MythicalId\nValue: 1\n/);
+  assert.doesNotMatch(items, /ID: 3/);
 });
 
 test("data record rejects limit with a correction and accepts the corrected request", async t => {

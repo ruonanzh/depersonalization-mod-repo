@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
+import { modelKey } from "../.pi/lib/role-model.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
 import type { RoomComponent, RoomNode } from "./room-layout.ts";
@@ -158,8 +159,8 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
       for (const root of roots.toReversed()) {
         const file = join(root, "Game", npc.IsPartner ? "PartnerData" : "Charator", npc.RoleConfigId + ".txt");
         if (!existsSync(file)) continue;
-        const char = game<{ RoleModeName?: string; ModelPathReference?: { Key?: string } }>(file);
-        const fallback = char?.RoleModeName || char?.ModelPathReference?.Key;
+        const char = game<Record<string, unknown>>(file);
+        const fallback = char && modelKey(char);
         if (fallback) { key = fallback; tree = model(fallback, true); }
         break;
       }

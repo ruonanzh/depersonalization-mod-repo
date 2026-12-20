@@ -9,7 +9,7 @@ import { registerHooks } from "node:module";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
+const { applyFieldPage, fieldBlockers } = await import("../.pi/lib/dp-field-page.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 const { es3Document } = await import("../.pi/lib/es3-document.ts");
 const { readEndingWorkbook } = await import("../.pi/lib/ending-xlsx.ts");
@@ -18,6 +18,7 @@ const { visitRecords } = await import("../.pi/lib/native-references.ts");
 const { planTextRoomFields, textRoomFields } = await import("../.pi/lib/apply-text-room-fields.ts");
 const { loadTextParserConfig } = await import("../.pi/lib/native-text-parser.ts");
 const { profileLocalizationWorkbook } = await import("../.pi/lib/profile-localization-workbook.ts");
+const { validateProject, projectTree } = await import("../.pi/lib/native-project.ts");
 hooks.deregister();
 
 const config = "Assets/Resources/Config";
@@ -81,6 +82,53 @@ test("finish a legacy room request without mirroring the saved field on the over
   assert.deepEqual(workbook, [["Key", "Chinese"], [slot.TarKey, to]]);
   Object.assign(original, slot);
   assert.deepEqual(after, before);
+});
+
+test("model locations distinguish edits to a component's model from its own dialogue", () => {
+  const project = tmpdir();
+  const file = "GameModules/Station/Room/Office.txt";
+  const field = "Design.value.components[0]";
+  const errors = ["opaque diagnostic"];
+  const locations = new Map([[errors[0], { code: "NPC_MODEL_MISSING", file, field }]]);
+  const component = { RoleConfigId: 738, OverrideModelName: "", ModelRes: { Key: "" }, dialogue: "“你好”" };
+  const encode = npc => Buffer.from(JSON.stringify({ Design: { value: { components: [npc] } } }));
+  const blockers = (change, prior = errors) => fieldBlockers(prior, errors, project, [{
+    file: join(project, file), previous: encode(component), bytes: encode({ ...component, ...change }),
+  }], locations);
+  assert.deepEqual(blockers({ dialogue: "“再见”" }), []);
+  assert.deepEqual(blockers({ dialogue: "“再见”" }, []), errors);
+  assert.deepEqual(blockers({ RoleConfigId: 739 }), errors);
+  assert.deepEqual(blockers({ OverrideModelName: "missing" }), errors);
+  assert.deepEqual(blockers({ ModelRes: { Key: "missing" } }), errors);
+  assert.deepEqual(blockers({ Model: { _ES3Ref: "0" } }), errors);
+});
+
+test("dialogue saves despite an existing missing NPC model in the same room", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-npc-model-dialogue-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const modDir = "your_mods/Old Tailor Shop";
+  const parent = join(cwd, modDir);
+  const project = join(parent, "Project_Depersonal");
+  await cp(resolve(import.meta.dirname, "../reference/old_tailor_shop/Project_Depersonal"), project, { recursive: true });
+  const room = join(project, config, "GameModules/OldTailorShop/Room/TailorShop.txt");
+  for (const file of [room, join(project, config, "Game/Charator/900301.txt")]) {
+    await writeFile(file, (await readFile(file, "utf8")).replaceAll("Model_NPC_050", ""));
+  }
+  const report = async () => validateProject(parent, await projectTree(parent));
+  const before = await report();
+  assert.equal(before.errors.length, 1);
+  assert.match(before.errors[0], /^NPC_MODEL_MISSING:/);
+  const fields = textRoomFields(parseEs3(await readFile(room, "utf8")), "OldTailorShop", "TailorShop");
+  const [field, slot] = [...fields].find(([, slot]) => slot.kind === "dialogue");
+  const page = modDir + "/.preview/room-TailorShop.modpage.html";
+  await put(cwd, page, "<body></body>");
+  const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
+  const saved = await saveOnPage(applyFieldPage, cwd, entries, page, "dialogue", [{
+    field, expectedValue: slot.text, newValue: "请再等一等。"
+  }]);
+  assert.equal(saved.result.status, "saved", saved.result.message);
+  assert.equal(textRoomFields(parseEs3(await readFile(room, "utf8")), "OldTailorShop", "TailorShop").get(field).text, "请再等一等。");
+  assert.deepEqual((await report()).errors, before.errors);
 });
 
 test("an exploration dialogue save separates identical lines and rejects a stale page", async t => {

@@ -1,9 +1,26 @@
 import { isGameType } from "./editor-types.ts";
 import { object } from "./room-design.ts";
 
+function keyText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// Build 27502592: CharacterData.MigrateLegacyConfigModeData fills empty
+// fields from CharacterPreset.ApplyBasicQuickInfo. Its changed reference
+// takes precedence over the preset name, never over an explicit name.
+export function characterModel(row: Record<string, unknown>) {
+  const name = keyText(row.RoleModeName);
+  const prefab = keyText(object(row.ModelPathReference)?.Key);
+  const basic = row.HasSimplifiedConfigData === true && object(object(row.PresetData)?.BasicConfig);
+  if (!basic) return { name, prefab };
+  const ref = keyText(object(basic.RoleModelPathReference)?.Key);
+  const projected = ref || keyText(basic.RoleModelName);
+  return { name: name || projected, prefab: prefab || projected };
+}
+
 export function modelKey(row: Record<string, unknown>) {
-  const key = row.RoleModeName || object(row.ModelPathReference)?.Key;
-  return typeof key === "string" ? key : "";
+  const { name, prefab } = characterModel(row);
+  return name || prefab;
 }
 
 export function rolePortraitField(name: string) {

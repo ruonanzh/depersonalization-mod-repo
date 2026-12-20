@@ -4,7 +4,7 @@ import { animationTypes } from "../.pi/lib/movement-defaults.ts";
 import { basename, dirname, join, resolve } from "node:path";
 import { object } from "../.pi/lib/room-design.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
-import { defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
+import { characterModel, defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
 import { cachePng, previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -162,7 +162,7 @@ export async function characterArt(filename, streamingAssets, roomFilename, port
   }
 
   const modelRef = () => refSlot(row, profile.model);
-  const modelName = () => slot(profile.named, row[profile.named], null);
+  const modelName = () => slot(profile.named, profile.kind === "npc" ? characterModel(row).name : row[profile.named], null);
   const profileModel = modelName();
   const npc = profile.kind === "npc";
   const model = await modelArt(profileModel.key ? profileModel : modelRef(), npc || !!profileModel.key);

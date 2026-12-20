@@ -12,18 +12,19 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_data",
     label: "Inspect Game Data",
-    description: "Read original game data directly from StreamingAssets. Search table contents by text, exact field name, or exact field and value. Search results include full file paths, record IDs, line numbers, and surrounding lines. List tables and record IDs, read one record as raw text, extract serialized resource keys, or list built-in and bundled ModuleForm.txt paths. This tool reads files without creating an index on disk.",
+    description: "Read original game data directly from StreamingAssets. Search table contents by text, exact field name, or exact field and value. Search results include full file paths, record IDs, field paths, line numbers, and surrounding lines. List tables and record IDs, read one record as raw text, extract serialized resource keys, or list built-in and bundled ModuleForm.txt paths. This tool reads files without creating an index on disk.",
     promptSnippet: "Search original game data by text, field, or value with file paths and context. Read records and find resource keys and module sample paths.",
     promptGuidelines: [
       "Use inspect_game_data with action=tables or ids to find original table and record names. Use action=record for exact fields and raw values.",
       "Use inspect_game_data with action=samples to find shipped module paths. When reading ES3, preserve its raw text and unknown fields.",
       "Use inspect_game_data action=search with query to find text, IDs, resource keys, or paths across original game tables. Use field to find an exact field name. Add value to find records with a specific field value.",
-      "Restrict searches with table and id when you know the source. Use context to inspect surrounding lines and action=record to verify the complete record. A matching value alone does not prove a reference relationship.",
+      "When using inspect_game_data action=search, pass table whenever the table is known or requested. Pass both table and id for a specific record. Omit table only for cross-table searches. An unrestricted search scans all original game tables.",
+      "Use the field paths returned by inspect_game_data action=search to distinguish nested fields with the same name. Paths start at $ and use zero-based array indexes. Use context to inspect surrounding lines and action=record to verify the complete record. A matching value alone does not prove a reference relationship.",
       "Use find_game_asset to discover assets by category. Use inspect_game_data action=resources to list serialized resource keys in the registry or one record. Use action=search to find where a key appears in original game tables.",
     ],
     parameters: Type.Object({
       action: Type.Union([Type.Literal("tables"), Type.Literal("ids"), Type.Literal("record"), Type.Literal("search"), Type.Literal("resources"), Type.Literal("samples")]),
-      table: Type.Optional(Type.String({ description: "Exact name under StreamingAssets/Game, for example Charator, CharacterCreation, or MOD_GlobalData.txt." })),
+      table: Type.Optional(Type.String({ description: "Exact table name under StreamingAssets/Game, for example Item, Buff, Charator, or MOD_GlobalData.txt. For search, pass this parameter when the table is known. Omitting it searches all original game tables." })),
       id: Type.Optional(Type.String({ description: "Exact record filename stem, or the filename including .txt." })),
       query: Type.Optional(Type.String({ description: "Case-insensitive substring for search, tables, ids, resources, and samples. For search, pass either query or field. Resource paths match both plain and escaped forward slashes." })),
       field: Type.Optional(Type.String({ description: "Exact, case-sensitive field name to search at any nesting level, for example MythicalId, Duration, or IconPathReference. Pass either field or query." })),
@@ -32,7 +33,7 @@ export default function (pi: ExtensionAPI) {
       })),
       // pi-schema coerces integer inputs by truncating fractions before validation.
       context: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 5, description: "Number of lines before and after each matching line for search. Use 0 to return matching lines only. Default 2, maximum 5." })),
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum matching lines for search (default 20) or list entries for other actions (default 50). Maximum 200. Context lines do not count toward this limit." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Maximum matching lines for search (default 20) or list entries for tables, ids, resources, and samples (default 50). Maximum 200. Context lines do not count toward this limit. Omit limit for record." })),
     }, { additionalProperties: false }),
     async execute(_id, params, _signal, _update, ctx) {
       const { action, table, id, query } = params;
@@ -44,6 +45,9 @@ export default function (pi: ExtensionAPI) {
       };
       if (!Object.hasOwn(allowed, action)) throw new Error("INVALID_DATA_PARAMETER: action");
       const invalid = Object.entries(params).find(([key, value]) => value !== undefined && key !== "action" && !allowed[action].includes(key));
+      if (action === "record" && invalid?.[0] === "limit") {
+        throw new Error("INVALID_DATA_PARAMETER: record does not accept limit. Remove limit to read the complete record, or use search to inspect matching lines.");
+      }
       if (invalid) throw new Error("INVALID_DATA_PARAMETER: " + invalid[0]);
       if (params.limit !== undefined && (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 200)) {
         throw new Error("INVALID_DATA_PARAMETER: limit");

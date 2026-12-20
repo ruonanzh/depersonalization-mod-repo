@@ -87,27 +87,33 @@ export async function searchGameData(assets: string, params: Search, signal?: Ab
         const first = Math.max(last + 1, hit.line - context);
         const end = Math.min(lines.length, hit.line + context);
         if (last && first > last + 1) block.push("");
+        // Previously inserted paths are all before this hit. The trailing
+        // context after its source line still consists only of source rows.
+        let index = rows.length - 1 - (last - hit.line);
         let clipped = false;
         for (let i = first; i <= end; i++) {
           const raw = lines[i - 1];
           const part = excerpt(raw, columns.get(i));
           if (part !== raw) clipped = true;
-          block.push((i === hit.line ? "> " : "  ") + i + " | " + part);
+          if (i === hit.line) index = rows.length + block.length;
+          block.push("  " + i + " | " + part);
         }
-        // An overlapping hit may already have been included as trailing context.
-        const cost = Buffer.byteLength(block.join("\n")) + 1;
-        if (cost > remaining || rows.length + block.length > MAX_LINES - 16) {
+        const indent = " ".repeat(String(hit.line).length + 5);
+        const paths = hit.paths.length ? hit.paths : ["unavailable"];
+        // One compact ES3 line can contain more paths than fit in the entire
+        // response. Keep the first hit and let boundedText mark that truncation.
+        const labels = paths.slice(0, MAX_LINES).map(path => indent + "Path: " + path);
+        const cost = Buffer.byteLength([...block, ...labels].join("\n")) + 1;
+        if (shown && (cost > remaining || rows.length + block.length + labels.length > MAX_LINES - 16)) {
           more = true;
           break scan;
-        }
-        if (hit.line <= last) {
-          const index = rows.length - 1 - (last - hit.line);
-          rows[index] = ">" + rows[index].slice(1);
         }
         if (!last) files++;
         remaining -= cost;
         shortened ||= clipped;
         rows.push(...block);
+        rows[index] = ">" + rows[index].slice(1);
+        rows.splice(index + 1, 0, ...labels);
         last = end;
         shown++;
       }

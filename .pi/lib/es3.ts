@@ -73,8 +73,11 @@ export function readEs3Int32(token: string): Es3Int32 {
 // has a location; callers keep their existing partial result for opaque structures.
 export function parseEs3(text: string, onStringError?: (message: string) => void, ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges, asciiOnly = false,
   onResourceKey?: (key: string, start: number, end: number) => void,
-  onProperty?: (key: string, keyStart: number, start: number, end: number, value: unknown) => void,
+  onProperty?: (key: string, keyStart: number, start: number, end: number, value: unknown, path: readonly (string | number)[]) => void,
+  onArrayItem?: (start: number, end: number, path: readonly (string | number)[]) => void,
 ): Record<string, unknown> | undefined {
+  // Borrowed by the callbacks only until they return. Array indexes are numeric.
+  const path: (string | number)[] | undefined = onProperty || onArrayItem ? [] : undefined;
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const primitive = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   const integerKey = /-?\d+/y;
@@ -106,7 +109,10 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       while (text[pos] !== "]") {
         const quoted = isQuote(text[pos], asciiOnly);
         const start = pos;
+        path?.push(items.length);
         items.push(readValue());
+        onArrayItem?.(start, pos, path!);
+        path?.pop();
         fields?.set(String(items.length - 1), [start, pos]);
         const end = pos - 1;
         whitespace();
@@ -170,8 +176,10 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
       whitespace();
       const quotedValue = isQuote(text[pos], asciiOnly);
       const start = pos;
+      path?.push(key);
       const value = readValue(key);
-      onProperty?.(key, keyStart, start, pos, value);
+      onProperty?.(key, keyStart, start, pos, value, path!);
+      path?.pop();
       fields?.set(key, [start, pos, keyStart]);
       entries.push([key, value]);
       const end = pos - 1;

@@ -75,3 +75,49 @@ test("overlapping long lines retain every displayed match within the byte budget
   assert.ok(out.includes("Showing " + out.match(/^> .*needle/gm).length + " matching lines"));
   assert.match(out, /NOTE: More matching lines/);
 });
+
+test("paths follow their own lines through merged context and do not count toward limit", async t => {
+  const { run, put } = fixture(t);
+  put("Item/1.txt", [
+    '{"Data": {',
+    '  "First": {"Key":1},',
+    '  "Second": [{"Key":2},{"Key":3}],',
+    '  "Key":4,',
+    '  "Other": {"Key":5}',
+    '}}',
+  ].join("\n"));
+  const out = await run({ field: "Key", context: 2, limit: 3 });
+  assert.match(out, /Showing 3 matching lines in 1 file/);
+  assert.deepEqual(out.split("\n").filter(row => /^(>| +Path:)/.test(row)).map(row => row.trim()), [
+    '> 2 |   "First": {"Key":1},',
+    'Path: $.Data.First.Key',
+    '> 3 |   "Second": [{"Key":2},{"Key":3}],',
+    'Path: $.Data.Second[0].Key',
+    'Path: $.Data.Second[1].Key',
+    '> 4 |   "Key":4,',
+    'Path: $.Data.Key',
+  ]);
+  assert.match(out, /More matching lines/);
+  assert.doesNotMatch(out, /Path: .*Other/);
+  const raw = await run({ query: "Second", context: 0 });
+  assert.match(raw, /> 3 .*\n +Path: \$\.Data\.Second$/);
+});
+
+test("unparseable raw matches have no guessed path and keep PASS", async t => {
+  const { run, put } = fixture(t);
+  put("Item/1.txt", '{"Key":broken');
+  assert.match(await run({ query: "Key" }), /^PASS:[\s\S]+> 1 .*\n +Path: unavailable$/);
+});
+
+test("the output budget includes long paths without dropping the last displayed path", async t => {
+  const { run, put } = fixture(t);
+  const parent = "长".repeat(240);
+  put("Item/1.txt", JSON.stringify({ [parent]: Array.from({ length: 150 }, () => ({ Key: 1 })) }, null, 2));
+  const out = await run({ field: "Key", context: 0, limit: 150 });
+  const shown = out.match(/^> /gm).length;
+  assert.ok(shown < 150);
+  assert.equal(out.match(/Path: .*\.Key$/gm).length, shown);
+  assert.ok(out.includes("Showing " + shown + " matching lines"));
+  assert.ok(Buffer.byteLength(out) <= 50 * 1024);
+  assert.match(out, /More matching lines/);
+});

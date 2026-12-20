@@ -6,10 +6,10 @@ test("literal searches preserve raw paths, columns and line boundaries", () => {
   const lines = ["UI/Icons/x and UI/Icons/y", "a\\/b UI\\/Icons\\/X", "ui\\Icons", "UI3Icons"];
   for (const query of ["ui/icons", "ui\\/icons"]) {
     const result = searchText(lines.join("\r\n"), { query }, 20);
-    assert.deepEqual(result, { lines, complete: true, hits: [{line: 1, column: 0}, {line: 2, column: 5}] });
+    assert.deepEqual(result, { lines, complete: true, hits: [{line: 1, column: 0, paths: []}, {line: 2, column: 5, paths: []}] });
   }
   assert.equal(searchText("a.b\ra0b", {query:"a.b"}, 20).hits.length, 1);
-  assert.deepEqual(searchText("a".repeat(100000) + "Target", {query:"target"}, 1).hits, [{line:1, column:100000}]);
+  assert.deepEqual(searchText("a".repeat(100000) + "Target", {query:"target"}, 1).hits, [{line:1, column:100000, paths:[]}]);
 });
 
 test("field search distinguishes typed scalars, nested objects, duplicate fields and literal text", () => {
@@ -45,9 +45,9 @@ test("field search distinguishes typed scalars, nested objects, duplicate fields
 test("field search preserves ES3 strings, repeated properties and source coordinates", () => {
   const source = '\uFEFF{\n  "Foo":"“quoted”",\n  "Foo":{"Foo":"inner"},\n  "Foo":1\n}';
   const result = searchText(source, {field:"Foo"}, 10);
-  assert.deepEqual(result.hits, [2,3,4].map(line => ({line,column:2})));
+  assert.deepEqual(result.hits, [2,3,4].map(line => ({line,column:2,paths:line===3 ? ["$.Foo","$.Foo.Foo"] : ["$.Foo"]})));
   assert.equal(result.complete,true);
-  assert.deepEqual(searchText(source, {field:"Foo",value:"inner"}, 10).hits, [{line:3,column:9}]);
+  assert.deepEqual(searchText(source, {field:"Foo",value:"inner"}, 10).hits, [{line:3,column:9,paths:["$.Foo.Foo"]}]);
 });
 
 test("a malformed record cannot prove absence but can still be searched as literal text", () => {
@@ -59,5 +59,28 @@ test("a malformed record cannot prove absence but can still be searched as liter
 
 test("neighboring 64-bit IDs do not match after floating-point rounding", () => {
   const source = '{"Id":9007199254740993,\n"Id":9007199254740992}';
-  assert.deepEqual(searchText(source, {field:"Id",value:9007199254740992}, 10).hits, [{line:2,column:0}]);
+  assert.deepEqual(searchText(source, {field:"Id",value:9007199254740992}, 10).hits, [{line:2,column:0,paths:["$.Id"]}]);
+});
+
+test("ES3 field paths distinguish array indexes, dictionary keys and escaped properties", () => {
+  const text = '{"Data":[null,{"some.key":{42:{"a\\"b":[{"Id":1},{"Id":2}]}}}]}';
+  const path = '$.Data[1]["some.key"]["42"]["a\\"b"]';
+  for (const params of [{ query:"Id" }, { field:"Id" }]) {
+    assert.deepEqual(searchText(text, params, 1).hits[0].paths, [path + "[0].Id", path + "[1].Id"]);
+  }
+  assert.deepEqual(searchText(text, {field:"Id",value:2}, 1).hits[0].paths, [path + "[1].Id"]);
+});
+
+test("text hits resolve to the innermost key or value and fall back safely for invalid ES3", () => {
+  const text = '{"Data":{"Duration":0,\r\n"Fields":[{"Name":"Duration"}],"Other":["Duration","Duration Duration"],\r\n"Duration":"Duration"}}';
+  const hits = searchText(text, {query:"duration"}, 3).hits;
+  assert.deepEqual(hits.map(hit => hit.paths), [
+    ["$.Data.Duration"],
+    ["$.Data.Fields[0].Name", "$.Data.Other[0]", "$.Data.Other[1]"],
+    ["$.Data.Duration"],
+  ]);
+  assert.deepEqual(searchText(text + "!", {query:"duration"}, 1).hits[0].paths, []);
+  assert.deepEqual(searchText('{"Id":1,"Id":2}', {query:"Id"}, 1).hits[0].paths, ["$.Id", "$.Id"]);
+  assert.deepEqual(searchText('{"Data":{  "Key":"x"}}', {query:'  "Key"'}, 1).hits, [{line:1,column:9,paths:["$.Data.Key"]}]);
+  assert.deepEqual(searchText('{"Items":[{"Key":"UI\\/icon"}]}', {query:"ui/icon"}, 1).hits[0].paths, ["$.Items[0].Key"]);
 });

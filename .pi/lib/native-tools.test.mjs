@@ -282,6 +282,29 @@ test("Workshop tracks subscription and confirmed install independently", async (
   await assert.rejects(check("../100"), /INVALID_WORKSHOP_ITEM_ID:/);
 });
 
+test("data search describes table scope and nested field paths", async () => {
+  const tool = await loadTool("inspect-game-data");
+  assert.match(tool.parameters.properties.table.description, /Omitting it searches all original game tables/);
+  assert.match(tool.parameters.properties.limit.description, /Omit limit for record/);
+  assert.match(tool.description, /field paths/);
+  assert.ok(tool.promptGuidelines.some(s => s.includes("pass table whenever the table is known or requested")));
+  assert.ok(tool.promptGuidelines.some(s => s.includes("Paths start at $ and use zero-based array indexes")));
+});
+
+test("data record rejects limit with a correction and accepts the corrected request", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const tool = await loadTool("inspect-game-data");
+  const run = params => tool.execute("test", { action: "record", table: "Item", id: "20", ...params },
+    undefined, undefined, { cwd: f.cwd });
+  f.put(join(f.assets, "Game", "Item", "20.txt"), '{"Id":20}');
+  await assert.rejects(run({ limit: 200 }), {
+    message: "INVALID_DATA_PARAMETER: record does not accept limit. Remove limit to read the complete record, or use search to inspect matching lines.",
+  });
+  assert.match((await run({})).content[0].text, /"Id":20/);
+  await assert.rejects(run({ action: "ids", id: undefined, limit: 0 }), { message: "INVALID_DATA_PARAMETER: limit" });
+});
+
 test("data search registers typed filters and rejects invalid combinations before reading files", async t => {
   const tool = await loadTool("inspect-game-data");
   const p = tool.parameters.properties;
@@ -324,6 +347,7 @@ test("data search passes exact scalar types, scope and context through the regis
     undefined, undefined, { cwd: f.cwd })).content[0].text;
   for (const [i, value] of values.entries()) {
     const text = await search({ field: "Key", value, context: 0 });
+    assert.ok(text.includes("Path: $.Data[" + i + "].Key"));
     assert.match(text, /^PASS: Showing 1 matching line in 1 file\./);
     assert.ok(text.includes("Source: " + file));
     assert.match(text, new RegExp("^>\\s*" + (4 + i * 3) + "\\s*\\|", "m"));

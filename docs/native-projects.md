@@ -45,15 +45,19 @@
 
 ### 查找原版字段与引用
 
-`inspect_game_data` 的 `search` 只查 `StreamingAssets/Game` 下的原版表。以下示例在 Windows Steam 构建 `27502592` 核对。
+`inspect_game_data` 的 `search` 只查 `StreamingAssets/Game` 下的原版表。已知或指定表名时传 `table`，查单条记录时再传 `id`。只有跨表查询才省略 `table`，这会搜索全部原版表。
+
+结果中的 `>` 标出命中行，`Path` 标出字段在记录中的位置。`$` 表示记录根节点，数组下标从 0 开始，例如 `Fields[21]` 是第 22 项。以下示例在 Windows Steam 构建 `27502592` 核对。
 
 | 要查什么 | 调用参数 | 可核对的结果 |
 |---|---|---|
-| 状态 1 的记录中哪些行包含 `Duration`？ | `{"action":"search","table":"Buff","id":"1","query":"Duration","context":1}` | 第 20、159、259 行都有这段文字。第 159 行是 `"FieldName" : "Duration"`。 |
-| 哪些行直接给 `Duration` 赋值？ | `{"action":"search","table":"Buff","id":"1","field":"Duration"}` | 只命中第 20、259 行。两处的值都是数字 `0`。 |
-| 哪些背包物品的 `MythicalId` 等于数字 1？ | `{"action":"search","table":"Item","field":"MythicalId","value":1}` | 命中 `30073.txt` 第 179 行和 `30074.txt` 第 50 行。字符串 `"1"` 与数字 `1` 分开匹配。 |
+| 状态 1 的记录中哪些行包含 `Duration`？ | `{"action":"search","table":"Buff","id":"1","query":"Duration","context":1}` | 命中第 20、159、259 行。第 159 行的 `Duration` 是 `$.Data.value.FullConfigData.Fields[21].FieldName` 的字符串值。 |
+| 哪些行直接给 `Duration` 赋值？ | `{"action":"search","table":"Buff","id":"1","field":"Duration"}` | 第 20 行是 `$.Data.value.PresetData.BasicConfig.Duration`，第 259 行是 `$.Data.value.Duration`。两处的值都是数字 `0`。 |
+| 哪些背包物品的 `MythicalId` 等于数字 1？ | `{"action":"search","table":"Item","field":"MythicalId","value":1}` | 命中 `30073.txt` 第 179 行和 `30074.txt` 第 50 行，路径均为 `$.Data.value.MythicalId`。字符串 `"1"` 与数字 `1` 分开匹配。 |
 
-`query` 按子串查找，忽略大小写，路径中的 `/` 和 `\/` 都能匹配。`field` 按完整字段名查找，区分大小写。结果中的 `>` 标出命中行，`context` 指定前后各显示几行（默认 2，范围 0～5）。`limit` 默认返回 20 个命中行，上下文不计入限额。核对引用关系时，用结果中的表名和记录编号调用 `record` 查看原文。若返回 `PARTIAL`，还有文件未能完整检查。
+`query` 按子串查找，忽略大小写，资源路径中的 `/` 和 `\/` 都能匹配。`field` 只传区分大小写的完整字段名，例如 `Duration`。遇到同名字段时，对照 `Path` 和行号区分。全文搜索返回 `Path: unavailable` 时，仍可按行号核对原文。
+
+`context` 指定前后各显示几行（默认 2，范围 0～5）。`search` 的 `limit` 默认是 20，最多 200。同一行命中多处只计一行，上下文不计入限额。核对引用关系时，用结果中的表名和记录编号调用 `record` 查看原文，省略 `limit`。若返回 `PARTIAL`，还有文件未能完整检查。
 
 ## 《最后一盏灯》的实机验证
 

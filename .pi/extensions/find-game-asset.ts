@@ -48,13 +48,14 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find assets in the base game, installed DLC projects, and known bundled mods. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Find assets in the base game, installed DLC projects, and known bundled mods. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
+      "Use find_game_asset music or sound to find audio references. Use animation to find model configurations and Spine clips. Check the source and matched fields before you select an asset.",
     ],
     parameters: Type.Object({
       kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
-        Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects, image covers textures and icons, skill covers combat, exploration and relationship skills, and magic covers spells." }),
+        Type.Literal("music"), Type.Literal("sound"), Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects. image covers textures and icons. music covers background music. sound covers sound effects and ambient sounds. animation covers animation records and Spine clips. skill covers combat, exploration and relationship skills. magic covers spells." }),
       keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Optional. Required for searches. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
       roomId: Type.Optional(Type.String({ minLength: 1, description: "Optional. Room detail ID from a room search, 24 lowercase hexadecimal characters. Only valid with kind room. Mutually exclusive with keywords, including an empty array." })),
     }, { additionalProperties: false }),
@@ -126,6 +127,16 @@ export default function (pi: ExtensionAPI) {
       if ((result.shown ?? 0) < (total ?? definitionMatches ?? 0) || (result.resourceShown ?? 0) < (resourceMatches ?? 0))
         status += "\nNOTE: More matches exist. Narrow the keywords for more specific results.";
       const steps: string[] = [];
+      if ((kind === "music" || kind === "sound") && result.resourceShown) {
+        if (result.assetMatches?.some(row => row.ambiguous))
+          status += "\nNOTE: Multiple resources use the same ReferenceType and Key. Check their paths and the target project's registrations before you select one.";
+        steps.push(kind === "music"
+          ? "Use ReferenceType 1 and the exact Key in a compatible AudioReference field. Check AudioRes first. A nonempty AudioRes takes priority when the game loads background music."
+          : "Use ReferenceType 2 and the exact Key in a compatible AudioReference field. For exploration events, check PlaySoundOption.Data.AudioReference. Keep the volume, loop and playback settings appropriate for the event.");
+      }
+      if (kind === "animation" && (result.assetMatches?.some(row => row.type === "SpineClip") ||
+        result.candidates?.some(row => row.type === "SpineAnim" || row.type === "ArtSpineConfig" || row.model || row.skin)))
+        steps.push("Match SpineAnimConfigName to the Spine configuration. Check the action mapping in SpineAnimationList and the clip name in the skeleton JSON. A configuration record alone does not confirm that the clip can play.");
       if (roomSearch && result.shown) {
         steps.push("Inspect a candidate with its roomId.");
       } else if (kind === "room" && !result.image && result.previews?.length) {

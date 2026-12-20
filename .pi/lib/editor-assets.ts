@@ -14,6 +14,7 @@ export function npcPortraitSlotType(type: unknown, key: unknown) {
 }
 
 export const legacyResourceLists: Record<number, string> = {
+  1: "BgmResUnitDatas", 2: "SoundResUnitDatas",
   1001: "HeadIconResUnitDatas", 1002: "CGResUnitDatas", 1003: "CloseUpResUnitDatas",
   1004: "ItemIconResUnitDaras", 1005: "MythologicalResUnitDatas", 1006: "SkillIconResUnitDatas",
   1007: "BuffIconResUnitDatas", 1008: "MagicIconResUnitDatas", 1009: "ModuleCoverResUnitDatas",

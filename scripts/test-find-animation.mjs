@@ -47,3 +47,38 @@ test("animation caps both groups separately and reports malformed files", async 
   const r = await findAnimation(root, ["walk"]);
   assert.deepEqual([r.total, r.shown, r.resourceMatches, r.resourceShown, r.unreadable.length], [22,20,22,20,1]);
 });
+
+test("role search resolves mapped actions against the configured skeleton and atlas pages", async t => {
+  const { root, write } = fixture(t);
+  write("Game/RoleModel/Guard.txt", { ModelName: "Guard", SpineAnimConfigName: "Soldier",
+    SpineAnimationList: [{ Key: "stand", SpineAnimationName: "Idle" },
+      { Key: "move", SpineAnimationName: "walk" }, { Key: "hit", SpineAnimationName: "hurt" }] });
+  write("Game/SpineAnim/Soldier.txt", { SpineModelName: "Soldier", JsonFilePath: "unit/body.json",
+    AtlasTextFilePath: "unit/pages.atlas.txt" });
+  write("SpineAnims/unit/body.json", { animations: { idle: {}, walk: {} } });
+  write("SpineAnims/other/body.json", { animations: { Idle: {}, hurt: {} } });
+  writeFileSync(join(root, "SpineAnims/unit/pages.atlas.txt"), "one.png\nsize:1,1\n\ntwo.png\nsize:2,2\n");
+  for (const name of ["one.png","two.png","unused.png"]) write("SpineAnims/unit/" + name, {});
+  const r = await findAnimation(root, ["Guard"]);
+  assert.equal(r.candidates[0].path, "unit/body.json");
+  assert.deepEqual(r.candidates[0].mappings, [
+    { key: "stand", configured: "Idle", clip: "idle", match: "case_only" },
+    { key: "move", configured: "walk", clip: "walk", match: "exact" },
+    { key: "hit", configured: "hurt", match: "missing" },
+  ]);
+  assert.deepEqual(r.assetMatches.map(m => m.key), ["idle","walk"]);
+  assert.equal(r.assetMatches[0].atlas, "unit/pages.atlas.txt");
+  assert.deepEqual(r.assetMatches[0].textures, ["unit/one.png","unit/two.png"]);
+  assert.equal((await findAnimation(root, ["Soldier"])).resourceShown, 2);
+});
+
+test("an unresolved configuration cannot read outside SpineAnims or imply a missing clip", async t => {
+  const { root, write } = fixture(t);
+  write("Game/RoleModel/A.txt", { ModelName: "Guard", SpineAnimConfigName: "Unsafe",
+    SpineAnimationList: [{ Key: "move", SpineAnimationName: "walk" }] });
+  write("Game/SpineAnim/Unsafe.txt", { SpineModelName: "Unsafe", JsonFilePath: "../outside.json" });
+  write("outside.json", { animations: { walk: {} } });
+  const r = await findAnimation(root, ["Guard"]);
+  assert.equal(r.resourceShown, 0);
+  assert.equal(r.candidates[0].mappings[0].match, "unverified");
+});

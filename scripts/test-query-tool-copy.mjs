@@ -9,7 +9,7 @@ const require = createRequire(join(product, "package.json"));
 const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias: { typebox: require.resolve("typebox") } });
 
 for (const [name, selector, summary, guidance] of [
-  ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i]],
+  ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i, /music or sound.*animation.*Spine clips/]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
   ["inspect_game_api", "action", /without executing game code/, [/reflection.*indirect calls/, /numeric next_offset.*Next page hint/, /one assembly/, /Scope summary/, /PARTIAL/]],
 ]) {

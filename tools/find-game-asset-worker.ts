@@ -28,6 +28,8 @@ async function execute() {
   if (kind === "effect") return (await import("./find-effect.ts")).findEffect(assets, keywords, searchTable());
   if (kind === "image") return (await import("./find-image.ts")).findImage(assets, keywords, searchTable());
   if (kind === "magic") return (await import("./find-magic.ts")).findMagic(assets, keywords, searchTable());
+  if (kind === "music" || kind === "sound")
+    return (await import("./find-audio.ts")).findAudio(assets, kind, keywords, searchTable());
   if (kind === "animation") return (await import("./find-animation.ts")).findAnimation(assets, keywords, searchTable());
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);

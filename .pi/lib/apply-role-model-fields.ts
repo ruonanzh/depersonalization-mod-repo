@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { applyBattleSkill, configuredAiSkills, skillCatalog } from "./character-battle-skills";
+import { skillTarget } from "./battle-skill-target";
 import { planBattleAi } from "./character-battle-ai";
 import { battleFieldLiteral, battleFieldValue } from "./character-battle-fields";
 import { join } from "node:path";
@@ -210,12 +211,14 @@ export async function planCharacterBattleFields(parent: string, paths: Set<strin
     if (key.startsWith("ai.") || key.startsWith("skills.")) {
       // One page control per request. Validate references against the latest file.
       if (changes.length !== 1) throw new Error("INVALID_NPC_FIELDS");
-      const catalog = skillCatalog(join(parent, PROJECT_NAME, configDir), game);
+      const config = join(parent, PROJECT_NAME, configDir);
+      const catalog = skillCatalog(config, game);
       if (key.startsWith("skills.")) {
         applyBattleSkill(record.row, record.npc, key, change.expectedValue, change.newValue, catalog);
       } else {
         const choices = key.endsWith(".skill") ? configuredAiSkills(record.row, catalog) : [];
-        planBattleAi(record.row, record.npc.set, key, change.expectedValue, change.newValue, choices);
+        planBattleAi(record.row, record.npc.set, key, change.expectedValue, change.newValue, choices,
+          (kind, id) => skillTarget(catalog.lookup(kind, id), config, game).preferenceApplicable === true);
       }
       continue;
     }

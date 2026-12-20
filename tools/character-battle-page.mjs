@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { characterArt } from "./list-character-art.mjs";
+import { targetPreference } from "./battle-target-preference.ts";
 import { characterBattleData } from "./character-battle-data.ts";
 import { battleFieldKeys, battleFieldValue } from "../.pi/lib/character-battle-fields.ts";
 
@@ -53,8 +54,21 @@ function skill(item) {
     <strong>${esc(item.name || item.label || "名称未核实")}</strong><small>${sources[item.source] ?? "来源未核实"}</small>`;
 }
 
-function preference(action) {
-  return `<div class="cb-prefer"><span>目标偏好</span> ${esc(action.preference || "未配置")}</div>`;
+function target(item, field) {
+  if (item.item || item.throwItem) return "";
+  return `<div class="cb-target">技能目标 · <strong${field ? ` data-battle-target-for="${field}"` : ""}>${esc(item.targetLabel || "未核实")}</strong></div>`;
+}
+
+const basicPreferences = [0,1,2,3,4].map(Type=>[String(Type),targetPreference({ Type })]);
+
+function preference(action, id, slot, field) {
+  const original = esc(action.preference || "未配置");
+  const status = action.preferenceApplicable === false ? "不适用 · 原配置 " :
+    action.preferenceApplicable === true || action.item || action.throwItem ? "" : "适用范围未核实 · 原配置 ";
+  const editable = slot && Number.isInteger(action.prefer) && basicPreferences[action.prefer];
+  const attr = field ? ` data-battle-prefer-for="${field}"` : "";
+  const control = editable ? `<fieldset${status ? " hidden disabled" : ""}>${select(id,slot+"preference","目标偏好",String(action.prefer),basicPreferences)}</fieldset>` : "";
+  return target(action,field) + `<div class="cb-prefer"${attr}>${control}<div${editable && !status ? " hidden" : ""}>${editable ? "偏好 · " : "目标偏好 · "}<span>${status}</span><strong>${original}</strong></div></div>`;
 }
 
 function references(refs) {
@@ -89,11 +103,11 @@ function skillSlot(data, item) {
   const list = data.skillOptions[item.kind];
   const label = kinds[item.kind] + " · " + (item.index + 1);
   if (item.locked || !list.some(s=>s.id === item.id))
-    return `<article><div class="cb-with-icon">${icon(item)}<div>${skill(item)}<br><small>${item.locked ? "AI 正在使用" : "当前记录无法核实"}</small></div></div><p>${description(item)}</p></article>`;
+    return `<article><div class="cb-with-icon">${icon(item)}<div>${skill(item)}<br><small>${item.locked ? "AI 正在使用" : "当前记录无法核实"}</small></div></div>${target(item)}<p>${description(item)}</p></article>`;
   const options = list.map(s=>[String(s.id), `${s.name || "未命名"} · ${s.id} · ${sources[s.source]}`,battleKey(s)]);
   const slot = "skills."+item.kind+"."+item.index;
   const field = "characterBattle."+data.id+"."+slot;
-  return `<article><div class="cb-with-icon">${icon(item,field)}${select(data.id,slot,label,String(item.id),options)}</div><p data-battle-description-for="${field}">${description(item)}</p></article>`;
+  return `<article><div class="cb-with-icon">${icon(item,field)}${select(data.id,slot,label,String(item.id),options)}</div>${target(item,field)}<p data-battle-description-for="${field}">${description(item)}</p></article>`;
 }
 
 function commonActions({id, ai, aiOptions}) {
@@ -104,14 +118,14 @@ function commonActions({id, ai, aiOptions}) {
   return `<article><h3>常规行动</h3><section>
     ${select(id,"ai.mode","行动模式",mode,[["priority","优先级"],["fixed","固定顺序"],["random","随机选择"]])}
     ${select(id,"ai.reserve","选取后保留",String(pool.reserve),[["false","否，移出本轮行动池"],["true","是，可再次选取"]])}
-    </section><p>只有优先级模式使用优先级，数值越大越优先。</p>
+    </section><p><strong data-battle-priority-for="characterBattle.${id}.ai.mode">${mode === "priority" ? "优先级生效" : "当前模式不使用优先级"}</strong> · 按优先级选招时，数值越大越优先。</p>
     <ol>${pool.actions.map(a=>{
       if (a.item || a.throwItem) return `<li>${skill(a)} · 只读${preference(a)}</li>`;
       const slot = "ai."+a.index+".", value = a.kind+":"+a.id;
       const options = choices.some(([v])=>v===value) ? choices : [[value,kinds[a.kind]+" · "+(a.name || a.label || "名称未核实")+" · "+a.id], ...choices];
       const pick = choices.length ? select(id,slot+"skill","招式",value,options.map(([v,n])=>[v,n,v])) : skill(a);
       const priority = a.hasPriority ? `<label>优先级<input type="number" step="1" name="characterBattle.${id}.${slot}priority" data-field-binding value="${a.priority}"></label>` : "<small>未配置优先级</small>";
-      return `<li><div class="cb-with-icon">${icon(a,choices.length ? "characterBattle."+id+"."+slot+"skill" : "")}<div><section>${pick}${priority}</section>${preference(a)}</div></div></li>`;
+      return `<li><div class="cb-with-icon">${icon(a,choices.length ? "characterBattle."+id+"."+slot+"skill" : "")}<div><section>${pick}${priority}</section>${preference(a,id,slot,choices.length ? "characterBattle."+id+"."+slot+"skill" : "")}</div></div></li>`;
     }).join("")}</ol></article>`;
 }
 
@@ -150,7 +164,8 @@ main.cb-page {color:#203938;background:#f7f5ec;max-width:1024px;margin:auto;padd
 .cb-page article section {margin-top:8px}
 .cb-page li span {color:#825023;font-size:13px}
 .cb-page .cb-prefer {margin:5px 0;font-size:14px}
-.cb-page .cb-prefer span {margin-right:8px}
+.cb-page .cb-target {font-size:14px;margin-top:8px;color:#345952}
+.cb-page .cb-prefer fieldset {padding:0;border:0;margin:0;min-width:0}
 .cb-page .cb-refs {margin-top:14px;padding:14px;background:#f0f3ea;border-radius:6px}
 .cb-page .cb-refs p {margin:5px 0}
 .cb-page .cb-ref {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:6px 12px;padding:10px 0;border-top:1px solid #c9d4c9;font-size:14px}
@@ -172,7 +187,7 @@ export function renderBattleSections(data) {
     include(aiOptions);
   }
   const bank = [...catalog].map(([key,item]) =>
-    `<span hidden data-battle-key="${esc(key)}" data-battle-description="${description(item)}"${item.icon ? ` data-battle-icon="${esc(item.icon)}"` : ""}></span>`
+    `<span hidden data-battle-key="${esc(key)}" data-battle-target="${esc(item.targetLabel || "未核实")}" data-battle-applicable="${item.preferenceApplicable ?? ""}" data-battle-description="${description(item)}"${item.icon ? ` data-battle-icon="${esc(item.icon)}"` : ""}></span>`
   ).join("");
   return `${bank}
 <h2>战技与魔法</h2>

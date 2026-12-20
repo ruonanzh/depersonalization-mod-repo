@@ -13,6 +13,9 @@ test("combat attributes bind only to the intended scalar controls", () => {
     assert.ok(!accepts(slot, "text"));
   }
   assert.ok(accepts("ai.0.priority","number"));
+  assert.ok(accepts("ai.0.preference","select-one"));
+  assert.ok(!accepts("ai.0.preference","number"));
+  assert.ok(!accepts("ai.strategies.0.preference","select-one"));
   for (const slot of ["ai.0.priority","ai.01.skill","ai.strategies.1.skill","skills.magic.-1"])
     assert.ok(!accepts(slot, "select-one"));
   for (const name of ["AI", "Speed", "HP", "MonsterSkillList", "CharacterType", "DB_Extra"])

@@ -72,3 +72,23 @@ test("resolve skills by table and record ID, keep AI order, duplicate entries an
   assert.deepEqual(s.references.map(r=>[r.file,r.target,r.action]),[["Game/Buff/12.txt","character","switch"]]);
   assert.deepEqual([s.key,s.random,s.reserve,s.actions[0].source,s.actions[0].name],["治疗",true,true,"game","魔法"]);
 });
+
+test("battle targets distinguish slots, conditional single targets and dynamic selections", async t => {
+  const {npc, save}=setup(t);
+  const check={__type:"BattleSkillEvent.FilterCheck,Assembly-CSharp",FilterType:1,
+    RoleFilter:{RoleFilter:[{FilterType:2,BuffId:20172,Not:false}]}};
+  save("mod/Game/Buff/20172.txt",{Id:20172,Name:{InputText:"荒野追猎"}});
+  save("mod/Game/MonsterBattleSkill/7.txt",{Id:7,Name:{InputText:"猎"},TargetSelectDatas:[{TargetType:2,Checks:[check]}]});
+  const targets=[[{TargetType:3}],[{TargetType:7}],[{TargetType:2,UseWeaponTargetType:true}],
+    [{TargetType:2,Checks:[check]},{TargetType:1}],[],[{TargetType:87}]];
+  targets.forEach((TargetSelectDatas,i)=>save("mod/Game/Magic/"+(7+i)+".txt",
+    {Id:7+i,Name:{InputText:"法术"+i},TargetSelectDatas}));
+  const data=await characterBattleData(npc({MonsterSkillList:{Ids:[7]},Magiclist:{Ids:[7,8]},
+    AI:{CommonActions:[{Id:7,IsMonster:true}],Strategys:[{Key:"第二阶段",Actions:[{Id:7,IsMagic:true}]}]}}));
+  for(const item of [data.skills[0],data.aiOptions.find(s=>s.kind==="monster"),data.ai.common.actions[0]]){
+    assert.match(item.targetLabel,/敌方单体.*荒野追猎.*20172/);
+    assert.equal(item.preferenceApplicable,true);
+  }
+  assert.equal(data.ai.strategies[0].actions[0].targetLabel,"敌方全体");
+  assert.deepEqual(data.skillOptions.magic.toSorted((a,b)=>a.id-b.id).map(s=>s.preferenceApplicable),[false,true,undefined,undefined,undefined,undefined]);
+});

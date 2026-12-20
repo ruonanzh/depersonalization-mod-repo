@@ -136,23 +136,30 @@ test("character battle edits preserve unrelated ES3 and reject stale or derived 
   const fixture = parseEs3(await readFile(file, "utf8"));
   Object.assign(fixture.Data.value, {
     MonsterSkillList: { Ids: [41,42] },
-    AI: { CommonActions: [{Id:41,Name:"A",IsMonster:true,IsMagic:false,IsThrowItem:false,IsItemUsage:false,PreferData:{Priority:9}}],
+    AI: { CommonActions: [{Id:41,Name:"A",IsMonster:true,IsMagic:false,IsThrowItem:false,IsItemUsage:false,PreferData:{Priority:9,Type:1,BuffId:37,Ids:[15]}}],
       FixedOrderAction:true,RandomAction:false,ReserveAfterSelect:false,Strategys:[] }
   });
   await writeFile(file, JSON.stringify(fixture));
   const table = join(dirname(file),"../MonsterBattleSkill");
   await mkdir(table, {recursive:true});
   for (const Id of [41,42,43]) await writeFile(join(table,Id+".txt"), JSON.stringify({Data:{value:{
-    __type:"MOD.BattleSkillTableData,Assembly-CSharp",Id,Name:{InputText:"skill"+Id},IsCover:false}}}));
+    __type:"MOD.BattleSkillTableData,Assembly-CSharp",Id,Name:{InputText:"skill"+Id},IsCover:false,TargetSelectDatas:[{TargetType:Id===41?3:2} ]}}}));
+  const pref = "ai.0.preference";
+  assert.equal((await save(change(pref,"1","2"))).result.status,"error"); // all enemies
   for (const args of [["ai.mode","fixed","priority"],["ai.reserve","false","true"],["ai.0.priority","9","15"],
-    ["ai.0.skill","monster:41","monster:42"],["skills.monster.0","41","43"]]) {
+    ["ai.0.skill","monster:41","monster:42"],[pref,"1","4"],[pref,"4","0"],["skills.monster.0","41","43"]]) {
     const res=await save(change(...args));
     assert.equal(res.result.status,"saved",args.join(" ")+JSON.stringify(res.result));
   }
   const updated=parseEs3(await readFile(file,"utf8")).Data.value;
   assert.deepEqual(updated.MonsterSkillList.Ids,[43,42]);
   assert.equal(updated.AI.CommonActions[0].Id,42);
-  assert.equal(updated.AI.CommonActions[0].PreferData.Priority,15);
+  assert.deepEqual(updated.AI.CommonActions[0].PreferData,{Priority:15,Type:0,BuffId:37,Ids:[15]});
+  const stable = await readFile(file,"utf8");
+  for (const args of [[pref,"1","2"],[pref,"0","5"],[pref,"0","02"],["ai.1.preference","0","1"]]) {
+    assert.equal((await save(change(...args))).result.status,"error");
+    assert.equal(await readFile(file,"utf8"), stable);
+  }
   assert.equal(updated.AI.FixedOrderAction,false);
   assert.equal(updated.AI.ReserveAfterSelect,true);
   assert.equal((await save(change("skills.monster.1","42","41"))).result.status,"error");

@@ -109,3 +109,18 @@ test("battle previews reuse option art and render readable skills, actions and s
   assert.match(html,/data-battle-empty-for="characterBattle.42.skills.monster.1"/);
   assert.doesNotMatch(html,/<目标>|data-asset-|<script/);
 });
+
+test("targets and preferences distinguish common, inactive and special actions", async () => {
+  const { renderBattleSections } = await import("../tools/character-battle-page.mjs");
+  const a={kind:"monster",id:9,index:0,prefer:1,preference:"当前生命值最高",preferenceApplicable:true,targetLabel:"敌方单体 · <标记>",hasPriority:true,priority:5};
+  const b={...a,id:10,index:1,kind:"magic",preferenceApplicable:false,targetLabel:"自身"};
+  const html=renderBattleSections({id:42,skills:[{...a,locked:true},b],skillOptions:{magic:[b]},aiOptions:[a,b],
+    ai:{common:{fixed:true,actions:[a,b,{...a,prefer:7,index:2}]},strategies:[{key:"怒",actions:[a]}]}});
+  assert.match(html,/敌方单体 · &lt;标记&gt;/);
+  assert.match(html,/data-battle-target-for="characterBattle.42.skills.magic.1">自身/);
+  assert.match(html,/name="characterBattle.42.ai.0.preference"[^>]*>.*value="1" selected/);
+  assert.match(html,/不适用.*当前生命值最高/);
+  assert.match(html,/data-battle-priority-for="characterBattle.42.ai.mode">当前模式不使用优先级/);
+  assert.doesNotMatch(html,/ai.2.preference|<标记>/);
+  assert.doesNotMatch(html.split("特殊策略 · ")[1],/data-field-binding/);
+});

@@ -1,3 +1,4 @@
+import { skillTarget } from "../.pi/lib/battle-skill-target.ts";
 import { battleStrategyReferences } from "./battle-strategy-references.ts";
 import { targetPreference } from "./battle-target-preference.ts";
 import { readFileSync } from "node:fs";
@@ -81,8 +82,10 @@ export async function characterBattleData(record: string, game?: string) {
     ...[...new Set(options)].flatMap(kind=>skillOptions[kind])];
   const byKey = new Map(previews.map(s=>[s.kind+":"+s.id,s]));
   const art = await battleSkillArt([...byKey.values()], dirname(dirname(dir)), game);
+  const targets = new Map([...byKey].map(([key, skill]) => [key, skillTarget(skill, dirname(dirname(dir)), game)]));
   function withArt<T extends Skill>(skill: T) {
-    return { ...skill, ...art.get(skill.kind+":"+skill.id) };
+    const key = skill.kind+":"+skill.id;
+    return { ...skill, ...art.get(key), ...targets.get(key) };
   }
   function withActions(g: ReturnType<typeof group>) {
     return { ...g, actions:g.actions.map(a=>a.item || a.throwItem ? a : withArt(a)) };

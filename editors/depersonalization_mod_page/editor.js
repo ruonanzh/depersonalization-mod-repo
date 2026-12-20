@@ -599,6 +599,10 @@ function setAssetPreview(image, url) {
 
 function refreshBattlePreviews() {
   const icons = page.querySelectorAll("img[data-battle-icon-for]");
+  for (const hint of page.querySelectorAll("[data-battle-priority-for]")) {
+    const mode = boundFields.get(hint.dataset.battlePriorityFor)?.control.value;
+    hint.textContent = mode === "priority" ? "优先级生效" : "当前模式不使用优先级";
+  }
   if (!icons.length) return;
   const catalog = new Map(Array.from(page.querySelectorAll("[data-battle-key]"),
     node => [node.dataset.battleKey, node.dataset]));
@@ -606,6 +610,32 @@ function refreshBattlePreviews() {
     const ref = boundFields.get(field)?.control.selectedOptions?.[0]?.dataset.battleRef;
     return catalog.get(ref);
   };
+  for (const label of page.querySelectorAll("[data-battle-target-for]"))
+    label.textContent = selected(label.dataset.battleTargetFor)?.battleTarget || "未核实";
+  for (const row of page.querySelectorAll("[data-battle-prefer-for]")) {
+    const name = row.dataset.battlePreferFor;
+    const skill = boundFields.get(name);
+    const applicable = selected(name)?.battleApplicable;
+    const note = row.lastElementChild;
+    if (!skill || !note?.firstElementChild) continue;
+    const input = row.querySelector("fieldset");
+    let status = applicable === "false" ? "不适用 · 原配置 " :
+      applicable === "true" ? "" : "适用范围未核实 · 原配置 ";
+    if (input) {
+      const pref = boundFields.get(input.querySelector("select")?.name);
+      if (!pref?.control.options) continue;
+      const dirty = fieldValue(pref.control) !== pref.renderedValue;
+      const pending = fieldValue(skill.control) !== skill.renderedValue;
+      if (pending && !status) status = "保存招式后可编辑 · 原配置 ";
+      if (dirty && status) status = "偏好草稿已保留，恢复原招式可编辑 · " + status;
+      input.disabled = !!status;
+      input.hidden = !!status && !dirty;
+      note.hidden = !status;
+      const option = Array.from(pref.control.options).find(o=>o.value === pref.renderedValue);
+      if (option) note.lastElementChild.textContent = option.textContent;
+    }
+    note.firstElementChild.textContent = status;
+  }
   for (const image of icons)
     setAssetPreview(image, selected(image.dataset.battleIconFor)?.battleIcon);
   for (const empty of page.querySelectorAll("[data-battle-empty-for]"))

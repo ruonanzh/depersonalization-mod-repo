@@ -13,6 +13,7 @@ export function isBattleAiSkill(skill: Skill) {
 export function planBattleAi(
   row: Record<string, unknown>, set: (row: object, key: string, literal: string) => void,
   slot: string, expected: string, next: string, skills: readonly Skill[],
+  acceptsPreference?: (kind: "magic" | "monster" | "character", id: number) => boolean,
 ) {
   const ai = object(row.AI);
   if (!ai || !Array.isArray(ai.CommonActions) || !ai.CommonActions.length) throw new Error("INVALID_NPC_FIELDS");
@@ -32,7 +33,7 @@ export function planBattleAi(
     set(ai, "ReserveAfterSelect", next);
     return;
   }
-  const match = /^ai\.(0|[1-9]\d*)\.(skill|priority)$/.exec(slot);
+  const match = /^ai\.(0|[1-9]\d*)\.(skill|priority|preference)$/.exec(slot);
   const action = match && object(ai.CommonActions[Number(match[1])]);
   if (!match || !action || action.IsItemUsage || action.IsThrowItem) throw new Error("INVALID_NPC_FIELDS");
   if (match[2] === "priority") {
@@ -47,6 +48,15 @@ export function planBattleAi(
 
   if (!Number.isInteger(action.Id)) throw new Error("INVALID_NPC_FIELDS");
   const kind = action.IsMagic ? "magic" : action.IsMonster ? "monster" : "character";
+  if (match[2] === "preference") {
+    const prefer = object(action.PreferData);
+    if (!prefer || !Number.isInteger(prefer.Type) || !/^[0-4]$/.test(String(prefer.Type)) || !/^[0-4]$/.test(next))
+      throw new Error("INVALID_NPC_FIELDS");
+    check(String(prefer.Type));
+    if (!acceptsPreference?.(kind, Number(action.Id))) throw new Error("INVALID_NPC_FIELDS");
+    set(prefer, "Type", next);
+    return;
+  }
   check(kind + ":" + action.Id);
   const skill = skills.find(s => s.kind + ":" + s.id === next && isBattleAiSkill(s));
   if (!skill) throw new Error("INVALID_NPC_FIELDS");

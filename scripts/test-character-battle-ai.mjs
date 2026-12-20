@@ -44,3 +44,20 @@ test("invalid AI edits cannot change the config", () => {
   assert.throws(()=>change("ai.mode","fixed","random"));
   assert.throws(()=>planBattleAi({AI:null},()=>{}, "ai.mode","priority","random",[]));
 });
+
+test("simple preferences preserve skill, priority, filter data and special strategies", () => {
+  const { AI } = fixture(), before = structuredClone(AI);
+  const set = (row, key, value) => { row[key] = Number(value); };
+  const change = (index, expected, next, enabled = true) => planBattleAi({ AI }, set,
+    "ai." + index + ".preference", expected, next, [], (kind, id) => enabled && kind === "monster" && id === 12);
+  change(0,"1","3");
+  before.CommonActions[0].PreferData.Type = 3;
+  assert.deepEqual(AI, before);
+  assert.throws(() => change(0,"3","4",false), /INVALID_NPC_FIELDS/);
+  assert.throws(() => change(2,"1","3"), /INVALID_NPC_FIELDS/);
+  assert.throws(() => change("strategies.0","1","3"), /INVALID_NPC_FIELDS/);
+  for (const type of [5,6,7,8,-1,"1",undefined]) {
+    AI.CommonActions[0].PreferData.Type = type;
+    assert.throws(() => change(0,String(type),"2"), /INVALID_NPC_FIELDS/);
+  }
+});

@@ -459,26 +459,55 @@ for (const slot of ["skills.monster.0", "ai.0.skill"]) {
   const icon = { ...coverImage, dataset:{battleIconFor:field} };
   const empty = {dataset:{battleEmptyFor:field}};
   const description = {dataset:{battleDescriptionFor:field}};
+  const target = {dataset:{battleTargetFor:field}};
+  const mode = makeField("characterBattle.20738.ai.mode", "random");
+  mode.type = "select-one";
+  const pref = {...makeField("characterBattle.20738.ai.0.preference","1"),type:"select-one",
+    name:"characterBattle.20738.ai.0.preference",options:[{value:"1",textContent:"最高"},{value:"2",textContent:"最低"}]};
+  const box = {querySelector:()=>pref};
+  const note = {firstElementChild:{},lastElementChild:{}};
+  const row = {dataset:{battlePreferFor:field},querySelector:()=>box,lastElementChild:note};
+  const hint = {dataset:{battlePriorityFor:"characterBattle.20738.ai.mode"}};
   const nodes = {
     "[data-battle-key]": [pngA, pngB, "javascript:alert()"].map((battleIcon,i)=>({
-      dataset:{battleKey:"monster:"+(11+i), battleIcon, battleDescription:"<b>"+i+"</b>"},
+      dataset:{battleKey:"monster:"+(11+i), battleIcon, battleTarget:"目标"+i, battleApplicable:String(i !== 2), battleDescription:"<b>"+i+"</b>"},
     })),
     "img[data-battle-icon-for]":[icon], "[data-battle-empty-for]":[empty],
-    "[data-battle-description-for]":[description],
+    "[data-battle-prefer-for]":slot==="ai.0.skill"?[row]:[], "[data-battle-description-for]":[description], "[data-battle-target-for]":[target], "[data-battle-priority-for]":[hint],
   };
-  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select] : nodes[selector] ?? [];
+  panel.querySelectorAll = selector => selector.includes("input[name]") ? [select,mode,pref] : nodes[selector] ?? [];
   message({ type:"editor:init", writable:true, file:{path:"your_mods/Old Shop/.preview/battle.modpage.html"} });
   await respond(originalPage,"battle-choice");
+  assert.equal(target.textContent,"目标0");
+  assert.equal(hint.textContent,"当前模式不使用优先级");
+  mode.value="priority";
+  panel.listeners.get("change")({target:mode});
+  assert.equal(hint.textContent,"优先级生效");
   assert.equal(description.textContent,"<b>0</b>");
   select.value="13";
   panel.listeners.get("change")({target:select});
   assert.equal(imageAttributes.has("src"),false);
   assert.equal(empty.hidden,false);
+  if (slot==="ai.0.skill") {
+    assert.equal(box.hidden,true);
+    assert.equal(box.disabled,true);
+    assert.match(note.firstElementChild.textContent,/不适用/);
+    pref.value="2";
+    panel.listeners.get("change")({target:pref});
+    assert.equal(box.hidden,false);
+    assert.equal(box.disabled,true);
+  }
   select.value="11";
   panel.listeners.get("change")({target:select});
   assert.equal(imageAttributes.get("src"),pngA);
+  if (slot==="ai.0.skill") {
+    assert.equal(box.disabled,false);
+    assert.equal(pref.value,"2");
+    pref.value="1";
+  }
   host.syncFieldValues({saved:{[field]:"12"}});
   assert.equal(imageAttributes.get("src"),pngB);
+  assert.equal(target.textContent,"目标1");
   assert.equal(description.textContent,"<b>1</b>");
   assert.equal(empty.hidden,true);
 }

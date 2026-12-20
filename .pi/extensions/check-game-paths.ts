@@ -17,7 +17,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       gameDir: Type.Optional(Type.String({ minLength: 1, description: "Game installation directory." })),
       workshopDir: Type.Optional(Type.String({ minLength: 1, description: "Steam Workshop content directory for this app." })),
-      workshopItemId: Type.Optional(Type.String({ pattern: "^[1-9][0-9]*$", description: "Steam Workshop item ID. Omit when checking paths only." })),
+      workshopItemId: Type.Optional(Type.String({ pattern: "^[1-9][0-9]*$", description: "Steam Workshop item ID. Set this parameter only to check a specific item." })),
     }),
     async execute(_id, params, _signal, _update, ctx) {
       const cfg = readModRepoConfig(ctx.cwd);

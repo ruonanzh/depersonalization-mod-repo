@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { readVdf, type Vdf } from "./steam-vdf";
+import { readVdf, type Vdf } from "./steam-vdf.ts";
 
 export const GAME_SENTINEL = "Assembly-CSharp.dll";
 const WINDOWS_DATA = "Depersonalization-Release_Data";
@@ -15,6 +15,7 @@ export interface ModRepoConfig {
 }
 
 export interface RuntimeState {
+  runtime?: { dotnet?: string | null; dotnetVersion?: string | null };
   gameDir?: string | null;
   managedDir?: string | null;
   workshopDir?: string | null;
@@ -87,7 +88,7 @@ export function readState(cwd: string): RuntimeState {
   }
 }
 
-function writeState(cwd: string, state: RuntimeState): void {
+export function writeState(cwd: string, state: RuntimeState): void {
   const file = statePath(cwd);
   const tmp = file + ".tmp-" + process.pid;
   mkdirSync(dirname(file), { recursive: true });

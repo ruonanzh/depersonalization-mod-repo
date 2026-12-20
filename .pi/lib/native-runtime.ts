@@ -8,17 +8,3 @@ export const gameNotReady = (reason: string) =>
 export function recordedGame(cwd: string) {
   return checkGameDir(readState(cwd).gameDir, readModRepoConfig(cwd));
 }
-
-export function checkNativeRuntime(cwd: string) {
-  const game = recordedGame(cwd);
-  if (!game.ok) {
-    return {
-      content: [{ type: "text" as const, text: gameNotReady(game.reason) }],
-      details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
-    };
-  }
-  return {
-    content: [{ type: "text" as const, text: "PASS: the game installation provides the native project runtime (" + game.gameDir + "). Native projects require no external runtime installation." }],
-    details: { ok: true, gameDir: game.gameDir },
-  };
-}

@@ -215,7 +215,6 @@ test("invalid modInstall is reported before game and Workshop path checks", asyn
   const f = fixture(t, false);
   mkdirSync(f.workshopDir, { recursive: true });
   const configFile = join(f.cwd, "mod-repo.json");
-  const runtime = await loadTool("runtime-check");
   const check = await loadTool("check-game-paths");
   const ctx = { cwd: f.cwd };
   for (const modInstall of [
@@ -224,7 +223,6 @@ test("invalid modInstall is reported before game and Workshop path checks", asyn
     { relativeTo: "gameDir", path: {} }, { relativeTo: "gameDir", path: { windows: 1, mac: " " } },
   ]) {
     f.put(configFile, JSON.stringify({ ...f.config, modInstall }));
-    await assert.rejects(runtime.execute("test", {}, undefined, undefined, ctx), /INVALID_WORKSPACE_CONFIG:.*modInstall/);
     await assert.rejects(check.execute("test", { workshopDir: f.workshopDir }, undefined, undefined, ctx), /INVALID_WORKSPACE_CONFIG:.*modInstall/);
   }
   assert.equal(existsSync(f.stateFile), false);
@@ -235,8 +233,6 @@ test("a well-formed install path is checked against the actual game directory", 
   const configFile = join(f.cwd, "mod-repo.json");
   const setPath = (path) => f.put(configFile, JSON.stringify({ ...f.config, modInstall: { relativeTo: "gameDir", path } }));
   setPath("WrongDirectory");
-  const unrecorded = await call("runtime-check", f);
-  assert.equal(unrecorded.details.reason, "GAME_DIRECTORY_NOT_FOUND");
   await assert.rejects(call("set-game-dir", f, { path: f.gameDir }), /INVALID_WORKSPACE_CONFIG:.*ExtraUGCProject/);
   assert.equal(existsSync(f.stateFile), false);
   const platform = process.platform === "darwin" ? "mac" : "windows";
@@ -244,22 +240,68 @@ test("a well-formed install path is checked against the actual game directory", 
   assert.equal((await call("set-game-dir", f, { path: f.gameDir })).details.modInstallDir, f.modInstallDir);
 });
 
-test("both runtime tools agree and never install native prerequisites", async (t) => {
+test("inspection requires a recorded game directory", async (t) => {
   const f = fixture(t);
-  for (const name of ["runtime-check", "runtime-install", "inspect-game-data", "inspect-game-api"]) {
+  for (const name of ["inspect-game-data", "inspect-game-api"]) {
     const result = await call(name, f, { action: name === "inspect-game-api" ? "search" : "tables" });
     assert.match(result.content[0].text, /^FAIL:.*\nNEXT:.*try_set_game_dir/);
     assert.equal(result.details.ok, false);
   }
   assert.equal(existsSync(f.stateFile), false);
-  await call("set-game-dir", f, { path: f.gameDir });
-  const before = readFileSync(f.stateFile);
-  for (const name of ["runtime-check", "runtime-install"]) {
-    const result = await call(name, f);
-    assert.match(result.content[0].text, /^PASS:/);
-    assert.equal(result.details.ok, true);
+});
+
+test("SDK runtime tools work without a game and preserve locally recorded paths", async (t) => {
+  const f = fixture(t, false);
+  const bin = join(f.cwd, process.platform === "win32" ? "dotnet.exe" : "dotnet");
+  f.put(bin, "");
+  const old = process.env.PATH;
+  t.after(() => { process.env.PATH = old; });
+  process.env.PATH = f.cwd;
+  const check = await loadTool("runtime-check");
+  const install = await loadTool("runtime-install");
+  let version;
+  const cp = require("node:child_process");
+  const { syncBuiltinESMExports } = require("node:module");
+  t.mock.method(require("node:os"), "homedir", () => f.cwd);
+  const userBin = join(f.cwd, ".dotnet", process.platform === "win32" ? "dotnet.exe" : "dotnet");
+  const probes = [];
+  t.mock.method(cp, "execFileSync", (exe, args) => {
+    probes.push(exe);
+    if (exe === userBin) return "10.0.100";
+    if (exe.toLowerCase() !== bin.toLowerCase() || !version || args[0] !== "--version") throw Error("no SDK");
+    return version;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const run = tool => tool.execute("test", {}, undefined, undefined, { cwd: f.cwd });
+  for (version of [undefined, "7.0.403"]) {
+    assert.match((await run(check)).content[0].text, /^FAIL:.*\nNEXT:.*install_runtime/);
+    assert.match((await run(install)).content[0].text, /^FAIL:.*No installation has been performed/);
+    assert.equal(existsSync(f.stateFile), false);
   }
+  version = "9.0.202";
+  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir, runtime: { keep: 42 } }));
+  const before = readFileSync(f.stateFile);
+  assert.equal((await run(install)).details.ok, true);
   assert.deepEqual(readFileSync(f.stateFile), before);
+  assert.equal((await run(check)).details.ok, true);
+  const state = JSON.parse(readFileSync(f.stateFile));
+  assert.equal(state.runtime.dotnet.toLowerCase(), bin.toLowerCase());
+  assert.equal(state.runtime.dotnetVersion, version);
+  const { resolveDotnet } = await import("./dotnet.ts");
+  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
+  const arbitrary = join(f.cwd, "other.exe");
+  f.put(arbitrary, "");
+  f.put(f.stateFile, JSON.stringify({ runtime: { dotnet: arbitrary } }));
+  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
+  assert.ok(!probes.includes(arbitrary));
+  f.put(userBin, "");
+  assert.equal((await run(check)).details.runtime.dotnet, userBin);
+  assert.equal(resolveDotnet(f.cwd), userBin);
+  rmSync(userBin);
+  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
+  assert.equal(state.runtime.keep, 42);
+  assert.equal(state.gameDir, f.gameDir);
 });
 
 test("Workshop tracks subscription and confirmed install independently", async (t) => {

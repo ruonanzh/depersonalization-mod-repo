@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveDotnet } from "./dotnet.ts";
 import { ensureProbe } from "./probe.ts";
 import { runAsync } from "./proc.ts";
 
@@ -21,12 +22,14 @@ export async function verifiedPinyinRules(dir: string): Promise<boolean> {
     const file = join(dir, "Project.Scripts.Runtime.dll.bytes");
     const before = await fingerprint(file);
     if (verified.has(before)) return true;
-    const major = Number((await runAsync("dotnet", ["--version"])).stdout.split(".")[0]);
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    const dotnet = resolveDotnet(root);
+    const major = Number((await runAsync(dotnet, ["--version"])).stdout.split(".")[0]);
     if (!Number.isInteger(major) || major < 8) return false;
-    const probe = await ensureProbe(fileURLToPath(new URL("../../tools/api-probe", import.meta.url)), major);
+    const probe = await ensureProbe(dotnet, join(root, "tools", "api-probe"), major);
     const rules = createHash("sha256");
     for (const member of ["CheckStrExitCN", "ToPinYin", "ConvertChineseCharactersToPinYin"]) {
-      const { stdout } = await runAsync("dotnet", [probe, "--managed", dir, "--dll", "Project.Scripts.Runtime",
+      const { stdout } = await runAsync(dotnet, [probe, "--managed", dir, "--dll", "Project.Scripts.Runtime",
         "--action", "il", "--target", "GameHelper", "--member", member]);
       // Exclude location comments (RVA changes when other methods move).
       rules.update(stdout.replaceAll("\r", "").replace(/^[ \t]*\/\/.*$/gm, "").trim());

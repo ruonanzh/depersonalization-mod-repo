@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveDotnet } from "./dotnet";
 import { probeUpToDate } from "./probe";
 
 let cache: { stamp: string; rows: ReadonlyMap<string, string> } | undefined;
@@ -18,8 +19,9 @@ export function runtimeHierarchy(dir?: string, root = fileURLToPath(new URL("../
   })].join("|");
   if (cache?.stamp === stamp) return cache.rows;
   if (!existsSync(join(dir, "Project.Scripts.Runtime.dll.bytes"))) return;
+  const dotnet = resolveDotnet(root);
   const run = (...args: string[]) => {
-    const result = spawnSync("dotnet", args, { cwd: probe, windowsHide: true, encoding: "utf8", maxBuffer: 32 << 20, timeout: 30000 });
+    const result = spawnSync(dotnet, args, { cwd: probe, windowsHide: true, encoding: "utf8", maxBuffer: 32 << 20, timeout: 30000 });
     return result.status === 0 ? result.stdout : undefined;
   };
   try {

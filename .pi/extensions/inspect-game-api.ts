@@ -3,12 +3,12 @@ import { Type } from "typebox";
 import { join } from "node:path";
 import { appIdFor, GAME_SENTINEL, manifestForGame, readModRepoConfig } from "../lib/game-paths";
 import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
+import { resolveDotnet } from "../lib/dotnet";
 import { ensureProbe } from "../lib/probe";
 import { runAsync } from "../lib/proc";
 import { boundedText, MAX_BYTES } from "../lib/tool-output";
 
 const DEFAULT_DLL = GAME_SENTINEL.replace(/\.dll$/, "");
-const DOTNET = "dotnet";
 const accessKinds = ["all", "call", "read", "write", "address", "method_ref"] as const;
 
 function diagnostic(error: unknown): string {
@@ -84,10 +84,11 @@ export default function (pi: ExtensionAPI) {
       const dll = params.dll ?? (game.codeSource === "hotfix" ? "*" : DEFAULT_DLL);
       const build = manifestForGame(game.gameDir, appIdFor(readModRepoConfig(ctx.cwd)))?.buildId;
       const source = (build ? "Build: " + build + "\n" : "") + "Source: " + game.managedDir;
+      const dotnet = resolveDotnet(ctx.cwd);
       const probeDir = join(ctx.cwd, "tools", "api-probe");
       let sdkMajor: number;
       try {
-        const { stdout } = await runAsync(DOTNET, ["--version"], { cwd: ctx.cwd, signal, timeoutMs: 10000 });
+        const { stdout } = await runAsync(dotnet, ["--version"], { cwd: ctx.cwd, signal, timeoutMs: 10000 });
         sdkMajor = Number(stdout.match(/^\s*(\d+)\./m)?.[1]);
       } catch {
         if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
@@ -98,7 +99,7 @@ export default function (pi: ExtensionAPI) {
       }
       let probeDll: string;
       try {
-        probeDll = await ensureProbe(probeDir, sdkMajor, signal);
+        probeDll = await ensureProbe(dotnet, probeDir, sdkMajor, signal);
       } catch (error) {
         if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
         return fail("PROBE_BUILD_FAILED", "could not build the inspection probe: " + diagnostic(error), "check the SDK and the tools/api-probe files, then retry inspect_game_api.");
@@ -118,7 +119,7 @@ export default function (pi: ExtensionAPI) {
       if (params.targetDll) args.push("--target-dll", params.targetDll);
       if (offset !== undefined) args.push("--offset", String(offset));
       try {
-        const { stderr, stdout } = await runAsync(DOTNET, args, { cwd: ctx.cwd, signal });
+        const { stderr, stdout } = await runAsync(dotnet, args, { cwd: ctx.cwd, signal });
         const empty = refs && /^# Page: returned=0, total=0,/m.test(stdout);
         const text = [empty ? "PASS: No static references found in the checked assemblies." : "PASS: inspected " + dll + " (" + action + ").", source];
         if (stderr.trim()) text.push("WARN: " + stderr.trim());

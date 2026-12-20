@@ -11,7 +11,7 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias
 for (const [name, selector, summary, guidance] of [
   ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
-  ["inspect_game_api", "action", /without executing game code/, [/reflection.*indirect calls/, /one assembly/, /Scope summary/, /PARTIAL/]],
+  ["inspect_game_api", "action", /without executing game code/, [/reflection.*indirect calls/, /numeric next_offset.*Next page hint/, /one assembly/, /Scope summary/, /PARTIAL/]],
 ]) {
   let tool;
   const mod = await jiti.import(join(root, ".pi/extensions", name.replaceAll("_", "-") + ".ts"));

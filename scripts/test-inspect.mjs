@@ -45,7 +45,10 @@ test("inspect rejects invalid parameters before either data access or argument c
   for (const dll of [",", "A,", "A, ,B", ",B"]) {
     await assert.rejects(execute(api, { action: "search", dll }, root), /INVALID_API_PARAMETER/);
   }
-  await assert.rejects(execute(api, { action: "members", target: "X", offset: 1 }, root), /INVALID_API_PARAMETER/);
+  for (const action of ["members", "decompile", "il"]) {
+    await assert.rejects(execute(api, { action, target: "X", offset: -1 }, root), /INVALID_API_PARAMETER: offset/);
+    await assert.rejects(execute(api, { action, offset: 1 }, root), /MISSING_API_TARGET/);
+  }
   await assert.rejects(execute(data, { action: "ids", table: "Item", id: "1" }, root), /INVALID_DATA_PARAMETER/);
   assert.equal(validate(api, { action: "strings", offset: 0, limit: 2000 }).limit, 2000);
   assert.equal(validate(data, { action: "tables", limit: 200 }).limit, 200);
@@ -215,7 +218,14 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     assert.deepEqual(summary(last), { returned: 20, total: 520, offset: 500, next: null });
     assert.match(headers(last)[0], /dll_total=260, dll_returned=20/);
     assert.deepEqual([...rows(first), ...rows(last)], [...records, ...records]);
-    assert.doesNotMatch(await inspect({ action: "members", dll: "A" }), /# Page:|dll_returned=/);
+  });
+  await t.test("members returns body lines with its own cursor, independent of the match cap", async () => {
+    const request = { action: "members", dll: "A", limit: 1 };
+    const first = await inspect(request);
+    assert.match(first, /# Page: returned=1, total=\d+, offset=0, next_offset=1\n## [^\n]+\n[^\n]+\nNext page: offset=1\.$/);
+    const second = await inspect({ ...request, offset: 1 });
+    assert.match(second, /# Page: returned=1, total=\d+, offset=1, next_offset=2/);
+    assert.notEqual(first.split("\n").at(-2), second.split("\n").at(-2));
   });
   await t.test("standalone CLI rejects invalid ranges and empty DLL tokens", () => {
     const basic = execFileSync("dotnet", [probe, "--managed", managed, "--action", "search", "--dll", "A", "--target", "ApiProbe"], { encoding: "utf8" });

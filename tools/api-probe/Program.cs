@@ -63,7 +63,7 @@ static class ApiProbe
             missing.Add(key);
         }
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes", "page-bytes", "target-dll", "access" };
+            { "managed", "action", "dll", "target", "member", "limit", "offset", "out", "budget", "result-codes", "page-bytes", "page-lines", "target-dll", "access" };
         var unknown = opt.Keys.Where(k => !known.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (unknown.Count > 0 || missing.Count > 0)
         {
@@ -85,6 +85,7 @@ static class ApiProbe
         var member = Get(opt, "member");
         bool refs = action == "references";
         bool paged = refs || action is "search" or "strings";
+        bool body = action is "members" or "decompile" or "il";
         var targetDll = Get(opt, "target-dll");
         var access = Get(opt, "access");
         if (!refs && (targetDll != null || access != null) ||
@@ -97,10 +98,11 @@ static class ApiProbe
         }
         if (!int.TryParse(Get(opt, "limit") ?? "2000", out int limit) || limit < 1 || limit > 2000 ||
             !int.TryParse(Get(opt, "offset") ?? "0", out int offset) || offset < 0 ||
-            (!paged && opt.ContainsKey("offset")) || (member != null && !refs && action is not ("decompile" or "il")) ||
+            !int.TryParse(Get(opt, "page-lines") ?? "2000", out int pageLines) || pageLines <= 0 ||
+            (!paged && !body && opt.ContainsKey("offset")) || (member != null && !refs && action is not ("decompile" or "il")) ||
             (target != null && string.IsNullOrWhiteSpace(target)) || (member != null && string.IsNullOrWhiteSpace(member)))
         {
-            Console.Error.WriteLine("api-probe: invalid arguments (limit 1-2000, offset >= 0 for search/strings/references, member for decompile/il/references)");
+            Console.Error.WriteLine("api-probe: invalid arguments (limit 1-2000, offset >= 0 for all inspection actions, member for decompile/il/references)");
             return 2;
         }
         if (managed == null || action == null)
@@ -188,6 +190,7 @@ static class ApiProbe
             pageBytes -= 512 + scan.Headers.Sum(line => Encoding.UTF8.GetByteCount(line) + 1);
         }
         var page = paged ? new MatchPage(offset, limit, pageBytes) : null;
+        var linePage = body ? new LinePage(offset, limit) : null;
         int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
         if (action == "dump")
             return DumpAll(dlls, managed, outDir!, budget);
@@ -211,7 +214,7 @@ static class ApiProbe
                 }
                 var lines = RunOne(dll, managed, action, target, member, label);
                 if (paged) page.Add(label, action, target, lines.Count, i => lines[i]);
-                else outLines.AddRange(lines);
+                else if (lines.Count > 0) linePage.Add(lines);
                 checkedDlls.Add(label);
                 if (lines.Count > 0) matchedDlls.Add(label);
             }
@@ -230,7 +233,7 @@ static class ApiProbe
             return 1;
         }
         bool partial = (detailed || refs) && (incomplete || failedDlls > 0 || scan?.Code == 5);
-        bool missed = outLines.Count == 0 && action is not ("search" or "strings");
+        bool missed = body && matchedDlls.Count == 0;
         bool noMatches = paged ? page.Total == 0 : missed;
         if (refs)
         {
@@ -246,7 +249,7 @@ static class ApiProbe
             outLines.Add($"# No matches in {dlls.Count - failedDlls} successfully inspected DLL(s) for target='{target}' member='{member}'.");
         else if (paged && noMatches)
             outLines.Add($"# {action}: 0 match(es) for '{target}' in {dlls.Count} DLL(s) - this is a legal empty result");
-        if (outLines.Count == 0)
+        if (missed && outLines.Count == 0)
         {
             // A1/A3：不再只是一句 "no result" —— 告诉它搜过哪些 DLL、类型可能在哪、能不能换个 --dll。
             outLines.Add((detailed ? "# " : "# ERROR: ") + $"no result for target='{target}' member='{member}' in {dlls.Count} DLL(s)");
@@ -262,24 +265,33 @@ static class ApiProbe
             if (sug.Count > 0) outLines.Add($"#   did you mean: {string.Join(", ", sug)}?");
         }
 
-        var text = string.Join("\n", outLines);
-        var lines2 = text.Split('\n');
-        if (!paged && lines2.Length > limit) text = string.Join("\n", lines2.Take(limit)) + $"\n... ({lines2.Length - limit} more lines truncated)";
         if (detailed)
         {
             var requested = ScopeList(dllArg.Split(','), ",");
-            Console.Write($"# Scope: requested={requested}, checked={checkedDlls.Count}, matched={matchedDlls.Count}, failed={failed.Count}\n");
-            Console.Write($"# Checked DLLs: {ScopeList(checkedDlls)}\n");
-            Console.Write($"# Matched DLLs: {ScopeList(matchedDlls)}\n");
+            var scope = $"# Scope: requested={requested}, checked={checkedDlls.Count}, matched={matchedDlls.Count}, failed={failed.Count}\n" +
+                $"# Checked DLLs: {ScopeList(checkedDlls)}\n" +
+                $"# Matched DLLs: {ScopeList(matchedDlls)}\n";
             if (partial)
             {
-                Console.Write($"# Failed DLLs: {ScopeList(failed)}\n");
-                Console.Write("NOTE: Results cover only the successfully checked DLLs.\n");
-                if (noMatches) Console.Write("NOTE: Zero matches do not prove that the name is absent or safe to reuse.\n");
+                scope += $"# Failed DLLs: {ScopeList(failed)}\nNOTE: Results cover only the successfully checked DLLs.\n";
+                if (noMatches) scope += "NOTE: Zero matches do not prove that the name is absent or safe to reuse.\n";
+            }
+            Console.Write(scope);
+            pageBytes -= Encoding.UTF8.GetByteCount(scope);
+            pageLines -= scope.Count(c => c == '\n');
+        }
+        if (body && !missed)
+        {
+            if (!linePage.Finish(outLines, pageBytes, pageLines, detailed || opt.ContainsKey("offset")))
+            {
+                Console.Error.WriteLine("api-probe: A single body line exceeds the output limit. Select a specific member or inspect a smaller target.");
+                return 1;
             }
         }
+        var text = string.Join("\n", outLines);
         Console.Write(text);
-        if (!text.EndsWith("\n")) Console.WriteLine();
+        if (body) Console.Write("\n");
+        else if (!text.EndsWith("\n")) Console.WriteLine();
         // exit 1 = 参数合法但目标不存在 / 有 DLL 解析失败；0 = 成功（含「合法空结果」，那也有 # WARNING）
         if (partial) return 5;
         if (detailed && missed) return 3;
@@ -623,6 +635,62 @@ static class ApiProbe
 
     // One cursor over the ordered DLLs. Keep counting after the page fills so
     // the summary covers the whole query, but retain only complete visible rows.
+    // A body cursor counts physical lines across all DLLs, including blank lines.
+    // Keep the first visible row of each DLL together with its header.
+    sealed class LinePage(int offset, int limit)
+    {
+        readonly List<(string Header, string Line)> rows = new();
+        int total;
+
+        public void Add(List<string> output)
+        {
+            var header = output[0];
+            using var reader = new StringReader(string.Join("\n", output.Skip(1)));
+            while (reader.ReadLine() is string line)
+            {
+                if (total++ < offset || rows.Count >= limit) continue;
+                rows.Add((header, line));
+                header = null;
+            }
+        }
+
+        public bool Finish(List<string> output, int bytes, int lines, bool explicitPage)
+        {
+            int Size(string line) => Encoding.UTF8.GetByteCount(line) + 1;
+            var start = output.Count;
+            foreach (var row in rows)
+            {
+                if (row.Header != null) output.Add(row.Header);
+                output.Add(row.Line);
+            }
+            bytes -= output.Sum(Size);
+            lines -= output.Count;
+            // Unpaged CLI callers hash the original IL, without a summary.
+            if (!explicitPage && rows.Count == total && lines >= 0 && bytes >= 0) return true;
+            for (int shown = rows.Count; shown >= 0; shown--)
+            {
+                int last = offset + shown;
+                string next = last < total ? last.ToString() : "none";
+                string summary = $"# Page: returned={shown}, total={total}, offset={offset}, next_offset={next}";
+                string footer = last < total ? $"Next page: offset={next}." : null;
+                if (shown == 0 && last < total) return false;
+                if (lines >= (footer == null ? 1 : 2) && bytes >= Size(summary) + (footer == null ? 0 : Size(footer)))
+                {
+                    output.Insert(start, summary);
+                    if (footer != null) output.Add(footer);
+                    return true;
+                }
+                if (shown == 0) break;
+                var row = rows[shown - 1];
+                int remove = row.Header == null ? 1 : 2;
+                output.RemoveRange(output.Count - remove, remove);
+                lines += remove;
+                bytes += Size(row.Line) + (row.Header == null ? 0 : Size(row.Header));
+            }
+            return false;
+        }
+    }
+
     sealed class MatchPage(int offset, int limit, int byteBudget)
     {
         const int MaxMatches = 500;

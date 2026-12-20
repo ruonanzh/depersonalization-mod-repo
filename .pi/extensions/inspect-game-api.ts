@@ -6,7 +6,7 @@ import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
 import { resolveDotnet } from "../lib/dotnet";
 import { ensureProbe } from "../lib/probe";
 import { runAsync } from "../lib/proc";
-import { boundedText, MAX_BYTES } from "../lib/tool-output";
+import { boundedText, MAX_BYTES, MAX_LINES } from "../lib/tool-output";
 
 const DEFAULT_DLL = GAME_SENTINEL.replace(/\.dll$/, "");
 const accessKinds = ["all", "call", "read", "write", "address", "method_ref"] as const;
@@ -14,6 +14,11 @@ const accessKinds = ["all", "call", "read", "write", "address", "method_ref"] as
 function diagnostic(error: unknown): string {
   const result = error as { stderr?: string; stdout?: string; message?: string };
   return (result.stderr?.trim() || result.stdout?.trim() || result.message || String(error)).slice(0, 1000);
+}
+
+// Strip the probe's final line terminator only. Blank body lines advance the page offset.
+function pageOutput(stdout: string, lines: boolean) {
+  return lines ? stdout.replace(/\r?\n$/, "") : stdout.trimEnd();
 }
 
 function fail(reason: string, text: string, next: string) {
@@ -27,10 +32,11 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_api",
     label: "Inspect Game API",
-    description: "Inspect managed game code from Mono or HotfixBaseline. Search symbols and string literals, trace static references, and read C# or IL without executing game code.",
+    description: "Inspect managed game code from Mono or HotfixBaseline. Search symbols and string literals, trace static references, and read member signatures, C# or IL without executing game code. All actions support pagination.",
     promptSnippet: "Inspect game types, signatures, callers, field accesses, C# and IL with the read-only managed assembly probe",
     promptGuidelines: [
-      "Use inspect_game_api references for callers and accesses. Check implementations with decompile or il. Static references can miss reflection and indirect calls. Zero matches do not prove a member is unused.",
+      "Use inspect_game_api references to find callers and member accesses. If the caller and IL offsets answer the question, stop there. Use decompile or il only when you need implementation details. Static references can miss reflection and indirect calls. Zero matches do not prove a member is unused.",
+      "For inspect_game_api, request another page only when the result shows a numeric next_offset or a Next page hint. Use the exact offset shown. Keep the other parameters unchanged. Stop when you have enough evidence or no next page is available.",
       "When the user specifies one assembly, pass its exact name in inspect_game_api's dll parameter. Do not broaden the scope without permission.",
       "When reporting inspect_game_api results, distinguish the DLLs checked from the DLLs with matches. Use the Scope summary to report coverage.",
       "When inspect_game_api returns PARTIAL, report matches from the checked DLLs and identify the unchecked DLLs. Do not use incomplete coverage to claim that a name is absent, unique, or safe to reuse.",
@@ -45,23 +51,22 @@ export default function (pi: ExtensionAPI) {
       })),
       targetDll: Type.Optional(Type.String({ description: "Optional. For references only. One exact DLL name defining the target member. The dll parameter selects the assemblies to scan." })),
       // Validate fractions before pi-schema can coerce them to integers.
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum output lines including headers, 1 to 2000. Defaults to 2000. Paged actions return at most 500 matches per page, subject to byte limits." })),
-      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Matches to skip across selected DLLs for search, references or strings. Defaults to 0. Use next_offset from the Page summary until it is none." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum lines per page, 1 to 2000. Defaults to 2000. For members, decompile and il, only body lines count. For search, strings and references, headers count toward the line limit. These actions return at most 500 matches or reference groups per page. Output size limits can reduce the result." })),
+      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Defaults to 0. Skip matches for search and strings, reference groups for references, or body lines for members, decompile and il. The offset applies across all selected DLLs. Use the next offset shown in the previous result. An IL offset is not a page offset." })),
     }, { additionalProperties: false }),
     async execute(_id, params, signal, _update, ctx) {
       const { action, target, member, limit = 2000, offset } = params;
       const refs = action === "references";
-      const paged = action === "search" || action === "strings" || refs;
-      const allowed = ["action", "target", "dll", "limit"];
-      if (paged) allowed.push("offset");
+      const lines = action === "members" || action === "decompile" || action === "il";
+      const allowed = ["action", "target", "dll", "limit", "offset"];
       if (action === "decompile" || action === "il") allowed.push("member");
       if (refs) allowed.push("member", "access", "targetDll");
       const invalid = Object.entries(params).find(([key, value]) => value !== undefined && !allowed.includes(key));
       if (invalid) throw new Error("INVALID_API_PARAMETER: " + invalid[0]);
-      if (!paged && !["members", "decompile", "il"].includes(action)) throw new Error("INVALID_API_PARAMETER: action");
+      if (!lines && !refs && action !== "search" && action !== "strings") throw new Error("INVALID_API_PARAMETER: action");
       if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new Error("INVALID_API_PARAMETER: limit");
       if (offset !== undefined && (!Number.isInteger(offset) || offset < 0 || offset > 2147483647)) throw new Error("INVALID_API_PARAMETER: offset");
-      if ((!paged || refs) && (typeof target !== "string" || !target.trim())) {
+      if ((lines || refs) && (typeof target !== "string" || !target.trim())) {
         throw new Error("MISSING_API_TARGET: Pass a game type name, or find it with action=search.");
       }
       if ([target, member, params.dll].some(value => value !== undefined && (typeof value !== "string" || !value.trim() || value.startsWith("--") || /[\0\r\n]/.test(value))) ||
@@ -106,13 +111,11 @@ export default function (pi: ExtensionAPI) {
       }
 
       const args = [probeDll, "--result-codes", "detailed", "--managed", game.managedDir, "--action", action, "--dll", dll, "--limit", String(limit)];
-      if (paged) {
-        // Leave room for the source, status, and partial-coverage diagnostics
-        // (up to 1000 UTF-16 code units) before the probe commits its cursor.
-        const budget = MAX_BYTES - Buffer.byteLength(source + dll) - 4096;
-        if (budget <= 0) throw new Error("INVALID_API_PARAMETER: dll");
-        args.push("--page-bytes", String(budget));
-      }
+      // Reserve the status, source, bounded diagnostics and NEXT before the probe commits its cursor.
+      const budget = MAX_BYTES - Buffer.byteLength(source + dll) - 4096;
+      if (budget <= 0) throw new Error("INVALID_API_PARAMETER: dll");
+      args.push("--page-bytes", String(budget));
+      if (lines) args.push("--page-lines", String(MAX_LINES - 20));
       if (target) args.push("--target", target);
       if (member) args.push("--member", member);
       if (params.access) args.push("--access", params.access);
@@ -122,8 +125,8 @@ export default function (pi: ExtensionAPI) {
         const { stderr, stdout } = await runAsync(dotnet, args, { cwd: ctx.cwd, signal });
         const empty = refs && /^# Page: returned=0, total=0,/m.test(stdout);
         const text = [empty ? "PASS: No static references found in the checked assemblies." : "PASS: inspected " + dll + " (" + action + ").", source];
-        if (stderr.trim()) text.push("WARN: " + stderr.trim());
-        if (stdout.trim()) text.push(stdout.trimEnd());
+        if (stderr.trim()) text.push("WARN: " + (lines ? diagnostic({ stderr }).replace(/[\r\n]+/g, " ") : stderr.trim()));
+        if (stdout.trim()) text.push(pageOutput(stdout, lines));
         return {
           content: [{ type: "text" as const, text: boundedText(text.join("\n")) }],
           details: { ok: true, action, dll, managedDir: game.managedDir },
@@ -151,7 +154,9 @@ export default function (pi: ExtensionAPI) {
           return fail("DLL_NOT_FOUND", diagnostic(error), "verify the DLL name and the installed game build, then inspect the available DLL.");
         }
         if (code === 5) {
-          const text = "PARTIAL: incomplete DLL coverage (" + action + ").\n" + source + "\n" + diagnostic(error) + "\n" + stdout.trimEnd();
+          const warning = diagnostic(error);
+          const text = ["PARTIAL: incomplete DLL coverage (" + action + ").", source,
+            lines ? warning.replace(/[\r\n]+/g, " ") : warning, pageOutput(stdout, lines)].join("\n");
           return {
             content: [{ type: "text" as const, text: boundedText(text, refs
               ? "NEXT: Verify the unchecked assemblies or unresolved methods before concluding that a reference is absent."

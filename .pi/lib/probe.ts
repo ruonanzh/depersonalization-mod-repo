@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { runAsync, serialize } from "./proc.ts";
 
 /** 探针 DLL 已存在、且比它的源码/依赖都新 → 无需重建。 */
 export function probeUpToDate(probeDir: string, probeDll: string): boolean {
@@ -28,4 +29,17 @@ export function probeUpToDate(probeDir: string, probeDll: string): boolean {
       return false;
     }
   });
+}
+
+export async function ensureProbe(probeDir: string, sdkMajor: number, signal?: AbortSignal) {
+  const framework = "net" + sdkMajor + ".0";
+  const probeDll = join(probeDir, "bin", "Release", framework, "api-probe.dll");
+  await serialize(probeDir, async () => {
+    if (probeUpToDate(probeDir, probeDll)) return;
+    await runAsync("dotnet", [
+      "build", probeDir, "-c", "Release", "-v", "q", "-nologo",
+      "-p:ApiProbeTargetFramework=" + framework, "-p:RestoreSources=" + join(probeDir, "lib"),
+    ], { cwd: probeDir, signal });
+  });
+  return probeDll;
 }

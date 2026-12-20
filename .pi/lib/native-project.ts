@@ -412,7 +412,7 @@ function checkEventNodeTargets(
   module: Es3Object,
   moduleKey: string,
   nodesByRoom: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  pinyin: ReturnType<typeof loadPinyinTable>,
+  pinyin: Awaited<ReturnType<typeof loadPinyinTable>>,
   report: Report,
 ) {
   if (!targets.length) return;
@@ -625,7 +625,7 @@ export async function validateProject(
   // The pinyin table is local data generated from the installed game, so it is
   // loaded here and handed to both folder-name checks. Missing or stale data is
   // reported once, when a check needs it.
-  const pinyin = loadPinyinTable(gameManagedDir);
+  const pinyin = await loadPinyinTable(gameManagedDir);
   const build = readerBuild(gameManagedDir);
   const tables = new TableChecks();
   tables.registerModuleDir(modulesDir);

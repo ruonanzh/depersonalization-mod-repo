@@ -3,8 +3,8 @@ import { Type } from "typebox";
 import { join } from "node:path";
 import { appIdFor, GAME_SENTINEL, manifestForGame, readModRepoConfig } from "../lib/game-paths";
 import { GAME_PATH_NEXT, recordedGame } from "../lib/native-runtime";
-import { probeUpToDate } from "../lib/probe";
-import { runAsync, serialize } from "../lib/proc";
+import { ensureProbe } from "../lib/probe";
+import { runAsync } from "../lib/proc";
 import { boundedText, MAX_BYTES } from "../lib/tool-output";
 
 const DEFAULT_DLL = GAME_SENTINEL.replace(/\.dll$/, "");
@@ -96,16 +96,9 @@ export default function (pi: ExtensionAPI) {
       if (!Number.isSafeInteger(sdkMajor) || sdkMajor < 8) {
         return fail("PROBE_SDK_MISSING", ".NET SDK 8 or later is required for the Mono inspection probe.", "install a supported .NET SDK, verify dotnet --version, then retry inspect_game_api.");
       }
-      const framework = "net" + sdkMajor + ".0";
-      const probeDll = join(probeDir, "bin", "Release", framework, "api-probe.dll");
+      let probeDll: string;
       try {
-        await serialize(probeDir, async () => {
-          if (probeUpToDate(probeDir, probeDll)) return;
-          await runAsync(DOTNET, [
-            "build", probeDir, "-c", "Release", "-v", "q", "-nologo",
-            "-p:ApiProbeTargetFramework=" + framework, "-p:RestoreSources=" + join(probeDir, "lib"),
-          ], { cwd: ctx.cwd, signal });
-        });
+        probeDll = await ensureProbe(probeDir, sdkMajor, signal);
       } catch (error) {
         if (signal?.aborted) throw new Error("PROBE_CANCELLED: Assembly inspection was cancelled.");
         return fail("PROBE_BUILD_FAILED", "could not build the inspection probe: " + diagnostic(error), "check the SDK and the tools/api-probe files, then retry inspect_game_api.");

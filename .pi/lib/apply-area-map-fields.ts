@@ -115,7 +115,7 @@ export async function areaMapContext(config: string, directory: string, mapKey: 
   const records = payload(form, "ModuleRecord");
   const clues = rows(records?.ChaptClueConfigs).map(row => object(row)?.ClueKey).filter((key): key is string => typeof key === "string" && !!key);
   const worldRecords = rows(records?.ChaptRecordConfigs).map(row => object(row)?.RecordKey).filter((key): key is string => typeof key === "string" && !!key);
-  const pinyin = loadPinyinTable(managedDir);
+  const pinyin = await loadPinyinTable(managedDir);
   async function target(key: string) {
     if (!stages.length || !isSafeSegment(key) || !stages.every(rooms => rooms.includes(key))) return undefined;
     const stem = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;

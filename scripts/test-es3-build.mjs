@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { addedTypes, additionalSlots } from "../.pi/lib/es3-27439983.ts";
 import { parseEs3 } from "../.pi/lib/es3.ts";
@@ -50,20 +51,20 @@ test("additional generated fields keep list, single and nested element checks", 
     [true, ".Data.value.Checks[0][0]"], [true, ".Data.value.ResultFuncs.1[0]"]]);
 });
 
-test("reader quoting and missing pinyin entries remain build specific", () => {
+test("reader quoting and missing pinyin entries remain build specific", async () => {
   const text = '{"text":"他说“你好”"}';
   assert.equal(parseEs3(text), undefined);
   assert.equal(parseEs3(text, undefined, undefined, undefined, true).text, "他说“你好”");
   assert.equal(parseEs3('{"text":"bad"string"}', undefined, undefined, undefined, true), undefined);
   assert.equal(toPinYin(new Map(), "丒"), undefined);
-  assert.equal(loadPinyinTable(join(import.meta.dirname, "missing/HotfixBaseline/pc")).ok, false);
+  assert.equal((await loadPinyinTable(join(import.meta.dirname, "missing/HotfixBaseline/pc"))).ok, false);
 });
 
 const assets = process.env.DP_OFFLINE_27439983;
 test("offline 27439983 original tables, modules and previous projects", { skip: !assets }, async t => {
   const dir = join(assets, "HotfixBaseline/pc");
   assert.equal(readerBuild(dir), current);
-  const pinyin = loadPinyinTable(dir);
+  const pinyin = await loadPinyinTable(dir);
   assert.equal(pinyin.ok, true, pinyin.message);
   assert.equal(toPinYin(pinyin.first, "丒夜"), "U4E12YE");
   assert.equal(toPinYin(pinyin.first, "主神空间"), "ZHUSHENKONGJIAN");
@@ -90,4 +91,26 @@ test("offline 27439983 original tables, modules and previous projects", { skip: 
     assert.equal(report.partial, false);
     assert.deepEqual(report.warnings.filter(w => !w.startsWith("Project.rtmeta is missing.")), []);
   }
+});
+
+const liveAssets = process.env.DP_OFFLINE_27502592;
+test("Chinese module directories are checked even when ES3 is unverified", { skip: !liveAssets }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pinyin-project-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(liveAssets, "HotfixBaseline/pc");
+  const modules = join(root, "Project_Depersonal", configDir, "GameModules");
+  const wrong = join(modules, "YISHEN");
+  mkdirSync(wrong, { recursive: true });
+  writeFileSync(join(wrong, "ModuleForm.txt"), JSON.stringify({ Module: { value: { ModuleKey: "医生" } } }));
+  const check = async managed => validateProject(root, await projectTree(root), undefined, undefined, managed);
+  assert.equal(readerBuild(dir), "unverified");
+  const mismatch = await check(dir);
+  assert.ok(mismatch.errors.some(e => e.includes('ToPinYin(moduleKey) is "YISHENG"')), mismatch.errors.join("\n"));
+  const missing = await check(join(root, "HotfixBaseline/pc"));
+  assert.equal(missing.partial, true);
+  assert.ok(missing.warnings.some(w => w.includes("Search matches do not verify folder names.")));
+  assert.ok(!missing.errors.some(e => e.includes("ToPinYin")));
+  renameSync(wrong, join(modules, "YISHENG"));
+  const match = await check(dir);
+  assert.ok(![...match.errors, ...match.warnings].some(e => /ToPinYin|folder names|directory name/.test(e)));
 });

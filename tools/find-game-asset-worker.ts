@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { loadPinyinTable } from "../.pi/lib/pinyin.ts";
+import { loadSearchPinyinTable } from "../.pi/lib/pinyin.ts";
 import { findCharacterItem } from "./find-character-item.ts";
 import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
@@ -60,7 +60,6 @@ async function execute() {
 
 function searchTable() {
   if (!workerData.managedDir) return;
-  const state = loadPinyinTable(workerData.managedDir);
-  return state.ok ? state.first : undefined;
+  return loadSearchPinyinTable(workerData.managedDir);
 }
 parentPort!.postMessage(await execute());

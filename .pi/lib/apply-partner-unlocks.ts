@@ -87,7 +87,7 @@ async function editRoute(root: string, paths: Set<string>, drafts: Map<string, W
     throw new Error(`PARTNER_ENDING_NOT_OWNED: Cannot locate one project ending for ${JSON.stringify(pair)}.`);
   const [{ directory, rooms }] = owners;
   const matches: EndingRoute[] = [];
-  const pinyin = loadPinyinTable(managedDir);
+  const pinyin = await loadPinyinTable(managedDir);
   for (const [key, roomOwners] of rooms) {
     if (!roomOwners.has(moduleKey) && !roomOwners.has("")) continue;
     const stem = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;

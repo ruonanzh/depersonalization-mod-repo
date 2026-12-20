@@ -13,7 +13,7 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 ## 2. 选房并复制
 
-用 `find_game_asset` 看候选房间的全景。能指出目标放在哪里、玩家怎样走到，就用 `copy_room_to_mod` 复制这间房。用 `find_game_asset` 查找符合场景和用途的原版物件。独立静态贴图按 [room-art-design](../room-art-design/SKILL.md) 处理。
+用 `find_game_asset` 查找探索房间。先传 `kind="room"` 和 `keywords` 搜索候选，再只传 `kind="room"` 和返回的 `roomId` 查看房间详情和可用预览。按 `roomStructure` 在 `roomRecords` 中定位物件和组件。能指出目标放在哪里、玩家怎样走到，就用 `copy_room_to_mod` 复制这间房。用 `find_game_asset` 查找符合场景和用途的原版物件。独立静态贴图按 [room-art-design](../room-art-design/SKILL.md) 处理。
 
 ## 3. 先布置，再看图
 

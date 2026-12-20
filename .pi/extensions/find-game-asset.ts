@@ -48,17 +48,15 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find exploration rooms, scene objects, character models, inventory items, images, magic spells, animations, skills, buffs, mythical items, and visual effects in original game data and bundled projects. Use image for textures and icons, magic for spell definitions and icons, and animation for animation configurations and available clips. Keyword searches rank candidates by relevance and return text only. Each candidate includes a score from 1 to 100, matched fields, and matched keywords. A score of 100 indicates an exact match on a primary field after normalization. Return up to 20 rooms, or up to 20 records and 20 resources. Narrow the keywords for more specific results. Pinyin matches can include homophones. Pass a returned roomId to inspect the room and open its preview. Use roomStructure to find entries in the parsed roomRecords.",
+      "Find assets in the base game and bundled projects. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
-      "Use find_game_asset scores and matched fields to compare candidates. Verify the selected asset against its name, source, and matched fields before using it.",
-      "Use find_game_asset with kind image to locate artwork across resource categories. Use kind magic for spells and kind animation for model actions, sprite animations, and Spine clips. A registered resource or animation reference does not confirm that its file is available or playable.",
-      "Use find_game_asset with kind skill for character combat skills, monster combat skills, exploration skills, and relationship skills. Use buff for status effects, mythicalItem for mythical items and their linked inventory items, and effect for visual effect prefabs, frame effects, and common battle presentations.",
+      "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
     ],
     parameters: Type.Object({
       kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
-        Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")]),
-      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Search terms for names, IDs, resource keys, paths, animation names, effect names, or descriptions. Matching any term can return a candidate. Repeated terms do not increase its score." })),
-      roomId: Type.Optional(Type.String({ minLength: 1 })),
+        Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects, image covers textures and icons, skill covers combat, exploration and relationship skills, and magic covers spells." }),
+      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Optional. Required for searches. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
+      roomId: Type.Optional(Type.String({ minLength: 1, description: "Optional. Room detail ID from a room search, 24 lowercase hexadecimal characters. Only valid with kind room. Mutually exclusive with keywords, including an empty array." })),
     }, { additionalProperties: false }),
     outputSchema: Type.Union([
       Type.String(),

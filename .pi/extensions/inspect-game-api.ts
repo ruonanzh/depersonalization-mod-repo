@@ -27,29 +27,26 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_api",
     label: "Inspect Game API",
-    description: "Read Depersonalization's managed assemblies from Mono or HotfixBaseline/pc. Search types and member signatures, find method callers and field or property accesses, inspect C# or IL, and search string literals. The vendored probe may build under tools/api-probe. It reads assembly files without executing the inspected code.",
+    description: "Inspect managed game code from Mono or HotfixBaseline. Search symbols and string literals, trace static references, and read C# or IL without executing game code.",
     promptSnippet: "Inspect game types, signatures, callers, field accesses, C# and IL with the read-only managed assembly probe",
     promptGuidelines: [
-      "Use inspect_game_api to check game code when inspect_game_data does not answer the question.",
-      "Use inspect_game_api action=search to find types and member signatures. Use members to list a type's members, references to find callers and accesses, and decompile or il to inspect implementation details.",
-      "Use inspect_game_api action=references with the declaring type and member name to find static references. Use access=write to locate assignments and access=read to locate reads. Check the caller's implementation before drawing conclusions about behavior.",
-      "Static references do not establish runtime behavior. Reflection, dynamic dispatch, and indirect calls may be missed. Do not treat zero references as proof that a member is unused.",
+      "Use inspect_game_api references for callers and accesses. Check implementations with decompile or il. Static references can miss reflection and indirect calls. Zero matches do not prove a member is unused.",
       "When the user specifies one assembly, pass its exact name in inspect_game_api's dll parameter. Do not broaden the scope without permission.",
       "When reporting inspect_game_api results, distinguish the DLLs checked from the DLLs with matches. Use the Scope summary to report coverage.",
       "When inspect_game_api returns PARTIAL, report matches from the checked DLLs and identify the unchecked DLLs. Do not use incomplete coverage to claim that a name is absent, unique, or safe to reuse.",
     ],
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("search"), Type.Literal("members"), Type.Literal("decompile"), Type.Literal("il"), Type.Literal("strings"), Type.Literal("references")]),
-      target: Type.Optional(Type.String({ description: "Declaring type name for members, references, decompile, or il. Use the full type name returned by search when available. Substring for search or strings." })),
-      member: Type.Optional(Type.String({ description: "Member name for references, decompile, or il. Required for references. Pass the member name without its declaring type or parameter list. Matching overloads are reported separately." })),
-      dll: Type.Optional(Type.String({ description: "DLL name, comma-separated names, wildcard, or an absolute DLL path. For references, this selects the assemblies to scan for callers and accesses. Defaults to all baseline assemblies on hotfix builds and Assembly-CSharp on Mono." })),
+      action: Type.Union([Type.Literal("search"), Type.Literal("members"), Type.Literal("decompile"), Type.Literal("il"), Type.Literal("strings"), Type.Literal("references")], { description: "search finds symbols, strings finds string literals, members lists type members, references finds static uses, and decompile or il shows implementation details." }),
+      target: Type.Optional(Type.String({ description: "Optional. Required declaring type for members, references, decompile and il. For search and strings, a substring filter." })),
+      member: Type.Optional(Type.String({ description: "Optional. Member name without type or parameter list. Required for references. Available for decompile and il. Overloads are reported separately." })),
+      dll: Type.Optional(Type.String({ description: "Optional. DLL name, comma-separated names, wildcard or absolute path. Selects assemblies to scan. Defaults to all hotfix baseline assemblies or Assembly-CSharp on Mono." })),
       access: Type.Optional(Type.Union(accessKinds.map(value => Type.Literal(value)), {
         description: "Optional. Filter references by access kind. Use all for every supported reference, call for method and constructor calls, read for field reads and property getters, write for field writes and property setters, address for field address accesses, or method_ref for method pointer references. Defaults to all.",
       })),
-      targetDll: Type.Optional(Type.String({ description: "Optional. For references only. Exact DLL name containing the target member definition. Use this to disambiguate types or inspect references from another assembly. The dll parameter controls which assemblies are scanned for references." })),
+      targetDll: Type.Optional(Type.String({ description: "Optional. For references only. One exact DLL name defining the target member. The dll parameter selects the assemblies to scan." })),
       // Validate fractions before pi-schema can coerce them to integers.
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum probe output lines, including DLL headers. Defaults to 2000. Search, references, and strings return at most 500 matches per page. The byte limit may reduce this number. Read returned from the Page summary for the actual count." })),
-      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Number of matches to skip across all selected DLLs for search, references, or strings. Defaults to 0. For the next page, use next_offset from the Page summary. Stop when next_offset=none. Do not calculate the offset from limit or count output lines." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum output lines including headers, 1 to 2000. Defaults to 2000. Paged actions return at most 500 matches per page, subject to byte limits." })),
+      offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Matches to skip across selected DLLs for search, references or strings. Defaults to 0. Use next_offset from the Page summary until it is none." })),
     }, { additionalProperties: false }),
     async execute(_id, params, signal, _update, ctx) {
       const { action, target, member, limit = 2000, offset } = params;

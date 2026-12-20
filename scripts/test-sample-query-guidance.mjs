@@ -22,7 +22,7 @@ for (const [path, query, evidence] of [
 }
 
 test("creator distinguishes reference scan and definition assemblies", () => {
-  const line = guidance(".pi/skills/mod-creator/SKILL.md", "inspect_game_api");
+  const line = guidance(".pi/skills/mod-creator/SKILL.md", /inspect_game_api.*`references`/);
   assert.match(line, /`search`.*`members`.*`references`.*`decompile`.*`il`/);
   assert.match(line, /`dll`[^。]*扫描.*`targetDll`[^。]*定义/);
 });

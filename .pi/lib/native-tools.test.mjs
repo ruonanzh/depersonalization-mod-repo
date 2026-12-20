@@ -285,18 +285,18 @@ test("Workshop tracks subscription and confirmed install independently", async (
 test("data search describes table scope and nested field paths", async () => {
   const tool = await loadTool("inspect-game-data");
   const { table, id, limit, value } = tool.parameters.properties;
-  assert.match(table.description, /Without table, the tool searches all original game tables/);
-  assert.match(id.description, /pass both table and id/);
-  assert.match(id.description, /Without id, the tool searches all records in the table/);
-  assert.match(limit.description, /For action=record, do not pass limit/);
-  assert.match(value.description, /do not pass value/);
+  assert.match(table.description, /Required for ids, record and any id/);
+  assert.match(id.description, /Requires table/);
+  assert.match(id.description, /Restricts search to one record/);
+  assert.match(limit.description, /Unavailable for record/);
+  assert.match(value.description, /Requires field/);
   assert.doesNotMatch(JSON.stringify([tool.parameters, tool.promptGuidelines]), /\bomit\w*\b/i);
-  assert.match(tool.description, /field paths/);
-  assert.ok(tool.promptGuidelines.some(s => s.includes("Keep the same table and id")));
-  assert.ok(tool.promptGuidelines.some(s => s.includes("Paths start at $ and use zero-based array indexes")));
+  const creator = readFileSync(join(root, ".pi/skills/mod-creator/SKILL.md"), "utf8");
+  assert.match(creator, /单条记录.*table.*id.*整张表.*全部原版表.*Path.*native-projects.md/);
+  assert.match(readFileSync(join(root, "docs/native-projects.md"), "utf8"), /Path.*\$.*数组下标从 0 开始/);
 });
 
-test("the tool and skill examples search one record or the full requested table", async t => {
+test("skill examples search one record or the full requested table", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, { path: f.gameDir });
   const tool = await loadTool("inspect-game-data");
@@ -307,10 +307,10 @@ test("the tool and skill examples search one record or the full requested table"
     return JSON.parse(match[0]);
   };
   const skill = name => example(readFileSync(join(root, ".pi/skills", name + "-design/SKILL.md"), "utf8"));
+  assert.doesNotMatch(tool.promptGuidelines.join("\n"), /"action"\s*:/);
   for (const [name, table] of [["trait", "Buff"], ["magic", "Magic"]]) {
     const args = skill(name);
     assert.deepEqual(args, { action: "search", table, id: "1", field: "Duration" });
-    if (name === "trait") assert.deepEqual(example(tool.promptGuidelines.join("\n")), args);
     f.put(join(f.assets, "Game", table, "1.txt"), '{\n"Duration":0,\n"FieldName":"Duration"\n}');
     f.put(join(f.assets, "Game", table, "2.txt"), '{"Duration":99}');
     const { field, ...scope } = args;
@@ -352,8 +352,8 @@ test("data search registers typed filters and rejects invalid combinations befor
   assert.equal(p.field.type, "string");
   assert.deepEqual(p.value.anyOf.map(item => item.type).sort(), ["boolean", "null", "number", "string"]);
   assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 5, 1]);
-  assert.match(tool.description, /full file paths/);
-  assert.ok(tool.promptGuidelines.some(s => s.includes("action=search") && s.includes("find_game_asset")));
+  assert.match(tool.description, /original tables under StreamingAssets\/Game/);
+  assert.ok(tool.promptGuidelines.some(s => /action=search.*table and id.*table alone.*neither/.test(s)));
   const { cwd } = fixture(t, false);
   const run = args => tool.execute("test", { action: "search", ...args }, undefined, undefined, { cwd });
   for (const [args, error] of [

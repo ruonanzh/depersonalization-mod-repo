@@ -2283,7 +2283,7 @@ test("text command lines and the actions OptLines executes stay in step", async 
         MatchType: { __type: "Game.TextParser." + name + ",Assembly-CSharp" } })),
       RangeCommands: [{ Keys: ["骰子检定"], TargetLineTypeName: "DiceCheckCommandLine",
         Target: { __type: "Game.TextParser.DiceCheckCommandLine,Assembly-CSharp" } }],
-      CheckCommands: [], ParamCommands: [],
+      CheckCommands: [], ParamCommands: [{ Type: 1, Patterns: ["(?:(\\w+)头像)|头像(\\w+)"] }],
       KeywordCommands: ["旁白", "成功事件", "失败事件"].map(Key => ({ Key, Searchs: [Key] })),
     } },
   }));
@@ -2315,6 +2315,24 @@ test("text command lines and the actions OptLines executes stay in step", async 
   const speechOption = speech("影山姬：\r\n核电池？", "核电池？");
   const alignedSpeech = await validate(speechOption);
   assert.equal(alignedSpeech.details.ok, true, output(alignedSpeech));
+
+  await t.test("Chinese head icon parameters preserve speaker checks and literal hyphens", async () => {
+    for (const suffix of ["开心头像", "头像开心"]) {
+      const role = "珍妮-" + suffix;
+      const option = speech(role + "：\n你好。", "你好。", role);
+      const data = option.OptLines[0].Dialogs[0].Data;
+      data.HeadIconStr = "开心";
+      data.Target_Role.TargetNpcKey = "珍妮";
+      const aligned = await validate(option);
+      assert.deepEqual(aligned.details.errors, [], output(aligned));
+      data.Target_Role.TargetNpcKey = "詹森";
+      const wrong = await validate(option);
+      assert.match(wrong.details.errors[0], /Target_Role.*speaks as "珍妮"/);
+    }
+    const literal = speech("调查员-甲：\n你好。", "你好。", "调查员-甲");
+    const aligned = await validate(literal);
+    assert.deepEqual(aligned.details.errors, [], output(aligned));
+  });
 
   await t.test("BEIKEJIE expression actions do not consume dialogue or narration", async () => {
     const expression = (npc, box) => {
@@ -2531,6 +2549,28 @@ test("text command lines and the actions OptLines executes stay in step", async 
   assert.equal(unresolved.details.errors.length, 1, output(unresolved));
   assert.match(output(unresolved), /OptLines\[0\]\.Id: Item ID 0 was not found/);
   assert.match(output(unresolved), /no item record in this project or the installed game has that name, so ParseScript keeps the action's default Id 0 and adds no Ids entry/);
+
+  await t.test("world records skip player and element records but still check the stored key", async () => {
+    const commands = ["【存储角色记录:打听身世】", "【存储单位记录:已交谈】", "【存储全局记录:前往工厂】"];
+    const option = {
+      __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: commands.join("\n"),
+      List: commands.map(commandLine),
+      OptLines: [
+        { ...record(null), RecordType: 2, PlayerRecordKey: "打听身世" },
+        { ...record(null), RecordType: 0, ElementKey: "已交谈" },
+        record("前往工厂"),
+      ],
+    };
+    const aligned = await validate(option);
+    assert.deepEqual(aligned.details.errors, [], output(aligned));
+    option.OptLines[2].WorldKey = "旧记录";
+    for (const type of [1, undefined]) {
+      option.OptLines[2].RecordType = type;
+      const stale = await validate(option);
+      assert.equal(stale.details.errors.length, 1, output(stale));
+      assert.match(stale.details.errors[0], /OptLines\[2\]\.WorldKey: .*前往工厂.*旧记录/);
+    }
+  });
 
   // --- Dice check: swapping the two source blocks keeps the top-level count.
   const branchContent = ["骰子检定->", "感知检定-消耗幸运", "成功事件", "主人公：", "他好像在指卫生间？",

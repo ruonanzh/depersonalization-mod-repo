@@ -55,11 +55,14 @@ function toTransferSymb(text: string) {
   return toEnSymb(rangeCommaText(text));
 }
 
-function compilePatterns(patterns: string[]) {
+function compilePatterns(patterns: string[], headIcon = false) {
   const compiled: RegExp[] = [];
   for (const pattern of patterns) {
     try {
-      compiled.push(new RegExp(pattern));
+      // The shipped HeadIcon pattern uses .NET's Unicode word class for names like 开心.
+      compiled.push(headIcon
+        ? new RegExp(pattern.replaceAll("\\w", "[\\p{L}\\p{Mn}\\p{Nd}\\p{Pc}]"), "u")
+        : new RegExp(pattern));
     } catch {
       // A pattern the local engine cannot compile cannot prove anything.
     }
@@ -148,7 +151,8 @@ export async function loadTextParserConfig(assets: string): Promise<TextParserCo
   const paramCommands: TextParserConfigData["paramCommands"] = [];
   for (const entry of array(value.ParamCommands)) {
     const row = object(entry);
-    paramCommands.push({ type: typeof row?.Type === "number" ? row.Type : 0, patterns: compilePatterns(strings(row?.Patterns)) });
+    const type = typeof row?.Type === "number" ? row.Type : 0;
+    paramCommands.push({ type, patterns: compilePatterns(strings(row?.Patterns), type === 1) });
   }
   const keywords = new Map<string, string[]>();
   for (const entry of array(value.KeywordCommands)) {
@@ -588,6 +592,8 @@ function actualOf(action: Row): Actual | undefined {
       return { family: "item", ids: ids.length ? ids : [typeof action.Id === "number" ? action.Id : 0], field: ids.length ? ".Ids" : ".Id" };
     }
     case "GamePlayEvent.Record.SaveRecordOption": {
+      // SaveRecord uses separate keys for ERecordType.Element (0) and Player (2).
+      if (action.RecordType === 0 || action.RecordType === 2) return undefined;
       const custom = action.UseCustomWorldKey === true;
       return { family: "record", key: text(custom ? action.CustomWorldKey : action.WorldKey), field: custom ? ".CustomWorldKey" : ".WorldKey" };
     }

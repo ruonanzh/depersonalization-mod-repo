@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { resolveEditorTexture } from "./editor-assets";
+import { resolveFieldTexture } from "./editor-assets";
 import { es3Document } from "./es3-document";
 import { itemEffectiveId } from "./item-id";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
@@ -70,7 +70,7 @@ function iconType(slot: Row | undefined) {
 }
 
 export async function resolveItemIcon(project: string, type: number, key: string, gameAssets?: string) {
-  return resolveEditorTexture(project, join(project, configDir), type, key, gameAssets);
+  return resolveFieldTexture(project, join(project, configDir), type, key, gameAssets);
 }
 
 export function itemDefinitions(source: string) {
@@ -145,7 +145,7 @@ export async function planItemFields(parent: string, paths: Set<string>, changes
       if (kind === "icon") {
         const ReferenceType = iconType(slot);
         if (!after || !await resolveItemIcon(root, ReferenceType, after, gameAssets))
-          throw new Error(`ITEM_ICON_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(after)}.`);
+          throw new Error(`ITEM_ICON_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(after)}. Use find_game_asset to check the icon key, reference type, and source.`);
         const icon = slot ? document.revise(slot, { ReferenceType, Key: after }) : { ReferenceType, Key: after };
         if (span) patches.push({ start: span[0], end: span[1], value: document.encode(icon) });
         else {

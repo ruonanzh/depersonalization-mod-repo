@@ -2,7 +2,7 @@ import { isGameType } from "./editor-types.ts";
 import { readFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { Write } from "./copy-room";
-import { registeredResource } from "./editor-assets";
+import { editorResourceRoots, registeredResource } from "./editor-assets";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
 import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
@@ -130,8 +130,8 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
           const type = slot.data.ReferenceType;
           const config = join(root, configDir);
           if (typeof type !== "number" || !Number.isInteger(type) || !binding.newValue ||
-              !await registeredResource([config, ...(gameAssets ? [gameAssets] : [])], type, binding.newValue))
-            throw new Error(`${prefix}_RESOURCE_NOT_FOUND: ${binding.field} cannot resolve ${JSON.stringify(binding.newValue)}.`);
+              !await registeredResource([config, ...editorResourceRoots(gameAssets)], type, binding.newValue))
+            throw new Error(`${prefix}_RESOURCE_NOT_FOUND: ${binding.field} cannot resolve ${JSON.stringify(binding.newValue)}. Use find_game_asset to check the resource key, reference type, and source.`);
         }
         changes.push(receipt);
         continue;

@@ -72,7 +72,8 @@ test("module cover listing and save support an empty cover, valid PNG and native
   const available = list("ModAgentCover", "Missing PNG", "Broken PNG", "unknown artwork").cover;
   assert.deepEqual(available, {
     field, type: 1009, key: "", current: null,
-    options: [{ key: "ModAgentCover", type: 1009, source: "project", previewFile: join(root, coverFile) }],
+    options: [{ key: "ModAgentCover", type: 1009, source: "project", sourceType: "project",
+      sourcePath: "Assets/Resources/Config/InternalConfigure.txt", previewFile: join(root, coverFile) }],
     unavailable: ["Missing PNG", "Broken PNG", "unknown artwork"],
   });
   const paths = new Set([form, room, configFile, coverFile]);

@@ -5,12 +5,15 @@ type EditorTexturePreview = {
   type: number;
   key: string;
   source?: string | null;
+  sourceType?: string;
   previewFile?: string | null;
 };
 
 export async function fillEditorTexturePreviews(gameAssets: string | undefined, requests: readonly EditorTexturePreview[]) {
   if (!gameAssets) return;
-  const jobs = requests.filter(request => request.source === "game" && !request.previewFile).map(request => ({
+  // A bundled key can shadow an unrelated base sprite with the same name.
+  const jobs = requests.filter(request => request.source === "game" && !request.previewFile &&
+    (request.sourceType === undefined || request.sourceType === "base_game")).map(request => ({
     key: request.key,
     scene: { resourceType: request.type, resourceKey: request.key },
     target: { preview: null as Preview | null },

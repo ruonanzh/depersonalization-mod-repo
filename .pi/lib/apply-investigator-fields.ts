@@ -2,7 +2,7 @@ import { isGameType } from "./editor-types.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Write } from "./copy-room";
-import { readAssetConfig, registeredResource } from "./editor-assets";
+import { editorResourceRoots, readAssetConfig, registeredResource } from "./editor-assets";
 import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
@@ -58,7 +58,7 @@ export async function planInvestigatorFields(parent: string, paths: Set<string>,
   if (!Array.isArray(request) || !request.length || request.length > 32)
     throw new Error("INVALID_INVESTIGATOR_FIELDS: Provide between 1 and 32 investigator field changes.");
   const project = join(parent, PROJECT_NAME);
-  const roots = [join(project, configDir), ...(gameAssets ? [gameAssets] : [])];
+  const roots = [join(project, configDir), ...editorResourceRoots(gameAssets)];
   const grouped = new Map<string, { field: Field; change: Change }[]>();
   const seen = new Set<string>();
   for (const change of request) {
@@ -97,7 +97,7 @@ export async function planInvestigatorFields(parent: string, paths: Set<string>,
         if (asset) {
           const found = change.newValue && (asset === "named-model" ? await registeredModel(roots, change.newValue) :
             await registeredResource(roots, asset.type, change.newValue));
-          if (!found) throw new Error(`INVESTIGATOR_RESOURCE_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}.`);
+          if (!found) throw new Error(`INVESTIGATOR_RESOURCE_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}. Check the resource key or model name and its source.`);
         }
         replacements.push({ start: span[0], end: span[1], value: quoteEs3String(change.newValue) });
       }

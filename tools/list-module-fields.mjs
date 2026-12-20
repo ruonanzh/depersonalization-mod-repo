@@ -16,7 +16,7 @@ if (!file || basename(file) !== "ModuleForm.txt" || basename(dirname(dirname(fil
     return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
   } });
   const { moduleDefinitions, resolveModuleCover, settlementActions } = await import("../.pi/lib/apply-module-fields.ts");
-  const { readAssetConfig } = await import("../.pi/lib/editor-assets.ts");
+  const { readAssetConfig, resolveFieldTexture } = await import("../.pi/lib/editor-assets.ts");
   hooks.deregister();
   const form = await readAssetConfig(file);
   if (!form) throw new Error("MODULE_FORM_NOT_FOUND: Cannot read the module form.");
@@ -33,12 +33,16 @@ if (!file || basename(file) !== "ModuleForm.txt" || basename(dirname(dirname(fil
     settlements.push(...settlementActions(room, `Room/${entry.name}`));
   }
   const { cover, fields, ...result } = moduleDefinitions(form, basename(dirname(file)), settlements);
-  const project = resolve(dirname(file), "../../../../..");
+  const config = resolve(dirname(file), "../..");
+  const project = resolve(config, "../../..");
   const game = gameArg ? resolve(gameArg) : undefined;
   const candidates = [...new Set([cover.key, ...keys].filter(Boolean))];
-  const images = await Promise.all(candidates.map(async key => ({ key, type: cover.type,
-    ...(await resolveModuleCover(project, cover.type, key, game) ?? { source: null, previewFile: null }),
-  })));
+  const images = await Promise.all(candidates.map(async key => {
+    const image = config === game
+      ? await resolveFieldTexture(project, config, cover.type, key, game)
+      : await resolveModuleCover(project, cover.type, key, game);
+    return { key, type: cover.type, ...(image ?? { source: null, previewFile: null }) };
+  }));
   await fillEditorTexturePreviews(game, images);
   console.log(JSON.stringify({ ...result, cover: { ...cover,
     current: images.find(image => image.key === cover.key) ?? null,

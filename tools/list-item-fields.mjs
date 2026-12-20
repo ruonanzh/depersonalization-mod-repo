@@ -13,7 +13,8 @@ if (!file || !file.endsWith(".txt") || basename(dirname(file)) !== "Item" || bas
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { itemDefinitions, resolveItemIcon } = await import("../.pi/lib/apply-item-fields.ts");
+const { itemDefinitions } = await import("../.pi/lib/apply-item-fields.ts");
+const { resolveFieldTexture } = await import("../.pi/lib/editor-assets.ts");
 hooks.deregister();
 
 const data = itemDefinitions(await readFile(file, "utf8"));
@@ -23,7 +24,7 @@ const game = streamingAssets && resolve(streamingAssets);
 const selected = data.fields.find(row => row.field.endsWith(".icon"))?.value;
 const requested = [...new Set([selected, ...candidates].filter(Boolean))];
 const icons = await Promise.all(requested.map(async key => {
-  const icon = await resolveItemIcon(project, data.iconType, key, game);
+  const icon = await resolveFieldTexture(project, config, data.iconType, key, game);
   return { type: data.iconType, key, ...(icon ?? { source: null, previewFile: null }) };
 }));
 await fillEditorTexturePreviews(game, icons);

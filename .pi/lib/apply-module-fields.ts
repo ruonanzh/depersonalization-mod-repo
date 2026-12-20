@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import { defaultCover, type Write } from "./copy-room";
-import { resolveEditorTexture } from "./editor-assets";
+import { resolveFieldTexture } from "./editor-assets";
 import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { pngInfo } from "./mod-asset-image";
@@ -26,7 +26,7 @@ export function isModuleField(field: unknown): boolean {
 }
 
 export async function resolveModuleCover(project: string, type: number, key: string, gameAssets?: string) {
-  const texture = await resolveEditorTexture(project, join(project, configDir), type, key, gameAssets);
+  const texture = await resolveFieldTexture(project, join(project, configDir), type, key, gameAssets);
   if (texture?.source === "game") return texture;
   if (!texture?.previewFile) return undefined;
   try { pngInfo(await readFile(texture.previewFile)); }
@@ -193,7 +193,7 @@ export async function planModuleFields(parent: string, paths: Set<string>, chang
       receipts.push({ field: change.field, after: change.newValue });
       if (key === change.newValue) continue;
       if (!change.newValue || !await resolveModuleCover(root, type, change.newValue, gameAssets))
-        throw new Error(`MODULE_COVER_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}.`);
+        throw new Error(`MODULE_COVER_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}. Use find_game_asset with kind=image to check the cover key and source.`);
       const intro = object(object(object(form.document.data.Module)?.value)?.IntroduceConfig)!;
       const reference = object(intro.ModuleCoverReference);
       const update = { ReferenceType: type, Key: change.newValue };

@@ -1,5 +1,8 @@
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { buildInConfigs } from "../../tools/shipped-configs.ts";
+import { editorSource } from "./editor-source.ts";
+import { imageLimit, pngInfo } from "./mod-asset-image.ts";
 import { parseCompatibleEs3 } from "./es3.ts";
 import { object } from "./room-design.ts";
 
@@ -62,6 +65,10 @@ export async function resolveEditorTexture(project: string, config: string, type
   const row = await resourceRegistration([config, ...roots], type, key);
   if (!row) return undefined;
   if (row.root !== config) return { source: "game", previewFile: null } as const;
+  return projectTexture(project, type, row);
+}
+
+async function projectTexture(project: string, type: number, row: { path: string; extension: string }) {
   if (!/^\.png$/i.test(row.extension)) return { source: "project", previewFile: null } as const;
   const parts = row.path.split(/[/\\]/);
   if (parts.some(part => !part || part === "." || part === ".." || /[:\x00-\x1f]/.test(part))) return undefined;
@@ -70,4 +77,43 @@ export async function resolveEditorTexture(project: string, config: string, type
   // Inventory icons also support the game's package-root fallback.
   if (type === 1004 && await existingFile(join(dirname(project), ...parts)))
     return { source: "project", previewFile: null } as const;
+}
+
+// LoadAllExtraReference applies later registrations last. Search the effective entry first.
+export function editorResourceRoots(game?: string) {
+  return game ? buildInConfigs(game).reverse() : [];
+}
+
+async function bundledPreview(row: { root: string; path: string; extension: string }) {
+  const parts = row.path.split(/[/\\]/);
+  if (!/^\.png$/i.test(row.extension) || parts.shift() !== "Resources" || !parts.length ||
+      parts.some(part => !part || part === "." || part === ".." || /[:\x00-\x1f]/.test(part))) return null;
+  try {
+    let file = dirname(row.root);
+    for (const part of parts.slice(0, -1)) {
+      file = join(file, part);
+      if (!(await lstat(file)).isDirectory()) return null;
+    }
+    file = join(file, parts.at(-1)! + row.extension);
+    const info = await lstat(file);
+    if (!info.isFile() || info.size > imageLimit) return null;
+    pngInfo(await readFile(file));
+    return file;
+  } catch {
+    // An unavailable preview does not invalidate a registered game resource.
+    return null;
+  }
+}
+
+export async function resolveFieldTexture(project: string, config: string, type: number, key: string, game?: string) {
+  const roots = editorResourceRoots(game);
+  const row = await resourceRegistration(roots.includes(config) ? roots : [config, ...roots], type, key);
+  if (!row) return undefined;
+  const metadata = editorSource(row.root, roots.includes(row.root) ? game : undefined, "InternalConfigure.txt");
+  if (metadata.sourceType === "project") {
+    const local = await projectTexture(project, type, row);
+    return local && { ...local, ...metadata };
+  }
+  const previewFile = metadata.sourceType === "base_game" ? null : await bundledPreview(row);
+  return { source: "game", previewFile, ...metadata } as const;
 }

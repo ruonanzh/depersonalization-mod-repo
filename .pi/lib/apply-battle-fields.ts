@@ -7,6 +7,8 @@ import { es3Document } from "./es3-document";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { object } from "./room-design";
+import { buildInConfigs } from "../../tools/shipped-configs.ts";
+import { editorSource } from "./editor-source";
 
 type Row = Record<string, unknown>;
 type Binding = { value: string; span: [number, number, number?]; kind: "enemy" | "escape" };
@@ -101,14 +103,22 @@ export async function battleCharacter(project: string, paths: ReadonlySet<string
   const record = `${characterTable}/${id}.txt`;
   const local = `${configDir}/${record}`;
   // The player takes the first exact filename from BuildIn, then from UGC.
-  const original = gameAssets ? await readCharacterRecord(join(gameAssets, record)) : undefined;
-  const document = original === undefined && (paths === undefined || paths.has(local)) ? await readCharacterRecord(join(project, local)) : original;
-  const data = object(object(document?.Data)?.value);
-  if (!data) return undefined;
-  const name = object(data.CharacterName)?.InputText;
-  const ids = object(data.MonsterSkillList)?.Ids;
-  return { id, name: typeof name === "string" ? name : "", source: original ? "game" : "project",
-    skills: Array.isArray(ids) ? ids.filter(id => Number.isInteger(id)) : [] };
+  const roots = gameAssets ? buildInConfigs(gameAssets) : [];
+  const config = join(project, configDir);
+  const localProject = !roots.includes(config);
+  if (localProject && (paths === undefined || paths.has(local))) roots.push(config);
+  for (const root of roots) {
+    const document = await readCharacterRecord(join(root, record));
+    if (document === undefined) continue;
+    const data = object(object(document?.Data)?.value);
+    if (!data) return undefined;
+    const name = object(data.CharacterName)?.InputText;
+    const ids = object(data.MonsterSkillList)?.Ids;
+    const metadata = editorSource(root, localProject && root === config ? undefined : gameAssets, record);
+    return { id, name: typeof name === "string" ? name : "", source: metadata.sourceType === "project" ? "project" : "game",
+      ...metadata,
+      skills: Array.isArray(ids) ? ids.filter(id => Number.isInteger(id)) : [] };
+  }
 }
 
 function readSegment(value: string) {
@@ -159,7 +169,7 @@ export async function planBattleFields(parent: string, paths: Set<string>, chang
         if (!id.ok || id.value <= 0 || String(id.value) !== newValue)
           throw new Error(`BATTLE_FIELD_INVALID: ${field} requires a positive Int32 character ID.`);
         if (!verified.has(id.value) && !await battleCharacter(project, paths, id.value, gameAssets))
-          throw new Error(`BATTLE_ENEMY_NOT_FOUND: ${field} cannot verify character ${newValue} in the current project or game.`);
+          throw new Error(`BATTLE_ENEMY_NOT_FOUND: ${field} cannot resolve character ID ${newValue}. Use find_game_asset with kind=character to check the ID and source.`);
         verified.add(id.value);
       }
       patches.push({ start: binding.span[0], end: binding.span[1], value: newValue });

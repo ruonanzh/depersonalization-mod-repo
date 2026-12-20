@@ -74,7 +74,8 @@ test("career item lookup accepts current item tags and nested equipment", async 
   }
   const cli = join(import.meta.dirname, "../tools/list-career-fields.mjs");
   const result = JSON.parse(execFileSync(process.execPath, [cli, career]));
-  assert.deepEqual(result.itemOptions, [{ id: 7, name: text.InputText, source: "project" }]);
+  assert.deepEqual(result.itemOptions, [{ id: 7, name: text.InputText, source: "project",
+    sourceType: "project", sourcePath: "Assets/Resources/Config/Game/Item/7.txt" }]);
 });
 
 test("catalog and buff errors name the accepted classes and ID fields", () => {

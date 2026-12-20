@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { isGameType } from "../.pi/lib/editor-types.ts";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { buildInConfigs } from "./shipped-configs.ts";
+import { editorSource } from "../.pi/lib/editor-source.ts";
 
 const [filename, streamingAssets, ...extra] = process.argv.slice(2);
 const file = filename && resolve(filename);
@@ -22,7 +24,9 @@ hooks.deregister();
 
 const data = careerDefinitions(await readFile(file, "utf8"));
 const config = dirname(dirname(dirname(file)));
-const roots = [[config, "project"], ...(streamingAssets ? [[resolve(streamingAssets), "game"]] : [])];
+const game = streamingAssets && resolve(streamingAssets);
+const builtIn = game ? buildInConfigs(game) : [];
+const roots = builtIn.includes(config) ? builtIn : [config, ...builtIn];
 const itemIds = new Set(data.baseItems ?? []);
 for (const arg of extra) {
   const id = readEs3Int32(arg);
@@ -30,7 +34,7 @@ for (const arg of extra) {
   itemIds.add(id.value);
 }
 const items = new Map();
-for (const [root, source] of roots) {
+for (const root of roots) {
   const remaining = new Set([...itemIds].filter(id => !items.has(id)));
   if (!remaining.size) break;
   const seen = new Set();
@@ -41,7 +45,9 @@ for (const [root, source] of roots) {
     const item = entry?.value;
     if (!item || !isGameType(item.__type ?? entry.__type, "MOD.ItemData")) return;
     const id = itemEffectiveId(item);
-    if (remaining.delete(id)) items.set(id, { id, name: item.ItemName?.InputText ?? "", source });
+    if (remaining.delete(id)) items.set(id, { id, name: item.ItemName?.InputText ?? "",
+      source: builtIn.includes(root) ? "game" : "project",
+      ...editorSource(root, builtIn.includes(root) ? game : undefined, relative(root, candidate)) });
   }
   for (const id of remaining) await add(recordPath(root, "Item", String(id)));
   if (remaining.size) for (const candidate of tableRecordPaths(root, "Item")) {
@@ -51,7 +57,7 @@ for (const [root, source] of roots) {
 }
 
 const skillNames = new Map();
-for (const [root] of roots) {
+for (const root of game ? [config, game] : [config]) {
   const global = await readAssetConfig(join(root, "Game/MOD_GlobalData.txt"));
   for (const skill of global?.GlobalData?.value?.Skills ?? [])
     if (!skillNames.has(skill.Id)) skillNames.set(skill.Id, skill.Name?.InputText ?? "");

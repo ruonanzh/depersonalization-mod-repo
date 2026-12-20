@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { buildInConfigs } from "./shipped-configs.ts";
+import { editorSource } from "../.pi/lib/editor-source.ts";
 
 const [filename, flag, game, ...extra] = process.argv.slice(2);
 const file = filename && resolve(filename);
@@ -42,11 +44,19 @@ if (table === "Trait") {
   const detailLinks = intList(record.BuffsLink);
   const references = eventReferences(record);
   const statuses = [];
+  const builtIn = game ? buildInConfigs(resolve(game)) : [];
+  const roots = builtIn.includes(config) ? builtIn : [config, ...builtIn];
   for (const id of new Set([...detailLinks, ...references.map(ref => ref.id)])) {
-    const relative = `Game/Buff/${id}.txt`;
-    const local = (await readAssetConfig(join(config, relative)))?.Data?.value;
-    const original = !local && game ? (await readAssetConfig(join(game, relative)))?.Data?.value : undefined;
-    statuses.push({ id, name: displayName(local ?? original), source: local ? "project" : original ? "game" : null });
+    const path = `Game/Buff/${id}.txt`;
+    let status;
+    for (const root of roots) {
+      const row = (await readAssetConfig(join(root, path)))?.Data?.value;
+      if (!row) continue;
+      status = { id, name: displayName(row), source: builtIn.includes(root) ? "game" : "project",
+        ...editorSource(root, builtIn.includes(root) ? game : undefined, path) };
+      break;
+    }
+    statuses.push(status ?? { id, name: "", source: null });
   }
   const lifecycle = ["CreateEvent", "WakeEvent", "SleepyEvent"].flatMap(key => {
     const event = record[key];

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { resolveEditorTexture } from "./editor-assets";
+import { resolveFieldTexture } from "./editor-assets";
 import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, PROJECT_NAME } from "./native-project";
@@ -104,8 +104,8 @@ export async function planMagicFields(parent: string, paths: Set<string>, reques
       if (before === change.newValue) continue;
       let update: Row;
       if (field === "icon") {
-        if (!change.newValue || !await resolveEditorTexture(root, join(root, configDir), iconType(slot)!, change.newValue, gameAssets))
-          throw new Error(`MAGIC_ICON_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}.`);
+        if (!change.newValue || !await resolveFieldTexture(root, join(root, configDir), iconType(slot)!, change.newValue, gameAssets))
+          throw new Error(`MAGIC_ICON_NOT_FOUND: ${change.field} cannot resolve ${JSON.stringify(change.newValue)}. Use find_game_asset to check the icon key, reference type, and source.`);
         update = { Key: change.newValue };
       } else {
         const workbook = `${configDir}/GameModules/Localization_Magic_${id}.xlsx`;

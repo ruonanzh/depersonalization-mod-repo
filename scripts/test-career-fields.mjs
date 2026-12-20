@@ -88,8 +88,10 @@ for (const authentic of [false, true]) test(authentic ? "Reverse Summon hacker r
   if (authentic) {
     const cli = fileURLToPath(new URL("../tools/list-career-fields.mjs", import.meta.url));
     const listed = JSON.parse(execFileSync(process.execPath, [cli, join(root, career), builtIn, "1002"], { encoding: "utf8" }));
-    assert.deepEqual(listed.itemOptions, [{ id: 720918, name: "破译算法", source: "project" },
-      { id: 720919, name: "泰瑟枪", source: "project" }, { id: 1002, name: "螺丝刀", source: "game" }]);
+    assert.deepEqual(listed.itemOptions, [
+      { id: 720918, name: "破译算法", source: "project", sourceType: "project", sourcePath: config + "/Game/Item/720918.txt" },
+      { id: 720919, name: "泰瑟枪", source: "project", sourceType: "project", sourcePath: config + "/Game/Item/720919.txt" },
+      { id: 1002, name: "螺丝刀", source: "game", sourceType: "base_game", sourcePath: "Game/Item/1002.txt" }]);
     assert.equal(listed.skillMinimums[0].name, "隐匿");
     assert.deepEqual(listed.fields.map(row => row.field), ["name", "description", "baseItems", ...[1, 2, 3].flatMap(index =>
       ["Condition", "Effect", "AdvancedEffect"].map(kind => `focus${index}${kind}`))].map(field));

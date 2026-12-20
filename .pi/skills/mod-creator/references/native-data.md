@@ -44,4 +44,4 @@ Windows Steam 构建 `21475384` 的 `Assembly-CSharp.dll` 中，`ResourceConfigu
 | `DamageAttrInteraction`、`CommonBattleEffectShow`、`RelationSkill` | 分别配置伤害属性交互、通用战斗演出、关系技能的替代检定等。 |
 | `RTEPlayerModData` | 玩家作品评选活动的参评作品、评委和奖项。 |
 
-游戏更新后，用 `inspect_game_api` 读 `ResourceConfigurationData.LoadAllFactoryData` 核对注册项和开关，再读 `MODHelper.GetAllFactoryConfig` 对应的工坊或本地收录分支。需要确认目录名时，查注册调用指定的目录或对应类型的 `GetFolderName`。
+游戏更新后，用 `inspect_game_api` 的 `search` 重新定位资源注册和工程收录方法。可从 `ResourceConfigurationData` 和 `GetAllFactoryConfig` 查起。用 `members` 核对当前类型和签名，再用 `decompile` 核对注册项、加载开关以及工坊和本地工程的收录分支。需要确认目录名时，查注册调用指定的目录或对应类型的 `GetFolderName`。

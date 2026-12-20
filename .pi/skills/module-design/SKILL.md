@@ -11,7 +11,7 @@ description: 查看模块入口、阶段和结局，或修改模块标题、简�
 
 在 `GameModules/<模块目录>/ModuleForm.txt` 新建或修改模块。`Module.value` 写作品资料、阶段和房间登记，`ModuleRecord.value.EndingConfig` 写显式结局。回读 `Room/*.txt` 中实际执行的结算动作。遇到沿用旧式结局的工程时，先核对原识别键和正文，再按现有结局保存规则调整登记及动作。保留任务和商店记录。
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"GUIJIANMIZONG"})`，读取《诡舰迷踪》的 `ModuleForm.txt` 中的 `Stages`、`IsBornRoom` 和 `EndingConfig`。对照同级 `Room/CHUANSUOJICANGNEI.txt` 的 `ModuleClearOption`。《旧裁缝铺》可对照旧式结局。
+**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`，读取返回的 `ModuleForm.txt` 中的 `Stages`、`IsBornRoom` 和 `EndingConfig`。对照同级 `Room/JIAOTANGDATING.txt` 的 `ModuleClearOption`。《旧裁缝铺》可对照旧式结局。
 
 **按需求找样例。** 首房或阶段变更按相同的 `Stages`、`Rooms`、`IsBornRoom` 和 `ActiveBranchId` 查。多结局先找有多条 `EndingConfig` 的模块，再追各房间 `ModuleClearOption` 的分支和结局键。已有工程用实际结算动作判断结局写法。
 

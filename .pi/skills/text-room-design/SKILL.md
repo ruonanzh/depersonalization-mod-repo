@@ -13,7 +13,7 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 选择文字房背景时，按 [text-room-art-design](../text-room-art-design/SKILL.md) 查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"ZHITOUDEXINGYUNER"})`，从随包工程的 `ModuleForm.txt` 同级打开 `Room/CHUANSHANGZOULANG.txt`，查 `TextRoomConfig`、`Localization_ButtonName` 和 `EnterRoomOption`。
+**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"SHUOYUEHEIDA"})`，从《朔月黑塔》的 `ModuleForm.txt` 同级打开 `Room/CANGCHUOU.txt`，查 `TextRoomConfig`、`DefaultRoomCover`、`Localization_ButtonName` 和 `EnterRoomOption`。
 
 **按需求找样例。** 先用 `TextRoomConfig` 筛文字房。普通按钮、对白或旁白按 `Localization_ButtonName`、`Dialogs` 查；有检定时追条件或检定动作的成功和失败分支；改文字命令时找同一条动作同时含 `Content`、`List` 和 `OptLines` 的例子。需要跨房时再追 `EnterRoomOption` 的目标房和进入分场。
 

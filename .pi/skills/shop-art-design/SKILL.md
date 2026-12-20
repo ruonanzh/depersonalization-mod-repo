@@ -19,7 +19,9 @@ description: 绘制、重绘、预览或更换商店插画时使用。可单独�
 
 玩家要直接使用原图时，转到「使用玩家的成品图」。要求创作或重画时，从聊天或来源页 `pi-page-feedback.controls` 的 `assetPrompt.<目标>` 读取绘图要求。游戏路径未知时，生成前用 `try_set_game_dir` 核实。
 
-已有记录沿用现图。需要选图时，查店铺用途和构图相近的原版商店。从 `Module.value.Shop[]` 中与 `ShopKey` 匹配的 `RoleImgReference` 取资源键。用 `inspect_game_data` 的 `resources` 核对类型、键和预览。原版缺图时查随包工程。仍无可用图时说明缺项。
+已有记录沿用现图。需要选图时，查用途和构图相近的原版商店。按 `ShopKey` 从 `Module.value.Shop[]` 读取 `RoleImgReference`。例如对照 `MOWUGUIYIZHE/ModuleForm.txt`，用 `find_game_asset({"kind":"image","keywords":["zhahuodian_role_1"]})` 查插画登记（`1019`）。
+
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
 
 ## 商店插画提示词示例
 

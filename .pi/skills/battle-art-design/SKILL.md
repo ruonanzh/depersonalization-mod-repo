@@ -22,7 +22,9 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 
 用记录的 `Id` 替换 `<正整数ID>`。按 `BattleSkillData.GetIcon` 核对实际图标。怪物战技且 `MonsterSkillIconReference` 非空时用该引用。否则，仅在 `UseCustomIcon` 为真且 `BattleSkillIconReference` 非空时用后者。按 `ActionType` 取得的公共图标只展示。保留 `UseCustomIcon` 原值。页面请求只处理来源页负责且已核实的独立图标。
 
-用 `inspect_game_data` 的 `record` 查效果相近的原版记录。用 `resources` 核对引用类型、资源键和预览。原版缺图时查随包工程。仍无可用图时说明缺项。对照 `MonsterBattleSkill` 的 `1` 号记录和 `BattleSkill` 的 `10` 号记录，逐项检查两个图标引用是否为空。
+按战技名查 `find_game_asset({"kind":"skill","keywords":["跨步切割"]})`，从 `icons` 取候选引用。用 `inspect_game_data` 的 `record` 对照原版 `MonsterBattleSkill` 的 `1` 号记录和 `BattleSkill` 的 `10` 号记录，核对 `UseCustomIcon` 和两个图标引用。已知键时用 `kind=image` 查战技图标登记（`1006`）。
+
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
 
 ## 战技图标提示词示例
 

@@ -20,7 +20,9 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 
 玩家要直接使用原图时，转到「使用玩家的成品图」。要求创作或重画时，从聊天或来源页 `pi-page-feedback.controls` 的 `assetPrompt.<目标>` 读取绘图要求。
 
-已有记录沿用现图。需要选图时，用 `find_game_asset` 查同视角、同用途的原版物件。从渲染组件读取 `Config.SpriteTexture`。用 `inspect_game_data` 的 `resources` 核对类型、键和预览。原版缺图时查随包工程。仍无可用图时说明缺项。用 `preview_mod_room` 核对当前布局。
+已有记录沿用现图。需要选图时，用 `find_game_asset` 的 `kind=room` 查同视角、同用途的探索房间或物件。传回 `roomId` 查看详情和可用预览，按 `roomStructure` 在 `roomRecords` 中定位物件和渲染组件。检查 `Config.SpriteTexture`、`sprite._ES3Ref` 或预制件的贴图来源。取得实际键后，用 `find_game_asset({"kind":"image","keywords":["flower_shelf_1"]})` 这类查询核对贴图登记（`1021`）。不能把对象引用编号当作资源键。未核实可写字段和键时不替换。用 `preview_mod_room` 核对当前布局。
+
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
 
 ## 探索房间物件贴图提示词示例
 

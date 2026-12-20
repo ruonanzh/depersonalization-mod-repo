@@ -20,7 +20,9 @@ description: 绘制、重绘、预览或更换文字房背景时使用。可单�
 
 玩家要直接使用原图时，转到「使用玩家的成品图」。要求创作或重画时，从聊天或来源页 `pi-page-feedback.controls` 的 `assetPrompt.<目标>` 读取绘图要求。
 
-已有记录沿用现图。需要选图时，查地点、视角和氛围相近的原版文字房。从 `Room.value.ResTrigger.DefaultRoomCover` 或 `Room.value.ResTrigger.TriggerDatas[下标].RoomCoverRes` 取资源键。用 `inspect_game_data` 的 `resources` 核对类型、键和预览。原版缺图时查随包工程。仍无可用图时说明缺项。用 `preview_mod_room` 核对当前默认背景和条件背景。
+已有记录沿用现图。需要选图时，用 `inspect_game_data` 的 `samples` 定位模块，查地点、视角和氛围相近的文字房。读取 `Room.value.ResTrigger.DefaultRoomCover` 或 `Room.value.ResTrigger.TriggerDatas[下标].RoomCoverRes`。例如用 `find_game_asset({"kind":"image","keywords":["cg_syht_scene_cangchuqu"]})` 查《朔月黑塔》`Room/CANGCHUOU.txt` 的背景登记（`1013`）。`kind=room` 用于探索房间。用 `preview_mod_room` 核对当前工程的默认背景和条件背景。
+
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
 
 ## 文字房背景提示词示例
 

@@ -22,7 +22,9 @@ description: 绘制、重绘、预览或更换状态图标时使用。可单独�
 
 用记录的 `Id` 替换 `<正整数ID>`。状态图标只改 `Game/Buff/<ID>.txt` 的 `Data.value.IconPathReference`，保留特质和状态的关联。页面请求只处理来源页负责且已核实的独立图标。
 
-用 `inspect_game_data` 的 `record` 查效果相近的原版记录。用 `resources` 核对引用类型、资源键和预览。原版缺图时查随包工程。仍无可用图时说明缺项。可从 `Buff` 的 `1` 号记录查图标引用。
+按状态名查 `find_game_asset({"kind":"buff","keywords":["临时属性变化"]})`，从 `icon` 取候选引用。用 `inspect_game_data({"action":"search","table":"Buff","id":"1","field":"IconPathReference"})` 核对原版记录。已知键时用 `kind=image` 查状态图标登记（`1007`）。
+
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
 
 ## 状态图标提示词示例
 

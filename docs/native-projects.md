@@ -38,7 +38,7 @@
 | 要确认什么 | 读取入口 | 当前构建可核对的结果 |
 |---|---|---|
 | 玩家创建调查员时，形象从哪里取？ | 调用 `inspect_game_data`，参数为 `{"action":"record","table":"CharacterCreation","id":"1"}`。 | 原版记录的 `RoleModelReference.Key` 是 `Model_Custom_000`。头像字段拼作 `HeadIconReferenece`。 |
-| 《诡舰迷踪》的剧情放在哪个工程？ | 调用 `inspect_game_data`，参数为 `{"action":"samples","query":"GUIJIANMIZONG"}`。以返回的 `ModuleForm.txt` 为起点，读取同级 `Room/` 中对应的 ES3 文件。 | 样本位于 `ExtraUGCProject/3149119351`。查角色条目时，从该工程的 `Assets/Resources/Config/Game/Charator/218501.txt` 读 `CharacterId`。 |
+| 怎样查随包工程的剧情和角色？ | 安装对应 DLC 后，调用 `inspect_game_data({"action":"samples","query":"YUANHANGZHIGUO2"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/`。没有命中时，用 `samples` 列出本机可用工程。 | Windows Steam 构建 `27502592` 的样例位于 `DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config/`。核对该目录下 `Game/Charator/458487001.txt` 的 `CharacterId`。 |
 | 房间中的哪个动作推进了一条任务？ | 在原版 `GameModules/KASENDELADEHEISEJIANIANHUA/Room/BENZHAIDIWAIJING.txt` 搜 `GamePlayEvent.Record.SaveTaskChainOption`。读取动作的 `taskList`，再到同模块的 `ModuleForm.txt` 查 `TaskChainConfigs`。 | 房间文件第 911 行起的一项动作引用 `ChainKey`「寻找突破口」和 `NodeKey`「货运清单(塔林)」。用这两个值追踪配置两端，避免把对白中提到任务的文字当成任务动作。 |
 
 这些原件可以作为修改已有工程的依据。

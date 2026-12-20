@@ -55,7 +55,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 查单条记录时，`search` 和 `record` 都传 `table` 和 `id`。查整张表时，传 `table`，不传 `id`。查全部原版表时，不传 `table` 和 `id`。对照返回的 `Path` 和行号区分同名字段。调用示例见[查找原版字段与引用](../../../docs/native-projects.md#查找原版字段与引用)。
 
-确认字段怎样生效、某类数据能否从模组加载，或样例写法不一致时，用 `inspect_game_api` 查游戏的 `Managed/Assembly-CSharp.dll`。从原件中的类型名入手，用 `members` 找方法，再用 `decompile` 读实际加载数据或执行动作的方法。
+查字段行为、模组加载规则或样例差异时，用 `inspect_game_api` 自动选择当前游戏的程序集。先用 `search` 定位类型、方法或字段，用 `members` 核对签名。用 `references` 查调用者（`access=call`）、字段读取者（`read`）或写入者（`write`）。用 `decompile` 读实现，必要时用 `il` 核对。查询引用时，`dll` 指定扫描范围，`targetDll` 指定目标成员定义所在的单个程序集。
 
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|

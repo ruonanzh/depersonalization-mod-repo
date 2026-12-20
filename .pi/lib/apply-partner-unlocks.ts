@@ -4,7 +4,7 @@ import { posix, join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
-import { parseEs3, readEs3Int32, type Es3PropertyRanges } from "./es3";
+import { parseCompatibleEs3, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME, roomRegistrations } from "./native-project";
 import { visitRecords } from "./native-references";
 import { editorTransliterates, loadPinyinTable, toPinYin } from "./pinyin";
@@ -77,7 +77,7 @@ async function editRoute(root: string, paths: Set<string>, drafts: Map<string, W
   const owners: { directory: string; rooms: ReturnType<typeof roomRegistrations> }[] = [];
   for (const file of paths) {
     if (!file.startsWith(modules) || !file.endsWith("/ModuleForm.txt")) continue;
-    const form = parseEs3(await readFile(join(root, file), "utf8"));
+    const form = parseCompatibleEs3(await readFile(join(root, file), "utf8"));
     const module = object(object(form?.Module)?.value);
     if (module?.ModuleKey !== moduleKey) continue;
     const registered = object(object(form?.ModuleRecord)?.value)?.EndingConfig;
@@ -174,7 +174,7 @@ export async function planPartnerUnlocks(parent: string, paths: Set<string>, cha
     const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(draft?.bytes ?? previous);
     const fields: Es3PropertyRanges = new WeakMap();
     const doc = es3Document(source, true);
-    const record = object(object(parseEs3(source, undefined, undefined, fields)?.Data)?.value);
+    const record = object(object(parseCompatibleEs3(source, undefined, undefined, fields)?.Data)?.value);
     const token = record && fields.get(record)?.get("PartnerId");
     const id = readEs3Int32(token ? source.slice(token[0], token[1]) : "");
     if (!record || !isGameType(record.__type, "PartnerData") || !id.ok || id.value !== Number(index))

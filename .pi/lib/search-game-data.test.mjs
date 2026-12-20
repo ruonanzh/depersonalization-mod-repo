@@ -121,3 +121,17 @@ test("the output budget includes long paths without dropping the last displayed 
   assert.ok(Buffer.byteLength(out) <= 50 * 1024);
   assert.match(out, /More matching lines/);
 });
+
+test("resource keys keep modern curly content and accept legacy delimiters", async t => {
+  const { put, game } = fixture(t);
+  const { resourceKeys } = await jiti.import("./native-data.ts");
+  const keys = text => {
+    put("Item/1.txt", text);
+    return resourceKeys(join(game, "Item/1.txt"));
+  };
+  assert.deepEqual(keys('{"Key":"蓝“宝石”","Note":"“Key”:“fake”","Key":"B"}'),
+    {keys:["蓝“宝石”","B"], complete:true});
+  assert.deepEqual(keys('{"Key":"first",“Key”:“second”,“Key”:“first”}'),
+    {keys:["first","second"], complete:true});
+  assert.deepEqual(keys('{“Key”:“first”,“Key”:“broken'), {keys:["first"], complete:false});
+});

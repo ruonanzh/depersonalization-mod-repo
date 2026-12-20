@@ -10,7 +10,7 @@ import { dependencies, applyWrites, type Write } from "./copy-room";
 import { gameNotReady, recordedGame } from "./native-runtime";
 import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
-import { parseEs3 } from "./es3";
+import { parseCompatibleEs3 } from "./es3";
 import { previewAfterSave } from "./project-room-preview";
 import {
   boundProjectParent,
@@ -162,7 +162,7 @@ async function characterRecord(roots: string[], id: number) {
     const expected = join(dir, id + ".txt");
     const files = tableFiles(dir).sort((a, b) => Number(b === expected) - Number(a === expected));
     for (const file of files) {
-      const row = (parseEs3(await readFile(file, "utf8"))?.Data as { value?: Data })?.value;
+      const row = (parseCompatibleEs3(await readFile(file, "utf8"))?.Data as { value?: Data })?.value;
       if (row?.CharacterId === id) return row;
     }
   }

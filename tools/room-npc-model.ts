@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
 import type { RoomComponent, RoomNode } from "./room-layout.ts";
 import { readResourceContainer, sceneResourcePaths, sceneSprite, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
@@ -96,7 +96,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
   const archive = openUnityArchive(dirname(assets));
   const models = new Map<string, Prefab | undefined>();
   const configFiles = new Map<string, ModelConfig | undefined>();
-  const game = <T>(file: string) => (parseEs3(readFileSync(file, "utf8"))?.Data as { value?: T } | undefined)?.value;
+  const game = <T>(file: string) => (parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: T } | undefined)?.value;
   function configFor(key: string) {
     for (const root of roots.toReversed()) {
       const files = tableFiles(join(root, "Game/RoleModel")).sort((a, b) =>

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildInConfigs } from "../../tools/shipped-configs.ts";
-import { object, parseEs3 } from "./room-design.ts";
+import { object } from "./room-design.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
 
 // ETargetSelect and the branches that call BattleBaseAI.GetPreferTarget.
 const labels = ["", "自身", "敌方单体", "敌方全体", "敌方随机", "我方全体", "我方随机",
@@ -11,7 +12,7 @@ type Target = {targetLabel: string; preferenceApplicable: boolean | undefined};
 
 function read(file?: string) {
   if (!file) return;
-  try { return object(object(parseEs3(readFileSync(file, "utf8"))?.Data)?.value); }
+  try { return object(object(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data)?.value); }
   catch { return; }
 }
 

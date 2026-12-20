@@ -2,7 +2,8 @@ import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { animationTypes } from "../.pi/lib/movement-defaults.ts";
 import { basename, dirname, join, resolve } from "node:path";
-import { object, parseEs3 } from "../.pi/lib/room-design.ts";
+import { object } from "../.pi/lib/room-design.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField } from "../.pi/lib/role-model.ts";
 import { cachePng, previewCatalog } from "./asset-previews.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
@@ -24,7 +25,7 @@ const profiles = {
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function readConfig(file) {
-  return parseEs3(readFileSync(file, "utf8"));
+  return parseCompatibleEs3(readFileSync(file, "utf8"));
 }
 
 function slot(field, key, type) {

@@ -4,7 +4,7 @@ import { cachePng, type Preview } from "../../tools/asset-previews.ts";
 import { fillGamePreviews, type SpriteGeometry } from "../../tools/game-sprites.ts";
 import { sceneSprite } from "../../tools/scene-sprite-references.ts";
 import { tableFiles } from "../../tools/shipped-configs.ts";
-import { parseEs3 } from "./es3.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
 import { bottomGap, isInvestigator } from "./idle-frame.ts";
 import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 import { roleModelData } from "./role-model.ts";
@@ -94,7 +94,7 @@ export async function prepareReference(assets: string, model: string, requested?
   const exact = join(assets, "Game", "RoleModel", model + ".txt");
   files.sort((a, b) => Number(b === exact) - Number(a === exact));
   for (const file of files) {
-    const record = roleModelData(parseEs3(readFileSync(file, "utf8"))?.Data);
+    const record = roleModelData(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data);
     if (!record || record.ModelName !== model) continue;
     const animations = record.AnimationList;
     const idle = Array.isArray(animations) ? object(animations.find(a => object(a)?.Key === "idle")) : undefined;

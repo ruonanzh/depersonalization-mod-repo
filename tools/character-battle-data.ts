@@ -3,7 +3,8 @@ import { battleStrategyReferences } from "./battle-strategy-references.ts";
 import { targetPreference } from "./battle-target-preference.ts";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { object, parseEs3 } from "../.pi/lib/room-design.ts";
+import { object } from "../.pi/lib/room-design.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { isRoleType } from "../.pi/lib/role-model.ts";
 import { battleSkillArt } from "./battle-skill-art.ts";
 import { type Skill, skillCatalog, configuredBattleSkills, configuredAiSkills, skillInUse } from "../.pi/lib/character-battle-skills.ts";
@@ -15,7 +16,7 @@ const integer = (value: unknown) => typeof value === "number" && Number.isIntege
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.filter(item => object(item)) : [];
 
 function recordData(file: string) {
-  const record = object(parseEs3(readFileSync(file, "utf8"))?.Data);
+  const record = object(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data);
   return object(record?.value);
 }
 

@@ -48,7 +48,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find assets in the base game and bundled projects. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Find assets in the base game, installed DLC projects, and known bundled mods. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
     ],
@@ -136,7 +136,7 @@ export default function (pi: ExtensionAPI) {
       if (result.assetMatches?.some(row => row.sourceType === "base_game"))
         steps.push("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations.");
       if (result.assetMatches?.some(row => row.sourceType === "bundled_project"))
-        steps.push("Verify that the target mod can resolve this bundled resource before referencing it.");
+        steps.push("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod.");
       if (partial) steps.push("Inspect the listed sources or verify the appearance in game.");
       const text = boundedText(
         status +

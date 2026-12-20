@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { shippedConfigs } from "./shipped-configs.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
@@ -52,7 +52,7 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
 
   function inspect(file: string, template: boolean, root: string) {
     let data: Record<string, any> | undefined;
-    try { data = parseEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
+    try { data = parseCompatibleEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
     if (!data) { skipped.push(relative(assets, file)); return; }
     const config = template ? data.Data?.value : data.Room?.value;
     if (!template && !config?.__type?.startsWith("ExploreRoomConfig,")) return;
@@ -137,7 +137,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     const result = await buildRoomPreviews(assets, [indexed], terms, true);
     const roomRecords: Record<string, Record<string, any>> = {};
     for (const file of [indexed.file, ...(indexed.sceneFile ? [indexed.sceneFile] : [])]) {
-      const data = parseEs3(readFileSync(file, "utf8"));
+      const data = parseCompatibleEs3(readFileSync(file, "utf8"));
       if (!data) throw new Error("INVALID_ROOM: The room or its scene template cannot be read.");
       roomRecords[relative(assets, file)] = data;
     }
@@ -150,7 +150,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     const choice = selectedChoices[0];
     if (choice.sceneFile) {
       const source = relative(assets, choice.sceneFile);
-      const data = parseEs3(readFileSync(choice.sceneFile, "utf8"));
+      const data = parseCompatibleEs3(readFileSync(choice.sceneFile, "utf8"));
       if (data) roomRecords[source] = data;
       else skipped.push(source);
     }
@@ -170,7 +170,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     for (const queue of queues) if (queue[index] && selected.length < 24) selected.push(queue[index]);
   }
   const catalog = selected.length && previewCatalog(roots, file => {
-    try { return parseEs3(readFileSync(file, "utf8")); }
+    try { return parseCompatibleEs3(readFileSync(file, "utf8")); }
     catch { skipped.push(relative(assets, file)); }
   }, [...new Set(selected.map(c => c.layer.scene.resourceType ?? 1021))]);
   const candidates = selected.map(({room, layer}) => {

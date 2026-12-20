@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RoomNode } from "./room-layout.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 
 export type SceneSprite = { resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string } };
 export type UnityPointer = { m_FileID: number; m_PathID: bigint };
@@ -43,7 +43,7 @@ export function templateSpriteNames(assets: string, ids: Set<string>) {
     if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
     const bytes = readFileSync(join(dir, entry.name));
     if (!wanted.some(id => bytes.includes(id))) continue;
-    const template = parseEs3(bytes.toString("utf8"))?.SceneTemplate as { value?: RoomNode } | undefined;
+    const template = parseCompatibleEs3(bytes.toString("utf8"))?.SceneTemplate as { value?: RoomNode } | undefined;
     visit(template?.value);
   }
   return names;
@@ -59,7 +59,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string> | number)
   const file = join(assets, "InternalConfigure.txt");
   if ((typeof wanted !== "number" && !wanted.size) || !existsSync(file)) return paths;
   type Entry = { Key: string; Path: string };
-  const configure = parseEs3(readFileSync(file, "utf8"))?.ResourceReferenceConfigure as
+  const configure = parseCompatibleEs3(readFileSync(file, "utf8"))?.ResourceReferenceConfigure as
     | {
         value?: {
           ResourceMap?: Record<string, Entry[]>;

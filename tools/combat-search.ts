@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { AssetRank, assetResults, assetResultLimit, filterRankedAssets } from "../.pi/lib/asset-search.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { rankedImages, type ImageEntry } from "./find-image.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
@@ -14,7 +14,7 @@ export function combatRows(assets: string, name: string, unreadable: string[]) {
     for (const file of tableFiles(join(root, "Game", name))) {
       const source = relative(assets, file);
       try {
-        const row = parseEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
+        const row = parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
         if (row?.value && typeof row.value === "object" && !Array.isArray(row.value)) {
           rows.push({ root, source, sourceType: root === assets ? "base_game" : "bundled_project", data: row.value });
           continue;

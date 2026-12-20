@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Write } from "./copy-room";
 import { readAssetConfig, registeredResource } from "./editor-assets";
-import { fieldText, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
+import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
 
@@ -35,7 +35,7 @@ async function registeredModel(roots: string[], key: string) {
 
 function record(source: string, index: string) {
   const ranges: Es3PropertyRanges = new WeakMap();
-  const document = parseEs3(source, undefined, undefined, ranges);
+  const document = parseCompatibleEs3(source, undefined, undefined, ranges);
   const data = object(object(document?.Data)?.value);
   const parsed = readEs3Int32(data ? fieldText(source, ranges)(data, "Index") ?? "" : "");
   if (!data || !isGameType(data.__type, "CharacterCreationData") || !parsed.ok || parsed.value !== Number(index))

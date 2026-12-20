@@ -15,10 +15,10 @@ if (!match || filters.length > 1 || (gameFlag >= 0 && !assets)) {
     return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
   } });
   const { textRoomFields } = await import("../.pi/lib/apply-text-room-fields.ts");
-  const { parseEs3 } = await import("../.pi/lib/es3.ts");
+  const { parseCompatibleEs3 } = await import("../.pi/lib/es3.ts");
   const { loadTextParserConfig } = await import("../.pi/lib/native-text-parser.ts");
   hooks.deregister();
-  const room = parseEs3(await readFile(file, "utf8"));
+  const room = parseCompatibleEs3(await readFile(file, "utf8"));
   const query = filters[0] ?? "";
   const parser = assets ? await loadTextParserConfig(resolve(assets)) : undefined;
   const fields = [...textRoomFields(room ?? {}, match[1], match[2], parser)].flatMap(([field, { text, kind, location, speaker, generated }]) =>

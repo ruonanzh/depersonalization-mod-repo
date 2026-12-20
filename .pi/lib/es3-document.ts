@@ -1,4 +1,4 @@
-import { parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
+import { es3ReadMode, parseCompatibleEs3, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
 
 type RecordData = Record<string, any>;
 
@@ -10,7 +10,7 @@ export function es3Document(source: string, editable = false) {
   const originals = new WeakMap<object, RecordData>();
   const fragments = new WeakMap<object, string>();
   function readFragment(text: string): RecordData {
-    const record = parseEs3(text, undefined, ranges, fields);
+    const record = parseCompatibleEs3(text, undefined, ranges, fields);
     if (!record) throw new Error("INVALID_ES3: Cannot read the imported record.");
     function mark(value: unknown) {
       if (!value || typeof value !== "object") return;
@@ -20,7 +20,7 @@ export function es3Document(source: string, editable = false) {
     mark(record);
     return record;
   }
-  const data: RecordData | undefined = parseEs3(source, undefined, ranges, fields);
+  const data: RecordData | undefined = parseCompatibleEs3(source, undefined, ranges, fields);
   if (!data) throw new Error("INVALID_ES3: Cannot read the source record.");
   function encode(value: any, depth = 0, field?: string): string {
     if (value === null || typeof value !== "object")
@@ -65,7 +65,9 @@ export function es3Document(source: string, editable = false) {
     if (!value?.ResourceReferenceConfigure?.value?.ResourceMap) return text;
     const parts: string[] = [];
     let offset = 0;
-    const parsed = parseEs3(text, undefined, undefined, undefined, false, (key, start, end) => {
+    const mode = es3ReadMode(text);
+    if (mode === undefined) throw new Error("INVALID_ES3: Cannot read the source record.");
+    const parsed = parseEs3(text, undefined, undefined, undefined, mode, (key, start, end) => {
       const number = readEs3Int32(key);
       if (!number.ok) throw new Error("ASSET_REGISTRY_INVALID: ResourceMap keys must be Int32 values.");
       if (text.slice(start, end) === key) return;

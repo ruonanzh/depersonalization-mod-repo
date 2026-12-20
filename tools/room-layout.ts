@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { createHash } from "node:crypto";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
 import { prefabSprite, type npcModelResolver } from "./room-npc-model.ts";
 
@@ -176,7 +176,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
-    const data: Record<string, any> | undefined = (!template && edit?.record) || parseEs3(readFileSync(file, "utf8"));
+    const data: Record<string, any> | undefined = (!template && edit?.record) || parseCompatibleEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
     function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[]) {

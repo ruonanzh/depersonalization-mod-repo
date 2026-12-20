@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { textRoomBackground, textRoomBackgroundAlternatives } from "../.pi/lib/text-room-background.ts";
 import mapProjection from "../editors/depersonalization_mod_page/map-projection.js";
 import { buildRoomPreviews } from "./room-preview.ts";
@@ -42,7 +42,7 @@ function mapRoomPreview(structure: Structure) {
 }
 
 function readRecord(file: string, key: string): Record<string, any> | undefined {
-  return recordValue(parseEs3(readFileSync(file, "utf8")), key);
+  return recordValue(parseCompatibleEs3(readFileSync(file, "utf8")), key);
 }
 
 function recordValue(data: Record<string, unknown> | undefined, key: string) {
@@ -90,7 +90,7 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
       : Number.isSafeInteger(ref?.ReferenceType) && typeof ref.Key === "string" && ref.Key.trim()
         ? { type: ref.ReferenceType as number, key: ref.Key } : undefined;
     const texture = reference && await resolveRoomPreviewTexture(root, reference, assets);
-    const record = parseEs3(readFileSync(room.file, "utf8"));
+    const record = parseCompatibleEs3(readFileSync(room.file, "utf8"));
     const structure = roomStructure(record ? { [relative(root, room.file)]: record } : {}, branchId, []);
     return {
       previewKind, image: texture?.previewFile,
@@ -141,7 +141,7 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
   const sources = [room.file, ...(sceneFile ? [sceneFile] : [])];
   const records = Object.fromEntries(
     sources.flatMap((file) => {
-      const data = parseEs3(readFileSync(file, "utf8"));
+      const data = parseCompatibleEs3(readFileSync(file, "utf8"));
       return data ? [[relative(root, file), data]] : [];
     }),
   );

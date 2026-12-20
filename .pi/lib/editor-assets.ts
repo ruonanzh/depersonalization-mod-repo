@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { parseEs3 } from "./es3.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
 import { object } from "./room-design.ts";
 
 const npcPortraitType = 1001;
@@ -23,7 +23,7 @@ export const legacyResourceLists: Record<number, string> = {
 
 export async function readAssetConfig(file: string) {
   try {
-    return parseEs3(await readFile(file, "utf8"));
+    return parseCompatibleEs3(await readFile(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { parseEs3, readEs3Int32 } from "./es3";
+import { parseCompatibleEs3, readEs3Int32 } from "./es3";
 import { es3Document } from "./es3-document";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
@@ -91,7 +91,7 @@ export function battleDefinitions(source: string, directory: string, room: strin
 
 const characterTable = "Game/Charator";
 async function readCharacterRecord(file: string) {
-  try { return parseEs3(await readFile(file, "utf8")) ?? null; }
+  try { return parseCompatibleEs3(await readFile(file, "utf8")) ?? null; }
   catch (error) {
     if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
   }

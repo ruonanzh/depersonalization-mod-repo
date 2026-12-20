@@ -4,12 +4,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findMagic } from "../tools/find-magic.ts";
-import { shippedConfigs } from "../tools/shipped-configs.ts";
+
 
 function fixture(t) {
   const assets = mkdtempSync(join(tmpdir(), "dp-magic-"));
   t.after(() => rmSync(assets, { recursive: true, force: true }));
-  const [base, dlc] = shippedConfigs(assets);
+  const base = assets, dlc = join(assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   for (const root of [base, dlc]) {
     mkdirSync(join(root, "Game/Magic"), {recursive: true});
     const entries = [{ Key: "icon_magic_kuweishu", Path: "UI/Textures/Icon/MagicCard/icon_magic_kuweishu" }];

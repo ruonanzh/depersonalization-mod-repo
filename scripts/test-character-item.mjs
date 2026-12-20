@@ -30,6 +30,7 @@ function fixture(t) {
   const assets = join(cwd, "StreamingAssets");
   mkdirSync(join(assets, "GameModules"), { recursive: true });
   const project = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
+  mkdirSync(join(project, "Config"), { recursive: true });
   const run = (kind, ...terms) => findCharacterItem(assets, kind, terms);
   return { assets, project, run, write };
 }

@@ -225,3 +225,21 @@ export function parseEs3(text: string, onStringError?: (message: string) => void
     throw error;
   }
 }
+
+// Select the dialect before a callback-based pass so rejected prefixes never
+// contribute properties, array items or resource keys to the result.
+export function es3ReadMode(text: string): boolean | undefined {
+  if (parseEs3(text, undefined, undefined, undefined, true)) return true;
+  if (/[“”]/.test(text) && parseEs3(text)) return false;
+  return undefined;
+}
+
+export function parseCompatibleEs3(text: string, onStringError?: (message: string) => void,
+  ranges?: WeakMap<object, [number, number]>, properties?: Es3PropertyRanges) {
+  const legacyPossible = /[“”]/.test(text);
+  const modern = parseEs3(text, legacyPossible ? undefined : onStringError, ranges, properties, true);
+  if (modern || !legacyPossible) return modern;
+  // The range maps are weakly keyed by parsed object identity. A failed parse
+  // exposes no objects, so its ranges cannot be observed in the second pass.
+  return parseEs3(text, onStringError, ranges, properties);
+}

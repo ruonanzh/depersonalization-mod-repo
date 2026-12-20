@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room";
 import { es3Document } from "./es3-document";
-import { parseEs3 } from "./es3";
+import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
@@ -84,7 +84,7 @@ async function readUsages(root: string, paths: Set<string>, assets: Asset[]) {
   if (!usages.size) return usages;
   for (const file of paths) {
     if (!file.startsWith(configDir + "/Game") || !file.endsWith(".txt")) continue;
-    const data = parseEs3(await readFile(join(root, file), "utf8"));
+    const data = parseCompatibleEs3(await readFile(join(root, file), "utf8"));
     function visit(value: unknown, field: string) {
       if (Array.isArray(value)) {
         value.forEach((child, index) => visit(child, `${field}[${index}]`));

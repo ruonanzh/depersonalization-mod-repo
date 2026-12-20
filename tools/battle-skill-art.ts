@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { object, parseEs3 } from "../.pi/lib/room-design.ts";
+import { object } from "../.pi/lib/room-design.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import type { Skill } from "../.pi/lib/character-battle-skills.ts";
 import { readAssetConfig, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
@@ -27,7 +28,7 @@ export async function battleSkillArt(skills:readonly Skill[], project:string, ga
     result.set(id,art);
     if (!skill.file) continue;
     let row;
-    try { row = object(object(parseEs3(readFileSync(skill.file,"utf8"))?.Data)?.value); }
+    try { row = object(object(parseCompatibleEs3(readFileSync(skill.file,"utf8"))?.Data)?.value); }
     catch { continue; }
     if (!row || row.Id !== skill.id) continue;
     const magic = skill.kind === "magic";

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { AssetRank, assetKeywords, assetResults } from "../.pi/lib/asset-search.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
 type Match = { rank: AssetRank, source: string, key: string, type: string, actions?: string[], path?: string,
@@ -27,7 +27,7 @@ export async function findAnimation(assets: string, terms: string[], table?: Map
       for (const file of tableFiles(folder)) {
         const source = sourceOf(file);
         try {
-          const data = parseEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
+          const data = parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
           const d = data?.value;
           if (!d || typeof d !== "object") {
             unreadable.push(source);

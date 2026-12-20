@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { parseEs3 } from "./es3";
+import { parseCompatibleEs3 } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { roomStructure } from "../../tools/room-structure";
 
@@ -57,7 +57,7 @@ export async function otherRemovalRecords(parent: string, current: string, cwd: 
     if (absolute === current) continue;
     signal?.throwIfAborted();
     const file = relative(cwd, absolute).split("\\").join("/");
-    const data = parseEs3(await readFile(absolute, "utf8"));
+    const data = parseCompatibleEs3(await readFile(absolute, "utf8"));
     if (!data) throw new Error("INVALID_ES3: Cannot check room removal references in " + file);
     result.push({file, data});
   }

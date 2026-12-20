@@ -8,7 +8,7 @@ import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { npcPortraitSlotType, resolveEditorTexture } from "./editor-assets";
-import { type Es3PropertyRanges, fieldText, parseEs3, quoteEs3String } from "./es3";
+import { type Es3PropertyRanges, fieldText, parseCompatibleEs3, quoteEs3String } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
 import { defaultHead, defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
@@ -24,7 +24,7 @@ async function document(file: string) {
   const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
   const objects = new WeakMap<object, [number, number]>();
   const properties: Es3PropertyRanges = new WeakMap();
-  const doc = parseEs3(source, undefined, objects, properties);
+  const doc = parseCompatibleEs3(source, undefined, objects, properties);
   if (!doc) throw new Error("NPC_RECORD_INVALID");
   const patches: { start: number; end: number; value: string }[] = [];
   function set(row: object, key: string, value: string) {
@@ -102,7 +102,7 @@ function updateDefault(model: Model, key: string, dataOnly = false) {
     model.set(model.row, "HeadIcons", prefix + record + "]");
   }
   const write = model.write(dataOnly);
-  const saved = roleModelData(parseEs3(write.bytes.toString())?.Data);
+  const saved = roleModelData(parseCompatibleEs3(write.bytes.toString())?.Data);
   if (!saved || defaultPortrait(saved) !== key || (!key && defaultHead(saved))) throw new Error("NPC_VALIDATION_FAILED");
   return write;
 }
@@ -140,7 +140,7 @@ async function sharedModel(root: string, paths: Set<string>, id: number, name: s
   for (const path of paths) {
     const character = path.startsWith(configDir + "/Game/Charator/");
     if (!path.endsWith(".txt") || !(character || path.startsWith(configDir + "/GameModules/") && /\/Room\/[^/]+\.txt$/.test(path))) continue;
-    const doc = parseEs3(await readFile(join(root, path), "utf8"));
+    const doc = parseCompatibleEs3(await readFile(join(root, path), "utf8"));
     if (!doc) throw new Error("NPC_RECORD_INVALID");
     if (character) {
       const row = object(object(doc.Data)?.value);
@@ -187,7 +187,7 @@ export async function planNpcModel(parent: string, paths: Set<string>, id: numbe
     for (let n = 2; used.has(modelName.toLowerCase()); n++) modelName = "NPC_" + id + "_" + n;
     model.set(model.row, "ModelName", quoteEs3String(modelName));
     const copy = update(model, true);
-    if (roleModelData(parseEs3(copy.bytes.toString())?.Data)?.ModelName !== modelName) throw new Error("NPC_VALIDATION_FAILED");
+    if (roleModelData(parseCompatibleEs3(copy.bytes.toString())?.Data)?.ModelName !== modelName) throw new Error("NPC_VALIDATION_FAILED");
     writes.push({ file: join(root, directory, modelName + ".txt"), bytes: copy.bytes });
     npc.set(row, "RoleModeName", quoteEs3String(modelName));
     writes.push(npc.write());

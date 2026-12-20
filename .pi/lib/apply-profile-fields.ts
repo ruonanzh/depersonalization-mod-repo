@@ -5,7 +5,7 @@ import type { Write } from "./copy-room";
 import { registeredResource } from "./editor-assets";
 import { readEndingWorkbook } from "./ending-xlsx";
 import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
-import { fieldText, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
+import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 import { object } from "./room-design";
@@ -48,7 +48,7 @@ function checkedBindings(changes: ProfileFieldChange[], kind: Profile) {
 function recordValues(source: string, id: string, kind: Profile) {
   const profile = profiles[kind];
   const ranges: Es3PropertyRanges = new WeakMap();
-  const data = object(parseEs3(source, undefined, undefined, ranges)?.Data);
+  const data = object(parseCompatibleEs3(source, undefined, undefined, ranges)?.Data);
   const record = object(data?.value);
   const idToken = record && fieldText(source, ranges)(record, profile.id);
   const int32 = readEs3Int32(idToken ?? "");
@@ -72,7 +72,7 @@ async function readOverrides(root: string, projectPath: string, paths: Set<strin
   for (const path of paths) {
     if (!path.startsWith(configDir + "/GameModules/") || !/\/Room\/[^/]+\.txt$/.test(path)) continue;
     const full = join(root, path);
-    const data = parseEs3(await readFile(full, { encoding: "utf8", signal }));
+    const data = parseCompatibleEs3(await readFile(full, { encoding: "utf8", signal }));
     if (!data) throw new Error("NPC_ROOM_UNREADABLE: Cannot check display name overrides in " + path + ".");
     function visit(value: unknown) {
       if (!value || typeof value !== "object") return;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { assetKeywords, assetResults, AssetRank, rankAssetMatch } from "../.pi/lib/asset-search.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { rankedImages } from "./find-image.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
@@ -16,7 +16,7 @@ export async function findMagic(assets: string, terms: string[], table?: Map<str
       const source = relative(assets, file);
       let row;
       try {
-        const data = parseEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
+        const data = parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;
         row = data?.value;
       } catch { /* Treat unreadable originals as partial results. */ }
       if (!row || !Number.isInteger(row.Id) || (row.__type && String(row.__type).split(",")[0] !== "MOD.MagicData")) {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { buildInConfigs, tableFiles } from "./shipped-configs.ts";
 
 export type StrategyReference = {
@@ -44,7 +44,7 @@ export function battleStrategyReferences(project: string, game: string | undefin
       try {
         const text = readFileSync(filename,"utf8");
         if (!/AIStrategy|Buff_AICheck/.test(text)) continue;
-        record = parseEs3(text);
+        record = parseCompatibleEs3(text);
       } catch { continue; }
       const file = relative(root, filename).split(sep).join("/");
       function emit(key: unknown, path: string, action: StrategyReference["action"], target: StrategyReference["target"]) {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { defaultHead, modelKey } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
@@ -18,7 +18,7 @@ export async function findCharacterItem(
   const unreadable: string[] = [];
   function read(file: string): Record<string, any> | undefined {
     let result;
-    try { result = parseEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
+    try { result = parseCompatibleEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
     if (!result) unreadable.push(fromAssets(file));
     return result;
   }
@@ -155,7 +155,9 @@ export async function findCharacterItem(
     .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.r.key.localeCompare(b.r.key) || a.r.file.localeCompare(b.r.file));
   const { kept: resources, filteredCount: resourceFilteredCount } = filterRankedAssets(rankedResources);
   const assetMatches = resources.slice(0, assetResultLimit).map(({ r, rank }) => ({
-    key: r.key, ...rank.result(), source: fromAssets(r.file) }));
+    key: r.key, ...rank.result(), source: fromAssets(r.file), sourceType: "bundled_project",
+    // A loose preview does not prove that the game registered this key.
+    ...(r.root === assets ? {} : { reference: { ReferenceType: r.type, Key: r.key } }) }));
   return { source: assets, kind, shown: candidates.length, resourceShown: assetMatches.length,
     total: ordered.length, filteredCount, resourceFilteredCount,
     definitionMatches: ordered.length, candidates,

@@ -1,4 +1,10 @@
-import { parseEs3 } from "./es3.ts";
+import { es3ReadMode, parseEs3 } from "./es3.ts";
+
+// Decide before emitting callbacks. A failed first pass can already have
+// produced matches. Without curly quotes the two grammars are identical.
+function searchMode(text: string) {
+  return /[“”]/.test(text) ? es3ReadMode(text) : true;
+}
 
 type SearchParams = { query?: string; field?: string; value?: string | number | boolean | null };
 type Hit = { line: number; column: number; paths: string[] };
@@ -59,7 +65,9 @@ function literalHits(text: string, lines: string[], query: string, limit: number
       lastHit = match.hit;
     }
   }
-  const parsed = parseEs3(text, undefined, undefined, undefined, true, undefined,
+  const mode = searchMode(text);
+  if (mode === undefined) return hits;
+  const parsed = parseEs3(text, undefined, undefined, undefined, mode, undefined,
     (_, keyStart, _start, end, _value, path) => resolve(keyStart, end, path), resolve);
   if (parsed) {
     for (const { hit, path } of matches) {
@@ -79,19 +87,22 @@ export function searchText(text: string, params: SearchParams, limit: number) {
   const hits: Hit[] = [];
   const offsets: { offset: number; path: string }[] = [];
   const expected = params.value;
-  const parsed = parseEs3(text, undefined, undefined, undefined, true, undefined, (key, offset, start, end, value, path) => {
+  const mode = searchMode(text);
+  if (mode === undefined) return { lines, hits, complete: false };
+  const parsed = parseEs3(text, undefined, undefined, undefined, mode, undefined, (key, offset, start, end, value, path) => {
     if (key !== params.field) return;
     if (expected !== undefined) {
       // ES3 exposes some numeric IDs as strings and NaN vector components as null.
+      const quoted = /["“”]/.test(text[start]);
       if (typeof expected === "number") {
-        if (text[start] === '"' || Number(text.slice(start, end)) !== expected) return;
+        if (quoted || Number(text.slice(start, end)) !== expected) return;
         if (Number.isInteger(expected) && !Number.isSafeInteger(expected)) {
           const raw = text.slice(start, end);
           if (/^-?\d+$/.test(raw) && BigInt(raw) !== BigInt(expected)) return;
         }
       } else if (expected === null) {
         if (!text.startsWith("null", start)) return;
-      } else if (value !== expected || (typeof expected === "string" && text[start] !== '"')) return;
+      } else if (value !== expected || (typeof expected === "string" && !quoted)) return;
     }
     offsets.push({ offset, path: formatPath(path) });
   });

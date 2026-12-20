@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseEs3 } from "../.pi/lib/room-design.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 
 export const worldKey = (v) => v.UseCustomWorldKey && v.CustomWorldKey ? v.CustomWorldKey : v.WorldKey;
 const stateNames = ["exists", "absent", "equal", "notEqual", "greater", "atLeast", "less", "atMost"];
@@ -157,7 +157,7 @@ export function loadItemCatalog(root, issues) {
   for (const name of files) {
     const file = "../Game/Item/" + name;
     let stringError;
-    const parsedFile = parseEs3(readFileSync(join(dir, name), "utf8"), message => { stringError = message; });
+    const parsedFile = parseCompatibleEs3(readFileSync(join(dir, name), "utf8"), message => { stringError = message; });
     const item = (parsedFile?.Data as { value?: { ItemId: number, ItemAttrValue?: number[], [key: string]: any } } | undefined)?.value;
     if (!item || !Number.isInteger(item.ItemId)) {
       issues.push({ file, error: stringError ?? "Unreadable item definition" });

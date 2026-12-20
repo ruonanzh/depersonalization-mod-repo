@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
-import { parseEs3 } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import { roomLayers, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
@@ -196,7 +196,7 @@ export async function buildRoomPreviews(
     missing: string[] = [];
   const inactiveNpcs: InactiveNpc[] = [];
   const roots = projectConfig ? roomConfigRoots(assets, projectConfig) : shippedConfigs(assets);
-  const read = (file: string) => parseEs3(readFileSync(file, "utf8"));
+  const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const projectCatalog = projectConfig ? previewCatalog(roots, read, [1001, 1004, 1006, 1018, 1020, 1021, 10002]) : undefined;
   const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
   let oldLayers: SceneLayer[] = [];
@@ -204,7 +204,7 @@ export async function buildRoomPreviews(
   try {
     for (const choice of choices) {
       if (edits?.original && tracked) {
-        const record = parseEs3(edits.original);
+        const record = parseCompatibleEs3(edits.original);
         if (record) oldLayers = roomLayers(projectConfig ?? assets, {...choice,sceneFile:undefined,scene:undefined},
           models, [], {...tracked,record}).layers.filter(l => l.editRefs?.length);
       }

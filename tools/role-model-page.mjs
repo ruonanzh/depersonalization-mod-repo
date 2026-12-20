@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { object, parseEs3 } from "../.pi/lib/room-design.ts";
+import { object } from "../.pi/lib/room-design.ts";
+import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { isPrivateRoleModel, modelKey, roomModel, visitRoomNpcs } from "../.pi/lib/role-model.ts";
 import { tableFiles } from "./shipped-configs.ts";
 import { readRgbaPng, writeRgbaApng } from "../.pi/lib/mod-asset-image.ts";
@@ -13,7 +14,7 @@ const image = asset => asset?.previewFile ? "data:image/png;base64," + readFileS
 const source = asset => asset.source === "project" ? "工程" : "游戏";
 const img = (asset, alt, attrs = "") => `<img alt="${alt}" ${attrs} ${asset?.previewFile ? `src="${image(asset)}"` : "hidden"}>`;
 function readValue(file, key = "Data") {
-  const record = parseEs3(readFileSync(file, "utf8"));
+  const record = parseCompatibleEs3(readFileSync(file, "utf8"));
   return object(object(record?.[key])?.value);
 }
 

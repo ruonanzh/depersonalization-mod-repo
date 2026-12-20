@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, normalize, resolve } from "node:path";
 import { buildInConfigs, tableFiles } from "../../tools/shipped-configs.ts";
-import { parseEs3 } from "./es3.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
 import { pngInfo, readRgbaPng } from "./mod-asset-image.ts";
 import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
@@ -174,7 +174,7 @@ export async function currentIdle(modRoot: string, streamingAssets: string | und
         Number(basename(b, ".txt") === modelName) -
         Number(basename(a, ".txt") === modelName),
     )) {
-      const model = roleModelData(parseEs3(await readFile(file, "utf8"))?.Data);
+      const model = roleModelData(parseCompatibleEs3(await readFile(file, "utf8"))?.Data);
       if (model?.ModelName !== modelName) continue;
       // A confirmed new first frame can supply the first idle of a walk-only model.
       // Reuse still requires a real sprite in currentIdleInput.

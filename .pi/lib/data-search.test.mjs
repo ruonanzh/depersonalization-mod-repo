@@ -84,3 +84,20 @@ test("text hits resolve to the innermost key or value and fall back safely for i
   assert.deepEqual(searchText('{"Data":{  "Key":"x"}}', {query:'  "Key"'}, 1).hits, [{line:1,column:9,paths:["$.Data.Key"]}]);
   assert.deepEqual(searchText('{"Items":[{"Key":"UI\\/icon"}]}', {query:"ui/icon"}, 1).hits[0].paths, ["$.Items[0].Key"]);
 });
+
+test("legacy ES3 fallback preserves typed filters, duplicate paths and line positions", () => {
+  const text = '{"Id":1,"Id":1,\r\n “List”:[{“Id”:“1”},{“Id”:1},{“Id”:false},{“Id”:null},{“Id”:9007199254740993}]}';
+  const search = value => searchText(text, {field:"Id", value}, 10);
+  assert.equal(search(1).complete, true);
+  assert.deepEqual(search(1).hits.map(hit => hit.paths), [["$.Id","$.Id"],["$.List[1].Id"]]);
+  assert.deepEqual(search("1").hits, [{ line:2, column:10, paths:["$.List[0].Id"] }]);
+  assert.deepEqual(search(false).hits[0].paths, ["$.List[2].Id"]);
+  assert.deepEqual(search(null).hits[0].paths, ["$.List[3].Id"]);
+  assert.deepEqual(search(9007199254740992).hits, []);
+  assert.deepEqual(searchText(text, { query:"Id" }, 10).hits.map(hit=>hit.paths), [
+    ["$.Id","$.Id"], Array.from({length:5}, (_,i)=>"$.List["+i+"].Id"),
+  ]);
+  const invalid = '{"Id":1, “Id”:“unfinished}';
+  assert.deepEqual(searchText(invalid, {field:"Id"}, 10), {lines:[invalid], hits:[], complete:false});
+  assert.deepEqual(searchText(invalid, {query:"Id"}, 10).hits[0].paths, []);
+});

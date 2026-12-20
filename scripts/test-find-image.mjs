@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { shippedConfigs } from "../tools/shipped-configs.ts";
+
 import { findImage } from "../tools/find-image.ts";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "image-search-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  return shippedConfigs(root);
+  return [root, join(root, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config")];
 }
 
 function register(root, value) {

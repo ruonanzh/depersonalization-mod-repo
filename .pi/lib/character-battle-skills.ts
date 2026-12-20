@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildInConfigs, tableFiles } from "../../tools/shipped-configs.ts";
-import { parseEs3 } from "./es3.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
 
 const tables = { character: "BattleSkill", monster: "MonsterBattleSkill", magic: "Magic" } as const;
 const slots = { character: "CharacterSkillList", monster: "MonsterSkillList", magic: "Magiclist" } as const;
@@ -23,7 +23,7 @@ export function skillCatalog(project: string, game?: string) {
     for (const root of [project, ...(game ? buildInConfigs(resolve(game)) : [])]) {
       for (const file of tableFiles(join(root, "Game", tables[kind]))) {
         let row;
-        try { row = object(object(parseEs3(readFileSync(file, "utf8"))?.Data)?.value); } catch { continue; }
+        try { row = object(object(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data)?.value); } catch { continue; }
         const id = row?.Id, name = object(row?.Name)?.InputText;
         if (!row || typeof id !== "number" || !Number.isInteger(id) || result.has(id)) continue;
         const recordType = kind === "magic" ? "MagicData" : tables[kind] + "TableData";

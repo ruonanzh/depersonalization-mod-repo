@@ -3,13 +3,13 @@ import test from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { shippedConfigs } from "../tools/shipped-configs.ts";
+
 import { findMythicalItem } from "../tools/find-mythical-item.ts";
 
 function fixture(t) {
   const assets = mkdtempSync(join(tmpdir(), "dp-myth-"));
   t.after(() => rmSync(assets, { recursive:true, force:true }));
-  const [, bundled] = shippedConfigs(assets);
+  const bundled = join(assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   function write(root, table, value) {
     const dir = join(root, "Game", table);
     mkdirSync(dir, {recursive:true});

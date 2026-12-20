@@ -16,10 +16,10 @@ if (!match || filters.length > 1 || (gameFlag >= 0 && !assets)) {
     return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
   } });
   const { eventTextFields } = await import("../.pi/lib/apply-event-text-fields.ts");
-  const { parseEs3 } = await import("../.pi/lib/es3.ts");
+  const { parseCompatibleEs3 } = await import("../.pi/lib/es3.ts");
   const { loadTextParserConfig } = await import("../.pi/lib/native-text-parser.ts");
   hooks.deregister();
-  const data = parseEs3(await readFile(path, "utf8"));
+  const data = parseCompatibleEs3(await readFile(path, "utf8"));
   const parser = assets ? await loadTextParserConfig(resolve(assets)) : undefined;
   const query = filters[0] ?? "";
   const fields = [...eventTextFields(data ?? {}, match[1], parser).values()].flatMap(({ field, text, location, sourceLine }) =>

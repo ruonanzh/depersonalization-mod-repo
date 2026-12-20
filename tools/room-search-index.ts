@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
-import { parseEs3, readEs3String } from "../.pi/lib/es3.ts";
+import { parseCompatibleEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
 import { roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
@@ -25,7 +25,7 @@ export const maxDetailBytes = 16 * 1024 * 1024;
 const maxLine = 512 * 1024;
 // Stored names must own their bytes so the cache does not keep the file or stream chunk alive.
 const own = (value: string | undefined) => (typeof value === "string" ? Buffer.from(value).toString("utf8") : "");
-const indexedField = /^\s*"(name|Key|InputText)"\s*:\s*(?=["“”])/;
+const indexedField = /^\s*["“”](name|Key|InputText)["“”]\s*:\s*(?=["“”])/;
 
 async function* boundedLines(file: string) {
   let pending = "";
@@ -48,7 +48,7 @@ async function* boundedLines(file: string) {
 
 // The game writes Room or Data as its own indented ES3 record.
 export async function readLargeRoomSection(file: string, section: "Room" | "Data", visitLine?: (line: string) => void) {
-  const header = new RegExp('^(\\s*)"' + section + '"\\s*:\\s*\\{\\s*$');
+  const header = new RegExp('^(\\s*)["“”]' + section + '["“”]\\s*:\\s*\\{\\s*$');
   let indent: string | undefined, config: Data | undefined;
   let current = "";
   for await (const line of boundedLines(file)) {
@@ -56,7 +56,7 @@ export async function readLargeRoomSection(file: string, section: "Room" | "Data
     if (indent !== undefined) {
       current += "\n" + line;
       if (trimmed === indent + "}" || trimmed === indent + "},") {
-        const parsed = parseEs3("{" + current.replace(/,\s*$/, "") + "}") as Data | undefined;
+        const parsed = parseCompatibleEs3("{" + current.replace(/,\s*$/, "") + "}") as Data | undefined;
         if (parsed?.[section]?.value) {
           if (!visitLine) return parsed;
           config = parsed;
@@ -85,7 +85,8 @@ async function indexLargeRecord(source: Source): Promise<Entry | undefined> {
     const field = indexedField.exec(line);
     if (field) {
       try {
-        const name = readEs3String(line, field[0].length).value;
+        const start = field[0].length;
+        const name = readEs3String(line, start, line[start] === '"').value;
         if (name && objects.size < 8000) objects.add(own(name));
         else if (name && !objects.has(name)) incomplete = true;
       } catch {
@@ -145,7 +146,7 @@ function indexRecord(source: Source, data: Data): Entry | undefined {
 
 export async function roomIndex(assets: string): Promise<Index> {
   const files = roomFiles(shippedConfigs(assets)).sort((a, b) => a.file.localeCompare(b.file));
-  const hash = createHash("sha256").update("room-index-4:" + assets);
+  const hash = createHash("sha256").update("room-index-5:" + assets);
   const sizes = [];
   for (const file of files) {
     const info = await stat(file.file).catch(() => undefined);
@@ -169,7 +170,7 @@ export async function roomIndex(assets: string): Promise<Index> {
       if (sizes[i] > maxFullIndexBytes) {
         entry = await indexLargeRecord(file);
       } else {
-        const data = parseEs3(await readFile(file.file, "utf8"));
+        const data = parseCompatibleEs3(await readFile(file.file, "utf8"));
         if (!data) {
           index.unreadable.push(source);
           continue;

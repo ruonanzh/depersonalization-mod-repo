@@ -12,10 +12,10 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_data",
     label: "Inspect Game Data",
-    description: "Search original tables under StreamingAssets/Game, read records, list serialized resource keys or locate built-in and bundled ModuleForm.txt files.",
+    description: "Search original tables under StreamingAssets/Game, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.",
     promptSnippet: "Search original game data by text, field, or value with file paths and context. Read records and find resource keys and module sample paths.",
     promptGuidelines: [
-      "Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths.",
+      "Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths. Check each path to identify its source. Files under ExtraUGCProject can belong to local mods.",
       "Use inspect_game_data action=search for original table contents. Set table and id for one record, table alone for one table, or neither for all tables.",
     ],
     parameters: Type.Object({

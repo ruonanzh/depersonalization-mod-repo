@@ -327,6 +327,8 @@ test("Workshop tracks subscription and confirmed install independently", async (
 test("data search describes table scope and nested field paths", async () => {
   const tool = await loadTool("inspect-game-data");
   const { table, id, limit, value } = tool.parameters.properties;
+  assert.equal(tool.description, "Search original tables under StreamingAssets/Game, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.");
+  assert.ok(tool.promptGuidelines.includes("Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths. Check each path to identify its source. Files under ExtraUGCProject can belong to local mods."));
   assert.match(table.description, /Required for ids, record and any id/);
   assert.match(id.description, /Requires table/);
   assert.match(id.description, /Restricts search to one record/);
@@ -707,7 +709,8 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
 test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path:f.gameDir});
-  const bundled = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  assert.ok((await loadTool("find-game-asset")).description.includes("Find assets in the base game, installed DLC projects, and known bundled mods. Keyword searches return ranked text matches. Room details can include a preview."));
+  const bundled = join(f.assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}
   }));
@@ -720,7 +723,7 @@ test("image and magic NEXT instructions follow returned registrations, including
     const result = await call("find-game-asset", f, {kind,keywords});
     const text = result.content[0].text;
     assert.equal(text.includes("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
-    assert.equal(text.includes("Verify that the target mod can resolve this bundled resource before referencing it."), dlc);
+    assert.equal(text.includes("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."), dlc);
     assert.equal(text.includes("NEXT:"), base || dlc);
     for (const row of result.structuredContent.assetMatches)
       assert.deepEqual(row.reference, {ReferenceType:1008, Key:row.key});
@@ -756,6 +759,7 @@ test("asset extension reads character, room and item and reports a missing game 
   await call("set-game-dir", f, {path: f.gameDir});
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
   const project = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
+  mkdirSync(join(project, "Config"), { recursive: true });
   f.put(join(f.assets, "Game/Item/9.txt"), JSON.stringify({Data:{value:{
     ItemId:9, ItemName:{InputText:"Sample"}, IconPathReference:{ReferenceType:1004, Key:"glass"}
   }}}));
@@ -794,7 +798,8 @@ test("asset extension reads character, room and item and reports a missing game 
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
-  assert.ok(partial.endsWith("NEXT: Inspect the listed sources or verify the appearance in game."));
+  assert.ok(partial.includes("NEXT: Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."));
+  assert.ok(partial.endsWith("Inspect the listed sources or verify the appearance in game."));
 });
 
 test("copy_room_to_mod copies the selected branch and its registered scenery into a bound empty project", async t => {

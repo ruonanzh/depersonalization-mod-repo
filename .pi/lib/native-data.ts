@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDirectory, isFile } from "./game-paths";
 import { configDir, PROJECT_NAME } from "./native-project";
-import { readEs3String } from "./es3.ts";
+import { es3ReadMode, readEs3String } from "./es3.ts";
 
 function list(dir: string, kind: "file" | "dir"): string[] {
   if (!isDirectory(dir)) return [];
@@ -37,17 +37,18 @@ export function recordPath(assets: string, table: string, id?: string): string |
 export function resourceKeys(file: string) {
   const source = readFileSync(file, "utf8");
   // Scan quoted tokens independently of opaque table structures.
-  const quotes = /["“”]/g;
-  const separator = /[ \t\r\n]*:[ \t\r\n]*(?=["“”])/y;
+  const mode = /[“”]/.test(source) ? es3ReadMode(source) : true;
+  const quotes = mode ? /"/g : /["“”]/g;
+  const separator = mode ? /[ \t\r\n]*:[ \t\r\n]*(?=")/y : /[ \t\r\n]*:[ \t\r\n]*(?=["“”])/y;
   const keys = new Set<string>();
   try {
     for (let match; (match = quotes.exec(source));) {
-      const token = readEs3String(source, match.index);
+      const token = readEs3String(source, match.index, mode);
       quotes.lastIndex = token.end;
       if (token.value !== "Key") continue;
       separator.lastIndex = token.end;
       if (!separator.test(source)) continue;
-      const key = readEs3String(source, separator.lastIndex);
+      const key = readEs3String(source, separator.lastIndex, mode);
       if (key.value) keys.add(key.value);
       quotes.lastIndex = key.end;
     }
@@ -55,7 +56,7 @@ export function resourceKeys(file: string) {
     if (!(error instanceof SyntaxError)) throw error;
     return { keys: [...keys], complete: false };
   }
-  return { keys: [...keys], complete: true };
+  return { keys: [...keys], complete: mode !== undefined };
 }
 
 export function samplePaths(assets: string): string[] {

@@ -161,6 +161,7 @@ static class ApiProbe
             int labels = dlls.Sum(dll => Encoding.UTF8.GetByteCount(Label(dll)) + 2);
             int request = Encoding.UTF8.GetByteCount(dllArg);
             int failures = labels + failed.Sum(name => Encoding.UTF8.GetByteCount(name) + 2);
+            pageLines -= 5; // Scope, checked, matched and two optional partial-coverage lines.
             pageBytes -= 512 + Math.Min(request, ScopeListBytes) + 2 * Math.Min(labels, ScopeListBytes)
                 + Math.Min(failures, ScopeListBytes);
         }
@@ -188,8 +189,9 @@ static class ApiProbe
             }
             foreach (var error in scan.Errors) Console.Error.WriteLine(error);
             pageBytes -= 512 + scan.Headers.Sum(line => Encoding.UTF8.GetByteCount(line) + 1);
+            pageLines -= scan.Headers.Count + 2 + (scan.Code == 5 ? 1 : 0); // Counts, note and possible PARTIAL.
         }
-        var page = paged ? new MatchPage(offset, limit, pageBytes) : null;
+        var page = paged ? new MatchPage(offset, limit, pageBytes, pageLines) : null;
         var linePage = body ? new LinePage(offset, limit) : null;
         int failedDlls = 0;                                  // A4：单个 DLL 解析异常不能当成正常内容
         if (action == "dump")
@@ -691,11 +693,11 @@ static class ApiProbe
         }
     }
 
-    sealed class MatchPage(int offset, int limit, int byteBudget)
+    sealed class MatchPage(int offset, int limit, int byteBudget, int lineBudget)
     {
-        const int MaxMatches = 500;
         readonly List<string> lines = new();
         int remaining = byteBudget - 160; // reserve the page summary
+        int remainingLines = lineBudget - 1;
         public int Total { get; private set; }
         int shown;
         public int Shown => shown;
@@ -712,22 +714,24 @@ static class ApiProbe
             var header = $"## {label} - {action} '{target}' (dll_total={countInDll}, dll_returned=";
 
             int start = lines.Count;
-            // A header must fit together with its first row. At limit=1
-            // keep both on one line so a nonempty page still advances.
-            // Reserve the largest possible count, closing parenthesis and separator.
-            int used = Encoding.UTF8.GetByteCount(header) + MaxMatches.ToString().Length + 2;
+            // Charge the header once with its first match, only against physical output budgets.
+            int used = Encoding.UTF8.GetByteCount(header) + limit.ToString().Length + 2;
+            int usedLines = 1 + header.Count(c => c == '\n');
             int count = 0;
             for (int i = skip; i < countInDll; i++)
             {
                 var line = row(i);
                 used += Encoding.UTF8.GetByteCount(line) + 1;
-                if (shown >= MaxMatches || lines.Count + 2 > Math.Max(2, limit) || used > remaining)
+                usedLines += 1 + line.Count(c => c == '\n');
+                if (shown >= limit || usedLines > remainingLines || used > remaining)
                 {
                     full = true;
                     break;
                 }
                 remaining -= used;
+                remainingLines -= usedLines;
                 used = 0;
+                usedLines = 0;
                 lines.Add(line);
                 Sites += sites?.Invoke(i) ?? 0;
                 count++;
@@ -735,8 +739,7 @@ static class ApiProbe
             }
             if (count == 0) return;
             header += $"{count})";
-            if (limit == 1) lines[start] = header + "\t" + lines[start];
-            else lines.Insert(start, header);
+            lines.Insert(start, header);
         }
 
         public bool Finish(List<string> output)

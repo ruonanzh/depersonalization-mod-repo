@@ -17,7 +17,7 @@ test("inspect_game_api explains when to continue and when IL offsets are enough"
   const guidance = api.promptGuidelines.join("\n");
   assert.match(guidance, /only when the result shows a numeric next_offset or a Next page hint/);
   assert.match(guidance, /If the caller and IL offsets answer the question, stop there/);
-  assert.match(api.parameters.properties.limit.description, /members, decompile and il, only body lines count/);
+  assert.equal(api.parameters.properties.limit.description, "Optional. Maximum results per page, 1 to 2000. Defaults to 2000. For search and strings, count matches. For references, count reference groups. For members, decompile and il, only body lines count. Headers do not count. Output size limits can reduce the result.");
   assert.match(api.parameters.properties.offset.description, /An IL offset is not a page offset/);
 });
 

@@ -89,7 +89,7 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     let displayed = 0;
     for (const header of headers(text)) {
       assert.ok(text.indexOf(pages[0]) < text.indexOf(header));
-      const counts = header.match(/ \(dll_total=(\d+), dll_returned=(\d+)\)(?:\t|$)/);
+      const counts = header.match(/ \(dll_total=(\d+), dll_returned=(\d+)\)$/);
       assert.ok(counts, header);
       assert.ok(+counts[1] >= +counts[2] && +counts[2] > 0);
       displayed += +counts[2];
@@ -154,13 +154,13 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
       for (const header of headers(full)) assert.ok(header.endsWith("(dll_total=" + perDll + ", dll_returned=" + perDll + ")"));
       const tiny = await inspect({ action, target, dll: "A,B", limit: 1 });
       assert.match(tiny, /checked=2, matched=2, failed=0[\s\S]*# Matched DLLs: A.dll.bytes, B.dll.bytes/);
-      assert.ok(tiny.includes(expected[0]));
+      assert.deepEqual(rows(tiny), [expected[0]]);
       assert.deepEqual(summary(tiny), { returned: 1, total: expected.length, offset: 0, next: 1 });
       const actual = [];
       for (let offset = 0; offset < expected.length;) {
         const page = await inspect({ action, target, dll: "A,B", limit: 2, offset });
         const records = rows(page);
-        assert.ok(records.length > 0, page);
+        assert.equal(records.length, Math.min(2, expected.length - offset), page);
         actual.push(...records);
         const stats = summary(page);
         assert.deepEqual(stats, { returned: records.length, total: expected.length, offset,
@@ -207,19 +207,29 @@ test("inspect probe handles global pages, assembly identity and CLI validation",
     assert.equal(summary(many).next, rows(many).length);
     assert.ok(Buffer.byteLength(many) <= 50 * 1024);
   });
-  await t.test("the global 500-match cap counts only data rows across DLLs", async () => {
-    const records = Array.from({ length: 260 }, (_, i) => "ShortFixtureMatch" + i);
-    for (const file of [a, b]) appendFileSync(file, "\0" + records.join("\0") + "\0");
-    const args = { action: "strings", dll: "A,B", target: "ShortFixtureMatch" };
-    const first = await inspect(args);
-    assert.deepEqual(summary(first), { returned: 500, total: 520, offset: 0, next: 500 });
-    assert.match(headers(first)[1], /dll_total=260, dll_returned=240/);
-    const last = await inspect({ ...args, offset: 500 });
-    assert.deepEqual(summary(last), { returned: 20, total: 520, offset: 500, next: null });
-    assert.match(headers(last)[0], /dll_total=260, dll_returned=20/);
-    assert.deepEqual([...rows(first), ...rows(last)], [...records, ...records]);
+  const records = Array.from({ length: 2100 }, (_, i) => "ShortMatch" + i);
+  appendFileSync(a, "\0" + records.slice(0, 260).join("\0") + "\0");
+  appendFileSync(b, "\0" + records.slice(260).join("\0") + "\0");
+  const args = { action: "strings", dll: "A,B", target: "ShortMatch" };
+  for (const [limit, offset] of [[5, 259], [200, 160], [500, 0], [600, 0]]) {
+    await t.test("strings counts " + limit + " matches across two DLL headers", async () => {
+      const page = await inspect({ ...args, limit, offset });
+      assert.equal(headers(page).length, 2);
+      assert.deepEqual(summary(page), { returned: limit, total: records.length, offset, next: offset + limit });
+      assert.deepEqual(rows(page), records.slice(offset, offset + limit));
+    });
+  }
+  await t.test("physical line budget advances only by visible matches", async () => {
+    const first = await inspect({ ...args, limit: 2000 });
+    const cursor = summary(first).next;
+    assert.ok(cursor > 600 && cursor < 2000);
+    assert.ok(first.split("\n").length <= 2000);
+    assert.equal(rows(first).length, cursor);
+    const last = await inspect({ ...args, limit: 2000, offset: cursor });
+    assert.deepEqual(summary(last), { returned: records.length - cursor, total: records.length, offset: cursor, next: null });
+    assert.deepEqual([...rows(first), ...rows(last)], records);
   });
-  await t.test("members returns body lines with its own cursor, independent of the match cap", async () => {
+  await t.test("members returns body lines with its own cursor, independent of match pagination", async () => {
     const request = { action: "members", dll: "A", limit: 1 };
     const first = await inspect(request);
     assert.match(first, /# Page: returned=1, total=\d+, offset=0, next_offset=1\n## [^\n]+\n[^\n]+\nNext page: offset=1\.$/);

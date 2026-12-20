@@ -51,7 +51,7 @@ export default function (pi: ExtensionAPI) {
       })),
       targetDll: Type.Optional(Type.String({ description: "Optional. For references only. One exact DLL name defining the target member. The dll parameter selects the assemblies to scan." })),
       // Validate fractions before pi-schema can coerce them to integers.
-      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum lines per page, 1 to 2000. Defaults to 2000. For members, decompile and il, only body lines count. For search, strings and references, headers count toward the line limit. These actions return at most 500 matches or reference groups per page. Output size limits can reduce the result." })),
+      limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 2000, description: "Optional. Maximum results per page, 1 to 2000. Defaults to 2000. For search and strings, count matches. For references, count reference groups. For members, decompile and il, only body lines count. Headers do not count. Output size limits can reduce the result." })),
       offset: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 2147483647, description: "Optional. Defaults to 0. Skip matches for search and strings, reference groups for references, or body lines for members, decompile and il. The offset applies across all selected DLLs. Use the next offset shown in the previous result. An IL offset is not a page offset." })),
     }, { additionalProperties: false }),
     async execute(_id, params, signal, _update, ctx) {
@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
       const budget = MAX_BYTES - Buffer.byteLength(source + dll) - 4096;
       if (budget <= 0) throw new Error("INVALID_API_PARAMETER: dll");
       args.push("--page-bytes", String(budget));
-      if (lines) args.push("--page-lines", String(MAX_LINES - 20));
+      args.push("--page-lines", String(MAX_LINES - 20));
       if (target) args.push("--target", target);
       if (member) args.push("--member", member);
       if (params.access) args.push("--access", params.access);
@@ -125,7 +125,7 @@ export default function (pi: ExtensionAPI) {
         const { stderr, stdout } = await runAsync(dotnet, args, { cwd: ctx.cwd, signal });
         const empty = refs && /^# Page: returned=0, total=0,/m.test(stdout);
         const text = [empty ? "PASS: No static references found in the checked assemblies." : "PASS: inspected " + dll + " (" + action + ").", source];
-        if (stderr.trim()) text.push("WARN: " + (lines ? diagnostic({ stderr }).replace(/[\r\n]+/g, " ") : stderr.trim()));
+        if (stderr.trim()) text.push("WARN: " + diagnostic({ stderr }).replace(/[\r\n]+/g, " "));
         if (stdout.trim()) text.push(pageOutput(stdout, lines));
         return {
           content: [{ type: "text" as const, text: boundedText(text.join("\n")) }],
@@ -156,7 +156,7 @@ export default function (pi: ExtensionAPI) {
         if (code === 5) {
           const warning = diagnostic(error);
           const text = ["PARTIAL: incomplete DLL coverage (" + action + ").", source,
-            lines ? warning.replace(/[\r\n]+/g, " ") : warning, pageOutput(stdout, lines)].join("\n");
+            warning.replace(/[\r\n]+/g, " "), pageOutput(stdout, lines)].join("\n");
           return {
             content: [{ type: "text" as const, text: boundedText(text, refs
               ? "NEXT: Verify the unchecked assemblies or unresolved methods before concluding that a reference is absent."

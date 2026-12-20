@@ -111,6 +111,7 @@ test("references analyzes fixture assemblies without executing them", async t =>
     assert.match(write, /# References: groups_returned=2, sites_returned=3 \(sum of count on this page\)/);
     const one = run("Counter", { access:"write", extra:["--limit","1"] });
     assert.match(one, /groups_returned=1, sites_returned=2 /);
+    assert.match(one, /^## [^\r\n]+dll_returned=1\)\r?\nWRITE .*Twice/m);
     assert.match(run("Counter", { access:"write", extra:["--offset","1"] }), /groups_returned=1, sites_returned=1 /);
     assert.match(run("Unused"), /groups_returned=0, sites_returned=0 /);
     assert.match(write, /WRITE .*Twice/);
@@ -130,9 +131,10 @@ test("references analyzes fixture assemblies without executing them", async t =>
     const args = { dll: "Library,Client", targetDll: null, access: "read" };
     const all = run("Counter", args);
     assert.match(all, /returned=2, total=2, offset=0, next_offset=none/);
-    const first = run("Counter", { ...args, extra: ["--limit", "2"] });
+    assert.equal(run("Counter", { ...args, extra: ["--limit", "2"] }), all);
+    const first = run("Counter", { ...args, extra: ["--limit", "1"] });
     assert.match(first, /returned=1, total=2, offset=0, next_offset=1/);
-    const next = run("Counter", { ...args, extra: ["--offset", "1"] });
+    const next = run("Counter", { ...args, extra: ["--limit", "1", "--offset", "1"] });
     assert.match(next, /returned=1, total=2, offset=1, next_offset=none/);
     assert.notEqual(first.includes("InternalRead"), next.includes("InternalRead"));
   });

@@ -11,6 +11,8 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 
 在 `Game/Magic/<ID>.txt` 新建或修改法术，按 `Data.value.Id` 定位名称、说明、图标以及消耗、检定、目标和动作。沿动作引用核对状态与对象所在记录。角色或特质授予法术的记录按所属 SKILL 处理。
 
+按法术名称或图标键查找原版法术时，用 `find_game_asset({"kind":"magic","keywords":["枯萎术"]})`。取得候选 ID 后，用 `inspect_game_data` 的 `record` 核对 `Magic` 表中的完整记录。
+
 **查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Magic","id":"1"})` 读原版枯萎术，核对 `Name`、`MagicDesc`、`EffectDesc` 和 `MagicEffectList`。
 
 **查嵌套字段。** 调用 `inspect_game_data({"action":"search","table":"Magic","id":"1","field":"Duration"})` 查枯萎术中所有同名字段。按 `Path` 区分 `CustomDamage`、`DiffSuccessOptions`、`GreatSuccessOptions` 和其他配置。数组下标从 0 开始。修改前核对目标分支和所在对象。只改目标分支中的字段。

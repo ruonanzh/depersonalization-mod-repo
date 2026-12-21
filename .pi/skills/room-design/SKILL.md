@@ -15,6 +15,8 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 用 `find_game_asset` 查找探索房间。先传 `kind="room"` 和 `keywords` 搜索候选，再只传 `kind="room"` 和返回的 `roomId` 查看房间详情和可用预览。按 `roomStructure` 在 `roomRecords` 中定位物件和组件。能指出目标放在哪里、玩家怎样走到，就用 `copy_room_to_mod` 复制这间房。用 `find_game_asset` 查找符合场景和用途的原版物件。独立静态贴图按 [room-art-design](../room-art-design/SKILL.md) 处理。
 
+**背景音乐和音效。** 用 `find_game_asset({"kind":"music","keywords":["battle_lvl3"]})` 查战斗音乐，用 `find_game_asset({"kind":"sound","keywords":["Wood_Boards_Walk"]})` 查木地板脚步声。背景音乐用 `ReferenceType=1`，音效用 `ReferenceType=2`。修改背景音乐前检查 `AudioRes`，非空路径优先加载。分别核对探索和战斗的音频配置。
+
 ## 3. 先布置，再看图
 
 按 [character-design](../character-design/SKILL.md) 选 NPC，看过模型预览再放进房间。用 `edit_mod_room` 摆放人物和玩家能认出的物件，出生点设在入口内侧，互动点旁留出站位。

@@ -8,7 +8,7 @@ function skill(name) {
 
 test("creator separates asset discovery, record checks and runtime behavior", () => {
   const research = skill("mod-creator").split("### 查资料")[1].split("查模块或房间时")[0];
-  assert.match(research, /现有素材.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*评分只用于排序/);
+  assert.match(research, /已安装 DLC.*现有资源.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
   assert.match(research, /原版记录和实际引用.*`inspect_game_data`.*读取或使用.*`inspect_game_api`/);
 });
 
@@ -20,5 +20,39 @@ for (const name of ["room-design", "room-art-design"]) {
       assert.doesNotMatch(text, /看候选房间的全景/);
     }
     assert.match(text, /只传 `kind="room"` 和返回的 `roomId`.*`roomStructure`.*`roomRecords`.*定位物件/);
+  });
+}
+
+test("creator lists every registered asset kind exactly once", async () => {
+  const { createRequire } = await import("node:module");
+  const { resolve } = await import("node:path");
+  const require = createRequire(resolve(process.env.PI_DESKTOP_DIR ?? resolve(import.meta.dirname, "../../pi-desktop"), "package.json"));
+  const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias: { typebox: require.resolve("typebox") } });
+  const extension = await jiti.import(resolve(import.meta.dirname, "../.pi/extensions/find-game-asset.ts"));
+  let kinds;
+  extension.default({ registerTool: tool => { kinds = tool.parameters.properties.kind.anyOf.map(x => x.const); } });
+  const table = skill("mod-creator").split(/\|\s*要查什么\s*\|\s*`?kind`?\s*\|/)[1]?.split(/\r?\n\r?\n/)[0] ?? "";
+  const rows = [...table.matchAll(/\|\s*`(\w+)`\s*\|/g)].map(row => row[1]);
+  assert.deepEqual(rows.sort(), kinds.sort());
+});
+
+test("creator distinguishes direct references, name conflicts and DLC dependencies", () => {
+  assert.match(skill("mod-creator"), /原版已登记资源.*`reference`.*类型匹配.*无需提取或重新登记.*同名资源.*DLC.*依赖/);
+});
+
+for (const [name, examples, guidance] of [
+  ["room-design", { music: "battle_lvl3", sound: "Wood_Boards_Walk" }, /ReferenceType=1.*ReferenceType=2.*AudioRes.*优先加载.*探索和战斗/],
+  ["role-model-design", { animation: "Model_NPC_744_SP_2" }, /SpineAnimConfigName.*SpineAnimationList.*大小写.*不能证明动画可以播放/],
+  ["magic-design", { magic: "枯萎术" }, /候选 ID.*inspect_game_data.*record.*Magic/],
+  ["item-design", {}, /find_game_asset.*kind=item.*kind=mythicalItem.*Index.*ItemId/],
+  ["battle-design", {}, /find_game_asset.*`kind` 设为 `effect`.*ReferenceType=10001.*CommonEffectId.*EffectName/],
+]) {
+  test(name + " routes asset searches and checks the target fields", () => {
+    const doc = skill(name);
+    const calls = [...doc.matchAll(/find_game_asset\((\{.*?\})\)/g)].map(m => JSON.parse(m[1]));
+    for (const [kind, term] of Object.entries(examples)) {
+      assert.deepEqual(calls.find(c => c.kind === kind), { kind, keywords: [term] });
+    }
+    assert.match(doc, guidance);
   });
 }

@@ -15,6 +15,8 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 **按需求找样例。** 在房间中筛 `EnterFightOption`，按玩家所需的单波、多波、可逃脱与胜负结果核对实际赋值。单波找 `MonsterCfgIds`，多波查非空的 `CustomWaveMonsters`。需要战后剧情时读 `ConfigSuc_Opt`、`ConfigFail_Opt` 或 `ConfigEscape_Opt` 中对应的分支。改敌人技能时再按其角色记录追到实际战技。
 
+查找原版特效时，用 `find_game_asset`，将 `kind` 设为 `effect`。核对目标字段。特效预制件使用 `ReferenceType=10001`，通用战斗表现使用 `CommonEffectId`，帧特效使用 `EffectName`。
+
 直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作战斗编辑页

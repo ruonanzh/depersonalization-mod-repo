@@ -477,7 +477,7 @@ function checkStageRoutes(
   module: Es3Object,
   moduleKey: string,
   nodesByRoom: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  pinyin: Awaited<ReturnType<typeof loadPinyinTable>>,
+  pinyin: Awaited<ReturnType<typeof loadPinyinTable>> | undefined,
   report: Report,
 ) {
   if (!targets.length && !travel.size) return;
@@ -498,7 +498,7 @@ function checkStageRoutes(
       if (!key || seenKeys.has(key)) continue;
       seenKeys.add(key);
       if (row?.ModuleKey && row.ModuleKey !== moduleKey) continue;
-      const name = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;
+      const name = editorTransliterates(key) ? (pinyin?.ok ? toPinYin(pinyin.first, key) : undefined) : key;
       if (!name || !nodesByRoom.has(name + ".txt")) continue;
       files.add(name + ".txt");
       const links = travel.get(name + ".txt");
@@ -702,10 +702,9 @@ export async function validateProject(
 ): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
-  // The pinyin table is local data generated from the installed game, so it is
-  // loaded here and handed to both folder-name checks. Missing or stale data is
-  // reported once, when a check needs it.
-  const pinyin = await loadPinyinTable(gameManagedDir);
+  // Share verification across checks, but skip the table and DLL probe for literal keys.
+  let pendingPinyin: ReturnType<typeof loadPinyinTable> | undefined;
+  const getPinyin = () => pendingPinyin ??= loadPinyinTable(gameManagedDir);
   const build = readerBuild(gameManagedDir);
   const hierarchy = build === "unverified" ? runtimeHierarchy(gameManagedDir) : undefined;
   const tables = new TableChecks();
@@ -849,6 +848,7 @@ export async function validateProject(
       // The editor names a module folder after ToPinYin(moduleKey): the pinyin of a
       // key that starts with a CJK ideograph. GetRecordSign reads the same name, so
       // a folder under another name never answers a lookup.
+      const pinyin = await getPinyin();
       if (!pinyin.ok) {
         notePinyinUnavailable(report, pinyin, formPath);
       } else {
@@ -906,6 +906,7 @@ export async function validateProject(
     // used on this path, so the check follows the registration and the file name
     // ModuleManager.GetRoomSavePath builds from it.
     const registrations = roomRegistrations(module);
+    const pinyin = [...registrations.keys()].some(editorTransliterates) ? await getPinyin() : undefined;
     const checkRoomTargets = (targets: readonly RoomTarget[], label: string) => {
       for (const { key, source } of targets) {
         const owners = registrations.get(key);
@@ -926,7 +927,7 @@ export async function validateProject(
           continue;
         }
         let fileName: string | undefined = key;
-        if (editorTransliterates(key)) {
+        if (editorTransliterates(key) && pinyin) {
           if (!pinyin.ok) {
             notePinyinUnavailable(report, pinyin, source);
             continue;
@@ -964,7 +965,7 @@ export async function validateProject(
       tables.checkCharacter(npc.source, npc.id);
       sceneNpcs.push(npc);
     }
-    for (const [key, owners] of roomRegistrations(module)) {
+    for (const [key, owners] of registrations) {
       if (!isSafeSegment(key)) {
         report.errors.push(`${formPath}: unsafe room reference ${JSON.stringify(key)}.`);
         continue;
@@ -990,9 +991,9 @@ export async function validateProject(
     gaps?.push(...unverifiedEndingFiles);
   }
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
-  await tables.resolve(gameAssets, report, pinyin, signal);
+  await tables.resolve(gameAssets, report, getPinyin, signal);
   models.addRegistry(registry, opaqueRegistry);
-  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, pinyin, signal, missingPortraits);
+  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, getPinyin, signal, missingPortraits);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   return report;
 }

@@ -559,7 +559,7 @@ export class TableChecks {
       const file = this.characterFiles.get(name);
       if (file) decide(id, file, true);
     }
-    for (const root of assets ? shippedConfigs(assets).slice(1) : []) {
+    for (const root of assets && ![...pending.keys()].every(decided) ? shippedConfigs(assets).slice(1) : []) {
       if ([...pending.keys()].every(decided)) break;
       await scan(join(root, "Game", "Charator"));
     }
@@ -620,8 +620,8 @@ export class TableChecks {
     // source unchecked. A file that does not parse may hold the wanted id.
     const unreadable: string[] = [...this.monsterSkillUnreadable];
     let incomplete = !assets;
-    for (const root of assets ? buildInConfigs(assets) : []) {
-      if ([...pending.keys()].every((id) => found.has(id))) break;
+    for (const root of assets && found.size < pending.size ? buildInConfigs(assets) : []) {
+      if (found.size === pending.size) break;
       const dir = join(root, "Game", "MonsterBattleSkill");
       let names: string[];
       try {
@@ -655,6 +655,7 @@ export class TableChecks {
         const id = record?.Id;
         if (record && typeof id === "number" && Number.isSafeInteger(id) && pending.has(id))
           settle(id, file, record.IsCover === true);
+        if (found.size === pending.size) break;
       }
     }
     for (const [id, refs] of pending) {
@@ -688,7 +689,7 @@ export class TableChecks {
     }
   }
 
-  async resolve(assets: string | undefined, report: Findings, pinyin: PinyinTableState, signal?: AbortSignal) {
+  async resolve(assets: string | undefined, report: Findings, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
         if (ref.table !== table) return false;
@@ -731,7 +732,7 @@ export class TableChecks {
         } else report.errors.push(this.withNotes(ref.source, diagnostic + " was not found in this project or the original Game/" + table + " records."));
       }
     }
-    await this.resolvePartnerEndings(assets, report, pinyin, signal);
+    await this.resolvePartnerEndings(assets, report, getPinyin, signal);
     await this.resolveCharacters(assets, report, signal);
     await this.resolveMonsterSkills(assets, report, signal);
   }
@@ -740,26 +741,38 @@ export class TableChecks {
     return source.dir ? join(source.dir, folder, "ModuleForm.txt") : this.moduleDir + "/" + folder + "/ModuleForm.txt";
   }
 
-  private async readShippedForms(dir: string, signal?: AbortSignal) {
+  private async readShippedForms(dir: string, wanted: Set<string>, signal?: AbortSignal) {
     const forms: ModuleForms = { folders: new Map(), byKey: new Map() };
     let complete = true;
     try {
-      for (const folder of await readdir(dir, { withFileTypes: true })) {
+      // Keep case-insensitive matching and never construct paths from an unchecked module key.
+      const folders = (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory());
+      const read = async (folder: string) => {
         signal?.throwIfAborted();
-        if (!folder.isDirectory()) continue;
-        const file = join(dir, folder.name, "ModuleForm.txt");
+        const file = join(dir, folder, "ModuleForm.txt");
         let form: Row | undefined;
         try {
           form = parseEs3(await readFile(file, { encoding: "utf8", signal }));
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code ?? "";
           // A folder without ModuleForm.txt is not a module.
-          if (code === "ENOENT" || code === "ENOTDIR") continue;
+          if (code === "ENOENT" || code === "ENOTDIR") return;
           // A code means an I/O failure this walk cannot classify. A parse error
           // has no code, so the form is kept as unreadable.
           if (code && !["EACCES", "EPERM"].includes(code)) throw error;
         }
-        this.addModuleForm(forms, form, file, folder.name);
+        this.addModuleForm(forms, form, file, folder);
+      };
+      for (const { name } of folders) {
+        if (wanted.has(name.toLowerCase())) await read(name);
+      }
+      // Only a missing record needs the diagnostic search for a renamed folder.
+      const missing = (source: ModuleForms, key: string) =>
+        !source.folders.has(key) || source.folders.get(key)?.endings === "absent";
+      if ([...wanted].some(key => missing(forms, key) && missing(this.localForms, key))) {
+        for (const { name } of folders) {
+          if (!wanted.has(name.toLowerCase())) await read(name);
+        }
       }
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
@@ -773,7 +786,7 @@ export class TableChecks {
     return { forms, complete };
   }
 
-  private async resolvePartnerEndings(assets: string | undefined, report: Findings, pinyin: PinyinTableState, signal?: AbortSignal) {
+  private async resolvePartnerEndings(assets: string | undefined, report: Findings, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
     // PartnerLibraryData.Init reads each EndingKeys entry through
     // MODHelper.GetRecordSign(moduleKey), which checks the installed game first and
     // the current project second. Each check is FileExists plus KeyExists on
@@ -782,24 +795,27 @@ export class TableChecks {
     const shippedDir = assets ? join(assets, "GameModules") : undefined;
     let complete = Boolean(shippedDir);
     const shipped: ModuleSource = { forms: { folders: new Map(), byKey: new Map() }, dir: shippedDir };
-    if (shippedDir) {
-      const read = await this.readShippedForms(shippedDir, signal);
+    const pinyin = this.partnerEndings.some(ref => editorTransliterates(ref.moduleKey)) ? await getPinyin() : undefined;
+    const table = pinyin?.ok ? pinyin.first : undefined;
+    const folderFor = (key: string) => !editorTransliterates(key) ? key : table && toPinYin(table, key);
+    const wanted = new Set<string>();
+    for (const ref of this.partnerEndings) {
+      const folder = folderFor(ref.moduleKey);
+      if (folder) wanted.add(folder.toLowerCase());
+    }
+    if (shippedDir && wanted.size) {
+      const read = await this.readShippedForms(shippedDir, wanted, signal);
       shipped.forms = read.forms;
       complete = read.complete;
     }
     const project: ModuleSource = { forms: this.localForms, dir: undefined };
-    const table = pinyin.ok ? pinyin.first : undefined;
     for (const ref of this.partnerEndings) {
       // GetRecordSign builds the folder name with ToPinYin: the key itself, or the
       // pinyin of a key that starts with a CJK ideograph. Undefined means the
       // folder name is unknown: the game's converter has no entry for one of the
       // characters, or the local pinyin table is missing or does not match the
       // installed DLL. Either way the lookup stays unverified.
-      const folderName = table
-        ? toPinYin(table, ref.moduleKey)
-        : editorTransliterates(ref.moduleKey)
-          ? undefined
-          : ref.moduleKey;
+      const folderName = folderFor(ref.moduleKey);
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
       const searched: string[] = [];
       let unreadable: string | undefined;
@@ -845,7 +861,7 @@ export class TableChecks {
       } else if (unreadable) {
         unchecked(report, ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
       } else if (folderName === undefined && !table) {
-        if (!pinyin.ok) notePinyinUnavailable(report, pinyin, ref.source);
+        if (pinyin && !pinyin.ok) notePinyinUnavailable(report, pinyin, ref.source);
       } else if (!complete) {
         unchecked(report, ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
       } else if (recordWithoutEnding) {

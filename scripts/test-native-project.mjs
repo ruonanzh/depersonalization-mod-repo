@@ -2698,6 +2698,47 @@ installTest("task chain close and delete require ChainKey only", async t => {
   assert.match(absent.details.errors[0], /Opts\[0\]\.taskList\[0\]\.ChainKey: null is empty\./);
 });
 
+installTest("validation reads only requested module forms and stops at the last requested monster skill", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
+  const assets = dirname(installRoot);
+  const data = value => JSON.stringify({ Data: { value } });
+  const form = key => JSON.stringify({ Module: { value: { ModuleKey: key } },
+    ModuleRecord: { value: { ModuleKey: key, EndingConfig: [{ Key: "Finish" }] } } });
+  const partner = key => write(parent, join(config, "Game/PartnerData/4.txt"),
+    data({ PartnerId: 4, EndingKeys: [{ ModuleKey: key, EndingKey: "Finish" }] }));
+  write(assets, "GameModules/Other/ModuleForm.txt", form("Other"));
+  write(assets, "GameModules/BASE/ModuleForm.txt", form("Base"));
+  write(parent, join(config, "GameModules/Custom/ModuleForm.txt"), form("Custom"));
+  write(parent, join(config, "Game/Charator/9001.txt"),
+    data({ CharacterId: 9001, MonsterSkillList: { Type: 9, Ids: [77] } }));
+  const dir = join(assets, "Game/MonsterBattleSkill");
+  for (const name of ["one.txt", "two.txt"]) write(dir, name, data({ Id: 77, IsCover: false }));
+  const reads = [];
+  const original = fs.promises.readFile;
+  const asyncRead = t.mock.method(fs.promises, "readFile", (file, ...args) => {
+    if (typeof file === "string" && file.startsWith(assets + sep)) reads.push(relative(assets, file));
+    return original(file, ...args);
+  });
+  const syncRead = t.mock.method(fs, "readFileSync");
+  syncBuiltinESMExports();
+  try {
+    for (const key of ["Custom", "Base"]) {
+      partner(key);
+      reads.length = 0;
+      const result = await run("validate_mod", cwd, parent);
+      assert.equal(result.details.ok, true, output(result));
+      assert.deepEqual(reads.filter(path => basename(path) === "ModuleForm.txt"),
+        key === "Custom" ? [] : [join("GameModules", "BASE", "ModuleForm.txt")]);
+      assert.equal(reads.filter(path => path.includes("MonsterBattleSkill")).length, 1);
+    }
+    assert.ok(!syncRead.mock.calls.some(call => call.arguments[0] === process.env.DEPERSONAL_PINYIN_TABLE));
+  } finally {
+    asyncRead.mock.restore();
+    syncRead.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 installTest("partner experiences come only from the module record GetRecordSign reads", async t => {
   const { cwd, parent, installRoot } = installFixture(t);
   const assets = dirname(installRoot);

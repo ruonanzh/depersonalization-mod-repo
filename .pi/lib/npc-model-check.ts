@@ -81,10 +81,11 @@ export class NpcModelIndex {
     }
   }
 
-  private async checkPortraits(keys: Set<string>, missing: Set<string>, pinyin: PinyinTableState, signal?: AbortSignal) {
+  private async checkPortraits(keys: Set<string>, missing: Set<string>, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
     for (const key of keys) {
       signal?.throwIfAborted();
-      const fileName = pinyin.ok ? toPinYin(pinyin.first, key) : undefined;
+      const pinyin = !this.names.has(key) && editorTransliterates(key) ? await getPinyin() : undefined;
+      const fileName = pinyin?.ok ? toPinYin(pinyin.first, key) : undefined;
       const source = this.names.get(key) ?? (fileName ? this.names.get(fileName) : undefined);
       if (!source) continue;
       let model: Row | undefined;
@@ -106,7 +107,7 @@ export class NpcModelIndex {
   }
 
   async check(npcs: SceneNpc[], refs: CharacterReference[], records: Map<string, Sources>,
-    report: { warnings: string[]; errors: string[] }, assets: string | undefined, pinyin: PinyinTableState,
+    report: { warnings: string[]; errors: string[] }, assets: string | undefined, getPinyin: () => Promise<PinyinTableState>,
     signal?: AbortSignal, missingPortraits?: Set<string>) {
     if (!npcs.length) return;
     const targets = new Map(refs.map(ref => [ref.id, ref.target]));
@@ -129,6 +130,7 @@ export class NpcModelIndex {
       let uncertain = false;
       for (const key of [...names]) {
         if (!editorTransliterates(key)) continue;
+        const pinyin = await getPinyin();
         const fileName = pinyin.ok && toPinYin(pinyin.first, key);
         if (fileName) names.push(fileName);
         else uncertain = true;
@@ -139,7 +141,7 @@ export class NpcModelIndex {
       [...portraitKeys].some(key => !this.names.has(key));
     const needPrefabs = pending.some(item => item.prefabs.length > 0);
     if (assets && (needModels || needPrefabs)) await this.readInstalled(assets, needModels, needPrefabs, signal);
-    if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, pinyin, signal);
+    if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, getPinyin, signal);
     for (const { id, source, names, prefabs, keys, uncertain } of pending) {
       if (known(names, prefabs)) continue;
       const location = source.replace(/\.RoleConfigId$/, "");

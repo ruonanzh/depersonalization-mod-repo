@@ -3921,6 +3921,49 @@ test("a room event action's direct room target follows registration and room fil
     /event target room "Second" has a room file, because its registration names module "Original"; this check did not read that module's room files/);
 });
 
+test("single-use travel warns only when a stage has a route back and never blocks installation", async (t) => {
+  const { cwd, parent } = installFixture(t);
+  const file = key => join(dirname(room), key + ".txt");
+  const register = (...stages) => write(parent, modulePath, JSON.stringify({
+    Module: { value: { ModuleKey: "Station", Stages: stages.map(keys => ({
+      Rooms: keys.map(DataKey => ({ DataKey, ModuleKey: "Station" })),
+    })) } },
+  }));
+  const map = (...keys) => write(parent, file("Chart"), mapRoomText("Chart", keys).replace("TextRoomConfig", "MapRoomConfig"));
+  const button = (RoomKey, extra = {}) => ({
+    TipTitle: "Open chart",
+    Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+      Opts: [{ __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp", RoomKey }], ...extra },
+  });
+  const check = async (...tags) => {
+    write(parent, room, eventRoomText("WaitingRoom", tags));
+    const result = await run("validate_mod", cwd, parent);
+    assert.equal(result.details.ok, true, output(result));
+    return result.details.warnings.filter(w => w.includes("single-use interaction"));
+  };
+  const stage = ["WaitingRoom", "Chart", "Pier"];
+  register(stage, stage);
+  map("WaitingRoom");
+  write(parent, file("Pier"), eventRoomText("Pier", []));
+  const once = button("Chart");
+  const warnings = await check(once);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /WaitingRoom \/ EventNode \/ Open chart\nThe only detected exit.*\nPlayers can return from Chart.*\nNEXT:/);
+  const installed = await run("install_mod", cwd, parent, parent);
+  assert.equal(installed.details.ok, true, output(installed));
+  assert.match(output(installed), /WARN: WaitingRoom .*Open chart/);
+  assert.match((await check(once, button("Pier", { IsDouble: true })))[0], /This exit is a single-use/);
+  for (const flag of ["IsDouble", "IsStageRest", "IsRoleRest", "IsCloseEnter"]) {
+    assert.deepEqual(await check(button("Chart", { [flag]: true })), []);
+  }
+  map("Pier");
+  assert.deepEqual(await check(once), []);
+  write(parent, file("Pier"), eventRoomText("Pier", [button("WaitingRoom", { IsDouble: true })]));
+  assert.equal((await check(button("Chart", { IsDouble: false }))).length, 1);
+  register(["WaitingRoom", "Chart"], ["Chart", "Pier"]);
+  assert.deepEqual(await check(once), []);
+});
+
 test("event room jumps reject a shared common node key in rooms loaded in the same stage", async (t) => {
   const { cwd, parent } = fixture(t);
   const station = join(config, "GameModules", "Station", "Room");

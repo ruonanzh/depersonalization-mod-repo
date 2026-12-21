@@ -306,6 +306,73 @@ function es3TypeName(row: Es3Object, declared: string): string {
   return declared;
 }
 
+function directRoomKey(option: Es3Object | undefined): string {
+  const target = object(option?.Target_Node);
+  return target?.IsUseTriggerElement || target?.TargetNodeKey || target?.TargetNpcKey || target?.IsHero
+    ? "" : string(option?.RoomKey);
+}
+
+interface TravelLink {
+  target: string;
+  singleUse?: string;
+}
+
+// Follow explicit travel buttons only. A script that changes stages or runs
+// other actions alongside a transfer is not evidence of a reusable route.
+export function roomTravelLinks(es3: Es3Object): TravelLink[] {
+  const kind = es3TypeName(payload(es3, "Room") ?? {}, "");
+  const links: TravelLink[] = [];
+  if (kind !== "TextRoomConfig" && kind !== "MapRoomConfig") return links;
+  function visit(node: Es3Object | undefined) {
+    if (!node || node.active === false) return;
+    for (const raw of array(node.components)) {
+      const part = object(raw);
+      if (!part) continue;
+      const type = es3TypeName(part, "");
+      if (kind === "MapRoomConfig" && type === "MOD_Data_MapNode") {
+        const target = directRoomKey(object(part.EnterRoomOpt));
+        if (target) links.push({ target });
+      }
+      if (kind !== "TextRoomConfig" || type !== "MOD_Data_Node") continue;
+      for (const tag of array(object(object(part.EventData)?.Tags)?.Tags)) {
+        const config = object(object(tag)?.Config);
+        if (!config || es3TypeName(config, "") !== "GamePlayTag.TouchTriggerConfig" ||
+            config.IsCloseEnter || array(config.TagChecks).length || array(object(config.NeedItems)?.Ids).length) continue;
+        const opts = array(config.Opts);
+        const opt = object(opts[0]);
+        if (opts.length !== 1 || !opt || es3TypeName(opt, "") !== enterRoomOption) continue;
+        const target = directRoomKey(opt);
+        if (!target) continue;
+        const key = string(part.Key) || string(node.name);
+        const title = string(object(config.Localization_ButtonName)?.InputText) || string(object(tag)?.TipTitle);
+        const singleUse = config.IsDouble || config.IsStageRest || config.IsRoleRest
+          ? undefined : [key, title].filter(Boolean).join(" / ");
+        links.push({ target, singleUse });
+      }
+    }
+    for (const child of array(node.children)) visit(object(child));
+  }
+  visit(payload(es3, "Design"));
+  return links;
+}
+
+export function travelRisks(graph: ReadonlyMap<string, readonly TravelLink[]>) {
+  const risks: { source: string; link: TravelLink; only: boolean }[] = [];
+  for (const [source, links] of graph) {
+    const exits = links.filter(link => link.target !== source && graph.has(link.target));
+    for (const link of exits) {
+      if (link.singleUse === undefined) continue;
+      const reachable = new Set([link.target]);
+      for (const key of reachable) {
+        if (key === source) break;
+        for (const next of graph.get(key) ?? []) reachable.add(next.target);
+      }
+      if (reachable.has(source)) risks.push({ source, link, only: exits.length === 1 });
+    }
+  }
+  return risks;
+}
+
 function collectEventRoomTargets(
   row: Es3Object,
   source: string,
@@ -340,10 +407,8 @@ function collectEventRoomTargets(
                 roomFile,
               });
             }
-            if (typeof elementRow.RoomKey === "string" && elementRow.RoomKey &&
-                !node?.IsUseTriggerElement && !node?.TargetNodeKey && !node?.TargetNpcKey && !node?.IsHero) {
-              rooms.push({ key: elementRow.RoomKey, source: location + ".RoomKey" });
-            }
+            const key = directRoomKey(elementRow);
+            if (key) rooms.push({ key, source: location + ".RoomKey" });
           }
           visit(elementRow, location, "GamePlayEvent.BaseOption");
           return;
@@ -406,7 +471,8 @@ function commonRoomNodes(design: Es3Object | undefined, source: string) {
   return nodes;
 }
 
-function checkEventNodeTargets(
+function checkStageRoutes(
+  travel: ReadonlyMap<string, TravelLink[]>,
   targets: readonly RoomNodeTarget[],
   module: Es3Object,
   moduleKey: string,
@@ -414,12 +480,14 @@ function checkEventNodeTargets(
   pinyin: Awaited<ReturnType<typeof loadPinyinTable>>,
   report: Report,
 ) {
-  if (!targets.length) return;
+  if (!targets.length && !travel.size) return;
   const mapRooms = array(object(module.TransferMap)?.List).map(entry => ({
     DataKey: object(entry)?.MapDataKey,
   }));
+  const warned = new Set<TravelLink>();
   const reported = new Set<RoomNodeTarget>();
   for (const stage of array(module.Stages)) {
+    const graph = new Map<string, TravelLink[]>();
     const files = new Set<string>();
     const seenKeys = new Set<string>();
     // SetStage takes the first stage registration for a key, then adds the
@@ -431,7 +499,20 @@ function checkEventNodeTargets(
       seenKeys.add(key);
       if (row?.ModuleKey && row.ModuleKey !== moduleKey) continue;
       const name = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;
-      if (name && nodesByRoom.has(name + ".txt")) files.add(name + ".txt");
+      if (!name || !nodesByRoom.has(name + ".txt")) continue;
+      files.add(name + ".txt");
+      const links = travel.get(name + ".txt");
+      if (links) graph.set(key, links);
+    }
+    for (const { source, link, only } of travelRisks(graph)) {
+      if (warned.has(link)) continue;
+      warned.add(link);
+      const issue = only ? "The only detected exit is a single-use interaction." : "This exit is a single-use interaction.";
+      report.warnings.push(
+        [source, link.singleUse].filter(Boolean).join(" / ") + "\n" + issue +
+        "\nPlayers can return from " + link.target + " and lose access to this exit." +
+        "\nNEXT: Verify whether this route must remain available. Set IsDouble=true for repeatable travel.",
+      );
     }
     for (const target of targets) {
       if (reported.has(target) || !files.has(target.roomFile)) continue;
@@ -674,12 +755,10 @@ export async function validateProject(
       // node type is read only by UIMapViewPanel.UpdataNodeDec for the caption,
       // so a ShopNode or MoveNode can carry the same direct room target.
       if (folder && typeName === "MOD_Data_MapNode") {
-        const opt = object(row.EnterRoomOpt);
-        const target = object(opt?.Target_Node);
-        if (typeof opt?.RoomKey === "string" && opt.RoomKey && !target?.IsUseTriggerElement &&
-            !target?.TargetNodeKey && !target?.TargetNpcKey && !target?.IsHero) {
+        const key = directRoomKey(object(row.EnterRoomOpt));
+        if (key) {
           const rooms = mapRooms.get(folder) ?? [];
-          rooms.push({ key: opt.RoomKey, source: location + ".EnterRoomOpt.RoomKey" });
+          rooms.push({ key, source: location + ".EnterRoomOpt.RoomKey" });
           mapRooms.set(folder, rooms);
         }
       }
@@ -799,6 +878,7 @@ export async function validateProject(
     const knownRoomKeys = new Set<string>();
     const filenames = roomFiles.get(folder) ?? [];
     const knownRoomFiles = new Set(filenames);
+    const travel = new Map<string, TravelLink[]>();
     const nodesByRoom = new Map<string, Map<string, string>>();
     let opaqueRoom = false;
     for (const file of filenames) {
@@ -810,6 +890,7 @@ export async function validateProject(
         continue;
       }
       const roomKey = checkRoomRecord(es3, path, report);
+      travel.set(file, roomTravelLinks(es3));
       nodesByRoom.set(file, commonRoomNodes(payload(es3, "Design"), path));
       // For non-ASCII keys the engine converts Chinese characters with its
       // own pinyin table. Match the stored RoomKey, not a guessed romanization.
@@ -876,7 +957,7 @@ export async function validateProject(
     // branches need the room registered and loaded, so the same registration and
     // GetRoomSavePath file rules apply.
     checkRoomTargets(eventRooms.get(folder) ?? [], "event target room");
-    checkEventNodeTargets(eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, pinyin, report);
+    checkStageRoutes(travel, eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, pinyin, report);
     // MOD_Data_Npc.RoleConfigId reaches CharaFactory only on the ordinary NPC
     // branch; see collectSceneNpcConfigs for the branches this skips.
     for (const npc of npcConfigs.get(folder) ?? []) {

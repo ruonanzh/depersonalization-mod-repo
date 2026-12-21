@@ -21,7 +21,7 @@ import {
   PROJECT_NAME,
   projectTree,
 } from "./native-project";
-import { roomReferenceErrors } from "./room-design";
+import { roomReferenceErrors, roomSections as roots } from "./room-design";
 import { checkRemoval, otherRemovalRecords } from "./room-removal";
 import type { EditedObject } from "../../tools/room-edit-outlines";
 
@@ -50,7 +50,6 @@ type RoomEdit = {
   path?: Path;
   operations?: RoomOperation[];
 };
-const roots = ["Design", "Art", "BattleRoot", "Light", "BattleLight", "PathFind"];
 const idFields = new Set(["_ES3Ref", "goID", "transformID"]);
 const keyFields = new Set(["ModuleKey", "RoomKey", "__type", "parent", "components", "children"]);
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
@@ -527,11 +526,10 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     const jointRemoval = operations.some(op => op.op === "remove" && op.removeInteractionRefs?.length);
     const patched = await patchRoom(doc, operations, branchId, sources, characters, file,
       () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal, jointRemoval));
-    if (patched.blockedRef) return {file, errors: [], blockedRef: patched.blockedRef,
+    if (patched.blockedRef !== undefined) return {file, errors: [], blockedRef: patched.blockedRef,
       references: patched.references, samePositionInteractions: patched.samePositionInteractions};
     const { room, changes } = patched;
-    const errors = roomReferenceErrors(room);
-    if (errors.length) return { file, errors };
+    // Validate the serialized room after the writer has ordered component headers.
     const next = doc.encode(room);
     const encoded = es3Document(next, true).data;
     const encodedErrors = roomReferenceErrors(encoded);

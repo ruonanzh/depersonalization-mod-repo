@@ -170,7 +170,7 @@ function addSpawn(design: RecordData | undefined, position: typeof zero, source:
 export function buildRoomCopy(assets: string, roomId: string, moduleKey: string, roomKey: string, indexed?: RoomChoice) {
   const choice = indexed ?? scanRoomSources(assets, [], roomId).selectedChoices[0];
   const source = readFileSync(choice.file, "utf8");
-  const { data, encode } = es3Document(source);
+  const { data, encode } = es3Document(source, true);
   const old = data.Room?.value ?? {};
   const scene = choice.template ? data.Data.value.TemplateName : choice.scene;
   const template = choice.template ? choice.file : choice.sceneFile;

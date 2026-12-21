@@ -38,15 +38,30 @@ export function referenceRangeErrors(es3: Es3Object, sections: readonly string[]
   return errors;
 }
 
-export function roomReferenceErrors(es3: Es3Object): string[] {
-  const errors = referenceRangeErrors(es3, ["Art", "BattleRoot", "Light", "PathFind", "BattleLight"]);
-  const design = object(object(es3.Design)?.value);
-  return errors.concat(design ? roomDesignErrors(design) : ["missing Design.value."]);
+export const roomSections = ["Design", "Art", "BattleRoot", "Light", "BattleLight", "PathFind"] as const;
+
+// ES3Type_GameObject.ReadComponents falls back to a detached component
+// when it encounters a payload field before the reference.
+export function hasComponentHeader(component: Es3Object) {
+  const keys = Object.keys(component);
+  return keys[0] === "__type" && keys[1] === "_ES3Ref";
 }
 
-export function roomDesignErrors(design: Es3Object): string[] {
+export function roomReferenceErrors(es3: Es3Object): string[] {
   const errors: string[] = [];
-  checkIdRange(design, "Design.value", errors);
+  for (const section of roomSections) {
+    const root = object(object(es3[section])?.value);
+    if (root) errors.push(...roomDesignErrors(root, section));
+    else if (section === "Design") errors.push("missing Design.value.");
+    else checkIdRange(object(es3[section])?.value, section + ".value", errors);
+  }
+  return errors;
+}
+
+export function roomDesignErrors(design: Es3Object, section = "Design"): string[] {
+  const errors: string[] = [];
+  const rootPath = section + ".value";
+  checkIdRange(design, rootPath, errors);
   const definitions = new Map<string, string>();
   function id(value: unknown) {
     if (typeof value !== "string" || !/^-?\d+$/.test(value)) return undefined;
@@ -69,11 +84,15 @@ export function roomDesignErrors(design: Es3Object): string[] {
   }
   function visit(node: Es3Object, location: string, parent?: Es3Object) {
     location += "(" + JSON.stringify(node.name ?? "") + ")";
-    define(node, location);
+    if (section === "Design") define(node, location);
     for (const [index, raw] of (Array.isArray(node.components) ? node.components : []).entries()) {
       const component = object(raw);
       if (!component) continue;
       const path = location + ".components[" + index + "]";
+      if ("__type" in component && "_ES3Ref" in component && !hasComponentHeader(component)) {
+        errors.push(path + ": expected __type followed immediately by _ES3Ref before component data.");
+      }
+      if (section !== "Design") continue;
       define(component, path);
       compare(path + ".goID", component.goID, node._ES3Ref);
       if (["Transform", "UnityEngine.Transform"].includes(String(component.__type).split(",")[0])) {
@@ -86,6 +105,6 @@ export function roomDesignErrors(design: Es3Object): string[] {
       if (child) visit(child, location + ".children[" + index + "]", node);
     }
   }
-  visit(design, "Design.value");
+  visit(design, rootPath);
   return errors;
 }

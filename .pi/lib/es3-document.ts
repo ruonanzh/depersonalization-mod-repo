@@ -1,5 +1,7 @@
 import { es3ReadMode, parseCompatibleEs3, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
 
+import { hasComponentHeader, roomSections } from "./room-design.ts";
+
 type RecordData = Record<string, any>;
 
 // Unchanged subtrees keep their original ES3 spelling, including unquoted Int64s,
@@ -58,9 +60,36 @@ export function es3Document(source: string, editable = false) {
     originals.set(next, originals.get(original) ?? original);
     return next;
   }
-  // A reused wrapper or map can bypass encodeField. Normalize only the key
-  // tokens, preserving raw IDs, enum encodings and unrelated string keys.
+  // Rebuild only changed paths so cached source spans cannot hide a misplaced header.
+  function orderNode(node: RecordData): RecordData {
+    if (!node || typeof node !== "object") return node;
+    let next = node;
+    for (const key of ["components", "children"]) {
+      const items = node[key];
+      if (!Array.isArray(items)) continue;
+      const ordered = items.map((item) => {
+        if (key === "children") return orderNode(item);
+        if (!item || typeof item !== "object" || !("__type" in item) || !("_ES3Ref" in item)) return item;
+        if (hasComponentHeader(item) && (!("goID" in item) || Object.keys(item)[2] === "goID")) return item;
+        const { __type, _ES3Ref, goID, ...data } = item;
+        const component = { __type, _ES3Ref, ...("goID" in item ? { goID } : {}), ...data };
+        originals.set(component, originals.get(item) ?? item);
+        return component;
+      });
+      if (ordered.some((item, i) => item !== items[i])) next = revise(next, { [key]: ordered });
+    }
+    return next;
+  }
+
   function encodeDocument(value: any): string {
+    for (const key of roomSections) {
+      const section = value?.[key];
+      if (!section?.value) continue;
+      const root = orderNode(section.value);
+      if (root !== section.value) value = revise(value, { [key]: revise(section, { value: root }) });
+    }
+    // A reused wrapper or map can bypass encodeField. Normalize only the key
+    // tokens, preserving raw IDs, enum encodings and unrelated string keys.
     const text = encode(value);
     if (!value?.ResourceReferenceConfigure?.value?.ResourceMap) return text;
     const parts: string[] = [];

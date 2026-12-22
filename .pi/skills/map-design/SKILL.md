@@ -11,6 +11,10 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 在 `GameModules/<模块目录>/Room/<地图房文件>.txt` 新建或修改区域地图。用 `Room.value` 的 `MapRoomConfig` 配底图及画布，在 `Design.value` 中按 `MOD_Data_MapNode` 定位图钉。分别核对 `DisplayChecks`、`TriggerChecks`、`EnterRoomOpt` 和分场动作，并按 `module-design` 核对地图及目标房登记。默认底图的选图与替换按 [map-art-design](../map-art-design/SKILL.md) 处理。
 
+区域地图使用 `MapRoomConfig` 和 `MOD_Data_MapNode`。传送地图使用 `TransferMapConfig` 和 `MOD_Data_TransferMapNode`。修改已有地图时，保留房间类型、节点类型和地图登记。不要为了使用区域地图编辑页而转换节点类型。
+
+`TarUIPos` 是区域地图的自定义 UI 坐标。`Transform.localPosition` 是场景中的局部坐标。两者使用不同的坐标系。不要直接复制坐标值，也不要按固定比例换算。修改自定义 UI 坐标时，保留场景坐标和传送地图登记。
+
 **查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"MOWUGUIYIZHE"})`，从 `ModuleForm.txt` 同级读取 `Room/PULUOWEISIDENGCHENGOU.txt`，查 `MapBgTrigger`、`TarUIPos`、`DisplayChecks`、`TriggerChecks` 和 `EnterRoomOpt`。
 
 **按需求找样例。** 用 `MapRoomConfig` 筛地图房。无条件点位看 `EnterRoomOpt`，按线索或记录解锁的点位查非空的 `DisplayChecks` 或 `TriggerChecks`，进入指定分场时查点位动作并到目标房核对分场。选有相同点位行为的记录。
@@ -23,7 +27,7 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 从成品总页进入独立区域地图页。用 `node tools/list-map-fields.mjs <地图房文件>` 读取底图、点位、显示条件、进入条件和目标。用当前底图叠加点位，逐项列出目标房间及分场，并链接到已有房间页。底图文件缺失时说明缺失的资源键。
 
-清单给出的字段用 `field` 作控件名，预填 `value`，加 `data-field-binding`。首版可直接保存已有的自定义坐标、线索或记录的存在条件，以及普通目标房和单一的无条件分场切换。新增条件或处理多分支动作时用「发送给 Agent」。显示条件和进入条件分别说明。
+清单给出的字段用 `field` 作控件名，预填 `value`，加 `data-field-binding`。编辑页可直接保存已有的自定义 UI 坐标、线索或记录的存在条件，以及普通目标房和单一的无条件分场切换。坐标控件标明「地图显示位置」。保存坐标时只修改 `TarUIPos`。新增条件或处理多分支动作时用「发送给 Agent」。显示条件和进入条件分别说明。
 
 区域地图的房间名和点位名用 `node tools/list-text-room-fields.mjs <地图房文件>` 读取。按位置匹配，用 `field` 绑定，预填 `text` 并加 `data-field-binding`。「检查并保存」会同步本地化。
 

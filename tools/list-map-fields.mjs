@@ -51,5 +51,6 @@ if (!match) {
     previewPosition: projectMapPoint(item.coordinates?.x, item.coordinates?.y, imageProjection),
   }));
   console.log(JSON.stringify({ roomKey: map.roomKey, background: { key: mapKey, file: await backgroundFile() },
+    coordinateNote: "Coordinates are custom UI positions (TarUIPos). Saving them does not change scene positions or transfer map records.",
     canvas: mapPreviewCanvas, imageProjection, targets, clues: context.clues, records: context.records, points }, null, 2));
 }

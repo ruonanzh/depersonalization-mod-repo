@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -37,6 +39,26 @@ async function put(dir, file, value) {
 }
 const readBlock = html => JSON.parse(html.match(/id="pi-field-edits"[^>]*>([\s\S]*?)<\/script>/)[1]);
 
+test("map CLI distinguishes custom UI coordinates from automatic and transfer nodes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "dp-map-list-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const mixed = structuredClone(map);
+  const nodes = mixed.Design.value.components;
+  nodes.push({ ...nodes[0], _ES3Ref: "1003", Key: "auto", UseCustomPoint: false },
+    { ...nodes[0], _ES3Ref: "1004", Key: "transfer", __type: "MOD_Data_TransferMapNode,Assembly-CSharp" });
+  const file = `${cfg}/Room/Chart.txt`;
+  await put(root, file, mixed);
+  await put(root, "mod-repo.json", await readFile(new URL("../mod-repo.json", import.meta.url), "utf8"));
+  await put(root, `${cfg}/ModuleForm.txt`, form);
+  const cli = fileURLToPath(new URL("../tools/list-map-fields.mjs", import.meta.url));
+  const listed = JSON.parse(execFileSync(process.execPath, [cli, join(root, file)], { cwd: root, encoding: "utf8" }));
+  assert.deepEqual(listed.points.map(p => p.key), ["north", "auto"]);
+  assert.deepEqual(listed.points[0].coordinates, { x: 10, y: 20, z: 0 });
+  assert.equal(listed.points[1].coordinates, undefined);
+  assert.ok(!listed.points[1].fields.some(f => /\/[xy]$/.test(f.field)));
+  assert.equal(listed.coordinateNote, "Coordinates are custom UI positions (TarUIPos). Saving them does not change scene positions or transfer map records.");
+});
+
 test("map route bindings require the hero's direct room transition", () => {
   const invalid = structuredClone(map);
   const route = invalid.Design.value.components[0].EnterRoomOpt;
@@ -54,8 +76,17 @@ test("save coordinates, visibility, and destination from an area map page", asyn
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const project = join(cwd, workspaceMod, "Project_Depersonal");
   const filename = `${cfg}/Room/Chart.txt`;
-  await put(project, `${cfg}/ModuleForm.txt`, form);
-  await put(project, filename, map);
+  const registered = structuredClone(form);
+  registered.Module.value.TransferMap = { List: [{ MapDataKey: "Chart", NodeList: [
+    { NodeKey: "north", Pos: { x: 50, y: 70, z: 0 } },
+  ] }] };
+  const mixed = structuredClone(map);
+  mixed.Design.value.components.push(
+    { __type: "Transform", localPosition: { x: -1.5, y: 0.25, z: 0 } },
+    { __type: "MOD_Data_TransferMapNode,Assembly-CSharp", _ES3Ref: "1003", Key: "south" },
+  );
+  await put(project, `${cfg}/ModuleForm.txt`, registered);
+  await put(project, filename, mixed);
   for (const key of ["Pier", "Depot"]) await put(project, `${cfg}/Room/${key}.txt`, room(key, "TextRoomConfig", [
     { __type: "MapRoomDesignRoot,Assembly-CSharp", BranchDatas: [0, 1].map(Index => ({ Index, Node: { _ES3Ref: String(Index + 101) } })) },
   ]));
@@ -72,11 +103,17 @@ test("save coordinates, visibility, and destination from an area map page", asyn
   async function save(id, key, expectedValue, newValue) {
     return saveOnPage(applyFieldPage, cwd, entries, mapPage, id, [{ field: binding + key, expectedValue, newValue }]);
   }
-  const expected = structuredClone(map);
+  const expected = structuredClone(mixed);
   const point = expected.Design.value.components[0];
   let receipt = await save("position", "x", "10", "-91.5");
   assert.equal(receipt.result.status, "saved", receipt.result.message);
   point.TarUIPos.x = -91.5;
+  assert.deepEqual(JSON.parse(await readFile(join(project, filename), "utf8")), expected);
+  receipt = await save("position-y", "y", "20", "18");
+  assert.equal(receipt.result.status, "saved", receipt.result.message);
+  point.TarUIPos.y = 18;
+  assert.deepEqual(JSON.parse(await readFile(join(project, filename), "utf8")), expected);
+  assert.equal(await readFile(join(project, cfg, "ModuleForm.txt"), "utf8"), JSON.stringify(registered));
   receipt = await save("visibility", "DisplayChecks/0", '["HarborPermit",0]', '["HarborPass",1]');
   assert.equal(receipt.result.status, "saved", receipt.result.message);
   Object.assign(point.DisplayChecks[0], { ClueKey: "HarborPass", Type: 1 });

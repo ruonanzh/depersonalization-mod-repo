@@ -12,7 +12,10 @@ for (const [name, selector, summary, guidance] of [
   ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i, /music or sound.*animation.*Spine clips/]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
   ["inspect_game_api", "action", /without running game code/, [/reflection.*indirect calls/, /next_offset.*exact dll/, /one assembly/, /game-inspector/, /PARTIAL/]],
-  ["inspect_game_code", "action", /decompiled game source/, [/single assembly/, /coverage.*next_offset/]],
+  ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, [
+    /cross-file source searches.*current cache.*search, type and body trigger a full rebuild.*Avoid rebuilding.*inspect_game_api/,
+    /coverage.*next_offset/,
+  ]],
 ]) {
   let tool;
   const mod = await jiti.import(join(root, ".pi/extensions", name.replaceAll("_", "-") + ".ts"));

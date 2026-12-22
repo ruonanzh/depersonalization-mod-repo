@@ -12,9 +12,9 @@ export default function (pi: ExtensionAPI) {
     description: "Inspect managed game assemblies without running game code. Search symbols and strings, read signatures, C# and IL, and trace static relationships.",
     promptSnippet: "Inspect game APIs, callers, callees, field accesses and derived types.",
     promptGuidelines: [
-      "Use inspect_game_api for game API questions. Read the game-inspector skill for query examples and pagination.",
+      "Start with inspect_game_api for game code questions. Use search to discover types and members, members to check signatures and property accessors, and decompile to read implementations. These queries do not require a full source dump. Read the game-inspector skill for query examples and pagination.",
       "When the user specifies one assembly, pass its exact name in every inspect_game_api call, including searches.",
-      "Use inspect_game_api references for callers and member accesses. Stop when the caller and IL offsets answer the question. Static queries can miss reflection and indirect calls.",
+      "Use inspect_game_api references for callers and member accesses, callees for direct calls, and derived for inheritance and implementations. Stop when the evidence answers the question. Use known IL offsets directly. Static queries can miss reflection and indirect calls.",
       "For inspect_game_api, follow the returned page or pages. Use the exact next_offset and the assembly shown for that page. If an assembly returns no rows and its offset stays unchanged, retry with its exact dll and next_offset. Stop at null or a repeated cursor for the same query and scope. An IL offset is not a page offset.",
       "For inspect_game_api, distinguish scanned assemblies from matches. Report incomplete coverage. Do not use PARTIAL results to claim that a name is absent, unique, or safe to reuse.",
     ],

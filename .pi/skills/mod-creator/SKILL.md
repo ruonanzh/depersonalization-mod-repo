@@ -62,8 +62,9 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 核对原版记录和实际引用时，用 `inspect_game_data`。调研游戏机制、API、代码实现或补丁位置时，先读 [game-inspector](../game-inspector/SKILL.md)。
 
-- 查类型、成员、调用关系或已知方法的实现，用 `inspect_game_api`。
-- 跨文件搜索源码或查看匹配位置的上下文，用 `inspect_game_code`。
+- 优先使用 `inspect_game_api`。不知道类型或方法名时，先用 `search` 查找。用 `members` 核对签名和属性访问权限，用 `references`、`callees` 和 `derived` 查关系，用 `decompile` 查看实现。
+- 需要跨文件搜索源码或已有有效源码缓存时，用 `inspect_game_code`。缓存缺失或过期时，首次源码查询会触发完整反编译。本游戏实测约需 100 秒。
+- 已有证据足以回答问题时，停止查询。无需建立完整源码缓存来重复核对已有结果。
 
 查询代码不表示游戏可以加载代码模组。
 

@@ -7,10 +7,10 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_code",
     label: "Inspect Game Code",
-    description: "Search locally decompiled game source with file paths and context. Read a type or method body. Check or rebuild the local source cache.",
+    description: "Search locally decompiled game source with file paths and context. Read a type or method body. Check or rebuild the local source cache. With a missing or stale cache, the first source query can take about 100 seconds. Prefer inspect_game_api for targeted queries.",
     promptSnippet: "Search cached game source and read types or method bodies.",
     promptGuidelines: [
-      "Use inspect_game_code for source searches and surrounding lines. Use inspect_game_api for a single assembly or a direct signature or IL query.",
+      "Use inspect_game_code for cross-file source searches or when a current cache is available. With a missing or stale cache, search, type and body trigger a full rebuild. Avoid rebuilding the cache to repeat evidence already available from inspect_game_api.",
       "For inspect_game_code, check cache coverage before drawing conclusions. Use the returned next_offset. Rebuild only when required.",
     ],
     outputSchema: inspectorOutputSchema,

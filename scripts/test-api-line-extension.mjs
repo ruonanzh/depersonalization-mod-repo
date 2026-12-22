@@ -16,7 +16,9 @@ test("inspect_game_api explains when to continue and when IL offsets are enough"
   assert.match(api.description, /without running game code/);
   const guidance = api.promptGuidelines.join("\n");
   assert.match(guidance, /exact next_offset/);
-  assert.match(guidance, /Stop when the caller and IL offsets answer the question/);
+  assert.match(guidance, /Start with inspect_game_api.*search.*members.*decompile.*do not require a full source dump/);
+  assert.match(guidance, /references for callers.*callees for direct calls.*derived for inheritance/);
+  assert.match(guidance, /Stop when the evidence answers the question\. Use known IL offsets directly/);
   assert.match(api.parameters.properties.limit.description, /Defaults to 2000/);
   assert.match(guidance, /An IL offset is not a page offset/);
 });

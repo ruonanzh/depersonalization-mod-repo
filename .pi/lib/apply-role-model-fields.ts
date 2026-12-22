@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { applyBattleSkill, configuredAiSkills, skillCatalog } from "./character-battle-skills";
 import { skillTarget } from "./battle-skill-target";
@@ -21,11 +22,12 @@ export function isRoleField(field: unknown): boolean {
 // Patch only ES3 value spans. Stringifying the document loses unquoted dictionary keys and Int64 references.
 async function document(file: string) {
   const previous = await readFile(file);
-  const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
+  if (!isUtf8(previous)) return;
+  const source = previous.toString("utf8");
   const objects = new WeakMap<object, [number, number]>();
   const properties: Es3PropertyRanges = new WeakMap();
   const doc = parseCompatibleEs3(source, undefined, objects, properties);
-  if (!doc) throw new Error("NPC_RECORD_INVALID");
+  if (!doc) return;
   const patches: { start: number; end: number; value: string }[] = [];
   function set(row: object, key: string, value: string) {
     const span = properties.get(row)?.get(key);
@@ -60,6 +62,7 @@ async function findModel(root: string, paths: Set<string>, matches: (name: strin
     let found;
     for (const file of files) {
       const data = await document(file);
+      if (!data) continue;
       const row = roleModelData(data.doc.Data);
       if (!row || !matches(String(row.ModelName))) continue;
       if (found) throw new Error("NPC_FIELD_CONFLICT");
@@ -112,6 +115,7 @@ async function inheritRooms(root: string, paths: Set<string>, id: number, old: s
   for (const path of paths) {
     if (!path.startsWith(configDir + "/GameModules/") || !/\/Room\/[^/]+\.txt$/.test(path)) continue;
     const room = await document(join(root, path));
+    if (!room) continue;
     visitRoomNpcs(object(room.doc.Design)?.value, row => {
       if (row.RoleConfigId !== id || roomModel(row) !== old) return;
       const prefab = object(row.ModelRes);
@@ -129,6 +133,7 @@ async function character(root: string, paths: Set<string>, id: number) {
   const path = `${configDir}/Game/Charator/${id}.txt`;
   if (!paths.has(path)) throw new Error("NPC_RECORD_NOT_FOUND");
   const npc = await document(join(root, path));
+  if (!npc) throw new Error("NPC_RECORD_INVALID");
   const data = object(npc.doc.Data);
   const row = object(data?.value);
   if (!row || row.CharacterId !== Number(id) || !isRoleType(row.__type ?? data?.__type, "MOD.CharacterData"))
@@ -141,7 +146,8 @@ async function sharedModel(root: string, paths: Set<string>, id: number, name: s
     const character = path.startsWith(configDir + "/Game/Charator/");
     if (!path.endsWith(".txt") || !(character || path.startsWith(configDir + "/GameModules/") && /\/Room\/[^/]+\.txt$/.test(path))) continue;
     const doc = parseCompatibleEs3(await readFile(join(root, path), "utf8"));
-    if (!doc) throw new Error("NPC_RECORD_INVALID");
+    // An unreadable record could refer to the same model. Edit a private copy.
+    if (!doc) return true;
     if (character) {
       const row = object(object(doc.Data)?.value);
       if (row && row.CharacterId !== id && modelKey(row) === name) return true;

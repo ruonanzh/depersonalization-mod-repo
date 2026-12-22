@@ -8,7 +8,7 @@ import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
-import { editorTransliterates, loadPinyinTable, toPinYin } from "./pinyin";
+import { existingRoomFile } from "./existing-room";
 import { object } from "./room-design";
 
 type Row = Record<string, unknown>;
@@ -102,7 +102,7 @@ export function areaMapPoints(data: Row, directory: string, filename: string) {
   return { roomKey: room.RoomKey, background: object(object(room.MapBgTrigger)?.DefaultMapBg), points };
 }
 
-export async function areaMapContext(config: string, directory: string, mapKey: string, managedDir?: string, allowed?: Set<string>) {
+export async function areaMapContext(config: string, directory: string, mapKey: string, _managedDir?: string, allowed?: Set<string>) {
   const relative = `${configDir}/GameModules/${directory}`;
   const moduleDir = join(config, "GameModules", directory);
   const formPath = join(moduleDir, "ModuleForm.txt");
@@ -115,12 +115,12 @@ export async function areaMapContext(config: string, directory: string, mapKey: 
   const records = payload(form, "ModuleRecord");
   const clues = rows(records?.ChaptClueConfigs).map(row => object(row)?.ClueKey).filter((key): key is string => typeof key === "string" && !!key);
   const worldRecords = rows(records?.ChaptRecordConfigs).map(row => object(row)?.RecordKey).filter((key): key is string => typeof key === "string" && !!key);
-  const pinyin = await loadPinyinTable(managedDir);
+  const roomFile = existingRoomFile(moduleDir, relative, moduleKey, allowed);
   async function target(key: string) {
     if (!stages.length || !isSafeSegment(key) || !stages.every(rooms => rooms.includes(key))) return undefined;
-    const stem = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;
-    if (!stem || (allowed && !allowed.has(`${relative}/Room/${stem}.txt`))) return undefined;
-    const data = await readAssetConfig(join(moduleDir, "Room", `${stem}.txt`));
+    const filename = await roomFile(key);
+    if (!filename) return undefined;
+    const data = await readAssetConfig(join(moduleDir, "Room", filename));
     if (payload(data, "Room")?.RoomKey !== key) return undefined;
     const design = payload(data, "Design");
     const root = rows(design?.components).map(object).find(row => isGameType(row?.__type, "MapRoomDesignRoot"));
@@ -130,7 +130,7 @@ export async function areaMapContext(config: string, directory: string, mapKey: 
       const row = object(value);
       if (isIndex(row?.Index) && object(row?.Node)?._ES3Ref) branches.add(row.Index);
     }
-    return { roomKey: key, filename: `${stem}.txt`, branches: [...branches].sort((a, b) => a - b) };
+    return { roomKey: key, filename, branches: [...branches].sort((a, b) => a - b) };
   }
   return { clues, records: worldRecords, roomKeys: [...new Set(stages[0] ?? [])], target };
 }

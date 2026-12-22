@@ -34,7 +34,7 @@ async function fixture(t) {
   const firstFramePath = join(preview, "asset-video.png");
   const gameFramePath = join(preview, "asset-generated.png");
   const first = writeRgbaPng({ width: 2, height: 2, rgba: Buffer.alloc(16, 255) });
-  const game = Buffer.from("fake approved game-size PNG");
+  const game = writeRgbaPng({ width: 64, height: 64, rgba: Buffer.alloc(64 * 64 * 4, 255) });
   const palette = Buffer.from("GIMP Palette\nName: Starting Frame\nColumns: 8\n#\n12 34 56\n");
   await writeFile(join(preview,"asset-video.gpl"),palette);
   await writeFile(firstFramePath, first);
@@ -63,11 +63,11 @@ async function fixture(t) {
     },
     pollMs: 1,
   };
-  async function renderFixture(options) {
+  async function renderFixture(options, expectedVideo = mp4) {
       events.push("render");
       assert.deepEqual(options.gamePreview, game);
       assert.deepEqual(options.frameDurationsMs, timing.durationsMs);
-      assert.deepEqual(await readFile(options.videoPath), mp4);
+      assert.deepEqual(await readFile(options.videoPath), expectedVideo);
       const apngPath = join(options.outputDir, "idle.apng");
       await writeFile(apngPath, "fake APNG");
       const framePaths = await Promise.all(timing.durationsMs.map(async (_, i) => {
@@ -300,9 +300,10 @@ test("a decoder failure and declined charge make no paid request or job reservat
   assert.deepEqual((await readdir(f.preview)).sort(), ["asset-generated.png", "asset-video.gpl", "asset-video.png"]);
 });
 
+const noArk = { getConfig: () => assert.fail("Ark used for local work"), fetch: () => assert.fail("Network used for local work") };
+
 test("local MP4 processing resumes from a saved source, with source and job paths scoped to this mod", async t => {
   const f = await fixture(t);
-  const noArk = { getConfig: () => assert.fail("Ark used for local work"), fetch: () => assert.fail("Network used for local work") };
   const failed = await f.call(f.local, { ...noArk, renderFrames() { throw new Error("DECODE_FAILED: Test render failed"); } });
   assert.equal(failed.code, "DECODE_FAILED");
   assert.deepEqual(await readFile(join(f.cwd, failed.videoPath)), mp4);
@@ -313,8 +314,15 @@ test("local MP4 processing resumes from a saved source, with source and job path
   assert.equal(JSON.parse(await readFile(join(f.cwd,failed.job,"recipe.json"))).paletteSha256,sha256(original));
   await writeFile(copy,"changed");
   assert.equal((await f.call({...base, action:"process", job:failed.job},noArk)).code,"IDLE_JOB_INVALID");
-  await writeFile(copy,original);
-  const retry = await f.call({ ...base, action: "process", job: failed.job }, noArk);
+  await writeFile(copy, "GIMP Palette\n22 33 44\n");
+  const edited = Buffer.concat([mp4, Buffer.from("edited")]);
+  await writeFile(join(f.cwd, failed.videoPath), edited);
+  const retry = await f.call({ ...base, action: "process", job: failed.job }, {
+    ...noArk, async renderFrames(options) {
+      assert.deepEqual(options.palette, [[22,33,44]]);
+      return f.renderFixture(options, edited);
+    }
+  });
   assert.equal(retry.ok, true, JSON.stringify(retry));
   await assert.rejects(f.call({ ...f.local, videoPath: "other.mp4" }, noArk), /INVALID_IDLE_PATH/);
   await assert.rejects(f.call({ ...base, action: "check", job: `${failed.job}/../other-job` }, noArk), /INVALID_IDLE_PATH/);
@@ -358,7 +366,25 @@ test("old jobs can resume without a palette snapshot", async t => {
   assert.equal(resumed.ok,true,JSON.stringify(resumed));
 });
 
-test("reject changed palette before charging", async t=>{
+test("a revised palette creates a new local job and repeating it reuses that job", async t => {
+  const f = await fixture(t);
+  const original = await f.call(f.local, noArk);
+  assert.equal(original.ok, true);
+  const palette = Buffer.from("GIMP Palette\n4 5 6\n");
+  await writeFile(join(f.preview, "asset-video.gpl"), palette);
+  const process = () => f.call(f.local, { ...noArk, renderFrames(options) {
+    assert.deepEqual(options.palette, [[4,5,6]]);
+    return f.renderFixture(options);
+  } });
+  const next = await process();
+  assert.equal(next.ok, true);
+  assert.notEqual(next.job, original.job);
+  assert.deepEqual(await readFile(join(f.cwd, next.job, "palette.gpl")), palette);
+  assert.equal((await process()).job, next.job);
+  assert.equal(f.events.filter(x => x === "render").length, 2);
+});
+
+test("reject malformed palette before charging", async t=>{
   const f=await fixture(t);
   await writeFile(join(f.preview,"asset-video.gpl"),"tampered");
   assert.equal((await f.call(f.generate)).code,"IDLE_INPUT_INVALID");

@@ -67,14 +67,14 @@ test("installed dictionary supplies search independently of folder rules", { ski
   changed.write("XI1", yi);
   assert.equal(parsePinyinResource(changed).get("医"), "XI");
   writeFileSync(dat, changed);
-  assert.equal(loadSearchPinyinTable(dir), undefined);
+  assert.equal(toPinYin(loadSearchPinyinTable(dir), "医生"), "XISHENG");
   assert.equal((await loadPinyinTable(dir)).ok, false);
   writeFileSync(dat, Buffer.alloc(8));
   assert.equal(loadSearchPinyinTable(dir), undefined);
 });
 
 const local = process.env.DP_OFFLINE_PINYIN_TABLE;
-test("only a complete known local mapping can replace missing search data", { skip: !local }, async t => {
+test("local search fallback accepts updated readings and rejects incomplete tables", { skip: !local }, async t => {
   const { dir, table, dat } = fixture(t);
   const text = readFileSync(local, "utf8");
   writeFileSync(table, text);
@@ -82,6 +82,8 @@ test("only a complete known local mapping can replace missing search data", { sk
   writeFileSync(dat, "corrupt resource");
   assert.equal(toPinYin(loadSearchPinyinTable(dir), "医生"), "YISHENG");
   assert.equal((await loadPinyinTable(dir)).ok, false);
-  writeFileSync(table, text.replace(/^YI:/m, "BAD:"));
+  writeFileSync(table, text.replace(/^YI:/m, "XI:"));
+  assert.equal(toPinYin(loadSearchPinyinTable(dir), "医生"), "XISHENG");
+  writeFileSync(table, text.replace(/^YI:.*$/m, ""));
   assert.equal(loadSearchPinyinTable(dir), undefined);
 });

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { pngInfo } from "../.pi/lib/mod-asset-image.ts";
 import { isPrivateRoleModel } from "../.pi/lib/role-model.ts";
 import { parseStartingPalette } from "../.pi/lib/starting-palette.ts";
 import { readFile, realpath, writeFile } from "node:fs/promises";
@@ -104,16 +104,14 @@ async function main([mode, file, a, b]: string[]) {
     if ((await realpath(palette)) !== palette || (await realpath(meta)) !== meta) throw Error("IDLE_INPUT_INVALID");
     const bytes = await readFile(palette);
     const metadata = JSON.parse(await readFile(meta, "utf8"));
-    if (createHash("sha256").update(bytes).digest("hex") !== metadata.paletteSha256) throw Error("IDLE_INPUT_INVALID");
     const id = basename(path).slice("asset-video-".length);
     if (!["expanded", "grounded", "generated"].some(k => metadata.gameFile === "asset-" + k + "-" + id))
       throw Error("IDLE_INPUT_INVALID");
     const game = resolve(dir, metadata.gameFile);
     if (await realpath(game) !== game) throw Error("IDLE_INPUT_INVALID");
     const png = await readFile(game);
-    if (createHash("sha256").update(png).digest("hex") !== metadata.gameSha256 ||
-        createHash("sha256").update(await readFile(path)).digest("hex") !== metadata.sha256)
-      throw Error("IDLE_INPUT_INVALID");
+    pngInfo(png);
+    pngInfo(await readFile(path));
     const thumbnail = png.toString("base64");
     html = updateIdlePage(old, { path: candidate, link: basename(link), thumbnail, colors: parseStartingPalette(bytes) });
   } else if (mode === "refresh") {

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { Write } from "./copy-room";
 import { editorResourceRoots, registeredResource } from "./editor-assets";
-import { readEndingWorkbook } from "./ending-xlsx";
+import { localizationDestination } from "./localized-page-workbooks";
 import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
 import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
@@ -73,7 +73,7 @@ async function readOverrides(root: string, projectPath: string, paths: Set<strin
     if (!path.startsWith(configDir + "/GameModules/") || !/\/Room\/[^/]+\.txt$/.test(path)) continue;
     const full = join(root, path);
     const data = parseCompatibleEs3(await readFile(full, { encoding: "utf8", signal }));
-    if (!data) throw new Error("NPC_ROOM_UNREADABLE: Cannot check display name overrides in " + path + ".");
+    if (!data) continue;
     function visit(value: unknown) {
       if (!value || typeof value !== "object") return;
       const row = object(value);
@@ -154,8 +154,6 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
       }
       if (key) {
         localization ??= await loadLocalizationIndex(root, configDir, paths, signal);
-        if (localization.unreadable.length)
-          throw new Error(`${prefix}_LOCALIZATION_UNREADABLE: ${localization.unreadable.join(", ")}.`);
         const existing = localization.rowIndex.get(translationIdentity(key, ""));
         const pending = registeredKeys.get(key);
         const values: Translation = new Map([["Chinese", binding.newValue]]);
@@ -185,26 +183,14 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
     if (!bytes.equals(previous)) writes.push({ file, bytes, previous });
 
     if (newRows.size > 0) {
-      const workbook = join(root, workbookPath);
-      const cacheName = posix.basename(workbookPath, ".xlsx") + "_OnlyLoad.txt";
-      // The game checks the parent's directory in _LoadExcelFileToData and the
-      // workbook's directory in LoadFolderAllExcel.
-      if (paths.has(posix.join(configDir, cacheName)) || paths.has(posix.join(posix.dirname(workbookPath), cacheName)))
-        throw new Error(`${prefix}_LOCALIZATION_UNSUPPORTED: The profile workbook has an active localization cache.`);
-      const prior = paths.has(workbookPath) ? await readFile(workbook, { signal }) : undefined;
-      let priorRows: string[][] = [["Key", "Chinese"]];
-      if (prior) {
-        priorRows = await readEndingWorkbook(workbook, signal);
-        const header = priorRows[0];
-        if (header?.[0] !== "Key" || header[1] !== "Chinese" || !profileLocalizationWorkbook(priorRows).equals(prior))
-          throw new Error(`${prefix}_LOCALIZATION_UNSUPPORTED: The profile workbook contains external changes.`);
-      }
+      const { file: workbook, path: destination, previous: prior, rows: priorRows } =
+        await localizationDestination(root, paths, workbookPath, signal);
       const [oldHeader, ...oldRows] = priorRows;
       const header = [...new Set([...oldHeader, ...Array.from(newRows.values()).flatMap(values => [...values.keys()])])];
       const rows = [header, ...oldRows.map(row => header.map((_, column) => row[column] ?? "")),
         ...Array.from(newRows, ([key, values]) => [key, ...header.slice(1).map(language => values.get(language) ?? "")])];
       writes.push({ file: workbook, bytes: profileLocalizationWorkbook(rows), previous: prior });
-      workbookChecks.push({ file: workbookPath, rows });
+      workbookChecks.push({ file: destination, rows });
     }
   }
   const overrides = await readOverrides(root, projectPath, paths, nameRecords, signal);

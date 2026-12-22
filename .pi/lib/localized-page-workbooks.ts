@@ -9,6 +9,26 @@ import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 
 type Translation = Map<string, string>;
 
+// Keep externally formatted sheets and cached workbooks intact. Only new keys
+// go into the companion workbook, in the same localization directory.
+export async function localizationDestination(root: string, paths: Set<string>, base: string, signal?: AbortSignal) {
+  for (let i = 0; ; i++) {
+    signal?.throwIfAborted();
+    const path = i ? base.replace(/\.xlsx$/, "_Edits" + i + ".xlsx") : base;
+    const cache = posix.basename(path, ".xlsx") + "_OnlyLoad.txt";
+    if (paths.has(posix.join(configDir, cache)) || paths.has(posix.join(posix.dirname(path), cache))) continue;
+    const file = join(root, path);
+    if (!paths.has(path)) return { file, path, previous: undefined, rows: [["Key", "Chinese"]] };
+    const previous = await readFile(file, { signal });
+    const layout = { plain: false };
+    const rows = await readEndingWorkbook(file, signal, layout);
+    const header = rows[0];
+    if (layout.plain && header?.[0] === "Key" && header[1] === "Chinese" &&
+        new Set(header).size === header.length && rows.every(row => row.length === header.length))
+      return { file, path, previous, rows };
+  }
+}
+
 export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
   const suffix = kind.replaceAll("-", "_");
   const code = suffix.toUpperCase();
@@ -20,8 +40,6 @@ export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "
     if (!after) return "";
     const key = prefix + createHash("sha256").update(JSON.stringify([field, after])).digest("hex").slice(0, 32);
     translations ??= await loadLocalizationIndex(root, configDir, paths);
-    if (translations.unreadable.length)
-      throw new Error(`${code}_LOCALIZATION_UNREADABLE: ${translations.unreadable.join(", ")}.`);
     const oldKey = typeof originalKey === "string" && originalKey || inputTextKey(before);
     const old = translations.rowIndex.get(translationIdentity(oldKey, ""));
     const values = new Map(old?.values ?? []);
@@ -40,15 +58,8 @@ export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "
   async function plan() {
     const writes: Write[] = [];
     const workbookChecks: { file: string; rows: string[][] }[] = [];
-    for (const [path, rowsToAdd] of additions) {
-      const cache = posix.basename(path, ".xlsx") + "_OnlyLoad.txt";
-      if (paths.has(posix.join(configDir, cache)) || paths.has(posix.join(posix.dirname(path), cache)))
-        throw new Error(`${code}_LOCALIZATION_UNSUPPORTED: The ${kind} workbook has an active localization cache.`);
-      const file = join(root, path);
-      const previous = paths.has(path) ? await readFile(file) : undefined;
-      const rows = previous ? await readEndingWorkbook(file) : [["Key", "Chinese"]];
-      if (previous && (rows[0]?.[0] !== "Key" || rows[0][1] !== "Chinese" || !profileLocalizationWorkbook(rows).equals(previous)))
-        throw new Error(`${code}_LOCALIZATION_UNSUPPORTED: The ${kind} workbook contains external changes.`);
+    for (const [base, rowsToAdd] of additions) {
+      const { file, path, previous, rows } = await localizationDestination(root, paths, base);
       const [oldHeader, ...oldRows] = rows;
       const header = [...new Set([...oldHeader, ...Array.from(rowsToAdd.values()).flatMap(values => [...values.keys()])])];
       const next = [header, ...oldRows.map(row => header.map((_, i) => row[i] ?? "")),

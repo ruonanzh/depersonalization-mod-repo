@@ -44,8 +44,13 @@ test("mixed NPC saves preserve both assemblies and detect room overrides", async
   }
   const room = { __type: "MOD_Data_Npc,Project.Scripts.Runtime", RoleConfigId: 1, Localization_OverrideName: { InputText: "Alias" } };
   const readRoom = await put("GameModules/A/Room/B.txt", room);
+  const unfinished = "GameModules/A/Room/Unfinished.txt";
+  await put(unfinished, {});
+  const path = join(parent, "Project_Depersonal/Assets/Resources/Config", unfinished);
+  await writeFile(path, "{");
   const plan = await planProfileFields(parent, paths, [rename("npc.1.name"), rename("npc.2.name")], "npc");
   assert.deepEqual(plan.overrides.map(o => o.value), ["Alias"]);
+  assert.equal(await readFile(path, "utf8"), "{");
   await applyWrites(plan.writes);
   for (const { read, value } of records)
     assert.deepEqual((await read()).Data.value, { ...value, CharacterName: { InputText: "New" } });
@@ -60,6 +65,24 @@ test("runtime partner name and unlock edits retain the original type", async t =
   const unlock = { field: "partner.3.defaultUnlock", expectedValue: "false", newValue: "true" };
   await applyWrites((await planPartnerUnlocks(parent, paths, [unlock])).writes);
   assert.deepEqual((await read()).Data.value, { ...value, CharacterName: { InputText: "New" }, DefaultUnLock: true });
+});
+
+test("edit a partner ending in an existing Chinese room without a pinyin table", async t => {
+  const { parent, paths, put } = await fixture(t);
+  await put("Game/PartnerData/3.txt", { Data: { value: {
+    __type: "PartnerData,Project.Scripts.Runtime", PartnerId: 3, DefaultUnLock: false, EndingKeys: []
+  } } });
+  await put("GameModules/Port/ModuleForm.txt", {
+    Module: { value: { ModuleKey: "Port", Stages: [{ Rooms: [{ DataKey: "医生", ModuleKey: "Port" }] }] } },
+    ModuleRecord: { value: { EndingConfig: [{ Key: "done" }] } }
+  });
+  const room = await put("GameModules/Port/Room/YISHENG.txt", {
+    Room: { value: { RoomKey: "医生" } },
+    Design: { value: { Opts: [{ __type: "GamePlayEvent.ModuleClearOption,Project.Scripts.Runtime", EndingKey: "done", Opts: [] }] } }
+  });
+  const change = { field: "partner.3.endings", expectedValue: "[]", newValue: JSON.stringify([["Port", "done"]]) };
+  await applyWrites((await planPartnerUnlocks(parent, paths, [change])).writes);
+  assert.deepEqual((await room()).Design.value.Opts[0].Opts[0].Ids, [3]);
 });
 
 test("investigator edits accept runtime tags and reject unverified identities", async t => {

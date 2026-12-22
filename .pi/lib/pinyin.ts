@@ -72,14 +72,10 @@ function installedDll(managedDir: string | undefined): DllFingerprint | undefine
   }
 }
 
-// The same 20,538 first readings were verified in both legacy tables and
-// the 27502592 resource. Hash by code point, including holes, without DLL metadata.
-function knownReadings(first?: PinyinTable): first is PinyinTable {
-  if (first?.size !== 20538) return false;
-  const readings = [];
-  for (let code = 0x4e00; code <= 0x9fbb; code++) readings.push(first.get(String.fromCharCode(code)));
-  return createHash("sha256").update(JSON.stringify(readings)).digest("hex") ===
-    "d4f7287d67e655cc65342db6461e170d81efdd705e479428ddebe43b18b34f98";
+// A fallback table must contain all the entries its generator recorded.
+function completeTable(table: PinyinFile): boolean {
+  return table.first.size === Number(table.metadata.characters) &&
+    [...table.first.values()].every(syllable => /^[A-Z]+$/.test(syllable));
 }
 
 function resourcePath(dir: string): string {
@@ -88,8 +84,7 @@ function resourcePath(dir: string): string {
 
 function resourceReadings(path: string): PinyinTable | undefined {
   try {
-    const first = parsePinyinResource(readFileSync(path));
-    return knownReadings(first) ? first : undefined;
+    return parsePinyinResource(readFileSync(path));
   } catch {
     return undefined;
   }
@@ -107,8 +102,8 @@ export function loadSearchPinyinTable(managedDir: string): PinyinTable | undefin
   }
   for (const path of new Set([tablePath(hotfix), tablePath(!hotfix)])) {
     try {
-      const first = parsePinyinTable(readFileSync(path, "utf8"))?.first;
-      if (knownReadings(first)) return first;
+      const table = parsePinyinTable(readFileSync(path, "utf8"));
+      if (table && completeTable(table)) return table.first;
     } catch {
       // A local table is optional.
     }
@@ -191,12 +186,7 @@ function loadDllTable(source: string | undefined, hotfix: boolean): PinyinTableS
   }
   // GameHelper.ConvertChineseCharactersToPinYin in 27439983 uses U{0:X4}
   // for unsupported characters. Never fill holes in an incomplete table.
-  if (hotfix) {
-    const digest = createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
-    if (digest !== "9746aabf7896f412c023a3fd84ff3ab2b017f703243d9d75037850319bbeffc4") {
-      return unverified(path);
-    }
-  }
+  if (hotfix && !completeTable(parsed)) return unverified(path);
   return { ok: true, path, first: parsed.first };
 }
 

@@ -10,6 +10,8 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 } });
 const { checkDeliveryRoomArt } = await import("../.pi/lib/delivery-room-art.ts");
 const { textRoomBackground, textRoomBackgroundAlternatives } = await import("../.pi/lib/text-room-background.ts");
+const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+const { crc32 } = await import("node:zlib");
 hooks.deregister();
 
 const roomPath = "GameModules/BeaconNight/Room/BeaconPlatform.txt";
@@ -54,7 +56,26 @@ test("reads the default separately from conditional backgrounds and preserves th
   ]);
 });
 
-test("verifies the bytes of a registered backdrop, accepts a safe PNG link, and rejects a substituted NPC", async t => {
+test("updated room types accept the same backdrop with edited PNG metadata", async t => {
+  const { parent, write } = await fixture(t, {
+    __type: "TextRoomConfig, Project.Scripts.Runtime", ResTrigger: { DefaultRoomCover: coverRef }
+  });
+  const png = writeRgbaPng({ width: 1, height: 1, rgba: Buffer.from([34, 64, 98, 255]) });
+  const text = Buffer.from("tEXtAuthor\0player");
+  const chunk = Buffer.alloc(text.length + 8);
+  chunk.writeUInt32BE(text.length - 4);
+  text.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(text), chunk.length - 4);
+  const preview = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
+  await write(`${projectPath}/Resources/Texture/TextModScene/shore.png`, png);
+  await write(".preview/backdrop.png", preview);
+  const check = source => checkDeliveryRoomArt(parent, roomPath, art([source]));
+  assert.equal(await check(dataPng(otherArt)), "mismatch");
+  assert.equal(await check(dataPng(preview)), undefined);
+  assert.equal(await check("backdrop.png"), undefined);
+});
+
+test("verifies the pixels of a registered backdrop, accepts a safe PNG link, and rejects a substituted NPC", async t => {
   const { parent } = await fixture(t);
   const check = preview => checkDeliveryRoomArt(parent, roomPath, preview);
   assert.equal(await check(art([dataPng(cover)])), undefined);

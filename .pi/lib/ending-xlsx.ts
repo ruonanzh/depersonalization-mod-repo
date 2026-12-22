@@ -53,7 +53,7 @@ function xlsxString(node?: XmlNode): string {
 const partLimit = 16 * 1024 * 1024;
 
 // ExcelManager uses the first worksheet, even when its ZIP entry is not sheet1.xml.
-export async function readEndingWorkbook(path: string, signal?: AbortSignal): Promise<string[][]> {
+export async function readEndingWorkbook(path: string, signal?: AbortSignal, layout?: { plain: boolean }): Promise<string[][]> {
   const { openZip, parseXml } = require("../vendor/ending-xlsx/reader.cjs") as {
     openZip(path: string, options: { autoClose: false; strictFileNames: true }): Promise<Zip>;
     parseXml: ParseXml;
@@ -94,12 +94,21 @@ export async function readEndingWorkbook(path: string, signal?: AbortSignal): Pr
       return part;
     }
     if (!target || !relationId) throw new Error("XLSX is missing its first worksheet");
-    const data = child(await readPart(partPath(target)), "sheetData");
+    const worksheet = await readPart(partPath(target));
+    const data = child(worksheet, "sheetData");
     if (!data) throw new Error("XLSX worksheet is missing its data");
     const strings = relationships.children.find(entry => entry.attributes.Type?.endsWith("/sharedStrings"));
-    const shared = strings
-      ? (await readPart(partPath(strings))).children.filter(entry => entry.name === "si").map(xlsxString)
-      : [];
+    const sharedItems = strings ? (await readPart(partPath(strings))).children.filter(entry => entry.name === "si") : [];
+    const shared = sharedItems.map(xlsxString);
+    // Our writer can round-trip one plain text sheet. Preserve richer workbooks separately.
+    if (layout) layout.plain = entries.size === 6 && !!strings &&
+      child(workbook, "sheets")?.children.length === 1 && sheet?.attributes.name === "Chinese" &&
+      workbook.children.every(node => node.name === "sheets") &&
+      worksheet.children.every(node => node.name === "dimension" || node.name === "sheetData") &&
+      sharedItems.every(item => item.children.length === 1 && item.children[0].name === "t") &&
+      data.children.every(row => Object.keys(row.attributes).every(key => key === "r") &&
+        row.children.every(cell => cell.attributes.t === "s" && cell.children.length === 1 &&
+          cell.children[0].name === "v" && Object.keys(cell.attributes).every(key => key === "t" || key === "r")));
     return data.children.filter(row => row.name === "row").map(row => {
       const cells: string[] = [];
       for (const cell of row.children.filter(element => element.name === "c")) {

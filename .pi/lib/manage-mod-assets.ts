@@ -9,9 +9,10 @@ import { legacyResourceLists } from "./editor-assets";
 import { blankResourceRegistry } from "./editor-types";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
+import { parseStartingPalette } from "./starting-palette.ts";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
 import { animationTypes, isCombatAction } from "./movement-defaults.ts";
-import { animationJobName, boundedFile, checksum, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
+import { animationJobName, boundedFile, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
 import { planNpcModel, planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
 import { readState } from "./game-paths";
 import { recordedGame } from "./native-runtime";
@@ -140,9 +141,7 @@ async function imageForWrite(cwd: string, parent: string, source: ImageSource, s
       throw new Error("ASSET_PREVIEW_INVALID: Use the previewPath returned by preview in this mod.");
   }
   if (!hash) throw new Error("ASSET_SOURCE_INVALID: Provide one image sourcePath.");
-  const bytes = await readFile(await previewFile(parent, hash, false), { signal });
-  if (digest(bytes) !== hash) throw new Error("ASSET_PREVIEW_CONFLICT: The confirmed preview changed.");
-  return { bytes, ...pngInfo(bytes), converted: false };
+  return preparePng(await previewFile(parent, hash, false), signal);
 }
 
 async function applyDefaultCover(root: string, moduleKey: string, signal?: AbortSignal) {
@@ -193,12 +192,15 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
       ? await preparePngBytes(await downloadImage(request.sourcePath, signal), signal)
       : await preparePng(resolve(cwd, request.sourcePath), signal);
     const { bytes, ...info } = await fitAssetPng(input, request.assetType, signal);
-    const candidate = digest(bytes);
-    const file = await previewFile(parent, candidate, true);
-    const existing = await optionalBytes(file);
-    if (!existing) await applyWrites([{ file, bytes }], signal);
-    else if (!existing.equals(bytes)) throw new Error("ASSET_PREVIEW_CONFLICT: The preview file changed.");
-    return { candidate, previewPath: modRelative(workspace, file), ...info };
+    // Preserve edited previews. A repeat of the same request reuses the next free slot.
+    for (let candidate = digest(bytes); ; candidate = digest(Buffer.from("preview:" + candidate))) {
+      signal?.throwIfAborted();
+      const file = await previewFile(parent, candidate, true);
+      const existing = await optionalBytes(file);
+      if (existing && !existing.equals(bytes)) continue;
+      if (!existing) await applyWrites([{ file, bytes }], signal);
+      return { candidate, previewPath: modRelative(workspace, file), ...info };
+    }
   }
 
   const root = join(parent, PROJECT_NAME);
@@ -278,7 +280,7 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   if (request.firstFramePath) {
     const input = await readIdleAnimationInput(cwd, parent, request.firstFramePath);
     const frame = await read(input.gameFramePath);
-    validIdle(digest(frame) === input.gameSha256);
+    pngInfo(frame);
     return { frames: [frame], durations: [100], loop: true };
   }
   const file = resolveIdlePath(await realpath(cwd), parent, request.manifestPath!, cwd);
@@ -299,14 +301,13 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   const gameFrame = await read(join(job, "game-frame.png"));
   const firstFrame = await read(join(job, "first-frame.png"));
   const size = pngInfo(gameFrame);
-  const input = { gameSha256: digest(gameFrame), sha256: digest(firstFrame), gameWidth: size.width, gameHeight: size.height };
-  validIdle(input.gameSha256 === recipe.gameSha256 && input.sha256 === recipe.sha256 &&
-    manifest.width === input.gameWidth && manifest.height === input.gameHeight);
+  pngInfo(firstFrame);
+  validIdle(manifest.width === size.width && manifest.height === size.height);
   const files = manifest.frameFiles, durations = timing.durationsMs;
   const combat = isCombatAction(request.type);
   if (combat) {
     validIdle(recipe.mode === "combat" && typeof timing.loop === "boolean");
-    validIdle(digest(await read(join(job, "palette.gpl"))) === recipe.paletteSha256);
+    parseStartingPalette(await read(join(job, "palette.gpl")));
   }
   validIdle(Array.isArray(files) && (combat ? files.length === 1 : files.length >= 2 && files.length <= 256) &&
     Array.isArray(durations) && durations.length === files.length && durations.every(ms => Number.isFinite(ms) && ms >= 1 && ms <= 65535));
@@ -316,7 +317,6 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   for (const [index, name] of files.entries()) {
     validIdle(name === "frame-" + String(index + 1).padStart(digits, "0") + ".png");
     const bytes = await read(join(dirname(file), name));
-    if (combat) validIdle(digest(bytes) === manifest.frameSha256);
     const info = pngInfo(bytes);
     total += bytes.length;
     validIdle(info.width === manifest.width && info.height === manifest.height && total <= 256 * 1024 * 1024);

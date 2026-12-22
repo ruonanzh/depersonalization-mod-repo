@@ -1,8 +1,22 @@
+import { isUtf8 } from "node:buffer";
 import { es3ReadMode, parseCompatibleEs3, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
 
 import { hasComponentHeader, roomSections } from "./room-design.ts";
 
 type RecordData = Record<string, any>;
+
+// A table scan can encounter unfinished records. Callers still require a unique
+// readable record for each requested ID before planning any writes.
+export function indexedEs3(bytes: Buffer) {
+  if (!isUtf8(bytes)) return;
+  const source = bytes.toString("utf8");
+  try {
+    return { source, document: es3Document(source, true) };
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("INVALID_ES3:")) return undefined;
+    throw error;
+  }
+}
 
 // Unchanged subtrees keep their original ES3 spelling, including unquoted Int64s,
 // integer dictionary keys, vector NaNs and sprite enum encodings.

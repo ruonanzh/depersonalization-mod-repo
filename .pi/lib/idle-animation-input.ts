@@ -76,7 +76,6 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
     if (
       metadata.version !== 1 ||
       !names.includes(String(metadata.gameFile)) ||
-      metadata.sha256 !== sha256 ||
       !keyColors.has(String(metadata.chromaKey))
     )
       throw new Error("IDLE_INPUT_INVALID: The idle frame metadata does not match the reference.");
@@ -112,8 +111,6 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
   const game = await readFile(gameFramePath);
   const gameSha256 = hash(game),
     size = pngInfo(game);
-  if (metadata && metadata.gameSha256 !== gameSha256)
-    throw new Error("IDLE_INPUT_INVALID: Invalid companion game frame.");
   const scale = info.width / size.width;
   if (!Number.isInteger(scale) || scale < 1 || scale !== info.height / size.height)
     throw new Error("IDLE_INPUT_INVALID: The reference and game canvases must have a common integer scale.");
@@ -126,7 +123,6 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
     chromaKey,
     sha256,
     gameSha256,
-    ...(typeof metadata?.paletteSha256 === "string" ? { paletteSha256: metadata.paletteSha256 } : {}),
   };
 }
 

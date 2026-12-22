@@ -101,5 +101,11 @@ test("legacy idle PNG pair is resolved inside the bound preview and supplies its
   assert.deepEqual(await readIdleAnimationInput(root, root, hi), verified);
   small.rgba[0] = 0;
   await writeFile(lo, writeRgbaPng(small));
-  await assert.rejects(readIdleAnimationInput(root, root, hi), /IDLE_INPUT_INVALID/);
+  rgba[0] = 10;
+  await writeFile(hi, writeRgbaPng({ width: 2, height: 2, rgba }));
+  const edited = await readIdleAnimationInput(root, root, hi);
+  assert.notEqual(edited.sha256, verified.sha256);
+  assert.notEqual(edited.gameSha256, verified.gameSha256);
+  await writeFile(lo, "broken");
+  await assert.rejects(readIdleAnimationInput(root, root, hi));
 });

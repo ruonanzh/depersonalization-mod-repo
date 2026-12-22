@@ -39,6 +39,7 @@ test("register a portrait for one NPC and roll back stale targets without touchi
   const game = base + "/Config/Game";
   const model = game + "/RoleModel/town.txt";
   await write(parent, model, JSON.stringify(original));
+  await write(parent, game + "/RoleModel/Unfinished.txt", "{");
   const person = id => game + "/Charator/" + id + ".txt";
   for (const id of [101, 102]) await write(parent, person(id), JSON.stringify({
     Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: id, RoleModeName: modelName } },
@@ -77,7 +78,10 @@ test("register a portrait for one NPC and roll back stale targets without touchi
   await write(parent, game + "/RoleModel/NPC_102.txt", JSON.stringify({
     Data: { __type: "RoleModelData,Assembly-CSharp", value: { ModelName: "Other" } },
   }));
+  const unfinished = base + "/Config/GameModules/Shop/Room/Unfinished.txt";
+  await write(parent, unfinished, "{");
   const isolated = await save("third", { ...target, characterId: 102 });
+  assert.equal(await readFile(join(parent, unfinished), "utf8"), "{");
   assert.equal(isolated.modelName, "NPC_102_2");
   assert.deepEqual(await readFile(join(parent, room)), untouched);
   assert.equal(await readFile(join(parent, model), "utf8"), JSON.stringify(original));
@@ -305,7 +309,7 @@ test("direct registration and replacement need no preview and keep the target pa
   assert.deepEqual(await readdir(parent), ["Project_Depersonal"]);
 });
 
-test("confirmed paths are bound to the mod and checked against the reviewed bytes", async t => {
+test("confirmed paths stay in the mod and use the current PNG without clobbering edits", async t => {
   const { cwd, registry, target, run, register } = await projectFixture(t);
   const { previewPath, candidate } = await run({ action: "preview", sourcePath: register.sourcePath });
   const confirmed = { ...register, sourcePath: previewPath };
@@ -314,13 +318,18 @@ test("confirmed paths are bound to the mod and checked against the reviewed byte
   const other = previewPath.replace(modDir, "your_mods/Other");
   await write(cwd, other, cover);
   await assert.rejects(run({ ...register, sourcePath: other }), /ASSET_PREVIEW_INVALID/);
-  await write(cwd, previewPath, await readFile(new URL("Texture/SceneTexture/OTS_SewingBasket.png", tailor)));
-  await assert.rejects(run(confirmed), /ASSET_PREVIEW_CONFLICT/);
+  await write(cwd, previewPath, "invalid");
+  await assert.rejects(run(confirmed));
   assert.ok(!existsSync(registry) && !existsSync(target));
-  await write(cwd, previewPath, cover);
+  const edited = await readFile(new URL("Texture/SceneTexture/OTS_SewingBasket.png", tailor));
+  await write(cwd, previewPath, edited);
+  const next = await run({ action: "preview", sourcePath: register.sourcePath });
+  assert.notEqual(next.previewPath, previewPath);
+  assert.equal((await run({ action: "preview", sourcePath: register.sourcePath })).previewPath, next.previewPath);
+  assert.deepEqual(await readFile(join(cwd, next.previewPath)), cover);
   await write(cwd, register.sourcePath, "changed since review");
-  assert.equal((await run(confirmed)).hash, candidate);
-  assert.deepEqual(await readFile(target), cover);
+  assert.notEqual((await run(confirmed)).hash, candidate);
+  assert.deepEqual(await readFile(target), edited);
 });
 
 test("cancelling after the PNG write rolls it back and releases the lock for retry", async t => {
@@ -382,7 +391,7 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
   }));
   const timing = { durationsMs: [150,150], showCounts: [1.5,1.5], animSpeed: 1, loop: true, model: modelName };
   const width = cover.readUInt32BE(16), height = cover.readUInt32BE(20);
-  const recipe = JSON.stringify({ version: 1, mode: "ark", firstFramePath: "first-frame.png", gameFramePath: "game-frame.png", sha256: digest(cover), gameSha256: digest(cover),
+  const recipe = JSON.stringify({ version: 1, mode: "ark", firstFramePath: "first-frame.png", gameFramePath: "game-frame.png", sha256: digest("old source"), gameSha256: digest("old game frame"),
     gameWidth: width, gameHeight: height, timing });
   const job = modDir + "/.preview/idle-animation-" + digest(recipe).slice(0,32);
   await write(cwd, job + "/recipe.json", recipe);
@@ -435,8 +444,9 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
     await assert.rejects(apply(req));
     await write(cwd, folder + "/palette.gpl", palette);
     await write(cwd, req.manifestPath, JSON.stringify({ ...manifest, frameSha256: digest("mismatch") }));
+    await write(cwd, folder + "/palette.gpl", "invalid");
     await assert.rejects(apply(req));
-    await write(cwd, req.manifestPath, JSON.stringify(manifest));
+    await write(cwd, folder + "/palette.gpl", "GIMP Palette\n12 23 34\n");
     await assert.rejects(apply({ ...req, type:"idle" }));
     await assert.rejects(apply({ type, modelName:result.modelName, firstFramePath }));
     assert.deepEqual(await combatList(), before);

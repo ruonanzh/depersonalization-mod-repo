@@ -3,9 +3,9 @@ export function gameTypeName(tag: unknown): string | undefined {
   if (typeof tag !== "string") return undefined;
   const comma = tag.indexOf(",");
   if (comma <= 0) return undefined;
-  const assembly = tag.slice(comma + 1);
+  const assembly = tag.slice(comma + 1).trim();
   if (assembly === "Assembly-CSharp" || assembly === "Project.Scripts.Runtime")
-    return tag.slice(0, comma);
+    return tag.slice(0, comma).trim();
 }
 
 export function isGameType(tag: unknown, type: string): boolean {

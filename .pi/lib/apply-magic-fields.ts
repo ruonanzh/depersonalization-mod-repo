@@ -4,7 +4,7 @@ import { isGameType } from "./editor-types";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { resolveFieldTexture } from "./editor-assets";
-import { es3Document } from "./es3-document";
+import { es3Document, indexedEs3 } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
@@ -85,8 +85,10 @@ export async function planMagicFields(parent: string, paths: Set<string>, reques
   for (const path of paths) {
     if (!path.startsWith(table) || !/^[^/]+\.txt$/.test(path.slice(table.length))) continue;
     const file = join(root, path), previous = await readFile(file);
-    const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(previous);
-    const document = es3Document(source, true), record = magicRecord(document);
+    const indexed = indexedEs3(previous);
+    if (!indexed) continue;
+    const { source, document } = indexed;
+    const record = magicRecord(document);
     const id = record?.Id;
     if (!record || typeof id !== "number" || !groups.has(id)) continue;
     if (found.has(id)) throw new Error(`MAGIC_RECORD_INVALID: Cannot identify a unique spell ${id}.`);

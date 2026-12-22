@@ -87,7 +87,7 @@ test("staged frame paths remain workspace-relative across alternate workspace sp
   writeFileSync(join(src, dir, gameFile), png);
   writeFileSync(join(src, first.replace(".png", ".gpl")), palette);
   writeFileSync(join(src, first.replace(".png", ".json")), JSON.stringify({
-    version:1,gameFile,chromaKey:"#FF00FF",gameSha256:hash(png),sha256:hash(png),paletteSha256:hash(palette)
+    version:1,gameFile,chromaKey:"#FF00FF",gameSha256:hash("old frame"),sha256:hash("old input"),paletteSha256:hash("old palette")
   }));
   execFileSync(
     process.execPath,

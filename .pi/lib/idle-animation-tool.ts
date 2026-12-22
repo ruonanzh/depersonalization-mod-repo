@@ -2,6 +2,7 @@ import { isCombatAction, videoActions } from "./movement-defaults.ts";
 import { combatPose } from "./combat-pose.ts";
 import { AssetGenerationError } from "./asset-generation-error.ts";
 import type { VideoAnimationType } from "./idle-animation-job.ts";
+import { pngInfo } from "./mod-asset-image.ts";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -43,6 +44,7 @@ export type IdleAnimationParams = {
 type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
 type Recipe = Input & {
+  paletteSha256?: string;
   stableCycle?: true;
   type?: VideoAnimationType; // Pre-movement jobs have no type and always represent idle.
   version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
@@ -104,11 +106,16 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
   const info = await (services.readInput ?? readIdleAnimationInput)(workspace, mod, firstPath);
   const first = await boundedFile(mod, info.firstFramePath, maxPngBytes, signal);
   const game = await boundedFile(mod, info.gameFramePath, maxPngBytes, signal);
-  if (!first || !game || checksum(first) !== info.sha256 || checksum(game) !== info.gameSha256) throw new IdleAnimationError("IDLE_INPUT_CHANGED");
+  if (!first || !game) throw new IdleAnimationError("IDLE_INPUT_CHANGED");
   const palette = await boundedFile(mod, info.firstFramePath.replace(/\.png$/i, ".gpl"), 16384, signal);
-  if (!palette || checksum(palette) !== info.paletteSha256) throw new IdleAnimationError("IDLE_INPUT_INVALID");
-  parseStartingPalette(palette);
-  return { first, game, palette, info: { ...info, firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath) } };
+  if (!palette) throw new IdleAnimationError("IDLE_INPUT_INVALID");
+  try { parseStartingPalette(palette); }
+  catch { throw new IdleAnimationError("IDLE_INPUT_INVALID"); }
+  // Identify this submission by the bytes we actually snapshot.
+  return { first, game, palette, info: {
+    ...info, sha256: checksum(first), gameSha256: checksum(game), paletteSha256: checksum(palette),
+    firstFramePath: portablePath(workspace, info.firstFramePath), gameFramePath: portablePath(workspace, info.gameFramePath),
+  } };
 }
 
 function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
@@ -195,14 +202,22 @@ async function preflight(services: Services, signal?: AbortSignal) {
   return { decoder, unfake };
 }
 
-async function checkedSnapshot(job: Job, name: string, sha256: string, signal?: AbortSignal) {
-  const png = await boundedFile(job.mod, join(job.path, name), maxPngBytes, signal);
-  if (!png || checksum(png) !== sha256) throw new IdleAnimationError("IDLE_JOB_INVALID");
-  return png;
+async function readSnapshot(job: Job, name: string, signal?: AbortSignal) {
+  const bytes = await boundedFile(job.mod, join(job.path, name), name === "palette.gpl" ? 16384 : maxPngBytes, signal);
+  if (!bytes) throw new IdleAnimationError("IDLE_JOB_INVALID");
+  return bytes;
+}
+
+async function snapshotPalette(job: Job, signal?: AbortSignal) {
+  const bytes = await readSnapshot(job, "palette.gpl", signal);
+  try { return parseStartingPalette(bytes); }
+  catch { throw new IdleAnimationError("IDLE_JOB_INVALID"); }
 }
 
 async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<ReturnType<typeof preflight>>, services: Services, signal?: AbortSignal) {
-  const gamePreview = await checkedSnapshot(job, "game-frame.png", recipe.gameSha256, signal);
+  const gamePreview = await readSnapshot(job, "game-frame.png", signal);
+  const size = pngInfo(gamePreview);
+  if (size.width !== recipe.gameWidth || size.height !== recipe.gameHeight) throw new IdleAnimationError("IDLE_JOB_INVALID");
   const stage = await mkdtemp(join(job.path, ".result-"));
   try {
     const result = await (services.renderFrames ?? renderIdleAnimationFrames)({
@@ -210,7 +225,7 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
       frameDurationsMs: recipe.timing.durationsMs, loop: recipe.timing.loop,
       gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight, scale: recipe.scale, chromaKey: recipe.chromaKey,
       palette: recipe.paletteSha256
-        ? parseStartingPalette(await checkedSnapshot(job, "palette.gpl", recipe.paletteSha256, signal))
+        ? await snapshotPalette(job, signal)
         : undefined,
       gamePreview, signal,
     });
@@ -238,7 +253,8 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
 }
 
 async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: ArkConfig, services: Services, signal?: AbortSignal) {
-  const png = await checkedSnapshot(job, "first-frame.png", recipe.sha256, signal);
+  const png = await readSnapshot(job, "first-frame.png", signal);
+  pngInfo(png);
   const claim = join(job.path, "request.json");
   signal?.throwIfAborted();
   if (!await publishJobFile(job.mod, claim, jsonBytes({
@@ -246,7 +262,7 @@ async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: A
     model: config.models.video, ...idleVideoOptions(), prompt: recipe.prompt,
     ...(recipe.type && recipe.type !== "idle" ? { firstFrame: "first-frame.png" } :
       { firstFrame: "first-frame.png", lastFrame: "first-frame.png" }),
-    sha256: recipe.sha256,
+    sha256: checksum(png),
   }))) return;
 
   try {
@@ -411,7 +427,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       }
       trace.videoPath = portablePath(workspace, rawPath);
     }
-    if (!isIdleMp4(raw) || recipe.mode === "local" && recipe.sourceSha256 !== checksum(raw)) throw new IdleAnimationError("IDLE_SOURCE_INVALID");
+    if (!isIdleMp4(raw)) throw new IdleAnimationError("IDLE_SOURCE_INVALID");
     return await renderJob(job, recipe, raw, tools ?? await preflight(services, signal), services, signal);
   } catch (error) {
     if (error instanceof ArkVideoError || error instanceof AssetGenerationError) {

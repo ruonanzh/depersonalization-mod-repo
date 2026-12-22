@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import { posix, join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { es3Document } from "./es3-document";
+import { es3Document, indexedEs3 } from "./es3-document";
 import { parseCompatibleEs3, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME, roomRegistrations } from "./native-project";
 import { visitRecords } from "./native-references";
-import { editorTransliterates, loadPinyinTable, toPinYin } from "./pinyin";
+import { existingRoomFile } from "./existing-room";
 import { object } from "./room-design";
 
 type Pair = [module: string, ending: string];
@@ -70,8 +70,7 @@ function containingSequences(value: unknown, parents = new WeakMap<object, unkno
   return parents;
 }
 
-async function editRoute(root: string, paths: Set<string>, drafts: Map<string, Write>, pair: Pair, id: number, add: boolean,
-  managedDir?: string) {
+async function editRoute(root: string, paths: Set<string>, drafts: Map<string, Write>, pair: Pair, id: number, add: boolean) {
   const [moduleKey, endingKey] = pair;
   const modules = `${configDir}/GameModules/`;
   const owners: { directory: string; rooms: ReturnType<typeof roomRegistrations> }[] = [];
@@ -88,17 +87,17 @@ async function editRoute(root: string, paths: Set<string>, drafts: Map<string, W
     throw new Error(`PARTNER_ENDING_NOT_OWNED: Cannot locate one project ending for ${JSON.stringify(pair)}.`);
   const [{ directory, rooms }] = owners;
   const matches: EndingRoute[] = [];
-  const pinyin = await loadPinyinTable(managedDir);
+  const roomFile = existingRoomFile(join(root, directory), directory, moduleKey, paths);
   for (const [key, roomOwners] of rooms) {
     if (!roomOwners.has(moduleKey) && !roomOwners.has("")) continue;
-    const stem = editorTransliterates(key) ? (pinyin.ok ? toPinYin(pinyin.first, key) : undefined) : key;
-    const path = `${directory}/Room/${stem}.txt`;
-    if (!stem || !paths.has(path)) continue;
-    const file = join(root, path);
+    const filename = await roomFile(key);
+    if (!filename) continue;
+    const file = join(root, directory, "Room", filename);
     const prior = drafts.get(file);
     const previous = prior?.previous ?? await readFile(file);
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(prior?.bytes ?? previous);
-    const doc = es3Document(text, true);
+    const indexed = indexedEs3(prior?.bytes ?? previous);
+    if (!indexed) continue;
+    const { source: text, document: doc } = indexed;
     const parents = containingSequences(doc.data);
     visitRecords(doc.data, "", (action) => {
       if (typeOf(action) === clearType && action.EndingKey === endingKey)
@@ -154,7 +153,7 @@ async function editRoute(root: string, paths: Set<string>, drafts: Map<string, W
   drafts.set(file, { file, previous, bytes });
 }
 
-export async function planPartnerUnlocks(parent: string, paths: Set<string>, changes: ProfileFieldChange[], managedDir?: string) {
+export async function planPartnerUnlocks(parent: string, paths: Set<string>, changes: ProfileFieldChange[], _managedDir?: string) {
   const root = join(parent, PROJECT_NAME);
   const writes = new Map<string, Write>();
   const receipts: { field: string; after: string }[] = [];
@@ -205,8 +204,8 @@ export async function planPartnerUnlocks(parent: string, paths: Set<string>, cha
       const added = selected.filter(pair => !currentIds.includes(JSON.stringify(pair)));
       const ordered = current.filter((_, i) => selectedIds.has(currentIds[i])).concat(added);
       for (const pair of current.filter((_, i) => !selectedIds.has(currentIds[i])))
-        await editRoute(root, paths, writes, pair, id.value, false, managedDir);
-      for (const pair of added) await editRoute(root, paths, writes, pair, id.value, true, managedDir);
+        await editRoute(root, paths, writes, pair, id.value, false);
+      for (const pair of added) await editRoute(root, paths, writes, pair, id.value, true);
       after = JSON.stringify(ordered);
       const originalRows = object(doc.data.Data)?.value as Row | undefined;
       const kept = Array.isArray(originalRows?.EndingKeys) ? originalRows.EndingKeys.filter((_, i) => selectedIds.has(currentIds[i])) : [];

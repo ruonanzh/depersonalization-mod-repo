@@ -60,7 +60,12 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 复用原版已登记资源时，将搜索结果中的 `reference` 写入类型匹配的字段。无需提取或重新登记。先检查当前工程是否有同名资源。使用 DLC 或随包资源时，确认目标工程能读取该资源，并说明玩家需要的依赖。
 
-核对原版记录和实际引用时，用 `inspect_game_data`。调研游戏机制、API、代码实现或补丁位置时，先读 [game-inspector](../game-inspector/SKILL.md)。查询代码不表示游戏可以加载代码模组。
+核对原版记录和实际引用时，用 `inspect_game_data`。调研游戏机制、API、代码实现或补丁位置时，先读 [game-inspector](../game-inspector/SKILL.md)。
+
+- 查类型、成员、调用关系或已知方法的实现，用 `inspect_game_api`。
+- 跨文件搜索源码或查看匹配位置的上下文，用 `inspect_game_code`。
+
+查询代码不表示游戏可以加载代码模组。
 
 查模块或房间时，用 `inspect_game_data` 的 `samples` 列 `ModuleForm.txt` 路径。`query` 筛路径。要找某种字段、房间类型或动作，在 `Source` 加返回路径指向的模块内用 `grep`，再用 `read` 读命中附近的记录。模块样例来自原版 `GameModules/` 或游戏随包工程。
 
@@ -76,7 +81,13 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 查单条记录时，`search` 和 `record` 都传 `table` 和 `id`。查整张表时，传 `table`，不传 `id`。查全部原版表时，不传 `table` 和 `id`。对照返回的 `Path` 和行号区分同名字段。调用示例见[查找原版字段与引用](../../../docs/native-projects.md#查找原版字段与引用)。
 
-热更新版默认查 `HotfixBaseline/pc` 顶层游戏程序集。旧版 Mono 默认查 `Assembly-CSharp`。查热更新版的拼音转换时，可用 `inspect_game_api({"action":"members","target":"GameHelper","dll":"Project.Scripts.Runtime"})`。玩家限定程序集时，每次 API 查询都传指定的 `dll`，包括辅助搜索。用 references 或 derived 跨程序集核对定义时，`targetDll` 指定定义所在的单个程序集。依赖目录不扩大查询范围。只允许查一个程序集时，使用能限定范围的 API 查询。
+热更新版的 `inspect_game_api` 默认查 `HotfixBaseline/pc` 顶层游戏程序集。`inspect_game_code` 的源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 的两个工具都默认查 `Assembly-CSharp`。
+
+`inspect_game_code` 的 `search`、`type` 和 `body` 会按需建立缓存。无需先执行 `dump`。源码搜索没有命中时，核对缓存覆盖范围。
+
+玩家限定程序集时，使用 `inspect_game_api`。每次查询都传指定的 `dll`，包括辅助搜索。用 `references` 或 `derived` 跨程序集核对定义时，`targetDll` 指定定义所在的单个程序集。依赖目录不扩大查询范围。
+
+查热更新版的拼音转换时，可用 `inspect_game_api({"action":"members","target":"GameHelper","dll":"Project.Scripts.Runtime"})`。
 
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|

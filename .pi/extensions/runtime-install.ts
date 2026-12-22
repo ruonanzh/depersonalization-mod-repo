@@ -5,7 +5,7 @@ import { checkDotnet } from "../lib/dotnet";
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "install_runtime",
-    label: "Install Runtime",
+    label: "Runtime Recovery",
     description: "Check the inspection runtime and bundled probe again. Return recovery steps without downloading or installing software.",
     promptSnippet: "Get recovery steps for game inspection.",
     promptGuidelines: ["Use install_runtime when check_runtime reports a missing runtime or a damaged probe."],

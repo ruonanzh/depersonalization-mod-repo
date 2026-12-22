@@ -614,7 +614,7 @@ test("combat kinds route through the worker with typed references and conditiona
     assert.deepEqual(assetMatches.map(x => x.key),["sunset","linked"]);
     assert.equal(assetMatches[1].reference.ReferenceType,type);
     assert.ok(assetMatches[1].score < assetMatches[0].score);
-    assert.doesNotMatch((await query("zzzzzzz")).structuredContent.text,/NEXT:/);
+    assert.match((await query("zzzzzzz")).structuredContent.text, /NEXT: Try another name or resource key/);
   }
 });
 
@@ -712,7 +712,7 @@ test("image and magic NEXT instructions follow returned registrations, including
     const text = result.content[0].text;
     assert.equal(text.includes("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
     assert.equal(text.includes("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."), dlc);
-    assert.equal(text.includes("NEXT:"), base || dlc);
+    assert.equal(text.includes("NEXT: Try another name or resource key"), !base && !dlc);
     for (const row of result.structuredContent.assetMatches)
       assert.deepEqual(row.reference, {ReferenceType:1008, Key:row.key});
   }
@@ -764,7 +764,8 @@ test("asset extension reads character, room and item and reports a missing game 
   checkReturnedCounts(assetOnly, "0 records and 1 resources");
   assert.equal(assetOnly.structuredContent.assetMatches[0].key, "sample-spare");
   assert.doesNotMatch(JSON.stringify(assetOnly), /"preview(s)?"|image\/png|candidate sheet/);
-  for (const kind of ["room","character"]) assert.doesNotMatch((await query(kind)).content[0].text, /NEXT:/);
+  assert.doesNotMatch(assetOnly.content[0].text, /Try another name/);
+  for (const kind of ["room","character"]) assert.match((await query(kind)).content[0].text, /NEXT: Try another name or resource key/);
   f.put(join(project, "Texture/SceneTexture/station_bg.txt.rtview"), png);
   const layer = { name: "Backdrop", components: [{Config:{SpriteTexture:{ReferenceType:1021, Key:"station_bg"}}}] };
   f.put(join(project, "Config/Game/SceneTemplate/Interior.txt"), JSON.stringify({
@@ -782,8 +783,12 @@ test("asset extension reads character, room and item and reports a missing game 
   assert.equal(candidate.name, "Sample");
   const detail = await call("find-game-asset", f, { kind: "room", roomId: candidate.roomId });
   assert.equal(detail.structuredContent.stage, "detail");
+  assert.doesNotMatch(detail.content[0].text, /Try another name/);
   assert.equal(detail.structuredContent.roomStructure.nodes.some(n => n.node.endsWith("/Backdrop")), true);
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
+  const incomplete = await call("find-game-asset", f, { kind: "item", keywords: ["zzzzzz"] });
+  assert.match(incomplete.content[0].text, /^PARTIAL: Returned 0 records and 0 resources/);
+  assert.doesNotMatch(incomplete.content[0].text, /Try another name/);
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
   assert.ok(partial.includes("NEXT: Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."));

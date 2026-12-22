@@ -61,7 +61,17 @@ test("audio searches return typed references, conditional guidance and collision
   assert.match(sound.text, /NOTE: Multiple resources use the same ReferenceType and Key/);
   assert.match(sound.text, /Use ReferenceType 2 .*PlaySoundOption.Data.AudioReference/);
   assert.equal(sound.text.match(/original registered resource/g)?.length, 1);
-  assert.doesNotMatch((await query("sound", "absent")).text, /NEXT:|Multiple resources/);
+  assert.doesNotMatch(sound.text, /Try another name/);
+  assert.doesNotMatch((await query("sound", "absent")).text, /Multiple resources/);
+});
+
+test("complete empty searches suggest verified alternatives without asking the player", async t => {
+  const query = fixture(t);
+  for (const kind of ["sound", "magic", "room"]) {
+    const result = await query(kind, "absent");
+    assert.match(result.text, /NEXT: Try another name or resource key.*suggest a verified alternative/);
+    assert.doesNotMatch(result.text, /ask the player/i);
+  }
 });
 
 test("Spine guidance applies to clips but not unrelated animation records", async t => {

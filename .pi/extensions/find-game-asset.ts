@@ -127,6 +127,10 @@ export default function (pi: ExtensionAPI) {
       if ((result.shown ?? 0) < (total ?? definitionMatches ?? 0) || (result.resourceShown ?? 0) < (resourceMatches ?? 0))
         status += "\nNOTE: More matches exist. Narrow the keywords for more specific results.";
       const steps: string[] = [];
+      const emptySearch = roomSearch ? result.shown === 0
+        : kind !== "room" && result.shown === 0 && result.resourceShown === 0;
+      if (emptySearch && !partial && !result.partialSources?.length && !total && !definitionMatches && !resourceMatches)
+        steps.push("Try another name or resource key. If you cannot identify the requested resource, suggest a verified alternative.");
       if ((kind === "music" || kind === "sound") && result.resourceShown) {
         if (result.assetMatches?.some(row => row.ambiguous))
           status += "\nNOTE: Multiple resources use the same ReferenceType and Key. Check their paths and the target project's registrations before you select one.";

@@ -22,9 +22,11 @@ for (const [path, query, evidence] of [
 }
 
 test("creator distinguishes reference scan and definition assemblies", () => {
-  const line = guidance(".pi/skills/mod-creator/SKILL.md", /inspect_game_api.*`references`/);
-  assert.match(line, /`search`.*`members`.*`references`.*`decompile`.*`il`/);
-  assert.match(line, /`dll`[^。]*扫描.*`targetDll`[^。]*定义/);
+  const line = guidance(".pi/skills/mod-creator/SKILL.md", /inspect_game_api.*targetDll/);
+  const args = line.match(/inspect_game_api\((\{.*?\})\)/)?.[1];
+  assert.ok(args, "missing scoped example");
+  assert.deepEqual(JSON.parse(args), { action: "members", target: "GameHelper", dll: "Project.Scripts.Runtime" });
+  assert.match(line, /限定程序集.*`dll`.*辅助搜索.*`targetDll`[^。]*定义.*依赖目录不扩大查询范围/);
 });
 
 test("updated game API lookup starts with symbol discovery", () => {

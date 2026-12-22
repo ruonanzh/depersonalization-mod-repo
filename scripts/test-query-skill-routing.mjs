@@ -9,7 +9,27 @@ function skill(name) {
 test("creator separates asset discovery, record checks and runtime behavior", () => {
   const research = skill("mod-creator").split("### 查资料")[1].split("查模块或房间时")[0];
   assert.match(research, /已安装 DLC.*现有资源.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
-  assert.match(research, /原版记录和实际引用.*`inspect_game_data`.*读取或使用.*`inspect_game_api`/);
+  assert.match(research, /原版记录和实际引用.*`inspect_game_data`.*先读.*game-inspector\/SKILL\.md/);
+});
+
+test("workspace map and creator point to the same vendored skill", () => {
+  for (const path of ["AGENTS.md", ".pi/skills/mod-creator/SKILL.md"]) {
+    const url = new URL("../" + path, import.meta.url);
+    const link = readFileSync(url, "utf8").match(/\[game-inspector\]\(([^)]+)\)/);
+    assert.ok(link, path);
+    assert.equal(new URL(link[1], url).href, new URL("../.pi/skills/game-inspector/SKILL.md", import.meta.url).href);
+  }
+  const inspector = skill("game-inspector");
+  for (const action of ["search", "members", "references", "decompile", "il", "callees", "derived"]) {
+    assert.ok(inspector.includes(action), action);
+  }
+});
+
+test("setup checks the bundled runtime and probe without SDK installation", () => {
+  const setup = skill("setup-workspace");
+  assert.match(setup, /`check_runtime`.*运行时.*探针/);
+  assert.match(setup, /`install_runtime`.*修复.*不下载/);
+  assert.doesNotMatch(setup, /runtime\.dotnet|SDK [0-9]|编译并运行/);
 });
 
 for (const name of ["room-design", "room-art-design"]) {

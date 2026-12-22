@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveDotnet } from "./dotnet.ts";
-import { ensureProbe } from "./probe.ts";
+import { invalidProbeFile, probeDll } from "../../vendor/csharp-game-inspector/lib/probe.ts";
+import { managedAliases } from "./inspector-sources.ts";
 import { runAsync } from "./proc.ts";
 
 // Preverified GameHelper implementations (27439983, 27502592) also work without
@@ -24,17 +25,18 @@ export async function verifiedPinyinRules(dir: string): Promise<boolean> {
     if (verified.has(before)) return true;
     const root = fileURLToPath(new URL("../../", import.meta.url));
     const dotnet = resolveDotnet(root);
-    const major = Number((await runAsync(dotnet, ["--version"])).stdout.split(".")[0]);
-    if (!Number.isInteger(major) || major < 8) return false;
-    const probe = await ensureProbe(dotnet, join(root, "tools", "api-probe"), major);
+    if (invalidProbeFile(root)) return false;
+    const probe = probeDll(root);
+    const managed = managedAliases(dir);
+    if (await fingerprint(join(managed, "Project.Scripts.Runtime.dll")) !== before) return false;
     const rules = createHash("sha256");
     for (const member of ["CheckStrExitCN", "ToPinYin", "ConvertChineseCharactersToPinYin"]) {
-      const { stdout } = await runAsync(dotnet, [probe, "--managed", dir, "--dll", "Project.Scripts.Runtime",
+      const { stdout } = await runAsync(dotnet, [probe, "--managed", managed, "--dll", "Project.Scripts.Runtime",
         "--action", "il", "--target", "GameHelper", "--member", member]);
-      // Exclude location comments (RVA changes when other methods move).
-      rules.update(stdout.replaceAll("\r", "").replace(/^[ \t]*\/\/.*$/gm, "").trim());
+      // Exclude assembly headers and location comments (RVA and file aliases can change).
+      rules.update(stdout.replaceAll("\r", "").replace(/^## .*$/gm, "").replace(/^[ \t]*\/\/.*$/gm, "").trim());
     }
-    if (rules.digest("hex") !== "c469a193fb2763a3ecf41370e36476e60552d9b3a748fd896daf7e7694b7381c"
+    if (rules.digest("hex") !== "852d0ee3850fd07c3c8c42add2aeacecafcdf9479321bf4db79a725f20044886"
         || await fingerprint(file) !== before) return false;
     verified.add(before);
     return true;

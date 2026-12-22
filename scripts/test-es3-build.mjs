@@ -137,48 +137,31 @@ test("updated assemblies check migrated slots by current field and type metadata
   inspect();
   assert.deepEqual(issues[1], [false, ".Data.value.Check"]);
 });
-test("cold probe outside PATH reads current field types and invalidates changed runtime metadata", async t => {
-  const { execFileSync } = await import("node:child_process");
-  const { cpSync, symlinkSync } = await import("node:fs");
+test("bundled metadata helper reads field types and invalidates changed runtime metadata outside PATH", async t => {
+  const { cpSync } = await import("node:fs");
   const { runtimeHierarchy } = await jiti.import("../.pi/lib/runtime-hierarchy.ts");
-  let major;
-  try { major = parseInt(execFileSync("dotnet", ["--version"], { encoding: "utf8" }), 10); } catch {}
-  if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
-  const root = mkdtempSync(join(tmpdir(), "dp-runtime-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dotnet = execFileSync(process.platform === "win32" ? "where.exe" : "which", ["dotnet"], { encoding: "utf8" }).trim().split(/\r?\n/)[0];
-  const bin = process.platform === "win32" ? "dotnet.exe" : "dotnet";
-  const userSdk = join(root, ".dotnet", bin);
-  const home = process.platform === "win32" ? "USERPROFILE" : "HOME";
-  const originalHome = process.env[home];
-  const cliHome = process.env.DOTNET_CLI_HOME;
-  process.env.DOTNET_CLI_HOME = join(root, "cli-home");
+  const { resolveRuntime } = await import("../.pi/lib/dotnet.ts");
+  const root = resolve(import.meta.dirname, "..");
+  const runtime = resolveRuntime(root);
+  if (!runtime) return t.skip("requires .NET Runtime 10+");
+  const dir = mkdtempSync(join(tmpdir(), "dp-runtime-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = process.env.PI_DESKTOP_DOTNET, path = process.env.PATH;
   t.after(() => {
-    if (cliHome === undefined) delete process.env.DOTNET_CLI_HOME;
-    else process.env.DOTNET_CLI_HOME = cliHome;
-    if (originalHome === undefined) delete process.env[home];
-    else process.env[home] = originalHome;
+    if (old === undefined) delete process.env.PI_DESKTOP_DOTNET;
+    else process.env.PI_DESKTOP_DOTNET = old;
+    process.env.PATH = path;
   });
-  const { dirname } = await import("node:path");
-  symlinkSync(dirname(dotnet), join(root, ".dotnet"), process.platform === "win32" ? "junction" : "dir");
-  process.env[home] = root;
-  writeFileSync(join(root, ".gamer-agent.local.json"), JSON.stringify({ runtime: { dotnet: userSdk, dotnetVersion: major + ".0.0" } }));
-  const originalPath = process.env.PATH;
-  t.after(() => { process.env.PATH = originalPath; });
-  process.env.PATH = root;
-  const probe = join(root, "tools", "api-probe");
-  cpSync(new URL("../tools/api-probe", import.meta.url), probe, { recursive: true, filter: p => !/[\\/](bin|obj)$/.test(p) });
-  const dir = join(root, "fixture");
-  mkdirSync(dir);
-  const framework = "net" + major + ".0";
-  writeFileSync(join(dir, "Fixture.csproj"), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>' + framework + '</TargetFramework></PropertyGroup></Project>');
-  for (const base of ["BaseBuffOption", "BaseBuffCheck"]) {
-    writeFileSync(join(dir, "Types.cs"), "namespace MOD; public class " + base + " {} public class Option : " + base + " { public " + base + " Child; }");
-    execFileSync(dotnet, ["build", dir, "-c", "Release", "-p:RestoreSources=" + join(probe, "lib")], { cwd: dir });
-    cpSync(join(dir, "bin", "Release", framework, "Fixture.dll"), join(dir, "Project.Scripts.Runtime.dll.bytes"));
-    const rows = runtimeHierarchy(dir, root);
-    assert.equal(rows?.get("MOD.Option"), "MOD." + base);
-    assert.equal(rows?.get("#MOD.Option.Child"), "MOD." + base);
-    assert.equal(rows, runtimeHierarchy(dir, root));
-  }
+  process.env.PI_DESKTOP_DOTNET = runtime.path;
+  process.env.PATH = dir;
+  const file = join(dir, "Project.Scripts.Runtime.dll.bytes");
+  cpSync(join(root, "tools/api-probe/api-probe.dll"), file);
+  const rows = runtimeHierarchy(dir, root);
+  assert.equal(rows?.get("ApiProbe"), "System.Object");
+  assert.equal(rows.get("#ApiProbe.FrameworkDllPrefixes"), "System.String[]");
+  assert.equal(rows, runtimeHierarchy(dir, root));
+  cpSync(join(root, "tools/dp-metadata/dp-metadata.dll"), file);
+  const changed = runtimeHierarchy(dir, root);
+  assert.equal(changed?.get("DpMetadata"), "System.Object");
+  assert.equal(changed.has("ApiProbe"), false);
 });

@@ -6,3 +6,5 @@ tools/api-probe/bin/
 tools/api-probe/obj/
 node_modules/
 .DS_Store
+tools/dp-metadata/bin/
+tools/dp-metadata/obj/

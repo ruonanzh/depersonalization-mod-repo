@@ -11,7 +11,8 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias
 for (const [name, selector, summary, guidance] of [
   ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i, /music or sound.*animation.*Spine clips/]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
-  ["inspect_game_api", "action", /without executing game code/, [/reflection.*indirect calls/, /numeric next_offset.*Next page hint/, /one assembly/, /Scope summary/, /PARTIAL/]],
+  ["inspect_game_api", "action", /without running game code/, [/reflection.*indirect calls/, /next_offset.*exact dll/, /one assembly/, /game-inspector/, /PARTIAL/]],
+  ["inspect_game_code", "action", /decompiled game source/, [/single assembly/, /coverage.*next_offset/]],
 ]) {
   let tool;
   const mod = await jiti.import(join(root, ".pi/extensions", name.replaceAll("_", "-") + ".ts"));
@@ -21,7 +22,8 @@ for (const [name, selector, summary, guidance] of [
     assert.deepEqual(tool.parameters.required, [selector]);
     for (const [key, schema] of Object.entries(tool.parameters.properties)) {
       assert.match(schema.description, /^[ -~]+$/, key);
-      assert.match(schema.description, key === selector ? /^(?!Optional\.)\S/ : /^Optional\. \S/, key);
+      const conditional = ["inspect_game_api", "inspect_game_code"].includes(name) && ["target", "member"].includes(key);
+      assert.match(schema.description, key === selector || conditional ? /^(?!Optional\.)\S/ : /^Optional\. \S/, key);
     }
   });
 
@@ -34,9 +36,13 @@ for (const [name, selector, summary, guidance] of [
       assert.match(fields.query.description, /For search, supply exactly one of query and field/);
       assert.match(fields.field.description, /For search only, mutually exclusive with query/);
       assert.match(fields.value.description, /Requires field/);
+    } else if (name === "inspect_game_api") {
+      assert.match(fields.targetDll.description, /references and derived.*one exact assembly.*defines/);
+      assert.match(fields.dll.description, /Hotfix.*Mono/);
+      assert.match(fields.target.description, /search and strings.*do not pass target/);
     } else {
-      assert.match(fields.targetDll.description, /For references only\. One exact DLL name defining the target member/);
-      assert.match(fields.targetDll.description, /dll parameter selects the assemblies to scan/);
+      assert.match(fields.assemblies.description, /dump only.*does not restrict/i);
+      assert.match(fields.context.description, /search only.*0 to 50/i);
     }
   });
 

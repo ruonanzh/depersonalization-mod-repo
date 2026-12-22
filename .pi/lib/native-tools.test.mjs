@@ -16,7 +16,7 @@ const jiti = require("jiti").createJiti(import.meta.url, {
 
 const files = [
   "try-set-game-dir", "set-game-dir", "check-game-paths", "runtime-check",
-  "runtime-install", "inspect-game-data", "inspect-game-api", "find-game-asset", "preview-mod-room", "copy-room-to-mod", "edit-mod-room",
+  "runtime-install", "inspect-game-data", "inspect-game-api", "inspect-game-code", "find-game-asset", "preview-mod-room", "copy-room-to-mod", "edit-mod-room",
 ];
 
 async function loadTool(file) {
@@ -71,7 +71,7 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   const tools = await Promise.all(files.map(loadTool));
   assert.deepEqual(tools.map(({ name }) => name), [
     "try_set_game_dir", "set_game_dir", "check_game_paths", "check_runtime",
-    "install_runtime", "inspect_game_data", "inspect_game_api", "find_game_asset", "preview_mod_room", "copy_room_to_mod", "edit_mod_room",
+    "install_runtime", "inspect_game_data", "inspect_game_api", "inspect_game_code", "find_game_asset", "preview_mod_room", "copy_room_to_mod", "edit_mod_room",
   ]);
   assert.deepEqual(Object.keys(tools[0].parameters.properties), []);
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
@@ -250,92 +250,43 @@ test("inspection requires a recorded game directory", async (t) => {
   assert.equal(existsSync(f.stateFile), false);
 });
 
-test("SDK runtime tools work without a game and preserve locally recorded paths", async (t) => {
+test("runtime tools prefer the bundled runtime and never build or change state", async t => {
   const f = fixture(t, false);
-  const bin = join(f.cwd, process.platform === "win32" ? "dotnet.exe" : "dotnet");
-  f.put(bin, "");
-  const old = process.env.PATH;
-  t.after(() => { process.env.PATH = old; });
-  process.env.PATH = f.cwd;
-  const check = await loadTool("runtime-check");
-  const install = await loadTool("runtime-install");
-  let version;
+  const saved = process.env.PI_DESKTOP_DOTNET;
+  t.after(() => { if (saved === undefined) delete process.env.PI_DESKTOP_DOTNET; else process.env.PI_DESKTOP_DOTNET = saved; });
+  const exe = join(f.cwd, "bundled", process.platform === "win32" ? "dotnet.exe" : "dotnet");
+  f.put(exe, "");
+  process.env.PI_DESKTOP_DOTNET = exe;
+  f.put(f.stateFile, JSON.stringify({ runtime: { dotnet: join(f.cwd, "untrusted") } }));
+  const before = readFileSync(f.stateFile);
   const cp = require("node:child_process");
   const { syncBuiltinESMExports } = require("node:module");
-  t.mock.method(require("node:os"), "homedir", () => f.cwd);
-  const userBin = join(f.cwd, ".dotnet", process.platform === "win32" ? "dotnet.exe" : "dotnet");
-  const probes = [];
-  t.mock.method(cp, "execFileSync", (exe, args) => {
-    probes.push(exe);
-    if (exe === userBin) return "10.0.100";
-    if (exe.toLowerCase() !== bin.toLowerCase() || !version || args[0] !== "--version") throw Error("no SDK");
-    return version;
+  t.mock.method(cp, "execFileSync", (file, args) => {
+    assert.deepEqual(args, ["--list-runtimes"]);
+    return file === exe ? "Microsoft.NETCore.App 10.0.16 [bundled]" : "";
   });
-  let failAt;
-  const broken = new Set();
-  t.mock.method(cp, "execFile", (exe, args, options, done) => {
-    try {
-      if (args[0] === "--version") return done(null, cp.execFileSync(exe, args), "");
-      const stage = args[0] === "build" ? "build" : "run";
-      if (broken.has(exe) || stage === failAt) throw Error(stage + " failed");
-      if (stage === "build") {
-        const major = exe === userBin ? 10 : parseInt(version, 10);
-        assert.ok(args.includes("-p:ApiProbeTargetFramework=net" + major + ".0"));
-        return done(null, "", "");
-      }
-      assert.equal(args.at(2), dirname(args[0]));
-      done(null, "TYPE  ApiProbe", "");
-    } catch (e) { done(e, "", e.message); }
+  let broken = false;
+  t.mock.method(cp, "execFile", (file, args, options, done) => {
+    assert.equal(file, exe);
+    assert.equal(args[0], join(root, "tools/api-probe/api-probe.dll"));
+    done(null, broken ? "" : "TYPE  ApiProbe", "");
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  const run = tool => tool.execute("test", {}, undefined, undefined, { cwd: f.cwd });
-  for (version of [undefined, "7.0.403"]) {
-    assert.match((await run(check)).content[0].text, /^FAIL:.*\nNEXT:.*install_runtime/);
-    const instructions = (await run(install)).content[0].text;
-    assert.match(instructions, /^FAIL:.*No installation has been performed/);
-    assert.match(instructions, /SDK 10 LTS/);
-    assert.match(instructions, /-channel 10\.0/i);
-    if (process.platform === "win32") assert.match(instructions, /Microsoft\.DotNet\.SDK\.10/);
-    assert.equal(existsSync(f.stateFile), false);
+  for (const name of ["runtime-check", "runtime-install"]) {
+    const tool = await loadTool(name);
+    const run = async cwd => (await tool.execute("test", {}, undefined, undefined, { cwd })).content[0].text;
+    broken = false;
+    assert.match(await run(root), /^PASS: .NET runtime 10\.0\.16/);
+    assert.match(await run(f.cwd), /probe is missing or invalid/);
+    broken = true;
+    assert.match(await run(root), /probe could not start/);
   }
-  version = "9.0.202";
-  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir, runtime: { keep: 42 } }));
-  const before = readFileSync(f.stateFile);
-  assert.equal((await run(install)).details.ok, true);
-  assert.deepEqual(readFileSync(f.stateFile), before);
-  assert.equal((await run(check)).details.ok, true);
-  const state = JSON.parse(readFileSync(f.stateFile));
-  assert.equal(state.runtime.dotnet.toLowerCase(), bin.toLowerCase());
-  assert.equal(state.runtime.dotnetVersion, version);
   const { resolveDotnet } = await import("./dotnet.ts");
-  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
-  const arbitrary = join(f.cwd, "other.exe");
-  f.put(arbitrary, "");
-  f.put(f.stateFile, JSON.stringify({ runtime: { dotnet: arbitrary } }));
-  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
-  assert.ok(!probes.includes(arbitrary));
-  const prior = readFileSync(f.stateFile);
-  for (failAt of ["build", "run"]) {
-    const checked = await run(check);
-    assert.equal(checked.details.ok, false);
-    assert.match(checked.content[0].text, new RegExp("could not " + failAt + " api-probe"));
-    assert.equal((await run(install)).content[0].text, checked.content[0].text);
-    assert.deepEqual(readFileSync(f.stateFile), prior);
-  }
-  failAt = undefined;
-  f.put(userBin, "");
-  broken.add(userBin);
-  version = "8.0.410";
-  assert.match((await run(install)).content[0].text, /PASS: .*8\.0\.410/);
-  assert.equal((await run(check)).details.runtime.dotnet, state.runtime.dotnet);
-  broken.clear();
-  assert.equal((await run(check)).details.runtime.dotnet, userBin);
-  assert.equal(resolveDotnet(f.cwd), userBin);
-  rmSync(userBin);
-  assert.equal(resolveDotnet(f.cwd), state.runtime.dotnet);
-  assert.equal(state.runtime.keep, 42);
-  assert.equal(state.gameDir, f.gameDir);
+  assert.equal(resolveDotnet(f.cwd), exe);
+  rmSync(exe);
+  assert.throws(() => resolveDotnet(f.cwd), /No compatible/);
+  assert.deepEqual(readFileSync(f.stateFile), before);
 });
 
 test("Workshop tracks subscription and confirmed install independently", async (t) => {
@@ -514,30 +465,26 @@ test("read-only data index finds tables, raw records, resource keys, and sample 
 });
 
 test("inspect API distinguishes misses, partial coverage, unavailable DLLs and probe errors", async t => {
-  const { runAsync } = await jiti.import(join(root, ".pi", "lib", "proc.ts"));
-  const { stdout } = await runAsync("dotnet", ["--version"]).catch(() => ({ stdout: "" }));
-  const major = parseInt(stdout, 10);
-  if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
   const f = fixture(t);
   await call("set-game-dir", f, { path: f.gameDir });
   const dir = join(f.cwd, "tools", "api-probe");
   cpSync(join(root, "tools", "api-probe"), dir, { recursive: true, filter: path => !/[\\/](?:bin|obj)$/.test(path) });
+  const revision = "vendor/csharp-game-inspector/revision.json";
+  cpSync(join(root, revision), join(f.cwd, revision));
   const checked = await call("runtime-check", f, {});
-  assert.match(checked.content[0].text, /^PASS: .*built and ran api-probe/);
-  const configPath = join(dir, "bin", "Release", "net" + parseInt(checked.details.runtime.dotnetVersion, 10) + ".0", "api-probe.runtimeconfig.json");
-  assert.equal(JSON.parse(readFileSync(configPath)).runtimeOptions.rollForward, "Major");
+  assert.match(checked.content[0].text, /^PASS: .*ran the bundled inspection probe/);
   assert.equal((await call("runtime-install", f, {})).details.ok, true);
   const inspect = async args => (await call("inspect-game-api", f, { action: "search", target: "ApiProbe", ...args })).content[0].text;
   await assert.rejects(inspect({ action: "members", target: "" }), /MISSING_API_TARGET/);
-  assert.match(await inspect({ dll: "Missing" }), /^FAIL:.*Missing.*\nNEXT:/);
-  cpSync(join(dirname(configPath), "api-probe.dll"), f.marker);
+  assert.match(await inspect({ dll: "Missing" }), /^FAIL:[\s\S]*Missing[\s\S]*NEXT:/);
+  cpSync(join(dir, "api-probe.dll"), f.marker);
   const refs = options => inspect({action:"references",member:"Main",...options});
-  assert.match(await refs({}), /^PASS: No static references found[\s\S]*Zero static references/);
-  assert.match(await refs({member:"Search",access:"call",targetDll:"Assembly-CSharp"}), /CALL .*RunOne.*count=/);
-  assert.match(await refs({member:"MissingMethod"}), /^WARN: Target member not found[\s\S]*NEXT:/);
-  await assert.rejects(refs({access:"write"}), /INVALID_API_ACCESS/);
+  assert.match(await refs({}), /^PASS:[\s\S]*"sites_returned":0/);
+  assert.match(await refs({member:"Search",access:"call",targetDll:"Assembly-CSharp"}), /CALL .*RunOne/);
+  assert.match(await refs({member:"MissingMethod"}), /^WARN:.*MissingMethod.*not found/);
+  await assert.rejects(refs({access:"write"}), /INVALID_ARGS: access/);
   assert.match(await inspect({ target: "MissingType" }), /^PASS:[\s\S]*0 match/);
-  assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*# Page: returned=0, total=[1-9]\d*, offset=9999, next_offset=none/);
+  assert.match(await inspect({ offset: 9999 }), /^PASS:[\s\S]*# Page: .*"returned":0.*"offset":9999.*"next_offset":null.*"total":[1-9]/);
   assert.match(await inspect({ action: "members", target: "MissingType" }), /^WARN:[\s\S]*MissingType/);
   assert.match(await inspect({ action: "il", member: "MissingMethod" }), /^WARN:[\s\S]*MissingMethod/);
   f.put(join(dirname(f.marker), "Broken.dll"), "invalid");
@@ -552,11 +499,11 @@ test("inspect API distinguishes misses, partial coverage, unavailable DLLs and p
   const baseline = join(pc, "Project.Scripts.Runtime.dll.bytes");
   renameSync(f.marker, baseline);
   for (const dll of [undefined, "Project.Scripts.Runtime", "Project.Scripts.Runtime.dll", "Project.*", baseline]) {
-    assert.match(await inspect({ dll }), /^PASS:[\s\S]*HotfixBaseline[\s\S]*Project\.Scripts\.Runtime\.dll\.bytes[\s\S]*ApiProbe/);
+    assert.match(await inspect({ dll }), /^PASS:[\s\S]*Project\.Scripts\.Runtime[\s\S]*ApiProbe[\s\S]*Source: .*HotfixBaseline/);
   }
   assert.match(await inspect({ dll: "Project.Scripts.Runtime,Missing" }), /^PARTIAL:[\s\S]*ApiProbe[\s\S]*NEXT:/);
   renameSync(baseline, f.marker);
-  assert.match(await inspect({}), /^PASS: inspected Assembly-CSharp /);
+  assert.match(await inspect({}), /^PASS:[\s\S]*Assembly-CSharp/);
 });
 
 test("macOS bundle layout and Steam manifest discovery use local evidence", async (t) => {
@@ -602,12 +549,14 @@ test("optional live Steam and managed API verification", { skip: process.env.DEP
   assert.match(data.content[0].text, /Model_Custom_000/);
   t.diagnostic("Verified Model_Custom_000 in " + data.details.file);
   cpSync(join(root, "tools", "api-probe"), join(f.cwd, "tools", "api-probe"), { recursive: true, filter: (path) => !/[\\/](?:bin|obj)$/.test(path) });
+  const revision = "vendor/csharp-game-inspector/revision.json";
+  cpSync(join(root, revision), join(f.cwd, revision));
   const tool = await loadTool("inspect-game-api");
   const probe = await tool.execute("test", { action: "members", target: "CreatorProjectManager", limit: 30 }, undefined, undefined, { cwd: f.cwd });
-  assert.equal(probe.details.ok, true, probe.content[0].text);
+  assert.equal(probe.structuredContent.status, "PASS", probe.content[0].text);
   assert.match(probe.content[0].text, /CreatorProjectManager/);
   const method = await tool.execute("test", { action: "decompile", target: "CreatorProjectManager", member: "OpenProject", limit: 50 }, undefined, undefined, { cwd: f.cwd });
-  assert.equal(method.details.ok, true, method.content[0].text);
+  assert.equal(method.structuredContent.status, "PASS", method.content[0].text);
   assert.match(method.content[0].text, /OpenProject/);
   t.diagnostic("Verified members of CreatorProjectManager and decompiled OpenProject.");
   const api = async args => (await tool.execute("test", args, undefined, undefined, { cwd: f.cwd })).content[0].text;

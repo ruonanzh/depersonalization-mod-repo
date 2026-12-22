@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("API search and members preserve generic arguments, overloads, parameter directions and accessor shape", t => {
+test("API search and members preserve generic arguments, overloads, parameter directions and accessor shape", async t => {
   let major;
   try { major = parseInt(execFileSync("dotnet", ["--version"], { encoding: "utf8" }), 10); } catch {}
   if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
@@ -27,14 +27,23 @@ test("API search and members preserve generic arguments, overloads, parameter di
     "}",
   ].join("\n"));
   const dotnet = (...args) => execFileSync("dotnet", args, {cwd, encoding:"utf8"});
-  for (const project of [dir, fixture])
-    dotnet("build",project,"-c","Release","-p:ApiProbeTargetFramework="+framework,"-p:RestoreSources="+join(dir,"lib"));
-  const inspect = (action,target) => dotnet(join(dir,"bin/Release",framework,"api-probe.dll"),
-    "--managed",join(fixture,"bin/Release",framework),"--dll","Example","--action",action,...(target ? ["--target",target] : []));
-  const search = inspect("search",""), members = inspect("members","Sample.Panel");
-  assert.match(search, /FIELD System.Int32 Sample.Panel.Total/);
-  assert.match(search, /PROPERTY System.String Sample.Panel.Label \{ get; set; \}/);
-  assert.match(search, /PROPERTY System.String Sample.Panel.Caption \{ get; \}/);
+  dotnet("build",fixture,"-c","Release","-p:RestoreSources="+dir);
+  const inspect = (action,target) => execFileSync(process.env.PI_DESKTOP_DOTNET || "dotnet", [join(dir,"api-probe.dll"),
+    "--managed",join(fixture,"bin/Release",framework),"--dll","Example","--action",action,...(target ? ["--target",target] : [])], { encoding: "utf8" });
+
+  const { restoreAccessors } = await import("../.pi/lib/property-access.ts");
+  async function signatures(action, target) {
+    const result = { stdout: inspect(action,target), stderr: '# query-rows [{"kind":"property","signature":"property System.String Sample.Panel.Label"}]' };
+    await restoreAccessors(result, ["--action",action,"--dll",join(fixture,"bin/Release",framework,"Example.dll")], join(import.meta.dirname,".."));
+    assert.match(result.stderr, /Sample.Panel.Label \{ get; set; \}/);
+    return result.stdout;
+  }
+  const search = await signatures("search",""), members = await signatures("members","Sample.Panel");
+  assert.match(search, /  field System.Int32 Sample.Panel.Total/);
+  for (const text of [search, members]) {
+    assert.match(text, /  property System.String Sample.Panel.Label \{ get; set; \}/);
+    assert.match(text, /  property System.String Sample.Panel.Caption \{ get; \}/);
+  }
   for (const result of [search, members]) {
     assert.match(result, /System.Collections.Generic.Dictionary<System.String, System.Collections.Generic.List<T\[\]>> (Sample.Panel.)?Convert<T>\(ref System.Int32 count, out T item, in System.Single value\)/);
     assert.match(result, /System.Void (Sample.Panel.)?Convert\(System.Int16\[,] values\)/);

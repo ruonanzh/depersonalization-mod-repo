@@ -5,19 +5,36 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { createRequire } from "node:module";
+import { resolveRuntime } from "../.pi/lib/dotnet.ts";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test("references analyzes fixture assemblies without executing them", async t => {
+  if (!resolveRuntime(root)) return t.skip("requires .NET Runtime 10+");
   let major;
   try { major = parseInt(execFileSync("dotnet", ["--version"], { encoding: "utf8" }), 10); } catch {}
   if (!(major >= 8)) return t.skip("requires .NET SDK 8+");
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "dp-references-")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const tfm = "net" + major + ".0";
-  const probeDir = join(cwd, "probe"), managed = join(cwd, "Managed");
-  cpSync(join(root, "tools/api-probe"), probeDir, { recursive: true, filter: p => !/[\\/](bin|obj)$/.test(p) });
-  mkdirSync(managed);
+  const gameDir = join(cwd, "Depersonalization");
+  const data = join(gameDir, "Depersonalization-Release_Data");
+  const managed = join(data, "Managed");
+  const assets = join(data, "StreamingAssets");
+  mkdirSync(managed, { recursive: true });
+  mkdirSync(join(assets, "Game"), { recursive: true });
+  writeFileSync(join(gameDir, "Depersonalization-Release.exe"), "");
+  writeFileSync(join(managed, "Assembly-CSharp.dll"), "");
+  writeFileSync(join(cwd, ".gamer-agent.local.json"), JSON.stringify({gameDir}));
+  cpSync(join(root, "mod-repo.json"), join(cwd, "mod-repo.json"));
+  cpSync(join(root, "vendor/csharp-game-inspector/revision.json"), join(cwd, "vendor/csharp-game-inspector/revision.json"));
+  cpSync(join(root, "tools/api-probe"), join(cwd, "tools/api-probe"), { recursive:true, filter: p => !/[\\/](bin|obj)$/.test(p) });
+  const require = createRequire(join(process.env.PI_DESKTOP_DIR ?? join(root, "../pi-desktop"), "package.json"));
+  const jiti = require("jiti").createJiti(import.meta.url, { alias: { typebox: require.resolve("typebox") } });
+  const extension = await jiti.import(join(root, ".pi/extensions/inspect-game-api.ts"));
+  let tool;
+  extension.default({ registerTool(definition) { tool = definition; } });
   function fixture(name, source, refs = "") {
     const dir = join(cwd, name);
     mkdirSync(dir);
@@ -65,109 +82,106 @@ test("references analyzes fixture assemblies without executing them", async t =>
       public Func<int> Lambda() => () => Target.Iteration;
       public async Task Later(Target t) { await Task.Yield(); t.Counter = 3; }
     }`, '<ProjectReference Include="../Library/Library.csproj" />');
-  for (const project of [probeDir, join(cwd, "Client")]) {
-    const build = spawnSync("dotnet", ["build", project, "-c", "Release", "-p:ApiProbeTargetFramework=" + tfm,
+  {
+    const project = join(cwd, "Client");
+    const build = spawnSync("dotnet", ["build", project, "-c", "Release", "-p:RestoreSources=" + cwd,
       "-p:NuGetAudit=false", "-v:q"], { cwd, encoding: "utf8" });
     assert.equal(build.status, 0, build.stdout + build.stderr);
   }
   for (const name of ["Library", "Client"])
     cpSync(join(cwd, "Client/bin/Release", tfm, name + ".dll"), join(managed, name + ".dll"));
-  const probe = join(probeDir, "bin/Release", tfm, "api-probe.dll");
-  function run(member, { target = "Sample.Target", dll = "Client", targetDll = "Library", access, extra = [], code = 0 } = {}) {
-    const args = [probe, "--managed", managed, "--dll", dll, "--action", "references",
-      "--target", target, "--result-codes", "detailed", ...extra];
-    if (member) args.push("--member", member);
-    if (targetDll) args.push("--target-dll", targetDll);
-    if (access) args.push("--access", access);
-    const res = spawnSync("dotnet", args, { cwd, encoding: "utf8" });
-    const text = res.stdout + res.stderr;
-    assert.equal(res.status, code, text);
-    return text;
+  async function run(member, options = {}) {
+    const args = { action:"references", member, target:"Sample.Target", dll:"Client", targetDll:"Library", ...options };
+    if (!args.targetDll) delete args.targetDll;
+    const result = await tool.execute("test", args, undefined, undefined, { cwd });
+    const value = result.structuredContent;
+    const text = result.content[0].text;
+    assert.ok(value, text);
+    if (value.page) assert.deepEqual(value.page, JSON.parse(text.match(/^# Page: (.*)$/m)[1]));
+    return { ...value, text };
   }
-
-  await t.test("caller signatures include return type and parameter names in declaration order", () => {
-    assert.match(run("Frequent"), /WRITE System\.Int32 Sample\.Consumer\.Many\(Sample\.Target target, System\.Int32 value\) count=17 /);
+  await t.test("caller signatures and all 17 ordered IL offsets for one group", async () => {
+    const { rows, page } = await run("Frequent", { limit:1 });
+    assert.equal(rows[0].caller, "System.Int32 Sample.Consumer.Many(Sample.Target target, System.Int32 value)");
+    assert.equal(rows[0].kind, "WRITE");
+    assert.equal(page.returned, 1);
+    assert.equal(page.sites_returned, 17);
+    const positions = rows[0].ilOffsets;
+    assert.equal(positions.length, 17);
+    assert.deepEqual(positions, [...new Set(positions)].sort((a,b) => a-b));
   });
-  await t.test("one group reports all 17 distinct IL positions in order", () => {
-    const text = run("Frequent", { extra: ["--limit", "1"] });
-    assert.match(text, /groups_returned=1, sites_returned=17 /);
-    const positions = text.match(/IL_[0-9A-F]+/g);
-    assert.equal(positions.length, 17, text);
-    assert.deepEqual(positions, [...new Set(positions)].sort());
-    assert.match(text, /count=17 IL_[0-9A-F]+(?:,IL_[0-9A-F]+){16} -> /);
+  await t.test("generic declaring types accept the name shown by search", async () => {
+    assert.match((await run("Value", { target:"Sample.Box", access:"read" })).text, /READ .*Consumer\.Unbox/);
   });
-  await t.test("generic declaring types accept the full name shown by search", () => {
-    assert.match(run("Value", { target:"Sample.Box", access:"read" }), /READ .*Consumer\.Unbox/);
-  });
-  await t.test("cross-assembly field accesses are classified and grouped by caller", () => {
-    const text = run("Counter");
+  await t.test("cross-assembly field accesses are classified and grouped by caller", async () => {
+    const { text, rows } = await run("Counter");
     assert.match(text, /READ .*Consumer\.Read/);
-    assert.match(text, /WRITE .*Consumer\.Twice.*count=2.*IL_\w+.*IL_\w+/);
     assert.match(text, /ADDRESS .*Consumer\.ByRef/);
     assert.match(text, /WRITE .*Later/);
     assert.doesNotMatch(text, /Consumer\.Other|InternalRead/);
-    assert.match(text, /requested=Client, checked=1, matched=1, failed=0/);
-    const write = run("Counter", { access: "write" });
-    assert.match(write, /# References: groups_returned=2, sites_returned=3 \(sum of count on this page\)/);
-    const one = run("Counter", { access:"write", extra:["--limit","1"] });
-    assert.match(one, /groups_returned=1, sites_returned=2 /);
-    assert.match(one, /^## [^\r\n]+dll_returned=1\)\r?\nWRITE .*Twice/m);
-    assert.match(run("Counter", { access:"write", extra:["--offset","1"] }), /groups_returned=1, sites_returned=1 /);
-    assert.match(run("Unused"), /groups_returned=0, sites_returned=0 /);
-    assert.match(write, /WRITE .*Twice/);
-    assert.doesNotMatch(write, /Consumer\.Read|ByRef/);
-    assert.match(run("Counter", { access: "address" }), /ADDRESS .*ByRef/);
+    assert.deepEqual([...new Set(rows.map(r => r.dll))], ["Client"]);
+    const write = await run("Counter", { access:"write" });
+    assert.equal(write.page.returned, 2);
+    assert.equal(write.page.sites_returned, 3);
+    assert.doesNotMatch(write.text, /Consumer\.Read|ByRef/);
+    const one = await run("Counter", { access:"write", limit:1 });
+    const next = await run("Counter", { access:"write", offset:one.page.next_offset });
+    assert.deepEqual([...one.rows,...next.rows], write.rows);
+    assert.equal(write.rows.find(row => row.caller.includes("Twice")).ilOffsets.length, 2);
+    assert.match((await run("Counter", { access:"address" })).text, /ADDRESS .*ByRef/);
   });
-  await t.test("overloads, delegates, constructors and properties", () => {
-    const calls = run("Run", { access: "call" });
-    assert.equal(calls.split("\n").filter(line => /CALL .*Consumer\.Calls/.test(line)).length, 2, calls);
-    assert.doesNotMatch(calls, /Consumer\.Other|Capture/);
-    assert.match(run("Run", { access: "method_ref" }), /METHOD_REF .*Capture/);
-    assert.match(run(".ctor", { access: "call" }), /NEW .*Make/);
-    assert.match(run("Level", { access: "read" }), /READ .*Change/);
-    assert.match(run("Level", { access: "write" }), /WRITE .*Change/);
+  await t.test("overloads, delegates, constructors and properties", async () => {
+    const calls = await run("Run", { access:"call" });
+    assert.equal(calls.rows.filter(row => row.caller.includes("Consumer.Calls")).length, 2);
+    assert.doesNotMatch(calls.text, /Consumer\.Other|Capture/);
+    assert.match((await run("Run", { access:"method_ref" })).text, /METHOD_REF .*Capture/);
+    assert.match((await run(".ctor", { access:"call" })).text, /NEW .*Make/);
+    assert.match((await run("Level", { access:"read" })).text, /READ .*Change/);
+    assert.match((await run("Level", { access:"write" })).text, /WRITE .*Change/);
   });
-  await t.test("global cursor covers multiple assemblies once", () => {
-    const args = { dll: "Library,Client", targetDll: null, access: "read" };
-    const all = run("Counter", args);
-    assert.match(all, /returned=2, total=2, offset=0, next_offset=none/);
-    assert.equal(run("Counter", { ...args, extra: ["--limit", "2"] }), all);
-    const first = run("Counter", { ...args, extra: ["--limit", "1"] });
-    assert.match(first, /returned=1, total=2, offset=0, next_offset=1/);
-    const next = run("Counter", { ...args, extra: ["--limit", "1", "--offset", "1"] });
-    assert.match(next, /returned=1, total=2, offset=1, next_offset=none/);
-    assert.notEqual(first.includes("InternalRead"), next.includes("InternalRead"));
+  await t.test("global cursor covers multiple assemblies once", async () => {
+    const args = { dll:"Library,Client", targetDll:null, access:"read" };
+    const all = await run("Counter", args);
+    assert.equal(all.page.total, 2);
+    assert.deepEqual((await run("Counter", { ...args, limit:2 })).rows, all.rows);
+    const first = await run("Counter", { ...args, limit:1 });
+    assert.equal(first.page.next_offset, 1);
+    const next = await run("Counter", { ...args, limit:1, offset:first.page.next_offset });
+    assert.equal(next.page.next_offset, null);
+    assert.deepEqual([...first.rows,...next.rows], all.rows);
+    assert.notEqual(first.text.includes("InternalRead"), next.text.includes("InternalRead"));
   });
-  await t.test("static fields are found inside iterators and generated lambdas", () => {
-    const text = run("Iteration");
+  await t.test("static fields are found inside iterators and generated lambdas", async () => {
+    const {text} = await run("Iteration");
     assert.match(text, /READ .*Iterate/);
     assert.match(text, /READ .*Lambda/);
     assert.match(text, /WRITE .*Update/);
   });
-  await t.test("ambiguity, invalid arguments, missing member, zero references and incomplete coverage differ", () => {
-    const duplicate = { dll: "Library,Client", target: "Sample.Duplicate", targetDll: null };
-    assert.match(run("Value", { ...duplicate, code: 6 }), /multiple assemblies/);
-    assert.match(run("Value", { ...duplicate, targetDll: "Library" }), /returned=0/);
-    assert.match(run("Unused"), /Zero static references/);
-    assert.match(run("NoSuchMember", { code: 3 }), /Target member not found/);
-    run(null, { code: 2 });
-    run("Counter", { access: "call", code: 2 });
-    run("Counter", { access: "oops", code: 2 });
-    run("Counter", { targetDll: "*", code: 2 });
+  await t.test("ambiguity, invalid arguments, missing member, zero references and incomplete coverage differ", async () => {
+    const duplicate = { dll:"Library,Client", target:"Sample.Duplicate", targetDll:null };
+    assert.equal((await run("Value", duplicate)).status, "WARN");
+    assert.equal((await run("Value", { ...duplicate, targetDll:"Library" })).page.returned, 0);
+    const unused = await run("Unused");
+    assert.match(unused.text, /Zero static references/);
+    assert.equal(unused.page.sites_returned, 0);
+    assert.equal((await run("NoSuchMember")).status, "WARN");
+    await assert.rejects(run(undefined), /MISSING_API_MEMBER/);
+    for (const args of [{access:"call"}, {access:"oops"}, {targetDll:"*"}])
+      await assert.rejects(run("Counter", args), /INVALID_/);
     writeFileSync(join(managed, "Broken.dll"), "invalid");
-    const partial = run("Counter", { dll: "Client,Broken", code: 5 });
-    assert.match(partial, /WRITE .*Twice/);
-    assert.match(partial, /failed=1/);
-    assert.match(partial, /Broken/);
+    const partial = await run("Counter", { dll:"Client,Broken" });
+    assert.equal(partial.status, "PARTIAL");
+    assert.match(partial.text, /WRITE .*Twice/);
+    assert.match(partial.text, /Broken/);
   });
-  await t.test("hotfix baselines support exact target and caller DLL names", () => {
-    for (const name of ["Library", "Client"]) {
-      const file = join(managed, name + ".dll");
-      cpSync(file, file + ".bytes");
-      rmSync(file);
-    }
-    const text = run("Counter", { dll: "Client.dll.bytes", targetDll: "Library.dll.bytes" });
-    assert.match(text, /WRITE .*Twice/);
-    assert.match(text, /Client\.dll\.bytes/);
+  await t.test("hotfix baselines support exact target and caller DLL names", async () => {
+    const hotfix = join(assets, "HotfixBaseline/pc");
+    mkdirSync(hotfix, {recursive:true});
+    for (const name of ["Library", "Client"])
+      cpSync(join(managed, name + ".dll"), join(hotfix, name + ".dll.bytes"));
+    const result = await run("Counter", { dll:"Client.dll.bytes", targetDll:"Library.dll.bytes" });
+    assert.match(result.text, /WRITE .*Twice/);
+    assert.equal(result.rows[0].dll, "Client");
+    assert.ok(result.text.includes(hotfix));
   });
 });

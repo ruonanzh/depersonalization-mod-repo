@@ -48,6 +48,7 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   mkdirSync(origin);
   cpSync(join(repo, ".pi"), join(origin, ".pi"), { recursive: true });
   cpSync(join(repo, "tools"), join(origin, "tools"), { recursive: true, filter: path => !path.endsWith("api-probe") });
+  cpSync(join(repo, "vendor"), join(origin, "vendor"), { recursive: true });
   cpSync(join(repo, "editors"), join(origin, "editors"), { recursive: true });
   copyFileSync(join(repo, "mod-repo.json"), join(origin, "mod-repo.json"));
   git(["init", "-b", "main"], origin);
@@ -79,17 +80,36 @@ test("updating a shared TypeScript dependency twice changes the running workspac
     return result.details.checked.gameDir.ok;
   };
   assert.equal(await check(), true);
+  const entry = ".pi/extensions/inspect-game-api.ts";
+  const host = ".pi/lib/inspector-host.ts";
+  const entrySource = readFileSync(join(origin, entry), "utf8");
+  const hostSource = readFileSync(join(origin, host), "utf8");
+  async function checkInspector(current, marker) {
+    const { extensions } = current.inner.resourceLoader.getExtensions();
+    const api = extensions.map(ext => ext.tools.get("inspect_game_api")).find(Boolean).definition;
+    assert.equal(api.label, "Inspect Game API" + marker);
+    await assert.rejects(api.execute("reload", { action: "search", offset: -1 }, undefined, undefined, { cwd: workspace }),
+      error => error.message === "INVALID_API_PARAMETER: offset" + marker);
+  }
+  await checkInspector(session, "");
   const dependency = join(origin, ".pi", "lib", "game-paths.ts");
   const original = readFileSync(dependency, "utf8");
   const changed = original.replace('join(streamingAssets, "Game")', 'join(streamingAssets, "Fixture-Missing")');
   assert.notEqual(original, changed);
   for (const [source, expected] of [[changed, false], [original, true]]) {
     writeFileSync(dependency, source);
+    const marker = expected ? "" : " fixture";
+    writeFileSync(join(origin, entry), entrySource.replace("Inspect Game API", "Inspect Game API" + marker));
+    writeFileSync(join(origin, host), hostSource.replace("INVALID_API_PARAMETER: offset", "INVALID_API_PARAMETER: offset" + marker));
     commit("sentinel " + expected);
     const result = await syncWorkspaceFromRepo(workspace, async (args, cwd) => git(args, cwd), {});
-    assert.deepEqual(result.changed, [".pi/lib/game-paths.ts"]);
+    assert.deepEqual([...result.changed].sort(), [entry, ".pi/lib/game-paths.ts", host].sort());
     assert.deepEqual(await reloadExtensionsForWorkspace(workspace), {reloaded: 1, failed: 0});
     assert.equal(await check(), expected);
+    await checkInspector(session, marker);
+    const fresh = await startRpcSession("inspector-reload-" + expected, "", workspace);
+    try { await checkInspector(fresh.session, marker); }
+    finally { fresh.session.dispose(); }
   }
 
   // The desktop folder picker records gameDir alone. The registered installer

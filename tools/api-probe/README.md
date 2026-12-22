@@ -1,24 +1,11 @@
-# Mono 程序集探针
+# 游戏程序集探针
 
-用 ILSpy 读取《人格解体》安装目录中的程序集。探针可查看私有成员、反编译 C# 和 IL，以及搜索字符串字面量。它不执行被检查的程序集。
+`inspect_game_api` 和 `inspect_game_code` 使用 Pi Desktop 内置的 .NET 运行时和本目录的预编译探针。玩家无需安装 SDK、下载依赖或编译探针。探针只读取程序集，不运行游戏代码。查询示例和分页规则见 [game-inspector](../../.pi/skills/game-inspector/SKILL.md)。
 
-原生工程使用游戏内置运行时。调用 `inspect_game_api` 需要可用的 .NET SDK 8 或更高版本。工具按当前 SDK 构建探针，构建输出在 `bin/` 和 `obj/`。依赖随仓提供。第三方组件信息见[许可](../../THIRD_PARTY_LICENSES.md)。
+先用 `try_set_game_dir` 确认游戏目录。热更新版的 API 查询默认读取 `HotfixBaseline/pc` 顶层游戏程序集。源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 默认读取 `Assembly-CSharp`。程序集副本和反编译结果只保留在本机。
 
-在工作区通过 `try_set_game_dir` 记录安装目录后，调用 `inspect_game_api`。`dll` 默认取 `Assembly-CSharp`。
+## 维护
 
-| 动作 | 参数示例 | 结果 |
-|---|---|---|
-| `search` | `target: CreatorProject` | 名称含该子串的类型和成员。 |
-| `members` | `target: CreatorProjectManager` | 类型、基类与成员。 |
-| `decompile` | `target: CreatorProjectManager`、`member: OpenProject` | 指定方法的 C#。省略 `member` 时读取整个类型。 |
-| `il` | `target: CreatorProjectManager`、`member: OpenProject` | 指定方法的 IL。 |
-| `strings` | `target: Project_Depersonal` | 与子串匹配的程序集字符串。 |
+通用探针和查询逻辑由 [csharp-game-inspector](https://github.com/ruonanzh/csharp-game-inspector) 维护。升级时按[接入指南](https://github.com/ruonanzh/csharp-game-inspector/blob/main/INTEGRATION.md) 同步并核对[版本与校验值](../../vendor/csharp-game-inspector/revision.json)。第三方组件见[许可](../../THIRD_PARTY_LICENSES.md)。
 
-维护者可从仓库根目录直接复核。以下为使用 .NET 9 SDK 的 PowerShell 示例。`$managed` 指向经 `check_game_paths` 核对的游戏程序集目录。
-
-```powershell
-dotnet build tools/api-probe -c Release -p:ApiProbeTargetFramework=net9.0
-dotnet tools/api-probe/bin/Release/net9.0/api-probe.dll --managed $managed --dll Assembly-CSharp --action decompile --target CreatorProjectManager --member OpenProject
-```
-
-源码和随仓依赖来自 `escape-from-duckov-mod@cb48ebc`。游戏程序集留在本机安装目录。
+游戏专属的类型层级读取由 `tools/dp-metadata` 提供。仅维护者修改该工具后才需要重新生成其随仓文件。将 `PI_DESKTOP_DOTNET` 和 `PI_DESKTOP_CSC` 分别设为内置 dotnet 和 Roslyn 编译器的绝对路径，然后在仓库根目录运行 `node tools/dp-metadata/build.mjs`。

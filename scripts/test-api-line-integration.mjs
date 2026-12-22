@@ -50,43 +50,39 @@ test("inspect_game_api returns complete body lines across the extension and prob
     cpSync(join(dir, "bin/Release", tfm, "Demo.dll"), join(managed, dll + ".dll.bytes"));
   let tool;
   (await jiti.import(join(root, ".pi/extensions/inspect-game-api.ts"))).default({ registerTool(def) { tool = def; } });
-  const inspect = async args => (await tool.execute("pages", { dll: "First", target: "Demo", ...args },
-    undefined, undefined, { cwd })).content[0].text.replaceAll("\r\n", "\n");
+  const manifest = "vendor/csharp-game-inspector/revision.json";
+  cpSync(join(root, manifest), join(cwd, manifest));
+  const inspect = args => tool.execute("pages", { dll: "First", target: "Demo", ...args }, undefined, undefined, { cwd });
 
   async function pages(args) {
     const lines = [];
     for (let page = 0; page < 12; page++) {
       const offset = lines.length;
-      const text = await inspect({ ...args, offset });
-      assert.ok(Buffer.byteLength(text) <= 51200 && text.split("\n").length <= 2000);
+      const result = await inspect({ ...args, offset });
+      const text = result.content[0].text, data = result.structuredContent;
+      assert.ok(Buffer.byteLength(text) <= 49152);
       assert.doesNotMatch(text, /output truncated|more lines truncated/);
       if (args.dll?.includes("Missing")) {
-        assert.match(text, /^PARTIAL:[\s\S]*# Failed DLLs: .*Missing[\s\S]*\nNEXT:/);
+        assert.match(text, /^PARTIAL:[\s\S]*Missing[\s\S]*\nNEXT:/);
       } else assert.match(text, /^PASS:/);
-      const summary = text.match(/^# Page: returned=(\d+), total=(\d+), offset=(\d+), next_offset=(\d+|none)$/m);
-      assert.ok(summary, text.slice(0, 500));
-      const [, returned, total, start, next] = summary;
-      assert.equal(+start, offset);
-      const headers = [...text.matchAll(/^## (\w+)\.dll\.bytes /gm)].map(match => match[1]);
-      assert.deepEqual(headers, args.dll === "First,Second" ? (offset ? ["Second"] : ["First", "Second"]) : ["First"]);
-      const body = text.slice(text.indexOf("## ")).split("\n").filter(s => !/^(## |NEXT:|Next page:)/.test(s));
-      assert.equal(body.length, +returned);
-      assert.ok(+returned > 0 && +returned <= (args.limit ?? 2000));
-      lines.push(...body);
-      if (next === "none") {
-        assert.equal(lines.length, +total);
-        assert.doesNotMatch(text, /^Next page:/m);
-        return lines;
-      }
-      assert.equal(+next, lines.length);
-      assert.ok(text.includes("\nNext page: offset=" + next + "."));
+      const cursors = data.pages ?? [data.page];
+      assert.deepEqual([...text.matchAll(/^# Page: (.+)$/gm)].map(m => JSON.parse(m[1])), cursors);
+      assert.equal(cursors.length, 1);
+      const cursor = cursors[0];
+      assert.equal(cursor.offset, offset);
+      const body = data.rows ? data.rows.map(r => r.signature) : data.text.split("\n");
+      assert.equal(body.length, cursor.returned);
+      assert.ok(cursor.returned > 0 && cursor.returned <= (args.limit ?? 2000));
+      lines.push(...body.map(line => line?.trimEnd()));
+      if (cursor.next_offset === null) return lines;
+      assert.equal(cursor.next_offset, lines.length);
     }
     assert.fail("page sequence did not terminate");
   }
 
   await t.test("byte cap preserves every multibyte field under partial coverage", async () => {
     const lines = await pages({ action: "members", target: "Wide", dll: "First,Missing" });
-    assert.deepEqual(lines.filter(s => s.includes("字段")).map(s => s.trim().split(" ").at(-1)), names);
+    assert.deepEqual(lines.filter(s => s?.includes("字段")).map(s => s.trim().split(".").at(-1)), names);
   });
   await t.test("line cap does not lose the end of a long method", async () => {
     const lines = await pages({ action: "decompile", member: "Long" });
@@ -95,16 +91,18 @@ test("inspect_game_api returns complete body lines across the extension and prob
   await t.test("one oversized body row fails instead of repeating the cursor", async () => {
     const args = { action: "decompile", member: "Huge" };
     const first = await inspect(args);
-    const next = first.match(/^Next page: offset=(\d+)\.$/m);
-    assert.ok(next && +next[1] > 0);
-    await assert.rejects(inspect({ ...args, offset: +next[1] }), /A single body line exceeds the output limit/);
+    const next = first.structuredContent.page.next_offset;
+    assert.ok(next > 0);
+    await assert.rejects(inspect({ ...args, offset: next }), /A single body line exceeds the output limit/);
   });
-  await t.test("multiple DLLs page across both overloads and keep missing members distinct", async () => {
+  await t.test("ambiguous declarations require a DLL and both overloads remain readable", async () => {
     const args = { action: "il", member: "Run" };
     const one = await pages(args);
     assert.equal(one.filter(s => s.trim().startsWith(".method")).length, 2);
-    const both = await pages({ ...args, dll: "First,Second", limit: one.length + 1 });
-    assert.deepEqual(both, [...one, ...one]);
-    assert.match(await inspect({ action: "il", member: "Absent", offset: 0 }), /^WARN:[\s\S]*Absent/);
+    const both = await inspect({ ...args, dll: "First,Second" });
+    assert.equal(both.structuredContent.status, "WARN");
+    assert.match(both.content[0].text, /Multiple assemblies[\s\S]*First.dll[\s\S]*Second.dll[\s\S]*Specify dll/);
+    assert.deepEqual(await pages({ ...args, dll: "Second", limit: 10 }), one);
+    assert.match((await inspect({ action: "il", member: "Absent", offset: 0 })).content[0].text, /Absent/);
   });
 });

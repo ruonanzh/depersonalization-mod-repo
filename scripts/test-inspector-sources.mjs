@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { managedAliases, selectAssemblies } from "../.pi/lib/inspector-sources.ts";
+
+test("Hotfix aliases reuse unchanged files and preserve scan/definition boundaries", t => {
+  const base = mkdtempSync(join(tmpdir(), "dp-aliases-"));
+  const root = join(base, "pc");
+  const previous = process.env.DECOMPILED_ROOT;
+  process.env.DECOMPILED_ROOT = join(base, "cache");
+  t.after(() => {
+    if (previous === undefined) delete process.env.DECOMPILED_ROOT;
+    else process.env.DECOMPILED_ROOT = previous;
+    rmSync(base, { recursive: true, force: true });
+  });
+  mkdirSync(join(root, "aot_meta"), { recursive: true });
+  const a = join(root, "A.dll.bytes");
+  const b = join(root, "B.dll.bytes");
+  writeFileSync(a, "1");
+  writeFileSync(b, "2");
+  utimesSync(b, 1000, 1000);
+  writeFileSync(join(root, "aot_meta", "Dependency.dll.bytes"), "3");
+  const aliases = managedAliases(root);
+  const view = { managedDir: root, root: aliases, hotfix: true };
+  const select = (dll, role = "scan") => selectAssemblies(view, { dll, targetDll: "b.dll.bytes" }, role);
+  assert.deepEqual(select().sources.map(s => s.assembly), ["A", "B"]);
+  assert.equal(select("a.dll, A.dll.bytes,Missing").requested, 2);
+  assert.equal(select("a*").sources.length, 1);
+  assert.equal(select(a).sources[0].dllPath, join(aliases, "A.dll"));
+  assert.equal(select(a, "definition").sources[0].assembly, "B");
+  assert.equal(select(join(base, "A.dll")).sources.length, 0);
+  assert.equal(readFileSync(join(aliases, "aot_meta", "Dependency.dll"), "utf8"), "3");
+  const time = statSync(join(aliases, "A.dll")).mtimeMs;
+  writeFileSync(b, "4");
+  utimesSync(b, 1000, 1000);
+  assert.equal(readFileSync(join(managedAliases(root), "B.dll"), "utf8"), "4");
+  writeFileSync(b, "updated");
+  const next = managedAliases(root);
+  assert.equal(readFileSync(join(next, "B.dll"), "utf8"), "updated");
+  assert.equal(statSync(join(next, "A.dll")).mtimeMs, time);
+  rmSync(b);
+  assert.deepEqual(selectAssemblies({ ...view, root: managedAliases(root) }, {}, "scan").sources.map(s => s.assembly), ["A"]);
+  writeFileSync(join(root, "Assembly-CSharp.dll"), "4");
+  writeFileSync(join(root, "Other.dll"), "5");
+  assert.deepEqual(selectAssemblies({ root, managedDir: root, hotfix: false }, {}, "scan").sources.map(s => s.assembly), ["Assembly-CSharp"]);
+});

@@ -60,6 +60,7 @@ test("API search and members preserve generic arguments, overloads, parameter di
     " public Dictionary<string,List<T[]>> Convert<T>(ref int count, out T item, in float value) { item=default; return null; }",
     " public void Convert(short[,] values) {}",
     "}",
+    "public class Dashboard { public class Panel {} }",
   ].join("\n"));
   execFileSync("dotnet", ["build", fixture, "-c", "Release", "-p:RestoreSources=" + fixture], { cwd });
   cpSync(join(fixture, "bin/Release", framework, "Example.dll"), join(managed, "Example.dll.bytes"));
@@ -82,6 +83,16 @@ test("API search and members preserve generic arguments, overloads, parameter di
     const response = await api.execute("signature", { ...query, dll: "Example" }, undefined, undefined, { cwd });
     const result = response.content[0].text;
     assert.equal(response.structuredContent.status, "PASS", result);
+    if (query.action === "search") {
+      const types = response.structuredContent.rows.filter(row => row.kind === "type");
+      const textLines = result.split(/\r?\n/);
+      for (const fullName of ["Sample.Panel", "Sample.Dashboard.Panel"]) {
+        const type = types.find(row => row.type === fullName);
+        assert.ok(type, fullName);
+        assert.equal(type.name, "Panel", fullName);
+        assert.ok(textLines.includes("TYPE  " + fullName), fullName);
+      }
+    }
     const rows = response.structuredContent.rows.filter(r => ["property", "indexer"].includes(r.kind));
     const lines = result.split(/\r?\n/).map(s => s.trim()).filter(s => /^(property|indexer) /.test(s));
     assert.deepEqual(lines, rows.map(r => r.signature));

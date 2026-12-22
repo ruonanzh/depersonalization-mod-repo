@@ -1,7 +1,7 @@
 {
   "name": "csharp-game-inspector",
   "version": "0.1.0",
-  "revision": "ce86997ce825a873e06ba76450b0b1cad4cc9f36",
+  "revision": "189e045269049f49e46a94f196a88f1f4802d602",
   "files": {
     "vendor/csharp-game-inspector/extensions/inspect-game-api.ts": "f4618a2878fe569a567404b4a2b86843edbe68cebe6c81c454231ff575fb2651",
     "vendor/csharp-game-inspector/extensions/inspect-game-code.ts": "e7e8eefaeaea53a5aa1ab615870a4007ec91773ea58b566db93fd9ea0746b6a5",
@@ -14,8 +14,8 @@
     "vendor/csharp-game-inspector/lib/type-resolution.ts": "c2b5cdd2ac9970c4982d49bada0ef63755d4d50272f3cc59a0ca00e8206f28ad",
     "tools/api-probe/ICSharpCode.Decompiler.dll": "38e6abf7497845d79d9d01d56351a3203991356de1d3496b8c51142f495e9f9c",
     "tools/api-probe/api-probe.deps.json": "009ea6f9314fc4cc4926d540d57d4507bbc2f37513409f8707cbbbf5604734ba",
-    "tools/api-probe/api-probe.dll": "a387019ebc516416219c87eebdba09364032e340812fdaa5a34aac5950ff0f37",
+    "tools/api-probe/api-probe.dll": "b4e0d9541f4c5f6eaaeed9c42c5f41b39f2b073d2f9c15b9ebc7663b59623edf",
     "tools/api-probe/api-probe.runtimeconfig.json": "7f62be048d31660d1b5b8693150b48164cfa32ea030c4587b02f23dfd671f4eb",
-    ".pi/skills/game-inspector/SKILL.md": "452037adb648431f3874211273fbd8630bf39a3ca01e66ec59fd3cba124b7c63"
+    ".pi/skills/game-inspector/SKILL.md": "4930af4f1fba46987a48992015254da04933077761f8c3784718a04b9241000d"
   }
 }

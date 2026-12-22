@@ -25,6 +25,13 @@ test("workspace map and creator point to the same vendored skill", () => {
   }
 });
 
+test("inspector prioritizes targeted API queries and explains cold source queries", () => {
+  const guidance = skill("game-inspector").replace(/\s+/g, " ");
+  assert.match(guidance, /prefer `inspect_game_api` for targeted inspection/i);
+  assert.match(guidance, /`inspect_game_code` for cross-file source searches[^.]*current dump/i);
+  assert.match(guidance, /missing or stale dump[^.]*full rebuild[^.]*first source query/i);
+});
+
 test("setup checks the bundled runtime and probe without SDK installation", () => {
   const setup = skill("setup-workspace");
   assert.match(setup, /`check_runtime`.*运行时.*探针/);

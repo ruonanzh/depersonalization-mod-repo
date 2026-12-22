@@ -11,6 +11,13 @@ Check the game's assembly configuration.
 Stay within the player's explicit scope, even after zero matches
 or incomplete results. Ask before expanding it.
 
+Prefer `inspect_game_api` for targeted inspection, including
+property accessors, relationships and decompilation.
+
+Use `inspect_game_code` for cross-file source searches or
+when a current dump is already available. A missing or stale
+dump triggers a full rebuild on the first source query.
+
 | Task | Tool | Action |
 | --- | --- | --- |
 | Find symbols and signatures | inspect_game_api | search |

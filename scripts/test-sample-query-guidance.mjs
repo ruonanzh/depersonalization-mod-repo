@@ -25,18 +25,17 @@ function paragraphs(path) {
   return readFileSync(new URL("../" + path, import.meta.url), "utf8").split(/\r?\n\r?\n/);
 }
 
-test("creator distinguishes reference scan and definition assemblies", () => {
+test("creator keeps game-specific assembly coverage and player scope in the code appendix", () => {
   const path = ".pi/skills/mod-creator/SKILL.md";
-  const line = guidance(path, /inspect_game_api\(/);
-  const args = line.match(/inspect_game_api\((\{.*?\})\)/)?.[1];
-  assert.ok(args, "missing scoped example");
-  assert.deepEqual(JSON.parse(args), { action: "members", target: "GameHelper", dll: "Project.Scripts.Runtime" });
-  const scope = paragraphs(path).find(p => p.includes("targetDll"));
-  assert.match(scope, /限定程序集.*`dll`.*辅助搜索.*`targetDll`[^。]*定义.*依赖目录不扩大查询范围/s);
-  const cache = paragraphs(path).find(p => p.includes("源码缓存默认覆盖"));
+  const appendix = paragraphs(path).join("\n").split("## 补充：核对游戏代码")[1];
+  assert.ok(appendix, "missing optional code inspection section");
+  assert.match(appendix, /热更新版.*API 查询.*`HotfixBaseline\/pc`.*顶层游戏程序集/s);
+  const cache = appendix.match(/源码缓存默认覆盖[^。]+/)?.[0];
   for (const name of ["Project.Scripts.Runtime", "Project.Data.Runtime", "Assembly-CSharp"])
     assert.ok(cache?.includes(name), name);
-  assert.ok(paragraphs(path).some(p => /inspect_game_code.*按需建立缓存.*无需先执行 `dump`/s.test(p)));
+  assert.match(appendix, /旧版 Mono.*默认查询 `Assembly-CSharp`/s);
+  assert.match(appendix, /限定程序集.*每次查询.*指定的 `dll`/s);
+  assert.match(appendix, /查询代码不表示游戏可以加载代码模组/);
 });
 
 test("updated game API lookup covers discovery, relationships and source search", () => {

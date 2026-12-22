@@ -6,19 +6,44 @@ function skill(name) {
   return readFileSync(new URL(`../.pi/skills/${name}/SKILL.md`, import.meta.url), "utf8");
 }
 
-test("creator separates asset discovery, record checks and runtime behavior", () => {
-  const research = skill("mod-creator").split("### 查资料")[1].split("查模块或房间时")[0];
-  assert.match(research, /已安装 DLC.*现有资源.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
-  assert.match(research, /原版记录和实际引用.*`inspect_game_data`.*先读.*game-inspector\/SKILL\.md/);
+test("workspace map points native ES3 projects to the creator, assets and data", () => {
+  const url = new URL("../AGENTS.md", import.meta.url);
+  const map = readFileSync(url, "utf8").replace(/\s+/g, " ");
+  const link = map.match(/先读\s*\[mod-creator\]\(([^)]+)\)/);
+  assert.ok(link, "missing creator entry");
+  assert.equal(new URL(link[1], url).href, new URL("../.pi/skills/mod-creator/SKILL.md", import.meta.url).href);
+  assert.match(map, /ES3 配置文件/);
+  assert.match(map, /原版资源.*`find_game_asset`/);
+  assert.match(map, /原版数据.*样例.*`inspect_game_data`/);
+  assert.doesNotMatch(map, /game-inspector|inspect_game_(api|code)/);
 });
 
-test("workspace map and creator point to the same vendored skill", () => {
-  for (const path of ["AGENTS.md", ".pi/skills/mod-creator/SKILL.md"]) {
-    const url = new URL("../" + path, import.meta.url);
-    const link = readFileSync(url, "utf8").match(/\[game-inspector\]\(([^)]+)\)/);
-    assert.ok(link, path);
-    assert.equal(new URL(link[1], url).href, new URL("../.pi/skills/game-inspector/SKILL.md", import.meta.url).href);
-  }
+test("creator prioritizes existing ES3 examples, asset discovery and record checks", () => {
+  const creator = skill("mod-creator");
+  const description = creator.split("---")[1];
+  assert.match(description, /制作方法.*能否实现.*新建或修改.*ES3/s);
+  const research = creator.split("### 查资料")[1].split("查模块或房间时")[0].replace(/\s+/g, " ");
+  assert.match(research, /优先查阅现有工程.*制作 SKILL.*ES3 样例/);
+  assert.match(research, /先读目标记录和相邻配置/);
+  assert.match(research, /可复用的资源.*先用 `find_game_asset`/);
+  assert.match(research, /核对原版数据.*`inspect_game_data`.*直接读取.*ES3 文件/);
+  assert.match(research, /已有资料足以.*停止调研/);
+  assert.match(research, /已安装 DLC.*现有资源.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
+  assert.match(research, /原版记录和实际引用.*`inspect_game_data`/);
+});
+
+test("creator reserves code inspection for an optional final section after validation", () => {
+  const url = new URL("../.pi/skills/mod-creator/SKILL.md", import.meta.url);
+  const [workflow, appendix] = skill("mod-creator").split("## 补充：核对游戏代码");
+  assert.ok(appendix, "missing optional code inspection section");
+  assert.match(workflow, /### 验收结局/);
+  assert.doesNotMatch(workflow, /game-inspector|inspect_game_(api|code)/);
+  assert.doesNotMatch(appendix, /^## /m);
+  assert.match(appendix, /玩家明确要求查询代码.*或.*无法确认.*运行时行为.*\[game-inspector\]/s);
+  assert.match(appendix, /优先用 `inspect_game_api`.*跨文件搜索源码.*`inspect_game_code`.*停止查询/s);
+  const link = appendix.match(/\[game-inspector\]\(([^)]+)\)/);
+  assert.ok(link);
+  assert.equal(new URL(link[1], url).href, new URL("../.pi/skills/game-inspector/SKILL.md", import.meta.url).href);
   const inspector = skill("game-inspector");
   for (const action of ["search", "members", "references", "decompile", "il", "callees", "derived"]) {
     assert.ok(inspector.includes(action), action);

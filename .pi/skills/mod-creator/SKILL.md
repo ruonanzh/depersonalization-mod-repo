@@ -1,6 +1,6 @@
 ---
 name: mod-creator
-description: 玩家要新建或修改《人格解体》原生模组时使用。沿用当前模组会话，定位已有工程里的调查员、房间、NPC 或对白，修改后核对差异并校验。玩家要求安装或试玩模组时，读取 `mod-installer`。
+description: 玩家询问《人格解体》模组的制作方法、评估玩法能否实现、新建或修改原生模组时使用。参考现有工程和原版数据，编写或修改 ES3 配置。修改后核对差异并校验。玩家要求安装或试玩模组时，读取 `mod-installer`。
 ---
 
 # 制作原生模组
@@ -29,7 +29,14 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 ### 查资料
 
-查资料时，优先使用 `codemode`。把多项查询放在一次调用中，减少工具调用的往返次数。互不依赖的查询可以并行执行。后一步需要前一步的结果时，按顺序执行。
+制作模组或回答制作问题时，优先查阅现有工程、制作 SKILL 和真实的 ES3 样例。
+
+- 修改已有内容时，先读目标记录和相邻配置。
+- 查找可复用的资源时，先用 `find_game_asset`。
+- 核对原版数据、字段、资源引用和事件配置时，用 `inspect_game_data` 或直接读取对应的 ES3 文件。
+- 已有资料足以回答问题或完成修改时，停止调研。
+
+查资料时，优先使用 `codemode`。把互不依赖的查询放在一次调用中并行执行。后一步需要前一步的结果时，按顺序执行。
 
 选择已有素材时，按所属设计 SKILL 查最接近的原版素材。生成或更换图片时，有专用美术 SKILL 就按该指导处理。其他静态图先核对用途。绘图用 `generate_2d_asset` 的 `general` 类型，玩家成品图直接用 `manage_mod_assets` 预览并等待确认。
 
@@ -60,13 +67,7 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 
 复用原版已登记资源时，将搜索结果中的 `reference` 写入类型匹配的字段。无需提取或重新登记。先检查当前工程是否有同名资源。使用 DLC 或随包资源时，确认目标工程能读取该资源，并说明玩家需要的依赖。
 
-核对原版记录和实际引用时，用 `inspect_game_data`。调研游戏机制、API、代码实现或补丁位置时，先读 [game-inspector](../game-inspector/SKILL.md)。
-
-- 优先使用 `inspect_game_api`。不知道类型或方法名时，先用 `search` 查找。用 `members` 核对签名和属性访问权限，用 `references`、`callees` 和 `derived` 查关系，用 `decompile` 查看实现。
-- 需要跨文件搜索源码或已有有效源码缓存时，用 `inspect_game_code`。缓存缺失或过期时，首次源码查询会触发完整反编译。本游戏实测约需 100 秒。
-- 已有证据足以回答问题时，停止查询。无需建立完整源码缓存来重复核对已有结果。
-
-查询代码不表示游戏可以加载代码模组。
+核对原版记录和实际引用时，用 `inspect_game_data`。
 
 查模块或房间时，用 `inspect_game_data` 的 `samples` 列 `ModuleForm.txt` 路径。`query` 筛路径。要找某种字段、房间类型或动作，在 `Source` 加返回路径指向的模块内用 `grep`，再用 `read` 读命中附近的记录。模块样例来自原版 `GameModules/` 或游戏随包工程。
 
@@ -81,14 +82,6 @@ description: 玩家要新建或修改《人格解体》原生模组时使用。�
 | 一条记录的完整内容 | 用 `record`，传 `table` 和 `id`，不传 `limit`。 |
 
 查单条记录时，`search` 和 `record` 都传 `table` 和 `id`。查整张表时，传 `table`，不传 `id`。查全部原版表时，不传 `table` 和 `id`。对照返回的 `Path` 和行号区分同名字段。调用示例见[查找原版字段与引用](../../../docs/native-projects.md#查找原版字段与引用)。
-
-热更新版的 `inspect_game_api` 默认查 `HotfixBaseline/pc` 顶层游戏程序集。`inspect_game_code` 的源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 的两个工具都默认查 `Assembly-CSharp`。
-
-`inspect_game_code` 的 `search`、`type` 和 `body` 会按需建立缓存。无需先执行 `dump`。源码搜索没有命中时，核对缓存覆盖范围。
-
-玩家限定程序集时，使用 `inspect_game_api`。每次查询都传指定的 `dll`，包括辅助搜索。用 `references` 或 `derived` 跨程序集核对定义时，`targetDll` 指定定义所在的单个程序集。依赖目录不扩大查询范围。
-
-查热更新版的拼音转换时，可用 `inspect_game_api({"action":"members","target":"GameHelper","dll":"Project.Scripts.Runtime"})`。
 
 | 玩家想做什么 | 去哪里找依据 |
 |---|---|
@@ -152,3 +145,15 @@ node tools/audit-module-endings.mjs "<模组目录>/Project_Depersonal/Assets/Re
 先看 `issues` 和 `unresolved`。按[互动条件与结局的文件验收](../../../tools/audit-module-endings.md)核对本轮改动。找到候选来源时，检查玩家能否在触发互动前取得道具或写入记录。涉及结局时，沿 `endings` 给出的配置路径核对触发条件。修正工程后，再运行脚本核对同一条路线。
 
 新建有明确故事目标的探索团时，从新开局沿实际交互核对每个结局。目标完成前，检查玩家能否误触成功结局。目标完成后，检查玩家能否用本模组提供的物品和线索进入预期结算。允许提前离开时，结局文字要符合当时的进度。
+
+## 补充：核对游戏代码
+
+玩家明确要求查询代码，或现有工程、原版数据和样例无法确认某项运行时行为时，读取 [game-inspector](../game-inspector/SKILL.md)。
+
+优先用 `inspect_game_api` 核对相关类型、成员和实现。需要跨文件搜索源码时，用 `inspect_game_code`。已有证据足以回答问题时，停止查询。
+
+热更新版的 API 查询默认覆盖 `HotfixBaseline/pc` 顶层游戏程序集。源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 默认查询 `Assembly-CSharp`。
+
+玩家限定程序集时，每次查询都使用指定的 `dll`。
+
+查询代码不表示游戏可以加载代码模组。

@@ -9,7 +9,6 @@ import { gameNotReady, recordedGame } from "./native-runtime";
 import { resolveDotnet, resolveRuntime } from "./dotnet";
 import { runAsync, serialize } from "./proc";
 import { managedAliases, selectAssemblies } from "./inspector-sources.ts";
-import { restoreAccessors } from "./property-access.ts";
 
 type ApiParams = Parameters<ReturnType<typeof createApiInspector>>[0];
 type CodeParams = Parameters<ReturnType<typeof createCodeInspector>>[0];
@@ -33,11 +32,9 @@ export function queueInspection<T>(key: string, task: () => Promise<T>, signal?:
 function host(game: GamePaths, signal?: AbortSignal): ApiHost & DumpHost {
   const hotfix = game.codeSource === "hotfix";
   const root = hotfix ? managedAliases(game.managedDir) : game.managedDir;
-  const execute: RunAsync = async (file, args, options) => {
+  const execute: RunAsync = (file, args, options) => {
     signal?.throwIfAborted();
-    const result = await runAsync(file, args, { ...options, signal });
-    if (options.cwd) await restoreAccessors(result, args, options.cwd, signal);
-    return result;
+    return runAsync(file, args, { ...options, signal });
   };
   return {
     runAsync: execute, probeDll, invalidProbeFile,

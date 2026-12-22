@@ -11,23 +11,10 @@ static class DpMetadata
 {
     static int Main(string[] args)
     {
-        if (args.Length != 1 && !(args.Length == 2 && args[0] == "--properties")) return 2;
+        if (args.Length != 1) return 2;
         var path = Path.Combine(AppContext.BaseDirectory, "..", "api-probe", "ICSharpCode.Decompiler.dll");
         System.Reflection.Assembly.LoadFrom(path);
-        return args.Length == 1 ? Read(args[0]) : Properties(args[1]);
-    }
-
-    static int Properties(string path)
-    {
-        var rows = new Dictionary<string,string>();
-        using var pe = new PEFile(path);
-        var resolver = new UniversalAssemblyResolver(path, false, pe.Metadata.DetectTargetFrameworkId());
-        var dc = new CSharpDecompiler(pe, resolver, new DecompilerSettings());
-        foreach (var type in dc.TypeSystem.MainModule.TypeDefinitions)
-            foreach (var prop in type.Properties)
-                rows[type.FullName + "." + prop.Name] = "{ " + (prop.CanGet ? "get; " : "") + (prop.CanSet ? "set; " : "") + "}";
-        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(rows));
-        return 0;
+        return Read(args[0]);
     }
 
     static int Read(string dir)

@@ -79,7 +79,7 @@ test("Mono workspace can dump, search, page and reuse source without an SDK", as
   assert.equal(found.status, "PASS", JSON.stringify(found));
   assert.ok(found.context.flatMap(range => range.lines).length >= 2);
   assert.match(found.context[0].path, /DpMetadata\.cs$/);
-  for (const q of [{ action: "type" }, { action: "body", member: "Properties" }]) {
+  for (const q of [{ action: "type" }, { action: "body", member: "Read" }]) {
     const query = { ...q, target: "DpMetadata", limit: 2 };
     const first = await run(query);
     assert.equal(first.page.next_offset, 2);

@@ -22,19 +22,19 @@ export function checkCharacterChanges(data, previous) {
           ? "null"
           : typeof value;
       if (!r.type.split("|").includes(shape))
-        throw Error(r.name + " 的类型不正确。");
+        throw Error(r.name + "（" + path + "）的类型不正确。");
       if (
         shape === "number" &&
         !(r.control === "decimal" ? Number.isFinite(value) : int32(value))
       )
-        throw Error(r.name + " 的数值格式不正确。");
+        throw Error(r.name + "（" + path + "）的数值格式不正确。");
     }
     if (value && typeof value === "object")
       for (const [key, child] of Object.entries(value))
         visit(
           child,
           before?.[key],
-          Array.isArray(value) ? path + "[]" : path + "." + key,
+          Array.isArray(value) ? path + "[" + key + "]" : path + "." + key,
         );
   }
   visit(data.Data.value, previous?.Data?.value, "Data.value");

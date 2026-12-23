@@ -302,19 +302,19 @@ function checkCharacterChanges(data, previous) {
           ? "null"
           : typeof value;
       if (!r.type.split("|").includes(shape))
-        throw Error(r.name + " 的类型不正确。");
+        throw Error(r.name + "（" + path + "）的类型不正确。");
       if (
         shape === "number" &&
         !(r.control === "decimal" ? Number.isFinite(value) : int32(value))
       )
-        throw Error(r.name + " 的数值格式不正确。");
+        throw Error(r.name + "（" + path + "）的数值格式不正确。");
     }
     if (value && typeof value === "object")
       for (const [key, child] of Object.entries(value))
         visit(
           child,
           before?.[key],
-          Array.isArray(value) ? path + "[]" : path + "." + key,
+          Array.isArray(value) ? path + "[" + key + "]" : path + "." + key,
         );
   }
   visit(data.Data.value, previous?.Data?.value, "Data.value");
@@ -1697,17 +1697,15 @@ function createCharacterBook(explore = {}) {
           const title =
             (category ? category + " · " : "") +
             (name || (typeof key === "number" ? "未命名" : definition.label));
-          map
-            .get(key)
-            .push({
-              ...definition,
-              key,
-              title,
-              itemType,
-              source,
-              label: sources[source],
-              kind,
-            });
+          map.get(key).push({
+            ...definition,
+            key,
+            title,
+            itemType,
+            source,
+            label: sources[source],
+            kind,
+          });
         }
       }
       choices.set(
@@ -1833,7 +1831,42 @@ function createCharacterBook(explore = {}) {
       return { value: result.value, patch: { ReferenceType: resource } };
     return { value: result.value };
   }
+  function entryRule(path) {
+    const suffix =
+      {
+        SkillSets: ".Id",
+        "AI.CommonActions": ".Id",
+        "BattleClueOption.data": ".ClueKey",
+      }[path] ?? "";
+    return field(path + "[]" + suffix);
+  }
+  function newEntry(path, key, context) {
+    const list = field(path);
+    if (list?.control !== "list" || locked(list, context.owner)) return;
+    if (path === "CustomTags") return "";
+    if (path === "CharacterNamePool" || path === "BattleTips")
+      return { TarKey: "", SheetKey: "", InputText: "" };
+    const hit = select(entryRule(path), key, context);
+    if (!hit) return;
+    if (path === "SkillSets") return { Id: hit.value, Value: 0 };
+    if (path === "BattleClueOption.data") return { ClueKey: hit.value };
+    // MDJX Charator/458489003 supplies the action shape. Start with no preference.
+    if (path === "AI.CommonActions")
+      return {
+        ...hit.patch,
+        Id: hit.value,
+        IsItemUsage: false,
+        IsThrowItem: false,
+        RandomUseItem: false,
+        ItemId: 0,
+        ItemConfigIndex: -1,
+        PreferData: { Type: 0, Ids: [], BuffId: 0, BuffType: 0, Priority: 10 },
+      };
+    return hit.value;
+  }
   return {
+    entryRule,
+    newEntry,
     columns,
     fields,
     groupNames,

@@ -245,13 +245,39 @@ dd {
 .num .bad {
   color: #af3422;
 }
-.num input[aria-invalid="true"] {
+.chapter input[aria-invalid="true"] {
   background: #fff3ed;
   border-color: #af3422;
 }
 .picker input {
   font-size: 13px;
   margin-bottom: 5px;
+}
+.chapter .entry > .row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+}
+.chapter [data-entry] {
+  color: var(--teal);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.chapter .picker > small,
+.chapter .list > small,
+.chapter fieldset > small {
+  display: block;
+  margin: 5px 0 8px;
+  line-height: 1.5;
+}
+.chapter .picker > small:empty {
+  display: none;
+}
+.chapter .picker button {
+  margin-top: 5px;
+}
+.chapter .picker:focus-within select {
+  border-color: var(--teal);
 }
 .jump {
   gap: 6px;

@@ -4,6 +4,32 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openCharacter, matchRecord } from "../.pi/lib/character-document.mjs";
+import { createCharacterBook } from "../.pi/lib/character-fields.mjs";
+
+test("new structured entries require eligible choices and never inherit another row", () => {
+  const book = createCharacterBook({ 101: "斗殴" });
+  const snapshot = { base: { values: {} }, MDJX: { values: {} } };
+  const context = {
+    catalog: book.candidates(snapshot, {
+      skill: [[31, "反击"]],
+      clue: [["a", "线索"]],
+    }),
+    character: { MonsterSkillList: { Ids: [31] } },
+  };
+  const fresh = (path, key) => book.newEntry(path, key, context);
+  assert.equal(fresh("AI.CommonActions", "skill:99"), undefined);
+  assert.equal(fresh("AI.Strategys"), undefined);
+  assert.deepEqual(fresh("SkillSets", "101"), { Id: 101, Value: 0 });
+  assert.deepEqual(fresh("BattleClueOption.data", "a"), { ClueKey: "a" });
+  assert.deepEqual(fresh("BattleTips"), fresh("CharacterNamePool"));
+  const first = fresh("AI.CommonActions", "skill:31");
+  first.PreferData.Ids.push(12);
+  const second = fresh("AI.CommonActions", "skill:31");
+  assert.equal(second.Name, "反击");
+  assert.deepEqual(second.PreferData.Ids, []);
+  assert.equal(second.IsMonster, true);
+  assert.equal(second.IsMagic, false);
+});
 
 const source = readFileSync(
   new URL(

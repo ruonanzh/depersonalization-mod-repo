@@ -76,6 +76,16 @@ try {
     UniqueKey: "盐灯💡",
     ItemName: { InputText: "盐灯" },
   };
+  const modulePath = path.join(mod, game, "../GameModules/A/ModuleForm.txt");
+  mkdirSync(path.dirname(modulePath), { recursive: true });
+  writeFileSync(
+    modulePath,
+    JSON.stringify({
+      ModuleRecord: {
+        value: { ChaptClueConfigs: [{ ClueKey: "Salt" }, { ClueKey: "Fog" }] },
+      },
+    }),
+  );
   const itemPath = path.join(mod, game, "Item", "not-the-id.txt");
   mkdirSync(path.dirname(itemPath), { recursive: true });
   writeFileSync(itemPath, JSON.stringify({ Data: { value: item } }));
@@ -292,6 +302,133 @@ try {
   await f
     .locator('input[aria-label="力量"][value="25"]')
     .waitFor({ state: "attached" });
+  const field = (key) => f.locator('[data-path="' + key + '"]');
+  const op = (key, name, i = 0) =>
+    field(key).getByRole("button", { name, exact: true }).nth(i).click();
+  const add = (key) => op(key, "＋ 添加");
+  await click("线索与格式");
+  const clue = field("BattleClueOption");
+  await clue.getByLabel("新增战斗线索").selectOption("Salt");
+  await field("BattleClueOption.SetMultiple").locator("input").check();
+  await add("BattleClueOption.data");
+  await field("BattleClueOption.data").locator("select").selectOption("Fog");
+  await op("BattleClueOption", "移除战斗线索");
+  await op("BattleClueOption", "撤销移除");
+  assert.equal(
+    await field("BattleClueOption.data").locator("select").inputValue(),
+    "Fog",
+  );
+  await click("背包与装备");
+  const filter = field("BaseWeapon").locator("input[type=search]");
+  await filter.fill("missing-0000");
+  await filter.press("Enter");
+  await filter.press("Escape");
+  assert.equal(await field("BaseWeapon").locator("select").inputValue(), "100");
+  await filter.fill("盐灯");
+  await filter.press("Enter");
+  assert.equal(
+    await field("BaseWeapon").locator("select").inputValue(),
+    String(itemEffectiveId(item)),
+  );
+  await op("BaseWeapon", "恢复原值");
+  assert.equal(await field("BaseWeapon").locator("select").inputValue(), "100");
+  await click("资料与外观");
+  await add("CharacterNamePool");
+  const names = field("CharacterNamePool[].InputText").locator("input");
+  await names.first().fill("阿青");
+  await add("CharacterNamePool");
+  assert.equal(await names.nth(1).inputValue(), "");
+  await names.nth(1).fill("阿蓝");
+  await op("CharacterNamePool", "下移");
+  assert.equal(await names.first().inputValue(), "阿蓝");
+  await op("CharacterNamePool", "删除");
+  await op("CharacterNamePool", "撤销删除");
+  await click("技能与状态");
+  await add("SkillSets");
+  await field("SkillSets").locator("select").selectOption("101");
+  const score = field("SkillSets[].Value").locator("input");
+  await score.fill("45");
+  await score.press("Enter");
+  await score.fill("45x");
+  assert.equal(await score.getAttribute("aria-invalid"), "true");
+  await score.press("Escape");
+  assert.equal(await score.inputValue(), "45");
+  await click("战斗与 AI");
+  await add("AI.CommonActions");
+  await field("AI.CommonActions")
+    .locator('input[type="search"]')
+    .first()
+    .fill("73701");
+  await field("AI.CommonActions")
+    .locator("select")
+    .first()
+    .selectOption("skill:73701");
+  const actionId = field("AI.CommonActions[].Id");
+  await actionId.locator("input[type=search]").fill("73701");
+  await actionId.locator("input[type=search]").press("Escape");
+  assert.equal(await actionId.locator("select").inputValue(), "skill:73701");
+  await field("AI.CommonActions[].PreferData.Type")
+    .locator("select")
+    .selectOption("5");
+  await op("AI.CommonActions[].PreferData.Type", "恢复原值");
+  assert.equal(
+    await field("AI.CommonActions[].PreferData.Type")
+      .locator("select")
+      .inputValue(),
+    "0",
+  );
+  await field("AI.CommonActions[].PreferData.Type")
+    .locator("select")
+    .selectOption("5");
+  await add("AI.CommonActions[].PreferData.Ids");
+  await field("AI.CommonActions[].PreferData.Ids")
+    .locator("select")
+    .selectOption(String(itemEffectiveId(item)));
+  await click("保存");
+  await page.waitForFunction(() => !window.dirty);
+  const edited = JSON.parse(load(filePath)).Data.value;
+  assert.deepEqual(edited.BattleClueOption.data, [{ ClueKey: "Fog" }]);
+  assert.equal(edited.BattleClueOption.SetMultiple, true);
+  assert.deepEqual(
+    edited.CharacterNamePool.map((x) => x.InputText),
+    ["阿蓝", "阿青"],
+  );
+  assert.deepEqual(edited.SkillSets, [{ Id: 101, Value: 45 }]);
+  const action = edited.AI.CommonActions[0];
+  assert.equal(action.Id, 73701);
+  assert.equal(action.IsMonster, true);
+  assert.deepEqual(action.PreferData.Ids, [itemEffectiveId(item)]);
+  assert.match(
+    await field("AI.CommonActions[].PreferData.Ids")
+      .locator(".entry > .row")
+      .innerText(),
+    /盐灯.*2070119820/,
+  );
+  await click("源码");
+  const goodSource = await src.inputValue();
+  await src.fill(goodSource.replace('"Value": 45', '"Value": 1.2'));
+  await click("保存");
+  assert.match(await f.locator("#status").innerText(), /SkillSets\[0\]\.Value/);
+  assert.equal(load(filePath), goodSource);
+  await src.fill(goodSource);
+  await click("可视化");
+  await op("AI.CommonActions", "删除");
+  await add("AI.CommonActions");
+  await op("AI.CommonActions", "取消添加");
+  assert.equal(await field("AI.CommonActions[]").count(), 0);
+  await op("AI.CommonActions", "撤销删除");
+  assert.equal(await field("AI.CommonActions[]").count(), 1);
+  await click("技能与状态");
+  await op("MonsterSkillList.Ids", "删除");
+  await click("战斗与 AI");
+  await add("AI.CommonActions");
+  assert.match(
+    await field("AI.CommonActions").innerText(),
+    /请先在「技能与状态」/,
+  );
+  await op("AI.CommonActions", "取消添加");
+  await op("MonsterSkillList.Ids", "撤销删除");
+  assert.equal(await actionId.locator("select").inputValue(), "skill:73701");
   await page.setViewportSize({ width: 390, height: 840 });
   assert.equal(
     await f.locator("body").evaluate((b) => b.scrollWidth <= b.clientWidth),

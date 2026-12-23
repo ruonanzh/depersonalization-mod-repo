@@ -33,6 +33,9 @@ const characterPanel = (() => {
     </tbody></table><p>按来源分别计数。相同编号合并展示，保存时只写原字段的值。未收录的值可保留，也可以在源码中修改。头像和模型旁的说话人仅供查找。</p></details>`;
   }
   const adding = new WeakSet();
+  const removed = new WeakMap();
+  const removedClues = new WeakMap();
+  const entryLabels = [];
   let showing = location.hash === "#fields",
     filter = { q: "", group: "", scope: "", seen: "" },
     openGroups = new Set([0, 3]),
@@ -88,6 +91,18 @@ const characterPanel = (() => {
       const el = input();
       el.onblur = settle;
       el.onkeydown = (e) => {
+        if (e.key === "Escape" && !e.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!invalidRows.has(mem)) {
+            parent[k] = mem.good;
+            el.value = mem.good ?? "";
+            mem.recovered = "已取消本次输入。";
+            sync();
+            paint();
+          } else settle();
+          return;
+        }
         if (e.key === "Enter" && el.tagName !== "TEXTAREA" && !e.isComposing) {
           e.preventDefault();
           settle();
@@ -331,6 +346,47 @@ const characterPanel = (() => {
     if (!r) return "<code>" + esc(path) + " · 未识别，原文保留</code>";
     const v = parent[k];
     const locked = characterBook.locked(r, owner);
+    if (path === "BattleClueOption" && v === null && !locked) {
+      const values = listOptions("clue");
+      const apply = (value) => {
+        parent[k] = value;
+        removedClues.delete(parent);
+        sync();
+        render();
+      };
+      const act = actions.push((el) => {
+        const hit = characterBook.select(
+          characterBook.field(path + ".ClueKey"),
+          el.value,
+          {
+            catalog: index,
+            character: parent,
+          },
+        );
+        if (hit)
+          apply({
+            ClueKey: hit.value,
+            SetMultiple: false,
+            data: [],
+            _baseKey: null,
+          });
+      });
+      return (
+        "<fieldset><legend>战斗解锁线索</legend><small>尚未设置。选择后添加一条线索，可再开启多条模式。</small>" +
+        (values.length
+          ? '<div class="picker"><input type="search" aria-label="筛选战斗线索" placeholder="搜索线索键或名称"><select aria-label="新增战斗线索" data-field="' +
+            act +
+            '"><option value="">选择当前模块的线索</option>' +
+            optionList(values) +
+            "</select></div>"
+          : "<small>请先选择有线索的模块，或在当前 Mod 中添加线索。</small>") +
+        (removedClues.has(parent)
+          ? btn("撤销移除", () => apply(removedClues.get(parent)))
+          : "") +
+        hint(r) +
+        "</fieldset>"
+      );
+    }
     if (
       !locked &&
       r.control === "reference" &&
@@ -356,7 +412,22 @@ const characterPanel = (() => {
       return (
         "<fieldset><legend>" +
         esc(r.name) +
-        "</legend>" +
+        "</legend><small>" +
+        esc(r.help) +
+        "</small>" +
+        (path === "BattleClueOption" && !locked
+          ? btn(
+              "移除战斗线索",
+              () => {
+                removedClues.set(parent, v);
+                clearErrors(v);
+                parent[k] = null;
+                sync();
+                render();
+              },
+              "del",
+            )
+          : "") +
         sub.join("") +
         hint(r) +
         "</fieldset>"
@@ -416,6 +487,22 @@ const characterPanel = (() => {
           .join("") +
         "</select>";
     } else if (["enum", "reference"].includes(r.control)) {
+      const mem = (rowsFor(parent)[k] ??= { previous: v });
+      // A selection may also change the action flags or the resource type.
+      const original = (mem.original ??= {});
+      const restore =
+        v !== mem.previous ||
+        Object.keys(original).some((key) => parent[key] !== original[key])
+          ? btn("恢复原值", () => {
+              parent[k] = mem.previous;
+              for (const [key, value] of Object.entries(original)) {
+                if (value === undefined) delete parent[key];
+                else parent[key] = value;
+              }
+              sync();
+              render();
+            })
+          : "";
       const act = actions.push((el) => {
         const hit = characterBook.select(r, el.value, {
           owner,
@@ -423,6 +510,8 @@ const characterPanel = (() => {
           catalog: index,
         });
         if (!hit) return;
+        for (const key of Object.keys(hit.patch ?? {}))
+          if (!Object.hasOwn(original, key)) original[key] = parent[key];
         parent[k] = hit.value;
         if (hit.patch) Object.assign(parent, hit.patch);
         sync();
@@ -437,14 +526,20 @@ const characterPanel = (() => {
               " · 来源未确认</option>") + optionList(values, choice)
         );
       }
-      if (isAi)
-        aiPickers.push(() => {
+      if (isAi) {
+        let previousOptions = optionsFor(opts);
+        aiPickers.push((options) => {
+          const next = optionsFor(options);
+          if (previousOptions === next) return;
           const el = main.querySelector('select[data-field="' + act + '"]');
-          if (el) el.innerHTML = optionsFor(listOptions("own"));
+          if (!el) return;
+          el.innerHTML = previousOptions = next;
+          el.dispatchEvent(new Event("choicesupdated"));
         });
+      }
       control =
         '<div class="picker">' +
-        (opts.length > 4 && !isAi
+        (opts.length > 4 || r.control === "reference"
           ? '<input type="search" aria-label="筛选' +
             esc(r.name) +
             '" placeholder="搜索名称、编号或来源">'
@@ -456,6 +551,7 @@ const characterPanel = (() => {
         '">' +
         optionsFor(opts) +
         "</select>" +
+        restore +
         links(r, v, owner) +
         (check(r, v, v, owner).message
           ? '<small class="warn">' +
@@ -566,45 +662,69 @@ const characterPanel = (() => {
     const a = parent[k],
       element = path + "[]";
     const readOnly = characterBook.locked(r, parent);
-    const values = listOptions(r.lookup, parent, path);
+    const rule = characterBook.entryRule(path);
+    const values =
+      rule?.lookup && adding.has(a)
+        ? listOptions(rule.lookup, parent, path)
+        : [];
+    function append(key) {
+      const next = characterBook.newEntry(path, key, {
+        owner: parent,
+        character: doc.Data.value,
+        catalog: index,
+      });
+      if (next === undefined) return notice("未能添加，请核对候选。");
+      a.push(next);
+      adding.delete(a);
+      sync();
+      render();
+    }
     function add() {
-      if (r.lookup) {
+      if (rule?.lookup) {
         adding.add(a);
         return render();
       }
-      const next = k === "CustomTags" ? "" : a[0];
-      if (next === undefined)
-        return notice("没有可靠的新增样本，请在源码中编辑。");
-      a.push(structuredClone(next));
+      append();
+    }
+    function move(i, j) {
+      const memory = rowsFor(a);
+      [memory[i], memory[j]] = [memory[j], memory[i]];
+      [a[i], a[j]] = [a[j], a[i]];
+      sync();
+      render();
+    }
+    function undo() {
+      const { i, x, mem } = removed.get(a);
+      const pos = Math.min(i, a.length);
+      a.splice(pos, 0, x);
+      const memory = rowsFor(a);
+      memory.length = a.length - 1;
+      memory.splice(pos, 0, mem);
+      removed.delete(a);
       sync();
       render();
     }
     function pending() {
       if (readOnly || !adding.has(a)) return "";
       const label = esc(r.name);
-      const act = actions.push((el) => {
-        const hit = characterBook.select(
-          characterBook.field(element),
-          el.value,
-          {
-            owner: parent,
-            character: doc.Data.value,
-            catalog: index,
-          },
+      const act = actions.push((el) => el.value && append(el.value));
+      if (!values.length)
+        return (
+          '<p class="warn">' +
+          (rule.lookup === "own"
+            ? "请先在「技能与状态」添加可用的战技或法术。"
+            : "当前范围没有可用候选，请核对引用来源。") +
+          btn("取消添加", () => {
+            adding.delete(a);
+            render();
+          }) +
+          "</p>"
         );
-        if (!hit) return;
-        a.push(hit.value);
-        adding.delete(a);
-        sync();
-        render();
-      });
       return (
         '<div class="picker">' +
-        (values.length > 4
-          ? '<input type="search" aria-label="筛选' +
-            label +
-            '" placeholder="搜索名称、编号或来源">'
-          : "") +
+        '<input type="search" aria-label="筛选' +
+        label +
+        '" placeholder="搜索名称、编号或来源">' +
         '<select aria-label="' +
         label +
         '" data-field="' +
@@ -619,34 +739,57 @@ const characterPanel = (() => {
         "</div>"
       );
     }
+    function entryTitle(i) {
+      const x = a[i];
+      const id = x && typeof x === "object" ? (x.Id ?? x.ClueKey) : x;
+      const kind =
+        rule &&
+        characterBook.target(rule, path === "AI.CommonActions" ? (x ?? {}) : parent)
+          ?.kind;
+      const name =
+        kind && id != null
+          ? (index.matches(kind, id)[0]?.title ?? x?.Name)
+          : enums[rule?.lookup]?.[id];
+      return (
+        "第 " +
+        (i + 1) +
+        " 项" +
+        (rule?.lookup && id != null
+          ? " · " + (name && name !== String(id) ? name + " · " : "") + id
+          : "")
+      );
+    }
     return (
       '<section class="list"><div class="row"><strong>' +
       esc(r.name) +
       " · " +
       a.length +
       "</strong>" +
-      (readOnly ? "<small>仅查看</small>" : btn("＋ 添加", add)) +
+      (readOnly
+        ? "<small>仅查看</small>"
+        : "<nav>" +
+          (removed.has(a) ? btn("撤销删除", undo) : "") +
+          (adding.has(a) ? "" : btn("＋ 添加", add)) +
+          "</nav>") +
       "</div>" +
+      "<small>" +
+      esc(r.help) +
+      "</small>" +
       hint(r) +
       pending() +
       a
         .map((x, i) => {
           const controls = readOnly
             ? ""
-            : (i
-                ? btn("上移", () => {
-                    const memory = rowsFor(a);
-                    [memory[i - 1], memory[i]] = [memory[i], memory[i - 1]];
-                    a.splice(i - 1, 0, a.splice(i, 1)[0]);
-                    sync();
-                    render();
-                  })
-                : "") +
+            : (i ? btn("上移", () => move(i, i - 1)) : "") +
+              (i + 1 < a.length ? btn("下移", () => move(i, i + 1)) : "") +
               btn(
                 "删除",
                 () => {
                   clearErrors(x);
-                  invalidRows.delete(rowsFor(a).splice(i, 1)[0]);
+                  const mem = rowsFor(a).splice(i, 1)[0];
+                  invalidRows.delete(mem);
+                  removed.set(a, { i, x, mem });
                   a.splice(i, 1);
                   sync();
                   render();
@@ -654,11 +797,11 @@ const characterPanel = (() => {
                 "del",
               );
           return (
-            '<div class="entry"><div class="row"><code>' +
-            esc(k) +
-            " [" +
-            i +
-            "]</code><nav>" +
+            '<div class="entry"><div class="row"><strong data-entry="' +
+            (entryLabels.push(() => entryTitle(i)) - 1) +
+            '">' +
+            esc(entryTitle(i)) +
+            "</strong><nav>" +
             controls +
             "</nav></div>" +
             edit(a, i, element, parent) +
@@ -728,6 +871,7 @@ const characterPanel = (() => {
     ["线索与格式", ["BattleClueOption", "EditorSheetKey", "__type"]],
   ];
   function form() {
+    entryLabels.length = 0;
     aiPickers = [];
     const v = doc.Data?.value;
     if (!v || typeof v !== "object")
@@ -832,9 +976,14 @@ const characterPanel = (() => {
       '.chapter input[type="search"]',
     )) {
       const select = input.nextElementSibling;
-      const items = Array.from(select.options);
+      let items = Array.from(select.options);
       const manual = select.parentNode.querySelector("input[data-field]");
-      const original = select.value;
+      let original = select.value;
+      select.addEventListener("choicesupdated", () => {
+        items = Array.from(select.options);
+        original = select.value;
+        input.oninput();
+      });
       const status = document.createElement("small");
       status.setAttribute("aria-live", "polite");
       select.after(status);
@@ -848,7 +997,7 @@ const characterPanel = (() => {
           select.selectedIndex = 0;
           status.textContent =
             matches.length === 1
-              ? matches[0].textContent + "，选择后应用"
+              ? matches[0].textContent + "，按回车应用"
               : matches.length
                 ? "找到 " + matches.length + " 项，选择后应用"
                 : "未找到匹配项，原值保留";
@@ -857,6 +1006,20 @@ const characterPanel = (() => {
           select.value = manual ? manual.value : original;
           if (select.selectedIndex < 0) select.value = "";
           status.textContent = "";
+        }
+      };
+      input.onkeydown = (event) => {
+        if (event.isComposing || !["Escape", "Enter"].includes(event.key))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          input.value = "";
+          input.oninput();
+        } else if (input.value.trim() && select.options.length === 2) {
+          select.selectedIndex = 1;
+          select.dispatchEvent(new Event("input", { bubbles: true }));
+          select.dispatchEvent(new Event("change", { bubbles: true }));
         }
       };
       if (manual)
@@ -871,13 +1034,18 @@ const characterPanel = (() => {
     const v = doc.Data?.value,
       area = $("#character-warning");
     if (!v || !area) return;
+    for (const heading of main.querySelectorAll("[data-entry]")) {
+      const title = entryLabels[heading.dataset.entry]();
+      if (heading.textContent !== title) heading.textContent = title;
+    }
     let notes = [];
-    for (const update of aiPickers) update();
+    const own = listOptions("own");
+    for (const update of aiPickers) update(own);
     if (v.UseNamePool && !v.CharacterNamePool?.length)
       notes.push("名字池已开启，但没有候选名。");
     if (v.MinItemCount > v.MaxItemCount && v.MaxItemCount > 0)
       notes.push("道具抽取下限大于上限，请核对数量。");
-    const available = listOptions("own").map((a) => a[0]);
+    const available = own.map((a) => a[0]);
     for (const group of [
       asArray(v.AI?.CommonActions),
       ...asArray(v.AI?.Strategys).map((s) => asArray(s?.Actions)),

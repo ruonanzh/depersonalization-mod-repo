@@ -94,6 +94,8 @@ function sync() {
     notice(encodeError);
   }
   dirty();
+  const profile = $("#profile");
+  if (profile) profile.innerHTML = preview();
   characterPanel.report();
 }
 function showInvalidRow() {

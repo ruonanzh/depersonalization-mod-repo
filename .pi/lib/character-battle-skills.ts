@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildInConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import { parseCompatibleEs3 } from "./es3.ts";
+import { candidateIndex, skillSelectable } from "./candidate-index.ts";
 
-const tables = { character: "BattleSkill", monster: "MonsterBattleSkill", magic: "Magic" } as const;
+export const skillTable = { character: "BattleSkill", monster: "MonsterBattleSkill", magic: "Magic" } as const;
 const slots = { character: "CharacterSkillList", monster: "MonsterSkillList", magic: "Magiclist" } as const;
 type Row = Record<string, unknown>;
 export type Kind = keyof typeof slots;
@@ -21,19 +22,28 @@ export function skillCatalog(project: string, game?: string) {
     if (existing) return existing;
     const result = new Map<number, Skill>();
     for (const root of [project, ...(game ? buildInConfigs(resolve(game)) : [])]) {
-      for (const file of tableFiles(join(root, "Game", tables[kind]))) {
+      for (const file of tableFiles(join(root, "Game", skillTable[kind]))) {
         let row;
         try { row = object(object(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data)?.value); } catch { continue; }
         const id = row?.Id, name = object(row?.Name)?.InputText;
         if (!row || typeof id !== "number" || !Number.isInteger(id) || result.has(id)) continue;
-        const recordType = kind === "magic" ? "MagicData" : tables[kind] + "TableData";
+        const recordType = kind === "magic" ? "MagicData" : skillTable[kind] + "TableData";
         const actual = String(row.__type).split(",")[0];
         // Workshop 3252047536 stores base battle-skill records in MonsterBattleSkill.
         if (row.__type != null && actual !== "MOD." + recordType &&
             !(kind === "monster" && actual === "MOD.BattleSkillTableData")) continue;
         const skill: Skill = { kind, id, name: typeof name === "string" ? name : "",
           source: root === project ? "project" : "game", file };
-        if (row.IsCover === true || id < 1 || id > 2147483647) excluded.add(skill);
+        if (!skillSelectable(id, row.IsCover === true)) excluded.add(skill);
+        result.set(id, skill);
+      }
+    }
+    if (!game) for (const catalog of candidateIndex().sources) {
+      for (const row of catalog.records(skillTable[kind])) {
+        const id = row.key;
+        if (typeof id !== "number" || result.has(id)) continue;
+        const skill: Skill = { kind, id, name: row.name ?? "", source: "game", ...catalog.origin(row.file) };
+        if (!skillSelectable(id, !!row.cover)) excluded.add(skill);
         result.set(id, skill);
       }
     }

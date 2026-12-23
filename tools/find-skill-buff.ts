@@ -3,7 +3,7 @@ import { combatRows, finishCombat } from "./combat-search.ts";
 
 type Row = Record<string, any>;
 type Reference = { ReferenceType: number, Key: string };
-const skillTables = ["BattleSkill", "MonsterBattleSkill", "ExploreInitiativeSkill", "RelationSkill"];
+export const skillTables = ["BattleSkill", "MonsterBattleSkill", "ExploreInitiativeSkill", "RelationSkill"];
 const iconFields = ["BattleSkillIconReference", "MonsterSkillIconReference", "CustomSkillElementIconReference",
   "Sprite", "RelationSprite"];
 
@@ -12,7 +12,7 @@ function reference(value: any): Reference | undefined {
     return { ReferenceType: value.ReferenceType, Key: value.Key };
 }
 
-function links(data: Row) {
+export function links(data: Row) {
   const buffs = new Set<number>(), common = new Set<number>(), names = new Set<string>();
   const effects = new Map<string, Reference>();
   function visit(o: Row) {

@@ -8,6 +8,7 @@ import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { object } from "./room-design";
 import { buildInConfigs } from "../../tools/shipped-configs.ts";
+import { candidateIndex } from "./candidate-index.ts";
 import { editorSource } from "./editor-source";
 
 type Row = Record<string, unknown>;
@@ -104,6 +105,11 @@ export async function battleCharacter(project: string, paths: ReadonlySet<string
   const local = `${configDir}/${record}`;
   // The player takes the first exact filename from BuildIn, then from UGC.
   const roots = gameAssets ? buildInConfigs(gameAssets) : [];
+  if (!gameAssets) {
+    const hit = candidateIndex().filename("Charator", String(id));
+    if (hit) return { id, name: hit.row.name ?? "", source: "game", ...hit.catalog.origin(hit.row.file),
+      skills: hit.row.MonsterSkillList ?? [] };
+  }
   const config = join(project, configDir);
   const localProject = !roots.includes(config);
   if (localProject && (paths === undefined || paths.has(local))) roots.push(config);

@@ -5,11 +5,15 @@ import {
   readdirSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
-import { defaultPortrait } from "../.pi/lib/role-model.ts";
+import { characterModel, defaultPortrait } from "../.pi/lib/role-model.ts";
+import { links } from "../tools/find-skill-buff.ts";
+import { effectParts } from "../tools/find-effect.ts";
+import { spineFiles } from "../tools/find-animation.ts";
+import { indexRecord } from "../tools/room-search-index.ts";
 import { editorSnapshotConfigs } from "../tools/shipped-configs.ts";
 
 // Only export identifiers and short labels. Never copy arbitrary fields from a record.
@@ -81,16 +85,114 @@ const byKey = (a, b) =>
         ? 1
         : 0;
 
+function sceneIndex(doc, template) {
+  const hit = indexRecord({ root: "", file: "", template }, doc);
+  if (!hit) return;
+  return { branches: hit.branches, objects: hit.objects.filter(Boolean) };
+}
+
+function references(row) {
+  const refs = [];
+  for (const [field, ref] of Object.entries(row)) {
+    if (
+      ref?.Key &&
+      Number.isInteger(ref.ReferenceType) &&
+      ref.ReferenceType > 0
+    )
+      refs.push({ field, ReferenceType: ref.ReferenceType, Key: ref.Key });
+  }
+  return refs;
+}
+
 function tableRow(table, file) {
-  const data = read(file).Data;
+  const doc = read(file);
+  const data = doc.Data;
   const row = data.value;
   const [field, name] = tables[table];
   const key = table === "Item" ? itemEffectiveId(row) : row[field];
   if (!Number.isInteger(key) && !(typeof key === "string" && key))
     throw new Error("Missing key: " + file);
-  const entry = { key };
+  const entry = { key, file: "Game/" + table + "/" + basename(file) };
   if (name && label(row[name])) entry.name = label(row[name]);
-  if (table === "Item") entry.itemType = row.ItemType;
+  const refs = references(row);
+  if (refs.length) entry.references = refs;
+  if (table === "Item") {
+    entry.itemType = row.ItemType;
+    if (row.IconPath) entry.iconPath = row.IconPath;
+    if (row.MythicalId) entry.mythicalId = row.MythicalId;
+  }
+  if (table === "Magic" && row.SpritePath) entry.iconPath = row.SpritePath;
+  if (table === "MythicalItem") entry.itemId = row.ItemId;
+  if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table)) {
+    if (row.UseItemTargetType) entry.useItemTarget = true;
+    if (row.TargetSelectDatas?.length)
+      entry.targets = row.TargetSelectDatas.map((target) => ({
+        type: target?.TargetType,
+        ...(target?.UseWeaponTargetType ? { weapon: true } : {}),
+        ...(target?.TargetType === 11 ? { id: target.TargetId } : {}),
+        ...(target?.Checks?.length ? { conditional: true } : {}),
+      }));
+  }
+  if (
+    [
+      "Item",
+      "Magic",
+      "BattleSkill",
+      "MonsterBattleSkill",
+      "ExploreInitiativeSkill",
+      "RelationSkill",
+      "Buff",
+      "MythicalItem",
+      "Trait",
+      "CommonBattleEffectShow",
+    ].includes(table)
+  ) {
+    const preset = row.UseSimplifiedConfig && row.PresetData;
+    const events = preset?.EffectConfig?.EventConfig?.EventQuickConfigs;
+    const related = links({ ...row, quickEvents: events });
+    for (const [field, list] of Object.entries(related))
+      if (list.length) entry[field] = list;
+    if (table === "Buff") {
+      if (
+        !entry.name &&
+        typeof preset?.BasicConfig?.BuffName === "string" &&
+        preset.BasicConfig.BuffName
+      )
+        entry.name = preset.BasicConfig.BuffName;
+      for (const field of [
+        "BuffType",
+        "BuffEffectType",
+        "OverlayType",
+        "Duration",
+        "MaxLayer",
+      ]) {
+        const n = row[field] ?? preset?.BasicConfig?.[field];
+        if (Number.isInteger(n)) entry[field] = n;
+      }
+      entry.triggers = [
+        ...new Set(
+          (events ?? row.Events ?? [])
+            .map((e) => e?.EBuffTrigger)
+            .filter(Number.isInteger),
+        ),
+      ];
+    }
+  }
+  if (table === "Charator" || table === "PartnerData") {
+    entry.model = characterModel(row);
+    for (const slot of [
+      "MonsterSkillList",
+      "CharacterSkillList",
+      "Magiclist",
+      "Bufflist",
+      "Specialist",
+      "ItemBagList",
+      "ItemEquipmentList",
+      "ItemWeaponList",
+    ]) {
+      if (row[slot]?.Ids?.length) entry[slot] = row[slot].Ids;
+    }
+  }
   if (table === "Charator") {
     entry.textKeys = {};
     for (const field of [
@@ -106,14 +208,40 @@ function tableRow(table, file) {
   if (row.IsCover === true) entry.cover = true;
   if (table === "TermData")
     entry.kind = (row.__type ?? data.__type).split(",")[0];
-  if (table === "SceneTemplate") entry.templateId = row.TemplateId;
+  if (table === "SceneTemplate") {
+    entry.templateId = row.TemplateId;
+    entry.scene = sceneIndex(doc, true);
+  }
+  if (table === "SpineAnim") {
+    entry.path = row.JsonFilePath?.replaceAll("\\", "/") ?? "";
+    entry.atlas = row.AtlasTextFilePath?.replaceAll("\\", "/") ?? "";
+  }
   if (table === "RoleModel") {
     entry.actions = keys(row.AnimationList, "Key");
+    if (row.SpineAnimConfigName) entry.spine = row.SpineAnimConfigName;
+    if (row.SpineAnimationList?.length)
+      entry.mappings = row.SpineAnimationList.map((a) => [
+        a.Key,
+        a.SpineAnimationName,
+      ]);
     const portrait = defaultPortrait(row);
     if (portrait) entry.portrait = portrait;
   }
-  if (table === "ExtraAnim")
-    entry.actions = keys(row.AnimationList, "AnimName");
+  if (table === "ExtraAnim" || table === "CommonBattleEffectShow") {
+    const common = table === "CommonBattleEffectShow";
+    const parts = effectParts(
+      common,
+      common ? row.EffectShow?.EffectShows : row.AnimationList,
+    );
+    entry.actions = [...parts.actions];
+    if (parts.refs.size) entry.effects = [...parts.refs.values()];
+    if (parts.paths.size) entry.paths = [...parts.paths];
+    if (parts.frames.size) entry.spriteNames = [...parts.frames];
+    if (parts.linked.size) entry.effectNames = [...parts.linked];
+  }
+  if (table === "SkinAnimItem" && row.SpineSkinName)
+    entry.skin = row.SpineSkinName;
+  if (row.DefaultPlayAnim) entry.defaultAction = row.DefaultPlayAnim;
   return entry;
 }
 
@@ -126,11 +254,47 @@ function moduleKeys(dir) {
     maps = join(dir, "BigMap");
   const entries = (base, section, field, name) =>
     files(base).map((file) => {
-      const row = read(join(base, file))[section].value;
-      return { key: row[field] || null, name: label(row[name]), file };
+      const data = read(join(base, file));
+      const row = data[section].value;
+      const entry = { key: row[field] || null, name: label(row[name]), file };
+      if (section === "Room" && file !== ".txt") {
+        const scene = sceneIndex(data, false);
+        if (scene) entry.scene = scene;
+        const npcs = new Set(),
+          items = new Set();
+        function visit(node) {
+          if (!node || typeof node !== "object") return;
+          if (
+            node.__type?.startsWith("MOD_Data_Npc,") &&
+            Number.isInteger(node.RoleConfigId) &&
+            node.RoleConfigId
+          )
+            npcs.add(node.RoleConfigId);
+          if (Number.isInteger(node.ItemId) && node.ItemId)
+            items.add(node.ItemId);
+          for (const id of node.NeedItems?.Ids ?? [])
+            if (Number.isInteger(id)) items.add(id);
+          if (
+            /^GamePlayEvent\.Drop\.(Add|Delete)ItemOption,/.test(node.__type)
+          ) {
+            for (const id of node.Ids?.length
+              ? node.Ids
+              : node.IdList?.length
+                ? node.IdList
+                : [node.Id])
+              if (Number.isInteger(id) && id) items.add(id);
+          }
+          for (const value of Object.values(node)) visit(value);
+        }
+        visit(data.Design?.value);
+        if (npcs.size) entry.npcs = [...npcs];
+        if (items.size) entry.items = [...items];
+      }
+      return entry;
     });
   return {
     key: mod.ModuleKey || record.ModuleKey || null,
+    hasRecord: !!doc.ModuleRecord?.value,
     rooms: entries(rooms, "Room", "RoomKey", "Localization_RoomName"),
     maps: entries(maps, "BigMapConfig", "MapKey", "MapName"),
     stages: keys(mod.Stages, "Name"),
@@ -149,7 +313,15 @@ function moduleKeys(dir) {
 export function candidates(root, source, build) {
   const game = join(root, "Game"),
     modules = join(root, "GameModules");
-  const result = { build, source, tables: {}, resources: {}, modules: {} };
+  const result = {
+    schema: 2,
+    build,
+    source,
+    tables: {},
+    resources: {},
+    modules: {},
+    clips: [],
+  };
   for (const table of dirs(game)) {
     if (["ChatParam", "HotfixVerify", "UGC"].includes(table)) continue;
     if (!Object.hasOwn(tables, table))
@@ -159,41 +331,69 @@ export function candidates(root, source, build) {
       .map((file) => tableRow(table, join(dir, file)))
       .sort(byKey);
   }
-  const add = (type, rows, field = "Id", name = "Name") => {
+  const add = (type, rows, file, field = "Id", name = "Name") => {
     result.tables[type] = rows
-      .map((r) => ({ key: r[field], name: label(r[name]) }))
+      .map((r, index) => ({
+        key: r[field],
+        name: label(r[name]),
+        file: relative(root, file).replaceAll("\\", "/"),
+        index,
+      }))
       .sort(byKey);
   };
   for (const type of ["BaseSkillData", "BaseRoleAttrData"]) {
     const file = join(modules, type + "TableConfig.txt");
-    if (existsSync(file)) add(type, read(file)[type].value);
+    if (existsSync(file)) add(type, read(file)[type].value, file);
   }
   const global = join(game, "MOD_GlobalData.txt");
   if (existsSync(global)) {
     const data = read(global).GlobalData.value;
-    add("GlobalSkills", data.Skills);
-    add("GlobalRoleAttrs", data.RoleAttrs);
+    add("GlobalSkills", data.Skills, global);
+    add("GlobalRoleAttrs", data.RoleAttrs, global);
   }
   const interludes = join(modules, "InterludeConfig.txt");
   if (existsSync(interludes))
     add(
       "InterludesTable",
       read(interludes).InterludesTable.value,
+      interludes,
       "ModuleKey",
       "Localization_ModuleName",
     );
   const speak = join(game, "MOD_SpeakConfigData.txt");
   if (existsSync(speak))
-    add("Speak", read(speak).Speak.value.SpeakConfigData, "RoleName");
+    add("Speak", read(speak).Speak.value.SpeakConfigData, speak, "RoleName");
   const text = join(game, "MOD_TextParserSaveData.txt");
   if (existsSync(text))
     add(
       "KeywordCommands",
       read(text).TextParserSaveData.value.KeywordCommands,
+      text,
       "Key",
     );
   for (const folder of dirs(modules))
     result.modules[folder] = moduleKeys(join(modules, folder));
+
+  for (const file of spineFiles(join(root, "SpineAnims"))) {
+    if (!file.endsWith(".json")) continue;
+    const { animations } = JSON.parse(
+      readFileSync(file, "utf8").replace(/^\uFEFF/, ""),
+    );
+    result.clips.push({
+      file: relative(root, file).replaceAll("\\", "/"),
+      actions: Object.keys(animations),
+    });
+  }
+  result.clips.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const art = join(root, "ArtSpineConfig");
+  for (const file of files(art)) {
+    const row = read(join(art, file)).Data.value;
+    (result.tables.ArtSpineConfig ??= []).push({
+      key: row.DisplayName || basename(file, ".txt"),
+      file: "ArtSpineConfig/" + file,
+      actions: keys(row.Presentations, "Name"),
+    });
+  }
 
   const registry = read(join(root, "InternalConfigure.txt"))
     .ResourceReferenceConfigure.value;
@@ -206,7 +406,11 @@ export function candidates(root, source, build) {
     const valid = [...effective]
       .filter(([k, path]) => k && path)
       .map(([k]) => k);
-    result.resources[type] = { registrations: rows.length, keys: valid.sort() };
+    result.resources[type] = {
+      registrations: rows.length,
+      keys: valid.sort(),
+      rows: rows.map((r) => [r.Key, r.Path, r.Ext ?? null]),
+    };
   }
   return result;
 }

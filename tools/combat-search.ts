@@ -5,6 +5,7 @@ import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { rankedImages, type ImageEntry } from "./find-image.ts";
 import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 type Origin = ImageEntry["sourceType"];
 type CombatRecord = { rank: AssetRank, source: string, table: string, sourceType: Origin, paths?: string[] };
 
@@ -61,10 +62,10 @@ function relatedResources(records: CombatRecord[], entries: ImageEntry[]) {
   };
 }
 
-export async function finishCombat<T extends CombatRecord>(assets: string, kind: string, terms: string[],
+export async function finishCombat<T extends CombatRecord>(assets: string | undefined, kind: string, terms: string[],
   table: Map<string, string> | undefined, records: T[], types: number[], unreadable: string[]) {
   records.sort((a,b) => AssetRank.compare(a.rank,b.rank) || a.table.localeCompare(b.table) || a.source.localeCompare(b.source));
   const visible = filterRankedAssets(records).kept.slice(0, assetResultLimit);
   const resources = await rankedImages(assets, terms, table, types, unreadable, entries => relatedResources(visible, entries));
-  return assetResults(assets, kind, records, resources, unreadable);
+  return assetResults(assets ?? "snapshot:" + candidateIndex().build, kind, records, resources, unreadable);
 }

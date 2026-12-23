@@ -112,7 +112,7 @@ async function indexLargeRecord(source: Source): Promise<Entry | undefined> {
   return entry;
 }
 
-function indexRecord(source: Source, data: Data): Entry | undefined {
+export function indexRecord(source: Source, data: Data): Entry | undefined {
   const config = source.template ? data.Data?.value : data.Room?.value;
   if (!config || (!source.template && !config.__type?.startsWith("ExploreRoomConfig,"))) return;
   const objects = new Set<string>();
@@ -230,7 +230,10 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
 }
 
 export async function searchRooms(assets: string, terms: string[], table?: Map<string, string>) {
-  const index = await roomIndex(assets);
+  return rankRooms(assets, await roomIndex(assets), terms, table);
+}
+
+export function rankRooms(assets: string, index: Index, terms: string[], table?: Map<string, string>) {
   const rankedRooms = choices(assets, index, terms, table)
     .filter(({ rank }) => rank.score)
     .sort(

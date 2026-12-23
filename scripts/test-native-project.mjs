@@ -281,6 +281,14 @@ installTest("factory loads resolve base, DLC and current mod but never unrelated
   const offline = await validate();
   assert.match(output(offline), /PARTIAL:/);
   assert.deepEqual(offline.details.errors, []);
+  write(parent, join(game, "Trait/12.txt"), trait(1));
+  write(parent, join(game, "Charator/9001.txt"), data({ CharacterId: 9001, MonsterSkillList: { Ids: [458488900] } }));
+  const refs = (await validate()).details.references;
+  assert.equal(refs.find(r => r.table === "Magic").target, "snapshot:27502592/Game/Magic/1.txt");
+  assert.match(refs.find(r => r.table === "MonsterBattleSkill").target,
+    /^snapshot:27502592\/DLCUGCProject\/MDJX\/.+\/MonsterBattleSkill\/458488900.txt$/);
+  write(parent, join(game, "Magic/local.txt"), data({ Id: 1 }));
+  assert.equal(basename((await validate()).details.references.find(r => r.table === "Magic").target), "local.txt");
 });
 
 test("ending collection uses the scoped definition and allows several routes to one ending", async t => {

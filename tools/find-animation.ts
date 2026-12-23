@@ -10,7 +10,7 @@ type Match = { rank: AssetRank, source: string, key: string, type: string, actio
 type Mapping = { key: string, configured: string, clip?: string, match: "exact" | "case_only" | "missing" | "unverified" };
 type Action = { Key: string, SpineAnimationName: string };
 
-function resolveMapping(key: string, configured: string, names?: string[]): Mapping {
+export function resolveMapping(key: string, configured: string, names?: string[]): Mapping {
   if (!names) return { key, configured, match: "unverified" };
   if (names.includes(configured)) return { key, configured, clip: configured, match: "exact" };
   const similar = names.filter(name => name.toLowerCase() === configured.toLowerCase());
@@ -18,7 +18,7 @@ function resolveMapping(key: string, configured: string, names?: string[]): Mapp
   return { key, configured, match: similar.length ? "unverified" : "missing" };
 }
 
-function* spineFiles(folder: string): Generator<string> {
+export function* spineFiles(folder: string): Generator<string> {
   if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const file = join(folder, entry.name);

@@ -5,6 +5,7 @@ import type { EndingLocalization } from "./ending-localization";
 import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { characterSources } from "./npc-model-check";
+import { candidateIndex } from "./candidate-index.ts";
 import { itemEffectiveId } from "./item-id";
 import { additionalSlots } from "./es3-27439983";
 import type { ReaderBuild } from "./game-build";
@@ -549,7 +550,19 @@ export class TableChecks {
         decide(id, file, readable);
       }
     };
+    const snapshot = assets ? undefined : candidateIndex();
+    const scanSnapshot = (catalog: ReturnType<typeof candidateIndex>["base"]) => {
+      for (const id of pending.keys()) {
+        if (decided(id)) continue;
+        const row = catalog.filename("Charator", String(id));
+        if (!row) continue;
+        const file = catalog.target(row.file);
+        if (row.model) this.characterModels.set(file, { name: row.model.name || row.model.prefab, prefab: row.model.prefab });
+        decide(id, file, true);
+      }
+    };
     if (assets) await scan(join(assets, "Game", "Charator"));
+    if (snapshot) scanSnapshot(snapshot.base);
     // The project's records are UGC, so they answer after the installed game.
     for (const id of pending.keys()) {
       if (decided(id)) continue;
@@ -559,6 +572,7 @@ export class TableChecks {
       const file = this.characterFiles.get(name);
       if (file) decide(id, file, true);
     }
+    if (snapshot) scanSnapshot(snapshot.MDJX);
     for (const root of assets && ![...pending.keys()].every(decided) ? shippedConfigs(assets).slice(1) : []) {
       if ([...pending.keys()].every(decided)) break;
       await scan(join(root, "Game", "Charator"));
@@ -615,6 +629,10 @@ export class TableChecks {
     for (const id of pending.keys()) {
       const record = this.monsterSkills.get(id);
       if (record) settle(id, record.file, record.cover);
+      else if (!assets) {
+        const hit = candidateIndex().lookup("MonsterBattleSkill", id);
+        if (hit) settle(id, hit.catalog.target(hit.row.file), !!hit.row.cover);
+      }
     }
     // A folder that is not there has no such record; a denied read leaves that
     // source unchecked. A file that does not parse may hold the wanted id.
@@ -700,6 +718,10 @@ export class TableChecks {
       const ids = new Set(unresolved.map(ref => ref.id));
       const found = new Map<number, string>();
       let incomplete = !assets || this.opaque.has(table);
+      if (!assets) for (const id of ids) {
+        const hit = candidateIndex().lookup(table, id);
+        if (hit) found.set(id, hit.catalog.target(hit.row.file));
+      }
       for (const root of assets ? shippedConfigs(assets) : []) {
         if (!ids.size) break;
         const dir = join(root, "Game", table);
@@ -816,6 +838,16 @@ export class TableChecks {
       // characters, or the local pinyin table is missing or does not match the
       // installed DLL. Either way the lookup stays unverified.
       const folderName = folderFor(ref.moduleKey);
+      if (!assets) {
+        const { base } = candidateIndex();
+        const match = Object.entries(base.modules).find(([folder, m]) =>
+          m.hasRecord && m.key === ref.moduleKey && m.endings.includes(ref.endingKey) &&
+          (!folderName || folder.toLowerCase() === folderName.toLowerCase()));
+        if (match) {
+          ref.target = base.target("GameModules/" + match[0] + "/ModuleForm.txt");
+          continue;
+        }
+      }
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
       const searched: string[] = [];
       let unreadable: string | undefined;

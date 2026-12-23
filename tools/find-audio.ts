@@ -1,7 +1,8 @@
 import { assetResults } from "../.pi/lib/asset-search.ts";
 import { rankedImages } from "./find-image.ts";
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 
-export async function findAudio(assets: string, kind: "music" | "sound", terms: string[], table?: Map<string, string>) {
+export async function findAudio(assets: string | undefined, kind: "music" | "sound", terms: string[], table?: Map<string, string>) {
   const unreadable: string[] = [];
   const type = kind === "music" ? 1 : 2;
   const ranked = await rankedImages(assets, terms, table, [type], unreadable, entries => {
@@ -15,5 +16,5 @@ export async function findAudio(assets: string, kind: "music" | "sound", terms: 
     }
     return entry => conflicts.has(entry.key) ? { ambiguous: true } : {};
   });
-  return assetResults(assets, kind, [], ranked, unreadable);
+  return assetResults(assets ?? "snapshot:" + candidateIndex().build, kind, [], ranked, unreadable);
 }

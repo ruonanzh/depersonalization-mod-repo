@@ -4,13 +4,30 @@ import { AssetRank, assetKeywords, assetResults, rankAssetMatch } from "../.pi/l
 import { legacyResourceLists, readAssetConfig, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 
 const imageTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
 export type ImageEntry = { type: number, key: string, path: string, ext: string, source: string,
   sourceType: "base_game" | "bundled_project" };
 
-export async function imageCatalog(assets: string, types: number[], unreadable: string[]) {
+export async function imageCatalog(assets: string | undefined, types: number[], unreadable: string[]) {
   const entries: ImageEntry[] = [];
+  if (!assets) {
+    for (const catalog of candidateIndex().sources) {
+      const source = catalog.path("InternalConfigure.txt");
+      const sourceType = catalog.source === "base" ? "base_game" : "bundled_project";
+      for (const type of types) for (const rows of catalog.resources(type).values()) {
+        const seen = new Set<string>();
+        for (const { key, path, ext } of rows) {
+          const id = JSON.stringify([path, ext]);
+          if (!path || seen.has(id)) continue;
+          seen.add(id);
+          entries.push({ type, key, path, ext, source, sourceType });
+        }
+      }
+    }
+    return entries;
+  }
   for (const root of shippedConfigs(assets)) {
     const file = join(root, "InternalConfigure.txt");
     if (root !== assets && !existsSync(file)) continue;
@@ -54,7 +71,7 @@ function fileAvailable(assets: string, entry: ImageEntry) {
   }
 }
 
-export async function rankedImages(assets: string, terms: string[], table: Map<string, string> | undefined,
+export async function rankedImages(assets: string | undefined, terms: string[], table: Map<string, string> | undefined,
   types: number[], unreadable: string[],
   relate?: (entries: ImageEntry[]) => (entry: ImageEntry, rank: AssetRank) => Record<string, unknown>) {
   const keywords = assetKeywords(terms, table);
@@ -66,14 +83,14 @@ export async function rankedImages(assets: string, terms: string[], table: Map<s
     // assetResults spreads only the displayed rows, so broad searches avoid thousands of disk checks.
     return { ...entry, rank, ...annotate?.(entry, rank),
       get reference() { return { ReferenceType: entry.type, Key: entry.key }; },
-      get fileAvailable() { return fileAvailable(assets, entry); } };
+      get fileAvailable() { return assets ? fileAvailable(assets, entry) : undefined; } };
   }).filter(entry => entry.rank.score)
     .sort((a, b) => AssetRank.compare(a.rank, b.rank) || a.key.localeCompare(b.key) ||
       a.type - b.type || a.source.localeCompare(b.source) || a.path.localeCompare(b.path));
 }
 
-export async function findImage(assets: string, terms: string[], table?: Map<string, string>) {
+export async function findImage(assets: string | undefined, terms: string[], table?: Map<string, string>) {
   const unreadable: string[] = [];
   const ranked = await rankedImages(assets, terms, table, imageTypes, unreadable);
-  return assetResults(assets, "image", [], ranked, unreadable);
+  return assetResults(assets ?? "snapshot:" + candidateIndex().build, "image", [], ranked, unreadable);
 }

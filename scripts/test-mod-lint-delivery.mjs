@@ -157,7 +157,7 @@ test("unverified game references do not hide a missing local overview", async t 
   f.bind();
   await f.write(f.config.replace(configFile, "Game/Career/937102.txt"), JSON.stringify({
     Data: { __type: "BaseSheetData,Assembly-CSharp", value: {
-      __type: "MOD.CareerData,Assembly-CSharp", Id: 937102, BaseItems: [1002],
+      __type: "MOD.CareerData,Assembly-CSharp", Id: 937102, BaseItems: [987654321],
     } },
   }));
   const result = await f.lint();

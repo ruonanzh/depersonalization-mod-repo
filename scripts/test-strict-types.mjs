@@ -15,7 +15,7 @@ test("NPC field saving and room previews compile under strict TypeScript", () =>
     "--module", "esnext", "--target", "esnext", "--moduleResolution", "bundler",
     "--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots,
     ".pi/lib/apply-role-model-fields.ts", ".pi/lib/dp-field-page.ts",
-    "tools/find-room-content.ts", "tools/project-room-preview.ts",
+    "tools/find-room-content.ts", "tools/project-room-preview.ts", "tools/find-snapshot.ts",
   ], { cwd: root, encoding: "utf8", windowsHide: true });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stdout + result.stderr);

@@ -90,5 +90,7 @@ test("battle targets distinguish slots, conditional single targets and dynamic s
     assert.equal(item.preferenceApplicable,true);
   }
   assert.equal(data.ai.strategies[0].actions[0].targetLabel,"敌方全体");
-  assert.deepEqual(data.skillOptions.magic.toSorted((a,b)=>a.id-b.id).map(s=>s.preferenceApplicable),[false,true,undefined,undefined,undefined,undefined]);
+  assert.equal(data.skillOptions.magic.find(s=>s.id===1).name,"枯萎术");
+  assert.deepEqual(data.skillOptions.magic.filter(s=>s.id>=7 && s.id<=12).toSorted((a,b)=>a.id-b.id)
+    .map(s=>s.preferenceApplicable),[false,true,undefined,undefined,undefined,undefined]);
 });

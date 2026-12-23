@@ -240,6 +240,23 @@ test("a well-formed install path is checked against the actual game directory", 
   assert.equal((await call("set-game-dir", f, { path: f.gameDir })).details.modInstallDir, f.modInstallDir);
 });
 
+test("asset worker uses versioned candidates without an installation and keeps previews live-only", async t => {
+  const f = fixture(t);
+  const search = params => call("find-game-asset", f, params);
+  const result = await search({kind:"skill",keywords:["458488900"]});
+  assert.equal(result.details.ok, true);
+  assert.match(result.content[0].text, /NOTE: Snapshot 27502592 only\. Installed files and DLC availability are unverified\./);
+  const hit = result.structuredContent.candidates[0];
+  assert.equal(hit.name,"洞悉");
+  assert.equal(hit.table,"MonsterBattleSkill");
+  assert.match(hit.source,/^DLCUGCProject\/MDJX\//);
+  const room = await search({kind:"room",keywords:["HYYQZ_01"]});
+  assert.doesNotMatch(room.content[0].text, /Inspect a candidate with its roomId/);
+  const preview = await search({kind:"room",roomId:room.structuredContent.rooms[0].roomId});
+  assert.equal(preview.details.reason,"GAME_DIRECTORY_NOT_FOUND");
+  assert.equal(existsSync(f.stateFile), false);
+});
+
 test("inspection requires a recorded game directory", async (t) => {
   const f = fixture(t);
   for (const name of ["inspect-game-data", "inspect-game-api"]) {
@@ -697,7 +714,7 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
 test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path:f.gameDir});
-  assert.ok((await loadTool("find-game-asset")).description.includes("Find assets in the base game and installed DLC projects. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
+  assert.ok((await loadTool("find-game-asset")).description.includes("Search game and DLC assets. Without a game directory, keyword searches use the repository snapshot. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
   const bundled = join(f.assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}
@@ -743,11 +760,12 @@ test("asset worker routes image, magic and animation searches to distinct text-o
   }
 });
 
-test("asset extension reads character, room and item and reports a missing game or unreadable record", async t => {
+test("asset extension switches from snapshot to installed records and reports unreadable records", async t => {
   const f = fixture(t);
   const query = kind => call("find-game-asset", f, {kind, keywords: ["sample"]});
-  assert.match((await query("item")).content[0].text, /^FAIL:/);
+  assert.match((await query("item")).content[0].text, /^PASS:.*\nNOTE: Snapshot/);
   await call("set-game-dir", f, {path: f.gameDir});
+  assert.doesNotMatch((await query("item")).content[0].text, /NOTE: Snapshot/);
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
   const project = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
   mkdirSync(join(project, "Config"), { recursive: true });

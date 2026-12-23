@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
 import { resourceRows } from "./editor-assets";
+import { candidateIndex } from "./candidate-index.ts";
 import type { CharacterReference } from "./native-references";
 import { editorTransliterates, toPinYin, type PinyinTableState } from "./pinyin";
 import { defaultHead, defaultPortrait, characterModel, roomModel } from "./role-model";
@@ -114,7 +115,8 @@ export class NpcModelIndex {
     const pending = [];
     const portraitKeys = new Set<string>();
     const known = (names: string[], prefabs: string[]) =>
-      names.some(key => this.names.has(key)) || prefabs.some(key => this.prefabs.has(key));
+      names.some(key => this.names.has(key) || (!assets && candidateIndex().sources.some(c => c.model(key)))) ||
+      prefabs.some(key => this.prefabs.has(key) || (!assets && candidateIndex().resource(10002, key)));
     for (const { id, source, room } of npcs) {
       if (!room) continue;
       const character = records.get(targets.get(id) ?? "");

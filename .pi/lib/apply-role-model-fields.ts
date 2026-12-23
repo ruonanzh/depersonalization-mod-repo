@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
-import { npcPortraitSlotType, resolveEditorTexture } from "./editor-assets";
+import { npcPortraitSlotType, resolveFieldTexture } from "./editor-assets";
+import { candidateIndex } from "./candidate-index.ts";
 import { type Es3PropertyRanges, fieldText, parseCompatibleEs3, quoteEs3String } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
@@ -53,7 +54,7 @@ async function document(file: string) {
   return { doc, source, properties, set, write, patches };
 }
 
-async function findModel(root: string, paths: Set<string>, matches: (name: string) => boolean, originals: string[]) {
+async function lookupModel(root: string, paths: Set<string>, matches: (name: string) => boolean, originals: string[]) {
   const folder = configDir + "/Game/RoleModel/";
   const projectFiles = [...paths].filter(path => path.startsWith(folder) && /^[^/]+\.txt$/.test(path.slice(folder.length)));
   for (const config of [join(root, configDir), ...originals]) {
@@ -70,6 +71,11 @@ async function findModel(root: string, paths: Set<string>, matches: (name: strin
     }
     if (found) return found;
   }
+}
+
+async function findModel(...args: Parameters<typeof lookupModel>) {
+  const model = await lookupModel(...args);
+  if (model) return model;
   throw new Error("NPC_RESOURCE_NOT_FOUND");
 }
 
@@ -252,12 +258,15 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
     const { npc, row } = await character(root, paths, Number(id));
     const old = modelKey(row);
     if (old !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
-    await findModel(root, paths, name => name === c.newValue, originals);
+    // Assigning an existing model needs only its name. Copying one still uses findModel.
+    const match = await lookupModel(root, paths, name => name === c.newValue, originals);
+    if (!match && (game || !candidateIndex().lookup("RoleModel", c.newValue)))
+      throw new Error("NPC_RESOURCE_NOT_FOUND");
     npc.set(row, "RoleModeName", quoteEs3String(c.newValue));
     writes.push(npc.write());
     if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
   } else {
-    if (c.newValue && !await resolveEditorTexture(root, join(root, configDir), 1001, c.newValue, originals))
+    if (c.newValue && !await resolveFieldTexture(root, join(root, configDir), 1001, c.newValue, game))
       throw new Error("NPC_RESOURCE_NOT_FOUND");
     if (c.characterId !== undefined) {
       const modelName = decodeURIComponent(c.field.slice("roleModel.".length, -".portrait".length));

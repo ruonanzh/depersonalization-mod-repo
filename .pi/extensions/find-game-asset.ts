@@ -15,6 +15,7 @@ const rankedRows = Type.Array(Type.Object({
   matchedPinyin: Type.Optional(Type.String()),
 }, { additionalProperties: true }));
 type Matches = {
+  snapshotBuild?: string;
   stage?: "candidates" | "detail";
   total?: number;
   filteredCount?: number;
@@ -48,7 +49,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Find assets in the base game and installed DLC projects. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Search game and DLC assets. Without a game directory, keyword searches use the repository snapshot. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
       "Use find_game_asset music or sound to find audio references. Use animation to find model configurations and Spine clips. Check the source and matched fields before you select an asset.",
@@ -100,7 +101,7 @@ export default function (pi: ExtensionAPI) {
       if ("page" in params) throw new Error("INVALID_PAGE: Remove page. Search by keywords only.");
       if (!roomId && !terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
       const game = recordedGame(ctx.cwd);
-      if (!game.ok)
+      if (!game.ok && roomId)
         return {
           content: [{ type: "text", text: gameNotReady(game.reason) }],
           details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
@@ -108,7 +109,7 @@ export default function (pi: ExtensionAPI) {
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
       const { roomRecords, roomStructure, total, resourceMatches, definitionMatches, filteredCount: _filtered,
         resourceFilteredCount: _resourceFiltered, ...result } = await runAssetWorker<Matches>(
-        { assets: game.streamingAssets, managedDir: game.managedDir, kind, keywords: terms, roomId },
+        { assets: game.ok ? game.streamingAssets : undefined, managedDir: game.ok ? game.managedDir : undefined, kind, keywords: terms, roomId },
         signal,
       );
       const partial = result.unreadable.length > 0 || !!result.missing?.length;
@@ -124,6 +125,8 @@ export default function (pi: ExtensionAPI) {
           ? "PARTIAL: Some source files could not be read."
           : prefix + `${result.matches ?? 0} matching records, ${result.previews?.length ?? 0} matching resources.`;
       }
+      if (result.snapshotBuild)
+        status += "\nNOTE: Snapshot " + result.snapshotBuild + " only. Installed files and DLC availability are unverified.";
       if ((result.shown ?? 0) < (total ?? definitionMatches ?? 0) || (result.resourceShown ?? 0) < (resourceMatches ?? 0))
         status += "\nNOTE: More matches exist. Narrow the keywords for more specific results.";
       const steps: string[] = [];
@@ -141,7 +144,7 @@ export default function (pi: ExtensionAPI) {
       if (kind === "animation" && (result.assetMatches?.some(row => row.type === "SpineClip") ||
         result.candidates?.some(row => row.type === "SpineAnim" || row.type === "ArtSpineConfig" || row.model || row.skin)))
         steps.push("Match SpineAnimConfigName to the Spine configuration. Check the action mapping in SpineAnimationList and the clip name in the skeleton JSON. A configuration record alone does not confirm that the clip can play.");
-      if (roomSearch && result.shown) {
+      if (roomSearch && result.shown && !result.snapshotBuild) {
         steps.push("Inspect a candidate with its roomId.");
       } else if (kind === "room" && !result.image && result.previews?.length) {
         steps.push("Open the labeled PNG previews before choosing a room or scene object.");

@@ -175,6 +175,8 @@ test("character battle edits preserve unrelated ES3 and reject stale or derived 
   assert.equal(updated.AI.FixedOrderAction,false);
   assert.equal(updated.AI.ReserveAfterSelect,true);
   assert.equal((await save(change("skills.monster.1","42","41"))).result.status,"error");
+  assert.equal((await save(change("skills.monster.0","43","458488900"))).result.status,"saved");
+  assert.deepEqual(parseEs3(await readFile(file,"utf8")).Data.value.MonsterSkillList.Ids,[458488900,42]);
 });
 
 test("the appearance page saves the model default and isolates a private copy from shared users", async t => {
@@ -307,6 +309,15 @@ test("the appearance page saves the model default and isolates a private copy fr
   await writeFile(sibling, "<body>updated role</body>");
   field = "roleModel.NPC_900302.portrait";
   assert.equal((await apply("head-b", "head-a", { characterId: 900302 })).result.status, "saved");
+  await t.test("offline appearance references round-trip without copying resources", async () => {
+    const target = { characterId: 900302 };
+    assert.equal((await apply("head-a", "yog_head", target)).result.status, "saved");
+    assert.equal((await apply("yog_head", "head-a", target)).result.status, "saved");
+    field = "npc.900302.model";
+    assert.equal((await apply("NPC_900302", "靶场警员")).result.status, "saved");
+    assert.equal(parseEs3(await readFile(other, "utf8")).Data.value.RoleModeName, "靶场警员");
+    assert.equal((await apply("靶场警员", "NPC_900302")).result.status, "saved");
+  });
   field = "roleModel.Model_NPC_050.portrait";
   assert.match((await apply("", "head-b")).result.message, /NPC_FIELD_CONFLICT/);
   for (const key of ["unknown", "missing", "Model_NPC_050"]) {

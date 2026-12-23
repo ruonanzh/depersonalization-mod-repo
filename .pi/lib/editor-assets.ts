@@ -2,6 +2,7 @@ import { lstat, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildInConfigs } from "../../tools/shipped-configs.ts";
 import { editorSource } from "./editor-source.ts";
+import { candidateIndex } from "./candidate-index.ts";
 import { imageLimit, pngInfo } from "./mod-asset-image.ts";
 import { parseCompatibleEs3 } from "./es3.ts";
 import { object } from "./room-design.ts";
@@ -85,6 +86,12 @@ export function editorResourceRoots(game?: string) {
   return game ? buildInConfigs(game).reverse() : [];
 }
 
+// Field references need a registration. Rendering and copying still require actual files.
+export async function registeredFieldResource(config: string, type: number, key: string, game?: string) {
+  if (await registeredResource([config, ...editorResourceRoots(game)], type, key)) return true;
+  return !game && !!candidateIndex().resource(type, key);
+}
+
 async function bundledPreview(row: { root: string; path: string; extension: string }) {
   const parts = row.path.split(/[/\\]/);
   if (!/^\.png$/i.test(row.extension) || parts.shift() !== "Resources" || !parts.length ||
@@ -109,6 +116,10 @@ async function bundledPreview(row: { root: string; path: string; extension: stri
 export async function resolveFieldTexture(project: string, config: string, type: number, key: string, game?: string) {
   const roots = editorResourceRoots(game);
   const row = await resourceRegistration(roots.includes(config) ? roots : [config, ...roots], type, key);
+  if (!row && !game) {
+    const hit = candidateIndex().resource(type, key);
+    if (hit) return { source: "game", previewFile: null, ...hit.catalog.origin("InternalConfigure.txt") } as const;
+  }
   if (!row) return undefined;
   const metadata = editorSource(row.root, roots.includes(row.root) ? game : undefined, "InternalConfigure.txt");
   if (metadata.sourceType === "project") {

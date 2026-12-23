@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { isGameType } from "../.pi/lib/editor-types.ts";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { buildInConfigs } from "./shipped-configs.ts";
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 import { editorSource } from "../.pi/lib/editor-source.ts";
 
 const [filename, streamingAssets, ...extra] = process.argv.slice(2);
@@ -57,11 +58,18 @@ for (const root of roots) {
 }
 
 const skillNames = new Map();
+if (!game) for (const id of itemIds) {
+  if (items.has(id)) continue;
+  const hit = candidateIndex().lookup("Item", id);
+  if (hit) items.set(id, { id, name: hit.row.name ?? "", source: "game", ...hit.catalog.origin(hit.row.file) });
+}
 for (const root of game ? [config, game] : [config]) {
   const global = await readAssetConfig(join(root, "Game/MOD_GlobalData.txt"));
   for (const skill of global?.GlobalData?.value?.Skills ?? [])
     if (!skillNames.has(skill.Id)) skillNames.set(skill.Id, skill.Name?.InputText ?? "");
 }
+if (!game) for (const {key, name} of candidateIndex().base.records("GlobalSkills"))
+  if (!skillNames.has(key)) skillNames.set(key, name ?? "");
 const skills = ids => ids?.map(id => ({ id, name: skillNames.get(id) ?? "" }));
 console.log(JSON.stringify({ ...data,
   itemOptions: [...itemIds].map(id => items.get(id) ?? { id, name: "", source: null }),

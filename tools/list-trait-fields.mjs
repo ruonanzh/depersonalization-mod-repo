@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { buildInConfigs } from "./shipped-configs.ts";
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 import { editorSource } from "../.pi/lib/editor-source.ts";
 
 const [filename, flag, game, ...extra] = process.argv.slice(2);
@@ -55,6 +56,10 @@ if (table === "Trait") {
       status = { id, name: displayName(row), source: builtIn.includes(root) ? "game" : "project",
         ...editorSource(root, builtIn.includes(root) ? game : undefined, path) };
       break;
+    }
+    if (!status && !game) {
+      const hit = candidateIndex().filename("Buff", String(id));
+      if (hit) status = { id, name: hit.row.name ?? "", source: "game", ...hit.catalog.origin(hit.row.file) };
     }
     statuses.push(status ?? { id, name: "", source: null });
   }

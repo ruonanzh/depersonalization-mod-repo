@@ -12,6 +12,8 @@ import { registeredResource } from "../.pi/lib/editor-assets.ts";
 
 const { assets, kind, keywords, roomId } = workerData;
 async function execute() {
+  if (!assets && keywords && !roomId)
+    return (await import("./find-snapshot.ts")).findSnapshot(kind, keywords);
   if (kind === "current-idle") {
     const { gameIdleSprite } = await import("../.pi/lib/idle-reference.ts");
     return gameIdleSprite(assets, workerData.first);

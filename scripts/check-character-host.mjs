@@ -133,18 +133,40 @@ try {
       "export class FileSuggestionRequestError extends Error{};export const IGNORED_NAMES=new Set(),fileSuggestionService={}",
   });
   const backend = await bundle(
-    'export * from "./src/main/editor-tools";export * from "./src/agent-host/handlers/files";',
+    'export * from "./src/main/editor-tools";export * from "./src/agent-host/editor-change";export * from "./src/agent-host/handlers/files";',
     "node",
   );
   const file = path.join(cwd, "backend.cjs");
   writeFileSync(file, backend);
-  const { saveDocument } = await require("jiti")
+  const extension = await require("jiti")
     .createJiti(import.meta.url, { fsCache: false })
-    .import(path.join(repo, ".pi/lib/sheet-save.ts"));
+    .import(path.join(repo, ".pi/extensions/dp-apply-fields.ts"));
   const tools = require(file),
-    files = tools.createFileHandlers({}, undefined, (req) =>
-      saveDocument({ ...req, modRoot: mod }),
-    );
+    files = tools.createFileHandlers({});
+  const commands = new Map();
+  const ext = path.join(cwd, ".pi/extensions/dp-apply-fields.ts");
+  mkdirSync(path.dirname(ext), { recursive: true });
+  writeFileSync(ext, "");
+  extension.default({
+    registerCommand(name, command) {
+      commands.set(name, {
+        ...command,
+        sourceInfo: { scope: "project", path: ext },
+      });
+    },
+  });
+  const inner = {
+    sessionManager: {
+      getEntries: () => [
+        { type: "custom", customType: "mod", data: { modPath: mod } },
+      ],
+    },
+    extensionRunner: {
+      createCommandContext: () => ({}),
+      getCommand: (name) => commands.get(name),
+    },
+    sendCustomMessage: async () => {},
+  };
   const editor = tools
     .loadEditorTools(cwd, filePath)
     .find((t) => t.id === "character");
@@ -170,7 +192,7 @@ try {
     "@/lib/api-client":
       "export async function call(k,p){let r=await window.rpc(k,p);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}",
     "@/lib/agent-client":
-      "export async function sendAgentCommand(id,command){(window.previews??=[]).push(command);return window.fixturePng}",
+      "export async function sendAgentCommand(id,command){if(command.type==='apply_editor_change'){const r=await window.rpc('agent.command',command);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}(window.previews??=[]).push(command);return window.fixturePng}",
     "@/hooks/useSendPromptToOwner":
       "export const useSendPromptToOwner=()=>async text=>{(window.sent??=[]).push(text);return {ok:!window.offline,code:'OFFLINE'}}",
   });
@@ -197,6 +219,14 @@ try {
       if (k === "sessions.boundToPath")
         return { result: { sessionId: "fixture" } };
       try {
+        if (k === "agent.command")
+          return {
+            result: await tools.executeEditorChange(
+              inner,
+              cwd,
+              tools.parseEditorChange(p),
+            ),
+          };
         return { result: await files[k.split(".")[1]](p) };
       } catch (e) {
         return { failure: e.message, code: e.code };

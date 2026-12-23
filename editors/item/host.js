@@ -35,7 +35,7 @@ let visibleRows = [],
   writable = false,
   canList = false,
   canPreview = false,
-  canSaveWithProvider = false,
+  canApply = false,
   busy = false,
   changed = false,
   initialized = false,
@@ -59,7 +59,7 @@ window.addEventListener("message", (event) => {
     writable = !!msg.writable;
     canList = !!msg.canList;
     canPreview = !!msg.canPreview;
-    canSaveWithProvider = !!msg.canSaveWithProvider;
+    canApply = !!msg.canApply;
     $("#filename").textContent = msg.file.name;
     if (!initialized) {
       initialized = true;
@@ -196,16 +196,13 @@ async function save() {
   }
   setBusy(true);
   try {
-    if (localized && !canSaveWithProvider) {
-      notice(
-        "当前桌面版本无法同步中文翻译。请更新桌面应用后再保存，草稿已保留。",
-      );
+    if (localized && !canApply) {
+      notice("无法同步中文翻译，草稿已保留。");
       return false;
     }
-    const saved = await request("save", {
+    const saved = await request(localized ? "apply" : "save", {
       data: raw,
       baseRevision: revision,
-      useSaveProvider: localized,
     });
     if (!saved.revision) throw Error("缺少保存版本，请重新读取。");
     if (localized) {

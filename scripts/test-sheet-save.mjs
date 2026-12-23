@@ -71,7 +71,13 @@ test("nested item text uses the effective ID, respects cached books and preserve
 });
 extension.default({
   registerCommand(name, options) {
-    if (name === "dp-apply-fields") save = options.saveDocument;
+    if (name === "dp-apply-fields")
+      save = async (request) => {
+        assert.equal(options.saveDocument, undefined);
+        const editorChange = { ...request };
+        await options.handler(request.filePath, { editorChange });
+        return editorChange.savedContent;
+      };
   },
 });
 test("source changes preserve array bindings when reordered and never replace custom keys", async () => {

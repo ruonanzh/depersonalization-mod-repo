@@ -34,6 +34,7 @@ let visibleRows = [],
   mode = "form",
   writable = false,
   canList = false,
+  canPreview = false,
   busy = false,
   changed = false,
   initialized = false,
@@ -56,6 +57,7 @@ window.addEventListener("message", (event) => {
   if (msg.type === "editor:init") {
     writable = !!msg.writable;
     canList = !!msg.canList;
+    canPreview = !!msg.canPreview;
     $("#filename").textContent = msg.file.name;
     if (!initialized) {
       initialized = true;

@@ -37,11 +37,11 @@ const sheetArt = (() => {
         };
       else {
         const rows = projectRows(kind, value);
-        if (
-          rows.length === 1 &&
-          index.matches(kind, value)[0]?.source === "Mod"
-        )
-          image = rows[0].icon;
+        const source = index.matches(kind, value)[0]?.source;
+        if (source === "Mod")
+          image = rows.length === 1 ? rows[0].icon : undefined;
+        else if (source && ["item", "person", "buff"].includes(kind))
+          image = { source, table: rules.types[kind].page, id: value };
       }
     }
     const sample =
@@ -59,6 +59,10 @@ const sheetArt = (() => {
       )
         file = "Project_Depersonal/Assets/" + parts.join("/") + row.extension;
     }
+    const reference =
+      !demo && canPreview && (image?.key || image?.source) && !row
+        ? JSON.stringify(image)
+        : "";
     const alt = own
       ? path.startsWith("Character")
         ? "人物头像"
@@ -67,6 +71,8 @@ const sheetArt = (() => {
     return (
       '<div class="art"><div class="art-row"><span class="thumbnail" data-image="' +
       esc(file) +
+      '" data-preview="' +
+      esc(reference) +
       '" aria-label="' +
       esc(alt) +
       '">' +
@@ -82,25 +88,48 @@ const sheetArt = (() => {
     );
   }
   async function show(el) {
-    const path = el.dataset.image;
+    const { image: path, preview: reference } = el.dataset;
     if (!cache.has(project)) cache.set(project, new Map());
     const files = cache.get(project);
-    if (!files.has(path)) files.set(path, request("readFile", { path }));
+    const key = path || reference;
+    if (!files.has(key))
+      files.set(
+        key,
+        path
+          ? request("readFile", { path })
+          : request("previewImage", { reference }),
+      );
     try {
-      const file = await files.get(path);
-      if (file.encoding !== "base64" || file.mime !== "image/png") return;
+      const file = await files.get(key);
+      if (!file.data || file.encoding !== "base64" || file.mime !== "image/png")
+        return;
       const img = new Image();
       img.alt = el.getAttribute("aria-label");
       img.src = "data:image/png;base64," + file.data;
       await img.decode();
       if (el.isConnected) el.replaceChildren(img);
     } catch {
+      files.delete(key);
       /* A missing or unreadable preview never changes the selection. */
     }
   }
+  let observer;
   function mount(main) {
-    for (const el of main.querySelectorAll(".thumbnail[data-image]"))
+    observer?.disconnect();
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting && entry.target.isConnected) {
+            observer.unobserve(entry.target);
+            show(entry.target);
+          }
+      },
+      { rootMargin: "160px" },
+    );
+    for (const el of main.querySelectorAll(".thumbnail[data-image]")) {
       if (el.dataset.image) show(el);
+      else if (el.dataset.preview) observer.observe(el);
+    }
     const toggle = main.querySelector("[data-art-toggle]");
     if (!toggle) return;
     const panel = document.createElement("div");

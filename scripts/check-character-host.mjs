@@ -164,7 +164,8 @@ try {
       "export function watchFile(p,o){window.externalChange=o.onChange;return ()=>{}}",
     "@/lib/api-client":
       "export async function call(k,p){let r=await window.rpc(k,p);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}",
-    "@/lib/agent-client": "export function sendAgentCommand(){}",
+    "@/lib/agent-client":
+      "export async function sendAgentCommand(id,command){(window.previews??=[]).push(command);return window.fixturePng}",
     "@/hooks/useSendPromptToOwner":
       "export const useSendPromptToOwner=()=>async text=>{(window.sent??=[]).push(text);return {ok:!window.offline,code:'OFFLINE'}}",
   });
@@ -178,12 +179,18 @@ try {
       "browser",
     );
     const page = await browser.newPage();
+    await page.addInitScript(
+      (data) => (window.fixturePng = data),
+      readFileSync(path.join(mod, png)).toString("base64"),
+    );
     page.setDefaultTimeout(4000);
     page.on("pageerror", (e) => {
       errors.push(e.message);
       console.error(e.message);
     });
     await page.exposeFunction("rpc", async (k, p) => {
+      if (k === "sessions.boundToPath")
+        return { result: { sessionId: "fixture" } };
       try {
         return { result: await files[k.split(".")[1]](p) };
       } catch (e) {
@@ -239,6 +246,7 @@ try {
       );
   }
   async function previewIn(field) {
+    await field.locator(".thumbnail").first().scrollIntoViewIfNeeded();
     const img = field.locator("img").first();
     await img.waitFor();
     await img.evaluate((el) => el.decode());
@@ -246,6 +254,18 @@ try {
   }
   await simpleForm(frame);
   await previewIn(at("IconPathReference.Key"));
+  assert.deepEqual(await items.evaluate(() => window.previews ?? []), []);
+  await at("IconPathReference.Key")
+    .locator("select")
+    .selectOption("icon_item_yusan");
+  await previewIn(at("IconPathReference.Key"));
+  assert.deepEqual(
+    await items.evaluate(() => JSON.parse(window.previews[0].reference)),
+    { type: 1004, key: "icon_item_yusan" },
+  );
+  await at("IconPathReference.Key")
+    .getByText("恢复原值", { exact: true })
+    .click();
   await at("IconPathReference.Key").locator("select").selectOption("missing");
   await at("IconPathReference.Key")
     .getByText(/暂无预览/)
@@ -397,6 +417,16 @@ try {
   assert.equal(await itemOption.count(), 1);
   assert.match(await itemOption.textContent(), /盐灯/);
   await click("背包与装备");
+  await f.locator('[data-path="BaseWeapon"]').scrollIntoViewIfNeeded();
+  await previewIn(f.locator('[data-path="BaseWeapon"]'));
+  assert.ok(
+    await page.evaluate(() =>
+      window.previews.some((cmd) => {
+        const ref = JSON.parse(cmd.reference);
+        return ref.source === "base" && ref.table === "Item" && ref.id === 100;
+      }),
+    ),
+  );
   await f
     .getByLabel("基础武器", { exact: true })
     .selectOption(String(itemEffectiveId(item)));

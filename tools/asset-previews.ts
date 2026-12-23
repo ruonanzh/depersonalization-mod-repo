@@ -10,8 +10,10 @@ const folders = new Map([[1001, "Texture/HeadIcon"], [1004, "Texture/Item"], [10
 const lists = new Map([[1001, "HeadIconResUnitDatas"], [1004, "ItemIconResUnitDaras"],
   [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"], [1020, "MapBgDatas"]]);
 
+export const previewDirectory = () => join(tmpdir(), "depersonalization-asset-previews");
+
 export function cachePng(png: Uint8Array): string {
-  const dir = join(tmpdir(), "depersonalization-asset-previews");
+  const dir = previewDirectory();
   const image = join(dir, createHash("sha256").update(png).digest("hex") + ".png");
   mkdirSync(dir, { recursive: true });
   if (!existsSync(image)) {

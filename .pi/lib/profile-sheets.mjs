@@ -15,6 +15,7 @@ import {
   projectSheets,
   projectTargets,
 } from "./project-fields.mjs";
+import { extraFields } from "./extra-fields.mjs";
 export const profileSheets = {
   trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
   item_process: {
@@ -233,10 +234,11 @@ export function profileBook(id, explore = {}) {
     add(p + ".ReferenceType", "资源分类", "选择图片时沿用原来的资源分类。");
   }
   function loc(p, n, h, multi = false) {
-    block(p, n, h);
+    const row = block(p, n, h);
     add(p + ".InputText", n, h, multi ? "textarea" : "text");
     for (const key of ["TarKey", "SheetKey", "Characteristic"])
       add(p + "." + key, "翻译关联", "保留与其他语言的对应关系。");
+    return row;
   }
   function list(p, n, h, child = "", make, locked = false) {
     const r = add(p, n, h, "list");
@@ -286,7 +288,8 @@ export function profileBook(id, explore = {}) {
   const effects = (path, name, family) =>
     registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  if (!profileSheets[id]) projectFields(id, { ...ui, point });
+  if (!profileSheets[id] && spec.table) extraFields(id, ui);
+  else if (!profileSheets[id]) projectFields(id, { ...ui, point });
   else if (id === "item_process")
     ref(
       "Id",
@@ -839,13 +842,32 @@ export function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
+  // Each interlude branch has the same action schema as its parent list.
+  const recursive = [
+    "text_module",
+    "interlude_vacat",
+    "interlude_study",
+  ].includes(id);
+  const actionPath = (path) =>
+    recursive
+      ? path.replace(
+          /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g,
+          "",
+        )
+      : path;
+  if (recursive) {
+    const lookup = rules.field;
+    rules.field = (path) => lookup(actionPath(path));
+  }
   function entryRule(path) {
+    path = actionPath(path);
     const entry = entries.get(path);
     return entry
       ? rules.field(path + "[]" + entry.child)
       : rules.entryRule?.(path);
   }
   function newEntry(path, key, context) {
+    path = actionPath(path);
     const entry = entries.get(path);
     if (!entry) return rules.newEntry?.(path, key, context);
     if (rules.field(path).fixedOrder) return;

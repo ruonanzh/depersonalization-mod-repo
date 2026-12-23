@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "battle_random_event",
+  "name": "战斗随机事件",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/BattleRandomEvent/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

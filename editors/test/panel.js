@@ -16,11 +16,16 @@ function entryLabel(x) {
   if (!x || typeof x !== "object") return "";
   return [
     kinds[x.kind],
-    x.RoleName ??
+    (x.RoleDialog ? "角色对白" : x.NarratorData ? "旁白" : x.ChooseKey) ??
+      x.Localization_BtnDes?.InputText ??
+      x.NarratorData?.Localization_Des?.InputText ??
+      x.RoleDialog?.Dialogs?.[0]?.InputText ??
+      x.RoleName ??
       x.ModuleName ??
       x.AnimName ??
       x.NodeName?.InputText ??
-      x.Name ??
+      x.Name?.InputText ??
+      (typeof x.Name === "string" ? x.Name : undefined) ??
       x.DataKey ??
       x.Key ??
       x.CharacterName?.InputText,
@@ -31,7 +36,11 @@ function entryLabel(x) {
     .slice(0, 60);
 }
 function perPage(path) {
-  return path === "Modules" ? 1 : path === "Charators" ? 2 : 10;
+  return path === "Modules" || path === "Config.All"
+    ? 1
+    : path === "Charators"
+      ? 2
+      : 10;
 }
 function listPage(a, path) {
   const size = perPage(path);
@@ -44,6 +53,10 @@ function listPage(a, path) {
       !state.q ||
       [
         entryLabel(row),
+        ...(row?.Segments ?? []).flatMap((s) => [
+          s.NarratorData?.Localization_Des?.InputText,
+          ...(s.RoleDialog?.Dialogs ?? []).map((d) => d.InputText),
+        ]),
         row?.Path,
         row?.FileName,
         row?.Speaker,
@@ -164,6 +177,77 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   page: listPage,
   entryLabel,
   custom: customProject,
+  follow(r, v) {
+    if (r.lookup !== "paragraph") return "";
+    return btn("前往目标段落", () => {
+      if (showInvalidRow()) return;
+      const all = doc.Data.value.Config.All;
+      const offset = all.findIndex((x) => x.ChooseKey === v);
+      if (offset < 0 || all.some((x, i) => i !== offset && x.ChooseKey === v))
+        return notice("段落不存在或编号重复，请重新选择。");
+      listPages.set(all, { offset, q: "" });
+      render();
+      main
+        .querySelector('[data-path="Config.All[].ChooseKey"]')
+        ?.scrollIntoView({ block: "center" });
+    });
+  },
+  hidden(path, parent, key) {
+    if (sheetSnapshot.id === "common_shop")
+      return key === "RoleImgReference" && parent.IsUseSceneRole;
+    if (sheetSnapshot.id === "chat_param")
+      return (
+        (key === "Temperature" && parent.UseCustomTemperature === false) ||
+        (key === "SummaryTriggerTurns" && parent.EnableLongTermMemory === false)
+      );
+    if (sheetSnapshot.id === "battle_random_event") {
+      if (path.startsWith("EventEffects[].")) {
+        if (key === "ItemId") return parent.UseRandomPool;
+        if (key === "ItemPool") return !parent.UseRandomPool;
+        if (key === "BuffId") return parent.BuffChangeType === 1;
+        if (key === "BuffType" || key === "BuffEffectType")
+          return parent.BuffChangeType !== 1;
+        if (key === "IgnoreCannotAdd") return parent.ChangeType !== 1;
+        if (key === "Datas") return !parent.ChangeByValue;
+        if (["Attribute", "ExtraAttribute", "Skill", "Percent"].includes(key))
+          return !parent.ChangeByPercent;
+        if (key === "ChangeByPercent") return parent.ChangeByValue;
+        if (key === "ChangeByValue")
+          return !parent.ChangeByValue && parent.ChangeByPercent;
+      }
+      if (path.startsWith("CheckList[].ValueCheckList[].")) {
+        const type = parent.CheckType;
+        if (["Attribute", "Skill", "ExtraAttr", "BuffId"].includes(key))
+          return ["Attribute", "Skill", "ExtraAttr", "BuffId"][type] !== key;
+        if (key === "CheckBuffLayer") return type !== 3;
+        if (key === "StateType") return type !== 3 || parent.CheckBuffLayer;
+        if (type === 3 && !parent.CheckBuffLayer) return true;
+        if (key === "MaxValueRatio") return !parent.CompareWithMaxValue;
+        if (key === "CompareValue") return parent.CompareWithMaxValue;
+      }
+    }
+    if (
+      ["interlude_study", "interlude_vacat", "text_module"].includes(
+        sheetSnapshot.id,
+      )
+    ) {
+      if (key === "SkillType") return parent.CheckType !== 3;
+      if (key === "Extra") return parent.CheckType !== 2;
+      if (key === "HeroAttr" && parent.CheckType !== undefined)
+        return parent.CheckType !== 1;
+      if (key === "FixedValue") return parent.IsRandomValue;
+      if (key === "DiceStr") return !parent.IsRandomValue;
+      if (key === "CheckList") return parent.TarCheckList?.length;
+      if (key === "TarCheckList")
+        return !parent.TarCheckList?.length && parent.CheckList?.length;
+      if (
+        parent[key] === null &&
+        ["NarratorData", "RoleDialog", "SpriteReference", "Sound"].includes(key)
+      )
+        return true;
+    }
+    return false;
+  },
   appended(a, path) {
     if (a.length > perPage(path) || listPages.has(a))
       listPages.set(a, {
@@ -172,6 +256,17 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
       });
   },
   warnings(v, notes) {
+    if (sheetSnapshot.id === "text_module") {
+      const keys = v.Config?.All?.map((x) => x.ChooseKey) ?? [];
+      if (keys.some((x) => !x) || new Set(keys).size !== keys.length)
+        notes.push("段落编号重复或为空，请核对跳转。");
+    }
+    if (sheetSnapshot.id === "chat_param")
+      notes.push("源码可能含服务密钥。请勿分享含密钥的文件。");
+    if (sheetSnapshot.id === "battle_random_event")
+      notes.push(
+        "这里只编辑事件内容。事件能否在指定战场出现，还取决于战场的事件列表。",
+      );
     if (
       sheetSnapshot.id === "module" &&
       v.Stages?.some((s) => s.Rooms?.filter((r) => r.IsBornRoom).length > 1)

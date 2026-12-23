@@ -93,6 +93,14 @@ export function createSheetRules({
       );
     }
     function options(lookup, character = {}, owner = {}, path = "") {
+      if (lookup === "paragraph")
+        return [
+          ...new Set(
+            (character.Config?.All ?? [])
+              .map((x) => x?.ChooseKey)
+              .filter((k) => typeof k === "string" && k),
+          ),
+        ].map((k) => [k, "段落 " + k, "本文件"]);
       if (lookup === "animation")
         return [
           ...new Set(

@@ -153,7 +153,7 @@ async function loadAction(assets: string, action: number) {
 async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
   if (
     ![
-      1001, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1018, 1020, 1021, 1023,
+      1001, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1018, 1019, 1020, 1021, 1023,
     ].includes(ref?.type) ||
     typeof ref.key !== "string" ||
     !ref.key ||

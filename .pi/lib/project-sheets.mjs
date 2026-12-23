@@ -146,9 +146,18 @@ export function projectDefinition(id, rules = profileBook(id)) {
         ? !Object.hasOwn(roomTitles, type)
         : id === "voice_list"
           ? !Array.isArray(v) || !tag?.includes("[[VoiceDubbingForm,")
-          : type !== spec.type)
+          : !(spec.variants
+              ? Object.hasOwn(spec.variants, type)
+              : type === spec.type))
     )
       throw Error("此文件不属于" + spec.title + "，请查看源码。");
+    if (
+      spec.key &&
+      (spec.stringKey
+        ? typeof v[spec.key] !== "string" || !v[spec.key]
+        : !Number.isInteger(v[spec.key]))
+    )
+      throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
     if (id === "room") return roomView(root, v);
     if (id === "module")
@@ -175,6 +184,12 @@ export function projectDefinition(id, rules = profileBook(id)) {
         check,
         (root) => project(root, sourceMode),
       ),
-    textChanges: (a, b) => sheetTextChanges(id, a.Data.value, b.Data.value),
+    textChanges: (a, b) =>
+      sheetTextChanges(
+        id,
+        a.Data.value,
+        b.Data.value,
+        spec.table ? rules : undefined,
+      ),
   };
 }

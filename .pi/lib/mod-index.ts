@@ -34,6 +34,11 @@ export function modRecordKey(table: string, row: Row): Key | undefined {
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
         Speaker: "RoleName",
+        CommonShop: "ShopKey",
+        ChatParam: "Key",
+        TextModule: "ModuleKey",
+        InterludeStudy: "VacatId",
+        InterludeVacat: "VacatId",
       } as Record<string, string>
     )[table] ?? "Id";
   const key = row[field];
@@ -50,6 +55,10 @@ function label(row: Row) {
     row.Localization_RoomName,
     row.ModuleName,
     row.RoomName,
+    row.TitleTxt,
+    row.BaseDesc,
+    row.Localization_ModuleName,
+    row.ShopKey,
   ]) {
     const text = name?.InputText ?? name;
     if (typeof text === "string" && text) return text;

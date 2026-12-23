@@ -318,9 +318,10 @@ ${config.intro(badge)}${summary()}
     const r = rules.field(path);
     return (
       r &&
-      !/(^|\.)(__type|SheetKey|TarKey|Characteristic|SyncVersion|AutoNetworkSyncNetKey|ReferenceType|EditorSheetKey|IconPath|UniqueKey|RandomAction|WaitNetworkPlayer|OnlyOwner|_baseKey)$/.test(
-        path,
-      ) &&
+      (r.expose ||
+        !/(^|\.)(__type|SheetKey|TarKey|Characteristic|SyncVersion|AutoNetworkSyncNetKey|ReferenceType|EditorSheetKey|IconPath|UniqueKey|RandomAction|WaitNetworkPlayer|OnlyOwner|_baseKey)$/.test(
+          path,
+        )) &&
       !(r.readOnly && (path.endsWith(".Type") || r.help.includes("待核")))
     );
   }
@@ -367,9 +368,9 @@ ${config.intro(badge)}${summary()}
     const mainFields = [],
       secondary = [];
     for (const key of keys) {
-      if (!Object.hasOwn(parent, key)) continue;
       const path = prefix + key;
-      if (!visible(path)) continue;
+      if (!Object.hasOwn(parent, key) && !rules.field(path)?.optional) continue;
+      if (!visible(path) || config.hidden?.(path, parent, key)) continue;
       const variant = rules.field(path)?.variant;
       if (variant && ![variant].flat().includes(gameTypeName(parent.__type)))
         continue;
@@ -558,6 +559,7 @@ ${config.intro(badge)}${summary()}
         "</select>" +
         restore +
         links(r, v, owner) +
+        (config.follow?.(r, v) ?? "") +
         (check(r, v, v, owner).message
           ? '<small class="warn">' +
             esc(check(r, v, v, owner).message) +

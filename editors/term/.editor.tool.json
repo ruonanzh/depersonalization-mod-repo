@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "term",
+  "name": "术语与关键词",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/TermData/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

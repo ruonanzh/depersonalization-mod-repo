@@ -1,5 +1,7 @@
 import { legacyResourceLists } from "./editor-assets.ts";
+import { extraSheets } from "./extra-fields.mjs";
 export const projectSheets = {
+  ...extraSheets,
   speaker: {
     title: "说话人",
     type: "SpeakerConfigData",
@@ -48,6 +50,9 @@ export const projectSheets = {
 export const projectTargets = {
   room: ["Room", "房间"],
   speaker: ["Speaker", "说话人"],
+  career: ["Career", "职业"],
+  shopPicture: ["Registry", "商店人物", 1019],
+  closeUp: ["Registry", "特写", 1003],
   music: ["Registry", "背景音乐", 1],
   cover: ["Registry", "模组封面", 1009],
   marker: ["Registry", "地点图标", 1012],

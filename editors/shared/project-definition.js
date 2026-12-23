@@ -1,12 +1,20 @@
 "use strict";
 const sheetSnapshot = profileCandidates;
-const sheetBook = profileBook(sheetSnapshot.id);
+const sheetBook = profileBook(sheetSnapshot.id, sheetSnapshot.explore);
 const sheetDefinition = projectDefinition(sheetSnapshot.id, sheetBook);
 const projectSpec = projectSheets[sheetSnapshot.id];
 function preview() {
   const v = doc.Data.value,
-    title = roomTitles[gameTypeName(v.__type)] ?? projectSpec.title;
+    title =
+      projectSpec.variants?.[gameTypeName(v.__type)] ??
+      roomTitles[gameTypeName(v.__type)] ??
+      projectSpec.title;
   const label =
+    v.Name?.InputText ||
+    v.TitleTxt?.InputText ||
+    v.Localization_ModuleName?.InputText ||
+    v.ShopKey ||
+    v.Key ||
     v.RoleName ||
     v.EffectName ||
     v.ModuleName ||

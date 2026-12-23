@@ -391,13 +391,7 @@ const battleTargets = [
   "选中目标之外的友方",
   "被抓取的角色",
 ];
-export function registerEffectList(ui, p, n, family, nested = false) {
-  const { list, add, block, choice, ref, refs, explore, numbers } = ui;
-  const templates = actionTemplates[family].filter(
-      ([type]) => !nested || !type.endsWith("_CheckOption"),
-    ),
-    check = family.endsWith("Check"),
-    root = p + "[].";
+export function typedEntries(list, p, n, templates, check = false) {
   const row = list(
     p,
     n,
@@ -420,6 +414,16 @@ export function registerEffectList(ui, p, n, family, nested = false) {
   row.templates = Object.fromEntries(
     templates.map(([tag, label]) => [tag, label]),
   );
+  return row;
+}
+export function registerEffectList(ui, p, n, family, nested = false) {
+  const { list, add, block, choice, ref, refs, explore, numbers } = ui;
+  const templates = actionTemplates[family].filter(
+      ([type]) => !nested || !type.endsWith("_CheckOption"),
+    ),
+    check = family.endsWith("Check"),
+    root = p + "[].";
+  typedEntries(list, p, n, templates, check);
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",

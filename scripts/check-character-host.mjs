@@ -778,6 +778,259 @@ try {
     if (backup) writeFileSync(file, backup);
     console.log("PASS", relative);
   }
+  for (const [id, table, title, field, type, row] of [
+    [
+      "common_shop",
+      "CommonShop",
+      "通用商店",
+      "ShopMoney",
+      "RTECommonShopConfig",
+      {
+        ShopKey: "A",
+        ShopMoney: 25,
+        ShopItemData: [{ ItemId: 906001, Price: 20, Count: 3 }],
+        RoleImgReference: { ReferenceType: 1019, Key: "shop" },
+      },
+    ],
+    [
+      "chat_param",
+      "ChatParam",
+      "对话参数",
+      "StaticOpenings",
+      "ChatParamData",
+      {
+        Key: "chat",
+        StaticOpenings: "你好",
+        AppKey: "hidden-fixture",
+        EnableStream: false,
+        Temperature: 0.7,
+      },
+    ],
+    [
+      "term",
+      "TermData",
+      "通用术语",
+      "Name.InputText",
+      "TermData",
+      { Id: 201, Name: { InputText: "旧名" } },
+    ],
+    [
+      "term",
+      "TermData",
+      "武器术语",
+      "Name.InputText",
+      "WeaponTermData",
+      { Id: 202, Name: { InputText: "旧名" }, WeaponType: 1 },
+    ],
+    [
+      "term",
+      "TermData",
+      "特质术语",
+      "Name.InputText",
+      "TraitTermData",
+      { Id: 203, Name: { InputText: "旧名" }, TraitType: 2 },
+    ],
+    [
+      "term",
+      "TermData",
+      "物品关键词",
+      "Name.InputText",
+      "ItemKeyWord",
+      { Id: 204, Name: { InputText: "旧名" }, ItemAttr: 1 },
+    ],
+    [
+      "battle_enhance",
+      "BattleEnhance",
+      "战斗强化",
+      "BaseDesc.InputText",
+      "MOD.BattleEnhanceData",
+      { Id: 205, BaseDesc: { InputText: "旧" }, BaseOpts: [] },
+    ],
+    [
+      "battle_random_event",
+      "BattleRandomEvent",
+      "战斗随机事件",
+      "Desc.InputText",
+      "MOD.BattleRandomEventData",
+      {
+        Id: 206,
+        Name: { InputText: "战斗" },
+        DisposableInBattle: true,
+        CheckList: [],
+        EventEffects: [],
+      },
+    ],
+    [
+      "interlude_study",
+      "InterludeStudy",
+      "幕间学习",
+      "TitleTxt.InputText",
+      "MOD.InterludeStudyConfig",
+      {
+        VacatId: 207,
+        TitleTxt: { InputText: "旧" },
+        SkillDatas: [{ UseLuck: false, Skill: 101 }],
+        discounts: [],
+        SucOpt: [],
+      },
+    ],
+    [
+      "interlude_vacat",
+      "InterludeVacat",
+      "幕间休整",
+      "TitleTxt.InputText",
+      "MOD.InterludeVacationConfig",
+      { VacatId: 208, TitleTxt: { InputText: "旧" }, Checks: [], Opts: [] },
+    ],
+    [
+      "text_module",
+      "TextModule",
+      "文字幕间",
+      "Config.All[].Segments[].NarratorData.Localization_Des.InputText",
+      "MOD.InterludeData",
+      {
+        ModuleKey: "A",
+        Config: {
+          All: [
+            {
+              ChooseKey: "01",
+              Segments: [
+                { NarratorData: { Localization_Des: { InputText: "旧" } } },
+              ],
+              InterludeOptions: [
+                {
+                  Opts: [
+                    {
+                      __type:
+                        "InterludeEvent.JumpToTarChooseOption,Assembly-CSharp",
+                      TarKey: "01",
+                    },
+                  ],
+                },
+              ],
+            },
+            { ChooseKey: "02", Segments: [], InterludeOptions: [] },
+          ],
+        },
+      },
+    ],
+  ]) {
+    const file = path.join(
+      mod,
+      game,
+      table,
+      String(row.Id ?? row.VacatId ?? "A") + ".txt",
+    );
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        Data: {
+          __type: "BaseSheetData,Assembly-CSharp",
+          value: { __type: type + ",Assembly-CSharp", ...row, opaque: "保留" },
+        },
+      }),
+    );
+    const tool = tools.loadEditorTools(cwd, file).find((t) => t.id === id);
+    assert.ok(tool, id);
+    const page = await openEditor(tool, file),
+      f = page.frameLocator("iframe");
+    const at = (p) => f.locator('[data-path="' + p + '"]').first();
+    const input = at(field).locator("input,textarea").first(),
+      value = id === "common_shop" ? "321" : "新" + title;
+    if (id === "battle_random_event")
+      await f.getByText("设置事件描述", { exact: true }).click();
+    await input.waitFor();
+    assert.ok((await f.locator("#profile").innerText()).includes(title));
+    if (id === "chat_param")
+      assert.ok(
+        !(await f.locator("main").innerText()).includes("hidden-fixture"),
+      );
+    if (id === "common_shop") {
+      await f.locator("[data-link=item]").first().waitFor();
+      await f.locator(".thumbnail img").first().waitFor();
+    }
+    if (id === "term" && type !== "TermData")
+      await at(
+        type === "ItemKeyWord"
+          ? "ItemAttr"
+          : type === "TraitTermData"
+            ? "TraitType"
+            : "WeaponType",
+      )
+        .locator("select")
+        .selectOption("2");
+    if (id === "text_module") {
+      await f.getByLabel("目标段落", { exact: true }).selectOption("02");
+      await f.getByRole("button", { name: "前往目标段落" }).click();
+      assert.equal(
+        await f.getByLabel("段落编号", { exact: true }).inputValue(),
+        "02",
+      );
+      await f.getByText("上一页", { exact: true }).click();
+      assert.equal(
+        await f.getByLabel("段落编号", { exact: true }).inputValue(),
+        "01",
+      );
+    }
+    if (id === "battle_random_event") {
+      const effects = at("EventEffects");
+      await effects
+        .locator("select")
+        .first()
+        .selectOption("MOD.BattleRandomEvent_ItemChangeOption");
+      await effects.getByText("＋ 添加", { exact: true }).first().click();
+      await at("EventEffects[].ItemId")
+        .locator("select")
+        .selectOption("906001");
+      const toggle = at("EventEffects[].UseRandomPool").locator("input");
+      await toggle.check();
+      assert.equal(await at("EventEffects[].ItemId").count(), 0);
+      await toggle.uncheck();
+      assert.equal(
+        await at("EventEffects[].ItemId").locator("select").inputValue(),
+        "906001",
+      );
+    }
+    if (id === "battle_enhance")
+      await at("BaseOpts").getByText("＋ 添加", { exact: true }).click();
+    if (id === "interlude_vacat") {
+      await at("Checks").getByText("＋ 添加", { exact: true }).click();
+      await at("Checks[].CheckValue").locator("input").fill("30");
+    }
+    await input.fill(value);
+    await input.press("Tab");
+    await f.locator("#code").click();
+    await f.locator("#form").click();
+    await f.locator("#save").click();
+    await page
+      .waitForFunction(() => window.dirty === false)
+      .catch(async (e) => {
+        throw Error((await f.locator("#status").innerText()) + e);
+      });
+    const saved = JSON.parse(load(file)).Data.value;
+    assert.equal(saved.opaque, "保留");
+    assert.ok(JSON.stringify(saved).includes(value));
+    if (id === "chat_param") assert.equal(saved.AppKey, row.AppKey);
+    if (field.endsWith("InputText"))
+      assert.match(JSON.stringify(saved), /dp_catalog_text_/);
+    if (id === "text_module")
+      assert.equal(
+        saved.Config.All[0].InterludeOptions[0].Opts[0].TarKey,
+        "02",
+      );
+    if (id === "battle_random_event")
+      assert.equal(saved.EventEffects[0].ItemId, 906001);
+    if (id === "battle_enhance") assert.equal(saved.BaseOpts[0].TargetType, 1);
+    if (id === "interlude_vacat") assert.equal(saved.Checks[0].CheckValue, 30);
+    await f
+      .getByText(/八项清单/)
+      .first()
+      .click();
+    await f.locator(".sources").first().waitFor();
+    await page.close();
+    console.log("PASS", type);
+  }
   const unavailable = await openEditor(itemEditor, silver, true);
   const view = unavailable.frameLocator("iframe");
   await view.locator("#coverage").filter({ hasText: "暂时无法读取" }).waitFor();

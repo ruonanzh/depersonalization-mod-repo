@@ -287,7 +287,7 @@ function battleFieldLiteral(key        , value        ) {
 
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
-function sheetTextChanges(kind, before, after) {
+function sheetTextChanges(kind, before, after, rules) {
   const changes = [];
   function slot(field, previous, current) {
     if (
@@ -322,6 +322,38 @@ function sheetTextChanges(kind, before, after) {
         : prior[i];
       slot(prefix + "." + i, prev, next);
     });
+  }
+  if (rules) {
+    // Only registered localization slots. A story jump also uses TarKey.
+    function collect(root) {
+      const slots = new Map();
+      function walk(x, path) {
+        if (!x || typeof x !== "object") return;
+        if (
+          Object.hasOwn(x, "InputText") &&
+          rules.field(path + ".InputText")?.control
+        ) {
+          slots.set(path, x);
+          return;
+        }
+        for (const [k, v] of Object.entries(x))
+          walk(
+            v,
+            Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
+          );
+      }
+      walk(root, "");
+      return slots;
+    }
+    const old = collect(before),
+      byKey = new Map(
+        [...old.values()].filter((s) => s.TarKey).map((s) => [s.TarKey, s]),
+      );
+    for (const [path, x] of collect(after)) {
+      const prev = byKey.get(x.TarKey) ?? old.get(path);
+      slot(path, prev, x);
+    }
+    return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -681,6 +713,14 @@ function createSheetRules({
       );
     }
     function options(lookup, character = {}, owner = {}, path = "") {
+      if (lookup === "paragraph")
+        return [
+          ...new Set(
+            (character.Config?.All ?? [])
+              .map((x) => x?.ChooseKey)
+              .filter((k) => typeof k === "string" && k),
+          ),
+        ].map((k) => [k, "段落 " + k, "本文件"]);
       if (lookup === "animation")
         return [
           ...new Set(
@@ -1208,13 +1248,7 @@ const battleTargets = [
   "选中目标之外的友方",
   "被抓取的角色",
 ];
-function registerEffectList(ui, p, n, family, nested = false) {
-  const { list, add, block, choice, ref, refs, explore, numbers } = ui;
-  const templates = actionTemplates[family].filter(
-      ([type]) => !nested || !type.endsWith("_CheckOption"),
-    ),
-    check = family.endsWith("Check"),
-    root = p + "[].";
+function typedEntries(list, p, n, templates, check = false) {
   const row = list(
     p,
     n,
@@ -1237,6 +1271,16 @@ function registerEffectList(ui, p, n, family, nested = false) {
   row.templates = Object.fromEntries(
     templates.map(([tag, label]) => [tag, label]),
   );
+  return row;
+}
+function registerEffectList(ui, p, n, family, nested = false) {
+  const { list, add, block, choice, ref, refs, explore, numbers } = ui;
+  const templates = actionTemplates[family].filter(
+      ([type]) => !nested || !type.endsWith("_CheckOption"),
+    ),
+    check = family.endsWith("Check"),
+    root = p + "[].";
+  typedEntries(list, p, n, templates, check);
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",
@@ -2232,6 +2276,7 @@ function combatFields(id, ui) {
 
 
 
+
 const profileSheets = {
   trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
   item_process: {
@@ -2450,10 +2495,11 @@ function profileBook(id, explore = {}) {
     add(p + ".ReferenceType", "资源分类", "选择图片时沿用原来的资源分类。");
   }
   function loc(p, n, h, multi = false) {
-    block(p, n, h);
+    const row = block(p, n, h);
     add(p + ".InputText", n, h, multi ? "textarea" : "text");
     for (const key of ["TarKey", "SheetKey", "Characteristic"])
       add(p + "." + key, "翻译关联", "保留与其他语言的对应关系。");
+    return row;
   }
   function list(p, n, h, child = "", make, locked = false) {
     const r = add(p, n, h, "list");
@@ -2503,7 +2549,8 @@ function profileBook(id, explore = {}) {
   const effects = (path, name, family) =>
     registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  if (!profileSheets[id]) projectFields(id, { ...ui, point });
+  if (!profileSheets[id] && spec.table) extraFields(id, ui);
+  else if (!profileSheets[id]) projectFields(id, { ...ui, point });
   else if (id === "item_process")
     ref(
       "Id",
@@ -3056,13 +3103,32 @@ function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
+  // Each interlude branch has the same action schema as its parent list.
+  const recursive = [
+    "text_module",
+    "interlude_vacat",
+    "interlude_study",
+  ].includes(id);
+  const actionPath = (path) =>
+    recursive
+      ? path.replace(
+          /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g,
+          "",
+        )
+      : path;
+  if (recursive) {
+    const lookup = rules.field;
+    rules.field = (path) => lookup(actionPath(path));
+  }
   function entryRule(path) {
+    path = actionPath(path);
     const entry = entries.get(path);
     return entry
       ? rules.field(path + "[]" + entry.child)
       : rules.entryRule?.(path);
   }
   function newEntry(path, key, context) {
+    path = actionPath(path);
     const entry = entries.get(path);
     if (!entry) return rules.newEntry?.(path, key, context);
     if (rules.field(path).fixedOrder) return;
@@ -3217,6 +3283,11 @@ function modRecordKey(table        , row     )                  {
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
         Speaker: "RoleName",
+        CommonShop: "ShopKey",
+        ChatParam: "Key",
+        TextModule: "ModuleKey",
+        InterludeStudy: "VacatId",
+        InterludeVacat: "VacatId",
       }
     )[table] ?? "Id";
   const key = row[field];
@@ -3233,6 +3304,10 @@ function label(row     ) {
     row.Localization_RoomName,
     row.ModuleName,
     row.RoomName,
+    row.TitleTxt,
+    row.BaseDesc,
+    row.Localization_ModuleName,
+    row.ShopKey,
   ]) {
     const text = name?.InputText ?? name;
     if (typeof text === "string" && text) return text;

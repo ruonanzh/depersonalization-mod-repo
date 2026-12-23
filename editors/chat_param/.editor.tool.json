@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "chat_param",
+  "name": "对话参数",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/ChatParam/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

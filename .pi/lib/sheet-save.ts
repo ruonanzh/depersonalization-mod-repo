@@ -1,4 +1,4 @@
-import { projectDefinition } from "./project-sheets.mjs";
+import { projectDefinition, projectSheets } from "./project-sheets.mjs";
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { localizationFolders } from "./ending-localization";
@@ -115,6 +115,34 @@ function prepareSheet(path: string, content: string, previous: string) {
   const match =
     path.startsWith(prefix) &&
     /^([^/]+)\/[^/]+\.txt$/i.exec(path.slice(prefix.length));
+  if (match) {
+    const extra = Object.entries(projectSheets).find(
+      ([, spec]) => spec.table === match[1],
+    );
+    if (extra) {
+      const [kind, spec] = extra,
+        def = projectDefinition(kind),
+        document = def.open(content),
+        before = def.open(previous);
+      def.check(document.data, before.data);
+      const stem = path.split("/").at(-1)!.slice(0, -4);
+      return {
+        document,
+        changes: def.textChanges(before.data, document.data),
+        bookKind: "catalog-text" as const,
+        workbook:
+          configDir +
+          "/GameModules/Localization_" +
+          spec.table +
+          "_" +
+          stem +
+          ".xlsx",
+        fieldName: (field: string) =>
+          ["catalogtext", spec.table, stem, field].join("/"),
+        keyFor: undefined,
+      };
+    }
+  }
   const tables = {
     Charator: "npc",
     Item: "item",

@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "common_shop",
+  "name": "通用商店",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/CommonShop/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

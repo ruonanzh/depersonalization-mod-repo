@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "text_module",
+  "name": "文字幕间",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/TextModule/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

@@ -2,7 +2,7 @@ import { es3ReadMode, parseEs3, quoteEs3String } from "./es3.ts";
 import { int32 } from "./character-battle-fields.ts";
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
-export function sheetTextChanges(kind, before, after) {
+export function sheetTextChanges(kind, before, after, rules) {
   const changes = [];
   function slot(field, previous, current) {
     if (
@@ -37,6 +37,38 @@ export function sheetTextChanges(kind, before, after) {
         : prior[i];
       slot(prefix + "." + i, prev, next);
     });
+  }
+  if (rules) {
+    // Only registered localization slots. A story jump also uses TarKey.
+    function collect(root) {
+      const slots = new Map();
+      function walk(x, path) {
+        if (!x || typeof x !== "object") return;
+        if (
+          Object.hasOwn(x, "InputText") &&
+          rules.field(path + ".InputText")?.control
+        ) {
+          slots.set(path, x);
+          return;
+        }
+        for (const [k, v] of Object.entries(x))
+          walk(
+            v,
+            Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
+          );
+      }
+      walk(root, "");
+      return slots;
+    }
+    const old = collect(before),
+      byKey = new Map(
+        [...old.values()].filter((s) => s.TarKey).map((s) => [s.TarKey, s]),
+      );
+    for (const [path, x] of collect(after)) {
+      const prev = byKey.get(x.TarKey) ?? old.get(path);
+      slot(path, prev, x);
+    }
+    return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [

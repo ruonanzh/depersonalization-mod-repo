@@ -137,7 +137,7 @@ test("wrong types never get a map form", () => {
       }),
     ),
   );
-  assert.equal(Object.keys(projectSheets).length, 8);
+  assert.ok(projectSheets.room.paths.includes("GameModules/*/Room/*.txt"));
   const source = JSON.stringify({
     Room: {
       value: { __type: "BattleRoomConfig,Assembly-CSharp", RoomKey: "B" },

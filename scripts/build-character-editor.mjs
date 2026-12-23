@@ -61,6 +61,7 @@ for (const [id, snapshot] of [
           "profile-sheets.mjs",
           ...(project
             ? [
+                "extra-fields.mjs",
                 "project-fields.mjs",
                 "room-text-fields.ts",
                 "project-sheets.mjs",

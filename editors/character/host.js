@@ -33,8 +33,6 @@ let visibleRows = [],
   revision,
   mode = "form",
   writable = false,
-  canList = false,
-  canPreview = false,
   canApply = false,
   busy = false,
   changed = false,
@@ -44,6 +42,9 @@ const pending = new Map();
 let serial = 0;
 function post(message) {
   parent.postMessage(message, "*");
+}
+async function query(action, params) {
+  return (await request("apply", { action, params })).result;
 }
 function request(type, params = {}) {
   const requestId = sheetDefinition.id + "-" + ++serial;
@@ -57,8 +58,6 @@ window.addEventListener("message", (event) => {
   const msg = event.data;
   if (msg.type === "editor:init") {
     writable = !!msg.writable;
-    canList = !!msg.canList;
-    canPreview = !!msg.canPreview;
     canApply = !!msg.canApply;
     $("#filename").textContent = msg.file.name;
     if (!initialized) {
@@ -201,6 +200,7 @@ async function save() {
       return false;
     }
     const saved = await request(localized ? "apply" : "save", {
+      ...(localized ? { action: "save_document" } : {}),
       data: raw,
       baseRevision: revision,
     });
@@ -243,8 +243,8 @@ async function save() {
 function render() {
   actions.length = 0;
   visibleRows = [];
-  $("#add-local").hidden = canList || mode !== "form";
-  $("#mod-index").hidden = mode !== "form" || !canList;
+  $("#add-local").hidden = canApply || mode !== "form";
+  $("#mod-index").hidden = mode !== "form" || !canApply;
   $("#resolve").hidden = true;
   $("#form").classList.toggle("active", mode === "form");
   $("#code").classList.toggle("active", mode === "code");

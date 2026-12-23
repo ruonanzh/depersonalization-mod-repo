@@ -192,13 +192,13 @@ try {
     "@/lib/api-client":
       "export async function call(k,p){let r=await window.rpc(k,p);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}",
     "@/lib/agent-client":
-      "export async function sendAgentCommand(id,command){if(command.type==='apply_editor_change'){const r=await window.rpc('agent.command',command);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}(window.previews??=[]).push(command);return window.fixturePng}",
+      "export async function sendAgentCommand(id,command){if(command.action==='get_candidates'&&window.failIndex)throw Error('offline');if(command.action==='get_image'){(window.previews??=[]).push({reference:command.params});return {result:{data:window.fixturePng,encoding:'base64',mime:'image/png'}}}if(command.type==='apply_editor_change'){const r=await window.rpc('agent.command',command);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}throw Error('unexpected command')}",
     "@/hooks/useSendPromptToOwner":
       "export const useSendPromptToOwner=()=>async text=>{(window.sent??=[]).push(text);return {ok:!window.offline,code:'OFFLINE'}}",
   });
   browser = await chromium.launch({ channel: "chrome", headless: true });
   const errors = [];
-  async function openEditor(editor, filePath) {
+  async function openEditor(editor, filePath, failIndex = false) {
     const ui = await bundle(
       'import {createRoot} from "react-dom/client";import {EditorHost} from "./src/renderer/components/EditorHost";window.piBridge={createEditorFrame:async()=>"/editor/index.html",releaseEditorFrame:async()=>{}};createRoot(document.body).render(<EditorHost {...' +
         JSON.stringify({ editor, cwd, filePath }) +
@@ -255,9 +255,21 @@ try {
       });
     });
     await page.goto("http://localhost/");
+    await page.evaluate((value) => (window.failIndex = value), failIndex);
     await page.addScriptTag({ content: ui });
     return page;
   }
+  const unavailable = await openEditor(itemEditor, silver, true);
+  const view = unavailable.frameLocator("iframe");
+  await view.locator("#coverage").filter({ hasText: "暂时无法读取" }).waitFor();
+  await view
+    .locator('[data-path="Price"] input')
+    .first()
+    .waitFor({ state: "attached" });
+  await unavailable.evaluate(() => (window.failIndex = false));
+  await view.locator("#refresh").click();
+  await view.locator("#coverage").filter({ hasText: "条记录" }).waitFor();
+  await unavailable.close();
   const items = await openEditor(itemEditor, silver);
   const frame = items.frameLocator("iframe"),
     at = (key) => frame.locator('[data-path="' + key + '"]');
@@ -268,6 +280,15 @@ try {
     .getByText(/有效编号.*906001/)
     .first()
     .waitFor();
+  const originalCoverage = await frame.locator("#coverage").innerText();
+  assert.match(originalCoverage, /当前 Mod/);
+  await items.evaluate(() => (window.failIndex = true));
+  await frame.locator("#refresh").click();
+  await frame.locator("#status").filter({ hasText: "候选刷新失败" }).waitFor();
+  assert.equal(await frame.locator("#coverage").innerText(), originalCoverage);
+  await items.evaluate(() => (window.failIndex = false));
+  await frame.locator("#refresh").click();
+  await frame.locator("#status").filter({ hasText: "候选已刷新" }).waitFor();
   async function simpleForm(frame) {
     assert.equal(await frame.locator("main pre, main code").count(), 0);
     assert.doesNotMatch(

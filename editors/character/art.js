@@ -120,7 +120,7 @@ const sheetArt = (() => {
     }
     const reference =
       !demo &&
-      canPreview &&
+      canApply &&
       (image?.key || image?.source || image?.action) &&
       !row
         ? JSON.stringify(image)
@@ -167,14 +167,12 @@ const sheetArt = (() => {
     if (!files.has(key))
       files.set(
         key,
-        path
-          ? request("readFile", { path })
-          : request("previewImage", { reference }),
+        path ? request("readFile", { path }) : query("get_image", reference),
       );
     try {
       const file = await files.get(key);
       if (
-        !file.data ||
+        !file?.data ||
         file.encoding !== "base64" ||
         !["image/png", "image/jpeg", "image/webp"].includes(file.mime)
       )

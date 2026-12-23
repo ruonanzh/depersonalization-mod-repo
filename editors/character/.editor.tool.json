@@ -6,6 +6,5 @@
   "entry": "index.html",
   "mode": "edit",
   "applyCommand": "dp-apply-fields",
-  "previewProvider": "dp-apply-fields",
   "readScope": "mod"
 }

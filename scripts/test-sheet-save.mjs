@@ -74,9 +74,8 @@ extension.default({
     if (name === "dp-apply-fields")
       save = async (request) => {
         assert.equal(options.saveDocument, undefined);
-        const editorChange = { ...request };
-        await options.handler(request.filePath, { editorChange });
-        return editorChange.savedContent;
+        assert.equal(options.editorActions.save_document.mode, "write");
+        return options.editorActions.save_document.run(request);
       };
   },
 });

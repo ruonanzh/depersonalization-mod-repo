@@ -29,7 +29,13 @@ const extension = await jiti.import(
 let preview;
 extension.default({
   registerCommand(name, options) {
-    if (name === "dp-apply-fields") preview = options.previewImage;
+    if (name === "dp-apply-fields")
+      preview = (req) =>
+        options.editorActions.get_image
+          .run({ ...req, params: req.reference })
+          .then((result) =>
+            result?.data ? Buffer.from(result.data, "base64") : undefined,
+          );
   },
 });
 function fixture(t) {
@@ -105,7 +111,7 @@ test("mod previews respect skill icon switches and distinguish identical IDs acr
 test("only resolvable previews occupy space and local skills work offline", () => {
   const ctx = {
     sheetDefinition: { id: "character" },
-    canPreview: false,
+    canApply: false,
     project: { matches: () => [] },
     projectRows: () => [],
     esc: String,
@@ -122,19 +128,19 @@ test("only resolvable previews occupy space and local skills work offline", () =
   };
   const slot = () => art.slot("MonsterSkillList.Ids[]", rules, {}, 1);
   assert.equal(slot(), "");
-  ctx.canPreview = true;
+  ctx.canApply = true;
   assert.match(slot(), /MonsterBattleSkill/);
   ctx.index.matches = () => [{ source: "Mod" }];
   ctx.projectRows = () => [{ icon: { key: "strike", type: 1006 } }];
   ctx.project.matches = () => [
     { extension: ".png", path: "Resources/Texture/Skill/strike" },
   ];
-  ctx.canPreview = false;
+  ctx.canApply = false;
   assert.match(slot(), /Skill\/strike.png/);
   ctx.project.matches = () => [{ extension: ".png", path: "../strike" }];
   assert.equal(slot(), "");
   ctx.projectRows = () => [{ actionIcon: 2 }];
-  ctx.canPreview = true;
+  ctx.canApply = true;
   assert.match(slot(), /"action":2/);
 });
 test("preview accepts image references only and stays optional without an installation", async (t) => {

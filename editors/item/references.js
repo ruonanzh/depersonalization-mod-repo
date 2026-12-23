@@ -61,10 +61,11 @@ function projectChoices() {
   index = sheetBook.candidates(available, local);
 }
 async function refresh() {
-  project = await scanMod(
-    (dir) => request("listFiles", { path: dir }),
-    async (file) => (await read(file)).data,
-  );
+  const { rows, unreadable } = await query("get_candidates");
+  const next = new ModIndex();
+  for (const row of rows) next.add(row);
+  next.unreadable = unreadable;
+  project = next;
   const modules = [
     ...new Set(
       project.rows.filter((r) => r.table === "clue").map((r) => r.module),
@@ -99,6 +100,8 @@ $("#refresh").onclick = async () => {
     await refresh();
     render();
     notice("候选已刷新，当前草稿已保留。");
+  } catch {
+    notice("候选刷新失败，已保留原有候选和当前草稿。请稍后重试。");
   } finally {
     setBusy(false);
   }
@@ -180,7 +183,19 @@ async function probe(kind, key, path, provided) {
   return true;
 }
 async function loadReferences(value) {
-  if (canList) return refresh();
+  if (canApply) {
+    try {
+      await refresh();
+    } catch {
+      project = new ModIndex();
+      project.unreadable.push(config);
+      $("#module").hidden = true;
+      $("#coverage").textContent =
+        "暂时无法读取当前 Mod 的候选，请点击刷新重试。";
+      $("#coverage").title = "";
+    }
+    return;
+  }
   const jobs = new Map();
   function walk(v, path, owner) {
     if (Array.isArray(v)) {
@@ -244,7 +259,7 @@ function links(r, key, owner) {
     .join("");
   if (
     !files.length &&
-    canList &&
+    canApply &&
     project &&
     !project.unreadable.length &&
     ref.kind === "clue" &&
@@ -252,7 +267,7 @@ function links(r, key, owner) {
     !$("#module").hidden
   )
     return '<small class="origin">请先选择线索所属模块。</small>';
-  if (!files.length && canList && project && !project.unreadable.length)
+  if (!files.length && canApply && project && !project.unreadable.length)
     return (
       info || '<small class="origin">暂未找到对应记录，可保留当前值。</small>'
     );
@@ -291,7 +306,7 @@ async function go(kind, key, exactPath, filename) {
     pathFor(kind, key, filename);
   setBusy(true);
   try {
-    if (canList && !filename) {
+    if (canApply && !filename) {
       await refresh();
       const files = [...new Set(projectRows(kind, key).map((row) => row.file))];
       if (!files.includes(path)) {
@@ -310,7 +325,7 @@ async function go(kind, key, exactPath, filename) {
         return;
       }
     }
-    if (canList) {
+    if (canApply) {
       const fresh = new ModIndex();
       fresh.ingest(path, (await read(path)).data);
       if (!fresh.first(tableFor(kind, sheetBook.types[kind]), key))
@@ -331,7 +346,7 @@ async function go(kind, key, exactPath, filename) {
       " · " +
       esc(key) +
       "。请核对文件和记录键。</p>" +
-      (canList || sheetBook.types[kind].resource
+      (canApply || sheetBook.types[kind].resource
         ? ""
         : '<input aria-label="目标文件" placeholder="' +
           (clue ? "模块目录名" : "文件名，不含 .txt") +

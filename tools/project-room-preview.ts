@@ -6,6 +6,7 @@ import mapProjection from "../editors/depersonalization_mod_page/map-projection.
 import { buildRoomPreviews } from "./room-preview.ts";
 import { resolveRoomPreviewTexture, type RoomPreviewReference } from "./room-preview-textures.ts";
 import { roomStructure } from "./room-structure.ts";
+import { branchScene } from "./room-layout.ts";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
 import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
 
@@ -54,7 +55,7 @@ function records(directory: string) {
 }
 
 // The editor transliterates some filenames. Resolve the saved keys in the ES3 records.
-async function findRecord(directory: string, section: "Room" | "Data", field: string, key: string) {
+export async function findRecord(directory: string, section: "Room" | "Data", field: string, key: string) {
   const files = records(directory).filter((f) => f.isFile() && /[._]txt$/i.test(f.name));
   files.sort((a, b) => Number(b.name === key + ".txt") - Number(a.name === key + ".txt"));
   for (const entry of files) {
@@ -106,7 +107,7 @@ export async function renderProjectRoom({ assets, root, moduleKey, roomKey, bran
   const branches = room.value.ArtBranchConfig;
   const branch = (branches?.length ? branches : [{ BranchId: 0 }]).find((b: { BranchId?: number }) => b.BranchId === branchId);
   if (!branch) return { previewKind, missing: [roomKey + "#" + branchId] };
-  const scene = branch.BranchSceneKey;
+  const scene = branchScene(branches, branchId);
   let sceneFile: string | undefined;
   if (scene) {
     for (const config of [root, assets]) {

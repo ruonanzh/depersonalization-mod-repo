@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { RoomNode } from "./room-layout.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 
-export type SceneSprite = { resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string } };
+export type SceneSprite = { resourcePath?: string; resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string } };
 export type UnityPointer = { m_FileID: number; m_PathID: bigint };
 
 export function sceneSprite(
@@ -50,6 +50,7 @@ export function templateSpriteNames(assets: string, ids: Set<string>) {
 }
 
 export function registrationId(scene?: SceneSprite) {
+  if (scene?.resourcePath) return "path:" + scene.resourcePath;
   return scene?.resourceKey ? (scene.resourceType ?? 1021) + ":" + scene.resourceKey : undefined;
 }
 

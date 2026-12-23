@@ -63,6 +63,7 @@ try {
   cpSync(path.join(repo, "editors"), path.join(cwd, "editors"), {
     recursive: true,
   });
+  cpSync(path.join(repo, "mod-repo.json"), path.join(cwd, "mod-repo.json"));
   mkdirSync(path.dirname(filePath), { recursive: true });
   mkdirSync(path.dirname(target), { recursive: true });
   const original = load(
@@ -103,6 +104,7 @@ try {
       ResourceReferenceConfigure: {
         value: {
           ResourceMap: {
+            1021: [{ Key: "basket", ...iconRow }],
             1004: [
               { Key: "lamp", ...iconRow },
               { Key: "icon_item_xiongzhen", ...iconRow },
@@ -566,6 +568,77 @@ try {
     commands.get("dp-apply-fields").editorActions.read_document?.mode,
     "read",
   );
+  {
+    const file = path.join(path.dirname(modulePath), "Room/Scene.txt");
+    mkdirSync(path.dirname(file), { recursive: true });
+    const transform = {
+      __type: "Transform",
+      localPosition: { x: 0, y: 0, z: 0 },
+      localScale: { x: 1, y: 1, z: 1 },
+      localRotation: { x: 0, y: 0, z: 0, w: 1 },
+    };
+    const source = JSON.stringify({
+      Room: {
+        value: {
+          __type: "ExploreRoomConfig,Assembly-CSharp",
+          RoomKey: "Scene",
+          ModuleKey: "A",
+          ArtBranchConfig: [
+            { BranchId: 0 },
+            { BranchId: 1, BranchSceneKey: "Missing" },
+          ],
+        },
+      },
+      Design: {
+        value: {
+          name: "root",
+          components: [transform],
+          children: [
+            {
+              name: "篮子",
+              components: [
+                transform,
+                { __type: "UnityEngine.SpriteRenderer", size: { x: 1, y: 1 } },
+                {
+                  Config: {
+                    SpriteTexture: { ReferenceType: 1021, Key: "basket" },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    writeFileSync(file, source);
+    const tool = tools.loadEditorTools(cwd, file).find((t) => t.id === "room");
+    const page = await openEditor(tool, file),
+      f = page.frameLocator("iframe");
+    const canvas = f.locator("canvas[data-loaded='1']");
+    await canvas.waitFor({ timeout: 8000 });
+    await f.getByRole("button", { name: "放大", exact: true }).click();
+    await f.getByText("125%", { exact: true }).waitFor();
+    await f.getByText("适应窗口", { exact: true }).click();
+    await f.getByText("100%", { exact: true }).waitFor();
+    await canvas.click();
+    await f
+      .locator("button[aria-pressed=true]")
+      .filter({ hasText: "篮子" })
+      .waitFor();
+    const toggle = f.getByLabel("房间物件");
+    await toggle.uncheck();
+    await toggle.check();
+    await f.getByLabel("场景分支").selectOption("1");
+    await f.getByText(/找不到布景/).waitFor();
+    await f.getByLabel("场景分支").selectOption("0");
+    await canvas.waitFor();
+    await f.locator("#code").click();
+    assert.equal(await f.locator("#source").inputValue(), source);
+    assert.equal(await page.evaluate(() => window.dirty), false);
+    assert.equal(load(file), source);
+    await page.close();
+    rmSync(file);
+  }
   const wrapProject = (type, value) => ({
     __type: type + ",Assembly-CSharp",
     value,

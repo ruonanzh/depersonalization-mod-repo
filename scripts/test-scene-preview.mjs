@@ -1,0 +1,166 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  readFileSync,
+  mkdtempSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  roomLayers,
+  positionInRoot,
+  positionInParent,
+} from "../tools/room-layout.ts";
+import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+
+const tr = (x = 0) => ({
+  __type: "Transform",
+  localPosition: { x, y: 0, z: 0 },
+  localScale: { x: 1, y: 1, z: 1 },
+  localRotation: { x: 0, y: 0, z: 0, w: 1 },
+});
+const picture = (name, x) => ({
+  name,
+  _ES3Ref: "42",
+  components: [
+    tr(x),
+    {
+      __type: "UnityEngine.SpriteRenderer",
+      size: { x: 2, y: 1 },
+      sprite: { _ES3Ref: "3" },
+    },
+  ],
+});
+const root = (...children) => ({
+  value: { name: "root", components: [tr()], children },
+});
+const room = {
+  Room: {
+    value: {
+      __type: "ExploreRoomConfig,Assembly-CSharp",
+      RoomKey: "r",
+      ArtBranchConfig: [
+        { BranchId: 1, BranchSceneKey: "shop" },
+        { BranchId: 2, BranchSceneKey: "" },
+      ],
+    },
+  },
+  Art: root(picture("old", 1)),
+  Design: root(picture("desk", 3)),
+};
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "dp-scene-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const templates = join(dir, "Game/SceneTemplate");
+  mkdirSync(templates, { recursive: true });
+  const file = join(dir, "r.txt"),
+    sceneFile = join(templates, "shop.txt");
+  writeFileSync(file, JSON.stringify(room));
+  writeFileSync(
+    sceneFile,
+    JSON.stringify({
+      Data: { value: { TemplateName: "shop" } },
+      SceneTemplate: root(picture("wall", 4)),
+    }),
+  );
+  return { file, root: dir, sceneFile, branch: 1 };
+}
+test("nested rotation and scale round trip without editing the object", () => {
+  const p = tr(7);
+  p.localScale.x = 2;
+  p.localRotation.z = p.localRotation.w = Math.SQRT1_2;
+  const world = positionInRoot({ x: 2, y: 1, z: 0 }, [tr(), p]);
+  assert.ok(Math.abs(world.x - 6) < 1e-6 && Math.abs(world.y - 4) < 1e-6);
+  assert.ok(Math.abs(positionInParent(world, [tr(), p]).x - 2) < 1e-6);
+});
+test("a loaded template replaces art but keeps local design with the same ref", (t) => {
+  const c = fixture(t);
+  assert.deepEqual(
+    roomLayers(c.root, c)
+      .layers.map((l) => l.node.split("/").at(-1))
+      .sort(),
+    ["desk", "wall"],
+  );
+});
+test("exploration opens visually and round trips unchanged", () => {
+  const s = JSON.stringify(room),
+    m = projectDefinition("room").open(s);
+  assert.equal(m.data.Data.value.RoomKey, "r");
+  assert.equal(m.encode(), s);
+});
+test("offline preview uses first scene for an empty branch and keeps missing sprites", async (t) => {
+  const c = fixture(t);
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const scene = await editorScene({ root: c.root, file: c.file, branch: 2 });
+  assert.equal(scene.scene, "shop");
+  assert.deepEqual(scene.layers.map((x) => x.name).sort(), ["desk", "wall"]);
+  assert.equal(new Set(scene.layers.map((x) => x.id)).size, 2);
+  assert.ok(scene.layers.every((x) => !x.image));
+});
+test("inspect disabled room roots without activating hidden children or writing back", async (t) => {
+  const c = fixture(t),
+    a = picture("first", 1),
+    b = picture("second", 2);
+  a.components[0]._ES3Ref = "201";
+  b.components[0]._ES3Ref = "202";
+  const design = root(a, b, { ...picture("off", 3), active: false });
+  design.value.active = false;
+  design.value.components.push({
+    __type: "MapRoomDesignRoot,Assembly-CSharp",
+    Branchs: [{ _ES3Ref: "201" }, { _ES3Ref: "202" }],
+  });
+  const source = JSON.stringify({
+    Room: { value: { __type: room.Room.value.__type } },
+    Design: design,
+  });
+  writeFileSync(c.file, source);
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const preview = await editorScene({ root: c.root, file: c.file, branch: 1 });
+  assert.deepEqual(
+    preview.layers.map((l) => l.name),
+    ["second"],
+  );
+  assert.ok(preview.disabledRoots);
+  assert.deepEqual(preview.branches, [0, 1]);
+  assert.equal(readFileSync(c.file, "utf8"), source);
+});
+test("image placement preserves pivot and flips while keeping the original transform", async () => {
+  const { placement } = await import("../tools/room-preview.ts");
+  const s = {
+    preview: { image: "wall" },
+    geometry: {
+      rectWidth: 100,
+      rectHeight: 40,
+      width: 100,
+      height: 40,
+      offsetX: 0,
+      offsetY: 0,
+      ppu: 10,
+    },
+  };
+  const layer = {
+    pivot: { x: 0.25, y: 0.5 },
+    flipX: true,
+    matrix: [1, 0, 0, 1, 10, 4],
+  };
+  assert.deepEqual(placement(layer, s).center, [7.5, 4]);
+  assert.deepEqual(layer.matrix, [1, 0, 0, 1, 10, 4]);
+});
+test("a built-in sprite with null renderer reference retains its saved resource path", (t) => {
+  const c = fixture(t);
+  const art = picture("renamed", 2);
+  art.components[1].sprite = null;
+  art.components.push({
+    __type: "EasySave_Sprite,Assembly-CSharp",
+    ResPath: "GameModule/Common/Texture/Awake/yogEye_sea_bg",
+  });
+  writeFileSync(c.file, JSON.stringify({ Art: root(art) }));
+  const layer = roomLayers(c.root, { ...c, sceneFile: undefined }).layers[0];
+  assert.equal(
+    layer?.sceneSprite.resourcePath,
+    "GameModule/Common/Texture/Awake/yogEye_sea_bg",
+  );
+});

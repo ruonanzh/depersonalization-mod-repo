@@ -58,6 +58,7 @@ export type RoomComponent = Es3Ref & {
     StartSpriteSize?: Vector2;
     RenderDrawMode?: number;
   };
+  ResPath?: string;
   RoleKey?: string | null;
   RoleConfigId?: number;
   Model?: Es3Ref | null;
@@ -103,6 +104,10 @@ export type SceneLayer = {
   drawMode: number;
   masked: boolean;
 };
+
+export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[] | undefined, branchId:number) {
+  return branches?.find(b=>b.BranchId===branchId)?.BranchSceneKey || branches?.[0]?.BranchSceneKey;
+}
 
 export function roomIdentity(assets: string, file: string, branch: number) {
   const key = relative(assets, file).replaceAll("\\", "/") + "#" + branch;
@@ -183,7 +188,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       if (!n) return;
       if (!template && n._ES3Ref !== undefined && edit?.refs.has(n._ES3Ref)) editRefs = [...(editRefs ?? []), n._ES3Ref];
       const parts = n.components ?? [];
-      const transform = parts.find((c) => c.__type === "Transform");
+      const transform = parts.find((c) => c.__type?.split(",")[0] === "Transform");
       const branch = transform?._ES3Ref ? activeBranch.get(transform._ES3Ref)?.selected : undefined;
       if (branch === false) return;
       const hierarchy = [...ancestors, transform],
@@ -196,7 +201,10 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
       const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
-      const key = reference.resourceKey || ((reference.spriteRef || reference.unitySprite) && n.name);
+      const pathKey = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"))?.ResPath;
+      if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !reference.unitySprite)
+        reference.resourcePath = pathKey;
+      const key = reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || reference.unitySprite) && n.name);
       if (!inactiveNode && r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
@@ -233,7 +241,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       for (const child of !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children)
         walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs);
     }
-    for (const key of template ? ["SceneTemplate"] : ["Art", "Design"])
+    for (const key of template ? ["SceneTemplate"] : choice.sceneFile ? ["Design"] : ["Art", "Design"])
       walk(loadedRoomRoot(key, data?.[key]?.value), [key], [], new Map());
   }
   if (choice.sceneFile) collect(choice.sceneFile, true);

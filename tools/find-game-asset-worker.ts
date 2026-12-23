@@ -50,6 +50,7 @@ async function execute() {
       };
     return { stage: "detail", ...(await findRoomContent(assets, keywords, roomId, choice)) };
   }
+  if (kind === "editor-scene") return (await import("./editor-scene.ts")).editorScene(workerData);
   if (kind === "project-room") return renderProjectRoom(workerData);
   if (kind === "room-preview-texture") return resolveRoomPreviewTexture(workerData.root, workerData.reference, assets);
   if (kind === "original-texture-preview") {

@@ -99,3 +99,166 @@ button:disabled {
     gap: 5px;
   }
 }
+
+main:has(.scene) {
+  width: 96%;
+  margin: 14px auto;
+}
+.scene {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffefa;
+  overflow: hidden;
+  font-size: 14px;
+}
+.scene .bar,
+.scene .foot,
+.scene .tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+.scene .bar strong {
+  font-size: 17px;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.scene .bar select {
+  max-width: 100%;
+}
+.scene .bar {
+  margin: 0;
+}
+.scene .bar select,
+.scene button,
+.scene input {
+  width: auto;
+  min-width: 0;
+  font-size: 14px;
+  padding: 7px 10px;
+  margin: 0;
+}
+.scene .body {
+  display: grid;
+  grid-template-columns: clamp(185px, 22%, 270px) minmax(0, 1fr);
+  height: clamp(380px, 62vh, 850px);
+  border-block: 1px solid var(--line);
+}
+.scene .side {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px;
+  gap: 8px;
+}
+.scene .tree {
+  overflow: auto;
+  flex: 1;
+}
+.scene summary {
+  font-weight: bold;
+  color: #30635c;
+  padding: 8px 3px;
+  cursor: pointer;
+}
+.scene .tree button canvas {
+  flex: none;
+  background: #edf0eb;
+  border-radius: 5px;
+}
+.scene .tree button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  background: none;
+  color: #405351;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  padding-left: 18px;
+}
+.scene .tree button:hover {
+  background: #f0f3ef;
+}
+.scene .tree button[aria-pressed="true"] {
+  background: #d4eee5;
+  color: #075f53;
+  font-weight: bold;
+}
+.scene .stage {
+  position: relative;
+  background: #19282d;
+  min-height: 0;
+  min-width: 0;
+}
+.scene .stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.scene canvas:active {
+  cursor: grabbing;
+}
+.scene .info {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  background: #091e26e6;
+  color: white;
+  border-radius: 7px;
+  padding: 8px 12px;
+  max-width: 95%;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.scene .foot {
+  font-size: 13px;
+  color: #47605e;
+}
+.scene .foot label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.scene .foot input {
+  accent-color: #007c6a;
+}
+.scene .message {
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.scene .tools {
+  padding: 0;
+  gap: 5px;
+  margin: 0;
+}
+.scene output {
+  min-width: 50px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 650px) {
+  .scene .body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(260px, 1fr) 165px;
+    height: 72vh;
+  }
+  .scene .stage {
+    grid-row: 1;
+  }
+  .scene .tree button {
+    width: auto;
+  }
+  .scene .side {
+    gap: 3px;
+  }
+}

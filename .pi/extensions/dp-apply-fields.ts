@@ -5,6 +5,12 @@ import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
 import { previewImage } from "../lib/editor-image";
+import { join } from "node:path";
+import { recordedGame } from "../lib/native-runtime";
+import { configDir, PROJECT_NAME } from "../lib/native-project";
+import { runAssetWorker } from "../lib/asset-worker";
+import { boundedFile } from "../lib/idle-animation-job";
+import { previewDirectory } from "../../tools/asset-previews";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("dp-apply-fields", {
@@ -21,8 +27,69 @@ export default function (pi: ExtensionAPI) {
             if (bytes.length > limit) return null;
             const data = bytes.toString("utf8");
             if (!Buffer.from(data).equals(bytes)) return null;
-            const revision = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+            const revision = createHash("sha256")
+              .update(bytes)
+              .digest("hex")
+              .slice(0, 32);
             return { data, revision, encoding: "utf8" };
+          },
+        },
+        room_scene: {
+          mode: "read",
+          async run({
+            cwd,
+            modRoot,
+            filePath,
+            params,
+          }: {
+            cwd: string;
+            modRoot: string;
+            filePath: string;
+            params: unknown;
+          }) {
+            if (!Number.isSafeInteger(params)) return null;
+            const game = recordedGame(cwd);
+            const input = {
+              kind: "editor-scene",
+              root: join(modRoot, PROJECT_NAME, configDir),
+              file: filePath,
+              branch: params,
+            };
+            if (game.ok) {
+              try {
+                return await runAssetWorker({
+                  ...input,
+                  assets: game.streamingAssets,
+                });
+              } catch {
+                /* Unavailable game assets must not hide local objects. */
+              }
+            }
+            return runAssetWorker(input);
+          },
+        },
+        scene_images: {
+          mode: "read",
+          async run({ params }: { params: unknown }) {
+            if (!Array.isArray(params) || params.length > 8) return {};
+            const result: Record<string, string> = {};
+            for (const name of params) {
+              if (typeof name !== "string" || !/^[a-f0-9]{64}\.png$/.test(name))
+                continue;
+              const dir = previewDirectory();
+              const bytes = await boundedFile(
+                dir,
+                join(dir, name),
+                8 * 1024 * 1024,
+              ).catch(() => undefined);
+              if (
+                bytes &&
+                createHash("sha256").update(bytes).digest("hex") + ".png" ===
+                  name
+              )
+                result[name] = bytes.toString("base64");
+            }
+            return result;
           },
         },
         get_candidates: {

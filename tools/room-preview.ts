@@ -11,14 +11,14 @@ import { roomLayers, type InactiveNpc, type RoomChoice, type SceneLayer } from "
 import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from "./room-edit-outlines.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
-function spriteIdentity(layer: SceneLayer) {
+export function spriteIdentity(layer: SceneLayer) {
   return JSON.stringify([layer.root, layer.key, layer.sceneSprite]);
 }
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const rounded = (n: number) => Math.round(n * 10000) / 10000;
 
-function placement(layer: SceneLayer, sprite: Sprite | undefined) {
+export function placement(layer: SceneLayer, sprite: Sprite | undefined) {
   const g = sprite?.geometry;
   if (!g || !sprite?.preview) return;
   const width = sprite.local ? layer.size?.x ?? 0 : g.rectWidth / g.ppu;
@@ -183,6 +183,48 @@ function panel(
   };
 }
 
+export async function roomSprites(assets: string | undefined, layerGroups: SceneLayer[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>) {
+  const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
+  const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
+  const catalog = projectCatalog ?? previewCatalog(roots, read, types);
+  const sprites = new Map<string, Sprite>(),
+    jobs = [];
+  for (const layers of layerGroups)
+    for (const l of layers) {
+      const id = spriteIdentity(l);
+      if (sprites.has(id)) continue;
+      const target: Sprite = { preview: null };
+      sprites.set(id, target);
+      const key = l.sceneSprite.resourceKey;
+      const type = l.sceneSprite.resourceType ?? 1021;
+      const file = key && projectCatalog?.effective.get(type + ":" + key);
+      if (file && (!file.toLowerCase().endsWith(".png") || !existsSync(file))) continue;
+      const registered = file ? { image: file, source: file } : !projectCatalog && key && catalog.find(l.root, { ReferenceType: type, Key: key });
+      if (registered && registered.source.toLowerCase().endsWith(".png")) {
+        const bytes = readFileSync(registered.image);
+        if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;
+        const w = bytes.readUInt32BE(16),
+          h = bytes.readUInt32BE(20);
+        target.preview = registered;
+        target.local = true;
+        target.geometry = {
+          width: w,
+          height: h,
+          rectWidth: w,
+          rectHeight: h,
+          ppu: 1,
+          pivotX: 0.5,
+          // ResourceLibraryData._LoadResByExtra anchors only role animation frames at the feet.
+          pivotY: type === 1018 ? 0 : 0.5,
+          offsetX: 0,
+          offsetY: 0,
+        };
+      } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
+    }
+  if (assets) await fillGamePreviews(assets, jobs, missing, true);
+  return sprites;
+}
+
 export async function buildRoomPreviews(
   assets: string,
   choices: RoomChoice[],
@@ -225,43 +267,7 @@ export async function buildRoomPreviews(
   }
   if (!layouts.length) return { rooms: [], missing, inactiveNpcs, unseen: edits?.objects };
   const layerGroups = [...layouts.map(l => l.layers), oldLayers];
-  const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
-  const catalog = projectCatalog ?? previewCatalog(roots, read, types);
-  const sprites = new Map<string, Sprite>(),
-    jobs = [];
-  for (const layers of layerGroups)
-    for (const l of layers) {
-      const id = spriteIdentity(l);
-      if (sprites.has(id)) continue;
-      const target: Sprite = { preview: null };
-      sprites.set(id, target);
-      const key = l.sceneSprite.resourceKey;
-      const type = l.sceneSprite.resourceType ?? 1021;
-      const file = key && projectCatalog?.effective.get(type + ":" + key);
-      if (file && (!file.toLowerCase().endsWith(".png") || !existsSync(file))) continue;
-      const registered = file ? { image: file, source: file } : !projectCatalog && key && catalog.find(l.root, { ReferenceType: type, Key: key });
-      if (registered && registered.source.toLowerCase().endsWith(".png")) {
-        const bytes = readFileSync(registered.image);
-        if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;
-        const w = bytes.readUInt32BE(16),
-          h = bytes.readUInt32BE(20);
-        target.preview = registered;
-        target.local = true;
-        target.geometry = {
-          width: w,
-          height: h,
-          rectWidth: w,
-          rectHeight: h,
-          ppu: 1,
-          pivotX: 0.5,
-          // ResourceLibraryData._LoadResByExtra anchors only role animation frames at the feet.
-          pivotY: type === 1018 ? 0 : 0.5,
-          offsetX: 0,
-          offsetY: 0,
-        };
-      } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
-    }
-  await fillGamePreviews(assets, jobs, missing, true);
+  const sprites = await roomSprites(assets, layerGroups, roots, missing, projectCatalog);
   const w = detail || projectConfig ? 1200 : 460,
     h = detail || projectConfig ? 860 : 390,
     rooms = [],

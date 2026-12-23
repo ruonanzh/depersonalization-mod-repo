@@ -1,7 +1,7 @@
 {
   "apiVersion": 1,
   "id": "room",
-  "name": "文字房、区域地图或传送地图",
+  "name": "房间与地图",
   "match": [
     "your_mods/*/Project_Depersonal/Assets/Resources/Config/GameModules/*/Room/*.txt"
   ],

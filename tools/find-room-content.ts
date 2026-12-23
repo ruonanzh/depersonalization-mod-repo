@@ -5,7 +5,7 @@ import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
-import { positionInRoot, roomIdentity, type RoomAncestors, type RoomChoice, type RoomNode } from "./room-layout.ts";
+import { branchScene, positionInRoot, roomIdentity, type RoomAncestors, type RoomChoice, type RoomNode } from "./room-layout.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
 import { roomStructure } from "./room-structure.ts";
 
@@ -105,7 +105,7 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
       if (roomId && roomId !== id) continue;
       if (roomId) roomRecords[relative(assets, file)] = data;
       choices.push({ roomId: id, file, root, name: label || name, template, branch: branch.BranchId,
-        scene: branch.BranchSceneKey, exact: whole, matches: count - before });
+        scene: branchScene(branchConfig, branch.BranchId), exact: whole, matches: count - before });
     }
     if (count > before) groups.push({ name, root, branches: branches ?? [], layers, whole });
   }

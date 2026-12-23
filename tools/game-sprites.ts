@@ -48,6 +48,8 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
     } catch {
       unreadable.push(join(assets, "InternalConfigure.txt"));
     }
+    // EasySave_Sprite stores the Unity resource path directly, outside the registration tables.
+    for (const id of resourceKeys) if (id.startsWith("path:")) paths.set(id, id.slice(5));
     const wanted = new Set([...paths.values()].map((path) => path.toLowerCase()));
     if (refIds.size) wanted.add(globals);
     const container = readResourceContainer(object(managers, manager), wanted);

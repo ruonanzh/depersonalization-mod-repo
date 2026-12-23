@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { parseCompatibleEs3, readEs3String } from "../.pi/lib/es3.ts";
 import { roomFiles } from "./find-room-content.ts";
-import { roomIdentity, type RoomChoice } from "./room-layout.ts";
+import { branchScene, roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
 import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
@@ -204,10 +204,9 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
   const keywords = assetKeywords(terms, table);
   return index.entries.flatMap((e) =>
     e.branches.map((b) => {
-      const scene =
-        b.BranchSceneKey &&
-        (templates.get(e.root + ":" + b.BranchSceneKey) ?? templates.get(assets + ":" + b.BranchSceneKey));
-      const rank = rankAssetMatch(keywords, { key: e.key, name: e.label, file: basename(e.file), scene: b.BranchSceneKey });
+      const key = branchScene(e.branches, b.BranchId);
+      const scene = key && (templates.get(e.root + ":" + key) ?? templates.get(assets + ":" + key));
+      const rank = rankAssetMatch(keywords, { key: e.key, name: e.label, file: basename(e.file), scene: key });
       const exact = rank.score === 100;
       const hits = keywords.length ? [...new Set([...e.objects, ...(scene ? scene.objects : [])])]
         .map(object => ({ object, score: rank.add(keywords, { object }, 0.8) }))
@@ -219,7 +218,7 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
         root: e.root,
         template: e.template,
         branch: b.BranchId,
-        scene: b.BranchSceneKey,
+        scene: key,
         sceneFile: scene ? scene.file : undefined,
         exact,
         matches: hits.length,

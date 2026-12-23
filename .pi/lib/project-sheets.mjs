@@ -10,6 +10,7 @@ export { projectSheets };
 import { projectSheets } from "./project-fields.mjs";
 
 export const roomTitles = {
+  ExploreRoomConfig: "探索房",
   TextRoomConfig: "文字房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
@@ -131,7 +132,7 @@ export function projectDefinition(id, rules = profileBook(id)) {
       v = wrapper?.value,
       tag = v?.__type ?? wrapper?.__type;
     const type = gameTypeName(tag);
-    // The path glob also sees battle and exploration rooms. Keep their raw editor usable.
+    // The path glob also sees unsupported room types. Keep their raw editor usable.
     if (
       id === "room" &&
       sourceMode &&

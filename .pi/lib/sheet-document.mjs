@@ -38,11 +38,30 @@ export function sheetTextChanges(kind, before, after) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (kind === "character") {
+  if (kind === "character" || kind === "partner") {
     for (const key of ["CharacterName", "CharacterDes"])
       slot(key, before?.[key], after[key]);
     for (const key of ["BattleTips", "CharacterNamePool"]) list(key, null, key);
-  } else {
+  } else if (kind === "buff" || kind === "career") {
+    slot("name", before?.Name, after.Name);
+    slot("description", before?.Des, after.Des);
+    if (kind === "career")
+      for (let i = 1; i <= 3; i++) {
+        const check = "FocusSkillCheckData" + i,
+          effect = "FocusSkillEffectData" + i;
+        slot(
+          "focus" + i + "Condition",
+          before?.[check]?.CheckData?.Loc,
+          after[check]?.CheckData?.Loc,
+        );
+        slot("focus" + i + "Effect", before?.[effect]?.Loc, after[effect]?.Loc);
+        slot(
+          "focus" + i + "AdvancedEffect",
+          before?.[effect]?.AdvanceLoc,
+          after[effect]?.AdvanceLoc,
+        );
+      }
+  } else if (kind === "item") {
     for (const [key, name] of [
       ["ItemName", "name"],
       ["ItemDes", "description"],
@@ -60,10 +79,14 @@ export function sheetTextChanges(kind, before, after) {
 }
 
 export function checkSheetChanges(data, previous, rules) {
-  function visit(value, before, path) {
+  function visit(value, before, path, owner) {
     if (Object.is(value, before)) return;
     const r = rules.field(path);
-    if (r && !r.readOnly) {
+    if (
+      r &&
+      !r.readOnly &&
+      (!r.variant || owner?.__type?.split?.(",")[0] === r.variant)
+    ) {
       const shape = Array.isArray(value)
         ? "array"
         : value === null
@@ -83,6 +106,7 @@ export function checkSheetChanges(data, previous, rules) {
           child,
           before?.[key],
           Array.isArray(value) ? path + "[" + key + "]" : path + "." + key,
+          value,
         );
   }
   visit(data.Data.value, previous?.Data?.value, "Data.value");

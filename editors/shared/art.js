@@ -41,12 +41,15 @@ const sheetArt = (() => {
   };
   function slot(path, rules, owner, value) {
     const own =
-      path === "CharacterIconReference.Key" || path === "IconPathReference.Key";
+      (demo || ["character", "item"].includes(sheetDefinition.id)) &&
+      (path === "CharacterIconReference.Key" ||
+        path === "IconPathReference.Key");
     const r = rules.field(path);
     const attr =
       (demo
         ? typeof itemCandidates === "undefined"
-        : sheetDefinition.id === "character") && Object.hasOwn(attributes, path)
+        : ["character", "partner"].includes(sheetDefinition.id)) &&
+      Object.hasOwn(attributes, path)
         ? attributes[path]
         : null;
     const kind = attr
@@ -65,7 +68,7 @@ const sheetArt = (() => {
         id: attr || value,
       };
     } else if (!demo && project) {
-      if (own)
+      if (own || [1001, 1007, 1018].includes(rules.types[kind]?.resource))
         image = {
           type: owner.ReferenceType || rules.types[kind]?.resource,
           key: value,
@@ -89,6 +92,7 @@ const sheetArt = (() => {
             "item",
             "person",
             "buff",
+            "active",
             "battle",
             "skill",
             "magic",
@@ -401,6 +405,7 @@ const sheetArt = (() => {
       };
   }
   function missing(table, v, rules) {
+    if (!["Item", "Charator"].includes(table)) return "";
     const field =
       table === "Item" ? "IconPathReference" : "CharacterIconReference";
     if (v[field] && Object.hasOwn(v[field], "Key")) return "";

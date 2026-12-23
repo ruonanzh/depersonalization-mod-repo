@@ -3,9 +3,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
+import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { candidateIndex } from "../.pi/lib/candidate-index.ts";
+import { exploreNames, sheetCandidates } from "../.pi/lib/sheet-candidates.mjs";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
 import { itemSnapshot } from "../.pi/lib/item-candidates.mjs";
-import { gameTypeName, isGameType } from "../.pi/lib/editor-types.ts";
+import {
+  gameTypeName,
+  isGameType,
+  newGameType,
+} from "../.pi/lib/editor-types.ts";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
 import { defaultHead } from "../.pi/lib/role-model.ts";
@@ -19,8 +26,23 @@ const lib = (name) =>
 for (const [id, snapshot] of [
   ["character", characterSnapshot],
   ["item", itemSnapshot],
+  ...Object.keys(profileSheets).map((id) => [
+    id,
+    () => {
+      const { base, MDJX } = candidateIndex();
+      const { types } = profileBook(id);
+      return {
+        id,
+        build: base.build,
+        explore: exploreNames(base),
+        base: sheetCandidates(types, base),
+        MDJX: sheetCandidates(types, MDJX),
+      };
+    },
+  ]),
 ]) {
   const dir = new URL("../editors/" + id + "/", import.meta.url);
+  const profile = profileSheets[id];
   const manifest = JSON.parse(
     readFileSync(new URL(".editor.tool.json", dir), "utf8"),
   );
@@ -29,8 +51,12 @@ for (const [id, snapshot] of [
     "character-battle-fields.ts",
     "sheet-document.mjs",
     "sheet-fields.mjs",
-    id + "-document.mjs",
-    id + "-fields.mjs",
+    ...(profile
+      ? [
+          ...(id === "partner" ? ["character-fields.mjs"] : []),
+          "profile-sheets.mjs",
+        ]
+      : [id + "-document.mjs", id + "-fields.mjs"]),
     "sheet-image.ts",
     "mod-index.ts",
   ].map((name) => {
@@ -42,6 +68,7 @@ for (const [id, snapshot] of [
   });
   const data = snapshot();
   parts.push(
+    ...(profile ? [String(newGameType)] : []),
     String(gameTypeName),
     String(isGameType),
     "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
@@ -66,8 +93,29 @@ for (const [id, snapshot] of [
     ["rules.js", parts.join("\n")],
     [
       "catalog.js",
-      "const " + id + "Candidates = " + JSON.stringify(data) + ";",
+      "const " +
+        (profile ? "profile" : id) +
+        "Candidates = " +
+        JSON.stringify(data) +
+        ";",
     ],
+    ...(profile
+      ? [
+          [
+            "definition.js",
+            readFileSync(
+              new URL("../shared/profile-definition.js", dir),
+              "utf8",
+            ),
+          ],
+          [
+            "panel.js",
+            id === "partner"
+              ? readFileSync(new URL("../character/panel.js", dir), "utf8")
+              : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
+          ],
+        ]
+      : []),
     ...shared.map((file) => [
       file,
       readFileSync(new URL("../shared/" + file, dir), "utf8").replaceAll(

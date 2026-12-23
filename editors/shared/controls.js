@@ -19,7 +19,7 @@ function createSheetPanel(rules, snapshot, config) {
     ${Object.entries(labels)
       .map(
         ([kind, name]) =>
-          `<tr><td>${name}</td><td>${snapshot.base.values[kind].length}</td><td>${snapshot.MDJX.values[kind].length}</td><td>${local[kind].length}</td></tr>`,
+          `<tr><td>${name}</td><td>${snapshot.base.values[kind].length}</td><td>${snapshot.MDJX.values[kind].length}</td><td>${index.local?.[kind]?.length ?? 0}</td></tr>`,
       )
       .join("")}
     </tbody></table><p>按来源分别计数。相同编号合并展示，保存时只写原字段的值。未收录的值可保留，也可以在源码中修改。</p></details>`;
@@ -320,7 +320,21 @@ ${config.intro(badge)}${summary()}
       !(r.readOnly && (path.endsWith(".Type") || r.help.includes("待核")))
     );
   }
+  const largeMenus = new Map();
   function optionList(opts, current) {
+    if (opts.length > 500 && rules.types.frame) {
+      const key = largeMenus.size;
+      largeMenus.set(key, opts);
+      return (
+        '<option hidden disabled data-menu="' +
+        key +
+        '">输入关键词可搜索全部选项</option>' +
+        optionList(
+          opts.filter(([v], i) => i < 60 || v === current),
+          current,
+        )
+      );
+    }
     return opts
       .map(
         ([v, n, s], i) =>
@@ -352,6 +366,8 @@ ${config.intro(badge)}${summary()}
       if (!Object.hasOwn(parent, key)) continue;
       const path = prefix + key;
       if (!visible(path)) continue;
+      const variant = rules.field(path)?.variant;
+      if (variant && gameTypeName(parent.__type) !== variant) continue;
       const destination = rules.field(path)?.secondary ? secondary : mainFields;
       destination.push(edit(parent, key, path, parent));
     }
@@ -461,7 +477,7 @@ ${config.intro(badge)}${summary()}
         "</div>";
     else if (r.control === "mode") {
       control = config.mode(parent, v);
-    } else if (["enum", "reference"].includes(r.control)) {
+    } else if (["enum", "reference", "local"].includes(r.control)) {
       const mem = (rowsFor(parent)[k] ??= { previous: v });
       // A selection may also change the action flags or the resource type.
       const original = (mem.original ??= {});
@@ -503,7 +519,7 @@ ${config.intro(badge)}${summary()}
               "</option>") + optionList(values, choice)
         );
       }
-      if (resolver?.choices) {
+      if (resolver?.choices || r.control === "local") {
         let previousOptions = optionsFor(opts);
         dependentPickers.push(() => {
           const next = optionsFor(listOptions(r.lookup, owner, path));
@@ -792,6 +808,7 @@ ${config.intro(badge)}${summary()}
   }
 
   function form() {
+    largeMenus.clear();
     entryLabels.length = 0;
     dependentPickers = [];
     const v = doc.Data?.value;
@@ -890,6 +907,9 @@ ${config.intro(badge)}${summary()}
     )) {
       const select = input.nextElementSibling;
       let items = Array.from(select.options);
+      const large = largeMenus.get(
+        Number(select.querySelector("[data-menu]")?.dataset.menu),
+      );
       const manual = select.parentNode.querySelector("input[data-field]");
       let original = select.value;
       select.addEventListener("choicesupdated", () => {
@@ -900,22 +920,36 @@ ${config.intro(badge)}${summary()}
       const status = document.createElement("small");
       status.setAttribute("aria-live", "polite");
       select.after(status);
+      if (large)
+        status.textContent = "输入关键词可搜索全部 " + large.length + " 项。";
       input.oninput = () => {
         const q = input.value.trim().toLowerCase();
-        const matches = items.filter(
-          (opt) =>
-            opt.value &&
-            (opt.textContent + " " + opt.value).toLowerCase().includes(q),
-        );
+        const matches =
+          large && q
+            ? large
+                .filter(([v, n, s]) =>
+                  (s + " " + n + " " + v).toLowerCase().includes(q),
+                )
+                .slice(0, 61)
+                .map(
+                  ([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v),
+                )
+            : items.filter(
+                (opt) =>
+                  opt.value &&
+                  (opt.textContent + " " + opt.value).toLowerCase().includes(q),
+              );
         if (q) {
           select.replaceChildren(new Option("选择匹配项…", ""), ...matches);
           select.selectedIndex = 0;
           status.textContent =
-            matches.length === 1
-              ? matches[0].textContent + "，按回车应用"
-              : matches.length
-                ? "找到 " + matches.length + " 项，选择后应用"
-                : "未找到匹配项，原值保留";
+            large && matches.length > 60
+              ? "匹配项较多，请继续输入关键词。"
+              : matches.length === 1
+                ? matches[0].textContent + "，按回车应用"
+                : matches.length
+                  ? "找到 " + matches.length + " 项，选择后应用"
+                  : "未找到匹配项，原值保留";
         } else {
           select.replaceChildren(...items);
           select.value = manual ? manual.value : original;

@@ -323,11 +323,30 @@ function sheetTextChanges(kind, before, after) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (kind === "character") {
+  if (kind === "character" || kind === "partner") {
     for (const key of ["CharacterName", "CharacterDes"])
       slot(key, before?.[key], after[key]);
     for (const key of ["BattleTips", "CharacterNamePool"]) list(key, null, key);
-  } else {
+  } else if (kind === "buff" || kind === "career") {
+    slot("name", before?.Name, after.Name);
+    slot("description", before?.Des, after.Des);
+    if (kind === "career")
+      for (let i = 1; i <= 3; i++) {
+        const check = "FocusSkillCheckData" + i,
+          effect = "FocusSkillEffectData" + i;
+        slot(
+          "focus" + i + "Condition",
+          before?.[check]?.CheckData?.Loc,
+          after[check]?.CheckData?.Loc,
+        );
+        slot("focus" + i + "Effect", before?.[effect]?.Loc, after[effect]?.Loc);
+        slot(
+          "focus" + i + "AdvancedEffect",
+          before?.[effect]?.AdvanceLoc,
+          after[effect]?.AdvanceLoc,
+        );
+      }
+  } else if (kind === "item") {
     for (const [key, name] of [
       ["ItemName", "name"],
       ["ItemDes", "description"],
@@ -345,10 +364,14 @@ function sheetTextChanges(kind, before, after) {
 }
 
 function checkSheetChanges(data, previous, rules) {
-  function visit(value, before, path) {
+  function visit(value, before, path, owner) {
     if (Object.is(value, before)) return;
     const r = rules.field(path);
-    if (r && !r.readOnly) {
+    if (
+      r &&
+      !r.readOnly &&
+      (!r.variant || owner?.__type?.split?.(",")[0] === r.variant)
+    ) {
       const shape = Array.isArray(value)
         ? "array"
         : value === null
@@ -368,6 +391,7 @@ function checkSheetChanges(data, previous, rules) {
           child,
           before?.[key],
           Array.isArray(value) ? path + "[" + key + "]" : path + "." + key,
+          value,
         );
   }
   visit(data.Data.value, previous?.Data?.value, "Data.value");
@@ -577,6 +601,17 @@ function createSheetRules({
       );
     }
     function options(lookup, character = {}, owner = {}, path = "") {
+      if (lookup === "animation")
+        return [
+          ...new Set(
+            (Array.isArray(character.AnimationList)
+              ? character.AnimationList
+              : []
+            )
+              .map((row) => row?.Key)
+              .filter((key) => typeof key === "string" && key),
+          ),
+        ].map((key) => [key, key, "本文件"]);
       if (resolvers[lookup]?.choices)
         return resolvers[lookup].choices(character, matches);
       if (Object.hasOwn(enums, lookup))
@@ -597,7 +632,7 @@ function createSheetRules({
       }
       return rows;
     }
-    return { matches, options };
+    return { matches, options, local };
   }
 
   // A malformed draft cannot replace a committed row. Missing evidence only warns.
@@ -658,7 +693,7 @@ function createSheetRules({
       !r ||
       locked(r, owner) ||
       key === "" ||
-      !["enum", "reference"].includes(r.control)
+      !["enum", "reference", "local"].includes(r.control)
     )
       return;
     const option = catalog
@@ -1367,6 +1402,8 @@ function sheetImage(table        , row                         ) {
   let ref;
   if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table))
     ref = battleImageReference(table, row);
+  else if (table === "ExploreInitiativeSkill") ref = object(row.Sprite);
+  else if (table === "CharacterCreation") ref = object(row.HeadIconReferenece);
   else if (table === "RoleModel") {
     const sprite = object(firstIdleFrame(row)?.AnimSprite);
     ref = sprite?.Key ? sprite : object(defaultHead(row)?.IconResference);
@@ -1421,6 +1458,7 @@ function modRecordKey(table        , row     )                  {
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
+        CharacterCreation: "Index",
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
       }

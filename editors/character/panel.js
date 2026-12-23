@@ -219,9 +219,16 @@ function characterOptions(characterBook) {
     },
   };
 }
-const characterPanel = createSheetPanel(
-  characterBook,
-  characterCandidates,
-  characterOptions(characterBook),
-);
+const characterPanel =
+  typeof sheetDefinition !== "undefined" && sheetDefinition.id === "partner"
+    ? createSheetPanel(
+        sheetBook,
+        sheetSnapshot,
+        profileOptions(characterOptions(sheetBook)),
+      )
+    : createSheetPanel(
+        characterBook,
+        characterCandidates,
+        characterOptions(characterBook),
+      );
 const sheetPanel = characterPanel;

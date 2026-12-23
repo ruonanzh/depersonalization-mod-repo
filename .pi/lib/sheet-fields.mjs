@@ -93,6 +93,17 @@ export function createSheetRules({
       );
     }
     function options(lookup, character = {}, owner = {}, path = "") {
+      if (lookup === "animation")
+        return [
+          ...new Set(
+            (Array.isArray(character.AnimationList)
+              ? character.AnimationList
+              : []
+            )
+              .map((row) => row?.Key)
+              .filter((key) => typeof key === "string" && key),
+          ),
+        ].map((key) => [key, key, "本文件"]);
       if (resolvers[lookup]?.choices)
         return resolvers[lookup].choices(character, matches);
       if (Object.hasOwn(enums, lookup))
@@ -113,7 +124,7 @@ export function createSheetRules({
       }
       return rows;
     }
-    return { matches, options };
+    return { matches, options, local };
   }
 
   // A malformed draft cannot replace a committed row. Missing evidence only warns.
@@ -174,7 +185,7 @@ export function createSheetRules({
       !r ||
       locked(r, owner) ||
       key === "" ||
-      !["enum", "reference"].includes(r.control)
+      !["enum", "reference", "local"].includes(r.control)
     )
       return;
     const option = catalog

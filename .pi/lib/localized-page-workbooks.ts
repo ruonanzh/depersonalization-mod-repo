@@ -34,7 +34,7 @@ export async function localizationDestination(root: string, paths: Set<string>, 
   }
 }
 
-export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "npc" | "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
+export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "npc" | "partner" | "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
   const suffix = kind.replaceAll("-", "_");
   const code = suffix.toUpperCase();
   const prefix = `dp_${suffix}_`;

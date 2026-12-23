@@ -180,6 +180,7 @@ test(
       ["RoleModel", "Model_NPC_014"],
       ["RoleModel", "死去的外卖员", "MDJX"],
       ["GlobalSkills", 101],
+      ["ExploreInitiativeSkill", 1],
       ["GlobalRoleAttrs", 1],
       ["Buff", 2],
       ["BattleSkill", 458489002, "MDJX"],

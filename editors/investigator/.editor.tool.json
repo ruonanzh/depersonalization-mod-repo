@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "investigator",
+  "name": "调查员",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/CharacterCreation/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

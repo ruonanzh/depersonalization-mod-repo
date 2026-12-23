@@ -359,7 +359,7 @@ Data.value.PresetData.FunctionConfig.ItemConfig.ItemPoolIds[] 0 1 number
 Data.value.PresetData.BasicConfig.BasicRandomConfig.PositiveProfiles[] 0 1 number`;
 
 // One rule per semantic field. Keep occurrences separate even where a preset repeats a full record.
-export function createCharacterBook(explore = {}) {
+export function createCharacterBook(explore = {}, extension) {
   const types = {
     item: { page: "Item", label: "物品" },
     career: { page: "Career", label: "职业" },
@@ -1172,6 +1172,12 @@ export function createCharacterBook(explore = {}) {
   const fields = characterPaths
     .split("\n")
     .map((line) => describe(line.split(" ")));
+  if (extension) {
+    fields.push(...extension.fields);
+    groupNames.push(...extension.groupNames);
+    Object.assign(types, extension.types);
+    Object.assign(enums, extension.enums);
+  }
   const rules = createSheetRules({
     fields,
     types,

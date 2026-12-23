@@ -7,8 +7,9 @@ import {
   localizedPageWorkbooks,
   profileTextKey,
 } from "./localized-page-workbooks";
-import { itemEffectiveId } from "./item-id";
+import { modRecordKey } from "./mod-index";
 import { openCharacter } from "./character-document.mjs";
+import { profileDefinition } from "./profile-sheets.mjs";
 import { openItem } from "./item-document.mjs";
 import { sheetTextChanges } from "./sheet-document.mjs";
 
@@ -31,19 +32,41 @@ export async function saveDocument({
   const prefix = configDir + "/Game/";
   const match =
     path.startsWith(prefix) &&
-    /^(Charator|Item)\/[^/]+\.txt$/i.exec(path.slice(prefix.length));
-  if (!match) throw Error("INVALID_SHEET_PATH");
-  const npc = match[1].toLowerCase() === "charator";
-  const open = npc ? openCharacter : openItem;
+    /^([^/]+)\/[^/]+\.txt$/i.exec(path.slice(prefix.length));
+  const tables = {
+    Charator: "npc",
+    Item: "item",
+    PartnerData: "partner",
+    Buff: "buff",
+    Career: "career",
+  } as const;
+  const table =
+    match &&
+    (Object.keys(tables) as (keyof typeof tables)[]).find(
+      (t) => t.toLowerCase() === match[1].toLowerCase(),
+    );
+  if (!table) throw Error("INVALID_SHEET_PATH");
+  const kind = tables[table];
+  const profile = kind === "npc" || kind === "partner";
+  const open =
+    kind === "npc"
+      ? openCharacter
+      : kind === "item"
+        ? openItem
+        : profileDefinition(kind).open;
   const document = open(content),
     row = document.data.Data.value;
-  const id = npc ? row.CharacterId : itemEffectiveId(row);
+  const id = modRecordKey(table, row);
   if (!Number.isSafeInteger(id)) throw Error("INVALID_SHEET_ID");
   const file = join(root, path);
   const original = await readFile(file);
   if (original.toString("utf8") !== previous) throw Error("PROJECT_CHANGED");
   const before = open(previous).data.Data.value;
-  const changes = sheetTextChanges(npc ? "character" : "item", before, row);
+  const changes = sheetTextChanges(
+    kind === "npc" ? "character" : kind,
+    before,
+    row,
+  );
   // Translation keys can be shared across all four localization folders.
   const folders = localizationFolders.map((folder) => configDir + "/" + folder);
   const entries = await projectTree(
@@ -62,11 +85,11 @@ export async function saveDocument({
   const workbook =
     configDir +
     "/GameModules/Localization_" +
-    (npc ? "NPC" : "Item") +
+    (kind === "npc" ? "NPC" : kind[0].toUpperCase() + kind.slice(1)) +
     "_" +
     id +
     ".xlsx";
-  const books = localizedPageWorkbooks(root, paths, npc ? "npc" : "item");
+  const books = localizedPageWorkbooks(root, paths, kind);
   for (const { field, previous: old, current, manual } of changes) {
     if (manual) continue;
     const text = current.InputText ?? "",
@@ -78,15 +101,15 @@ export async function saveDocument({
       throw Error("INVALID_TRANSLATION_TEXT");
     const key = await books.add(
       workbook,
-      (npc ? "npc." : "item.") + id + "." + field,
+      kind + "." + id + "." + field,
       old?.InputText ?? "",
       text,
       originalKey,
-      npc
-        ? profileTextKey("npc", String(id), field, text, originalKey)
+      profile
+        ? profileTextKey(kind, String(id), field, text, originalKey)
         : undefined,
     );
-    if (!npc || originalKey) current.TarKey = key;
+    if (!profile || originalKey) current.TarKey = key;
   }
   const saved = document.encode();
   if (Buffer.byteLength(saved) > 8 * 1024 * 1024)

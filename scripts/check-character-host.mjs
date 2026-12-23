@@ -270,6 +270,144 @@ try {
       0,
     );
   }
+  for (const [id, table, field, row] of [
+    [
+      "buff",
+      "Buff",
+      "Name.InputText",
+      {
+        __type: "MOD.BuffTableData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        Duration: 3,
+        Events: [],
+      },
+    ],
+    [
+      "partner",
+      "PartnerData",
+      "CharacterName.InputText",
+      {
+        __type: "PartnerData,Assembly-CSharp",
+        PartnerId: 42,
+        CharacterId: 0,
+        CharacterName: { InputText: "旧名", TarKey: "old42" },
+        DefaultUnLock: false,
+        ExItems: [],
+      },
+    ],
+    [
+      "career",
+      "Career",
+      "Name.InputText",
+      {
+        __type: "MOD.CareerData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        BaseItems: [906001],
+      },
+    ],
+    [
+      "investigator",
+      "CharacterCreation",
+      "Name",
+      {
+        __type: "CharacterCreationData,Assembly-CSharp",
+        Index: 42,
+        Name: "旧名",
+        RoleModelName: "hero",
+      },
+    ],
+    [
+      "role_model",
+      "RoleModel",
+      "Speaker",
+      {
+        __type: "RoleModelData,Assembly-CSharp",
+        ModelName: "hero",
+        Speaker: "旧名",
+        AnimationList: [{ Key: "idle", SpriteDatas: [] }],
+        DefaultName: "idle",
+      },
+    ],
+  ]) {
+    const file = path.join(mod, game, table, "42.txt");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({ Data: { value: { ...row, opaque: "保留" } } }),
+    );
+    const tool = tools.loadEditorTools(cwd, file).find((t) => t.id === id);
+    assert.ok(tool, id + " not discovered");
+    const page = await openEditor(tool, file),
+      f = page.frameLocator("iframe");
+    const input = f
+      .locator('[data-path="' + field + '"]')
+      .locator("input,textarea")
+      .first();
+    await input.fill("新名" + id);
+    const fieldAt = (key) => f.locator('[data-path="' + key + '"]').first();
+    const addRow = (key) =>
+      fieldAt(key).getByText("＋ 添加", { exact: true }).first().click();
+    if (id === "buff") {
+      await f
+        .getByRole("button", { name: "属性与触发事件", exact: true })
+        .click();
+      await addRow("Events");
+      await fieldAt("Events").locator("select").first().selectOption("11");
+      await addRow("Events[].Checks");
+      await addRow("Events[].Funcs");
+      await addRow("Events[].Funcs[].ItemIds");
+      await fieldAt("Events[].Funcs[].ItemIds")
+        .locator("select")
+        .first()
+        .selectOption("906001");
+    }
+    if (id === "role_model") {
+      await f.getByRole("button", { name: "动画与帧", exact: true }).click();
+      await addRow("AnimationList[].SpriteDatas");
+      const list = fieldAt("AnimationList[].SpriteDatas");
+      await list.locator('input[type="search"]').first().fill("索托斯箱子3");
+      await list.locator("select").first().selectOption("索托斯箱子3");
+      await list.locator(".thumbnail img").first().waitFor();
+    }
+    if (id === "partner") {
+      const toggle = fieldAt("DefaultUnLock").locator("input");
+      await toggle.check();
+      await toggle.uncheck();
+    }
+    await input.press("Tab");
+    await f.getByRole("button", { name: "保存", exact: true }).first().click();
+    await page.waitForFunction(() => window.dirty === false);
+    const saved = JSON.parse(load(file)).Data.value;
+    assert.equal(
+      field.split(".").reduce((v, k) => v[k], saved),
+      "新名" + id,
+    );
+    assert.equal(saved.opaque, "保留");
+    if (id === "buff") {
+      assert.deepEqual(saved.Events[0].Funcs[0].ItemIds, [906001]);
+      assert.equal(saved.Events[0].Checks[0].Value, 1);
+    }
+    if (id === "partner") assert.equal(saved.DefaultUnLock, false);
+    if (id === "role_model")
+      assert.deepEqual(saved.AnimationList[0].SpriteDatas[0].AnimSprite, {
+        ReferenceType: 1018,
+        Key: "索托斯箱子3",
+      });
+    console.log("PASS", id, "form and save");
+    if (field.includes("."))
+      assert.match(
+        saved[field.split(".")[0]].TarKey,
+        new RegExp("^dp_" + id + "_"),
+      );
+    await f
+      .getByText(/八项清单/)
+      .first()
+      .click();
+    await f.locator(".sources").first().waitFor();
+    await page.close();
+  }
   const unavailable = await openEditor(itemEditor, silver, true);
   const view = unavailable.frameLocator("iframe");
   await view.locator("#coverage").filter({ hasText: "暂时无法读取" }).waitFor();

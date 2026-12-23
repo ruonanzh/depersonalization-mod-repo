@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "buff",
+  "name": "状态效果",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Buff/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

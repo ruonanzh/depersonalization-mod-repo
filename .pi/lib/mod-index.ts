@@ -30,6 +30,7 @@ export function modRecordKey(table: string, row: Row): Key | undefined {
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
+        CharacterCreation: "Index",
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
       } as Record<string, string>

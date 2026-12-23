@@ -550,19 +550,22 @@ export class TableChecks {
         decide(id, file, readable);
       }
     };
-    const snapshot = assets ? undefined : candidateIndex();
-    const scanSnapshot = (catalog: ReturnType<typeof candidateIndex>["base"]) => {
+    if (assets) {
+      for (const root of buildInConfigs(assets)) {
+        if ([...pending.keys()].every(decided)) break;
+        await scan(join(root, "Game", "Charator"));
+      }
+    } else {
+      const snapshot = candidateIndex();
       for (const id of pending.keys()) {
-        if (decided(id)) continue;
-        const row = catalog.filename("Charator", String(id));
-        if (!row) continue;
+        const hit = snapshot.filename("Charator", String(id));
+        if (!hit) continue;
+        const { catalog, row } = hit;
         const file = catalog.target(row.file);
         if (row.model) this.characterModels.set(file, { name: row.model.name || row.model.prefab, prefab: row.model.prefab });
         decide(id, file, true);
       }
-    };
-    if (assets) await scan(join(assets, "Game", "Charator"));
-    if (snapshot) scanSnapshot(snapshot.base);
+    }
     // The project's records are UGC, so they answer after the installed game.
     for (const id of pending.keys()) {
       if (decided(id)) continue;
@@ -571,11 +574,6 @@ export class TableChecks {
       if (unreadable) { decide(id, unreadable, false); continue; }
       const file = this.characterFiles.get(name);
       if (file) decide(id, file, true);
-    }
-    if (snapshot) scanSnapshot(snapshot.MDJX);
-    for (const root of assets && ![...pending.keys()].every(decided) ? shippedConfigs(assets).slice(1) : []) {
-      if ([...pending.keys()].every(decided)) break;
-      await scan(join(root, "Game", "Charator"));
     }
     for (const [id, refs] of pending) {
       const target = found.get(id);
@@ -838,15 +836,17 @@ export class TableChecks {
       // characters, or the local pinyin table is missing or does not match the
       // installed DLL. Either way the lookup stays unverified.
       const folderName = folderFor(ref.moduleKey);
+      let canUseProject = complete;
       if (!assets) {
         const { base } = candidateIndex();
-        const match = Object.entries(base.modules).find(([folder, m]) =>
-          m.hasRecord && m.key === ref.moduleKey && m.endings.includes(ref.endingKey) &&
-          (!folderName || folder.toLowerCase() === folderName.toLowerCase()));
-        if (match) {
+        const match = Object.entries(base.modules).find(([folder, m]) => m.hasRecord &&
+          (folderName ? folder.toLowerCase() === folderName.toLowerCase() : m.key === ref.moduleKey));
+        if (match?.[1].endings.includes(ref.endingKey)) {
           ref.target = base.target("GameModules/" + match[0] + "/ModuleForm.txt");
           continue;
         }
+        // Only the base game's ModuleRecord can shadow a project ending.
+        canUseProject = !match && !!folderName;
       }
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
       const searched: string[] = [];
@@ -880,7 +880,7 @@ export class TableChecks {
         }
         const ending = form.endings.get(ref.endingKey);
         if (ending) {
-          if (source === shipped || complete) ref.target = ending;
+          if (source === shipped || canUseProject) ref.target = ending;
           else unconfirmed = ending;
           break;
         }

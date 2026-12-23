@@ -91,12 +91,12 @@ function resourceReadings(path: string): PinyinTable | undefined {
 }
 
 // Searches need readings only. Never use this fallback to validate or write paths.
-export function loadSearchPinyinTable(managedDir: string): PinyinTable | undefined {
-  const hotfix = isBaseline(managedDir);
+export function loadSearchPinyinTable(managedDir?: string): PinyinTable | undefined {
+  const hotfix = managedDir !== undefined && isBaseline(managedDir);
   if (hotfix) {
     const first = resourceReadings(resourcePath(managedDir));
     if (first) return first;
-  } else {
+  } else if (managedDir) {
     const state = loadDllTable(managedDir, false);
     if (state.ok) return state.first;
   }

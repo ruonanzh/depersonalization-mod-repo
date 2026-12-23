@@ -177,7 +177,6 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
     try {
       const projectEntries = await projectTree(parent);
       const paths = new Set(projectEntries.filter(entry => !entry.directory).map(entry => entry.path));
-      const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
       const textRoom = isTextRoomField(firstField);
       const areaMap = isAreaMapField(firstField);
       const quest = isQuestField(firstField);
@@ -200,27 +199,34 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
       const kind = typeof firstField === "string" && firstField.startsWith("partner.") ? "partner" : "npc";
       const generated = (eventText || textRoom) && state.changes.some(change =>
         eventText ? isGeneratedEventTextField(change?.field) : isGeneratedRoomTextField(change?.field));
+      // A saved game directory is not a request to validate references against that installation.
+      const installed = () => readState(cwd).gameDir ? recordedGame(cwd) : undefined;
+      const game = generated || areaMap || isPartnerUnlockField(firstField) ? installed() : undefined;
+      const copyAssets = () => {
+        const source = installed();
+        return source?.ok ? source.streamingAssets : undefined;
+      };
       const parser = game?.ok && generated
         ? await loadTextParserConfig(game.streamingAssets) : undefined;
-      const plan = role ? await planRoleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
-        : typeof firstField === "string" && firstField.startsWith("characterBattle.") ? await planCharacterBattleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+      const plan = role ? await planRoleFields(parent, paths, state.changes, copyAssets)
+        : typeof firstField === "string" && firstField.startsWith("characterBattle.") ? await planCharacterBattleFields(parent, paths, state.changes)
         : textRoom ? await planTextRoomFields(parent, paths, state.changes, parser)
         : areaMap ? await planAreaMapFields(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
         : quest ? await planQuestFields(parent, paths, state.changes)
-        : module ? await planModuleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : module ? await planModuleFields(parent, paths, state.changes)
         : career ? await planCareerFields(parent, paths, state.changes)
         : catalogText ? await planCatalogTextFields(parent, paths, state.changes)
         : eventText ? await planEventTextFields(parent, paths, state.changes, parser)
-        : item ? await planItemFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : item ? await planItemFields(parent, paths, state.changes)
         : shop ? await planShopFields(parent, paths, state.changes)
-        : battle ? await planBattleFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : battle ? await planBattleFields(parent, paths, state.changes)
         : trait ? await planTraitFields(parent, paths, state.changes)
-        : magic ? await planMagicFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        : magic ? await planMagicFields(parent, paths, state.changes)
         : typeof firstField === "string" && firstField.startsWith("investigator.")
-        ? await planInvestigatorFields(parent, paths, state.changes, game?.ok ? game.streamingAssets : undefined)
+        ? await planInvestigatorFields(parent, paths, state.changes)
         : isPartnerUnlockField(firstField)
           ? await planPartnerUnlocks(parent, paths, state.changes, game?.ok ? game.managedDir : undefined)
-          : await planProfileFields(parent, paths, state.changes, kind, game?.ok ? game.streamingAssets : undefined);
+          : await planProfileFields(parent, paths, state.changes, kind);
       const stage = await stageProject(parent, lock, projectEntries, plan.writes);
       const validation = textRoom ? "TEXT_ROOM_VALIDATION_FAILED" : areaMap ? "AREA_MAP_VALIDATION_FAILED"
         : quest ? "QUEST_VALIDATION_FAILED" : module ? "MODULE_VALIDATION_FAILED" : career ? "CAREER_VALIDATION_FAILED"
@@ -238,7 +244,7 @@ async function applyBoundFieldPage(cwd: string, parent: string, pageName: string
         }
       }
       const inspect = (dir: string, entries: ProjectEntry[], gaps: string[]) =>
-        validateProject(dir, entries, undefined, game?.ok ? game.streamingAssets : undefined,
+        validateProject(dir, entries, undefined, undefined,
           game?.ok ? game.managedDir : undefined, undefined, gaps);
       const gaps: string[] = [];
       const report = await inspect(lock, await projectTree(lock), gaps);

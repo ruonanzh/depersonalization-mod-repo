@@ -240,6 +240,46 @@ test("a well-formed install path is checked against the actual game directory", 
   assert.equal((await call("set-game-dir", f, { path: f.gameDir })).details.modInstallDir, f.modInstallDir);
 });
 
+test("snapshot search can use a local pinyin table without reading the installation", async t => {
+  const f = fixture(t,false);
+  const old = process.env.DEPERSONAL_PINYIN_TABLE;
+  t.after(() => {
+    if (old === undefined) delete process.env.DEPERSONAL_PINYIN_TABLE;
+    else process.env.DEPERSONAL_PINYIN_TABLE = old;
+  });
+  const table = join(f.cwd,"table.txt");
+  process.env.DEPERSONAL_PINYIN_TABLE = table;
+  f.put(table,"sha256=fixture\nbytes=1\ncharacters=2\nDONG:洞\nXI:悉\n");
+  rmSync(join(f.cwd,"mod-repo.json"));
+  const search = () => call("find-game-asset", f, {kind:"skill",keywords:["dongxi"]});
+  const result = await search();
+  assert.ok(result.structuredContent.candidates.some(hit=>hit.id===458488900 && hit.matchType==="pinyin"));
+  f.put(table,"truncated");
+  assert.ok(!(await search()).structuredContent.candidates.some(hit=>hit.matchType==="pinyin"));
+});
+
+test("snapshot default isolates installed records, including on misses and repeated switches", async t => {
+  const f = fixture(t);
+  const search = (keyword, installed) => call("find-game-asset", f, {
+    kind:"skill", keywords:[keyword], ...(installed === undefined ? {} : {installed})
+  });
+  assert.equal((await search("458488900",true)).details.reason,"GAME_DIRECTORY_NOT_FOUND");
+  await call("set-game-dir", f, {path:f.gameDir});
+  f.put(join(f.assets,"Game/MonsterBattleSkill/458488900.txt"),JSON.stringify({
+    Data:{value:{Id:458488900,Name:{InputText:"InstalledOnlySkill"}}}
+  }));
+  for (const installed of [undefined,true,false,true,undefined]) {
+    const result = await search("458488900",installed);
+    assert.equal(result.structuredContent.candidates[0].name,installed ? "InstalledOnlySkill" : "洞悉");
+    assert.equal(result.content[0].text.includes("NOTE: Snapshot"),!!installed === false);
+  }
+  f.put(join(f.assets,"Game/MonsterBattleSkill/987654321.txt"),JSON.stringify({
+    Data:{value:{Id:987654321,Name:{InputText:"AnotherInstalledSkill"}}}
+  }));
+  assert.equal((await search("987654321")).structuredContent.shown,0);
+  assert.equal((await search("987654321",true)).structuredContent.shown,1);
+});
+
 test("asset worker uses versioned candidates without an installation and keeps previews live-only", async t => {
   const f = fixture(t);
   const search = params => call("find-game-asset", f, params);
@@ -622,7 +662,7 @@ test("combat kinds route through the worker with typed references and conditiona
   for (const [kind,table,value,type,next] of cases) {
     assert.ok(tool.parameters.properties.kind.anyOf.some(x => x.const === kind),kind);
     f.put(join(f.assets,"Game",table,"1.txt"),JSON.stringify({Data:{value}}));
-    const query = word => call("find-game-asset", f, {kind, keywords:[word]});
+    const query = word => call("find-game-asset", f, {installed:true, kind, keywords:[word]});
     const result = await query("sunset");
     checkReturnedCounts(result,"1 records and 2 resources");
     const {text,candidates,assetMatches} = result.structuredContent;
@@ -655,7 +695,7 @@ test("asset filter exposes only returned counts to both text and structured call
       ItemId: id, ItemName: { InputText: id <= 11 ? "小刀" : "纸" }, ItemDes: { InputText: "刀" },
     } } }));
   }
-  const result = await call("find-game-asset", f, {kind:"item", keywords:["刀"]});
+  const result = await call("find-game-asset", f, {installed:true, kind:"item", keywords:["刀"]});
   for (const data of [result.structuredContent, JSON.parse(result.content[0].text.split("\n")[1])]) {
     assert.deepEqual([data.shown, data.candidates.length], [11,11]);
     for (const field of ["page","hasMore","previews","preview"]) assert.ok(!(field in data));
@@ -680,7 +720,7 @@ test("asset worker caps verified pinyin hits at 20 and falls back if the table i
   process.env.DEPERSONAL_PINYIN_TABLE = file;
   for (let id=1; id<=21; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
     JSON.stringify({Data:{value:{ItemId:id,ItemName:{InputText:"Model_YiSheng_"+id}}}}));
-  const lookup = word => call("find-game-asset",f,{kind:"item",keywords:[word]});
+  const lookup = word => call("find-game-asset",f,{installed:true, kind:"item",keywords:[word]});
   const result = await lookup("医生");
   checkReturnedCounts(result, "20 records and 0 resources");
   const first = result.structuredContent;
@@ -705,7 +745,7 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
     f.put(join(f.assets,"InternalConfigure.txt"), JSON.stringify({ResourceReferenceConfigure:{
       value:{ResourceMap:{1008:icons}}
     }}));
-    const result = await call("find-game-asset", f, {kind:"image",keywords:["sample"]});
+    const result = await call("find-game-asset", f, {installed:true, kind:"image",keywords:["sample"]});
     checkReturnedCounts(result, "0 records and 20 resources");
     assert.equal(result.structuredContent.text.includes("NOTE: More matches exist. Narrow the keywords for more specific results."), length > 20);
   }
@@ -714,7 +754,7 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
 test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path:f.gameDir});
-  assert.ok((await loadTool("find-game-asset")).description.includes("Search game and DLC assets. Without a game directory, keyword searches use the repository snapshot. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
+  assert.ok((await loadTool("find-game-asset")).description.includes("Search game and DLC assets. Keyword searches use the repository snapshot by default. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
   const bundled = join(f.assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}
@@ -728,7 +768,7 @@ test("image and magic NEXT instructions follow returned registrations, including
     ["magic",["sunset","moonlight"],true,true], ["image",["zzzzzz"],false,false],
     ["image",["workshopOnly"],false,false],
   ]) {
-    const result = await call("find-game-asset", f, {kind,keywords});
+    const result = await call("find-game-asset", f, {installed:true, kind,keywords});
     const text = result.content[0].text;
     assert.equal(text.includes("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
     assert.equal(text.includes("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC."), dlc);
@@ -749,7 +789,7 @@ test("asset worker routes image, magic and animation searches to distinct text-o
   f.put(join(f.assets,"Game/ExtraAnim/test.txt"), JSON.stringify({Data:{value:{EffectName:"sample",AnimationList:[]}}}));
   for (const kind of ["image","magic","animation"]) {
     assert.ok(tool.parameters.properties.kind.anyOf.some(x => x.const === kind), kind);
-    const result = await call("find-game-asset", f, {kind,keywords:["sample"]});
+    const result = await call("find-game-asset", f, {installed:true, kind,keywords:["sample"]});
     assert.deepEqual(result.content.map(c => c.type), ["text"]);
     checkReturnedCounts(result, Number(kind !== "image") + " records and " + Number(kind !== "animation") + " resources");
     const r = result.structuredContent;
@@ -762,8 +802,8 @@ test("asset worker routes image, magic and animation searches to distinct text-o
 
 test("asset extension switches from snapshot to installed records and reports unreadable records", async t => {
   const f = fixture(t);
-  const query = kind => call("find-game-asset", f, {kind, keywords: ["sample"]});
-  assert.match((await query("item")).content[0].text, /^PASS:.*\nNOTE: Snapshot/);
+  const query = (kind, installed = true) => call("find-game-asset", f, {kind, installed, keywords: ["sample"]});
+  assert.match((await query("item", false)).content[0].text, /^PASS:.*\nNOTE: Snapshot/);
   await call("set-game-dir", f, {path: f.gameDir});
   assert.doesNotMatch((await query("item")).content[0].text, /NOTE: Snapshot/);
   for (const kind of ["character","room","item"]) assert.match((await query(kind)).content[0].text, /^PASS:/);
@@ -781,7 +821,7 @@ test("asset extension switches from snapshot to installed records and reports un
   assert.equal(item.structuredContent.candidates[0].icon.Key, "glass");
   assert.equal(item.structuredContent.candidates[0].id, 9);
   f.put(join(project, "Texture/Item/sample-spare.txt.rtview"), png);
-  const assetOnly = await call("find-game-asset", f, {kind:"item", keywords:["spare"]});
+  const assetOnly = await call("find-game-asset", f, {installed:true, kind:"item", keywords:["spare"]});
   checkReturnedCounts(assetOnly, "0 records and 1 resources");
   assert.equal(assetOnly.structuredContent.assetMatches[0].key, "sample-spare");
   assert.doesNotMatch(JSON.stringify(assetOnly), /"preview(s)?"|image\/png|candidate sheet/);
@@ -807,7 +847,7 @@ test("asset extension switches from snapshot to installed records and reports un
   assert.doesNotMatch(detail.content[0].text, /Try another name/);
   assert.equal(detail.structuredContent.roomStructure.nodes.some(n => n.node.endsWith("/Backdrop")), true);
   f.put(join(f.assets, "Game/Item/bad.txt"), "invalid");
-  const incomplete = await call("find-game-asset", f, { kind: "item", keywords: ["zzzzzz"] });
+  const incomplete = await call("find-game-asset", f, {installed:true, kind: "item", keywords: ["zzzzzz"] });
   assert.match(incomplete.content[0].text, /^PARTIAL: Returned 0 records and 0 resources/);
   assert.doesNotMatch(incomplete.content[0].text, /Try another name/);
   const partial = (await query("item")).content[0].text;

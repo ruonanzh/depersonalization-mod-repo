@@ -11,6 +11,7 @@ import { loadEndingLocalization, type EndingLocalization } from "./ending-locali
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
 import { NpcModelIndex, roomSources, type SceneNpc } from "./npc-model-check";
 import { TextCommandChecks } from "./native-text-parser";
+import { SnapshotDependencies } from "./snapshot-dependencies.ts";
 import {
   editorTransliterates,
   loadPinyinTable,
@@ -38,6 +39,7 @@ export interface ProjectEntry {
 }
 
 interface Report extends PartialFindings {
+  usesMDJX?: boolean;
   errors: string[];
   references: (TableReference | PartnerEnding | CharacterReference | MonsterSkillReference)[];
   // Files under the package root, outside Project_Depersonal, that the player
@@ -735,13 +737,16 @@ export async function validateProject(
   const eventNodes = new Map<string, RoomNodeTarget[]>();
   const npcConfigs = new Map<string, SceneNpc[]>();
   const models = new NpcModelIndex();
+  const dependencies = gameAssets ? undefined : new SnapshotDependencies();
   const sceneNpcs: SceneNpc[] = [];
   async function inspectFile(path: string) {
     const { es3: doc, raw } = await readEs3(root, path, report, build);
     const table = /^Game\/([^/]+)\/[^/]+\.txt$/.exec(path.slice(configDir.length + 1));
     const loaded = table ? tables.inspectTable(table[1], path, doc, report, raw) : doc;
+    if (table && loaded) dependencies?.table(table[1], payload(loaded, "Data") ?? {});
     const folder = path.startsWith(modulePrefix) ? path.slice(modulePrefix.length).split("/")[0] : undefined;
     if (loaded) visitRecords(loaded, "", (row, field) => {
+      if (path !== resourceRegistry) dependencies?.reference(row);
       if (typeof row.__type !== "string") return;
       const typeName = row.__type.split(",")[0];
       const location = path + ": " + field.slice(1);
@@ -995,6 +1000,12 @@ export async function validateProject(
   models.addRegistry(registry, opaqueRegistry);
   await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, getPinyin, signal, missingPortraits);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
+  if (dependencies) {
+    report.usesMDJX = dependencies.usesMDJX(report.references, name => models.hasModel(name), registry, opaqueRegistry);
+  } else if (gameAssets) {
+    const prefix = join(gameAssets, "DLCUGCProject", "MDJX") + sep;
+    report.usesMDJX = report.references.some(ref => ref.target?.startsWith(prefix));
+  }
   return report;
 }
 

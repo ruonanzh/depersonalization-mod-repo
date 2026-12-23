@@ -3,9 +3,9 @@ import { Type } from "typebox";
 import { relative, resolve } from "node:path";
 import { inspectDelivery, type DeliveryPageIssue } from "../lib/delivery-page-check";
 import { diffDeliverySnapshots, readDeliverySnapshot, type DeliveryChanges, type DeliverySnapshot } from "../lib/delivery-snapshot";
-import { readState } from "../lib/game-paths";
+import { candidateIndex } from "../lib/candidate-index.ts";
 import { checkLocalization, InvalidLocalizationFile } from "../lib/localization-check";
-import { recordedGame } from "../lib/native-runtime";
+import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import {
   InvalidProject,
   MOD_DIR_PARAMETER,
@@ -82,6 +82,7 @@ export default function (pi: ExtensionAPI) {
       "Use validate_mod after changing the native project. Report gameplay as verified only after the player or a tester observes it in game.",
     ],
     parameters: Type.Object({
+      installed: Type.Optional(Type.Boolean({ description: "Optional. Set true to check installed game and DLC files instead of the repository snapshot." })),
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       deliveryPage: Type.Optional(Type.String({ minLength: 1,
         description: "Completion overview path relative to the bound mod, for example .preview/index.modpage.html." })),
@@ -101,7 +102,12 @@ export default function (pi: ExtensionAPI) {
       }
       try {
         const entries = await projectTree(parent, signal);
-        const game = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
+        const game = params.installed === true ? recordedGame(ctx.cwd) : undefined;
+        if (game && !game.ok)
+          return {
+            content: [{ type: "text" as const, text: gameNotReady(game.reason) }],
+            details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND", errors: [], warnings: [] },
+          };
         const missingPortraits = new Set<string>();
         const report = await validateProject(parent, entries, signal, game?.ok ? game.streamingAssets : undefined,
           game?.ok ? game.managedDir : undefined, missingPortraits);
@@ -154,8 +160,15 @@ export default function (pi: ExtensionAPI) {
             : `PASS: Static project checks passed for ${parent}.`;
         const keys = [...missingPortraits].sort().map(key => /[\s,"]/.test(key) ? JSON.stringify(key) : key);
         const notes = keys.length ? [`NPC models ${keys.join(", ")} have no default portrait.`] : [];
-        const text = reportText(report, ending, notes.map(note => "NOTE: " + note));
+        const snapshot = game ? undefined : candidateIndex();
+        const extra = notes.map(note => "NOTE: " + note);
+        if (snapshot) {
+          extra.push("NOTE: Snapshot " + snapshot.build + " only. Installed files and DLC availability are unverified.");
+        }
+        if (report.usesMDJX) extra.push("NOTE: This mod references MDJX. Verify that players have this DLC.");
+        const text = reportText(report, ending, extra);
         return { content: [{ type: "text", text }], details: { ok, errors: report.errors, warnings: report.warnings, references: report.references,
+          usesMDJX: !!report.usesMDJX, ...(snapshot ? { snapshotBuild: snapshot.build } : {}),
           ...(notes.length ? { notes } : {}), ...(delivery ? { delivery } : {}), ...(localization ? { localization } : {}) } };
       } catch (error) {
         if (error instanceof InvalidLocalizationFile) throw error;

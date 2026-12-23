@@ -37,6 +37,10 @@ export class NpcModelIndex {
   private incompleteModels = false;
   private incompletePrefabs = false;
 
+  hasModel(key: string) {
+    return this.names.has(key);
+  }
+
   addModel(fileName: string, data: Row | undefined) {
     if (!data) { this.incompleteModels = true; return; }
     this.names.set(fileName, data);

@@ -7,7 +7,7 @@ import test from "node:test";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   if (specifier === "typebox" && context.parentURL?.includes("/mod-lint.ts")) {
-    const code = "export const Type = { String: x => x, Object: x => x, Optional: x => x, Array: (item, options) => ({ item, ...options }) };";
+    const code = "export const Type = { Boolean: x => x, String: x => x, Object: x => x, Optional: x => x, Array: (item, options) => ({ item, ...options }) };";
     return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
   }
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.[jt]s$/.test(specifier) ? specifier + ".ts" : specifier, context);

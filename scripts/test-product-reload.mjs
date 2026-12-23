@@ -124,7 +124,10 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   const { extensions } = session.inner.resourceLoader.getExtensions();
   const search = extensions.map(extension => extension.tools.get("find_game_asset")).find(Boolean);
   assert.ok(search, "find_game_asset registered after reload");
-  const lookup = await search.definition.execute("search-check", {kind: "room", keywords: ["empty"]}, undefined, undefined, {cwd: workspace});
+  const snapshot = await search.definition.execute("snapshot-check", {kind: "room", keywords: ["HYYQZ_01"]}, undefined, undefined, {cwd: workspace});
+  assert.match(snapshot.content[0].text, /NOTE: Snapshot 27502592 only/);
+  assert.ok(snapshot.structuredContent.rooms.some(row => row.name === "HYYQZ_01"));
+  const lookup = await search.definition.execute("search-check", {kind: "room", keywords: ["empty"], installed:true}, undefined, undefined, {cwd: workspace});
   assert.match(lookup.content[0].text, /^PASS: Returned 0 room candidates\.\n/);
   const install = extensions.map((extension) => extension.tools.get("install_mod")).find(Boolean);
   assert.ok(install, "install_mod registered after reload");

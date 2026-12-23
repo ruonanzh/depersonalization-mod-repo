@@ -1,5 +1,6 @@
 import { basename, join } from "node:path";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
+import { loadSearchPinyinTable } from "../.pi/lib/pinyin.ts";
 import { AssetRank, assetKeywords, assetResults, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 import { findAudio } from "./find-audio.ts";
 import { resolveMapping } from "./find-animation.ts";
@@ -77,8 +78,9 @@ function appearances(catalog: Catalog, kind: string) {
 
 async function search(kind: string, terms: string[]) {
   const index = candidateIndex();
-  if (kind === "music" || kind === "sound") return findAudio(undefined, kind, terms);
-  if (kind === "image") return findImage(undefined, terms);
+  const readings = terms.some(term => /[a-z\p{Script=Han}]/iu.test(term)) ? loadSearchPinyinTable() : undefined;
+  if (kind === "music" || kind === "sound") return findAudio(undefined, kind, terms, readings);
+  if (kind === "image") return findImage(undefined, terms, readings);
   if (kind === "room")
     return rankRooms(
       "snapshot",
@@ -88,9 +90,10 @@ async function search(kind: string, terms: string[]) {
         partialSources: [],
       },
       terms,
+      readings,
     );
   const [tables, types] = categories[kind];
-  const keywords = assetKeywords(terms);
+  const keywords = assetKeywords(terms, readings);
   const records = index.sources.flatMap((catalog) => {
     const sourceType = catalog.source === "base" ? ("base_game" as const) : ("bundled_project" as const);
     const rooms = appearances(catalog, kind);
@@ -216,7 +219,7 @@ async function search(kind: string, terms: string[]) {
       undefined,
       kind,
       terms,
-      undefined,
+      readings,
       records,
       [...new Set([...types, ...linkedTypes])],
       [],

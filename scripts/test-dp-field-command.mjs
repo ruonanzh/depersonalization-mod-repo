@@ -106,6 +106,18 @@ test("field validation blocks only new findings, including additional occurrence
   assert.deepEqual(fieldBlockers([], [added]), [added]);
 });
 
+async function configureEmptyGame(cwd) {
+  const gameDir = join(cwd,"empty-game");
+  const mac = process.platform === "darwin";
+  const data = join(gameDir,mac ? "Depersonalization.app/Contents/Resources/Data" : "Depersonalization-Release_Data");
+  await mkdir(join(data,"StreamingAssets/Game"),{recursive:true});
+  await mkdir(join(data,"Managed"));
+  await writeFile(join(data,"Managed/Assembly-CSharp.dll"),"");
+  await writeFile(join(gameDir,mac ? "Depersonalization.app/Contents/Info.plist" : "Depersonalization-Release.exe"),"");
+  await cp(new URL("../mod-repo.json",import.meta.url),join(cwd,"mod-repo.json"));
+  await writeFile(join(cwd,".gamer-agent.local.json"),JSON.stringify({gameDir}));
+}
+
 test("character battle edits preserve unrelated ES3 and reject stale or derived fields", async t => {
   const { applyFieldPage } = await import("../.pi/lib/dp-field-page.ts");
   const cwd = await mkdtemp(join(tmpdir(), "dp-character-battle-"));
@@ -175,6 +187,7 @@ test("character battle edits preserve unrelated ES3 and reject stale or derived 
   assert.equal(updated.AI.FixedOrderAction,false);
   assert.equal(updated.AI.ReserveAfterSelect,true);
   assert.equal((await save(change("skills.monster.1","42","41"))).result.status,"error");
+  await configureEmptyGame(cwd);
   assert.equal((await save(change("skills.monster.0","43","458488900"))).result.status,"saved");
   assert.deepEqual(parseEs3(await readFile(file,"utf8")).Data.value.MonsterSkillList.Ids,[458488900,42]);
 });
@@ -310,6 +323,9 @@ test("the appearance page saves the model default and isolates a private copy fr
   field = "roleModel.NPC_900302.portrait";
   assert.equal((await apply("head-b", "head-a", { characterId: 900302 })).result.status, "saved");
   await t.test("offline appearance references round-trip without copying resources", async () => {
+    await configureEmptyGame(cwd);
+    // Local model edits must not even load the game path configuration.
+    await rm(join(cwd,"mod-repo.json"));
     const target = { characterId: 900302 };
     assert.equal((await apply("head-a", "yog_head", target)).result.status, "saved");
     assert.equal((await apply("yog_head", "head-a", target)).result.status, "saved");
@@ -317,6 +333,7 @@ test("the appearance page saves the model default and isolates a private copy fr
     assert.equal((await apply("NPC_900302", "靶场警员")).result.status, "saved");
     assert.equal(parseEs3(await readFile(other, "utf8")).Data.value.RoleModeName, "靶场警员");
     assert.equal((await apply("靶场警员", "NPC_900302")).result.status, "saved");
+    await cp(new URL("../mod-repo.json",import.meta.url),join(cwd,"mod-repo.json"));
   });
   field = "roleModel.Model_NPC_050.portrait";
   assert.match((await apply("", "head-b")).result.message, /NPC_FIELD_CONFLICT/);

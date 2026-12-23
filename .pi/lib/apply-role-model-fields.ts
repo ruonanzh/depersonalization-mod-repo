@@ -54,10 +54,18 @@ async function document(file: string) {
   return { doc, source, properties, set, write, patches };
 }
 
-async function lookupModel(root: string, paths: Set<string>, matches: (name: string) => boolean, originals: string[]) {
+type CopyAssets = string | (() => string | undefined);
+
+function* modelRoots(root: string, copyAssets?: CopyAssets) {
+  yield join(root, configDir);
+  const game = typeof copyAssets === "function" ? copyAssets() : copyAssets;
+  if (game) yield* shippedConfigs(game);
+}
+
+async function lookupModel(root: string, paths: Set<string>, matches: (name: string) => boolean, copyAssets?: CopyAssets) {
   const folder = configDir + "/Game/RoleModel/";
   const projectFiles = [...paths].filter(path => path.startsWith(folder) && /^[^/]+\.txt$/.test(path.slice(folder.length)));
-  for (const config of [join(root, configDir), ...originals]) {
+  for (const config of modelRoots(root, copyAssets)) {
     const local = config === join(root, configDir);
     const files = local ? projectFiles.map(file => join(root, file)) : tableFiles(join(config, "Game/RoleModel"));
     let found;
@@ -171,14 +179,14 @@ async function sharedModel(root: string, paths: Set<string>, id: number, name: s
 export type NpcPortrait = { characterId: number; modelName: string; expectedKey: string };
 
 // The caller has either verified this key or is registering it in the same write batch.
-export async function planNpcPortrait(parent: string, paths: Set<string>, target: NpcPortrait, key: string, game?: string) {
+export async function planNpcPortrait(parent: string, paths: Set<string>, target: NpcPortrait, key: string, game?: CopyAssets) {
   return planNpcModel(parent, paths, target.characterId, target.modelName, game, (model, copied) => {
     if (defaultPortrait(model.row) !== target.expectedKey) throw new Error("NPC_FIELD_CONFLICT");
     return updateDefault(model, key, copied);
   });
 }
 
-export async function planNpcModel(parent: string, paths: Set<string>, id: number, old: string, game: string | undefined,
+export async function planNpcModel(parent: string, paths: Set<string>, id: number, old: string, game: CopyAssets | undefined,
   update: (model: Model, copied: boolean) => Write) {
   const root = join(parent, PROJECT_NAME);
   const { npc, row } = await character(root, paths, id);
@@ -187,7 +195,7 @@ export async function planNpcModel(parent: string, paths: Set<string>, id: numbe
   const model = await findModel(root, paths, name => {
     used.add(name.toLowerCase());
     return name === old;
-  }, game ? shippedConfigs(game) : []);
+  }, game);
 
   const copied = !model.local || await sharedModel(root, paths, id, old);
   const writes: Write[] = [];
@@ -243,13 +251,12 @@ export async function planCharacterBattleFields(parent: string, paths: Set<strin
     writes: [...records.values()].map(({ npc }) => npc.write()), workbookChecks: [], overrides: [] };
 }
 
-export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], game?: string) {
+export async function planRoleFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], copyAssets?: CopyAssets) {
   const c = changes?.[0] as ProfileFieldChange & { copyModel?: boolean; characterId?: number };
   if (!Array.isArray(changes) || changes.length !== 1 || !isRoleField(c?.field) || c.copyModel === true ||
       typeof c.expectedValue !== "string" || typeof c.newValue !== "string" || c.newValue.length > 1024 ||
       /[\x00-\x1f\ud800-\udfff]/u.test(c.newValue)) throw new Error("INVALID_NPC_FIELDS");
   const root = join(parent, PROJECT_NAME);
-  const originals = game ? shippedConfigs(game) : [];
   const writes: Write[] = [];
   let stale = false;
   const id = modelBinding.exec(c.field)?.[1];
@@ -259,26 +266,26 @@ export async function planRoleFields(parent: string, paths: Set<string>, changes
     const old = modelKey(row);
     if (old !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
     // Assigning an existing model needs only its name. Copying one still uses findModel.
-    const match = await lookupModel(root, paths, name => name === c.newValue, originals);
-    if (!match && (game || !candidateIndex().lookup("RoleModel", c.newValue)))
+    const match = await lookupModel(root, paths, name => name === c.newValue);
+    if (!match && !candidateIndex().lookup("RoleModel", c.newValue))
       throw new Error("NPC_RESOURCE_NOT_FOUND");
     npc.set(row, "RoleModeName", quoteEs3String(c.newValue));
     writes.push(npc.write());
     if (old !== c.newValue) await inheritRooms(root, paths, Number(id), old, writes);
   } else {
-    if (c.newValue && !await resolveFieldTexture(root, join(root, configDir), 1001, c.newValue, game))
+    if (c.newValue && !await resolveFieldTexture(root, join(root, configDir), 1001, c.newValue))
       throw new Error("NPC_RESOURCE_NOT_FOUND");
     if (c.characterId !== undefined) {
       const modelName = decodeURIComponent(c.field.slice("roleModel.".length, -".portrait".length));
       if (rolePortraitField(modelName) !== c.field) throw new Error("INVALID_NPC_FIELDS");
       const plan = await planNpcPortrait(parent, paths, {
         characterId: c.characterId, modelName, expectedKey: c.expectedValue,
-      }, c.newValue, game);
+      }, c.newValue, copyAssets);
       writes.push(...plan.writes);
       // A private copy leaves the static page bound to the old appearance.
       stale = plan.copied;
     } else {
-      const model = await findModel(root, paths, name => rolePortraitField(name) === c.field, []);
+      const model = await findModel(root, paths, name => rolePortraitField(name) === c.field);
       if (defaultPortrait(model.row) !== c.expectedValue) throw new Error("NPC_FIELD_CONFLICT");
       writes.push(updateDefault(model, c.newValue));
     }

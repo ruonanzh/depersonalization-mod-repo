@@ -49,12 +49,13 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Search game and DLC assets. Without a game directory, keyword searches use the repository snapshot. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Search game and DLC assets. Keyword searches use the repository snapshot by default. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
       "Use find_game_asset music or sound to find audio references. Use animation to find model configurations and Spine clips. Check the source and matched fields before you select an asset.",
     ],
     parameters: Type.Object({
+      installed: Type.Optional(Type.Boolean({ description: "Optional. Set true to check installed game and DLC files instead of the repository snapshot." })),
       kind: Type.Union([Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
         Type.Literal("music"), Type.Literal("sound"), Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects. image covers textures and icons. music covers background music. sound covers sound effects and ambient sounds. animation covers animation records and Spine clips. skill covers combat, exploration and relationship skills. magic covers spells." }),
       keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Optional. Required for searches. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
@@ -100,8 +101,8 @@ export default function (pi: ExtensionAPI) {
         throw new Error("INVALID_ROOM_ID: Pass kind room and one roomId from a search.");
       if ("page" in params) throw new Error("INVALID_PAGE: Remove page. Search by keywords only.");
       if (!roomId && !terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
-      const game = recordedGame(ctx.cwd);
-      if (!game.ok && roomId)
+      const game = roomId || params.installed === true ? recordedGame(ctx.cwd) : undefined;
+      if (game && !game.ok)
         return {
           content: [{ type: "text", text: gameNotReady(game.reason) }],
           details: { ok: false, reason: "GAME_DIRECTORY_NOT_FOUND" },
@@ -109,7 +110,7 @@ export default function (pi: ExtensionAPI) {
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
       const { roomRecords, roomStructure, total, resourceMatches, definitionMatches, filteredCount: _filtered,
         resourceFilteredCount: _resourceFiltered, ...result } = await runAssetWorker<Matches>(
-        { assets: game.ok ? game.streamingAssets : undefined, managedDir: game.ok ? game.managedDir : undefined, kind, keywords: terms, roomId },
+        { assets: game?.streamingAssets, managedDir: game?.managedDir, kind, keywords: terms, roomId },
         signal,
       );
       const partial = result.unreadable.length > 0 || !!result.missing?.length;

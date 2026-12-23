@@ -34,7 +34,7 @@ function fixture(t) {
   put(join(assets, "SpineAnims/Male/Male.json"), { animations: { Idle: {} } });
   put(join(assets, "Game/ExtraAnim/test.txt"), { Data: { value: { EffectName: "smoke" } } });
   return async (kind, keyword) => {
-    const result = await api.execute("media", { kind, keywords: [keyword] }, undefined, undefined, { cwd });
+    const result = await api.execute("media", { kind, installed:true, keywords: [keyword] }, undefined, undefined, { cwd });
     assert.equal(result.content.length, 1);
     assert.match(result.content[0].text, /^PASS:/);
     return result.structuredContent;

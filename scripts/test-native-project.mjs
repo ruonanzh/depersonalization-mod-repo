@@ -37,7 +37,7 @@ const hooks = registerHooks({
     if (context.parentURL?.includes("/.pi/")) {
       if (specifier === "typebox") {
         return {
-          url: "data:text/javascript,export const Type = { Object: (properties) => ({ properties }), String: (options) => options, Optional: (value) => value, Array: (item, options) => ({ item, ...options }) };",
+          url: "data:text/javascript,export const Type = { Boolean: (options) => options, Object: (properties) => ({ properties }), String: (options) => options, Optional: (value) => value, Array: (item, options) => ({ item, ...options }) };",
           shortCircuit: true,
         };
       }
@@ -232,9 +232,87 @@ function run(name, cwd, modDir, bound, gameHelper = false) {
   return tools.get(name).execute("test", { modDir }, undefined, undefined, { cwd, sessionManager: { getEntries } });
 }
 
+// These fixtures exercise actual files, including transitions back to a removed game directory.
+function validateInstallation(cwd, modDir) {
+  const installed = existsSync(join(cwd, ".gamer-agent.local.json"));
+  return tools.get("validate_mod").execute("test", { modDir, installed }, undefined, undefined,
+    { cwd, sessionManager: { getEntries: () => [] } });
+}
+
 function output(result) {
   return result.content[0].text;
 }
+
+test("snapshot dependencies distinguish named MDJX models, typed textures and local overrides", async t => {
+  const {cwd,parent} = fixture(t,{populate:false});
+  const check = () => run("validate_mod",cwd,parent);
+  const npc = fields => write(parent,join(config,"Game/Charator/9001.txt"),
+    JSON.stringify({Data:{value:{CharacterId:9001,...fields}}}));
+  const key = "t-1-正常";
+  // A numeric ID can identify different records across tables. Only the referenced table matters.
+  for (const [field, table, id] of [
+    ["CharacterSkillList","BattleSkill",458488001], ["Bufflist","Buff",458488101],
+    ["ItemBagList","Item",458489025], ["ItemEquipmentList","Item",458489050],
+    ["ItemWeaponList","Item",458488107],
+  ]) {
+    npc({[field]:{Ids:[id]}});
+    assert.equal((await check()).details.usesMDJX,true,field);
+    write(parent,join(config,"Game",table,id+".txt"),JSON.stringify({
+      Data:{value:table==="Item" ? {ItemId:id} : {Id:id}}
+    }));
+    assert.equal((await check()).details.usesMDJX,false,field);
+  }
+  npc({RoleModeName:"靶场警员"});
+  assert.match(output(await check()),/NOTE: This mod references MDJX/);
+  write(parent,join(config,"Game/RoleModel/local.txt"),JSON.stringify({
+    Data:{value:{ModelName:"靶场警员",AnimationList:[]}}
+  }));
+  assert.doesNotMatch(output(await check()),/references MDJX/);
+  npc({CharacterIconReference:{ReferenceType:1004,Key:key}});
+  assert.doesNotMatch(output(await check()),/references MDJX/);
+  npc({CharacterIconReference:{ReferenceType:1001,Key:key}});
+  assert.match(output(await check()),/NOTE: This mod references MDJX/);
+  write(parent,join(config,"InternalConfigure.txt"),JSON.stringify({
+    ResourceReferenceConfigure:{value:{ResourceMap:{1001:[{Key:key,Path:"local"}]}}}
+  }));
+  assert.doesNotMatch(output(await check()),/references MDJX/);
+});
+
+installTest("snapshot default validates Mod and MDJX references with a conflicting game configured", async t => {
+  const {cwd,parent,installRoot} = installFixture(t,{populate:false});
+  const data = value => JSON.stringify({Data:{value}});
+  const mod = (name,value) => write(parent,join(config,"Game",name),data(value));
+  const validate = (installed) => tools.get("validate_mod").execute("check",{
+    modDir:parent,...(installed===undefined?{}:{installed})
+  },undefined,undefined,{cwd,sessionManager:{getEntries:()=>[]}});
+  const id = 458488900;
+  mod("Charator/9001.txt",{CharacterId:9001,MonsterSkillList:{Ids:[id]}});
+  write(dirname(installRoot),"Game/MonsterBattleSkill/458488900.txt",data({Id:id,IsCover:true}));
+  for (const installed of [undefined,true,false,true,undefined]) {
+    const result = await validate(installed);
+    const hit = result.details.references.find(ref=>ref.id===id);
+    assert.equal(result.details.ok,!installed,output(result));
+    if (installed) {
+      assert.doesNotMatch(hit.target,/^snapshot:/);
+      assert.match(output(result),/IsCover/);
+      assert.doesNotMatch(output(result),/NOTE: Snapshot/);
+    } else {
+      assert.match(hit.target,/^snapshot:27502592\/DLCUGCProject\/MDJX\//);
+      assert.match(output(result),/NOTE: This mod references MDJX/);
+      assert.match(output(result),/NOTE: Snapshot 27502592 only/);
+    }
+  }
+  mod("MonsterBattleSkill/local.txt",{Id:id});
+  const local = await validate();
+  assert.equal(basename(local.details.references.find(ref=>ref.id===id).target),"local.txt");
+  assert.doesNotMatch(output(local),/references MDJX/);
+  mod("Charator/9001.txt",{CharacterId:9001,MonsterSkillList:{Ids:[987654321]}});
+  const missing = await validate();
+  assert.match(output(missing),/PARTIAL:/);
+  assert.deepEqual(missing.details.errors,[]);
+  rmSync(join(cwd,".gamer-agent.local.json"));
+  assert.match(output(await validate(true)),/^FAIL: GAME_DIRECTORY_NOT_FOUND/);
+});
 
 installTest("factory loads resolve base, DLC and current mod but never unrelated Workshop copies", async t => {
   const { cwd, parent, installRoot, targetDir } = installFixture(t, { populate: false });
@@ -244,7 +322,7 @@ installTest("factory loads resolve base, DLC and current mod but never unrelated
   const trait = (id, random = false) => data({ Id: 12, Inherent: [{
     __type: "MOD.TraitEvent.AddMagicOption,Assembly-CSharp", Magic: { Id: id }, IsRandom: random,
   }] });
-  const validate = () => run("validate_mod", cwd, parent);
+  const validate = () => validateInstallation(cwd, parent);
   write(parent, join(game, "Trait/12.txt"), trait(300));
   write(parent, join(game, "Magic/local.txt"), data({ Id: 300 }));
   write(assets, "Game/Magic/original.txt", data({ Id: 10 }));
@@ -2319,7 +2397,7 @@ test("text command lines and the actions OptLines executes stay in step", async 
     const design = eventRoomText("WaitingRoom", [{ __type: "GamePlayTag.GameTag,Assembly-CSharp",
       Config: { __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp", Opts: [option] } }]);
     write(parent, room, design.replace(/"([^"\\]|\\[\s\S])*"/g, token => quoteEs3String(JSON.parse(token))));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
   const action = "Assets/Resources/Config/GameModules/Station/Room/WaitingRoom.txt: Design.value.children[0].children[0].components[1].EventData.Tags.Tags[0].Config.Opts[0]";
 
@@ -2654,7 +2732,7 @@ installTest("character, inventory and story actions follow their active fields a
   const check = async () => {
     write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } },
       Design: { value: { name: "DesignRoot", children: [mapNode], Opts: actions } } }));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
   const valid = await check();
   assert.equal(valid.details.ok, true, output(valid));
@@ -2741,7 +2819,7 @@ installTest("validation reads only requested module forms and stops at the last 
     for (const key of ["Custom", "Base"]) {
       partner(key);
       reads.length = 0;
-      const result = await run("validate_mod", cwd, parent);
+      const result = await validateInstallation(cwd, parent);
       assert.equal(result.details.ok, true, output(result));
       assert.deepEqual(reads.filter(path => basename(path) === "ModuleForm.txt"),
         key === "Custom" ? [] : [join("GameModules", "BASE", "ModuleForm.txt")]);
@@ -2776,7 +2854,7 @@ installTest("partner experiences come only from the module record GetRecordSign 
   const projectFormPath = folder => `Assets/Resources/Config/GameModules/${folder}/ModuleForm.txt`;
   const ending = async refs => {
     companion(refs);
-    const result = await run("validate_mod", cwd, parent);
+    const result = await validateInstallation(cwd, parent);
     return { result, refs: result.details.references.filter(ref => ref.endingKey !== undefined) };
   };
 
@@ -2904,7 +2982,7 @@ installTest("partner experiences come only from the module record GetRecordSign 
   assert.match(output(offline.result), /could not verify module and ending .*installed game's GameModules could not be read/);
 });
 
-installTest("a partner ending in the project needs a readable installed game", async t => {
+installTest("partner endings respect installed shadowing and resolve locally against the snapshot", async t => {
   const { cwd, parent, gameDir, installRoot } = installFixture(t);
   const assets = dirname(installRoot);
   const data = value => JSON.stringify({ Data: { value } });
@@ -2917,7 +2995,7 @@ installTest("a partner ending in the project needs a readable installed game", a
   const projectTarget = folder => `Assets/Resources/Config/GameModules/${folder}/ModuleForm.txt`;
   const ending = async refs => {
     companion(refs);
-    const result = await run("validate_mod", cwd, parent);
+    const result = await validateInstallation(cwd, parent);
     return { result, refs: result.details.references.filter(ref => ref.endingKey !== undefined) };
   };
   const ref = { ModuleKey: "AStory", EndingKey: "home" };
@@ -2952,18 +3030,14 @@ installTest("a partner ending in the project needs a readable installed game", a
   assert.match(output(shadowed.result),
     /FAIL: .*EndingKeys\[0\]: no ending key "project-home" in ModuleRecord\.value\.EndingConfig of .*GameModules[\\/]AStory[\\/]ModuleForm\.txt \(module key "AStory"\)/);
 
-  // Without the installed game the first source is unknown, so a project ending
-  // is only a candidate: the reference has no confirmed target and the run is
-  // PARTIAL. GetRecordSign reads the game first, and only a game form without
-  // the ModuleRecord key lets the project answer.
+  // The snapshot has no AStory module, so the local ending is usable in this mode.
   const state = join(cwd, ".gamer-agent.local.json");
   rmSync(state);
   const unread = await ending([ref]);
   assert.deepEqual(unread.result.details.errors, [], output(unread.result));
-  assert.match(output(unread.result), /PARTIAL: Some ES3 keys could not be checked/);
-  assert.equal(unread.refs[0].target, undefined, output(unread.result));
-  assert.match(output(unread.result),
-    /WARN: .*PartnerData[\\/]4\.txt: Data\.value\.EndingKeys\[0\]: could not verify module and ending \["AStory","home"\].*installed game's GameModules could not be read.*Assets[\\/]Resources[\\/]Config[\\/]GameModules[\\/]AStory[\\/]ModuleForm\.txt/);
+  assert.equal(unread.result.details.ok, true, output(unread.result));
+  assert.equal(unread.refs[0].target, projectTarget("AStory"));
+  assert.match(output(unread.result), /NOTE: Snapshot/);
 
   // Restoring a readable game whose form has no ModuleRecord key resolves the
   // same reference to the project file again.
@@ -2984,7 +3058,7 @@ installTest("a partner experience diagnosis keeps the EndingKeys index", async t
   // PartnerLibraryData.Init reads EndingKeys[j] by position. A null entry is
   // skipped, but the next entry keeps the index it has in the file.
   companion([null, { ModuleKey: "BStory", EndingKey: "missing-ending" }]);
-  const missing = await run("validate_mod", cwd, parent);
+  const missing = await validateInstallation(cwd, parent);
   assert.equal(missing.details.ok, false, output(missing));
   const failed = missing.details.references.filter(ref => ref.endingKey !== undefined);
   assert.equal(failed.length, 1, output(missing));
@@ -2995,7 +3069,7 @@ installTest("a partner experience diagnosis keeps the EndingKeys index", async t
   // A readable entry after the null one resolves, and its source keeps the same
   // original index.
   companion([null, { ModuleKey: "BStory", EndingKey: "home" }]);
-  const valid = await run("validate_mod", cwd, parent);
+  const valid = await validateInstallation(cwd, parent);
   assert.equal(valid.details.ok, true, output(valid));
   const resolved = valid.details.references.find(ref => ref.endingKey === "home");
   assert.equal(resolved.target, join(assets, "GameModules", "BStory", "ModuleForm.txt"));
@@ -3013,14 +3087,14 @@ installTest("module folders follow the pinyin the game builds, not the key a for
   const shipped = join(assets, "GameModules", "NIZHUAISHAOHUAN");
   write(assets, join("GameModules", "NIZHUAISHAOHUAN", "ModuleForm.txt"),
     JSON.stringify({ ModuleRecord: { value: { ModuleKey: "逆转召唤", EndingConfig: [{ Key: "老人与海结局TE" }] } } }));
-  const found = await run("validate_mod", cwd, parent);
+  const found = await validateInstallation(cwd, parent);
   assert.equal(found.details.ok, true, output(found));
   assert.equal(partnerRefs(found)[0].target, join(shipped, "ModuleForm.txt"));
 
   // A renamed folder no longer holds the name GetRecordSign builds, even though
   // the record still names the key.
   renameSync(shipped, join(assets, "GameModules", "NIZHUAISHAOHUANX"));
-  const renamed = await run("validate_mod", cwd, parent);
+  const renamed = await validateInstallation(cwd, parent);
   assert.equal(renamed.details.ok, false, output(renamed));
   assert.equal(partnerRefs(renamed)[0].target, undefined);
   assert.doesNotMatch(output(renamed), /PARTIAL:/, output(renamed));
@@ -3030,14 +3104,14 @@ installTest("module folders follow the pinyin the game builds, not the key a for
   // A folder named with the common reading of the key is wrong as well: the
   // game takes the first pinyin its library lists, not any transcription.
   renameSync(join(assets, "GameModules", "NIZHUAISHAOHUANX"), join(assets, "GameModules", "NIZHUANZHAOHUAN"));
-  const transcribed = await run("validate_mod", cwd, parent);
+  const transcribed = await validateInstallation(cwd, parent);
   assert.equal(transcribed.details.ok, false, output(transcribed));
   assert.equal(partnerRefs(transcribed)[0].target, undefined);
   assert.match(output(transcribed),
     /FAIL: .*whose folder is "NIZHUANZHAOHUAN", but GetRecordSign reads ToPinYin\(moduleKey\) = "NIZHUAISHAOHUAN"/);
 
   renameSync(join(assets, "GameModules", "NIZHUANZHAOHUAN"), shipped);
-  const restored = await run("validate_mod", cwd, parent);
+  const restored = await validateInstallation(cwd, parent);
   assert.equal(restored.details.ok, true, output(restored));
   assert.equal(partnerRefs(restored)[0].target, join(shipped, "ModuleForm.txt"));
 });
@@ -3058,14 +3132,14 @@ installTest("a missing or stale pinyin table leaves module folders unverified", 
   write(assets, "GameModules/Station/ModuleForm.txt",
     JSON.stringify({ ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } } }));
 
-  const good = await run("validate_mod", cwd, parent);
+  const good = await validateInstallation(cwd, parent);
   assert.equal(good.details.ok, true, output(good));
 
   // The table is local data, so deleting it must not break the extension: the
   // folder name stays unknown, the run is PARTIAL, and the tool prints the
   // command that rebuilds the table from the installed game.
   rmSync(pinyinTable);
-  const missing = await run("validate_mod", cwd, parent);
+  const missing = await validateInstallation(cwd, parent);
   assert.equal(missing.details.ok, false, output(missing));
   assert.deepEqual(missing.details.errors, [], output(missing));
   assert.match(output(missing), /PARTIAL: Some ES3 keys could not be checked/);
@@ -3076,7 +3150,7 @@ installTest("a missing or stale pinyin table leaves module folders unverified", 
   // no longer matches the installed DLL, so the run is PARTIAL as well.
   writePinyinTable(pinyinTable, pinyinDll);
   writeFileSync(dllPath, Buffer.from(pinyinDll.toString("utf8").replace("stand-in", "updated stand-in"), "utf8"));
-  const stale = await run("validate_mod", cwd, parent);
+  const stale = await validateInstallation(cwd, parent);
   assert.equal(stale.details.ok, false, output(stale));
   assert.deepEqual(stale.details.errors, [], output(stale));
   assert.match(output(stale), /PARTIAL: Some ES3 keys could not be checked/);
@@ -3086,7 +3160,7 @@ installTest("a missing or stale pinyin table leaves module folders unverified", 
   // Restoring the DLL makes the same project pass again: neither degraded run
   // changed the project files.
   writeFileSync(dllPath, pinyinDll);
-  const restored = await run("validate_mod", cwd, parent);
+  const restored = await validateInstallation(cwd, parent);
   assert.equal(restored.details.ok, true, output(restored));
   assert.equal(
     restored.details.references.filter(ref => ref.endingKey !== undefined)[0].target,
@@ -3111,7 +3185,7 @@ function itemFixture(t, { shipped = true, keyed = true } = {}) {
   if (keyed) write(parent, localItem, data("ItemData", { ItemId: 717171, UniqueKey: "ref-fixture-item" }));
   const validateItems = async ids => {
     write(parent, career, data("CareerData", { Id: 7717171, BaseItems: ids }));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
   // Bundled targets are installed paths; local targets are project-relative paths.
   const relative = path => path.replaceAll("\\", "/").replace(project + "/", "");
@@ -3844,7 +3918,7 @@ installTest("a CJK map target resolves to the pinyin room file the game loads", 
   // ToPinYin turns the registered key into the room file name the game opens.
   write(parent, join(station, "PIANYIN.txt"), mapRoomText("偏音", []));
   write(parent, join(station, "Gate.txt"), mapRoomText("Gate", ["偏音"]));
-  const result = await run("validate_mod", cwd, parent);
+  const result = await validateInstallation(cwd, parent);
   assert.equal(result.details.ok, true, output(result));
   assert.deepEqual(result.details.warnings, [], output(result));
 });
@@ -4215,7 +4289,7 @@ installTest("validate_mod groups missing default portraits without warnings or c
       { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 42, ...data },
     ] })) } },
   }));
-  const check = () => run("validate_mod", cwd, parent);
+  const check = () => validateInstallation(cwd, parent);
   fillRoom({ OverrideModelName: "WithHead" }, { ModelRes: { Key: "Prefab" } }, { Model: { _ES3Ref: "81723" } },
     { OverrideModelName: "Inline" }, { OverrideModelName: "Unreadable" });
   const before = await check();
@@ -4249,7 +4323,7 @@ installTest("ordinary NPC model lookup accepts a room source, a shared character
     write(parent, join(config, "Game/Charator/42.txt"), sheet({ CharacterId: 42, ...profile }));
     write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom", ModuleKey: "Station" } },
       Design: { value: { name: "Root", children: instances.map(data => ({ components: [npc(data)] })) } } }));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
   const model = ModelName => sheet({ ModelName, HeadIcons: [] });
   write(assets, "Game/RoleModel/Vanilla.txt", model("Vanilla"));
@@ -4329,6 +4403,11 @@ test("a room's ordinary NPCs reach the character factory on one branch only", as
   assert.deepEqual(refs.map((ref) => [ref.id, basename(ref.target)]), [[20726, "20726.txt"]]);
   assert.equal(refs[0].source, room.slice(project.length + 1).replaceAll("\\", "/") +
     ": Design.value.children[0].components[1].RoleConfigId");
+  // Character filenames use the same BuildIn-before-UGC order as the battle editor.
+  write(parent, join(config,"Game/Charator/458487001.txt"),JSON.stringify({Data:{value:{CharacterId:458487001}}}));
+  const dlc = await validate(458487001);
+  assert.match(dlc.details.references.find(r=>r.table==="Charator").target,/^snapshot:27502592\/DLCUGCProject\/MDJX\//);
+  assert.equal(dlc.details.usesMDJX,true);
   // Without a recorded game directory the installed game is unchecked, so a
   // missing record stays unverified instead of being reported as absent.
   const missing = await validate(2147483176);
@@ -4358,13 +4437,19 @@ installTest("character configs resolve against the installed game and the projec
         holder("Yog", { Model: { _ES3Ref: "81723" }, RoleKey: "Yog", RoleConfigId: 1 }),
       ] } },
     }));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
   const valid = await validate(20726);
   assert.equal(valid.details.ok, true, output(valid));
   const refs = valid.details.references.filter((ref) => ref.table === "Charator");
   assert.deepEqual(refs.map((ref) => basename(ref.target)), ["20726.txt", "1.txt"]);
   assert.equal(refs[1].target, join(assets, "Game", "Charator", "1.txt"));
+  const sameFile = "Game/Charator/20727.txt";
+  const dlcPath = join("DLCUGCProject/MDJX",config,sameFile);
+  write(assets,dlcPath,data({CharacterId:20727}));
+  write(parent,join(config,sameFile),data({CharacterId:20727}));
+  assert.equal((await validate(20727)).details.references.find(r=>r.id===20727).target,join(assets,dlcPath));
+  assert.match(output(await validate(20727)),/NOTE: This mod references MDJX/);
   // A missing record is named with its file, field path and id once both sources
   // are readable.
   const missing = await validate(2147483176);
@@ -4465,7 +4550,7 @@ installTest("monster skill lists resolve against the project and the installed g
     data({ CharacterId: id, MonsterSkillList: { Type: 9, Ids: ids } }));
   const enemy = (parent, directory, id, cover = false) =>
     write(parent, join(directory, "Game/MonsterBattleSkill", id + ".txt"), skill(id, cover));
-  const validate = () => run("validate_mod", cwd, parent);
+  const validate = () => validateInstallation(cwd, parent);
   const monsterRefs = (result) => result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
 
   enemy(parent, config, 7701);
@@ -4677,7 +4762,7 @@ installTest("the Int32 reader's spelling and range limits gate the reference fie
   const { cwd, parent } = installFixture(t);
   const character = (ids) => write(parent, join(config, "Game/Charator/9001.txt"),
     `{"Data":{"value":{"CharacterId":9001,"MonsterSkillList":{"Type":9,"Ids":[${ids}]}}}}`);
-  const validate = () => run("validate_mod", cwd, parent);
+  const validate = () => validateInstallation(cwd, parent);
   const refs = (result) => result.details.references.filter((ref) => ref.table === "MonsterBattleSkill");
   const int32Errors = (result) => result.details.errors.filter((error) => /cannot be read as an Int32/.test(error));
   // A negative integer and both Int32 ends are readable; the installed game has
@@ -5652,7 +5737,7 @@ for (const sample of ["ExtraUGCProject/3149119351", "ExtraUGCProject/3098816861"
     const parent = sampleParent(candidates);
     if (!parent) return t.skip("Sample not installed at " + candidates.join(" or "));
     t.diagnostic(parent);
-    const result = await run("validate_mod", cwd, parent);
+    const result = await validateInstallation(cwd, parent);
     assert.equal(result.details.ok, true, `${parent}\n${output(result)}`);
     if (sample === "ExtraUGCProject/3149119351") {
       const realRoom = join(parent, config, "GameModules", "GUIJIANMIZONG", "Room", "CHUANSUOJICANGNEI.txt");

@@ -40,13 +40,18 @@ export function resourceRows(registry: Record<string, unknown> | undefined, type
   return Array.isArray(list) ? list : [];
 }
 
+export function localRegistration(registry: Record<string, unknown> | undefined, type: number, key: string) {
+  const entry = object(resourceRows(registry, type).findLast(row => object(row)?.Key === key));
+  if (typeof entry?.Path === "string" && entry.Path)
+    return { path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };
+}
+
 export async function resourceRegistration(roots: string[], type: number, key: string) {
   for (const root of roots) {
     const contents = await readAssetConfig(join(root, "InternalConfigure.txt"));
     const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
-    const entry = object(resourceRows(registry, type).findLast(row => object(row)?.Key === key));
-    if (typeof entry?.Path === "string" && entry.Path)
-      return { root, path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };
+    const entry = localRegistration(registry, type, key);
+    if (entry) return { root, ...entry };
   }
 }
 

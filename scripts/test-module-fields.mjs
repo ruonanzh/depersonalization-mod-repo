@@ -158,10 +158,13 @@ test("save text and native cover on the module page and roll back a duplicate en
     assert.equal(slot.InputText, edits[i][2]);
     assert.equal(byKey.get(slot.TarKey), edits[i][2]);
   }
-  const cover = await save("cover", "cover", "", "native cover");
+  const liveOnly = await save("installed-only", "cover", "", "native cover");
+  assert.equal(liveOnly.result.status, "error");
+  assert.deepEqual(await readFile(join(root, form), "utf8"), originalForm);
+  const cover = await save("cover", "cover", "", "icon_module_00");
   assert.equal(cover.result.status, "saved", cover.result.message);
-  assert.equal(cover.saved[field("cover")], "native cover");
-  introduction.ModuleCoverReference = { ReferenceType: 1009, Key: "native cover" };
+  assert.equal(cover.saved[field("cover")], "icon_module_00");
+  introduction.ModuleCoverReference = { ReferenceType: 1009, Key: "icon_module_00" };
   assert.deepEqual(parseEs3(await readFile(join(root, form), "utf8")), actual);
   // An existing room error must not hide a new collision or appear in the save receipt.
   actual.Module.value.Stages[0].Rooms.push({ DataKey: "MissingPier", ModuleKey: "Lantern" });

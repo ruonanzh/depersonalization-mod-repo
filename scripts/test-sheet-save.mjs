@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   existsSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -29,6 +30,34 @@ const extension = await jiti.import(
   join(root, ".pi/extensions/dp-apply-fields.ts"),
 );
 let save;
+test("sheet saves ignore unrelated asset links but reject a redirected translation folder", async (t) => {
+  const modRoot = mkdtempSync(join(tmpdir(), "sheet-scope-"));
+  t.after(() => rmSync(modRoot, { recursive: true, force: true }));
+  const project = join(modRoot, "Project_Depersonal"),
+    config = join(project, "Assets/Resources/Config"),
+    dir = join(config, "Game/Item");
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, "42.txt"),
+    previous = JSON.stringify({
+      Data: {
+        value: { ItemId: 42, ItemName: { InputText: "Old", TarKey: "" } },
+      },
+    }),
+    content = previous.replace("Old", "New");
+  writeFileSync(filePath, previous);
+  const other = join(modRoot, "other");
+  mkdirSync(other);
+  const books = join(config, "GameModules");
+  symlinkSync(other, books, "junction");
+  const request = { modRoot, filePath, previous, content };
+  await assert.rejects(save(request), /Link or special file/);
+  assert.equal(readFileSync(filePath, "utf8"), previous);
+  rmSync(books, { recursive: true });
+  symlinkSync(other, join(project, "unrelated-assets"), "junction");
+  await save(request);
+  assert.ok(existsSync(join(books, "Localization_Item_42.xlsx")));
+  assert.match(readFileSync(filePath, "utf8"), /New/);
+});
 test("nested item text uses the effective ID, respects cached books and preserves other fields", async (t) => {
   const { itemEffectiveId } = await import("../.pi/lib/item-id.ts");
   const modRoot = mkdtempSync(join(tmpdir(), "sheet-item-"));

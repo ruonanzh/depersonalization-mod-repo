@@ -122,7 +122,7 @@ export function es3ConfigRelativePath(path: string | undefined): string | undefi
     : undefined;
 }
 
-export async function projectTree(parent: string, signal?: AbortSignal): Promise<ProjectEntry[]> {
+export async function projectTree(parent: string, signal?: AbortSignal, include?: (relativePath: string) => boolean): Promise<ProjectEntry[]> {
   const root = join(parent, PROJECT_NAME);
   if (!(await statIfPresent(root))?.isDirectory()) {
     throw new InvalidProject(`${PROJECT_NAME} is missing or is not a real directory.`);
@@ -132,6 +132,7 @@ export async function projectTree(parent: string, signal?: AbortSignal): Promise
     for (const name of await readdir(path)) {
       signal?.throwIfAborted();
       const relativePath = prefix ? `${prefix}/${name}` : name;
+      if (include && !include(relativePath)) continue;
       if (!isSafeSegment(name)) {
         throw new InvalidProject(`Unsupported path segment: ${JSON.stringify(relativePath)}.`);
       }

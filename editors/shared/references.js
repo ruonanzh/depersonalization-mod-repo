@@ -98,9 +98,9 @@ $("#refresh").onclick = async () => {
   try {
     await refresh();
     render();
-    notice("候选已刷新，当前草稿已保留。");
+    notice("可选内容已刷新，当前草稿已保留。");
   } catch {
-    notice("候选刷新失败，已保留原有候选和当前草稿。请稍后重试。");
+    notice("可选内容刷新失败，已保留原列表和当前草稿。请稍后重试。");
   } finally {
     setBusy(false);
   }
@@ -190,7 +190,7 @@ async function loadReferences(value) {
       project.unreadable.push(config);
       $("#module").hidden = true;
       $("#coverage").textContent =
-        "暂时无法读取当前 Mod 的候选，请点击刷新重试。";
+        "暂时无法读取当前 Mod 的可选内容，请点击「刷新可选内容」重试。";
       $("#coverage").title = "";
     }
     return;
@@ -305,30 +305,29 @@ async function go(kind, key, exactPath, filename) {
     pathFor(kind, key, filename);
   setBusy(true);
   try {
-    if (canApply && !filename) {
-      await refresh();
-      const files = [...new Set(projectRows(kind, key).map((row) => row.file))];
-      if (!files.includes(path)) {
-        render();
-        if (files.length) {
-          notice("目标路径已变更，已刷新候选。请重新选择。");
-          return;
-        }
-      }
-      if (!files.includes(path)) {
-        notice(
-          project.unreadable.length
-            ? "部分文件未能读取，请刷新当前 Mod 候选后再试。"
-            : "当前 Mod 没有对应记录，已刷新候选。",
-        );
-        return;
-      }
-    }
     if (canApply) {
       const fresh = new ModIndex();
-      fresh.ingest(path, (await read(path)).data);
-      if (!fresh.first(tableFor(kind, sheetBook.types[kind]), key))
-        throw Error();
+      if (path) {
+        try {
+          fresh.ingest(path, (await read(path)).data);
+        } catch {
+          // A renamed or deleted target needs a new lookup.
+        }
+      }
+      if (!fresh.first(tableFor(kind, sheetBook.types[kind]), key)) {
+        await refresh();
+        render();
+        if (projectRows(kind, key).length) {
+          notice("目标路径已变更，已刷新可选内容。请重新选择。");
+        } else {
+          notice(
+            project.unreadable.length
+              ? "部分文件未能读取，请点击「刷新可选内容」后再试。"
+              : "当前 Mod 没有对应记录，已刷新可选内容。",
+          );
+        }
+        return;
+      }
     } else {
       if (!(await probe(kind, key, path))) throw Error();
       index = sheetBook.candidates(sheetSnapshot, local);

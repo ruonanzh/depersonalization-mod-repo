@@ -10,7 +10,7 @@ type TranslationSource = { group: number; files: Set<string>; values: Map<string
 type LocalizedEnding = { titles: [language: string, title: string][]; unverified: Iterable<string> };
 export type EndingLocalization = (name: Names) => LocalizedEnding;
 
-const fields = ["EditorLocalization", "GameModules", "InterludeLocalization", "OtherLocalization"];
+export const localizationFolders = ["EditorLocalization", "GameModules", "InterludeLocalization", "OtherLocalization"];
 const languageAliases = new Map([
   ["中文", "Chinese"], ["英文", "English"], ["英语", "English"],
   ["한국어-User Developed", "한국어(창작마당)"],
@@ -84,7 +84,7 @@ export async function loadLocalizationIndex(root: string, configDir: string, fil
   const rowIndex = new Map<string, TranslationSource>();
   const languages = new Set(["Chinese"]);
   const unreadable: string[] = [];
-  for (const [group, folder] of fields.entries()) {
+  for (const [group, folder] of localizationFolders.entries()) {
     const prefix = `${configDir}/${folder}/`;
     for (const path of files) {
       if (!path.startsWith(prefix) || !path.includes(".xlsx") || path.includes(".meta") || path.includes("~$")) continue;

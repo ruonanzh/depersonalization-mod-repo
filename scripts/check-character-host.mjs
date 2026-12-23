@@ -280,15 +280,22 @@ try {
     .getByText(/有效编号.*906001/)
     .first()
     .waitFor();
+  assert.equal(await frame.locator("#refresh").innerText(), "刷新可选内容");
   const originalCoverage = await frame.locator("#coverage").innerText();
   assert.match(originalCoverage, /当前 Mod/);
   await items.evaluate(() => (window.failIndex = true));
   await frame.locator("#refresh").click();
-  await frame.locator("#status").filter({ hasText: "候选刷新失败" }).waitFor();
+  await frame
+    .locator("#status")
+    .filter({ hasText: "可选内容刷新失败" })
+    .waitFor();
   assert.equal(await frame.locator("#coverage").innerText(), originalCoverage);
   await items.evaluate(() => (window.failIndex = false));
   await frame.locator("#refresh").click();
-  await frame.locator("#status").filter({ hasText: "候选已刷新" }).waitFor();
+  await frame
+    .locator("#status")
+    .filter({ hasText: "可选内容已刷新" })
+    .waitFor();
   async function simpleForm(frame) {
     assert.equal(await frame.locator("main pre, main code").count(), 0);
     assert.doesNotMatch(
@@ -586,7 +593,7 @@ try {
     await f.locator('[data-path="BaseWeapon"] [data-art-send]').count(),
     0,
   );
-  await click("刷新当前 Mod 候选");
+  await click("刷新可选内容");
   await click("保存");
   await page.waitForFunction(() => !window.dirty);
   assert.equal(
@@ -597,8 +604,10 @@ try {
     ),
   );
   const weaponLink = f.locator('[data-path="BaseWeapon"] [data-link="item"]');
+  await page.evaluate(() => (window.failIndex = true));
   await weaponLink.click();
   await page.waitForFunction(() => window.opened);
+  await page.evaluate(() => (window.failIndex = false));
   assert.equal(
     path.resolve(await page.evaluate(() => window.opened)),
     itemPath,
@@ -626,8 +635,8 @@ try {
       Data: { value: { Id: 73702, Name: { InputText: "守灯" } } },
     }),
   );
-  await click("刷新当前 Mod 候选");
-  await f.getByText(/候选已刷新/).waitFor();
+  await click("刷新可选内容");
+  await f.getByText(/可选内容已刷新/).waitFor();
   await f.locator("main:not([inert])").waitFor();
   assert.equal(
     await f
@@ -640,8 +649,8 @@ try {
   await f.getByText(/当前 Mod 没有对应记录/).waitFor();
   assert.equal(await page.evaluate(() => window.opened), undefined);
   writeFileSync(target, '{"Data":{"value":{"Id":73701}}}');
-  await click("刷新当前 Mod 候选");
-  await f.getByText(/候选已刷新/).waitFor();
+  await click("刷新可选内容");
+  await f.getByText(/可选内容已刷新/).waitFor();
   await f.locator('[data-link="skill"]').first().click();
   await page.waitForFunction(() => window.opened);
   assert.equal(path.resolve(await page.evaluate(() => window.opened)), target);
@@ -666,8 +675,22 @@ try {
   await f
     .locator('input[aria-label="力量"][value="99"]')
     .waitFor({ state: "attached" });
+  // Hold the index response until an external edit has arrived.
+  await page.evaluate(() => {
+    const rpc = window.rpc;
+    window.rpc = async (k, p) => {
+      if (p.action === "get_candidates") {
+        window.rpc = rpc;
+        await new Promise((resolve) => (window.finishIndex = resolve));
+      }
+      return rpc(k, p);
+    };
+  });
+  await click("刷新可选内容");
+  await page.waitForFunction(() => !!window.finishIndex);
   writeFileSync(filePath, original);
   await page.evaluate(() => window.externalChange());
+  await page.evaluate(() => window.finishIndex());
   await f
     .locator('input[aria-label="力量"][value="25"]')
     .waitFor({ state: "attached" });

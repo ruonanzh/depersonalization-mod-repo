@@ -1,5 +1,6 @@
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { localizationFolders } from "./ending-localization";
 import { applyWrites } from "./copy-room";
 import { configDir, PROJECT_NAME, projectTree } from "./native-project";
 import {
@@ -43,9 +44,20 @@ export async function saveDocument({
   if (original.toString("utf8") !== previous) throw Error("PROJECT_CHANGED");
   const before = open(previous).data.Data.value;
   const changes = sheetTextChanges(npc ? "character" : "item", before, row);
-  const paths = new Set(
-    (await projectTree(modRoot)).filter((x) => !x.directory).map((x) => x.path),
+  // Translation keys can be shared across all four localization folders.
+  const folders = localizationFolders.map((folder) => configDir + "/" + folder);
+  const entries = await projectTree(
+    modRoot,
+    undefined,
+    (name) =>
+      name === path ||
+      path.startsWith(name + "/") ||
+      folders.some(
+        (folder) => name === folder || name.startsWith(folder + "/"),
+      ) ||
+      (name.startsWith(configDir + "/") && name.endsWith("_OnlyLoad.txt")),
   );
+  const paths = new Set(entries.filter((x) => !x.directory).map((x) => x.path));
   if (!paths.has(path)) throw Error("INVALID_SHEET_PATH");
   const workbook =
     configDir +

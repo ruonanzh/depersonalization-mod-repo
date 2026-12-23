@@ -35,6 +35,7 @@ let visibleRows = [],
   writable = false,
   canApply = false,
   busy = false,
+  pendingFileChange = false,
   changed = false,
   initialized = false,
   encodeError = "";
@@ -67,9 +68,8 @@ window.addEventListener("message", (event) => {
     return;
   }
   if (msg.type === "editor:fileChanged") {
-    if (busy) return;
-    if (changed) notice("磁盘文件已被修改，当前草稿已保留。");
-    else load();
+    pendingFileChange = true;
+    checkFileChange();
     return;
   }
   const task = pending.get(msg.requestId);
@@ -114,6 +114,12 @@ function showInvalidRow() {
   notice("请修正标红的输入。");
   return true;
 }
+function checkFileChange() {
+  if (busy || !pendingFileChange) return;
+  pendingFileChange = false;
+  if (changed) notice("磁盘文件已被修改，当前草稿已保留。");
+  else load({ onlyIfChanged: true });
+}
 function setBusy(value) {
   busy = value;
   main.inert = busy;
@@ -122,6 +128,7 @@ function setBusy(value) {
   for (const button of document.querySelectorAll("header button"))
     button.disabled = busy;
   $("#save").disabled = busy || !writable || !changed;
+  checkFileChange();
 }
 async function read(path) {
   const result = await request("readFile", path ? { path } : {});
@@ -140,11 +147,12 @@ function parse() {
   encodeError = "";
   invalidRows.clear();
 }
-async function load() {
+async function load({ onlyIfChanged = false } = {}) {
   if (busy) return;
   setBusy(true);
   try {
     const file = await read();
+    if (onlyIfChanged && revision === file.revision) return;
     initial = raw = file.data;
     revision = file.revision;
     invalidRows.clear();

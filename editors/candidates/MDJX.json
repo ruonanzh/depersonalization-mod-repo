@@ -1,0 +1,4161 @@
+{
+  "build": "27502592",
+  "source": "MDJX",
+  "tables": {
+    "BattleSkill": [
+      {
+        "key": 458488001,
+        "name": "射击"
+      },
+      {
+        "key": 458488002,
+        "name": "抵近轰击-1"
+      },
+      {
+        "key": 458488005,
+        "name": "飞身踢-1"
+      },
+      {
+        "key": 458488008,
+        "name": "永恒追猎-1"
+      },
+      {
+        "key": 458488011,
+        "name": "佯攻-1"
+      },
+      {
+        "key": 458488014,
+        "name": "振雨-1"
+      },
+      {
+        "key": 458488017,
+        "name": "扫射-1"
+      },
+      {
+        "key": 458489001,
+        "name": "承担“怀疑”"
+      },
+      {
+        "key": 458489002,
+        "name": "杀死“怀疑”"
+      },
+      {
+        "key": 458489003,
+        "name": "射钉枪射击"
+      },
+      {
+        "key": 458489010,
+        "name": "星辰之耀"
+      }
+    ],
+    "Buff": [
+      {
+        "key": 2220,
+        "name": "腐蚀"
+      },
+      {
+        "key": 9109,
+        "name": "黑牙buff（隐藏）"
+      },
+      {
+        "key": 9110,
+        "name": "巨噬黑影"
+      },
+      {
+        "key": 9114,
+        "name": "铁蒺藜"
+      },
+      {
+        "key": 9141,
+        "name": "可怖创伤"
+      },
+      {
+        "key": 458487000,
+        "name": "眩晕"
+      },
+      {
+        "key": 458487001,
+        "name": "概率条件-眩晕"
+      },
+      {
+        "key": 458488001,
+        "name": "历练等级1"
+      },
+      {
+        "key": 458488002,
+        "name": "历练等级2"
+      },
+      {
+        "key": 458488003,
+        "name": "历练等级3"
+      },
+      {
+        "key": 458488101,
+        "name": "个人标记-伊墨尔"
+      },
+      {
+        "key": 458488201,
+        "name": "历练值"
+      },
+      {
+        "key": 458488202,
+        "name": "逃脱与更换"
+      },
+      {
+        "key": 458488300,
+        "name": "额外50%伤害"
+      },
+      {
+        "key": 458488301,
+        "name": "额外25%伤害"
+      },
+      {
+        "key": 458488302,
+        "name": "额外150%伤害"
+      },
+      {
+        "key": 458488303,
+        "name": "额外100%伤害"
+      },
+      {
+        "key": 458488304,
+        "name": "额外75%伤害"
+      },
+      {
+        "key": 458488305,
+        "name": "前进一格"
+      },
+      {
+        "key": 458488306,
+        "name": "后退一格"
+      },
+      {
+        "key": 458488307,
+        "name": "脆弱"
+      },
+      {
+        "key": 458488400,
+        "name": "基础伤害8"
+      },
+      {
+        "key": 458488800,
+        "name": "波洛探案集"
+      },
+      {
+        "key": 458488899,
+        "name": "增加体质上限"
+      },
+      {
+        "key": 458488900,
+        "name": "幼体"
+      },
+      {
+        "key": 458488901,
+        "name": "中体"
+      },
+      {
+        "key": 458488902,
+        "name": "成体"
+      },
+      {
+        "key": 458488903,
+        "name": "汇聚"
+      },
+      {
+        "key": 458488904,
+        "name": "动摇"
+      },
+      {
+        "key": 458488905,
+        "name": "怀疑"
+      },
+      {
+        "key": 458488906,
+        "name": "幼体成长"
+      },
+      {
+        "key": 458488907,
+        "name": "中体成长"
+      },
+      {
+        "key": 458488908,
+        "name": "直面迷惘"
+      },
+      {
+        "key": 458488909,
+        "name": "召唤幼体"
+      },
+      {
+        "key": 458488910,
+        "name": "召唤成体"
+      },
+      {
+        "key": 458488911,
+        "name": "召唤迷惘"
+      },
+      {
+        "key": 458488912,
+        "name": "迷惘之灾"
+      },
+      {
+        "key": 458488913,
+        "name": "转换行动buff"
+      },
+      {
+        "key": 458488914,
+        "name": "迷惘之灾监测buff"
+      },
+      {
+        "key": 458488915,
+        "name": "洋菩萨"
+      },
+      {
+        "key": 458488916,
+        "name": "霍乱监测buff"
+      },
+      {
+        "key": 458488917,
+        "name": "康力龙"
+      },
+      {
+        "key": 458488918,
+        "name": "幸运兔脚"
+      },
+      {
+        "key": 458488919,
+        "name": "《厨房烹饪指南》"
+      },
+      {
+        "key": 458488920,
+        "name": "《犯罪人论》"
+      },
+      {
+        "key": 458488921,
+        "name": "《前额叶切除术发展史》"
+      },
+      {
+        "key": 458488922,
+        "name": "《敦威治恐怖事件》"
+      },
+      {
+        "key": 458488923,
+        "name": "饥饿"
+      },
+      {
+        "key": 458488924,
+        "name": "《灯塔守望人》"
+      },
+      {
+        "key": 458488925,
+        "name": "伤害减免25%"
+      },
+      {
+        "key": 458488926,
+        "name": "临时惩罚骰"
+      },
+      {
+        "key": 458488927,
+        "name": "临时奖励骰"
+      },
+      {
+        "key": 458488928,
+        "name": "博览"
+      },
+      {
+        "key": 458488929,
+        "name": "微尘"
+      },
+      {
+        "key": 458488930,
+        "name": "折磨"
+      },
+      {
+        "key": 458488931,
+        "name": "折磨（附属）"
+      },
+      {
+        "key": 458488932,
+        "name": "血肉骨骼"
+      },
+      {
+        "key": 458488933,
+        "name": "是否添加可怖伤痕"
+      },
+      {
+        "key": 458488934,
+        "name": "烤羊腿"
+      },
+      {
+        "key": 458488935,
+        "name": "恒流"
+      },
+      {
+        "key": 458488936,
+        "name": "时之主"
+      },
+      {
+        "key": 458488937,
+        "name": "熵尽"
+      },
+      {
+        "key": 458488938,
+        "name": "受到伤害增加"
+      },
+      {
+        "key": 458488939,
+        "name": "检测熵尽buff"
+      },
+      {
+        "key": 458488940,
+        "name": "实界驱离"
+      },
+      {
+        "key": 458488941,
+        "name": "实界驱离2"
+      },
+      {
+        "key": 458488942,
+        "name": "时序波动"
+      },
+      {
+        "key": 458488943,
+        "name": "生生不息"
+      },
+      {
+        "key": 458488944,
+        "name": "额外召唤"
+      },
+      {
+        "key": 458488945,
+        "name": "生命上限提升"
+      },
+      {
+        "key": 458488946,
+        "name": "被蠕虫啃咬后体力下降"
+      },
+      {
+        "key": 458488947,
+        "name": "手术刀-效果buff"
+      },
+      {
+        "key": 458488948,
+        "name": "观察中..."
+      },
+      {
+        "key": 458488949,
+        "name": "迷惘之灾3"
+      },
+      {
+        "key": 458488950,
+        "name": "恶意"
+      },
+      {
+        "key": 458488951,
+        "name": "恶意"
+      },
+      {
+        "key": 458488952,
+        "name": "耐心"
+      },
+      {
+        "key": 458488953,
+        "name": "耐心消磨殆尽"
+      },
+      {
+        "key": 458488954,
+        "name": "潜藏之息"
+      },
+      {
+        "key": 458488955,
+        "name": "【代行人】"
+      },
+      {
+        "key": 458488956,
+        "name": "【溃烂海潮】"
+      },
+      {
+        "key": 458488961,
+        "name": "倦怠"
+      },
+      {
+        "key": 458488962,
+        "name": "腐蚀团簇"
+      },
+      {
+        "key": 458488963,
+        "name": "腐蚀"
+      },
+      {
+        "key": 458488964,
+        "name": "瞳孔"
+      },
+      {
+        "key": 458488965,
+        "name": "星盘"
+      },
+      {
+        "key": 458488966,
+        "name": "被子弹击中"
+      },
+      {
+        "key": 458488967,
+        "name": "手稿与古籍"
+      },
+      {
+        "key": 458488968,
+        "name": "【溃烂海潮】2"
+      },
+      {
+        "key": 458488969,
+        "name": "熏香蜡烛"
+      },
+      {
+        "key": 458488970,
+        "name": "《敦威治恐怖事件》-2"
+      },
+      {
+        "key": 458488971,
+        "name": "DLC薇尔莉特特质效果用"
+      },
+      {
+        "key": 458488972,
+        "name": "DLC特里斯特质效果用"
+      },
+      {
+        "key": 458488973,
+        "name": "DLC神话装备效果1"
+      },
+      {
+        "key": 458488974,
+        "name": "DLC神话装备效果2"
+      },
+      {
+        "key": 458488975,
+        "name": "DLC神话装备效果3"
+      },
+      {
+        "key": 458488976,
+        "name": "DLC神话装备效果3-1"
+      },
+      {
+        "key": 458488977,
+        "name": "DLC神话装备效果4"
+      },
+      {
+        "key": 458488978,
+        "name": "DLC神话装备效果4-1"
+      },
+      {
+        "key": 458488979,
+        "name": "加速成长"
+      }
+    ],
+    "Charator": [
+      {
+        "key": 99999,
+        "name": "测试角色",
+        "textKeys": {
+          "CharacterName": [
+            "8212e3c97b92dffd61f8fd3b06b71583"
+          ]
+        }
+      },
+      {
+        "key": 458487001,
+        "name": "棕熊靶子",
+        "textKeys": {
+          "CharacterName": [
+            "a696bcb0f95cd19d6b60de2072fe88b5"
+          ],
+          "CharacterDes": [
+            "4c695f3ff572278cdf58f8de994e802f"
+          ]
+        }
+      },
+      {
+        "key": 458488000,
+        "name": "计时人",
+        "textKeys": {
+          "CharacterName": [
+            "e96749d46a2d658c03c13ea7e149f7cf"
+          ]
+        }
+      },
+      {
+        "key": 458488001,
+        "name": "伊墨尔",
+        "textKeys": {
+          "CharacterName": [
+            "d92e3520aaef38c062aecc0d83a84e8e"
+          ]
+        }
+      },
+      {
+        "key": 458489001,
+        "name": "塔维尔",
+        "textKeys": {
+          "CharacterName": [
+            "ce4c3af978771a509cc577b713a6ca79"
+          ]
+        }
+      },
+      {
+        "key": 458489002,
+        "name": "亚南",
+        "textKeys": {
+          "CharacterName": [
+            "39e5f5cfc14a2cb850a536ddd300c3c2"
+          ],
+          "CharacterDes": [
+            "d06fac7e7bb626e4f65b6d6feab785a9"
+          ]
+        }
+      },
+      {
+        "key": 458489003,
+        "name": "亚弗戈蒙",
+        "textKeys": {
+          "CharacterName": [
+            "fe6836b1c2977af4729b5ad5a7298921"
+          ]
+        }
+      },
+      {
+        "key": 458489004,
+        "name": "车",
+        "textKeys": {
+          "CharacterName": [
+            "3102e8981c2bec8b1f0f1a353f5bc274"
+          ]
+        }
+      },
+      {
+        "key": 458489005,
+        "name": "快乐木偶",
+        "textKeys": {
+          "CharacterName": [
+            "eaf70187eadefcbfc76641e6f8bdd5cb"
+          ]
+        }
+      },
+      {
+        "key": 458489006,
+        "name": "特里斯警长",
+        "textKeys": {
+          "CharacterName": [
+            "f005375eb71690f15b95c8eaecdb6f81"
+          ]
+        }
+      },
+      {
+        "key": 458489007,
+        "name": "随行警员",
+        "textKeys": {
+          "CharacterName": [
+            "a6d802ba58c24f7f35574893f8397167"
+          ]
+        }
+      },
+      {
+        "key": 458489008,
+        "name": "解说员",
+        "textKeys": {
+          "CharacterName": [
+            "4ac435016f8d4b00e76d4cc4c3cb6a4f"
+          ]
+        }
+      },
+      {
+        "key": 458489009,
+        "name": "塞克瑞夫",
+        "textKeys": {
+          "CharacterName": [
+            "9060b35050b78d4798b9f99a28d9e250"
+          ]
+        }
+      },
+      {
+        "key": 458489010,
+        "name": "医护人员",
+        "textKeys": {
+          "CharacterName": [
+            "90ee9d6dbd3264d63ae8535dcbac1040"
+          ]
+        }
+      },
+      {
+        "key": 458489011,
+        "name": "艾咪",
+        "textKeys": {
+          "CharacterName": [
+            "5eb256dad24cb312be5836b0898caea0"
+          ]
+        }
+      },
+      {
+        "key": 458489012,
+        "name": "卡尔·古斯塔夫",
+        "textKeys": {
+          "CharacterName": [
+            "28d35002c868dd018960538da41edf3a"
+          ]
+        }
+      },
+      {
+        "key": 458489013,
+        "name": "闯祸的学生",
+        "textKeys": {
+          "CharacterName": [
+            "f2db777663ae01cb4b44356b694cdeb9"
+          ]
+        }
+      },
+      {
+        "key": 458489014,
+        "name": "奈亚拉托提普",
+        "textKeys": {
+          "CharacterName": [
+            "5e25f106ab4cf6ca3e42e5063a414e07"
+          ]
+        }
+      },
+      {
+        "key": 458489015,
+        "name": "护工",
+        "textKeys": {
+          "CharacterName": [
+            "f8de90cc288c120647df8dde08e82b53"
+          ]
+        }
+      },
+      {
+        "key": 458489016,
+        "name": "塞克瑞夫",
+        "textKeys": {
+          "CharacterName": [
+            "9060b35050b78d4798b9f99a28d9e250"
+          ]
+        }
+      },
+      {
+        "key": 458489017,
+        "name": "弹吉他的少女",
+        "textKeys": {
+          "CharacterName": [
+            "0d35a01c1cec427d21d1f8f94faade77"
+          ]
+        }
+      },
+      {
+        "key": 458489018,
+        "name": "薇尔莉特",
+        "textKeys": {
+          "CharacterName": [
+            "935b7719efcd78d23f2da161d323b5d6"
+          ]
+        }
+      },
+      {
+        "key": 458489019,
+        "name": "默罕默德",
+        "textKeys": {
+          "CharacterName": [
+            "3faa7b67244fc09ae51e1836ad72b572"
+          ]
+        }
+      },
+      {
+        "key": 458489020,
+        "name": "法医",
+        "textKeys": {
+          "CharacterName": [
+            "79f82387cecb9d44fce1f093652150da"
+          ]
+        }
+      },
+      {
+        "key": 458489021,
+        "name": "普兰提",
+        "textKeys": {
+          "CharacterName": [
+            "d9cb2fa753d639ec2e67529fcfa5ec30"
+          ]
+        }
+      },
+      {
+        "key": 458489022,
+        "name": "赞托斯",
+        "textKeys": {
+          "CharacterName": [
+            "b0f966e4a7c4ba5f8c772f5d8fce8355"
+          ]
+        }
+      },
+      {
+        "key": 458489023,
+        "name": "索菲娅",
+        "textKeys": {
+          "CharacterName": [
+            "8a10996567d6d67873da40da3ca33921"
+          ]
+        }
+      },
+      {
+        "key": 458489024,
+        "name": "猫猫",
+        "textKeys": {
+          "CharacterName": [
+            "61b4ca939c1ffb211d3e5ef04188bad0"
+          ]
+        }
+      },
+      {
+        "key": 458489025,
+        "name": "车-过去",
+        "textKeys": {
+          "CharacterName": [
+            "7c3edbe801a684f8ca6f54da7056cdb5"
+          ]
+        }
+      },
+      {
+        "key": 458489026,
+        "name": "靶子-慢速",
+        "textKeys": {
+          "CharacterName": [
+            "8d4bf4b9fd27e86378ea746c31bfc482"
+          ]
+        }
+      },
+      {
+        "key": 458489027,
+        "name": "外卖员",
+        "textKeys": {
+          "CharacterName": [
+            "dd368d7d4c5e89491fbdd2cf3736fea7"
+          ]
+        }
+      },
+      {
+        "key": 458489028,
+        "name": "医院的青年",
+        "textKeys": {
+          "CharacterName": [
+            "6d64513949f08f63aee6a3a8bc699264"
+          ]
+        }
+      },
+      {
+        "key": 458489029,
+        "name": "医院的女路人",
+        "textKeys": {
+          "CharacterName": [
+            "5ff855b8b0cfdcfc564bb0dc269f2dbb"
+          ]
+        }
+      },
+      {
+        "key": 458489030,
+        "name": "医院的路人",
+        "textKeys": {
+          "CharacterName": [
+            "146e711e812337586c5427452ad3aa22"
+          ]
+        }
+      },
+      {
+        "key": 458489031,
+        "name": "医院的少年",
+        "textKeys": {
+          "CharacterName": [
+            "636b02de598ba3f4b09125e1c396877e"
+          ]
+        }
+      },
+      {
+        "key": 458489032,
+        "name": "索拉默",
+        "textKeys": {
+          "CharacterName": [
+            "63c0717c52279ba851f0105f81858db7"
+          ]
+        }
+      },
+      {
+        "key": 458489033,
+        "name": "墓园守墓人",
+        "textKeys": {
+          "CharacterName": [
+            "7d8471e2dfda68efe3da557a3eae1f45"
+          ]
+        }
+      },
+      {
+        "key": 458489034,
+        "name": "餐厅服务员",
+        "textKeys": {
+          "CharacterName": [
+            "f70bd5097025290cbf83058240927e1b"
+          ]
+        }
+      },
+      {
+        "key": 458489035,
+        "name": "餐厅服务员",
+        "textKeys": {
+          "CharacterName": [
+            "f70bd5097025290cbf83058240927e1b"
+          ]
+        }
+      },
+      {
+        "key": 458489036,
+        "name": "医院保安",
+        "textKeys": {
+          "CharacterName": [
+            "9049fae72eb6559faf5caaabe887a40b"
+          ]
+        }
+      },
+      {
+        "key": 458489037,
+        "name": "血怪",
+        "textKeys": {
+          "CharacterName": [
+            "7431ff163ac4af3c7ccc4cfaff37cf41"
+          ]
+        }
+      },
+      {
+        "key": 458489038,
+        "name": "受伤的保安",
+        "textKeys": {
+          "CharacterName": [
+            "933101acc41b6db8de0590541b923c8e"
+          ]
+        }
+      },
+      {
+        "key": 458489039,
+        "name": "斯托莱克",
+        "textKeys": {
+          "CharacterName": [
+            "781b8337b84ea83f772fba4c5e16e66f"
+          ]
+        }
+      },
+      {
+        "key": 458489040,
+        "name": "冰淇淋店老板",
+        "textKeys": {
+          "CharacterName": [
+            "1e2e30fa8fb0d90490a2c41ea5e111ab"
+          ]
+        }
+      },
+      {
+        "key": 458489041,
+        "name": "路边花摊老板",
+        "textKeys": {
+          "CharacterName": [
+            "90861154641c4f4948b6d053bd716624"
+          ]
+        }
+      },
+      {
+        "key": 458489042,
+        "name": "沃克（过路人）",
+        "textKeys": {
+          "CharacterName": [
+            "6fc2fbae8cb31631cff74725c3a96281"
+          ]
+        }
+      },
+      {
+        "key": 458489043,
+        "name": "梅林（过路人）",
+        "textKeys": {
+          "CharacterName": [
+            "c89b3027b88c5cdbc884b33f25906c92"
+          ]
+        }
+      },
+      {
+        "key": 458489044,
+        "name": "管家（过路人）",
+        "textKeys": {
+          "CharacterName": [
+            "2f581f92c94643e8e6db55a77997fff6"
+          ]
+        }
+      },
+      {
+        "key": 458489045,
+        "name": "布鲁诺（过路人）",
+        "textKeys": {
+          "CharacterName": [
+            "106d603e1a2a75876739db39f6131c90"
+          ]
+        }
+      },
+      {
+        "key": 458489046,
+        "name": "子弹-下",
+        "textKeys": {
+          "CharacterName": [
+            "91f57acb8f8e95ee1d5c473a065e3acb"
+          ]
+        }
+      },
+      {
+        "key": 458489047,
+        "name": "修理师傅",
+        "textKeys": {
+          "CharacterName": [
+            "ca1823a5cc63f4dccc192825421a4c22"
+          ]
+        }
+      },
+      {
+        "key": 458489048,
+        "name": "格里菲斯",
+        "textKeys": {
+          "CharacterName": [
+            "6ae9b79e6aabb3baa0750b624e62538d"
+          ]
+        }
+      },
+      {
+        "key": 458489049,
+        "name": "石头堆",
+        "textKeys": {
+          "CharacterName": [
+            "90c1bc86518e21073c7d3a2ca2057887"
+          ]
+        }
+      },
+      {
+        "key": 458489050,
+        "name": "医师",
+        "textKeys": {
+          "CharacterName": [
+            "537a83778faadc4c8b0bd4a6c2b110d6"
+          ]
+        }
+      },
+      {
+        "key": 458489051,
+        "name": "死去的外卖员",
+        "textKeys": {
+          "CharacterName": [
+            "898ae6290e05180f0818fd92eac7a78b"
+          ]
+        }
+      },
+      {
+        "key": 458489052,
+        "name": "索拉默",
+        "textKeys": {
+          "CharacterName": [
+            "63c0717c52279ba851f0105f81858db7"
+          ]
+        }
+      },
+      {
+        "key": 458489053,
+        "name": "女孩",
+        "textKeys": {
+          "CharacterName": [
+            "080f27856830928baa9c4b3444b0c7f6"
+          ]
+        }
+      },
+      {
+        "key": 458489054,
+        "name": "车辆",
+        "textKeys": {
+          "CharacterName": [
+            "4b56cceb621277f49d1b04ccdb4fc159"
+          ]
+        }
+      },
+      {
+        "key": 458489055,
+        "name": "子弹-左",
+        "textKeys": {
+          "CharacterName": [
+            "6c9d6d89e0f5034e8f1005ef9bb7af19"
+          ]
+        }
+      },
+      {
+        "key": 458489056,
+        "name": "子弹-右",
+        "textKeys": {
+          "CharacterName": [
+            "239b87d9c761aa75b45b86b03eaf5903"
+          ]
+        }
+      },
+      {
+        "key": 458489057,
+        "name": "霍维尔",
+        "textKeys": {
+          "CharacterName": [
+            "862d9ccffdc6589bcaac89432f6f1f75"
+          ]
+        }
+      },
+      {
+        "key": 458489058,
+        "name": "卡尔·古斯塔夫",
+        "textKeys": {
+          "CharacterName": [
+            "28d35002c868dd018960538da41edf3a"
+          ]
+        }
+      },
+      {
+        "key": 458489059,
+        "name": "亚南？",
+        "textKeys": {
+          "CharacterName": [
+            "6c27023adefb2e843d8eb83a2baa0b45"
+          ]
+        }
+      },
+      {
+        "key": 458489101,
+        "name": "幼体",
+        "textKeys": {
+          "CharacterName": [
+            "656be69141d78cb3c5cef61c5ddd3a61"
+          ]
+        }
+      },
+      {
+        "key": 458489102,
+        "name": "中体",
+        "textKeys": {
+          "CharacterName": [
+            "a578886f43a95689c13325de280ba5e5"
+          ],
+          "CharacterDes": [
+            "367dca635418142b619784ce59e4881d"
+          ]
+        }
+      },
+      {
+        "key": 458489103,
+        "name": "成体",
+        "textKeys": {
+          "CharacterName": [
+            "69c8cb90415a36feb274973a8a64adac"
+          ]
+        }
+      },
+      {
+        "key": 458489104,
+        "name": "迷惘",
+        "textKeys": {
+          "CharacterName": [
+            "2f6a6b2fdbc6517189443c4d2dc59df6"
+          ],
+          "CharacterDes": [
+            "fc65b2872db6b8daf238ba60421c8bf2"
+          ]
+        }
+      },
+      {
+        "key": 458489105,
+        "name": "幼体",
+        "textKeys": {
+          "CharacterName": [
+            "656be69141d78cb3c5cef61c5ddd3a61"
+          ]
+        }
+      },
+      {
+        "key": 458489106,
+        "name": "成体-ces",
+        "textKeys": {
+          "CharacterName": [
+            "cdbe854e85cd0888c8b7c6e3ec3a9015"
+          ]
+        }
+      },
+      {
+        "key": 458489107,
+        "name": "苦痛",
+        "textKeys": {
+          "CharacterName": [
+            "059e4af1074ae35fa6b24b1b94ffdd38"
+          ],
+          "CharacterDes": [
+            "6a1bb41ddb82c510a79647c5cf401bf4"
+          ]
+        }
+      },
+      {
+        "key": 458489108,
+        "name": "黑色蠕虫",
+        "textKeys": {
+          "CharacterName": [
+            "970f811dfd566818d2ca9d04fb078933"
+          ]
+        }
+      },
+      {
+        "key": 458489109,
+        "name": "黑色蠕虫",
+        "textKeys": {
+          "CharacterName": [
+            "970f811dfd566818d2ca9d04fb078933"
+          ]
+        }
+      },
+      {
+        "key": 458489110,
+        "name": "黑色蠕虫",
+        "textKeys": {
+          "CharacterName": [
+            "970f811dfd566818d2ca9d04fb078933"
+          ]
+        }
+      },
+      {
+        "key": 458489111,
+        "name": "【代行人】",
+        "textKeys": {
+          "CharacterName": [
+            "8beee6ba73df0d764185eaed764dc10f"
+          ]
+        }
+      }
+    ],
+    "ExploreInitiativeSkill": [
+      {
+        "key": 458487997,
+        "name": "关闭主观缓时"
+      },
+      {
+        "key": 458487998,
+        "name": "主观缓时"
+      },
+      {
+        "key": 458487999,
+        "name": "朝右边开火"
+      },
+      {
+        "key": 458488001,
+        "name": "使用怀表"
+      },
+      {
+        "key": 458488002,
+        "name": "开火！"
+      },
+      {
+        "key": 458488003,
+        "name": "开枪！"
+      }
+    ],
+    "ExtraAnim": [
+      {
+        "key": "Bloody eyes",
+        "actions": [
+          "bloody eyes"
+        ]
+      },
+      {
+        "key": "church_bloodpool_wave",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "回家大路",
+        "actions": [
+          "回家大路"
+        ]
+      },
+      {
+        "key": "街道闪光",
+        "actions": [
+          "街道闪光"
+        ]
+      },
+      {
+        "key": "诡异的画像",
+        "actions": [
+          "诡异的画像"
+        ]
+      },
+      {
+        "key": "追捕路上",
+        "actions": [
+          "追捕路上"
+        ]
+      }
+    ],
+    "Item": [
+      {
+        "key": 458488001,
+        "name": "紫水晶",
+        "itemType": 1
+      },
+      {
+        "key": 458488002,
+        "name": "黄水晶",
+        "itemType": 1
+      },
+      {
+        "key": 458488003,
+        "name": "猩红血钻",
+        "itemType": 1
+      },
+      {
+        "key": 458488005,
+        "name": "一小袋钱",
+        "itemType": 1
+      },
+      {
+        "key": 458488101,
+        "name": "万能钥匙",
+        "itemType": 1
+      },
+      {
+        "key": 458488103,
+        "name": "解毒剂",
+        "itemType": 1
+      },
+      {
+        "key": 458488104,
+        "name": "绷带",
+        "itemType": 1
+      },
+      {
+        "key": 458488105,
+        "name": "铁镐",
+        "itemType": 1
+      },
+      {
+        "key": 458488107,
+        "name": "手枪",
+        "itemType": 2
+      },
+      {
+        "key": 458488108,
+        "name": "左轮手枪",
+        "itemType": 2
+      },
+      {
+        "key": 458488109,
+        "name": "破浪",
+        "itemType": 2
+      },
+      {
+        "key": 458489000,
+        "name": "靛蓝怀表",
+        "itemType": 1
+      },
+      {
+        "key": 458489001,
+        "name": "木制十字架",
+        "itemType": 1
+      },
+      {
+        "key": 458489002,
+        "name": "紫罗兰花",
+        "itemType": 1
+      },
+      {
+        "key": 458489003,
+        "name": "蓝色蠕虫",
+        "itemType": 1
+      },
+      {
+        "key": 458489004,
+        "name": "“洋菩萨”",
+        "itemType": 3
+      },
+      {
+        "key": 458489005,
+        "name": "手枪",
+        "itemType": 2
+      },
+      {
+        "key": 458489006,
+        "name": "《梦的解析》",
+        "itemType": 1
+      },
+      {
+        "key": 458489007,
+        "name": "材料箱",
+        "itemType": 1
+      },
+      {
+        "key": 458489008,
+        "name": "《波洛探案集》",
+        "itemType": 3
+      },
+      {
+        "key": 458489009,
+        "name": "《灯塔守望人》",
+        "itemType": 3
+      },
+      {
+        "key": 458489010,
+        "name": "《敦威治恐怖事件》",
+        "itemType": 3
+      },
+      {
+        "key": 458489011,
+        "name": "《人》",
+        "itemType": 3
+      },
+      {
+        "key": 458489012,
+        "name": "《前额叶手术发展史》",
+        "itemType": 3
+      },
+      {
+        "key": 458489013,
+        "name": "《厨房烹饪指南》",
+        "itemType": 3
+      },
+      {
+        "key": 458489014,
+        "name": "《犯罪人论》",
+        "itemType": 3
+      },
+      {
+        "key": 458489015,
+        "name": "宁神香",
+        "itemType": 1
+      },
+      {
+        "key": 458489016,
+        "name": "薇尔莉特的名片",
+        "itemType": 1
+      },
+      {
+        "key": 458489017,
+        "name": "血袋",
+        "itemType": 1
+      },
+      {
+        "key": 458489018,
+        "name": "康力龙",
+        "itemType": 1
+      },
+      {
+        "key": 458489019,
+        "name": "肾上腺素注射剂",
+        "itemType": 1
+      },
+      {
+        "key": 458489020,
+        "name": "金色饰品",
+        "itemType": 3
+      },
+      {
+        "key": 458489021,
+        "name": "射钉枪",
+        "itemType": 2
+      },
+      {
+        "key": 458489022,
+        "name": "橙子味汽水",
+        "itemType": 1
+      },
+      {
+        "key": 458489023,
+        "name": "可乐",
+        "itemType": 1
+      },
+      {
+        "key": 458489024,
+        "name": "微末之花",
+        "itemType": 3
+      },
+      {
+        "key": 458489025,
+        "name": "逗猫棒",
+        "itemType": 1
+      },
+      {
+        "key": 458489026,
+        "name": "星型巧克力",
+        "itemType": 1
+      },
+      {
+        "key": 458489027,
+        "name": "教派徽章",
+        "itemType": 3
+      },
+      {
+        "key": 458489028,
+        "name": "匕首",
+        "itemType": 2
+      },
+      {
+        "key": 458489029,
+        "name": "制服",
+        "itemType": 3
+      },
+      {
+        "key": 458489031,
+        "name": "档案室身份卡",
+        "itemType": 1
+      },
+      {
+        "key": 458489032,
+        "name": "残破的档案",
+        "itemType": 1
+      },
+      {
+        "key": 458489033,
+        "name": "病例档案",
+        "itemType": 1
+      },
+      {
+        "key": 458489034,
+        "name": "住院与缴费档案",
+        "itemType": 1
+      },
+      {
+        "key": 458489035,
+        "name": "病理检查档案",
+        "itemType": 1
+      },
+      {
+        "key": 458489036,
+        "name": "蛛网",
+        "itemType": 1
+      },
+      {
+        "key": 458489037,
+        "name": "烤羊腿",
+        "itemType": 1
+      },
+      {
+        "key": 458489038,
+        "name": "长款黑色大衣",
+        "itemType": 3
+      },
+      {
+        "key": 458489040,
+        "name": "奥氮平片",
+        "itemType": 1
+      },
+      {
+        "key": 458489041,
+        "name": "黑色污泥",
+        "itemType": 1
+      },
+      {
+        "key": 458489042,
+        "name": "冰淇淋",
+        "itemType": 1
+      },
+      {
+        "key": 458489043,
+        "name": "梯子",
+        "itemType": 1
+      },
+      {
+        "key": 458489044,
+        "name": "肉",
+        "itemType": 1
+      },
+      {
+        "key": 458489045,
+        "name": "手术刀",
+        "itemType": 2
+      },
+      {
+        "key": 458489046,
+        "name": "显影尘",
+        "itemType": 1
+      },
+      {
+        "key": 458489047,
+        "name": "倦怠符文",
+        "itemType": 1
+      },
+      {
+        "key": 458489048,
+        "name": "腐蚀团簇",
+        "itemType": 3
+      },
+      {
+        "key": 458489049,
+        "name": "瞳杖",
+        "itemType": 3
+      },
+      {
+        "key": 458489050,
+        "name": "小罗盘",
+        "itemType": 3
+      },
+      {
+        "key": 458489051,
+        "name": "手枪",
+        "itemType": 2
+      },
+      {
+        "key": 458489052,
+        "name": "手稿与古籍",
+        "itemType": 3
+      },
+      {
+        "key": 458489053,
+        "name": "黑牙",
+        "itemType": 2
+      },
+      {
+        "key": 458489054,
+        "name": "罗索夫·托尔的钥匙",
+        "itemType": 1
+      },
+      {
+        "key": 458489055,
+        "name": "熏香蜡烛",
+        "itemType": 3
+      }
+    ],
+    "MonsterBattleSkill": [
+      {
+        "key": 9008,
+        "name": "撕咬"
+      },
+      {
+        "key": 45848900,
+        "name": "殴打"
+      },
+      {
+        "key": 458488900,
+        "name": "洞悉"
+      },
+      {
+        "key": 458488901,
+        "name": "成长"
+      },
+      {
+        "key": 458488902,
+        "name": "回忆"
+      },
+      {
+        "key": 458488903,
+        "name": "成长"
+      },
+      {
+        "key": 458488904,
+        "name": "展示"
+      },
+      {
+        "key": 458488905,
+        "name": "触碰"
+      },
+      {
+        "key": 458488906,
+        "name": "迷惘之灾"
+      },
+      {
+        "key": 458488907,
+        "name": "观察"
+      },
+      {
+        "key": 458488908,
+        "name": "祸乱"
+      },
+      {
+        "key": 458488909,
+        "name": "奋力挥击"
+      },
+      {
+        "key": 458488910,
+        "name": "撕离血肉"
+      },
+      {
+        "key": 458488911,
+        "name": "穿膛刺骨"
+      },
+      {
+        "key": 458488912,
+        "name": "焰矢"
+      },
+      {
+        "key": 458488913,
+        "name": "炽链"
+      },
+      {
+        "key": 458488914,
+        "name": "贪婪吮吸"
+      },
+      {
+        "key": 458488915,
+        "name": "潜藏之息"
+      },
+      {
+        "key": 458488916,
+        "name": "巨噬黑影"
+      }
+    ],
+    "MythicalItem": [
+      {
+        "key": 458488900,
+        "name": "微末之花"
+      }
+    ],
+    "PartnerData": [
+      {
+        "key": 458489006,
+        "name": "特里斯"
+      },
+      {
+        "key": 458489018,
+        "name": "薇尔莉特"
+      }
+    ],
+    "RoleModel": [
+      {
+        "key": "【苦痛】",
+        "name": "怪物发声_02",
+        "actions": [
+          "idle",
+          "move"
+        ]
+      },
+      {
+        "key": "【迷惘】",
+        "actions": [
+          "idle",
+          "anim_1",
+          "anim_2"
+        ]
+      },
+      {
+        "key": "中体",
+        "actions": [
+          "idle",
+          "anim_1"
+        ]
+      },
+      {
+        "key": "亚弗戈蒙",
+        "name": "亚弗戈蒙",
+        "actions": [
+          "idle",
+          "attack",
+          "anim_1",
+          "anim_2",
+          "move"
+        ],
+        "portrait": "icon_head_yafugemeng_default"
+      },
+      {
+        "key": "代行人",
+        "name": "代行人",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "伊墨尔",
+        "name": "伊墨尔",
+        "actions": [
+          "idle",
+          "run",
+          "move"
+        ]
+      },
+      {
+        "key": "医院保安",
+        "name": "安保人员",
+        "actions": [
+          "idle",
+          "death",
+          "move"
+        ]
+      },
+      {
+        "key": "医院的女孩",
+        "name": "医院女声-01",
+        "actions": [
+          "idle",
+          "move"
+        ],
+        "portrait": "t-1-正常"
+      },
+      {
+        "key": "医院血怪",
+        "name": "怪物发音_01",
+        "actions": [
+          "idle",
+          "move"
+        ]
+      },
+      {
+        "key": "卡尔·古斯塔夫",
+        "name": "卡尔老师",
+        "actions": [
+          "idle",
+          "sp_idle",
+          "anim_0",
+          "anim_1",
+          "anim_3"
+        ],
+        "portrait": "icon_head_carl_default"
+      },
+      {
+        "key": "卡尔·古斯塔夫2",
+        "name": "卡尔老师",
+        "actions": [
+          "idle"
+        ],
+        "portrait": "icon_head_carl_default"
+      },
+      {
+        "key": "塞克瑞夫",
+        "name": "塞克瑞夫",
+        "actions": [
+          "idle",
+          "move",
+          "death"
+        ],
+        "portrait": "塞克瑞夫"
+      },
+      {
+        "key": "奇异物质-梦的解析",
+        "name": "成年亚南",
+        "actions": [
+          "idle"
+        ],
+        "portrait": "detective_portrait"
+      },
+      {
+        "key": "子弹-下",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "子弹-右",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "子弹-右边",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "子弹-左",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "子弹-左边",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "展览馆受害人",
+        "name": "马塞尔",
+        "actions": [
+          "idle",
+          "move",
+          "death"
+        ]
+      },
+      {
+        "key": "布鲁诺（过路人）",
+        "name": "布鲁诺",
+        "actions": [
+          "idle",
+          "move",
+          "death",
+          "sleep"
+        ],
+        "portrait": "icon_head_bulunuo_diff_01"
+      },
+      {
+        "key": "幼体",
+        "actions": [
+          "idle",
+          "move",
+          "anim_1"
+        ]
+      },
+      {
+        "key": "快乐木偶",
+        "name": "马塞尔",
+        "actions": [
+          "idle",
+          "move",
+          "run"
+        ]
+      },
+      {
+        "key": "成体",
+        "actions": [
+          "idle",
+          "anim_1"
+        ]
+      },
+      {
+        "key": "斯托莱克",
+        "name": "年轻男声_01",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "格里菲斯",
+        "name": "老年男声_01",
+        "actions": [
+          "idle",
+          "death"
+        ]
+      },
+      {
+        "key": "梅林（过路人）",
+        "name": "梅漓",
+        "actions": [
+          "idle",
+          "move",
+          "anim_0",
+          "anim_1",
+          "death"
+        ],
+        "portrait": "icon_head_meili_default"
+      },
+      {
+        "key": "死去的外卖员",
+        "actions": [
+          "death",
+          "idle"
+        ]
+      },
+      {
+        "key": "沃克（过路人）",
+        "name": "沃克",
+        "actions": [
+          "idle",
+          "death",
+          "anim_0",
+          "move"
+        ],
+        "portrait": "icon_head_walker_default"
+      },
+      {
+        "key": "灯塔守岸人",
+        "name": "老年男声_03",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "特里斯警长",
+        "name": "特里斯警长",
+        "actions": [
+          "idle",
+          "move",
+          "death"
+        ],
+        "portrait": "特里斯"
+      },
+      {
+        "key": "石头堆",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "管家（过路人）",
+        "name": "管家艾丝",
+        "actions": [
+          "idle",
+          "move"
+        ],
+        "portrait": "icon_head_aisi_default"
+      },
+      {
+        "key": "索托斯",
+        "name": "索托斯",
+        "actions": [
+          "anim_0",
+          "anim_2",
+          "anim_1",
+          "anim_3",
+          "anim_4",
+          "move",
+          "idle"
+        ],
+        "portrait": "yog_head"
+      },
+      {
+        "key": "索拉默",
+        "name": "马塞尔",
+        "actions": [
+          "idle",
+          "sit",
+          "run",
+          "death"
+        ]
+      },
+      {
+        "key": "索拉默-2",
+        "actions": [
+          "sit",
+          "idle"
+        ]
+      },
+      {
+        "key": "索菲娅",
+        "name": "年轻女声_01",
+        "actions": [
+          "idle",
+          "walk",
+          "move",
+          "sit"
+        ]
+      },
+      {
+        "key": "艾咪-梦的解析",
+        "name": "艾咪",
+        "actions": [
+          "idle",
+          "sp_idle",
+          "anim_0",
+          "anim_1",
+          "walk",
+          "death"
+        ],
+        "portrait": "icon_head_aimi_default"
+      },
+      {
+        "key": "薇尔莉特",
+        "name": "薇尔莉特",
+        "actions": [
+          "idle",
+          "move",
+          "run",
+          "sit",
+          "sp_sit",
+          "death",
+          "sp_death"
+        ],
+        "portrait": "薇尔莉特-正常"
+      },
+      {
+        "key": "计时用人物",
+        "name": "成年亚南",
+        "actions": [
+          "run",
+          "anim_0",
+          "anim_1",
+          "idle",
+          "move",
+          "death"
+        ]
+      },
+      {
+        "key": "车-1",
+        "actions": [
+          "move",
+          "idle"
+        ]
+      },
+      {
+        "key": "车-2",
+        "actions": [
+          "idle",
+          "move"
+        ]
+      },
+      {
+        "key": "靶场警员",
+        "name": "老年男声_03",
+        "actions": [
+          "idle"
+        ]
+      },
+      {
+        "key": "靶子",
+        "actions": [
+          "idle",
+          "move"
+        ]
+      },
+      {
+        "key": "黑色的虫子",
+        "actions": [
+          "idle",
+          "move"
+        ]
+      },
+      {
+        "key": "默罕默德",
+        "name": "帕德里奇",
+        "actions": [
+          "idle",
+          "move",
+          "death"
+        ]
+      }
+    ],
+    "SceneTemplate": [
+      {
+        "key": "KSDLDHSJNH_JCJWJ",
+        "name": "卡镇_警察局外景",
+        "templateId": 7000
+      },
+      {
+        "key": "KSDLDHSJNH_JJSXS",
+        "name": "卡镇_警局审讯室",
+        "templateId": 7000
+      },
+      {
+        "key": "KSDLDHSJNH_JTZLLD",
+        "name": "卡镇_教堂钟楼楼顶",
+        "templateId": 7000
+      },
+      {
+        "key": "KSDLDHSJNH_XNWD",
+        "name": "卡镇_虚拟维度",
+        "templateId": 7000
+      },
+      {
+        "key": "MWGYZ_LSGF",
+        "name": "万物_历史夹缝",
+        "templateId": 1000
+      },
+      {
+        "key": "MWGYZ_ZSKJ",
+        "name": "万物_主神空间",
+        "templateId": 1000
+      },
+      {
+        "key": "TKDNT_NT_Light1",
+        "name": "天空_内庭_光照1",
+        "templateId": 3000
+      },
+      {
+        "key": "【我】",
+        "templateId": 0
+      },
+      {
+        "key": "主人公家门口",
+        "name": "主人公家门口",
+        "templateId": 0
+      },
+      {
+        "key": "乡间小路-行驶",
+        "name": "乡间小路-行驶",
+        "templateId": 1000
+      },
+      {
+        "key": "停尸间",
+        "name": "停尸间",
+        "templateId": 7000
+      },
+      {
+        "key": "医院后外墙",
+        "templateId": 0
+      },
+      {
+        "key": "医院大厅",
+        "name": "医院大厅",
+        "templateId": 7000
+      },
+      {
+        "key": "医院大厅-夜晚",
+        "name": "医院大厅-夜晚",
+        "templateId": 7000
+      },
+      {
+        "key": "医院档案库",
+        "name": "医院档案库",
+        "templateId": 0
+      },
+      {
+        "key": "博物馆1",
+        "name": "博物馆1",
+        "templateId": 3000
+      },
+      {
+        "key": "博物馆1-远古",
+        "name": "博物馆1-远古",
+        "templateId": 3000
+      },
+      {
+        "key": "墓园内部",
+        "name": "墓园内部",
+        "templateId": 3000
+      },
+      {
+        "key": "墓园内部-夜晚光照",
+        "name": "墓园内部-夜晚光照",
+        "templateId": 3000
+      },
+      {
+        "key": "墓园前大门",
+        "name": "墓园前大门",
+        "templateId": 3000
+      },
+      {
+        "key": "家里",
+        "name": "家里",
+        "templateId": 1000
+      },
+      {
+        "key": "展览馆-案发现场",
+        "name": "展览馆-案发现场",
+        "templateId": 7000
+      },
+      {
+        "key": "展览馆-案发现场-远古",
+        "name": "展览馆-案发现场-远古",
+        "templateId": 7000
+      },
+      {
+        "key": "悬崖峭壁",
+        "templateId": 0
+      },
+      {
+        "key": "收监室",
+        "templateId": 0
+      },
+      {
+        "key": "教堂",
+        "name": "教堂",
+        "templateId": 2000
+      },
+      {
+        "key": "教堂外",
+        "name": "教堂外",
+        "templateId": 7000
+      },
+      {
+        "key": "新程-地图",
+        "name": "新程-地图",
+        "templateId": 7000
+      },
+      {
+        "key": "旧梦-卡尔书房",
+        "name": "旧梦-卡尔书房",
+        "templateId": 1000
+      },
+      {
+        "key": "旧梦-学校大门",
+        "name": "旧梦-学校大门",
+        "templateId": 1000
+      },
+      {
+        "key": "旧梦-学校广场",
+        "templateId": 0
+      },
+      {
+        "key": "旧梦-破旧的房间",
+        "name": "旧梦-破旧的房间",
+        "templateId": 0
+      },
+      {
+        "key": "旧梦-靶场",
+        "name": "旧梦-靶场",
+        "templateId": 0
+      },
+      {
+        "key": "旧梦_图书馆一楼",
+        "name": "旧梦_图书馆一楼",
+        "templateId": 1000
+      },
+      {
+        "key": "旧梦_图书馆二楼",
+        "name": "旧梦_图书馆二楼",
+        "templateId": 1000
+      },
+      {
+        "key": "案发现场-乡间小路",
+        "name": "案发现场-乡间小路",
+        "templateId": 1000
+      },
+      {
+        "key": "案发现场-乡间小路-过去",
+        "name": "案发现场-乡间小路-过去",
+        "templateId": 1000
+      },
+      {
+        "key": "梦的解析-隧道",
+        "templateId": 0
+      },
+      {
+        "key": "沙滩",
+        "templateId": 0
+      },
+      {
+        "key": "海岸溶洞",
+        "name": "海岸溶洞",
+        "templateId": 0
+      },
+      {
+        "key": "海岸线",
+        "name": "海岸线",
+        "templateId": 0
+      },
+      {
+        "key": "海岸线-涨潮",
+        "name": "海岸线-涨潮",
+        "templateId": 0
+      },
+      {
+        "key": "灯塔-亮灯",
+        "name": "灯塔-亮灯",
+        "templateId": 7000
+      },
+      {
+        "key": "灯塔-无光",
+        "name": "灯塔-无光",
+        "templateId": 7000
+      },
+      {
+        "key": "灯塔_菲涅尔透镜",
+        "name": "灯塔_菲涅尔透镜",
+        "templateId": 7000
+      },
+      {
+        "key": "灯塔底端",
+        "name": "灯塔底端",
+        "templateId": 0
+      },
+      {
+        "key": "灯塔顶端",
+        "name": "灯塔顶端",
+        "templateId": 0
+      },
+      {
+        "key": "破旧工厂",
+        "name": "破旧工厂",
+        "templateId": 0
+      },
+      {
+        "key": "破旧的工厂—隐秘的房间",
+        "name": "破旧的工厂—隐秘的房间",
+        "templateId": 0
+      },
+      {
+        "key": "紫罗兰花圃",
+        "name": "紫罗兰花圃",
+        "templateId": 0
+      },
+      {
+        "key": "结束追捕的街上",
+        "name": "结束追捕的街上",
+        "templateId": 0
+      },
+      {
+        "key": "老托尔的办公室",
+        "name": "老托尔的办公室",
+        "templateId": 0
+      },
+      {
+        "key": "花圃前",
+        "name": "花圃前",
+        "templateId": 0
+      },
+      {
+        "key": "苏依修斯港口",
+        "templateId": 0
+      },
+      {
+        "key": "薇尔莉特诊所",
+        "name": "薇尔莉特诊所",
+        "templateId": 3000
+      },
+      {
+        "key": "薇尔莉特诊所地下室",
+        "name": "薇尔莉特诊所地下室",
+        "templateId": 7000
+      },
+      {
+        "key": "警局停车场",
+        "templateId": 0
+      },
+      {
+        "key": "警局大厅",
+        "name": "警局大厅",
+        "templateId": 7000
+      },
+      {
+        "key": "警局档案室",
+        "name": "警局档案室",
+        "templateId": 7000
+      },
+      {
+        "key": "警长办公室",
+        "name": "警长办公室",
+        "templateId": 7000
+      },
+      {
+        "key": "追捕路上",
+        "name": "追捕路上",
+        "templateId": 0
+      },
+      {
+        "key": "重症监护室",
+        "name": "重症监护室",
+        "templateId": 7000
+      },
+      {
+        "key": "餐厅",
+        "name": "餐厅",
+        "templateId": 0
+      },
+      {
+        "key": "餐厅储藏间",
+        "name": "餐厅储藏间",
+        "templateId": 0
+      }
+    ],
+    "Speaker": [
+      {
+        "key": "代行人"
+      },
+      {
+        "key": "伊墨尔"
+      },
+      {
+        "key": "医院女声-01"
+      },
+      {
+        "key": "塞克瑞夫"
+      },
+      {
+        "key": "特里斯警长"
+      },
+      {
+        "key": "薇尔莉特"
+      }
+    ],
+    "Trait": [
+      {
+        "key": 458488001,
+        "name": "凌于时空之上"
+      },
+      {
+        "key": 458488002,
+        "name": "教团成员"
+      },
+      {
+        "key": 458488003,
+        "name": "严重创伤"
+      },
+      {
+        "key": 458488004,
+        "name": "虫类研究"
+      },
+      {
+        "key": 458488005,
+        "name": "锁定弱点"
+      },
+      {
+        "key": 458488006,
+        "name": "紫罗兰之梦"
+      }
+    ]
+  },
+  "resources": {
+    "1": {
+      "registrations": 2,
+      "keys": [
+        "剪辑版somethingwicked",
+        "梦的解析master"
+      ]
+    },
+    "2": {
+      "registrations": 32,
+      "keys": [
+        "SFX-瞬发恐怖1",
+        "凋亡赠礼笑声",
+        "医院心电图",
+        "售货机-硬币",
+        "喘气声",
+        "大声喘气",
+        "开关门声",
+        "心跳",
+        "急促脚步声",
+        "手机铃声",
+        "指针走动声",
+        "撞击-玻璃碎裂声",
+        "敲门声",
+        "斧头劈砍",
+        "暗黑地牢—教堂触门",
+        "水声",
+        "浇水",
+        "烟雾",
+        "爬梯声",
+        "猫叫",
+        "电流噼啪",
+        "男性脚步声",
+        "相机快门",
+        "相机拍照",
+        "石门开关声",
+        "聚光灯音响",
+        "血腥晚宴",
+        "跳闸声",
+        "车祸撞击",
+        "车门关闭",
+        "铲子挖土",
+        "键盘打字声"
+      ]
+    },
+    "1001": {
+      "registrations": 17,
+      "keys": [
+        "t-1-正常",
+        "t-2-恐惧",
+        "yog_head闭眼",
+        "亚弗戈蒙-微笑",
+        "亚弗戈蒙-愤怒",
+        "亚弗戈蒙-阴险",
+        "亚弗戈蒙-阴险-2",
+        "塞克瑞夫",
+        "塞克瑞夫-阴险",
+        "特里斯",
+        "薇尔莉特-冷眼旁观",
+        "薇尔莉特-可怕的微笑",
+        "薇尔莉特-头破血流",
+        "薇尔莉特-头破血流-有高光",
+        "薇尔莉特-微笑",
+        "薇尔莉特-挑衅的笑容",
+        "薇尔莉特-正常"
+      ]
+    },
+    "1002": {
+      "registrations": 3,
+      "keys": [
+        "人体钟表—破碎的肠子",
+        "人体钟表—破碎的脑袋",
+        "死去的索拉默"
+      ]
+    },
+    "1003": {
+      "registrations": 0,
+      "keys": []
+    },
+    "1004": {
+      "registrations": 40,
+      "keys": [
+        "“洋菩萨”雕像",
+        "《人》",
+        "《前额叶切除术发展史》",
+        "《厨房烹饪指南》",
+        "《敦威治恐怖事件》",
+        "《波洛探案集》",
+        "《灯塔守望人》",
+        "《犯罪人论》",
+        "一串钥匙",
+        "冰淇淋",
+        "半潜藏者教派徽章-2jpg",
+        "可乐",
+        "墨斯库拉的怀表",
+        "宁神香",
+        "射钉枪",
+        "幸运兔脚",
+        "康力龙",
+        "微末之花",
+        "星形巧克力",
+        "材料箱",
+        "档案室身份卡",
+        "橙子味汽水",
+        "深渊之瞳权杖2",
+        "烤羊腿",
+        "猩红血钻",
+        "矿工锄",
+        "破浪",
+        "紫水晶",
+        "紫罗兰",
+        "紫色符文",
+        "肾上腺素注射剂",
+        "腐蚀团簇",
+        "药片",
+        "蓝色蠕虫",
+        "薇尔莉特的名片",
+        "血袋",
+        "钱袋子",
+        "黄水晶",
+        "黑牙",
+        "黑色污泥"
+      ]
+    },
+    "1005": {
+      "registrations": 2,
+      "keys": [
+        "微末之花-1",
+        "微末之花-2"
+      ]
+    },
+    "1006": {
+      "registrations": 8,
+      "keys": [
+        "新生枝芽",
+        "生长",
+        "祸乱",
+        "紫罗兰之梦",
+        "腐烂海潮",
+        "血肉解离",
+        "触碰",
+        "通晓万物"
+      ]
+    },
+    "1007": {
+      "registrations": 14,
+      "keys": [
+        "buff铁蒺藜",
+        "侦察",
+        "刀剑桶",
+        "历练等级",
+        "奖励骰",
+        "微尘",
+        "恶意-1",
+        "恶意-2",
+        "惩罚骰",
+        "感知",
+        "抓痕",
+        "爪牙",
+        "眼睛",
+        "迷惘之灾"
+      ]
+    },
+    "1008": {
+      "registrations": 1,
+      "keys": [
+        "淤泥与尘埃"
+      ]
+    },
+    "1009": {
+      "registrations": 3,
+      "keys": [
+        "封面1",
+        "模组封面",
+        "薇尔莉特AI原型"
+      ]
+    },
+    "1011": {
+      "registrations": 303,
+      "keys": [
+        "BACHANGJINGYUAN_idle_Police_Idle_10_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_11_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_12_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_13_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_14_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_15_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_16_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_17_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_18_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_19_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_1_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_20_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_21_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_22_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_23_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_24_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_25_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_26_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_2_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_3_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_4_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_5_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_6_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_7_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_8_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_9_100",
+        "BAZI_idle_靶子",
+        "CHE-2_move_小轿车-1",
+        "CHE-2_move_小轿车-10",
+        "CHE-2_move_小轿车-11",
+        "CHE-2_move_小轿车-12",
+        "CHE-2_move_小轿车-2",
+        "CHE-2_move_小轿车-3",
+        "CHE-2_move_小轿车-4",
+        "CHE-2_move_小轿车-5",
+        "CHE-2_move_小轿车-6",
+        "CHE-2_move_小轿车-7",
+        "CHE-2_move_小轿车-8",
+        "CHE-2_move_小轿车-9",
+        "CHENGTI_anim_1_9-1",
+        "CHENGTI_anim_1_9-2",
+        "CHENGTI_anim_1_9-3",
+        "CHENGTI_anim_1_9-4",
+        "CHENGTI_anim_1_9-5",
+        "CHENGTI_anim_1_9-6",
+        "CHENGTI_idle_3-1",
+        "CHENGTI_idle_3-2",
+        "CHENGTI_idle_3-3",
+        "CHENGTI_idle_3-4",
+        "CHENGTI_idle_成体-1",
+        "CHENGTI_idle_成体-2",
+        "CHENGTI_idle_成体-3",
+        "DAIHANGREN_idle_代行人-1",
+        "DAIHANGREN_idle_代行人-2",
+        "DAIHANGREN_idle_代行人-3",
+        "DAIHANGREN_idle_代行人-4",
+        "DAIHANGREN_idle_代行人-5",
+        "DAIHANGREN_idle_代行人-6",
+        "DAIHANGREN_idle_代行人-7",
+        "DANTOUDUI_idle_石头堆",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫1",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫2",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫3",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫4",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫5",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫6",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫7",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫8",
+        "HEISEDECHONGZI_idle_蠕行之虫1",
+        "HEISEDECHONGZI_idle_蠕行之虫2",
+        "HEISEDECHONGZI_idle_蠕行之虫3",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-1",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-2",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-3",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-4",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-5",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-6",
+        "KUAILEMUOU_idle_快乐木偶",
+        "KUAILEMUOU_move_快乐木偶",
+        "SAIKERUIFU_death_流浪老登_death",
+        "SAIKERUIFU_idle_流浪老登idle1",
+        "SAIKERUIFU_idle_流浪老登idle2",
+        "SAIKERUIFU_idle_流浪老登idle3",
+        "SAIKERUIFU_idle_流浪老登idle4",
+        "SAIKERUIFU_idle_流浪老登idle5",
+        "SAIKERUIFU_idle_流浪老登idle6",
+        "SAIKERUIFU_idle_流浪老登idle7",
+        "SAIKERUIFU_idle_流浪老登idle8",
+        "SAIKERUIFU_move_流浪老登walk1",
+        "SAIKERUIFU_move_流浪老登walk2",
+        "SAIKERUIFU_move_流浪老登walk3",
+        "SAIKERUIFU_move_流浪老登walk4",
+        "SAIKERUIFU_move_流浪老登walk5",
+        "SAIKERUIFU_move_流浪老登walk6",
+        "SAIKERUIFU_move_流浪老登walk7",
+        "SHOUHAIREN_idle_受害人-1",
+        "SHOUHAIREN_idle_受害人-10",
+        "SHOUHAIREN_idle_受害人-11",
+        "SHOUHAIREN_idle_受害人-12",
+        "SHOUHAIREN_idle_受害人-13",
+        "SHOUHAIREN_idle_受害人-14",
+        "SHOUHAIREN_idle_受害人-15",
+        "SHOUHAIREN_idle_受害人-16",
+        "SHOUHAIREN_idle_受害人-17",
+        "SHOUHAIREN_idle_受害人-18",
+        "SHOUHAIREN_idle_受害人-2",
+        "SHOUHAIREN_idle_受害人-3",
+        "SHOUHAIREN_idle_受害人-4",
+        "SHOUHAIREN_idle_受害人-5",
+        "SHOUHAIREN_idle_受害人-6",
+        "SHOUHAIREN_idle_受害人-7",
+        "SHOUHAIREN_idle_受害人-8",
+        "SHOUHAIREN_idle_受害人-9",
+        "SITUOLAIKE_idle_斯托莱克-1",
+        "SITUOLAIKE_idle_斯托莱克-2",
+        "SITUOLAIKE_idle_斯托莱克-3",
+        "SUOLAMO-2_sit_suolamo-2",
+        "SUOLAMO_death_索拉默死亡",
+        "SUOLAMO_idle_索拉默-1",
+        "SUOLAMO_idle_索拉默-2",
+        "SUOLAMO_idle_索拉默-3",
+        "SUOLAMO_idle_索拉默-4",
+        "SUOLAMO_idle_索拉默-5",
+        "SUOLAMO_idle_索拉默-6",
+        "SUOLAMO_idle_索拉默-7",
+        "SUOLAMO_move_索拉默-11",
+        "SUOLAMO_move_索拉默-12",
+        "SUOLAMO_move_索拉默-13",
+        "SUOLAMO_move_索拉默-14",
+        "SUOLAMO_move_索拉默-15",
+        "SUOLAMO_move_索拉默-16",
+        "SUOLAMO_move_索拉默-17",
+        "SUOLAMO_move_索拉默-18",
+        "SUOLAMO_sit_suolamo-2",
+        "TELISIJINGCHANG_death_特里斯-死亡",
+        "TELISIJINGCHANG_idle_01",
+        "TELISIJINGCHANG_idle_02",
+        "TELISIJINGCHANG_idle_03",
+        "TELISIJINGCHANG_idle_04",
+        "TELISIJINGCHANG_idle_05",
+        "TELISIJINGCHANG_idle_06",
+        "TELISIJINGCHANG_walk_01",
+        "TELISIJINGCHANG_walk_02",
+        "TELISIJINGCHANG_walk_03",
+        "TELISIJINGCHANG_walk_04",
+        "TELISIJINGCHANG_walk_05",
+        "TELISIJINGCHANG_walk_06",
+        "TELISIJINGCHANG_walk_07",
+        "TELISIJINGCHANG_walk_08",
+        "WEIERLITE_death_6",
+        "WEIERLITE_idle_1-1",
+        "WEIERLITE_idle_1-2",
+        "WEIERLITE_idle_1-3",
+        "WEIERLITE_idle_1-4",
+        "WEIERLITE_move_2-1",
+        "WEIERLITE_move_2-2",
+        "WEIERLITE_move_2-3",
+        "WEIERLITE_move_2-4",
+        "WEIERLITE_move_2-5",
+        "WEIERLITE_move_2-6",
+        "WEIERLITE_move_2-7",
+        "WEIERLITE_move_2-8",
+        "WEIERLITE_run_3-1",
+        "WEIERLITE_run_3-2",
+        "WEIERLITE_run_3-3",
+        "WEIERLITE_run_3-4",
+        "WEIERLITE_run_3-5",
+        "WEIERLITE_run_3-6",
+        "WEIERLITE_run_3-7",
+        "WEIERLITE_run_3-8",
+        "WEIERLITE_sit_5-1",
+        "WEIERLITE_sit_5-2",
+        "WEIERLITE_sit_5-3",
+        "WEIERLITE_sit_5-4",
+        "WEIERLITE_sp_death_7",
+        "WEIERLITE_sp_sit_4-1",
+        "WEIERLITE_sp_sit_4-2",
+        "WEIERLITE_sp_sit_4-3",
+        "WEIERLITE_sp_sit_4-4",
+        "YIMOER_idle_1-1",
+        "YIMOER_idle_1-2",
+        "YIMOER_idle_1-3",
+        "YIMOER_idle_1-4",
+        "YIMOER_idle_1-5",
+        "YIMOER_idle_1-6",
+        "YIMOER_idle_1-7",
+        "YIMOER_idle_1-8",
+        "YIMOER_move_2-1",
+        "YIMOER_move_2-2",
+        "YIMOER_move_2-3",
+        "YIMOER_move_2-4",
+        "YIMOER_move_2-5",
+        "YIMOER_move_2-6",
+        "YIMOER_move_2-7",
+        "YIMOER_move_2-8",
+        "YIMOER_move_3-1",
+        "YIMOER_move_3-2",
+        "YIMOER_move_3-3",
+        "YIMOER_move_3-4",
+        "YIMOER_move_3-5",
+        "YIMOER_move_3-6",
+        "YIMOER_move_3-7",
+        "YIMOER_move_3-8",
+        "YIYUANDENVHAI_idle_yuegao2 iden_10_100",
+        "YIYUANDENVHAI_idle_yuegao2 iden_11_100",
+        "YIYUANDENVHAI_idle_yuegao2 iden_12_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_13_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_14_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_15_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_16_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_17_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_18_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_1_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_2_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_3_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_4_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_5_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_6_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_7_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_8_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_9_100",
+        "YOUTI_anim_1_7-1",
+        "YOUTI_anim_1_7-2",
+        "YOUTI_anim_1_7-3",
+        "YOUTI_anim_1_7-4",
+        "YOUTI_anim_1_7-5",
+        "YOUTI_anim_1_7-6",
+        "YOUTI_idle_幼体-1-1",
+        "YOUTI_idle_幼体-1-2",
+        "YOUTI_idle_幼体-1-3",
+        "YOUTI_idle_幼体-1-4",
+        "YOUTI_idle_幼体1-1",
+        "YOUTI_idle_幼体1-2",
+        "YOUTI_idle_幼体1-3",
+        "YOUTI_idle_幼体1-4",
+        "YOUTI_idle_幼体1-5",
+        "YOUTI_idle_幼体1-6",
+        "YOUTI_idle_幼体1-7",
+        "YOUTI_idle_幼体1-8",
+        "ZHANLANGUANSHOUHAIREN_death_Kangsitanding_SpDeath_1_100",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-1",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-2",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-3",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-4",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-5",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-6",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-7",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-8",
+        "ZHONGTI_idle_8-1",
+        "ZHONGTI_idle_8-2",
+        "ZHONGTI_idle_8-3",
+        "ZHONGTI_idle_8-4",
+        "ZHONGTI_idle_8-5",
+        "ZHONGTI_idle_8-6",
+        "ZHONGTI_idle_中体-1",
+        "ZHONGTI_idle_中体-2",
+        "ZHONGTI_idle_中体-3",
+        "ZHONGTI_idle_中体2-1",
+        "ZHONGTI_idle_中体2-2",
+        "ZHONGTI_idle_中体2-3",
+        "ZHONGTI_idle_中体2-4",
+        "ZHONGTI_idle_中体2-5",
+        "ZHONGTI_idle_中体2-6",
+        "ZHONGTI_idle_中体2-7",
+        "ZHONGTI_idle_中体2-8",
+        "ZIDAN-XIA_idle_子弹-下",
+        "ZIDAN-YOU_idle_子弹-右",
+        "ZIDAN-ZUO_idle_子弹-左",
+        "【苦痛】_idle_苦痛-1-idle",
+        "【苦痛】_idle_苦痛-2-idle",
+        "【苦痛】_idle_苦痛-3-idle",
+        "【苦痛】_idle_苦痛-4-idle",
+        "【苦痛】_idle_苦痛-5-idle",
+        "【苦痛】_move_苦痛-1-move",
+        "【苦痛】_move_苦痛-2-move",
+        "【苦痛】_move_苦痛-3-move",
+        "【苦痛】_move_苦痛-4-move",
+        "【苦痛】_move_苦痛-5-move",
+        "【苦痛】_move_苦痛-6-move",
+        "【苦痛】_move_苦痛-7-move",
+        "【苦痛】_move_苦痛-8-move",
+        "【迷惘】_idle_4-1",
+        "【迷惘】_idle_4-2",
+        "【迷惘】_idle_4-3",
+        "【迷惘】_idle_4-4",
+        "【迷惘】_idle_5-1",
+        "【迷惘】_idle_5-2",
+        "【迷惘】_idle_5-3",
+        "【迷惘】_idle_5-4",
+        "【迷惘】_idle_5-5",
+        "【迷惘】_idle_5-6",
+        "【迷惘】_idle_5-7",
+        "【迷惘】_idle_miwang",
+        "【迷惘】_idle_miwang2",
+        "【迷惘】_idle_miwang3",
+        "【迷惘】_idle_“迷惘”",
+        "【迷惘】_shoot_6-1",
+        "【迷惘】_shoot_6-2",
+        "【迷惘】_shoot_6-3",
+        "【迷惘】_shoot_6-4",
+        "【迷惘】_shoot_6-5",
+        "【迷惘】_shoot_6-6",
+        "【迷惘】_shoot_6-7"
+      ]
+    },
+    "1012": {
+      "registrations": 3,
+      "keys": [
+        "海岸地图",
+        "被封闭的门",
+        "警察局"
+      ]
+    },
+    "1013": {
+      "registrations": 5,
+      "keys": [
+        "特效-眼睛-1",
+        "特效-眼睛-2",
+        "特效-眼睛-3",
+        "特效-眼睛-4",
+        "特效-眼睛-5"
+      ]
+    },
+    "1014": {
+      "registrations": 1,
+      "keys": [
+        "使用怀表"
+      ]
+    },
+    "1018": {
+      "registrations": 303,
+      "keys": [
+        "BACHANGJINGYUAN_idle_Police_Idle_10_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_11_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_12_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_13_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_14_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_15_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_16_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_17_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_18_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_19_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_1_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_20_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_21_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_22_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_23_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_24_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_25_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_26_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_2_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_3_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_4_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_5_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_6_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_7_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_8_100",
+        "BACHANGJINGYUAN_idle_Police_Idle_9_100",
+        "BAZI_idle_靶子",
+        "CHE-2_move_小轿车-1",
+        "CHE-2_move_小轿车-10",
+        "CHE-2_move_小轿车-11",
+        "CHE-2_move_小轿车-12",
+        "CHE-2_move_小轿车-2",
+        "CHE-2_move_小轿车-3",
+        "CHE-2_move_小轿车-4",
+        "CHE-2_move_小轿车-5",
+        "CHE-2_move_小轿车-6",
+        "CHE-2_move_小轿车-7",
+        "CHE-2_move_小轿车-8",
+        "CHE-2_move_小轿车-9",
+        "CHENGTI_anim_1_9-1",
+        "CHENGTI_anim_1_9-2",
+        "CHENGTI_anim_1_9-3",
+        "CHENGTI_anim_1_9-4",
+        "CHENGTI_anim_1_9-5",
+        "CHENGTI_anim_1_9-6",
+        "CHENGTI_idle_3-1",
+        "CHENGTI_idle_3-2",
+        "CHENGTI_idle_3-3",
+        "CHENGTI_idle_3-4",
+        "CHENGTI_idle_成体-1",
+        "CHENGTI_idle_成体-2",
+        "CHENGTI_idle_成体-3",
+        "DAIHANGREN_idle_代行人-1",
+        "DAIHANGREN_idle_代行人-2",
+        "DAIHANGREN_idle_代行人-3",
+        "DAIHANGREN_idle_代行人-4",
+        "DAIHANGREN_idle_代行人-5",
+        "DAIHANGREN_idle_代行人-6",
+        "DAIHANGREN_idle_代行人-7",
+        "DANTOUDUI_idle_石头堆",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫1",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫2",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫3",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫4",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫5",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫6",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫7",
+        "HEISEDECHONGZI_idle_HEISEDECHONGZI_idle_蠕行之虫8",
+        "HEISEDECHONGZI_idle_蠕行之虫1",
+        "HEISEDECHONGZI_idle_蠕行之虫2",
+        "HEISEDECHONGZI_idle_蠕行之虫3",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-1",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-2",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-3",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-4",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-5",
+        "KAER·GUSIDAFU_anim_3_卡尔古斯塔夫-6",
+        "KUAILEMUOU_idle_快乐木偶",
+        "KUAILEMUOU_move_快乐木偶",
+        "SAIKERUIFU_death_流浪老登_death",
+        "SAIKERUIFU_idle_流浪老登idle1",
+        "SAIKERUIFU_idle_流浪老登idle2",
+        "SAIKERUIFU_idle_流浪老登idle3",
+        "SAIKERUIFU_idle_流浪老登idle4",
+        "SAIKERUIFU_idle_流浪老登idle5",
+        "SAIKERUIFU_idle_流浪老登idle6",
+        "SAIKERUIFU_idle_流浪老登idle7",
+        "SAIKERUIFU_idle_流浪老登idle8",
+        "SAIKERUIFU_move_流浪老登walk1",
+        "SAIKERUIFU_move_流浪老登walk2",
+        "SAIKERUIFU_move_流浪老登walk3",
+        "SAIKERUIFU_move_流浪老登walk4",
+        "SAIKERUIFU_move_流浪老登walk5",
+        "SAIKERUIFU_move_流浪老登walk6",
+        "SAIKERUIFU_move_流浪老登walk7",
+        "SHOUHAIREN_idle_受害人-1",
+        "SHOUHAIREN_idle_受害人-10",
+        "SHOUHAIREN_idle_受害人-11",
+        "SHOUHAIREN_idle_受害人-12",
+        "SHOUHAIREN_idle_受害人-13",
+        "SHOUHAIREN_idle_受害人-14",
+        "SHOUHAIREN_idle_受害人-15",
+        "SHOUHAIREN_idle_受害人-16",
+        "SHOUHAIREN_idle_受害人-17",
+        "SHOUHAIREN_idle_受害人-18",
+        "SHOUHAIREN_idle_受害人-2",
+        "SHOUHAIREN_idle_受害人-3",
+        "SHOUHAIREN_idle_受害人-4",
+        "SHOUHAIREN_idle_受害人-5",
+        "SHOUHAIREN_idle_受害人-6",
+        "SHOUHAIREN_idle_受害人-7",
+        "SHOUHAIREN_idle_受害人-8",
+        "SHOUHAIREN_idle_受害人-9",
+        "SITUOLAIKE_idle_斯托莱克-1",
+        "SITUOLAIKE_idle_斯托莱克-2",
+        "SITUOLAIKE_idle_斯托莱克-3",
+        "SUOLAMO-2_sit_suolamo-2",
+        "SUOLAMO_death_索拉默死亡",
+        "SUOLAMO_idle_索拉默-1",
+        "SUOLAMO_idle_索拉默-2",
+        "SUOLAMO_idle_索拉默-3",
+        "SUOLAMO_idle_索拉默-4",
+        "SUOLAMO_idle_索拉默-5",
+        "SUOLAMO_idle_索拉默-6",
+        "SUOLAMO_idle_索拉默-7",
+        "SUOLAMO_move_索拉默-11",
+        "SUOLAMO_move_索拉默-12",
+        "SUOLAMO_move_索拉默-13",
+        "SUOLAMO_move_索拉默-14",
+        "SUOLAMO_move_索拉默-15",
+        "SUOLAMO_move_索拉默-16",
+        "SUOLAMO_move_索拉默-17",
+        "SUOLAMO_move_索拉默-18",
+        "SUOLAMO_sit_suolamo-2",
+        "TELISIJINGCHANG_death_特里斯-死亡",
+        "TELISIJINGCHANG_idle_01",
+        "TELISIJINGCHANG_idle_02",
+        "TELISIJINGCHANG_idle_03",
+        "TELISIJINGCHANG_idle_04",
+        "TELISIJINGCHANG_idle_05",
+        "TELISIJINGCHANG_idle_06",
+        "TELISIJINGCHANG_walk_01",
+        "TELISIJINGCHANG_walk_02",
+        "TELISIJINGCHANG_walk_03",
+        "TELISIJINGCHANG_walk_04",
+        "TELISIJINGCHANG_walk_05",
+        "TELISIJINGCHANG_walk_06",
+        "TELISIJINGCHANG_walk_07",
+        "TELISIJINGCHANG_walk_08",
+        "WEIERLITE_death_6",
+        "WEIERLITE_idle_1-1",
+        "WEIERLITE_idle_1-2",
+        "WEIERLITE_idle_1-3",
+        "WEIERLITE_idle_1-4",
+        "WEIERLITE_move_2-1",
+        "WEIERLITE_move_2-2",
+        "WEIERLITE_move_2-3",
+        "WEIERLITE_move_2-4",
+        "WEIERLITE_move_2-5",
+        "WEIERLITE_move_2-6",
+        "WEIERLITE_move_2-7",
+        "WEIERLITE_move_2-8",
+        "WEIERLITE_run_3-1",
+        "WEIERLITE_run_3-2",
+        "WEIERLITE_run_3-3",
+        "WEIERLITE_run_3-4",
+        "WEIERLITE_run_3-5",
+        "WEIERLITE_run_3-6",
+        "WEIERLITE_run_3-7",
+        "WEIERLITE_run_3-8",
+        "WEIERLITE_sit_5-1",
+        "WEIERLITE_sit_5-2",
+        "WEIERLITE_sit_5-3",
+        "WEIERLITE_sit_5-4",
+        "WEIERLITE_sp_death_7",
+        "WEIERLITE_sp_sit_4-1",
+        "WEIERLITE_sp_sit_4-2",
+        "WEIERLITE_sp_sit_4-3",
+        "WEIERLITE_sp_sit_4-4",
+        "YIMOER_idle_1-1",
+        "YIMOER_idle_1-2",
+        "YIMOER_idle_1-3",
+        "YIMOER_idle_1-4",
+        "YIMOER_idle_1-5",
+        "YIMOER_idle_1-6",
+        "YIMOER_idle_1-7",
+        "YIMOER_idle_1-8",
+        "YIMOER_move_2-1",
+        "YIMOER_move_2-2",
+        "YIMOER_move_2-3",
+        "YIMOER_move_2-4",
+        "YIMOER_move_2-5",
+        "YIMOER_move_2-6",
+        "YIMOER_move_2-7",
+        "YIMOER_move_2-8",
+        "YIMOER_move_3-1",
+        "YIMOER_move_3-2",
+        "YIMOER_move_3-3",
+        "YIMOER_move_3-4",
+        "YIMOER_move_3-5",
+        "YIMOER_move_3-6",
+        "YIMOER_move_3-7",
+        "YIMOER_move_3-8",
+        "YIYUANDENVHAI_idle_yuegao2 iden_10_100",
+        "YIYUANDENVHAI_idle_yuegao2 iden_11_100",
+        "YIYUANDENVHAI_idle_yuegao2 iden_12_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_13_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_14_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_15_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_16_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_17_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_18_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_1_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_2_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_3_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_4_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_5_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_6_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_7_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_8_300",
+        "YIYUANDENVHAI_idle_yuegao2 iden_9_100",
+        "YOUTI_anim_1_7-1",
+        "YOUTI_anim_1_7-2",
+        "YOUTI_anim_1_7-3",
+        "YOUTI_anim_1_7-4",
+        "YOUTI_anim_1_7-5",
+        "YOUTI_anim_1_7-6",
+        "YOUTI_idle_幼体-1-1",
+        "YOUTI_idle_幼体-1-2",
+        "YOUTI_idle_幼体-1-3",
+        "YOUTI_idle_幼体-1-4",
+        "YOUTI_idle_幼体1-1",
+        "YOUTI_idle_幼体1-2",
+        "YOUTI_idle_幼体1-3",
+        "YOUTI_idle_幼体1-4",
+        "YOUTI_idle_幼体1-5",
+        "YOUTI_idle_幼体1-6",
+        "YOUTI_idle_幼体1-7",
+        "YOUTI_idle_幼体1-8",
+        "ZHANLANGUANSHOUHAIREN_death_Kangsitanding_SpDeath_1_100",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-1",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-2",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-3",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-4",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-5",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-6",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-7",
+        "ZHANLANGUANSHOUHAIREN_move_受害人行走-8",
+        "ZHONGTI_idle_8-1",
+        "ZHONGTI_idle_8-2",
+        "ZHONGTI_idle_8-3",
+        "ZHONGTI_idle_8-4",
+        "ZHONGTI_idle_8-5",
+        "ZHONGTI_idle_8-6",
+        "ZHONGTI_idle_中体-1",
+        "ZHONGTI_idle_中体-2",
+        "ZHONGTI_idle_中体-3",
+        "ZHONGTI_idle_中体2-1",
+        "ZHONGTI_idle_中体2-2",
+        "ZHONGTI_idle_中体2-3",
+        "ZHONGTI_idle_中体2-4",
+        "ZHONGTI_idle_中体2-5",
+        "ZHONGTI_idle_中体2-6",
+        "ZHONGTI_idle_中体2-7",
+        "ZHONGTI_idle_中体2-8",
+        "ZIDAN-XIA_idle_子弹-下",
+        "ZIDAN-YOU_idle_子弹-右",
+        "ZIDAN-ZUO_idle_子弹-左",
+        "【苦痛】_idle_苦痛-1-idle",
+        "【苦痛】_idle_苦痛-2-idle",
+        "【苦痛】_idle_苦痛-3-idle",
+        "【苦痛】_idle_苦痛-4-idle",
+        "【苦痛】_idle_苦痛-5-idle",
+        "【苦痛】_move_苦痛-1-move",
+        "【苦痛】_move_苦痛-2-move",
+        "【苦痛】_move_苦痛-3-move",
+        "【苦痛】_move_苦痛-4-move",
+        "【苦痛】_move_苦痛-5-move",
+        "【苦痛】_move_苦痛-6-move",
+        "【苦痛】_move_苦痛-7-move",
+        "【苦痛】_move_苦痛-8-move",
+        "【迷惘】_idle_4-1",
+        "【迷惘】_idle_4-2",
+        "【迷惘】_idle_4-3",
+        "【迷惘】_idle_4-4",
+        "【迷惘】_idle_5-1",
+        "【迷惘】_idle_5-2",
+        "【迷惘】_idle_5-3",
+        "【迷惘】_idle_5-4",
+        "【迷惘】_idle_5-5",
+        "【迷惘】_idle_5-6",
+        "【迷惘】_idle_5-7",
+        "【迷惘】_idle_miwang",
+        "【迷惘】_idle_miwang2",
+        "【迷惘】_idle_miwang3",
+        "【迷惘】_idle_“迷惘”",
+        "【迷惘】_shoot_6-1",
+        "【迷惘】_shoot_6-2",
+        "【迷惘】_shoot_6-3",
+        "【迷惘】_shoot_6-4",
+        "【迷惘】_shoot_6-5",
+        "【迷惘】_shoot_6-6",
+        "【迷惘】_shoot_6-7"
+      ]
+    },
+    "1019": {
+      "registrations": 1,
+      "keys": [
+        "未标题-1"
+      ]
+    },
+    "1020": {
+      "registrations": 1,
+      "keys": [
+        "适用性地图"
+      ]
+    },
+    "1021": {
+      "registrations": 215,
+      "keys": [
+        "1",
+        "Front-工厂装饰",
+        "ICU-背景",
+        "ICU外框",
+        "suolamo-1",
+        "suolamo-2",
+        "《人》",
+        "一块地板",
+        "一块白斑",
+        "主人公家门口-bg",
+        "主人公家门口-bg2",
+        "主人公家门口-front",
+        "乡间小路-案发现场",
+        "书架-1",
+        "书架-2",
+        "书籍-0001",
+        "保安亭",
+        "停尸间",
+        "入水台",
+        "刀剑桶",
+        "前置",
+        "医疗仪器-1",
+        "医疗仪器-2",
+        "医疗仪器-3",
+        "医疗床-1",
+        "医疗床-2",
+        "医疗床-3",
+        "医药柜",
+        "医院后外墙",
+        "医院大厅",
+        "医院大厅-外框",
+        "医院长椅",
+        "后厨-bg",
+        "后厨-frame",
+        "向日葵",
+        "告示板",
+        "告示板-1",
+        "告示板-2",
+        "呐喊",
+        "土中之手",
+        "地下室",
+        "地下室-2",
+        "地图-2",
+        "坟墓",
+        "坟墓-2",
+        "坟墓-3",
+        "垃圾箱",
+        "墓园-001",
+        "墓园-002",
+        "墓园-003",
+        "墓园-1",
+        "墓园外墙",
+        "墓园外墙栅栏",
+        "墓地-1",
+        "墙上的地图",
+        "墙上的装饰-1",
+        "大船",
+        "奇物-宝石矿",
+        "奇物-香炉",
+        "家里",
+        "家门口de树",
+        "封闭的板条箱",
+        "射钉枪",
+        "尸块-上身",
+        "尸块-脚1",
+        "尸块-脚2",
+        "崭新的电箱",
+        "座椅-左-1",
+        "悬崖-bg",
+        "拖曳血迹1",
+        "拖曳血迹2",
+        "挂画-1",
+        "挂画-2",
+        "挂画-3",
+        "挂画-4",
+        "挂画-5",
+        "排风口",
+        "摄像头",
+        "摩托艇",
+        "收监室",
+        "收银机",
+        "教堂",
+        "教堂-2",
+        "教堂-3",
+        "教堂外",
+        "文件柜-1",
+        "文件柜-2",
+        "斧头",
+        "无头尸体-1",
+        "旧梦-图书馆二楼",
+        "旧梦-图书馆二楼-栏杆",
+        "木制十字架",
+        "杂乱的墙纸-1",
+        "染血的尸体单",
+        "柜台",
+        "柜台上",
+        "柜台下",
+        "格里菲斯的尸体",
+        "案发现场背景",
+        "桌上装饰物",
+        "档案室雏形-BG",
+        "档案室雏形-FRAME",
+        "档案柜-1",
+        "档案柜子-1",
+        "档案柜子-2",
+        "档案柜子-3",
+        "死去的外卖员_death",
+        "水波-1",
+        "沙滩",
+        "沾血的车辆",
+        "海岸溶洞-1",
+        "海岸溶洞-2",
+        "海岸溶洞-3",
+        "海岸溶洞-4",
+        "海岸溶洞-5",
+        "海岸溶洞-6",
+        "海岸溶洞-7",
+        "海岸溶洞-chara",
+        "海岸溶洞-frame",
+        "海岸溶洞bg",
+        "海岸线-bg",
+        "海岸线-前景",
+        "海岸线-天空",
+        "海岸线-涨潮-bg",
+        "海岸线-涨潮-front",
+        "灯塔内",
+        "灯塔尖端",
+        "灯塔尖端-无光",
+        "灯塔底端-bg",
+        "灯塔底端-front",
+        "灯塔顶-bg",
+        "灯塔顶-chara",
+        "灯塔顶-frame",
+        "琥珀",
+        "白斑-11",
+        "破旧工厂-2-Frame",
+        "破旧工厂-隐秘的房间",
+        "破旧工厂BG",
+        "破旧的房间-bg",
+        "破旧的房间-frame",
+        "破旧的房间-zhandou-bg",
+        "破旧的房间-zhandou-frame",
+        "破旧的窗户",
+        "碎肉",
+        "窗户亮光",
+        "站台-1",
+        "站台-2",
+        "站台-3",
+        "紫罗兰花圃-bg",
+        "紫罗兰花圃-char",
+        "紫罗兰花圃-front",
+        "紫罗兰花束",
+        "紫罗兰花束2",
+        "紫罗兰花束3",
+        "紫罗兰花束4",
+        "紫罗兰花束5",
+        "紫罗兰花束6",
+        "紫罗兰花束7",
+        "老托尔的办公室-bg",
+        "老托尔的办公室-frame",
+        "老旧的楼梯",
+        "肮脏的坟墓",
+        "花圃前-bg",
+        "苦痛-1-图纸",
+        "苦痛-1-尸体",
+        "菜单",
+        "菲涅尔透镜",
+        "蒙娜丽莎",
+        "薇尔莉特诊所-bg",
+        "薇尔莉特诊所-bg-1",
+        "薇尔莉特诊所-frame-1",
+        "薇尔莉特诊所-frame-2",
+        "薇尔莉特诊所-二楼地板",
+        "薇尔莉特诊所-栏杆",
+        "薇尔莉特诊所-栏杆-2",
+        "薇尔莉特诊所-画像",
+        "蜘蛛茧",
+        "血脚印1",
+        "血脚印2",
+        "血迹",
+        "血迹-1111",
+        "血迹001",
+        "血迹2",
+        "被白布遮挡的尸体",
+        "警局-警长办公室",
+        "警局-警长办公室-外框",
+        "警局停车场-bg-1psd",
+        "警局停车场-bg-2psd",
+        "警局停车场-char-1psd",
+        "警局停车场-front-2psd",
+        "警局入门-大厅",
+        "警局入门-大厅-外框",
+        "警局入门待用",
+        "警局档案室-背景",
+        "警局档案室-背景-框架",
+        "警戒线1",
+        "警戒线2",
+        "警长办公室办公桌",
+        "追捕路上1",
+        "适用性地图",
+        "遗落的旅行箱",
+        "钢琴",
+        "钩吊-1",
+        "钩吊-2",
+        "钩吊-3",
+        "长木桌",
+        "陷阱1",
+        "隧道-bg",
+        "靶场",
+        "靶场-外框",
+        "餐厅-bg",
+        "餐厅-frame",
+        "黑板",
+        "黑色",
+        "黑色污渍"
+      ]
+    },
+    "1022": {
+      "registrations": 74,
+      "keys": [
+        "001",
+        "BOWU",
+        "KSDLDHSJNH_JCJDT",
+        "KSDLDHSJNH_JTZL",
+        "KSDLDHSJNH_JTZLLD",
+        "MWGYZ_TSG",
+        "MWGYZ_ZSKJ",
+        "TKDNT_NT_Light1",
+        "TKDNT_SF_Light1",
+        "【我】",
+        "主人公家门口",
+        "乡间小路-行驶",
+        "停尸间",
+        "医院后外墙",
+        "医院大厅",
+        "医院大厅-夜晚",
+        "医院档案库",
+        "博物馆",
+        "博物馆1",
+        "博物馆1-远古",
+        "后厨",
+        "墓园内部",
+        "墓园内部-夜晚光照",
+        "墓园前大门",
+        "家里",
+        "展览馆-案发现场",
+        "展览馆-案发现场-远古",
+        "悬崖峭壁",
+        "收监室",
+        "教堂",
+        "教堂-过去",
+        "教堂外",
+        "新程-地图",
+        "旧梦-卡尔书房",
+        "旧梦-学校大门",
+        "旧梦-学校广场",
+        "旧梦-破旧的房间",
+        "旧梦-靶场",
+        "旧梦_图书馆",
+        "旧梦_图书馆一楼",
+        "旧梦_图书馆二楼",
+        "案发现场-乡间小路",
+        "案发现场-乡间小路-过去",
+        "梦的解析-隧道",
+        "沙滩",
+        "海岸溶洞",
+        "海岸线",
+        "海岸线-涨潮",
+        "灯塔",
+        "灯塔-亮灯",
+        "灯塔-无光",
+        "灯塔-菲涅尔透镜",
+        "灯塔_菲涅尔透镜",
+        "灯塔底端",
+        "灯塔顶端",
+        "狭窄洞穴-1",
+        "狭窄洞穴-主房间",
+        "破旧工厂",
+        "破旧的工厂—隐秘的房间",
+        "紫罗兰花圃",
+        "结束追捕的街上",
+        "老托尔的办公室",
+        "花圃前",
+        "苏依修斯港口",
+        "薇尔莉特诊所",
+        "薇尔莉特诊所地下室",
+        "警局停车场",
+        "警局大厅",
+        "警局档案室",
+        "警长办公室",
+        "追捕路上",
+        "重症监护室",
+        "餐厅",
+        "餐厅储藏间"
+      ]
+    },
+    "1023": {
+      "registrations": 129,
+      "keys": [
+        "GUIYIDEHUAXIANG_GUIYIDEHUAXIANG_诡异的画像-1",
+        "GUIYIDEHUAXIANG_GUIYIDEHUAXIANG_诡异的画像-2",
+        "GUIYIDEHUAXIANG_GUIYIDEHUAXIANG_诡异的画像-3",
+        "GUIYIDEHUAXIANG_GUIYIDEHUAXIANG_诡异的画像-4",
+        "HUIGUDALU_HUIGUDALU_1",
+        "HUIGUDALU_HUIGUDALU_10",
+        "HUIGUDALU_HUIGUDALU_11",
+        "HUIGUDALU_HUIGUDALU_12",
+        "HUIGUDALU_HUIGUDALU_13",
+        "HUIGUDALU_HUIGUDALU_14",
+        "HUIGUDALU_HUIGUDALU_15",
+        "HUIGUDALU_HUIGUDALU_16",
+        "HUIGUDALU_HUIGUDALU_17",
+        "HUIGUDALU_HUIGUDALU_18",
+        "HUIGUDALU_HUIGUDALU_19",
+        "HUIGUDALU_HUIGUDALU_2",
+        "HUIGUDALU_HUIGUDALU_20",
+        "HUIGUDALU_HUIGUDALU_21",
+        "HUIGUDALU_HUIGUDALU_22",
+        "HUIGUDALU_HUIGUDALU_23",
+        "HUIGUDALU_HUIGUDALU_24",
+        "HUIGUDALU_HUIGUDALU_25",
+        "HUIGUDALU_HUIGUDALU_26",
+        "HUIGUDALU_HUIGUDALU_27",
+        "HUIGUDALU_HUIGUDALU_28",
+        "HUIGUDALU_HUIGUDALU_29",
+        "HUIGUDALU_HUIGUDALU_3",
+        "HUIGUDALU_HUIGUDALU_30",
+        "HUIGUDALU_HUIGUDALU_31",
+        "HUIGUDALU_HUIGUDALU_32",
+        "HUIGUDALU_HUIGUDALU_33",
+        "HUIGUDALU_HUIGUDALU_34",
+        "HUIGUDALU_HUIGUDALU_35",
+        "HUIGUDALU_HUIGUDALU_36",
+        "HUIGUDALU_HUIGUDALU_37",
+        "HUIGUDALU_HUIGUDALU_38",
+        "HUIGUDALU_HUIGUDALU_39",
+        "HUIGUDALU_HUIGUDALU_4",
+        "HUIGUDALU_HUIGUDALU_40",
+        "HUIGUDALU_HUIGUDALU_41",
+        "HUIGUDALU_HUIGUDALU_42",
+        "HUIGUDALU_HUIGUDALU_43",
+        "HUIGUDALU_HUIGUDALU_44",
+        "HUIGUDALU_HUIGUDALU_45",
+        "HUIGUDALU_HUIGUDALU_46",
+        "HUIGUDALU_HUIGUDALU_47",
+        "HUIGUDALU_HUIGUDALU_48",
+        "HUIGUDALU_HUIGUDALU_49",
+        "HUIGUDALU_HUIGUDALU_5",
+        "HUIGUDALU_HUIGUDALU_50",
+        "HUIGUDALU_HUIGUDALU_51",
+        "HUIGUDALU_HUIGUDALU_52",
+        "HUIGUDALU_HUIGUDALU_53",
+        "HUIGUDALU_HUIGUDALU_54",
+        "HUIGUDALU_HUIGUDALU_55",
+        "HUIGUDALU_HUIGUDALU_56",
+        "HUIGUDALU_HUIGUDALU_57",
+        "HUIGUDALU_HUIGUDALU_58",
+        "HUIGUDALU_HUIGUDALU_59",
+        "HUIGUDALU_HUIGUDALU_6",
+        "HUIGUDALU_HUIGUDALU_60",
+        "HUIGUDALU_HUIGUDALU_7",
+        "HUIGUDALU_HUIGUDALU_8",
+        "HUIGUDALU_HUIGUDALU_9",
+        "JIEDAOSHANGUANG_JIEDAOSHANGUANG_亮光-1",
+        "JIEDAOSHANGUANG_JIEDAOSHANGUANG_亮光-2",
+        "JIEDAOSHANGUANG_JIEDAOSHANGUANG_亮光-3",
+        "JIEDAOSHANGUANG_JIEDAOSHANGUANG_亮光-4",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上1",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上10",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上11",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上12",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上13",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上14",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上15",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上16",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上17",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上18",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上19",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上2",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上20",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上21",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上22",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上23",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上24",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上25",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上26",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上27",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上28",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上29",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上3",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上30",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上31",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上32",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上33",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上34",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上35",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上36",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上37",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上38",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上39",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上4",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上40",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上41",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上42",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上43",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上44",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上45",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上46",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上47",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上48",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上49",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上5",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上50",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上51",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上52",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上53",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上54",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上55",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上56",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上57",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上58",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上59",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上6",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上60",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上61",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上7",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上8",
+        "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上9"
+      ]
+    },
+    "10001": {
+      "registrations": 1,
+      "keys": [
+        "townsendgover_ironfence_2"
+      ]
+    },
+    "10002": {
+      "registrations": 0,
+      "keys": []
+    },
+    "10003": {
+      "registrations": 0,
+      "keys": []
+    }
+  },
+  "modules": {
+    "YUANHANGZHIGUO2": {
+      "key": "远航之国2",
+      "rooms": [
+        {
+          "key": null,
+          "name": "",
+          "file": ".txt"
+        },
+        {
+          "key": "博物馆",
+          "name": "博物馆",
+          "file": "BOWUGUAN.txt"
+        },
+        {
+          "key": "餐厅储存室",
+          "name": "餐厅储存室",
+          "file": "CANTINGCHUCUNSHI.txt"
+        },
+        {
+          "key": "测试用",
+          "name": "测试用",
+          "file": "CESHIYONG.txt"
+        },
+        {
+          "key": "重症监护室-2",
+          "name": "重症监护室",
+          "file": "CHONGZHENGJIANHUSHI-2.txt"
+        },
+        {
+          "key": "重症监护室",
+          "name": "重症监护室",
+          "file": "CHONGZHENGJIANHUSHI.txt"
+        },
+        {
+          "key": "灯塔底端",
+          "name": "灯塔底端",
+          "file": "DENGDADEDUAN.txt"
+        },
+        {
+          "key": "灯塔顶端",
+          "name": "灯塔顶端",
+          "file": "DENGDADINGDUAN.txt"
+        },
+        {
+          "key": "地下室",
+          "name": "地下室",
+          "file": "DEXIASHI.txt"
+        },
+        {
+          "key": "港口初入点",
+          "name": "",
+          "file": "GANGKOUCHURUDIAN.txt"
+        },
+        {
+          "key": "家",
+          "name": "家",
+          "file": "GU.txt"
+        },
+        {
+          "key": "海岸溶洞",
+          "name": "海岸溶洞",
+          "file": "HAIANRONGDONG.txt"
+        },
+        {
+          "key": "海岸线-2",
+          "name": "海岸线",
+          "file": "HAIANXIAN-2.txt"
+        },
+        {
+          "key": "海岸线",
+          "name": "海岸线",
+          "file": "HAIANXIAN.txt"
+        },
+        {
+          "key": "花圃前",
+          "name": "花圃前",
+          "file": "HUAPUQIAN.txt"
+        },
+        {
+          "key": "教堂内",
+          "name": "教堂内",
+          "file": "JIAOTANGNEI.txt"
+        },
+        {
+          "key": "教堂外",
+          "name": "教堂外",
+          "file": "JIAOTANGWAI.txt"
+        },
+        {
+          "key": "结束追捕路上",
+          "name": "追捕路上",
+          "file": "JIESHUZHUIBULUSHANG.txt"
+        },
+        {
+          "key": "警长办公室",
+          "name": "警长办公室",
+          "file": "JINGCHANGBANGONGSHI.txt"
+        },
+        {
+          "key": "警局档案室",
+          "name": "警局档案室",
+          "file": "JINGJUDANGANSHI.txt"
+        },
+        {
+          "key": "警局大厅",
+          "name": "警局大厅",
+          "file": "JINGJUDATING.txt"
+        },
+        {
+          "key": "警局收监室",
+          "name": "警局收监室",
+          "file": "JINGJUSHOUJIANSHI.txt"
+        },
+        {
+          "key": "警局停车场",
+          "name": "警局停车场",
+          "file": "JINGJUTINGCHECHANG.txt"
+        },
+        {
+          "key": "旧梦-靶场",
+          "name": "旧梦-靶场",
+          "file": "JIUMENG-BACHANG.txt"
+        },
+        {
+          "key": "旧梦-卡尔书房",
+          "name": "卡尔书房",
+          "file": "JIUMENG-KAERSHUFANG.txt"
+        },
+        {
+          "key": "旧梦-破旧的房间",
+          "name": "破旧的房间",
+          "file": "JIUMENG-POJIUDEFANGJIAN.txt"
+        },
+        {
+          "key": "旧梦-图书馆二楼",
+          "name": "图书馆二楼",
+          "file": "JIUMENG-TUSHUGUANERLOU.txt"
+        },
+        {
+          "key": "旧梦—大学广场",
+          "name": "大学广场",
+          "file": "JIUMENG—DAXUEANCHANG.txt"
+        },
+        {
+          "key": "适用性地图",
+          "name": "地图",
+          "file": "KUOYONGXINGDETU.txt"
+        },
+        {
+          "key": "老托尔的办公室",
+          "name": "老托尔的办公室",
+          "file": "LAOTUOERDEBANGONGSHI.txt"
+        },
+        {
+          "key": "万物-旧梦-图书馆一楼",
+          "name": "图书馆一楼",
+          "file": "MOWU-JIUMENG-TUSHUGUANYILOU.txt"
+        },
+        {
+          "key": "墓园内部-夜晚光照",
+          "name": "墓园内部",
+          "file": "MUYUANNEIBU-YEWANGUANGZHAO.txt"
+        },
+        {
+          "key": "墓园内部",
+          "name": "墓园内部",
+          "file": "MUYUANNEIBU.txt"
+        },
+        {
+          "key": "墓园外-道路上",
+          "name": "墓园外",
+          "file": "MUYUANWAI-DAOLUSHANG.txt"
+        },
+        {
+          "key": "破旧工厂-隐秘房间",
+          "name": "破旧工厂-隐秘房间",
+          "file": "POJIUGONGAN-YINBIFANGJIAN.txt"
+        },
+        {
+          "key": "破旧工场",
+          "name": "破旧工场",
+          "file": "POJIUGONGCHANG.txt"
+        },
+        {
+          "key": "隧道",
+          "name": "隧道",
+          "file": "SUIDAO.txt"
+        },
+        {
+          "key": "停尸间",
+          "name": "停尸间",
+          "file": "TINGSHIJIAN.txt"
+        },
+        {
+          "key": "图书馆-结局篇用",
+          "name": "图书馆",
+          "file": "TUSHUGUAN-JIEJUPIANYONG.txt"
+        },
+        {
+          "key": "薇尔莉特诊所",
+          "name": "薇尔莉特诊所",
+          "file": "WEIERLITEZHENSUO.txt"
+        },
+        {
+          "key": "未开发的沙滩",
+          "name": "未开发的沙滩",
+          "file": "WEIKAIFADESHATAN.txt"
+        },
+        {
+          "key": "乡间小路-形式",
+          "name": "乡间小路-行驶",
+          "file": "XIANGJIANXIAOLU-XINGSHI.txt"
+        },
+        {
+          "key": "乡间小路——撞击后",
+          "name": "乡间小路——撞击后",
+          "file": "XIANGJIANXIAOLU——ZHUANGJIHOU.txt"
+        },
+        {
+          "key": "乡间小路——撞击后——过去",
+          "name": "乡间小路——撞击后——过去",
+          "file": "XIANGJIANXIAOLU——ZHUANGJIHOU——GUOQU.txt"
+        },
+        {
+          "key": "现实—餐厅",
+          "name": "餐厅",
+          "file": "XIANSHI—CANTING.txt"
+        },
+        {
+          "key": "悬崖峭壁",
+          "name": "悬崖峭壁",
+          "file": "XUANYAQIAOBI.txt"
+        },
+        {
+          "key": "医院档案室",
+          "name": "医院档案室",
+          "file": "YIYUANDANGANSHI.txt"
+        },
+        {
+          "key": "医院大厅-夜晚",
+          "name": "医院大厅",
+          "file": "YIYUANDATING-YEWAN.txt"
+        },
+        {
+          "key": "医院大厅",
+          "name": "医院大厅",
+          "file": "YIYUANDATING.txt"
+        },
+        {
+          "key": "医院后外墙",
+          "name": "医院后外墙",
+          "file": "YIYUANHOUWAIQIANG.txt"
+        },
+        {
+          "key": "展览馆-案发现场-过去",
+          "name": "展览馆-案发现场-过去",
+          "file": "ZHANLANGUAN-ANFAXIANCHANG-GUOQU.txt"
+        },
+        {
+          "key": "展览馆-案发现场",
+          "name": "展览馆-案发现场",
+          "file": "ZHANLANGUAN-ANFAXIANCHANG.txt"
+        },
+        {
+          "key": "展览馆-过去",
+          "name": "展览馆-过去",
+          "file": "ZHANLANGUAN-GUOQU.txt"
+        },
+        {
+          "key": "追捕路上",
+          "name": "追捕路上",
+          "file": "ZHUIBULUSHANG.txt"
+        },
+        {
+          "key": "主人公家门口",
+          "name": "主人公家门口",
+          "file": "ZHURENGONGGUMENKOU.txt"
+        },
+        {
+          "key": "主神空间",
+          "name": "主神空间",
+          "file": "ZHUSHENKONGJIAN.txt"
+        },
+        {
+          "key": "紫罗兰花圃",
+          "name": "紫罗兰花圃",
+          "file": "ZILUOLANHUAPU.txt"
+        },
+        {
+          "key": "【我】",
+          "name": "【我】",
+          "file": "【我】.txt"
+        }
+      ],
+      "maps": [],
+      "stages": [],
+      "shops": [
+        "医院医护站",
+        "展览馆纪念物",
+        "餐厅商店",
+        "代行人商店"
+      ],
+      "records": [
+        "第一章-时间把戏",
+        "第二章-保持微笑",
+        "第三章-紫罗兰之梦",
+        "第三章-紫罗兰之梦-档案室之后",
+        "第三章-紫罗兰之梦-梦境之后",
+        "第三章-紫罗兰之梦-天色已晚",
+        "第四章-人格解体",
+        "迷惘计数",
+        "已杀死塞克瑞夫",
+        "教堂内-使用怀表",
+        "图书馆二楼上楼许可",
+        "和特里斯一同前往停尸间",
+        "放下戒心的黑猫",
+        "第二次进入梦境回归倒计时",
+        "调查被撞击者",
+        "调查被撞击者计数",
+        "使用怀表—撞车小路",
+        "测试用-幼体",
+        "测试用-手枪攻击",
+        "靶场-启动右边靶子",
+        "第三章收到了墓园电话",
+        "第三章-墓园内开始调查",
+        "第三幕—医院夜晚事变",
+        "第三幕——墓地事件完结",
+        "墓园结束后计数",
+        "失窃的档案——特里斯承诺找回",
+        "薇尔莉特返回了医院",
+        "医院——梦境停电",
+        "医院开枪击打苦痛",
+        "第三幕-前往薇尔莉特的诊所",
+        "薇尔莉特诊所-深夜与塞克瑞夫对峙",
+        "紫罗兰之梦-花圃",
+        "诊所线索完成-使用怀表后",
+        "主观缓时已经启用",
+        "迷惘使用观察计数",
+        "薇尔莉特进入了档案室——监控查到了",
+        "灯塔区域线索计数",
+        "密教的一员",
+        "已经登上灯塔顶端",
+        "进入罗索夫托尔的办公室",
+        "家门口的敲门声",
+        "向警方告知了废弃工厂的相关事情",
+        "关闭18G的cg",
+        "一切的真相",
+        "你回答了薇尔莉特的怀疑",
+        "档案室中的薇尔莉特",
+        "第二次才选择开枪"
+      ],
+      "clues": [
+        "染血的玻璃",
+        "凹陷的灭火器",
+        "杂乱的血迹",
+        "人体钟表",
+        "卡尔的课题",
+        "诡异的三枪",
+        "圣经致使人晕厥",
+        "索菲娅的古董委托",
+        "归还书籍",
+        "清理图书馆",
+        "我是何人？",
+        "凹进的车头",
+        "寻找弑母凶手",
+        "莱克的协助",
+        "墓园里的脚印",
+        "又一具微笑的尸体",
+        "失窃的档案",
+        "医生的会谈",
+        "一枚金属丝",
+        "水中捞月",
+        "失踪后复现的凶手",
+        "屠宰场",
+        "工厂中的剖尸台",
+        "不协调的石头堆",
+        "丢失的脏器",
+        "代行人的含义",
+        "关于塔兰",
+        "夜间遇刺",
+        "死去的索拉默",
+        "拦截罗索夫·托尔",
+        "档案室中的薇尔莉特"
+      ],
+      "hallClues": [],
+      "endings": [
+        "结局0-时之主",
+        "结局0-疯狂之人",
+        "结局1-尘封的案件",
+        "结局2-梦的解析",
+        "结局3-故事的开端",
+        "结局4-兵行底线"
+      ],
+      "tasks": [
+        {
+          "key": "人体钟表案",
+          "nodes": [
+            "人体钟表案-血腥的现场",
+            "启用怀表",
+            "深夜追凶"
+          ]
+        },
+        {
+          "key": "微笑死者案",
+          "nodes": [
+            "微笑死者案-特里斯的新委托",
+            "微笑死者案-血腥味的停尸间",
+            "微笑死者案——交由警方调查",
+            "微笑死者案——死于车胎下的微笑者",
+            "微笑死者案——稍加休憩",
+            "微笑死者案——墓园死者",
+            "微笑死者案——科塔尔综合征",
+            "微笑死者案——漆黑幻觉",
+            "微笑死者案——诊所里的幻象",
+            "微笑死者案——闲暇休假",
+            "微笑死者案——灯塔迷失客",
+            "微笑死者案——悬崖上的嫌疑犯",
+            "微笑死者案——追捕罗索夫托尔",
+            "微笑死者案——一切的真相"
+          ]
+        },
+        {
+          "key": "蓝色蠕虫",
+          "nodes": [
+            "蓝色蠕虫-交付第一只蠕虫",
+            "交付第二只蠕虫",
+            "交付第三只蠕虫"
+          ]
+        },
+        {
+          "key": "梦的解析",
+          "nodes": [
+            "梦的解析-与薇尔莉特交谈",
+            "梦的解析-等待",
+            "梦的解析-评估",
+            "梦的解析-放松",
+            "梦的解析-夜晚"
+          ]
+        },
+        {
+          "key": "古物收藏家",
+          "nodes": [
+            "丑陋的雕像",
+            "褪色的徽章"
+          ]
+        }
+      ]
+    },
+    "ZHANDOUCHANGJING": {
+      "key": null,
+      "rooms": [
+        {
+          "key": "海岸溶洞",
+          "name": "",
+          "file": "HAIANRONGDONG.txt"
+        },
+        {
+          "key": "教堂内战斗",
+          "name": "",
+          "file": "JIAOTANGNEIZHANDOU.txt"
+        },
+        {
+          "key": "旧梦-破旧的房屋战斗",
+          "name": "",
+          "file": "JIUMENG-POJIUDEFANGWUZHANDOU.txt"
+        },
+        {
+          "key": "破旧工厂战斗",
+          "name": "",
+          "file": "POJIUGONGANZHANDOU.txt"
+        },
+        {
+          "key": "狭窄洞穴",
+          "name": "",
+          "file": "XIAZHAIDONGXUE.txt"
+        },
+        {
+          "key": "医院夜晚",
+          "name": "",
+          "file": "YIYUANYEWAN.txt"
+        }
+      ],
+      "maps": [],
+      "stages": [],
+      "shops": [],
+      "records": [],
+      "clues": [],
+      "hallClues": [],
+      "endings": [],
+      "tasks": []
+    },
+    "ZHUSHENKONGJIAN": {
+      "key": null,
+      "rooms": [
+        {
+          "key": "测试房间",
+          "name": "测试房间",
+          "file": "CESHIFANGJIAN.txt"
+        }
+      ],
+      "maps": [],
+      "stages": [],
+      "shops": [],
+      "records": [],
+      "clues": [],
+      "hallClues": [],
+      "endings": [],
+      "tasks": []
+    }
+  }
+}

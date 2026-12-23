@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildInConfigs, roomConfigRoots, shippedConfigs } from "../tools/shipped-configs.ts";
+import { buildInConfigs, editorSnapshotConfigs, roomConfigRoots, shippedConfigs } from "../tools/shipped-configs.ts";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "dp-shipped-"));
@@ -39,6 +39,9 @@ test("discover installed DLC and known bundled projects with distinct load and s
   rmSync(alpha, { recursive: true });
   rmSync(first, { recursive: true });
   assert.deepEqual(shippedConfigs(assets), [assets, beta, second]);
+  assert.throws(() => editorSnapshotConfigs(assets), /MDJX/);
+  const MDJX = install(join(dlc, "MDJX"));
+  assert.deepEqual(editorSnapshotConfigs(assets), { base: assets, MDJX });
 });
 
 test("linked project folders cannot import external resources into shipped discovery", t => {

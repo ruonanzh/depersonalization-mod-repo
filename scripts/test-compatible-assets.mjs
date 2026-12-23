@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { roomIndex } from "../tools/room-search-index.ts";
 import { findCharacterItem } from "../tools/find-character-item.ts";
 import { readAssetConfig } from "../.pi/lib/editor-assets.ts";
-import { shippedConfigs } from "../tools/shipped-configs.ts";
+import { editorSnapshotConfigs } from "../tools/shipped-configs.ts";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "dp-compatible-"));
@@ -60,7 +60,7 @@ test("room index supports modern text and legacy delimiters in small and streame
 const assets = process.env.DP_OFFLINE_27502592;
 test("27502592 installed game and DLC files are readable without conversion", { skip: !assets }, async t => {
   const counts = [];
-  for (const root of shippedConfigs(assets).filter(path => path === assets || path.endsWith(join("MDJX","Project_Depersonal","Assets","Resources","Config")))) {
+  for (const root of Object.values(editorSnapshotConfigs(assets))) {
     let count = 0;
     for (const group of ["Game", "GameModules"]) {
       const base = join(root, group);

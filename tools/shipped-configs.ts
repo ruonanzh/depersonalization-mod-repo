@@ -1,7 +1,8 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const bundledMods = ["3098816861", "3149119351"];
+// Historical local installs supported by live tools. These are not depot contents.
+const legacyExtraMods = ["3098816861", "3149119351"];
 
 // Check each directory below StreamingAssets without following symlinks or junctions.
 function directory(path: string) {
@@ -25,8 +26,15 @@ function projectConfigs(group: string, names?: string[]): string[] {
 function installedProjects(assets: string) {
   return {
     dlc: projectConfigs(join(assets, "DLCUGCProject")),
-    bundled: projectConfigs(join(assets, "ExtraUGCProject"), bundledMods),
+    bundled: projectConfigs(join(assets, "ExtraUGCProject"), legacyExtraMods),
   };
+}
+
+// Reproducible offline exports must not vary with workshop subscriptions or other DLC.
+export function editorSnapshotConfigs(assets: string) {
+  const [MDJX] = projectConfigs(join(assets, "DLCUGCProject"), ["MDJX"]);
+  if (!MDJX) throw new Error("Missing MDJX config directory");
+  return { base: assets, MDJX };
 }
 
 export function shippedConfigs(assets: string) {

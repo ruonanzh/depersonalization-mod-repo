@@ -114,8 +114,13 @@ export function createSheetRules({
         ]);
       const kind = kindFor(lookup, owner),
         rows = choices.get(kind) ?? [];
-      if (field(path)?.zeroUnset)
-        return [[0, "未指定", "默认"], ...rows.filter(([id]) => id !== 0)];
+      const rule = field(path),
+        unset = rule?.zeroUnset ? 0 : rule?.unset;
+      if (unset !== undefined)
+        return [
+          [unset, "未指定", "默认"],
+          ...rows.filter(([id]) => id !== unset),
+        ];
       if (kind === "item" && /Weapon|Equipment/.test(path)) {
         const preferred = path.includes("Weapon") ? 2 : 3;
         const rank = ([id]) =>
@@ -157,7 +162,10 @@ export function createSheetRules({
     if (r.control === "enum" && !Object.hasOwn(enums[r.lookup], value))
       return warn("未收录的枚举值，原值可保留。");
     if (r.control === "reference" && catalog) {
-      if (r.zeroUnset && value === 0)
+      if (
+        (r.zeroUnset && value === 0) ||
+        (r.unset !== undefined && value === r.unset)
+      )
         return { level: "ok", value, message: "" };
       const kind = kindFor(r.lookup, owner);
       const hits = catalog.matches(kind, value);

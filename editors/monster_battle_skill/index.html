@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>敌方战技</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="character.css" />
+    <link rel="stylesheet" href="host.css" />
+  </head>
+  <body>
+    <header>
+      <strong>敌方战技</strong><span id="filename"></span>
+      <nav>
+        <button id="form">可视化</button><button id="code">源码</button>
+        <button id="reload">重新读取</button
+        ><button id="save" class="primary" disabled>保存</button>
+      </nav>
+      <div id="status" role="status">等待读取文件…</div>
+    </header>
+    <section id="resolve" hidden></section>
+    <div id="mod-index" hidden>
+      <button id="refresh">刷新可选内容</button>
+      <select id="module" aria-label="线索所属模块" hidden></select>
+      <small id="coverage"></small>
+    </div>
+    <main></main>
+    <script src="catalog.js"></script>
+    <script src="uuid-md5.js"></script>
+    <script src="rules.js"></script>
+    <script src="definition.js"></script>
+    <script src="host.js"></script>
+    <script src="references.js"></script>
+    <script src="art.js"></script>
+    <script src="controls.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

@@ -346,6 +346,42 @@ function sheetTextChanges(kind, before, after) {
           after[effect]?.AdvanceLoc,
         );
       }
+  } else if (kind === "trait") {
+    slot("name", before?.Localization_Name, after.Localization_Name);
+    slot("description", before?.Localization_Des, after.Localization_Des);
+    for (const [key, field] of [
+      ["CreateEvent", "createDescription"],
+      ["WakeEvent", "wakeDescription"],
+      ["SleepyEvent", "sleepDescription"],
+    ])
+      slot(
+        field,
+        before?.[key]?.Localization_Functin,
+        after[key]?.Localization_Functin,
+      );
+  } else if (kind === "item_process") {
+    slot("processDescription", before?.ProcessDes, after.ProcessDes);
+  } else if (
+    kind === "magic" ||
+    kind === "battle_skill" ||
+    kind === "monster_battle_skill" ||
+    kind === "explore_skill" ||
+    kind === "mythical_item"
+  ) {
+    const myth = kind === "mythical_item";
+    const name = myth ? "Localization_Name" : "Name",
+      desc = myth
+        ? "Localization_Des"
+        : kind === "magic"
+          ? "MagicDesc"
+          : kind === "explore_skill"
+            ? "Des"
+            : "Description",
+      effect = myth ? "Localization_Effct" : "EffectDesc";
+    slot("name", before?.[name], after[name]);
+    slot("description", before?.[desc], after[desc]);
+    if (kind !== "explore_skill")
+      slot("effectDescription", before?.[effect], after[effect]);
   } else if (kind === "item") {
     for (const [key, name] of [
       ["ItemName", "name"],
@@ -370,7 +406,8 @@ function checkSheetChanges(data, previous, rules) {
     if (
       r &&
       !r.readOnly &&
-      (!r.variant || owner?.__type?.split?.(",")[0] === r.variant)
+      (!r.variant ||
+        [r.variant].flat().includes(owner?.__type?.split?.(",")[0]))
     ) {
       const shape = Array.isArray(value)
         ? "array"
@@ -622,8 +659,13 @@ function createSheetRules({
         ]);
       const kind = kindFor(lookup, owner),
         rows = choices.get(kind) ?? [];
-      if (field(path)?.zeroUnset)
-        return [[0, "未指定", "默认"], ...rows.filter(([id]) => id !== 0)];
+      const rule = field(path),
+        unset = rule?.zeroUnset ? 0 : rule?.unset;
+      if (unset !== undefined)
+        return [
+          [unset, "未指定", "默认"],
+          ...rows.filter(([id]) => id !== unset),
+        ];
       if (kind === "item" && /Weapon|Equipment/.test(path)) {
         const preferred = path.includes("Weapon") ? 2 : 3;
         const rank = ([id]) =>
@@ -665,7 +707,10 @@ function createSheetRules({
     if (r.control === "enum" && !Object.hasOwn(enums[r.lookup], value))
       return warn("未收录的枚举值，原值可保留。");
     if (r.control === "reference" && catalog) {
-      if (r.zeroUnset && value === 0)
+      if (
+        (r.zeroUnset && value === 0) ||
+        (r.unset !== undefined && value === r.unset)
+      )
         return { level: "ok", value, message: "" };
       const kind = kindFor(r.lookup, owner);
       const hits = catalog.matches(kind, value);
@@ -2052,6 +2097,8 @@ function sheetImage(table        , row                         ) {
   let ref;
   if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table))
     ref = battleImageReference(table, row);
+  else if (table === "MythicalItem")
+    ref = object(row.IconReference ?? row.ProjectionIconReference);
   else if (table === "ExploreInitiativeSkill") ref = object(row.Sprite);
   else if (table === "CharacterCreation") ref = object(row.HeadIconReferenece);
   else if (table === "RoleModel") {

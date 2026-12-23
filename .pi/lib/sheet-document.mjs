@@ -61,6 +61,42 @@ export function sheetTextChanges(kind, before, after) {
           after[effect]?.AdvanceLoc,
         );
       }
+  } else if (kind === "trait") {
+    slot("name", before?.Localization_Name, after.Localization_Name);
+    slot("description", before?.Localization_Des, after.Localization_Des);
+    for (const [key, field] of [
+      ["CreateEvent", "createDescription"],
+      ["WakeEvent", "wakeDescription"],
+      ["SleepyEvent", "sleepDescription"],
+    ])
+      slot(
+        field,
+        before?.[key]?.Localization_Functin,
+        after[key]?.Localization_Functin,
+      );
+  } else if (kind === "item_process") {
+    slot("processDescription", before?.ProcessDes, after.ProcessDes);
+  } else if (
+    kind === "magic" ||
+    kind === "battle_skill" ||
+    kind === "monster_battle_skill" ||
+    kind === "explore_skill" ||
+    kind === "mythical_item"
+  ) {
+    const myth = kind === "mythical_item";
+    const name = myth ? "Localization_Name" : "Name",
+      desc = myth
+        ? "Localization_Des"
+        : kind === "magic"
+          ? "MagicDesc"
+          : kind === "explore_skill"
+            ? "Des"
+            : "Description",
+      effect = myth ? "Localization_Effct" : "EffectDesc";
+    slot("name", before?.[name], after[name]);
+    slot("description", before?.[desc], after[desc]);
+    if (kind !== "explore_skill")
+      slot("effectDescription", before?.[effect], after[effect]);
   } else if (kind === "item") {
     for (const [key, name] of [
       ["ItemName", "name"],
@@ -85,7 +121,8 @@ export function checkSheetChanges(data, previous, rules) {
     if (
       r &&
       !r.readOnly &&
-      (!r.variant || owner?.__type?.split?.(",")[0] === r.variant)
+      (!r.variant ||
+        [r.variant].flat().includes(owner?.__type?.split?.(",")[0]))
     ) {
       const shape = Array.isArray(value)
         ? "array"

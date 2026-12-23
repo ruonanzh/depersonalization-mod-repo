@@ -346,6 +346,42 @@ function sheetTextChanges(kind, before, after) {
           after[effect]?.AdvanceLoc,
         );
       }
+  } else if (kind === "trait") {
+    slot("name", before?.Localization_Name, after.Localization_Name);
+    slot("description", before?.Localization_Des, after.Localization_Des);
+    for (const [key, field] of [
+      ["CreateEvent", "createDescription"],
+      ["WakeEvent", "wakeDescription"],
+      ["SleepyEvent", "sleepDescription"],
+    ])
+      slot(
+        field,
+        before?.[key]?.Localization_Functin,
+        after[key]?.Localization_Functin,
+      );
+  } else if (kind === "item_process") {
+    slot("processDescription", before?.ProcessDes, after.ProcessDes);
+  } else if (
+    kind === "magic" ||
+    kind === "battle_skill" ||
+    kind === "monster_battle_skill" ||
+    kind === "explore_skill" ||
+    kind === "mythical_item"
+  ) {
+    const myth = kind === "mythical_item";
+    const name = myth ? "Localization_Name" : "Name",
+      desc = myth
+        ? "Localization_Des"
+        : kind === "magic"
+          ? "MagicDesc"
+          : kind === "explore_skill"
+            ? "Des"
+            : "Description",
+      effect = myth ? "Localization_Effct" : "EffectDesc";
+    slot("name", before?.[name], after[name]);
+    slot("description", before?.[desc], after[desc]);
+    if (kind !== "explore_skill")
+      slot("effectDescription", before?.[effect], after[effect]);
   } else if (kind === "item") {
     for (const [key, name] of [
       ["ItemName", "name"],
@@ -370,7 +406,8 @@ function checkSheetChanges(data, previous, rules) {
     if (
       r &&
       !r.readOnly &&
-      (!r.variant || owner?.__type?.split?.(",")[0] === r.variant)
+      (!r.variant ||
+        [r.variant].flat().includes(owner?.__type?.split?.(",")[0]))
     ) {
       const shape = Array.isArray(value)
         ? "array"
@@ -622,8 +659,13 @@ function createSheetRules({
         ]);
       const kind = kindFor(lookup, owner),
         rows = choices.get(kind) ?? [];
-      if (field(path)?.zeroUnset)
-        return [[0, "未指定", "默认"], ...rows.filter(([id]) => id !== 0)];
+      const rule = field(path),
+        unset = rule?.zeroUnset ? 0 : rule?.unset;
+      if (unset !== undefined)
+        return [
+          [unset, "未指定", "默认"],
+          ...rows.filter(([id]) => id !== unset),
+        ];
       if (kind === "item" && /Weapon|Equipment/.test(path)) {
         const preferred = path.includes("Weapon") ? 2 : 3;
         const rank = ([id]) =>
@@ -665,7 +707,10 @@ function createSheetRules({
     if (r.control === "enum" && !Object.hasOwn(enums[r.lookup], value))
       return warn("未收录的枚举值，原值可保留。");
     if (r.control === "reference" && catalog) {
-      if (r.zeroUnset && value === 0)
+      if (
+        (r.zeroUnset && value === 0) ||
+        (r.unset !== undefined && value === r.unset)
+      )
         return { level: "ok", value, message: "" };
       const kind = kindFor(r.lookup, owner);
       const hits = catalog.matches(kind, value);
@@ -729,11 +774,1453 @@ function createSheetRules({
 
 
 
+// Each family is a distinct ES3 base class. Never copy an action between families.
+const targetData = {
+  SpecificTagData: { Tags: [], Not: false },
+  CharacterIds: [],
+  IncludeDeath: false,
+  BuffId: 0,
+};
+const changeStatus = {
+  ChangeType: 1,
+  BuffId: 0,
+  LayerValue: 1,
+  IgnoreLayerChangeOnFirstRound: false,
+};
+const diceResults = ["无", "大成功", "成功", "大失败", "失败", "困难成功"];
+function diceConditions({ list, add, choice, explore }, p) {
+  list(p, "检定结果", "指定需要检查的项目和投骰结果。", "", () => ({
+    Attr: 0,
+    IncludeAllAttr: false,
+    CheckSkill: 0,
+    IncludeAllSkill: false,
+    ExtraAttr: 0,
+    IncludeAllExtraAttr: false,
+    IncludeCustomSkill: false,
+    CheckResult: 2,
+  }));
+  for (const [key, name, values] of [
+    ["Attr", "基础属性", heroAttrs],
+    ["ExtraAttr", "额外属性", extraAttrs],
+    ["CheckSkill", "检定技能", { 0: "无", ...explore }],
+    ["CheckResult", "所需结果", diceResults],
+  ])
+    choice(
+      p + "[]." + key,
+      name,
+      "指定要匹配的" + name + "。",
+      "dice" + key,
+      values,
+    );
+  for (const [k, n] of Object.entries({
+    IncludeAllAttr: "所有基础属性",
+    IncludeAllSkill: "所有技能",
+    IncludeAllExtraAttr: "所有额外属性",
+    IncludeCustomSkill: "自定义技能",
+  }))
+    add(p + "[]." + k, "包含" + n, "开启后将" + n + "纳入检查。", "toggle");
+}
+function attributeChanges({ list, add, block, choice, explore }, p) {
+  list(p, "属性变化", "每项设置要改变的属性和变化量。", "", () => {
+    const variable = () => ({ Type: 0, Value: null, IsRatio: false, Ratio: 0 }),
+      dice = () => ({ Type: 0, ChangeAll: false, IsTemp: false, Value: 0 });
+    return {
+      IsTrackSource: false,
+      RoleAttr: variable(),
+      RoleExAttr: variable(),
+      RoleSkill: variable(),
+      RoleSystemAttr: variable(),
+      ExDiceData: {
+        ExploreSkill: dice(),
+        HeroAttribute: dice(),
+        ExtraAttribute: dice(),
+      },
+    };
+  });
+  add(p + "[].IsTrackSource", "跟踪来源", "记录这次属性变化的来源。", "toggle");
+  for (const [k, n, opts] of [
+    ["RoleAttr", "基础属性", heroAttrs],
+    ["RoleExAttr", "额外属性", extraAttrs],
+    ["RoleSkill", "技能", { 0: "无", ...explore }],
+    [
+      "RoleSystemAttr",
+      "系统属性",
+      [
+        "无",
+        "理智检定失败倍数",
+        "信念回复理智",
+        "理智上限",
+        "大成功边界",
+        "大失败边界",
+        "允许进食",
+        "虚弱上限",
+        "崩溃上限",
+      ],
+    ],
+  ]) {
+    const path = p + "[]." + k;
+    block(path, n, "设置" + n + "的变化。");
+    choice(path + ".Type", n + "名称", "选择要修改的项目。", k, opts);
+    add(path + ".Value", "变化量", "例如填 -5 表示减少 5。", "text");
+    add(path + ".IsRatio", "按比例调整", "开启时用比例调整。", "toggle");
+    add(path + ".Ratio", "调整比例", "按比例调整时使用的值。", "decimal");
+  }
+}
+const actionTemplates = {
+  buffCheck: [
+    ["MOD.Buff_BattleRoundCheck", "比较战斗回合", { CompareType: 2, Value: 1 }],
+    ["MOD.Buff_InSceneCheck", "检查是否战斗中", { IsInBattle: true }],
+    [
+      "MOD.Buff_LayerCheck",
+      "检查状态层数",
+      { IsSelf: true, BuffId: 0, CompareType: 4, Value: 1 },
+    ],
+    ["MOD.Buff_SelfBuffCheck", "自身携带状态", { BuffId: 0, Not: false }],
+  ],
+  buffAction: [
+    [
+      "MOD.Buff_ChangeItemOption",
+      "增减物品",
+      {
+        TargetType: 0,
+        TargetAddData: targetData,
+        ChangeType: 1,
+        ItemIds: [],
+        AddProcessItem: false,
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Buff_BuffLayerOption",
+      "修改状态层数",
+      {
+        IsSelf: true,
+        TargetType: 0,
+        TargetAddData: targetData,
+        BuffId: 0,
+        LayerCount: { Value: "1" },
+        ChangeToSpecLayer: false,
+        SpecLayer: 1,
+        IgnoreLayerChangeOnFirstRound: false,
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Buff_RoleAttrOption",
+      "调整人物属性",
+      {
+        TargetType: 0,
+        TargetAddData: targetData,
+        IsBuffLayer: false,
+        ChangeByBuffLayerChange: false,
+        Datas: [],
+        CannnotRecoverOnRemove: false,
+        IsRemove: false,
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Buff_CheckOption",
+      "按条件分支",
+      {
+        CheckList: [],
+        SatisfyAny: false,
+        SuccessList: [],
+        FailList: [],
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Buff_BuffChangeOption",
+      "增减状态",
+      {
+        ChangeType: 1,
+        BuffId: 0,
+        TargetType: 0,
+        TargetAddData: targetData,
+        IsSelf: false,
+        SourceKey: null,
+      },
+    ],
+  ],
+  careerCheck: [
+    [
+      "MOD.Career_ValueCheck",
+      "比较成长记录",
+      { ValueType: 1, CompareType: 4, CompareValue: 1, Id: null },
+    ],
+    [
+      "MOD.Career_InSceneCheck",
+      "检查是否战斗中",
+      { IsInBattle: true, Id: null },
+    ],
+    [
+      "MOD.Career_DiceResultCheck",
+      "检查投骰结果",
+      {
+        DiceCheckElements: [],
+        CheckDiceType: false,
+        DiceType: 0,
+        CheckIsCompare: false,
+        CompareResult: 0,
+        Id: null,
+      },
+    ],
+    [
+      "MOD.Career_ItemUsageCheck",
+      "检查使用物品",
+      {
+        CheckItemId: true,
+        Itemid: 0,
+        CheckUsageTargets: false,
+        HaveAlly: false,
+        Id: null,
+      },
+    ],
+    [
+      "MOD.Career_SanStateCheck",
+      "检查精神状态",
+      { State: 1, Not: false, Id: null },
+    ],
+    [
+      "MOD.Career_BuffChangeCheck",
+      "检查状态变化",
+      {
+        CheckBuffId: true,
+        BuffId: 0,
+        CheckBuffEffectType: false,
+        BuffEffectType: 0,
+        CheckBuffChangeType: false,
+        IsAdd: false,
+        CheckBuffLayerChangeType: false,
+        IsAddLayer: false,
+        CheckChangeTarget: false,
+        IsAlly: false,
+        Id: null,
+      },
+    ],
+  ],
+  careerAction: [
+    [
+      "MOD.Career_BuffChangeOption",
+      "改变状态或层数",
+      { ...changeStatus, TargetType: 0, SourceKey: null },
+    ],
+    [
+      "MOD.Career_ItemChangeOption",
+      "增减或抽取物品",
+      {
+        ChangeType: 1,
+        ItemIds: [],
+        AddByRandomPool: false,
+        RandomItemIds: [],
+        RandomCount: 1,
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Career_RoleAttrChange",
+      "调整人物属性",
+      { TargetType: 0, Datas: [], IsRemove: false, SourceKey: null },
+    ],
+    [
+      "MOD.Career_RoleRecordOption",
+      "管理角色记录",
+      { IsAddRecord: true, Key: "", Count: 0, Value: 0, SourceKey: null },
+    ],
+    [
+      "MOD.Career_CheckOption",
+      "按条件分支",
+      {
+        Checks: [],
+        SatisfyAny: false,
+        SuccessOpts: [],
+        FailOpts: [],
+        SourceKey: null,
+      },
+    ],
+    [
+      "MOD.Career_TriggerRoleConceptTraitOption",
+      "触发信念特质",
+      { SourceKey: null },
+    ],
+  ],
+  traitAction: [
+    ["MOD.TraitEvent.ActiveBuffOption", "激活状态", { BuffId: 0 }],
+    [
+      "MOD.TraitEvent.ChangeRoleValueDataOption",
+      "调整人物属性",
+      { TargetType: 1, Datas: [], IsRemove: false },
+    ],
+    [
+      "MOD.TraitEvent.AddRandomItemOption",
+      "随机获得物品",
+      { AddCount: 1, ItemPool: [] },
+    ],
+  ],
+  mythAction: [
+    [
+      "MOD.MythicalItemEven.AddExtraOption",
+      "获得物品",
+      { ItemList: [], _baseKey: null },
+    ],
+    [
+      "MOD.MythicalItemEven.AddBuff_MythicalItemOption",
+      "获得状态",
+      { BuffList: [], _baseKey: null },
+    ],
+    [
+      "MOD.MythicalItemEven.AddMagicOption",
+      "获得法术",
+      { MagicPool: [], _baseKey: null },
+    ],
+  ],
+  exploreCheck: [
+    [
+      "Initiative_BuffCheck",
+      "检查状态",
+      {
+        BuffId: 0,
+        CheckBuffType: false,
+        BuffType: 0,
+        BuffEffectType: 0,
+        CheckAllAlly: false,
+        IsExist: true,
+      },
+    ],
+  ],
+  exploreAction: [
+    [
+      "BuffChangeInitiativeOption",
+      "改变状态或层数",
+      {
+        ...changeStatus,
+        RemoveSpecificTypeBuff: false,
+        BuffType: 0,
+        BuffEffectType: 0,
+        ChangeRoomActiveNpcBuff: false,
+      },
+    ],
+  ],
+  battleCheck: [
+    [
+      "BattleSkillEvent.BuffCheck",
+      "检查状态",
+      { Id: 0, IsExit: true, IsTarget: false },
+    ],
+  ],
+  battleAction: [
+    [
+      "BattleSkillEvent.BuffChangeOption",
+      "改变状态或层数",
+      { ...changeStatus, TargetType: 1 },
+    ],
+    [
+      "BattleSkillEvent.ChangeValueOption",
+      "改变属性",
+      {
+        Attribute: 0,
+        ExtraAttribute: 101,
+        Skill: 0,
+        TargetType: 0,
+        IsTemp: false,
+        Value: "1",
+        IsTrackSource: false,
+      },
+    ],
+  ],
+};
+const heroAttrs = {
+  0: "无",
+  1: "力量",
+  2: "敏捷",
+  3: "智力",
+  4: "意志",
+  6: "体质",
+};
+const extraAttrs = {
+  0: "无",
+  101: "生命",
+  102: "理智",
+  103: "魔法值",
+  104: "伤害加值",
+  106: "金币",
+  107: "子弹",
+  108: "幸运",
+  112: "护甲",
+  113: "生命恢复",
+  114: "魔法恢复",
+  117: "零件",
+  118: "闪避",
+  119: "速度",
+  120: "月光石",
+};
+const battleTargets = [
+  "使用者",
+  "选中的目标",
+  "所有友方",
+  "所有敌方",
+  "当前检定对象",
+  "选中目标之外的随机敌人",
+  "选中目标之外的友方",
+  "被抓取的角色",
+];
+function registerEffectList(ui, p, n, family, nested = false) {
+  const { list, add, block, choice, ref, refs, explore, numbers } = ui;
+  const templates = actionTemplates[family].filter(
+      ([type]) => !nested || !type.endsWith("_CheckOption"),
+    ),
+    check = family.endsWith("Check"),
+    root = p + "[].";
+  const row = list(
+    p,
+    n,
+    check
+      ? "选择要检查的条件再添加。已有条件可调整顺序。"
+      : "选择要添加的效果。游戏按列表顺序执行。",
+    "",
+    (key, v) => {
+      const template =
+        key === undefined
+          ? templates[0]
+          : templates.find(([tag]) => tag === key);
+      if (template)
+        return {
+          __type: newGameType(template[0], v?.__type),
+          ...structuredClone(template[2]),
+        };
+    },
+  );
+  row.templates = Object.fromEntries(
+    templates.map(([tag, label]) => [tag, label]),
+  );
+  if (family === "buffCheck" || family === "careerCheck")
+    add(
+      root + "IsInBattle",
+      "战斗中",
+      "开启时要求正在战斗，关闭时要求处于战斗外。",
+      "toggle",
+    );
+  if (
+    !check &&
+    ["buffAction", "careerAction", "traitAction"].includes(family)
+  ) {
+    attributeChanges(ui, root + "Datas");
+    add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
+  }
+  if (!nested && (family === "careerAction" || family === "buffAction")) {
+    const career = family === "careerAction";
+    add(
+      root + "SatisfyAny",
+      "满足任意条件",
+      "开启时满足一项就走成功分支。",
+      "toggle",
+    );
+    registerEffectList(
+      ui,
+      root + (career ? "Checks" : "CheckList"),
+      "分支条件",
+      career ? "careerCheck" : "buffCheck",
+      true,
+    );
+    for (const [suffix, title] of [
+      ["Success", "满足时执行"],
+      ["Fail", "不满足时执行"],
+    ])
+      registerEffectList(
+        ui,
+        root + suffix + (career ? "Opts" : "List"),
+        title,
+        family,
+        true,
+      );
+  }
+  const opt = (k, name, h, values) =>
+    choice(root + k, name, h, family + k, values);
+  const flag = (k, name, h) => add(root + k, name, h, "toggle");
+  const num = (k, name, h) => add(root + k, name, h, "integer");
+  const compare = ["小于", "不超过", "等于", "大于", "不低于"];
+  if (family === "buffCheck") {
+    flag("IsSelf", "检查当前状态", "关闭后可指定另一个状态。");
+    opt(
+      "CompareType",
+      "比较方式",
+      "比较当前回合或状态层数与指定数字。",
+      compare,
+    );
+    num(
+      "Value",
+      "比较数量",
+      "例如选择等于并填 3，表示第三回合或三层。",
+    ).variant = ["MOD.Buff_BattleRoundCheck", "MOD.Buff_LayerCheck"];
+  }
+  if (family === "careerCheck") {
+    diceConditions(ui, root + "DiceCheckElements");
+    flag("CheckDiceType", "限定检定方式", "只检查指定方式的检定。");
+    opt("DiceType", "检定方式", "选择需要检查的投骰方式。", [
+      "无",
+      "普通",
+      "对抗",
+    ]);
+    flag("CheckIsCompare", "对抗检定", "按对抗检定结果判断。");
+    opt("CompareResult", "对抗结果", "选择对抗需要达到的结果。", diceResults);
+    flag("CheckItemId", "限定使用的物品", "仅检查下方物品。");
+    ref(root + "Itemid", "指定物品", "选择使用哪种物品时满足条件。", "item");
+    opt("ValueType", "统计内容", "选择要比较的成长记录。", [
+      "无",
+      "角色完成模组数",
+      "总完成模组数",
+      "已解锁神话投影数",
+      "已解锁伙伴数",
+      "达成结局数",
+    ]).variant = templates[0][0];
+    opt("CompareType", "比较方式", "将实际结果与填写的数字比较。", compare);
+    num("CompareValue", "比较值", "例如选择不低于并填 3，达到三次就满足。");
+    opt("State", "精神状态", "选择角色需要处于的精神状态。", [
+      "正常",
+      "充沛",
+      "衰弱",
+      "衰竭",
+    ]);
+    for (const [k, name] of Object.entries({
+      CheckBuffId: "限定状态",
+      CheckBuffEffectType: "限定增益或减益",
+      CheckBuffChangeType: "限定获得或失去",
+      IsAdd: "获得状态",
+      CheckBuffLayerChangeType: "限定层数变化",
+      IsAddLayer: "层数增加",
+      CheckChangeTarget: "限定变化对象",
+      IsAlly: "友方目标",
+    }))
+      flag(k, name, "开启后按「" + name + "」检查这次状态变化。");
+  }
+  if (check) {
+    flag("Not", "反向判断", "开启后，原来不满足时才算通过。");
+    if (family === "battleCheck") {
+      ref(
+        root + "Id",
+        "要检查的状态",
+        "选择施法者或目标需要携带的状态。",
+        "buff",
+      ).variant = "BattleSkillEvent.BuffCheck";
+      flag("IsExit", "需要携带", "关闭时要求没有该状态。");
+      flag("IsTarget", "检查目标", "关闭时检查使用者自身。");
+    }
+    if (family === "exploreCheck") {
+      flag("IsExist", "需要携带", "关闭时检查是否缺少该状态。");
+      flag("CheckAllAlly", "检查所有友方", "将检查范围扩展到友方角色。");
+      flag("CheckBuffType", "按状态类别检查", "开启后按类别筛选状态。");
+    }
+  } else {
+    if (
+      ["careerAction", "battleAction", "buffAction", "exploreAction"].includes(
+        family,
+      )
+    ) {
+      opt("ChangeType", "修改方式", "获得或移除所选内容。层数只对状态有效。", [
+        "无",
+        "获得",
+        "移除",
+        "修改状态层数",
+      ]).variant = templates
+        .filter(([, , v]) => "ChangeType" in v)
+        .map(([k]) => k);
+      flag(
+        "IgnoreLayerChangeOnFirstRound",
+        "首回合忽略层数变化",
+        "开启后首回合不调整层数。",
+      );
+    }
+    if (family === "careerAction") {
+      flag("IsAddRecord", "添加角色记录", "关闭时移除对应记录。");
+      add(
+        root + "Key",
+        "记录名称",
+        "使用与其他条件匹配的名称。",
+        "text",
+      ).variant = "MOD.Career_RoleRecordOption";
+      num("Count", "记录次数", "写入角色记录的次数。");
+      add(
+        root + "Value",
+        "记录数值",
+        "写入角色记录的数值。",
+        "decimal",
+      ).variant = "MOD.Career_RoleRecordOption";
+    }
+    if (family === "careerAction")
+      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。", [
+        "自身",
+        "所有友方",
+        "所有敌方",
+        "随机友方",
+        "随机敌方",
+      ]);
+    if (family === "battleAction") {
+      opt("TargetType", "影响对象", "选择实际受到影响的角色。", battleTargets);
+      opt("Attribute", "基础属性", "选择要改变的基础属性。", heroAttrs);
+      opt(
+        "ExtraAttribute",
+        "额外属性",
+        "选择要改变的生命、理智等数值。",
+        extraAttrs,
+      );
+      opt("Skill", "技能", "选择要改变的技能。", { 0: "无", ...explore });
+      flag("IsTemp", "临时改变", "开启后只临时调整数值。");
+      add(
+        root + "Value",
+        "变化量",
+        "按原格式填写增加或减少的数值。",
+        "text",
+      ).variant = "BattleSkillEvent.ChangeValueOption";
+    }
+    if (family === "buffAction") {
+      opt("TargetType", "影响对象", "选择谁受到效果影响。", [
+        "状态持有者",
+        "所有友方",
+        "所有敌方",
+        "全部角色",
+      ]);
+      flag(
+        "IsSelf",
+        "使用当前状态",
+        "修改层数或移除状态时使用触发事件的状态。",
+      );
+      block(root + "LayerCount", "层数变化", "设置增加或减少多少层。");
+      add(
+        root + "LayerCount.Value",
+        "层数变化",
+        "正数增加，负数减少。",
+        "text",
+      );
+      flag("ChangeToSpecLayer", "直接设置层数", "开启后使用指定层数。");
+      num("SpecLayer", "指定层数", "把层数设为这个数值。");
+      flag("AddProcessItem", "获得加工产物", "只在加工成功的事件中使用。");
+      block(
+        root + "Damage",
+        "伤害配置",
+        "修改基础伤害，保留伤害类型和附加效果。",
+      ).variant = ["MOD.Buff_DamageOption", "MOD.Buff_MultiSourceDamageOption"];
+      add(
+        root + "Damage.Value",
+        "基础伤害",
+        "按原有格式填写数值或骰式。",
+        "text",
+      );
+    }
+    if (family === "traitAction") {
+      opt("TargetType", "影响对象", "选择特质影响的角色。", [
+        "无",
+        "自身",
+        "所有友方",
+        "自身以外的友方",
+      ]).variant = "MOD.TraitEvent.ChangeRoleValueDataOption";
+      num("AddCount", "获得数量", "从下方物品池中抽取几件物品。");
+      refs(root + "ItemPool", "物品池", "选择可以抽到的物品。", "item");
+    }
+    if (family === "mythAction") {
+      refs(root + "ItemList", "物品列表", "选择获得的物品。", "item");
+      refs(root + "BuffList", "状态列表", "选择获得的状态。", "buff");
+      refs(root + "MagicPool", "法术池", "选择法术来源。", "magic");
+    }
+  }
+  if (["careerCheck", "exploreCheck", "exploreAction"].includes(family))
+    opt("BuffEffectType", "状态性质", "区分增益、减益和中性状态。", [
+      "无",
+      "增益",
+      "减益",
+      "中性",
+    ]);
+  // Only expose fields that occur in this family of records.
+  const common = {
+    buffCheck: [
+      "BuffId",
+      "CharacterId",
+      "ItemId",
+      "TraitId",
+      "ItemIds",
+      "MonsterSkillId",
+    ],
+    buffAction: [
+      "MinDamage",
+      "DamageRatio",
+      "BuffId",
+      "ItemIds",
+      "TraitId",
+      "BattleSkillId",
+      "MonsterSkillId",
+      "MagicSkillId",
+      "CharacterIds",
+      "ItemId",
+      "LayerValue",
+      "CharacterId",
+    ],
+    careerCheck: ["CharacterId", "BuffId"],
+    careerAction: [
+      "BuffId",
+      "LayerValue",
+      "ItemIds",
+      "RandomItemIds",
+      "RandomCount",
+      "AddByRandomPool",
+    ],
+    traitAction: ["BuffId", "RandomCount", "TraitId", "ItemId"],
+    mythAction: [],
+    exploreCheck: ["BuffId"],
+    exploreAction: [
+      "BuffId",
+      "LayerValue",
+      "DamageRatio",
+      "ItemIds",
+      "RandomItemIds",
+      "AddByRandomPool",
+    ],
+    battleCheck: ["CharacterId"],
+    battleAction: [
+      "BuffId",
+      "LayerValue",
+      "ItemId",
+      "BattleSkillId",
+      "MonsterSkillId",
+      "MagicSkillId",
+      "DamageRatio",
+      "CharacterId",
+    ],
+  }[family];
+  for (const [k, label, target] of [
+    ["BuffId", "关联状态", "buff"],
+    ["BattleSkillId", "角色战技", "battle"],
+    ["MonsterSkillId", "敌方战技", "skill"],
+    ["MagicSkillId", "法术", "magic"],
+    ["ItemId", "道具", "item"],
+    ["TraitId", "特质", "trait"],
+    ["CharacterId", "角色", "person"],
+  ])
+    if (common.includes(k))
+      ref(
+        root + k,
+        label,
+        "选择这条配置使用的" + label + "。",
+        target,
+      ).zeroUnset = true;
+  for (const [k, label, target] of [
+    ["ItemIds", "道具列表", "item"],
+    ["RandomItemIds", "随机物品池", "item"],
+    ["CharacterIds", "人物列表", "person"],
+  ])
+    if (common.includes(k))
+      refs(root + k, label, "选择这条效果可以使用的对象。", target);
+  numbers(
+    [
+      ["RandomCount", "抽取数量", "从物品池抽取的数量。"],
+      ["LayerValue", "层数", "这条效果涉及的状态层数。"],
+      ["MinDamage", "最低伤害", "这次伤害的下限。"],
+    ]
+      .filter(([k]) => common.includes(k))
+      .map(([k, ...rest]) => [root + k, ...rest]),
+  );
+  if (common.includes("DamageRatio"))
+    add(root + "DamageRatio", "伤害倍率", "例如 1 表示原来的伤害。", "decimal");
+  if (common.includes("AddByRandomPool"))
+    add(
+      root + "AddByRandomPool",
+      "随机抽取",
+      "开启时从随机物品池中抽取。",
+      "toggle",
+    );
+}
+
+
+const gameTriggers = {
+  0: "无",
+  200: "增加经历",
+  201: "技能检定后",
+  202: "战斗结束",
+  203: "进入模组",
+  204: "完成模组",
+  205: "切换队友",
+  206: "经历沉睡",
+  207: "选择锁定选项",
+  208: "解锁选项",
+  209: "战斗中有人死亡",
+  210: "删除并保存特质",
+  211: "进入战斗",
+  299: "指定触发",
+};
+const skillTriggers = [
+  "无",
+  "选定技能",
+  "行动开始",
+  "行动结束",
+  "检定之前",
+  "检定成功或无需检定",
+  "大成功",
+  "检定失败",
+  "大失败",
+  "回合开始",
+  "回合结束",
+  "攻击",
+  "命中",
+  "法术吟唱",
+  "困难成功",
+  "技能触发前",
+];
+function combatFields(id, ui) {
+  const {
+    group,
+    add,
+    ref,
+    refs,
+    resource,
+    choice,
+    loc,
+    list,
+    block,
+    explore,
+    effects,
+  } = ui;
+  const battle = id === "battle_skill" || id === "monster_battle_skill",
+    magic = id === "magic";
+  if (
+    !battle &&
+    !magic &&
+    !["trait", "item_process", "mythical_item", "explore_skill"].includes(id)
+  )
+    return;
+  const flag = (p, n, h) => add(p, n, h, "toggle"),
+    num = (p, n, h) => add(p, n, h, "integer"),
+    text = (p, n, h) => add(p, n, h, "text");
+  const select = (p, n, h, values) => choice(p, n, h, p, values);
+  const skills = { 0: "无", ...explore };
+  const link = (p, n, h, k) => {
+    ref(p, n, h, k).zeroUnset = true;
+  };
+  const any = (p) =>
+    flag(p, "满足任意条件", "开启后满足一项即可，关闭时需要满足全部条件。");
+  if (id === "item_process") {
+    loc(
+      "ProcessDes",
+      "加工说明",
+      "告诉玩家需要准备哪些材料，成功后能得到什么。",
+      true,
+    );
+    select("ProcessType", "产物分类", "在加工界面中按这一类查找。", {
+      0: "无",
+      2: "武器",
+      3: "装备",
+      4: "药品",
+      5: "法术",
+      6: "其他",
+    });
+    flag("IsShow", "显示配方", "开启后在加工界面显示这张配方。");
+    for (const [k, name] of [
+      ["BigSuccessId", "大成功"],
+      ["FailureId", "失败"],
+      ["BigFailureId", "大失败"],
+    ])
+      link(k, name + "产物", "检定" + name + "时得到的物品。", "item");
+    add("ItemAffixDatas", "大成功词缀", "保留大成功时附加的词缀及等级。");
+    group("加工方案");
+    list(
+      "ItemProcessSchemes",
+      "可用方案",
+      "每个方案有自己的材料和检定方式。",
+      "",
+      () => ({
+        CanMakeDirectly: true,
+        CheckSelectOperationData: {
+          BestChecks: [],
+          GenerallyChecks: [],
+          BadChecks: [],
+          PassSelects: [],
+        },
+        ExtraAttrCosts: [],
+        ItemCosta: [],
+        OriginCount: 0,
+        EItemProcessType: 1,
+        CanRemedy: false,
+      }),
+    );
+    const p = "ItemProcessSchemes[].";
+    flag(p + "CanMakeDirectly", "直接成功", "开启后无需技能检定。");
+    select(p + "EItemProcessType", "加工方式", "选择制作新品还是修理物品。", [
+      "无",
+      "制作",
+      "修理",
+    ]);
+    flag(p + "CanRemedy", "允许重试", "开启后可以重新尝试加工。");
+    num(p + "OriginCount", "零件消耗", "每次加工消耗多少零件。");
+    list(
+      p + "ItemCosta",
+      "材料",
+      "添加材料后可以修改需要的数量。",
+      ".ItemId",
+      (ItemId) => ({ ItemId, Count: 1 }),
+    );
+    ref(p + "ItemCosta[].ItemId", "材料物品", "选择加工时消耗的物品。", "item");
+    num(p + "ItemCosta[].Count", "材料数量", "加工一次需要多少件这种材料。");
+    list(
+      p + "ExtraAttrCosts",
+      "额外消耗",
+      "选择要消耗的角色资源。",
+      ".ExtraAttr",
+      (ExtraAttr) => ({ ExtraAttr, Count: 1 }),
+    );
+    select(
+      p + "ExtraAttrCosts[].ExtraAttr",
+      "消耗资源",
+      "选择要扣除的资源。",
+      extraAttrs,
+    );
+    num(p + "ExtraAttrCosts[].Count", "消耗数量", "每次加工扣除的数量。");
+    const checks = p + "CheckSelectOperationData";
+    block(checks, "加工检定", "关闭直接成功后使用这些检定。");
+    for (const [key, n] of [
+      ["BestChecks", "最佳"],
+      ["GenerallyChecks", "普通"],
+      ["BadChecks", "不利"],
+    ]) {
+      const path = checks + "." + key;
+      list(
+        path,
+        n + "检定",
+        "调整已有方案的技能，保留原检定标识。",
+        "",
+        null,
+        true,
+      );
+      block(path + "[]", "检定项", "每项使用原来的检定组合。");
+      block(path + "[].UseCheck", "检定内容", "选择检定的属性或技能。");
+      select(
+        path + "[].UseCheck.CheckSkillId",
+        "检定技能",
+        "选择需要检定的技能。",
+        skills,
+      );
+      select(
+        path + "[].UseCheck.CheckAttr",
+        "基础属性",
+        "按基础属性检定。",
+        heroAttrs,
+      );
+      select(
+        path + "[].UseCheck.CheckExtraId",
+        "额外属性",
+        "按额外属性检定。",
+        extraAttrs,
+      );
+    }
+    group("配方开放条件");
+    ref("BindingMagic", "绑定法术", "与这张配方关联的法术。", "magic").unset =
+      -1;
+    ref("BindingItem", "绑定物品", "与这张配方关联的物品。", "item").unset = -1;
+    add("BindingClueKey", "绑定线索", "沿用原来的模组线索。");
+    add("ModList", "适用模组", "保留可使用配方的模组范围。");
+    return;
+  }
+  const localized = id === "trait" || id === "mythical_item";
+  loc(
+    localized ? "Localization_Name" : "Name",
+    "名称",
+    "玩家在游戏中看到的名称。",
+  );
+  loc(
+    localized
+      ? "Localization_Des"
+      : battle
+        ? "Description"
+        : magic
+          ? "MagicDesc"
+          : "Des",
+    "说明",
+    "介绍用途和使用场景。",
+    true,
+  );
+  if (battle || magic || id === "mythical_item")
+    loc(
+      localized ? "Localization_Effct" : "EffectDesc",
+      "效果说明",
+      "告诉玩家实际效果。修改这段文字不会改变效果。",
+      true,
+    );
+  if (battle || magic || id === "trait") {
+    refs(
+      "BuffsLink",
+      "详情中的状态",
+      "玩家查看详情时能进一步查看这些状态。",
+      "buff",
+    );
+    refs("Terms", "相关术语", "选择需要补充解释的游戏术语。", "term");
+  }
+  if (id === "trait") {
+    select("Type", "特质类型", "选择这项特质的分类。", [
+      "无",
+      "遭遇",
+      "人格",
+      "信念",
+      "经历",
+      "机遇",
+      "疯狂",
+    ]);
+    flag("IsCanCreateGet", "创建时可获得", "允许玩家创建人物时获得这项特质。");
+    flag("IsCloseInherit", "禁止继承", "开启后不能继承这项特质。");
+    flag("CanRepeate", "可重复获得", "允许同一人物多次获得。");
+    num("TriggerLimit", "触发次数限制", "在同一个模组内的触发次数上限。");
+    for (const [k, n] of [
+      ["CreateEvent", "获得"],
+      ["WakeEvent", "唤醒"],
+      ["SleepyEvent", "沉睡"],
+    ]) {
+      group(n + "时");
+      block(k, n + "时的效果", "设置特质" + n + "时的变化。").initial = {
+        Localization_Functin: { InputText: "", TarKey: "", SheetKey: "" },
+        Inherent: [],
+        Triggers: [],
+      };
+      loc(
+        k + ".Localization_Functin",
+        n + "说明",
+        "说明特质" + n + "时发生的变化。",
+        true,
+      );
+      effects(k + ".Inherent", "固有效果", "traitAction");
+      list(
+        k + ".Triggers",
+        "触发事件",
+        "选择何时执行一组效果。",
+        ".TriggerType",
+        (TriggerType) => ({
+          TriggerType,
+          RoleTriggerType: 0,
+          TimeTriggerType: 0,
+          Options: [],
+        }),
+      );
+      select(
+        k + ".Triggers[].TriggerType",
+        "触发时机",
+        "在选中的游戏事件发生时执行。",
+        gameTriggers,
+      );
+      effects(k + ".Triggers[].Options", "事件效果", "traitAction");
+    }
+    group("激活与隐藏");
+    for (const [k, n] of [
+      ["ActiveToHideCustom", "隐藏"],
+      ["HideToActiveCustom", "激活"],
+    ]) {
+      block(k, n + "特质", "设置" + n + "特质时的消耗。");
+      for (const [key, label] of [
+        ["Gold", "金币"],
+        ["InterludeTime", "幕间时间"],
+        ["SpaceTimePoint", "时空点"],
+      ])
+        num(k + "." + key, label, "需要消耗的" + label + "。");
+    }
+    add(
+      "ConceptTraitTriggerDatas",
+      "信念触发细节",
+      "保留原有的技能限制及次数。",
+    );
+    add("CrazyTraitTriggerDatas", "疯狂特质沉睡条件", "保留原有的沉睡条件。");
+    return;
+  }
+  if (id === "mythical_item") {
+    ref("ItemId", "对应物品", "选择这个神话条目关联的实际物品。", "item");
+    resource("IconReference", "条目图标", "选择条目显示的图片。", "mythIcon");
+    resource(
+      "ProjectionIconReference",
+      "投影图标",
+      "选择投影显示的图片。",
+      "mythIcon",
+    );
+    flag("DefaultUnLock", "默认解锁", "无需额外解锁即可使用。");
+    group("投影效果");
+    block("TriggerEven", "投影触发", "设置投影在何时生效。");
+    select(
+      "TriggerEven.TriggerTiming",
+      "触发时机",
+      "什么时候执行投影效果。",
+      gameTriggers,
+    );
+    effects("TriggerEven.Opts", "投影效果", "mythAction");
+    return;
+  }
+  if (id === "explore_skill") {
+    resource("Sprite", "技能图标", "探索时显示的技能图片。", "activeIcon");
+    group("可见条件与效果");
+    effects("DisplayChecks", "显示条件", "exploreCheck");
+    effects("Opts", "使用效果", "exploreAction");
+    return;
+  }
+  flag("CannotBeCancelled", "禁止取消", "开启后不能中途取消这次行动。");
+  if (magic) {
+    resource(
+      "SpritePathReference",
+      "法术图标",
+      "选择法术列表中的图片。",
+      "magicIcon",
+    );
+    select("Type", "法术类型", "按主要用途分类。", [
+      "无",
+      "攻击",
+      "防御",
+      "增益",
+      "功能",
+    ]);
+    select("MagicGetType", "获得方式", "选择法术的来源。", [
+      "无",
+      "基础",
+      "收集",
+    ]);
+    select("UseLimit", "使用场合", "选择在哪些阶段可以施放。", [
+      "无",
+      "战斗",
+      "探索",
+      "任何阶段",
+    ]);
+    flag("DisableOverlay", "禁止叠加", "限制同一法术的叠加。");
+    group("吟唱与消耗");
+    num("CostRound", "吟唱回合", "施放需要几个回合。");
+    list("Costs", "施放消耗", "每项单独选择资源和扣除时机。", "", () => ({
+      DataType: 2,
+      Attribute: 0,
+      ExtraAttr: 103,
+      Skill: 0,
+      ItemFilter: null,
+      Count: "1",
+      CostType: 1,
+    }));
+    select("Costs[].DataType", "资源类型", "选择下方哪种数值用于支付消耗。", {
+      1: "基础属性",
+      2: "额外属性",
+      3: "技能",
+    });
+    select(
+      "Costs[].Attribute",
+      "基础属性",
+      "按基础属性支付时使用。",
+      heroAttrs,
+    );
+    select(
+      "Costs[].ExtraAttr",
+      "额外属性",
+      "例如魔法值、生命或理智。",
+      extraAttrs,
+    );
+    select("Costs[].Skill", "技能", "按技能支付时使用。", skills);
+    text("Costs[].Count", "消耗量", "按原有格式填写消耗量。");
+    select("Costs[].CostType", "扣除时机", "一次扣除或每回合扣除。", [
+      "无",
+      "一次性",
+      "每个吟唱回合",
+    ]);
+    add("Costs[].ItemFilter", "物品筛选", "保留原有的物品条件。");
+  } else {
+    text("Comment", "备注", "供制作时查阅。");
+    add("IsMonster", "敌方战技标记", "保留文件现有的阵营设置。");
+    num("ShowPriority", "显示优先级", "影响战技在列表中的顺序。");
+    select("SkillType", "战技类型", "选择战技的用途。", [
+      "无",
+      "攻击",
+      "效果",
+      "全部",
+    ]);
+    select("ActionType", "行动类型", "选择执行战技时使用的行动类别。", [
+      "无",
+      "攻击",
+      "技艺",
+      "法术",
+      "投掷",
+      "逃跑",
+    ]);
+    select("TriggerWeaponType", "触发武器", "按武器的攻击距离设置触发范围。", [
+      "无",
+      "近战",
+      "远程",
+      "两者均可",
+    ]);
+    for (const [k, n, h] of [
+      ["IsMachiningSkill", "机制类技能", "标记为战斗机制使用的技能。"],
+      ["IsUseItem", "使用物品", "这项行动会使用物品。"],
+      ["UseCustomIcon", "自定义图标", "开启后使用指定的战技图片。"],
+      ["UseCustomSkillElementIcon", "自定义行动图标", "单独指定行动栏图标。"],
+      ["IsPassiveSkill", "被动技能", "开启后标记为被动技能。"],
+      ["HideInCharacterDetail", "隐藏详情", "在人物详情中隐藏。"],
+      ["HideInSkillSelectList", "隐藏选择项", "在战技选择列表中隐藏。"],
+      ["CanShowInUnselectSkillList", "显示未选战技", "允许在未选战技中显示。"],
+    ])
+      flag(k, n, h);
+    for (const [k, n] of [
+      ["BattleSkillIconReference", "战技图标"],
+      ["MonsterSkillIconReference", "敌方图标"],
+      ["CustomSkillElementIconReference", "行动图标"],
+    ])
+      resource(k, n, "选择" + n + "使用的图片。", "skillIcon");
+  }
+  group("条件与目标");
+  effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
+  any("AnyCheckReach");
+  if (magic) {
+    effects("CheckList", "施放条件", "battleCheck");
+    any("AnyLimitCheckReach");
+  }
+  flag(
+    "UseWeaponSelectCount",
+    "沿用武器的目标数量",
+    "开启后由武器决定可选目标数量。",
+  );
+  num("MaxSelectCount", "目标上限", "一次行动最多选择多少个目标。");
+  flag("UseItemTargetType", "沿用物品目标", "使用物品原有的目标规则。");
+  list("TargetSelectDatas", "选择目标", "为不同情况指定可选目标。", "", () => ({
+    Checks: [],
+    TargetType: 2,
+    TargetId: 0,
+    UseWeaponTargetType: false,
+    RandomSelectTarget: false,
+    CanChooseDeathRole: false,
+  }));
+  const t = "TargetSelectDatas[].";
+  effects(t + "Checks", "适用条件", "battleCheck");
+  select(t + "TargetType", "目标范围", "选择能作用于哪些角色。", [
+    "无",
+    "自身",
+    "单个敌人",
+    "所有敌人",
+    "随机敌人",
+    "全体友方",
+    "随机友方",
+    "单个友方",
+    "任意单人",
+    "随机角色",
+    "所有角色",
+    "指定人物",
+    "除自己外的单个友方",
+    "除自己外的任意单人",
+  ]);
+  link(t + "TargetId", "指定人物", "选择指定人物时使用。", "person");
+  flag(
+    t + "UseWeaponTargetType",
+    "沿用武器目标",
+    "开启后以武器的目标范围为准。",
+  );
+  flag(t + "RandomSelectTarget", "打乱顺序", "随机选择目标时打乱候选顺序。");
+  flag(t + "CanChooseDeathRole", "允许选择死亡角色", "适用于复活等效果。");
+
+  group("检定与伤害");
+  flag("NeedDice", "需要检定", "开启后按以下设置投骰。");
+  select("DiceType", "检定方式", "普通检定或双方对抗。", [
+    "无",
+    "普通",
+    "对抗",
+  ]);
+  select(
+    "DiceCheckType",
+    "多目标检定",
+    "为每个目标单独投骰，或共用一次结果。",
+    ["无", "逐个检定", "一起检定"],
+  );
+  select("ResultCheckType", "结果判定", "决定需要几次成功。", [
+    "无",
+    "任意成功",
+    "全部成功",
+  ]);
+  num("SkillValue", "技能值", "设置这项技能使用的数值。");
+  const roll = (target) => ({
+    CheckType: target ? 3 : 1,
+    Attr: 0,
+    ExtraAttr: target ? 118 : 0,
+    Skill: target ? 0 : 101,
+    UniteSkill: 0,
+    TargetResult: target ? 4 : 2,
+    IsOverrideCheck: false,
+    OverrideCheckValue: 0,
+    OverrideCheckString: null,
+    CheckValueRatio: 1,
+    TargetType: target ? 1 : 0,
+  });
+  block("DiceConfig", "检定配置", "分别设置使用者和目标的检定。").initial = {
+    SelfDiceData: roll(false),
+    TargetDiceData: null,
+  };
+  for (const [k, n] of [
+    ["SelfDiceData", "使用者"],
+    ["TargetDiceData", "目标"],
+  ]) {
+    const p = "DiceConfig." + k;
+    block(p, n + "检定", "选择" + n + "使用的属性或技能。").initial = roll(
+      k === "TargetDiceData",
+    );
+    select(p + ".CheckType", "检定内容", "选择需要检定的项目。", [
+      "无",
+      "技能",
+      "基础属性",
+      "额外属性",
+      "自定义",
+      "联合技能",
+    ]);
+    select(p + ".Attr", "基础属性", "按基础属性检定时使用。", heroAttrs);
+    select(p + ".ExtraAttr", "额外属性", "按额外属性检定时使用。", extraAttrs);
+    select(p + ".Skill", "检定技能", "选择参与检定的技能。", skills);
+    select(p + ".UniteSkill", "联合技能", "联合检定时选择第二项技能。", skills);
+    select(p + ".TargetResult", "目标结果", "指定期望的检定结果。", [
+      "无",
+      "大成功",
+      "成功",
+      "大失败",
+      "失败",
+      "困难成功",
+    ]);
+    flag(p + ".IsOverrideCheck", "覆盖检定值", "使用指定的检定数值。");
+    num(p + ".OverrideCheckValue", "指定数值", "开启覆盖时使用。");
+    add(p + ".CheckValueRatio", "检定倍率", "1 表示保持原数值。", "decimal");
+  }
+  flag("NeedDamage", "造成伤害", "开启后使用以下伤害设置。");
+  if (battle)
+    for (const [key, n] of Object.entries({
+      UseWeaponDiceConfig: "沿用武器检定",
+      IgnoreSelfDice: "忽略自身检定",
+      IgnoreTargetDice: "忽略目标检定",
+      UseWeaponDamage: "沿用武器伤害",
+      DirectDamage: "直接伤害",
+      DisableOffhandWeapon: "禁用副手武器",
+      UseWeaponAttackEffectType: "沿用武器攻击特效",
+      UseCustomAttackEffectType: "自定义攻击特效",
+      UseThrowItemEffectType: "沿用投掷物特效",
+    }))
+      flag(key, n, "使用此战技时" + n + "。");
+  select("DamageValueType", "伤害取值", "随机取值或取最高伤害。", [
+    "无",
+    "随机",
+    "最大值",
+  ]);
+  flag("IsCritical", "暴击", "开启暴击设置。");
+  add("DamageRatio", "伤害倍率", "1 表示原始伤害。", "decimal");
+  block("CustomDamage", "自定义伤害", "修改这项技能本身的伤害。").initial = {
+    DamageType: 0,
+    AttackType: 3,
+    AddAttrs: [],
+    Value: "1",
+    DB_Bonus: 0,
+    WithSuckBlood: false,
+    SuckBloodRatio: 0,
+    UseCommonEffect: false,
+    CommonEffectId: 1,
+    EffectShow: { Duration: 0, EffectShows: [] },
+    IsDirectDeath: false,
+    IsNotBlock: false,
+  };
+  select("CustomDamage.DamageType", "伤害类型", "选择造成哪种伤害。", [
+    "普通",
+    "爆炸",
+    "魔法",
+  ]);
+  select("CustomDamage.AttackType", "攻击距离", "选择近战或远程。", [
+    "无",
+    "近战",
+    "远程",
+    "两者均可",
+  ]);
+  add(
+    "CustomDamage.Value",
+    "伤害值",
+    "可填固定数字或原有骰式。",
+    "dice",
+    "",
+    "string|null",
+  );
+  flag("CustomDamage.WithSuckBlood", "吸血", "按造成的伤害回复生命。");
+  add(
+    "CustomDamage.SuckBloodRatio",
+    "吸血比例",
+    "开启吸血后按此比例回复。",
+    "decimal",
+  );
+  group("触发效果");
+  const key = magic ? "MagicEffectList" : "EffectList",
+    p = key + "[].";
+  list(
+    key,
+    "效果组",
+    "先选择触发时机，再添加条件和实际效果。",
+    ".Trigger",
+    (Trigger) => ({
+      Trigger,
+      EffectChecks: [],
+      EffectOption: [],
+      AnyCheckReach: false,
+    }),
+  );
+  select(
+    p + "Trigger",
+    "触发时机",
+    "什么时候检查并执行这组效果。",
+    skillTriggers,
+  );
+  any(p + "AnyCheckReach");
+  effects(p + "EffectChecks", "触发条件", "battleCheck");
+  effects(p + "EffectOption", "执行效果", "battleAction");
+  group("角色绑定");
+  flag("BindingCharacter", "绑定人物", "开启后与下方人物关联。");
+  flag("BindingHero", "绑定主角", "开启后关联主角。");
+  link("BindingCharacterId", "绑定人物", "选择关联的人物。", "person");
+  if (battle) {
+    flag("BindingCharacters", "绑定多个人物", "允许使用下方列表关联多个人物。");
+    list("BindingDataList", "关联列表", "分别选择普通人物或伙伴。", "", () => ({
+      IsPartner: false,
+      CharacterId: 0,
+      PartnerId: 0,
+    }));
+    flag(
+      "BindingDataList[].IsPartner",
+      "使用伙伴",
+      "开启后读取伙伴，关闭后读取人物。",
+    );
+    link("BindingDataList[].CharacterId", "人物", "选择关联人物。", "person");
+    link("BindingDataList[].PartnerId", "伙伴", "选择关联伙伴。", "partner");
+  }
+}
+
+
+
+
+
 
 
 
 
 const profileSheets = {
+  trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
+  item_process: {
+    table: "ItemProcess",
+    title: "物品加工",
+    type: "MOD.ItemProcessData",
+    key: "Id",
+  },
+  mythical_item: {
+    table: "MythicalItem",
+    title: "神话条目",
+    type: "MOD.MythicalItemData",
+    key: "Index",
+  },
+  explore_skill: {
+    table: "ExploreInitiativeSkill",
+    title: "探索主动技能",
+    type: "MOD.ExploreInitiativeSkillData",
+    key: "Id",
+  },
+  magic: { table: "Magic", title: "法术", type: "MOD.MagicData", key: "Id" },
+  battle_skill: {
+    table: "BattleSkill",
+    title: "我方战技",
+    type: "MOD.BattleSkillTableData",
+    key: "Id",
+  },
+  monster_battle_skill: {
+    table: "MonsterBattleSkill",
+    title: "敌方战技",
+    type: "MOD.BattleSkillTableData",
+    key: "Id",
+  },
   buff: {
     table: "Buff",
     title: "状态效果",
@@ -760,7 +2247,29 @@ const profileSheets = {
     key: "ModelName",
   },
 };
+const profileIcons = {
+  statusIcon: {
+    1006: "skillIcon",
+    1001: "portrait",
+    1004: "itemIcon",
+    1011: "characterArt",
+    1021: "otherIcon",
+  },
+  skillIcon: { 1007: "statusIcon", 1004: "itemIcon" },
+  mythIcon: { 1004: "itemIcon" },
+  magicIcon: { 1004: "itemIcon", 1001: "portrait" },
+  activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
+};
 const profileTargets = {
+  itemIcon: ["Registry", "物品图标", 1004],
+  characterArt: ["Registry", "人物图片", 1011],
+  otherIcon: ["Registry", "其他图标", 1021],
+  partner: ["PartnerData", "伙伴"],
+  mythIcon: ["Registry", "神话图标", 1005],
+  skillIcon: ["Registry", "战技图标", 1006],
+  magicIcon: ["Registry", "法术图标", 1008],
+  activeIcon: ["Registry", "探索技能图标", 1010],
+  activeAlt: ["Registry", "探索技能备用图标", 1014],
   item: ["Item", "物品"],
   buff: ["Buff", "状态"],
   magic: ["Magic", "法术"],
@@ -783,6 +2292,7 @@ const profileWidgets = {
   textarea: "多行文本",
   toggle: "开关",
   integer: "整数输入",
+  dice: "数值或骰式",
   decimal: "数值输入",
   reference: "搜索选择",
   enum: "下拉选择",
@@ -807,6 +2317,16 @@ function profileBook(id, explore = {}) {
     if (ref) {
       const [page, label, resource] = profileTargets[lookup];
       types[lookup] = { page, label, resource };
+      const variants = profileIcons[lookup];
+      if (variants) {
+        types[lookup].variants = variants;
+        for (const [type, key] of Object.entries(variants))
+          types[key] ??= {
+            page: "Registry",
+            label: profileTargets[key][1],
+            resource: Number(type),
+          };
+      }
     }
     if (!/[.\[]/.test(short)) section[1].push(short);
     if (readOnly) type ??= "原始类型";
@@ -882,6 +2402,7 @@ function profileBook(id, explore = {}) {
     }
     entries.set(p, { child, make });
     if (child || make) block(p + "[]", n + "条目", h);
+    return r;
   }
   function refs(p, n, h, k) {
     list(p, n, h);
@@ -904,12 +2425,36 @@ function profileBook(id, explore = {}) {
         "decimal",
       );
   }
+  const ui = {
+    add,
+    ref,
+    refs,
+    choice,
+    block,
+    resource,
+    loc,
+    list,
+    group,
+    explore,
+    numbers,
+  };
+  const effects = (path, name, family) =>
+    registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  add(
-    spec.key,
-    spec.title + (id === "role_model" ? "名称" : "编号"),
-    "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
-  );
+  if (id === "item_process")
+    ref(
+      "Id",
+      "成功产物",
+      "加工成功时得到的物品。更换后请核对引用这张配方的文件。",
+      "item",
+    );
+  else
+    add(
+      spec.key,
+      spec.title + (id === "role_model" ? "名称" : "编号"),
+      "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
+    );
+  combatFields(id, { ...ui, effects });
   if (id === "buff" || id === "career") {
     loc("Name", spec.title + "名称", "玩家在游戏中看到的名字。");
     loc(
@@ -1098,11 +2643,7 @@ function profileBook(id, explore = {}) {
         "开启后满足一项即可，关闭时需要全部满足。",
         "toggle",
       );
-      add(
-        c + ".CheckData.Checks",
-        "具体条件",
-        "不同条件使用不同数据，保留原来的检查顺序。",
-      );
+      effects(c + ".CheckData.Checks", "具体条件", "careerCheck");
       block(e, "专注效果", "分别配置普通效果和进阶效果。");
       for (const [key, label] of [
         ["Loc", "普通"],
@@ -1118,7 +2659,7 @@ function profileBook(id, explore = {}) {
         ["BaseOpts", "普通"],
         ["AdvanceOpts", "进阶"],
       ])
-        effects(e + "." + key, label + "效果");
+        effects(e + "." + key, label + "效果", "careerAction");
       for (const prefix of [c + ".", e + ".", e + ".GoodAt"]) {
         const n = prefix.endsWith("GoodAt") ? "擅长时" : "";
         refs(
@@ -1136,126 +2677,7 @@ function profileBook(id, explore = {}) {
       }
     }
   }
-  function effects(p, n) {
-    if (p === "Events[].Checks") {
-      list(
-        p,
-        n,
-        "点击添加可设置战斗回合条件。其他条件沿用原有配置。",
-        "",
-        (_, v) => ({
-          __type: newGameType("MOD.Buff_BattleRoundCheck", v?.__type),
-          CompareType: 2,
-          Value: 1,
-        }),
-      );
-      choice(
-        p + "[].CompareType",
-        "比较方式",
-        "将当前回合数与下方数字比较。",
-        "compare",
-        ["小于", "不超过", "等于", "大于", "不低于"],
-      ).variant = "MOD.Buff_BattleRoundCheck";
-      add(
-        p + "[].Value",
-        "指定回合",
-        "例如选等于并填 3，就只在第三回合满足。",
-        "integer",
-      ).variant = "MOD.Buff_BattleRoundCheck";
-    } else if (p === "Events[].Funcs") {
-      list(
-        p,
-        n,
-        "点击添加可让持有状态的角色获得或失去道具。请在道具列表里选择物品。",
-        "",
-        (_, v) => ({
-          __type: newGameType("MOD.Buff_ChangeItemOption", v?.__type),
-          TargetType: 0,
-          TargetAddData: {
-            SpecificTagData: { Tags: [], Not: false },
-            CharacterIds: [],
-            IncludeDeath: false,
-            BuffId: 0,
-          },
-          ChangeType: 1,
-          ItemIds: [],
-          AddProcessItem: false,
-          SourceKey: null,
-        }),
-      );
-      choice(
-        p + "[].ChangeType",
-        "物品变化",
-        "角色获得还是失去下方物品。",
-        "itemChange",
-        ["无", "获得", "失去"],
-      ).variant = "MOD.Buff_ChangeItemOption";
-      choice(
-        p + "[].TargetType",
-        "影响对象",
-        "选择谁获得或失去物品。",
-        "itemTarget",
-        ["状态持有者", "所有友方", "所有敌方", "全部角色"],
-      ).variant = "MOD.Buff_ChangeItemOption";
-      block(
-        p + "[].Damage",
-        "伤害配置",
-        "修改基础伤害，保留伤害类型和附加效果。",
-      );
-      add(
-        p + "[].Damage.Value",
-        "基础伤害",
-        "按原有格式填写数值或骰式。",
-        "text",
-      );
-    } else {
-      list(
-        p,
-        n,
-        "按原顺序执行。可调整已有配置，特殊效果保留在源码中。",
-        "",
-        null,
-        true,
-      );
-      block(p + "[]", "效果", "这里显示可以直接修改的参数。");
-    }
-    const root = p + "[].";
-    for (const [k, label, target] of [
-      ["BuffId", "关联状态", "buff"],
-      ["BattleSkillId", "角色战技", "battle"],
-      ["MonsterSkillId", "敌方战技", "skill"],
-      ["MagicSkillId", "法术", "magic"],
-      ["ItemId", "道具", "item"],
-      ["TraitId", "特质", "trait"],
-      ["CharacterId", "角色", "person"],
-    ])
-      ref(
-        root + k,
-        label,
-        "选择这条配置使用的" + label + "。",
-        target,
-      ).zeroUnset = true;
-    for (const [k, label, target] of [
-      ["ItemIds", "道具列表", "item"],
-      ["RandomItemIds", "随机物品池", "item"],
-      ["CharacterIds", "人物列表", "person"],
-    ])
-      refs(root + k, label, "选择这条效果可以使用的对象。", target);
-    numbers(
-      [
-        ["RandomCount", "抽取数量", "从物品池抽取的数量。"],
-        ["LayerValue", "层数", "这条效果涉及的状态层数。"],
-        ["MinDamage", "最低伤害", "这次伤害的下限。"],
-      ].map(([k, ...rest]) => [root + k, ...rest]),
-    );
-    add(root + "DamageRatio", "伤害倍率", "例如 1 表示原来的伤害。", "decimal");
-    add(
-      root + "AddByRandomPool",
-      "随机抽取",
-      "开启时从随机物品池中抽取。",
-      "toggle",
-    );
-  }
+
   if (id === "buff") {
     resource(
       "IconPathReference",
@@ -1305,26 +2727,7 @@ function profileBook(id, explore = {}) {
       ["MaxLayer", "层数上限", "最多能同时叠加多少层。"],
     ]);
     group("属性与触发事件");
-    list("Arrts", "属性变化", "调整状态生效时改变的属性。", "", null, true);
-    block("Arrts[]", "修改项", "只修改实际使用的属性。");
-    for (const [k, n] of [
-      ["RoleAttr", "基础属性"],
-      ["RoleExAttr", "额外属性"],
-      ["RoleSkill", "技能"],
-      ["RoleSystemAttr", "系统属性"],
-    ]) {
-      const p = "Arrts[]." + k;
-      block(p, n, "设置" + n + "的变化。");
-      if (k === "RoleSkill")
-        choice(p + ".Type", "技能名称", "选择受影响的技能。", "explore", {
-          0: "无",
-          ...explore,
-        });
-      else add(p + ".Type", "属性编号", "沿用原来的属性。", "readonly");
-      add(p + ".Value", "变化量", "例如填 -5 表示减少 5。", "text");
-      add(p + ".IsRatio", "按比例调整", "开启时用比例调整。", "toggle");
-      add(p + ".Ratio", "调整比例", "按比例调整时使用的值。", "decimal");
-    }
+    attributeChanges(ui, "Arrts");
     list(
       "Events",
       "触发事件",
@@ -1363,9 +2766,9 @@ function profileBook(id, explore = {}) {
       "允许其他效果禁用这条事件。",
       "toggle",
     );
-    add("Events[].DiceCheckElements", "骰子检定", "保留原有的检定组合。");
-    effects("Events[].Checks", "触发条件");
-    effects("Events[].Funcs", "执行效果");
+    diceConditions(ui, "Events[].DiceCheckElements");
+    effects("Events[].Checks", "触发条件", "buffCheck");
+    effects("Events[].Funcs", "执行效果", "buffAction");
     group("声音与特效");
     choice("FxPlayType", "特效播放方式", "决定什么时候播放特效。", "fx", [
       "无",
@@ -1602,7 +3005,7 @@ function profileBook(id, explore = {}) {
     if (rules.field(path).fixedOrder) return;
     const rule = entryRule(path);
     if (!rule?.lookup)
-      return entry.make ? entry.make(undefined, context.character) : "";
+      return entry.make ? entry.make(key, context.character) : "";
     const resource = rules.target(rule)?.resource;
     const hit = rules.select(
       rule,
@@ -1632,7 +3035,12 @@ function profileDefinition(id, rules = profileBook(id)) {
           const tag = v?.__type ?? wrapper?.__type;
           if (
             !v ||
-            (tag && !isGameType(tag, type)) ||
+            (tag &&
+              !isGameType(tag, type) &&
+              !(
+                id === "monster_battle_skill" &&
+                isGameType(tag, "MOD.MonsterBattleSkillTableData")
+              )) ||
             (key === "ModelName"
               ? typeof v[key] !== "string" || !v[key]
               : !int32(v[key]))
@@ -1684,6 +3092,8 @@ function sheetImage(table        , row                         ) {
   let ref;
   if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table))
     ref = battleImageReference(table, row);
+  else if (table === "MythicalItem")
+    ref = object(row.IconReference ?? row.ProjectionIconReference);
   else if (table === "ExploreInitiativeSkill") ref = object(row.Sprite);
   else if (table === "CharacterCreation") ref = object(row.HeadIconReferenece);
   else if (table === "RoleModel") {

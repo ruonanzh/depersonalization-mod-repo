@@ -50,6 +50,7 @@ async function recordImage(
       "MonsterBattleSkill",
       "Magic",
       "RoleModel",
+      "MythicalItem",
       "ExploreInitiativeSkill",
       "GlobalSkills",
       "GlobalRoleAttrs",
@@ -151,9 +152,9 @@ async function loadAction(assets: string, action: number) {
 }
 async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
   if (
-    ![1001, 1004, 1006, 1007, 1008, 1010, 1011, 1014, 1018, 1021].includes(
-      ref?.type,
-    ) ||
+    ![
+      1001, 1004, 1005, 1006, 1007, 1008, 1010, 1011, 1014, 1018, 1021,
+    ].includes(ref?.type) ||
     typeof ref.key !== "string" ||
     !ref.key ||
     ref.key.length > 512 ||

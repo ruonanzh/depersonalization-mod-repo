@@ -2,9 +2,47 @@ import { createSheetRules } from "./sheet-fields.mjs";
 import { createCharacterBook } from "./character-fields.mjs";
 import { openSheet, checkSheetChanges } from "./sheet-document.mjs";
 import { int32 } from "./character-battle-fields.ts";
-import { isGameType, newGameType } from "./editor-types.ts";
+import {
+  registerEffectList,
+  diceConditions,
+  attributeChanges,
+} from "./combat-effects.mjs";
+import { combatFields } from "./combat-fields.mjs";
+import { isGameType } from "./editor-types.ts";
 
 export const profileSheets = {
+  trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
+  item_process: {
+    table: "ItemProcess",
+    title: "物品加工",
+    type: "MOD.ItemProcessData",
+    key: "Id",
+  },
+  mythical_item: {
+    table: "MythicalItem",
+    title: "神话条目",
+    type: "MOD.MythicalItemData",
+    key: "Index",
+  },
+  explore_skill: {
+    table: "ExploreInitiativeSkill",
+    title: "探索主动技能",
+    type: "MOD.ExploreInitiativeSkillData",
+    key: "Id",
+  },
+  magic: { table: "Magic", title: "法术", type: "MOD.MagicData", key: "Id" },
+  battle_skill: {
+    table: "BattleSkill",
+    title: "我方战技",
+    type: "MOD.BattleSkillTableData",
+    key: "Id",
+  },
+  monster_battle_skill: {
+    table: "MonsterBattleSkill",
+    title: "敌方战技",
+    type: "MOD.BattleSkillTableData",
+    key: "Id",
+  },
   buff: {
     table: "Buff",
     title: "状态效果",
@@ -31,7 +69,29 @@ export const profileSheets = {
     key: "ModelName",
   },
 };
+const profileIcons = {
+  statusIcon: {
+    1006: "skillIcon",
+    1001: "portrait",
+    1004: "itemIcon",
+    1011: "characterArt",
+    1021: "otherIcon",
+  },
+  skillIcon: { 1007: "statusIcon", 1004: "itemIcon" },
+  mythIcon: { 1004: "itemIcon" },
+  magicIcon: { 1004: "itemIcon", 1001: "portrait" },
+  activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
+};
 const profileTargets = {
+  itemIcon: ["Registry", "物品图标", 1004],
+  characterArt: ["Registry", "人物图片", 1011],
+  otherIcon: ["Registry", "其他图标", 1021],
+  partner: ["PartnerData", "伙伴"],
+  mythIcon: ["Registry", "神话图标", 1005],
+  skillIcon: ["Registry", "战技图标", 1006],
+  magicIcon: ["Registry", "法术图标", 1008],
+  activeIcon: ["Registry", "探索技能图标", 1010],
+  activeAlt: ["Registry", "探索技能备用图标", 1014],
   item: ["Item", "物品"],
   buff: ["Buff", "状态"],
   magic: ["Magic", "法术"],
@@ -54,6 +114,7 @@ const profileWidgets = {
   textarea: "多行文本",
   toggle: "开关",
   integer: "整数输入",
+  dice: "数值或骰式",
   decimal: "数值输入",
   reference: "搜索选择",
   enum: "下拉选择",
@@ -78,6 +139,16 @@ export function profileBook(id, explore = {}) {
     if (ref) {
       const [page, label, resource] = profileTargets[lookup];
       types[lookup] = { page, label, resource };
+      const variants = profileIcons[lookup];
+      if (variants) {
+        types[lookup].variants = variants;
+        for (const [type, key] of Object.entries(variants))
+          types[key] ??= {
+            page: "Registry",
+            label: profileTargets[key][1],
+            resource: Number(type),
+          };
+      }
     }
     if (!/[.\[]/.test(short)) section[1].push(short);
     if (readOnly) type ??= "原始类型";
@@ -153,6 +224,7 @@ export function profileBook(id, explore = {}) {
     }
     entries.set(p, { child, make });
     if (child || make) block(p + "[]", n + "条目", h);
+    return r;
   }
   function refs(p, n, h, k) {
     list(p, n, h);
@@ -175,12 +247,36 @@ export function profileBook(id, explore = {}) {
         "decimal",
       );
   }
+  const ui = {
+    add,
+    ref,
+    refs,
+    choice,
+    block,
+    resource,
+    loc,
+    list,
+    group,
+    explore,
+    numbers,
+  };
+  const effects = (path, name, family) =>
+    registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  add(
-    spec.key,
-    spec.title + (id === "role_model" ? "名称" : "编号"),
-    "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
-  );
+  if (id === "item_process")
+    ref(
+      "Id",
+      "成功产物",
+      "加工成功时得到的物品。更换后请核对引用这张配方的文件。",
+      "item",
+    );
+  else
+    add(
+      spec.key,
+      spec.title + (id === "role_model" ? "名称" : "编号"),
+      "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
+    );
+  combatFields(id, { ...ui, effects });
   if (id === "buff" || id === "career") {
     loc("Name", spec.title + "名称", "玩家在游戏中看到的名字。");
     loc(
@@ -369,11 +465,7 @@ export function profileBook(id, explore = {}) {
         "开启后满足一项即可，关闭时需要全部满足。",
         "toggle",
       );
-      add(
-        c + ".CheckData.Checks",
-        "具体条件",
-        "不同条件使用不同数据，保留原来的检查顺序。",
-      );
+      effects(c + ".CheckData.Checks", "具体条件", "careerCheck");
       block(e, "专注效果", "分别配置普通效果和进阶效果。");
       for (const [key, label] of [
         ["Loc", "普通"],
@@ -389,7 +481,7 @@ export function profileBook(id, explore = {}) {
         ["BaseOpts", "普通"],
         ["AdvanceOpts", "进阶"],
       ])
-        effects(e + "." + key, label + "效果");
+        effects(e + "." + key, label + "效果", "careerAction");
       for (const prefix of [c + ".", e + ".", e + ".GoodAt"]) {
         const n = prefix.endsWith("GoodAt") ? "擅长时" : "";
         refs(
@@ -407,126 +499,7 @@ export function profileBook(id, explore = {}) {
       }
     }
   }
-  function effects(p, n) {
-    if (p === "Events[].Checks") {
-      list(
-        p,
-        n,
-        "点击添加可设置战斗回合条件。其他条件沿用原有配置。",
-        "",
-        (_, v) => ({
-          __type: newGameType("MOD.Buff_BattleRoundCheck", v?.__type),
-          CompareType: 2,
-          Value: 1,
-        }),
-      );
-      choice(
-        p + "[].CompareType",
-        "比较方式",
-        "将当前回合数与下方数字比较。",
-        "compare",
-        ["小于", "不超过", "等于", "大于", "不低于"],
-      ).variant = "MOD.Buff_BattleRoundCheck";
-      add(
-        p + "[].Value",
-        "指定回合",
-        "例如选等于并填 3，就只在第三回合满足。",
-        "integer",
-      ).variant = "MOD.Buff_BattleRoundCheck";
-    } else if (p === "Events[].Funcs") {
-      list(
-        p,
-        n,
-        "点击添加可让持有状态的角色获得或失去道具。请在道具列表里选择物品。",
-        "",
-        (_, v) => ({
-          __type: newGameType("MOD.Buff_ChangeItemOption", v?.__type),
-          TargetType: 0,
-          TargetAddData: {
-            SpecificTagData: { Tags: [], Not: false },
-            CharacterIds: [],
-            IncludeDeath: false,
-            BuffId: 0,
-          },
-          ChangeType: 1,
-          ItemIds: [],
-          AddProcessItem: false,
-          SourceKey: null,
-        }),
-      );
-      choice(
-        p + "[].ChangeType",
-        "物品变化",
-        "角色获得还是失去下方物品。",
-        "itemChange",
-        ["无", "获得", "失去"],
-      ).variant = "MOD.Buff_ChangeItemOption";
-      choice(
-        p + "[].TargetType",
-        "影响对象",
-        "选择谁获得或失去物品。",
-        "itemTarget",
-        ["状态持有者", "所有友方", "所有敌方", "全部角色"],
-      ).variant = "MOD.Buff_ChangeItemOption";
-      block(
-        p + "[].Damage",
-        "伤害配置",
-        "修改基础伤害，保留伤害类型和附加效果。",
-      );
-      add(
-        p + "[].Damage.Value",
-        "基础伤害",
-        "按原有格式填写数值或骰式。",
-        "text",
-      );
-    } else {
-      list(
-        p,
-        n,
-        "按原顺序执行。可调整已有配置，特殊效果保留在源码中。",
-        "",
-        null,
-        true,
-      );
-      block(p + "[]", "效果", "这里显示可以直接修改的参数。");
-    }
-    const root = p + "[].";
-    for (const [k, label, target] of [
-      ["BuffId", "关联状态", "buff"],
-      ["BattleSkillId", "角色战技", "battle"],
-      ["MonsterSkillId", "敌方战技", "skill"],
-      ["MagicSkillId", "法术", "magic"],
-      ["ItemId", "道具", "item"],
-      ["TraitId", "特质", "trait"],
-      ["CharacterId", "角色", "person"],
-    ])
-      ref(
-        root + k,
-        label,
-        "选择这条配置使用的" + label + "。",
-        target,
-      ).zeroUnset = true;
-    for (const [k, label, target] of [
-      ["ItemIds", "道具列表", "item"],
-      ["RandomItemIds", "随机物品池", "item"],
-      ["CharacterIds", "人物列表", "person"],
-    ])
-      refs(root + k, label, "选择这条效果可以使用的对象。", target);
-    numbers(
-      [
-        ["RandomCount", "抽取数量", "从物品池抽取的数量。"],
-        ["LayerValue", "层数", "这条效果涉及的状态层数。"],
-        ["MinDamage", "最低伤害", "这次伤害的下限。"],
-      ].map(([k, ...rest]) => [root + k, ...rest]),
-    );
-    add(root + "DamageRatio", "伤害倍率", "例如 1 表示原来的伤害。", "decimal");
-    add(
-      root + "AddByRandomPool",
-      "随机抽取",
-      "开启时从随机物品池中抽取。",
-      "toggle",
-    );
-  }
+
   if (id === "buff") {
     resource(
       "IconPathReference",
@@ -576,26 +549,7 @@ export function profileBook(id, explore = {}) {
       ["MaxLayer", "层数上限", "最多能同时叠加多少层。"],
     ]);
     group("属性与触发事件");
-    list("Arrts", "属性变化", "调整状态生效时改变的属性。", "", null, true);
-    block("Arrts[]", "修改项", "只修改实际使用的属性。");
-    for (const [k, n] of [
-      ["RoleAttr", "基础属性"],
-      ["RoleExAttr", "额外属性"],
-      ["RoleSkill", "技能"],
-      ["RoleSystemAttr", "系统属性"],
-    ]) {
-      const p = "Arrts[]." + k;
-      block(p, n, "设置" + n + "的变化。");
-      if (k === "RoleSkill")
-        choice(p + ".Type", "技能名称", "选择受影响的技能。", "explore", {
-          0: "无",
-          ...explore,
-        });
-      else add(p + ".Type", "属性编号", "沿用原来的属性。", "readonly");
-      add(p + ".Value", "变化量", "例如填 -5 表示减少 5。", "text");
-      add(p + ".IsRatio", "按比例调整", "开启时用比例调整。", "toggle");
-      add(p + ".Ratio", "调整比例", "按比例调整时使用的值。", "decimal");
-    }
+    attributeChanges(ui, "Arrts");
     list(
       "Events",
       "触发事件",
@@ -634,9 +588,9 @@ export function profileBook(id, explore = {}) {
       "允许其他效果禁用这条事件。",
       "toggle",
     );
-    add("Events[].DiceCheckElements", "骰子检定", "保留原有的检定组合。");
-    effects("Events[].Checks", "触发条件");
-    effects("Events[].Funcs", "执行效果");
+    diceConditions(ui, "Events[].DiceCheckElements");
+    effects("Events[].Checks", "触发条件", "buffCheck");
+    effects("Events[].Funcs", "执行效果", "buffAction");
     group("声音与特效");
     choice("FxPlayType", "特效播放方式", "决定什么时候播放特效。", "fx", [
       "无",
@@ -873,7 +827,7 @@ export function profileBook(id, explore = {}) {
     if (rules.field(path).fixedOrder) return;
     const rule = entryRule(path);
     if (!rule?.lookup)
-      return entry.make ? entry.make(undefined, context.character) : "";
+      return entry.make ? entry.make(key, context.character) : "";
     const resource = rules.target(rule)?.resource;
     const hit = rules.select(
       rule,
@@ -903,7 +857,12 @@ export function profileDefinition(id, rules = profileBook(id)) {
           const tag = v?.__type ?? wrapper?.__type;
           if (
             !v ||
-            (tag && !isGameType(tag, type)) ||
+            (tag &&
+              !isGameType(tag, type) &&
+              !(
+                id === "monster_battle_skill" &&
+                isGameType(tag, "MOD.MonsterBattleSkillTableData")
+              )) ||
             (key === "ModelName"
               ? typeof v[key] !== "string" || !v[key]
               : !int32(v[key]))

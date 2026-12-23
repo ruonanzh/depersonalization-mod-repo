@@ -39,6 +39,13 @@ export async function saveDocument({
     PartnerData: "partner",
     Buff: "buff",
     Career: "career",
+    Trait: "trait",
+    ItemProcess: "item_process",
+    MythicalItem: "mythical_item",
+    ExploreInitiativeSkill: "explore_skill",
+    Magic: "magic",
+    BattleSkill: "battle_skill",
+    MonsterBattleSkill: "monster_battle_skill",
   } as const;
   const table =
     match &&
@@ -85,11 +92,20 @@ export async function saveDocument({
   const workbook =
     configDir +
     "/GameModules/Localization_" +
-    (kind === "npc" ? "NPC" : kind[0].toUpperCase() + kind.slice(1)) +
+    (kind === "npc" ? "NPC" : kind === "partner" ? "Partner" : table) +
     "_" +
     id +
     ".xlsx";
-  const books = localizedPageWorkbooks(root, paths, kind);
+  const bookKind =
+    kind === "item_process"
+      ? "item"
+      : kind === "battle_skill" ||
+          kind === "monster_battle_skill" ||
+          kind === "mythical_item" ||
+          kind === "explore_skill"
+        ? "catalog-text"
+        : kind;
+  const books = localizedPageWorkbooks(root, paths, bookKind);
   for (const { field, previous: old, current, manual } of changes) {
     if (manual) continue;
     const text = current.InputText ?? "",
@@ -101,7 +117,9 @@ export async function saveDocument({
       throw Error("INVALID_TRANSLATION_TEXT");
     const key = await books.add(
       workbook,
-      kind + "." + id + "." + field,
+      bookKind === "catalog-text"
+        ? ["catalogtext", table, id, field].join("/")
+        : kind + "." + id + "." + field,
       old?.InputText ?? "",
       text,
       originalKey,

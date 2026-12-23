@@ -9,6 +9,10 @@ function preview() {
   const name =
     v.CharacterName?.InputText ||
     v.Name?.InputText ||
+    v.Localization_Name?.InputText ||
+    (profileSpec.table === "ItemProcess"
+      ? index.matches("item", v.Id)[0]?.title
+      : "") ||
     (typeof v.Name === "string" ? v.Name : v.Speaker);
   return (
     "<h2>" +

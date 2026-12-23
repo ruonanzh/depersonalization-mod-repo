@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "monster_battle_skill",
+  "name": "敌方战技",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/MonsterBattleSkill/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

@@ -272,6 +272,85 @@ try {
   }
   for (const [id, table, field, row] of [
     [
+      "trait",
+      "Trait",
+      "Localization_Name.InputText",
+      {
+        __type: "MOD.TraitData,Assembly-CSharp",
+        Id: 42,
+        Localization_Name: { InputText: "旧名" },
+        CreateEvent: { Inherent: [], Triggers: [] },
+      },
+    ],
+    [
+      "item_process",
+      "ItemProcess",
+      "ProcessDes.InputText",
+      {
+        __type: "MOD.ItemProcessData,Assembly-CSharp",
+        Id: 42,
+        ProcessDes: { InputText: "旧名" },
+        ItemProcessSchemes: [],
+      },
+    ],
+    [
+      "mythical_item",
+      "MythicalItem",
+      "Localization_Name.InputText",
+      {
+        __type: "MOD.MythicalItemData,Assembly-CSharp",
+        Index: 42,
+        Localization_Name: { InputText: "旧名" },
+        TriggerEven: { Opts: [] },
+      },
+    ],
+    [
+      "explore_skill",
+      "ExploreInitiativeSkill",
+      "Name.InputText",
+      {
+        __type: "MOD.ExploreInitiativeSkillData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        DisplayChecks: [],
+        Opts: [],
+      },
+    ],
+    [
+      "magic",
+      "Magic",
+      "Name.InputText",
+      {
+        __type: "MOD.MagicData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        MagicEffectList: [],
+        Costs: [],
+      },
+    ],
+    [
+      "battle_skill",
+      "BattleSkill",
+      "Name.InputText",
+      {
+        __type: "MOD.BattleSkillTableData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        EffectList: [],
+      },
+    ],
+    [
+      "monster_battle_skill",
+      "MonsterBattleSkill",
+      "Name.InputText",
+      {
+        __type: "MOD.BattleSkillTableData,Assembly-CSharp",
+        Id: 42,
+        Name: { InputText: "旧名" },
+        EffectList: [],
+      },
+    ],
+    [
       "buff",
       "Buff",
       "Name.InputText",
@@ -305,6 +384,8 @@ try {
         Id: 42,
         Name: { InputText: "旧名" },
         BaseItems: [906001],
+        FocusSkillCheckData1: { CheckData: { Checks: [] } },
+        FocusSkillEffectData1: { BaseOpts: [], AdvanceOpts: [] },
       },
     ],
     [
@@ -363,6 +444,43 @@ try {
         .first()
         .selectOption("906001");
     }
+    const choose = async (key, value) =>
+      fieldAt(key).locator("select").first().selectOption(value);
+    if (id === "career") {
+      await f
+        .getByRole("button", { name: "第 1 栏 · 解锁与专注", exact: true })
+        .click();
+      const root = "FocusSkillEffectData1.BaseOpts";
+      await choose(root, "MOD.Career_CheckOption");
+      await addRow(root);
+      await choose(root + "[].Checks", "MOD.Career_InSceneCheck");
+      await addRow(root + "[].Checks");
+      await choose(root + "[].SuccessOpts", "MOD.Career_ItemChangeOption");
+      await addRow(root + "[].SuccessOpts");
+      await addRow(root + "[].SuccessOpts[].ItemIds");
+      await choose(root + "[].SuccessOpts[].ItemIds", "906001");
+      await addRow("FocusSkillCheckData1.CheckData.Checks");
+    }
+    if (id === "trait") await addRow("CreateEvent.Inherent");
+    if (id === "explore_skill") await addRow("DisplayChecks");
+    if (id === "mythical_item") await addRow("TriggerEven.Opts");
+    if (id === "item_process") {
+      await addRow("ItemProcessSchemes");
+      await addRow("ItemProcessSchemes[].ItemCosta");
+      await choose("ItemProcessSchemes[].ItemCosta", "906001");
+    }
+    if (["battle_skill", "magic", "monster_battle_skill"].includes(id)) {
+      const path = id === "magic" ? "MagicEffectList" : "EffectList";
+      await f.getByRole("button", { name: "触发效果", exact: true }).click();
+      await addRow(path);
+      await choose(path, "5");
+      await addRow(path + "[].EffectChecks");
+      await addRow(path + "[].EffectOption");
+      await choose(path + "[].EffectOption[].BuffId", "2");
+      const effects = fieldAt(path + "[].EffectOption");
+      await effects.getByText("删除", { exact: true }).first().click();
+      await effects.getByText("撤销删除", { exact: true }).first().click();
+    }
     if (id === "role_model") {
       await f.getByRole("button", { name: "动画与帧", exact: true }).click();
       await addRow("AnimationList[].SpriteDatas");
@@ -385,6 +503,28 @@ try {
       "新名" + id,
     );
     assert.equal(saved.opaque, "保留");
+    if (id === "career") {
+      const branch = saved.FocusSkillEffectData1.BaseOpts[0];
+      assert.match(branch.Checks[0].__type, /InSceneCheck/);
+      assert.deepEqual(branch.SuccessOpts[0].ItemIds, [906001]);
+      assert.equal(saved.FocusSkillCheckData1.CheckData.Checks[0].ValueType, 1);
+    }
+    if (id === "item_process")
+      assert.deepEqual(saved.ItemProcessSchemes[0].ItemCosta, [
+        { ItemId: 906001, Count: 1 },
+      ]);
+    if (id === "trait")
+      assert.match(saved.CreateEvent.Inherent[0].__type, /ActiveBuffOption/);
+    if (id === "explore_skill")
+      assert.match(saved.DisplayChecks[0].__type, /Initiative_BuffCheck/);
+    if (id === "mythical_item")
+      assert.match(saved.TriggerEven.Opts[0].__type, /AddExtraOption/);
+    if (["battle_skill", "magic", "monster_battle_skill"].includes(id)) {
+      const effect = (saved.EffectList ?? saved.MagicEffectList)[0];
+      assert.equal(effect.Trigger, 5);
+      assert.equal(effect.EffectOption[0].BuffId, 2);
+      assert.match(effect.EffectChecks[0].__type, /BattleSkillEvent.BuffCheck/);
+    }
     if (id === "buff") {
       assert.deepEqual(saved.Events[0].Funcs[0].ItemIds, [906001]);
       assert.equal(saved.Events[0].Checks[0].Value, 1);
@@ -399,7 +539,20 @@ try {
     if (field.includes("."))
       assert.match(
         saved[field.split(".")[0]].TarKey,
-        new RegExp("^dp_" + id + "_"),
+        new RegExp(
+          "^dp_" +
+            ([
+              "mythical_item",
+              "battle_skill",
+              "monster_battle_skill",
+              "explore_skill",
+            ].includes(id)
+              ? "catalog_text"
+              : id === "item_process"
+                ? "item"
+                : id) +
+            "_",
+        ),
       );
     await f
       .getByText(/八项清单/)

@@ -54,6 +54,8 @@ for (const [id, snapshot] of [
     ...(profile
       ? [
           ...(id === "partner" ? ["character-fields.mjs"] : []),
+          "combat-effects.mjs",
+          "combat-fields.mjs",
           "profile-sheets.mjs",
         ]
       : [id + "-document.mjs", id + "-fields.mjs"]),

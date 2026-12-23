@@ -124,7 +124,7 @@ async function loadReferences() {
 }
 function links(r, key, owner) {
   if (r.control !== "reference" || key === null || key === "") return "";
-  if (r.zeroUnset && key === 0) return "";
+  if ((r.zeroUnset && key === 0) || key === r.unset) return "";
   const ref = sheetBook.target(r, owner);
   if (
     !ref ||

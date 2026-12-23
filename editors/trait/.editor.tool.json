@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "trait",
+  "name": "特质",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Trait/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

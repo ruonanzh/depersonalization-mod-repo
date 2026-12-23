@@ -368,7 +368,8 @@ ${config.intro(badge)}${summary()}
       const path = prefix + key;
       if (!visible(path)) continue;
       const variant = rules.field(path)?.variant;
-      if (variant && gameTypeName(parent.__type) !== variant) continue;
+      if (variant && ![variant].flat().includes(gameTypeName(parent.__type)))
+        continue;
       const destination = rules.field(path)?.secondary ? secondary : mainFields;
       destination.push(edit(parent, key, path, parent));
     }
@@ -399,6 +400,12 @@ ${config.intro(badge)}${summary()}
       listOptions,
     });
     if (custom !== undefined) return custom;
+    if (v == null && r.initial && !locked)
+      return btn("设置" + r.name, () => {
+        parent[k] = structuredClone(r.initial);
+        sync();
+        render();
+      });
     if (
       !locked &&
       r.control === "reference" &&
@@ -673,12 +680,28 @@ ${config.intro(badge)}${summary()}
       sync();
       render();
     }
+    let template;
+    const menu =
+      r.templates && Object.keys(r.templates).length > 1
+        ? '<select aria-label="新增' +
+          esc(r.name) +
+          '类型" data-field="' +
+          actions.push((el) => (template = el.value)) +
+          '">' +
+          Object.entries(r.templates)
+            .map(
+              ([tag, label]) =>
+                '<option value="' + esc(tag) + '">' + esc(label) + "</option>",
+            )
+            .join("") +
+          "</select>"
+        : "";
     function add() {
       if (rule?.lookup) {
         adding.add(a);
         return render();
       }
-      append();
+      append(template);
     }
     function move(i, j) {
       const memory = rowsFor(a);
@@ -734,6 +757,13 @@ ${config.intro(badge)}${summary()}
     }
     function entryTitle(i) {
       const x = a[i];
+      if (r.templates)
+        return (
+          "第 " +
+          (i + 1) +
+          " 项 · " +
+          (r.templates[gameTypeName(x?.__type)] ?? "其他类型（保留原配置）")
+        );
       const id = x && typeof x === "object" ? (x.Id ?? x.ClueKey) : x;
       const kind =
         rule &&
@@ -765,6 +795,7 @@ ${config.intro(badge)}${summary()}
         ? "<small>顺序固定</small>"
         : "<nav>" +
           (removed.has(a) ? btn("撤销删除", undo) : "") +
+          menu +
           (adding.has(a) ? "" : btn("＋ 添加", add)) +
           "</nav>") +
       "</div>" +

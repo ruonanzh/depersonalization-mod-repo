@@ -68,7 +68,12 @@ const sheetArt = (() => {
         id: attr || value,
       };
     } else if (!demo && project) {
-      if (own || [1001, 1007, 1018].includes(rules.types[kind]?.resource))
+      if (
+        own ||
+        [
+          1001, 1004, 1005, 1006, 1007, 1008, 1010, 1011, 1014, 1018, 1021,
+        ].includes(rules.types[kind]?.resource)
+      )
         image = {
           type: owner.ReferenceType || rules.types[kind]?.resource,
           key: value,
@@ -92,6 +97,7 @@ const sheetArt = (() => {
             "item",
             "person",
             "buff",
+            "myth",
             "active",
             "battle",
             "skill",

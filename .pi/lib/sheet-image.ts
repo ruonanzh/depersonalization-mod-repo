@@ -37,6 +37,8 @@ export function sheetImage(table: string, row: Record<string, unknown>) {
   let ref;
   if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table))
     ref = battleImageReference(table, row);
+  else if (table === "MythicalItem")
+    ref = object(row.IconReference ?? row.ProjectionIconReference);
   else if (table === "ExploreInitiativeSkill") ref = object(row.Sprite);
   else if (table === "CharacterCreation") ref = object(row.HeadIconReferenece);
   else if (table === "RoleModel") {

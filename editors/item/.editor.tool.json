@@ -5,6 +5,7 @@
   "match": ["your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Item/*.txt"],
   "entry": "index.html",
   "mode": "edit",
+  "saveProvider": "dp-apply-fields",
   "previewProvider": "dp-apply-fields",
   "readScope": "mod"
 }

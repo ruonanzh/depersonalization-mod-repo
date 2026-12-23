@@ -77,7 +77,7 @@ async function recordImage(
     if (row.ModelName !== id) return;
     const first = firstIdleFrame(row);
     const image = sheetImage(table, row);
-    if (image?.type === 1018) {
+    if (image && object(first?.AnimSprite)?.Key === image.key) {
       const result = await load(image);
       if (result) return result;
     }

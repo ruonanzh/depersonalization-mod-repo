@@ -320,6 +320,48 @@ const sheetArt = (() => {
           );
         if (demo) return update("这是示例，内容未发送。");
         if (!writable) return update("当前文件只读，无法发送。");
+        if (changed) {
+          const item = sheetDefinition.id === "item";
+          const identity = (v) =>
+            JSON.stringify(
+              item
+                ? [
+                    itemEffectiveId(v),
+                    v.ItemName?.InputText,
+                    v.IconPathReference,
+                    v.IconPath,
+                  ]
+                : [
+                    v.CharacterId,
+                    v.CharacterName?.InputText,
+                    v.CharacterIconReference,
+                  ],
+            );
+          let same = false;
+          try {
+            same =
+              identity(doc.Data.value) ===
+              identity(sheetDefinition.open(initial).data.Data.value);
+          } catch {}
+          if (!same) {
+            const previous = panel.querySelector(".save-art");
+            previous?.remove();
+            const confirm = document.createElement("div");
+            confirm.className = "save-art";
+            confirm.innerHTML =
+              "名称、编号或图片已修改。先保存本页修改，再发送图片请求。<button>保存并发送</button><button>取消</button>";
+            panel.append(confirm);
+            confirm.lastElementChild.onclick = () => confirm.remove();
+            confirm.firstElementChild.onclick = async () => {
+              confirm.remove();
+              if (!(await save())) return;
+              main
+                .querySelector('[data-art-send="' + b.dataset.artSend + '"]')
+                ?.click();
+            };
+            return;
+          }
+        }
         const v = doc.Data.value,
           item = sheetDefinition.id === "item",
           kind = item ? "物品" : "人物",

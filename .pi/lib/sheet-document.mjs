@@ -6,6 +6,65 @@ import {
 } from "./es3.ts";
 import { int32 } from "./character-battle-fields.ts";
 import { modRecordKey } from "./mod-index.ts";
+// Both the browser and the save provider use this list. Keep bindings supplied
+// explicitly in source mode, and do not re-key rows moved within a list.
+export function sheetTextChanges(kind, before, after) {
+  const changes = [];
+  function slot(field, previous, current) {
+    if (
+      !current ||
+      !Object.hasOwn(current, "InputText") ||
+      (current.InputText != null && typeof current.InputText !== "string")
+    )
+      return;
+    if ((previous?.InputText ?? "") === (current.InputText ?? "")) return;
+    const manual =
+      current.SheetKey ||
+      current.Characteristic ||
+      ((current.TarKey || previous?.TarKey) &&
+        current.TarKey !== previous?.TarKey);
+    changes.push({ field, previous, current, manual: !!manual });
+  }
+  function list(property, child, prefix) {
+    const old = Array.isArray(before?.[property]) ? before[property] : [];
+    const rows = after[property];
+    if (!Array.isArray(rows)) return;
+    const get = (row) => (child ? row?.[child] : row);
+    const prior = old.map(get);
+    const unchanged = new Set(
+      prior.map((x) => JSON.stringify([x?.TarKey, x?.InputText])),
+    );
+    rows.forEach((row, i) => {
+      const next = get(row);
+      if (!next || unchanged.has(JSON.stringify([next.TarKey, next.InputText])))
+        return;
+      const prev = next.TarKey
+        ? prior.find((x) => x?.TarKey === next.TarKey)
+        : prior[i];
+      slot(prefix + "." + i, prev, next);
+    });
+  }
+  if (kind === "character") {
+    for (const key of ["CharacterName", "CharacterDes"])
+      slot(key, before?.[key], after[key]);
+    for (const key of ["BattleTips", "CharacterNamePool"]) list(key, null, key);
+  } else {
+    for (const [key, name] of [
+      ["ItemName", "name"],
+      ["ItemDes", "description"],
+      ["ItemEffectDes", "itemEffect"],
+      ["EquipmentConfigData.OverrideDesc", "effectDescription"],
+      ["EquipmentConfigData.ConfirmEquipDesc", "equipConfirm"],
+      ["ThrowConfigData.OverrideDesc", "throwDescription"],
+    ]) {
+      const get = (row) => key.split(".").reduce((v, k) => v?.[k], row);
+      slot(name, get(before), get(after));
+    }
+    list("ConfigData", "OverrideDesc", "useDescription");
+  }
+  return changes;
+}
+
 export function checkSheetChanges(data, previous, rules) {
   function visit(value, before, path) {
     if (Object.is(value, before)) return;

@@ -35,6 +35,7 @@ let visibleRows = [],
   writable = false,
   canList = false,
   canPreview = false,
+  canSaveWithProvider = false,
   busy = false,
   changed = false,
   initialized = false,
@@ -58,6 +59,7 @@ window.addEventListener("message", (event) => {
     writable = !!msg.writable;
     canList = !!msg.canList;
     canPreview = !!msg.canPreview;
+    canSaveWithProvider = !!msg.canSaveWithProvider;
     $("#filename").textContent = msg.file.name;
     if (!initialized) {
       initialized = true;
@@ -85,7 +87,7 @@ function dirty() {
   post({ type: "editor:dirty", dirty: changed });
   $("#save").disabled = busy || !writable || !changed;
   $("#filename").classList.toggle("changed", changed);
-  if (changed && $("#status").textContent === "已保存到当前 Mod")
+  if (changed && $("#status").textContent.startsWith("已保存"))
     notice("有未保存的修改");
 }
 function sync() {
@@ -167,7 +169,9 @@ async function load() {
 }
 async function save() {
   if (busy || !changed || !writable || !revision || showInvalidRow()) return;
-  let checked;
+  let checked,
+    localized = false,
+    manual = false;
   try {
     checked = sheetDefinition.open(raw);
     let previous;
@@ -176,27 +180,64 @@ async function save() {
     } catch {
       /* Repairing a previously unreadable source. */
     }
-    if (previous) sheetDefinition.check(checked.data, previous);
+    if (previous) {
+      sheetDefinition.check(checked.data, previous);
+      const edits = sheetTextChanges(
+        sheetDefinition.id,
+        previous.Data.value,
+        checked.data.Data.value,
+      );
+      localized = edits.some((edit) => !edit.manual);
+      manual = edits.some((edit) => edit.manual);
+    }
   } catch (e) {
     notice(e.message);
     return;
   }
   setBusy(true);
   try {
-    const saved = await request("save", { data: raw, baseRevision: revision });
+    if (localized && !canSaveWithProvider) {
+      notice(
+        "当前桌面版本无法同步中文翻译。请更新桌面应用后再保存，草稿已保留。",
+      );
+      return false;
+    }
+    const saved = await request("save", {
+      data: raw,
+      baseRevision: revision,
+      useSaveProvider: localized,
+    });
     if (!saved.revision) throw Error("缺少保存版本，请重新读取。");
+    if (localized) {
+      if (typeof saved.data !== "string") throw Error("未收到同步后的内容。");
+      raw = saved.data;
+      checked = sheetDefinition.open(raw);
+    }
     revision = saved.revision;
     initial = raw;
     model = checked;
     doc = model.data;
     dirty();
-    notice("已保存到当前 Mod");
-    if (mode === "form") render();
+    notice(
+      manual
+        ? "已保存。自定义翻译绑定已保留，请单独核对相应译文。"
+        : localized
+          ? "已保存到当前 Mod，中文翻译已同步。"
+          : "已保存到当前 Mod",
+    );
+    if (mode === "form" || localized) render();
+    return true;
   } catch (e) {
     notice(
-      e.code === "CONFLICT"
-        ? "磁盘文件已被修改。当前草稿已保留，可复制源码后重新读取。"
-        : "保存失败，草稿已保留。" + (e.message || e.code),
+      e.code === "MOD_DIRECTORY_REQUIRED"
+        ? "请从绑定此 Mod 的会话打开文件，再保存翻译。草稿已保留。"
+        : /INVALID_TRANSLATION_TEXT/.test(e.message)
+          ? "文字过长或包含翻译表无法保存的字符，草稿已保留。"
+          : /LOCALIZATION_CONFLICT/.test(e.message)
+            ? "翻译表中存在冲突，请核对后再保存。当前草稿已保留。"
+            : e.code === "CONFLICT"
+              ? "磁盘文件已被修改。当前草稿已保留，可复制源码后重新读取。"
+              : "保存失败，草稿已保留。" + (e.message || e.code),
     );
   } finally {
     setBusy(false);

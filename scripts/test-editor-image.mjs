@@ -172,6 +172,7 @@ test(
       ["MonsterBattleSkill", 1],
       ["Magic", 1],
       ["RoleModel", "Model_NPC_014"],
+      ["RoleModel", "死去的外卖员", "MDJX"],
       ["GlobalSkills", 101],
       ["GlobalRoleAttrs", 1],
       ["Buff", 2],

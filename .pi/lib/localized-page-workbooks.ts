@@ -9,6 +9,11 @@ import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 
 type Translation = Map<string, string>;
 
+export function profileTextKey(kind: string, id: string, property: string, text: string, originalKey: string) {
+  const hash = text ? inputTextKey(text) : "";
+  return originalKey && hash ? `dp_${kind}_${id}_${property}_${hash}` : hash;
+}
+
 // Keep externally formatted sheets and cached workbooks intact. Only new keys
 // go into the companion workbook, in the same localization directory.
 export async function localizationDestination(root: string, paths: Set<string>, base: string, signal?: AbortSignal) {
@@ -29,16 +34,16 @@ export async function localizationDestination(root: string, paths: Set<string>, 
   }
 }
 
-export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
+export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "npc" | "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
   const suffix = kind.replaceAll("-", "_");
   const code = suffix.toUpperCase();
   const prefix = `dp_${suffix}_`;
   const additions = new Map<string, Map<string, Translation>>();
   let translations: Awaited<ReturnType<typeof loadLocalizationIndex>> | undefined;
 
-  async function add(workbook: string, field: string, before: string, after: string, originalKey: unknown) {
+  async function add(workbook: string, field: string, before: string, after: string, originalKey: unknown, explicitKey?: string) {
     if (!after) return "";
-    const key = prefix + createHash("sha256").update(JSON.stringify([field, after])).digest("hex").slice(0, 32);
+    const key = explicitKey ?? prefix + createHash("sha256").update(JSON.stringify([field, after])).digest("hex").slice(0, 32);
     translations ??= await loadLocalizationIndex(root, configDir, paths);
     const oldKey = typeof originalKey === "string" && originalKey || inputTextKey(before);
     const old = translations.rowIndex.get(translationIdentity(oldKey, ""));

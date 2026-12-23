@@ -11,7 +11,7 @@ import { parseEs3, quoteEs3String } from "../.pi/lib/es3.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.(?:ts|cjs)$/.test(specifier))
+    if (context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !/\.(?:ts|cjs|mjs)$/.test(specifier))
       return nextResolve(specifier + ".ts", context);
     return nextResolve(specifier, context);
   },

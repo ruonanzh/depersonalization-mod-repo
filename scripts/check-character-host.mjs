@@ -138,8 +138,13 @@ try {
   );
   const file = path.join(cwd, "backend.cjs");
   writeFileSync(file, backend);
+  const { saveDocument } = await require("jiti")
+    .createJiti(import.meta.url, { fsCache: false })
+    .import(path.join(repo, ".pi/lib/sheet-save.ts"));
   const tools = require(file),
-    files = tools.createFileHandlers({});
+    files = tools.createFileHandlers({}, undefined, (req) =>
+      saveDocument({ ...req, modRoot: mod }),
+    );
   const editor = tools
     .loadEditorTools(cwd, filePath)
     .find((t) => t.id === "character");
@@ -326,6 +331,14 @@ try {
   await price.press("Tab");
   assert.equal(await price.inputValue(), "31");
   await at("ItemName.InputText").locator("input").fill("新银顶针");
+  await press("生成候选图");
+  await frame.getByRole("button", { name: "保存并发送" }).waitFor();
+  assert.equal((await items.evaluate(() => window.sent)).length, 3);
+  await frame
+    .getByRole("button", { name: "取消", exact: true })
+    .first()
+    .click();
+  assert.equal(load(silver), silverRaw);
   await press("拆解与关联");
   const ids = at("Disassemble.Items.Ids");
   await ids.getByText("＋ 添加", { exact: true }).click();
@@ -337,11 +350,14 @@ try {
   await press("保存");
   await items.waitForFunction(() => window.dirty === false);
   const savedItem = load(silver);
+  const translated = JSON.parse(savedItem).Data.value.ItemName.TarKey;
+  assert.match(translated, /^dp_item_/);
   assert.equal(
     savedItem,
     silverRaw
       .replace('"Price": 0', '"Price": 31')
       .replace("银顶针", "新银顶针")
+      .replace('"TarKey": ""', '"TarKey": "' + translated + '"')
       .replace('"Ids": []', '"Ids": [' + itemEffectiveId(item) + "]"),
   );
   await ids.locator('[data-link="item"]').click();
@@ -352,6 +368,10 @@ try {
   );
   await press("源码");
   const code = frame.getByLabel("ES3 源码");
+  assert.equal(
+    (await code.inputValue()).replaceAll("\r\n", "\n"),
+    savedItem.replaceAll("\r\n", "\n"),
+  );
   await code.fill(savedItem.replace('"Price": 31', '"Price": 1.1'));
   await press("保存");
   assert.match(await frame.locator("#status").innerText(), /Price/);
@@ -372,6 +392,33 @@ try {
     .waitFor();
   assert.equal(await price.inputValue(), "45");
   assert.equal(load(silver), silverRaw);
+  await press("重新读取");
+  await press("放弃草稿并读取");
+  await items.waitForFunction(() => !window.dirty);
+  await at("ItemName.InputText").locator("input").fill("图片测试");
+  if (!(await prompt.isVisible())) await press("生成或替换图片");
+  await prompt.fill("一枚顶针");
+  await press("生成候选图");
+  writeFileSync(silver, silverRaw.replace('"Price": 0', '"Price": 2'));
+  await press("保存并发送");
+  await frame
+    .getByText(/磁盘.*修改/)
+    .first()
+    .waitFor();
+  assert.equal((await items.evaluate(() => window.sent)).length, 3);
+  assert.equal(await prompt.inputValue(), "一枚顶针");
+  writeFileSync(silver, silverRaw);
+  await press("生成候选图");
+  await press("保存并发送");
+  await items.waitForFunction(() => window.sent.length === 4);
+  assert.equal(
+    JSON.parse(load(silver)).Data.value.ItemName.InputText,
+    "图片测试",
+  );
+  assert.match(
+    await items.evaluate(() => window.sent.at(-1)),
+    /图片测试.*一枚顶针/,
+  );
   await items.close();
   console.log(
     "PASS item editor, ES3, effective IDs, candidate navigation, conflict",
@@ -469,6 +516,9 @@ try {
   await click("背包与装备");
   await f.locator('[data-path="BaseWeapon"]').scrollIntoViewIfNeeded();
   await previewIn(f.locator('[data-path="BaseWeapon"]'));
+  const builtIn = f.locator('[data-path="BaseWeapon"]');
+  assert.equal(await builtIn.locator("[data-link]").count(), 0);
+  assert.match(await builtIn.locator(".origin").innerText(), /游戏本体/);
   assert.ok(
     await page.evaluate(() =>
       window.previews.some((cmd) => {
@@ -536,10 +586,11 @@ try {
   );
   writeFileSync(target, '{"Data":{"value":{"Id":7}}}');
   await f.locator('[data-link="skill"]').first().click();
-  await f.getByText(/未能打开当前 Mod/).waitFor();
+  await f.getByText(/当前 Mod 没有对应记录/).waitFor();
   assert.equal(await page.evaluate(() => window.opened), undefined);
-  await click("关闭");
   writeFileSync(target, '{"Data":{"value":{"Id":73701}}}');
+  await click("刷新当前 Mod 候选");
+  await f.getByText(/候选已刷新/).waitFor();
   await f.locator('[data-link="skill"]').first().click();
   await page.waitForFunction(() => window.opened);
   assert.equal(path.resolve(await page.evaluate(() => window.opened)), target);
@@ -700,6 +751,17 @@ try {
   assert.equal(
     await f.locator("body").evaluate((b) => b.scrollWidth <= b.clientWidth),
     true,
+  );
+  await click("资料与外观");
+  await field("CharacterName.InputText").locator("input").fill("灯塔守卫");
+  await click("生成或替换图片");
+  await click("生成候选图");
+  await click("保存并发送");
+  await page.waitForFunction(() => window.sent.length === 2);
+  assert.match(await page.evaluate(() => window.sent.at(-1)), /灯塔守卫/);
+  assert.equal(
+    JSON.parse(load(filePath)).Data.value.CharacterName.InputText,
+    "灯塔守卫",
   );
   assert.deepEqual(errors, []);
   console.log(

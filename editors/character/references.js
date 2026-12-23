@@ -231,6 +231,31 @@ function links(r, key, owner) {
   const id = ref.kind + ":" + key;
   const label = locations.has(id) ? "打开当前 Mod" : "查找当前 Mod";
   const files = [...new Set(projectRows(ref.kind, key).map((row) => row.file))];
+  const hits = index
+    .matches(ref.kind, key)
+    .filter((hit) => hit.source !== "Mod");
+  const info = hits
+    .map(
+      (hit) =>
+        '<small class="origin">' +
+        esc(hit.label + " · " + (hit.title || key)) +
+        "（只读）</small>",
+    )
+    .join("");
+  if (
+    !files.length &&
+    canList &&
+    project &&
+    !project.unreadable.length &&
+    ref.kind === "clue" &&
+    !$("#module").value &&
+    !$("#module").hidden
+  )
+    return '<small class="origin">请先选择线索所属模块。</small>';
+  if (!files.length && canList && project && !project.unreadable.length)
+    return (
+      info || '<small class="origin">暂未找到对应记录，可保留当前值。</small>'
+    );
   const localButton = files.length
     ? files
         .map(
@@ -255,7 +280,7 @@ function links(r, key, owner) {
       '">' +
       label +
       " ↗</button>";
-  return localButton;
+  return info + localButton;
 }
 async function go(kind, key, exactPath, filename) {
   if (busy) return;
@@ -276,7 +301,14 @@ async function go(kind, key, exactPath, filename) {
           return;
         }
       }
-      if (!files.includes(path)) throw Error();
+      if (!files.includes(path)) {
+        notice(
+          project.unreadable.length
+            ? "部分文件未能读取，请刷新当前 Mod 候选后再试。"
+            : "当前 Mod 没有对应记录，已刷新候选。",
+        );
+        return;
+      }
     }
     if (canList) {
       const fresh = new ModIndex();

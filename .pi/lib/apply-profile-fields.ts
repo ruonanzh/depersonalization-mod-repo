@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import type { Write } from "./copy-room";
 import { registeredFieldResource } from "./editor-assets";
-import { localizationDestination } from "./localized-page-workbooks";
+import { localizationDestination, profileTextKey } from "./localized-page-workbooks";
 import { inputTextKey, loadLocalizationIndex, translationIdentity } from "./ending-localization";
 import { fieldText, parseCompatibleEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
@@ -144,9 +144,7 @@ export async function planProfileFields(parent: string, paths: Set<string>, requ
       // An explicitly keyed profile field gets its own row. The old row can
       // still be in use by other game records or by a second workbook.
       const originalKey = typeof slot.data.TarKey === "string" ? slot.data.TarKey : "";
-      const hash = binding.newValue === "" ? "" : inputTextKey(binding.newValue);
-      const key = originalKey && !changed ? originalKey : originalKey && hash
-        ? `dp_${kind}_${id}_${binding.property}_${hash}` : hash;
+      const key = originalKey && !changed ? originalKey : profileTextKey(kind, id, binding.property, binding.newValue, originalKey);
       if (originalKey && changed) {
         const keySpan = ranges.get(slot.data)?.get("TarKey");
         if (!keySpan) throw new Error(`${prefix}_FIELD_MISSING: Cannot locate the translation key for ${binding.field}.`);

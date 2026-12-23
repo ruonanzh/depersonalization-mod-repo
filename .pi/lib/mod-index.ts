@@ -15,6 +15,8 @@ type Entry = {
   uniqueKey?: string;
   itemType?: number;
   path?: string;
+  extension?: string;
+  icon?: { type: number; key: string };
   module?: string;
 };
 export const configRoot = "Project_Depersonal/Assets/Resources/Config/";
@@ -79,6 +81,7 @@ export class ModIndex {
       .at(-1)!
       .replace(/[._]txt$/i, "");
     const declared = modRecordKey(table, row);
+    const image = row.IconPathReference ?? row.CharacterIconReference;
     const key =
       table === "Charator"
         ? String(Number(stem)) === stem
@@ -92,6 +95,11 @@ export class ModIndex {
       declared,
       name: label(row),
       cover: row.IsCover === true,
+      ...(Number.isInteger(image?.ReferenceType) &&
+      typeof image.Key === "string" &&
+      image.Key
+        ? { icon: { type: image.ReferenceType, key: image.Key } }
+        : {}),
       ...(table === "Item"
         ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
         : {}),
@@ -127,6 +135,7 @@ export class ModIndex {
               key: row.Key,
               name: row.Path,
               path: row.Path,
+              extension: typeof row.Ext === "string" ? row.Ext : "",
               cover: false,
               file,
             });

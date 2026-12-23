@@ -33,11 +33,13 @@ function createSheetPanel(rules, snapshot, config) {
     filter = { q: "", group: "", scope: "", seen: "" },
     openGroups = new Set(config.openGroups ?? [0]),
     dependentPickers = [];
+  const scopeName = (scope) =>
+    ({ Both: "游戏本体 + Mod", Mod: "当前 Mod" })[scope] ?? scope;
   const badge = (scope) =>
     '<span class="tag src' +
     { Both: 1, Mod: 2, 游戏本体: 3, 待核: 4, 无: 0 }[scope] +
     '">' +
-    scope +
+    scopeName(scope) +
     "</span>";
   function listOptions(lookup, parent, path = "") {
     return index.options(lookup, doc.Data.value, parent, path);
@@ -146,7 +148,7 @@ function createSheetPanel(rules, snapshot, config) {
   }
   function dictionary() {
     return `<section class="dictionary">
-${config.intro(badge)}
+${config.intro(badge)}${summary()}
  <div class="filters"><input aria-label="搜索字段" placeholder="搜索字段、中文名、表名或来源…" value="${esc(filter.q)}" id="query">
  ${[
    ["group", "全部分组", groupNames],
@@ -171,10 +173,12 @@ ${config.intro(badge)}
        values
          .map(
            (v) =>
-             "<option " +
+             '<option value="' +
+             esc(v) +
+             '" ' +
              (filter[key] === v ? "selected" : "") +
              ">" +
-             v +
+             (key === "scope" ? scopeName(v) : v) +
              "</option>",
          )
          .join("") +
@@ -248,8 +252,9 @@ ${config.intro(badge)}
       reveal(field);
       field.scrollIntoView({ block: "center" });
       const control =
-        field.querySelector("input[data-field],textarea[data-field]") ||
-        field.querySelector("select[data-field]");
+        field.querySelector(
+          "input[data-field]:not(details:not([open]) *),textarea[data-field]",
+        ) || field.querySelector("select[data-field]");
       (control || field).focus({ preventScroll: true });
     };
     $("#query").oninput = (e) => {
@@ -299,25 +304,33 @@ ${config.intro(badge)}
     };
     draw();
   }
-  function hint(r) {
+  function hint(r, locked = r.readOnly) {
     return (
-      '<details class="help"><summary>' +
-      badge(r.scope) +
-      " 字段说明</summary>" +
-      evidence(r) +
-      "</details>"
+      (["无", "待核"].includes(r.scope) || ["group", "list"].includes(r.control)
+        ? ""
+        : badge(r.scope)) + (locked ? '<span class="tag src0">只读</span>' : "")
+    );
+  }
+  function visible(path) {
+    const r = rules.field(path);
+    return (
+      r &&
+      !/(^|\.)(__type|SheetKey|TarKey|Characteristic|SyncVersion|AutoNetworkSyncNetKey|ReferenceType|EditorSheetKey|IconPath|UniqueKey|RandomAction|WaitNetworkPlayer|OnlyOwner|_baseKey)$/.test(
+        path,
+      ) &&
+      !(r.readOnly && (path.endsWith(".Type") || r.help.includes("待核")))
     );
   }
   function optionList(opts, current) {
     return opts
       .map(
-        ([v, n, s]) =>
+        ([v, n, s], i) =>
           '<option value="' +
           esc(v) +
           '" ' +
           (v === current ? "selected" : "") +
           ">" +
-          esc(s + " · " + n + " · " + v) +
+          esc(sheetArt.choice(v, n, s, i)) +
           "</option>",
       )
       .join("");
@@ -329,6 +342,7 @@ ${config.intro(badge)}
       esc(path) +
       '">' +
       editor(parent, k, path, owner) +
+      sheetArt.slot(path, rules, owner, parent[k]) +
       "</div>"
     );
   }
@@ -338,6 +352,7 @@ ${config.intro(badge)}
     for (const key of keys) {
       if (!Object.hasOwn(parent, key)) continue;
       const path = prefix + key;
+      if (!visible(path)) continue;
       const destination = rules.field(path)?.secondary ? secondary : mainFields;
       destination.push(edit(parent, key, path, parent));
     }
@@ -353,7 +368,7 @@ ${config.intro(badge)}
   }
   function editor(parent, k, path, owner) {
     const r = rules.field(path) || rules.field(path.replace(/\[\]$/, ""));
-    if (!r) return "<code>" + esc(path) + " · 未识别，原文保留</code>";
+    if (!r) return "";
     const v = parent[k];
     const locked = rules.locked(r, owner);
     const custom = config.custom?.({
@@ -376,32 +391,28 @@ ${config.intro(badge)}
       return referenceField(parent, k, r.lookup, r) + hint(r);
     if (locked && r.control === "readonly" && v && typeof v === "object")
       return (
-        "<details class=meta><summary>" +
+        "<p>" +
         esc(r.name) +
-        " · 只读" +
         (Array.isArray(v) ? " · " + v.length + " 项" : "") +
-        "</summary><small>" +
-        esc(r.help) +
-        "</small><pre>" +
-        esc(JSON.stringify(v, null, 2).slice(0, 1200)) +
-        "（完整原文见源码）" +
-        "</pre>" +
-        hint(r) +
-        "</details>"
+        hint(r, true) +
+        "</p>"
       );
     if (Array.isArray(v)) return arrayField(parent, k, path, r);
     if (v && typeof v === "object") {
       if (Object.hasOwn(v, "InputText"))
-        return (
-          edit(v, "InputText", path + ".InputText", v) +
-          '<details class="meta"><summary>本地化键与附加数据</summary>' +
-          groupFields(
-            v,
-            Object.keys(v).filter((key) => key !== "InputText"),
-            path + ".",
-          ) +
-          "</details>"
-        );
+        return edit(v, "InputText", path + ".InputText", v);
+      const children = Object.keys(v).filter((key) =>
+        visible(path + "." + key),
+      );
+      if (children.length === 1) {
+        const child = rules.field(path + "." + children[0]);
+        if (
+          child.name === r.name ||
+          child.help === r.help ||
+          children[0] === "Key"
+        )
+          return groupFields(v, children, path + ".");
+      }
       return (
         "<fieldset><legend>" +
         esc(r.name) +
@@ -423,21 +434,30 @@ ${config.intro(badge)}
     const head =
       '<div class="field"><span><strong>' +
       esc(r.name) +
-      "</strong> <code>" +
-      esc(path) +
-      "</code><small>" +
+      "</strong> " +
+      hint(r, locked) +
+      "<small>" +
       esc(r.help) +
       "</small></span>";
     let control;
     if (r.control === "derived")
-      control = '<code class="keep">' + esc(v) + " · 随行动模式联动</code>";
+      control = '<span class="keep">随行动模式自动调整</span>';
     else if (locked)
       control =
-        '<div><code class="keep">' +
+        '<div><span class="keep">' +
         esc(
-          enums[r.lookup]?.[v] ? enums[r.lookup][v] + " · " + v : (v ?? "null"),
+          enums[r.lookup]?.[v] ??
+            (typeof v === "boolean"
+              ? v
+                ? "已开启"
+                : "已关闭"
+              : v == null || v === ""
+                ? "未设置"
+                : typeof v === "string" && /[\/_]/.test(v)
+                  ? "已设置"
+                  : v),
         ) +
-        " · 只读</code>" +
+        "</span>" +
         links(r, v, owner) +
         "</div>";
     else if (r.control === "mode") {
@@ -477,9 +497,11 @@ ${config.intro(badge)}
         return (
           (values.some((o) => o[0] === choice)
             ? ""
-            : '<option value="" selected>原值 ' +
-              esc(v) +
-              " · 来源未确认</option>") + optionList(values, choice)
+            : '<option value="" selected>' +
+              (v == null || v === ""
+                ? "尚未选择"
+                : "保留原来的选择（列表中未找到）") +
+              "</option>") + optionList(values, choice)
         );
       }
       if (resolver?.choices) {
@@ -605,8 +627,8 @@ ${config.intro(badge)}
           render();
         }) +
         "</div>";
-    } else control = "<code>空值 · 原样保留</code>";
-    return head + control + "</div>" + hint(r);
+    } else control = "<span>未设置</span>";
+    return head + control + "</div>";
   }
 
   function clearErrors(x) {
@@ -709,7 +731,10 @@ ${config.intro(badge)}
         (i + 1) +
         " 项" +
         (rule?.lookup && id != null
-          ? " · " + (name && name !== String(id) ? name + " · " : "") + id
+          ? " · " +
+            (name && name !== String(id)
+              ? name + (typeof id === "number" && kind ? " · " + id : "")
+              : id)
           : "")
       );
     }
@@ -784,7 +809,7 @@ ${config.intro(badge)}
     if (showing) {
       shownPaths.clear();
       function collect(path, value) {
-        if (!rules.field(path)) return;
+        if (!visible(path)) return;
         shownPaths.add(path);
         if (Array.isArray(value)) {
           for (const child of value) collect(path + "[]", child);
@@ -797,17 +822,11 @@ ${config.intro(badge)}
         for (const key of keys) if (Object.hasOwn(v, key)) collect(key, v[key]);
       return nav + dictionary();
     }
-    const extra = Object.keys(v).filter(
-      (k) => !groups.some((g) => g[1].includes(k)),
-    );
+
     const sections = groups
       .map(([label, keys], i) => {
         let body = groupFields(v, keys);
-        if (i === groups.length - 1 && extra.length)
-          body +=
-            "<p>以下额外字段保留在源码中。</p><code>" +
-            esc(extra.join(" · ")) +
-            "</code>";
+
         return (
           '<details class="chapter" id="group-' +
           i +
@@ -818,7 +837,7 @@ ${config.intro(badge)}
           "</b> " +
           label +
           " <small>" +
-          keys.filter((k) => Object.hasOwn(v, k)).length +
+          keys.filter((k) => visible(k) && Object.hasOwn(v, k)).length +
           " 个字段</small></summary><div>" +
           body +
           "</div></details>"
@@ -830,7 +849,7 @@ ${config.intro(badge)}
       '<div id="profile">' +
       preview() +
       "</div>" +
-      summary() +
+      sheetArt.missing(config.table, v, rules) +
       '<nav class="jump">' +
       groups
         .map(([name], i) =>
@@ -885,7 +904,9 @@ ${config.intro(badge)}
       input.oninput = () => {
         const q = input.value.trim().toLowerCase();
         const matches = items.filter(
-          (opt) => opt.value && opt.textContent.toLowerCase().includes(q),
+          (opt) =>
+            opt.value &&
+            (opt.textContent + " " + opt.value).toLowerCase().includes(q),
         );
         if (q) {
           select.replaceChildren(new Option("选择匹配项…", ""), ...matches);
@@ -923,6 +944,7 @@ ${config.intro(badge)}
           input.oninput();
         };
     }
+    sheetArt.mount(main);
     report();
   }
   function report() {

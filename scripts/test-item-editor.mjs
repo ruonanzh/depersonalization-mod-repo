@@ -16,6 +16,12 @@ const source = readFileSync(
 );
 const data = itemSnapshot(),
   book = createItemBook(data.explore);
+test("icon options name the items that use them without changing their keys", () => {
+  const icons = new Map(data.base.values.icon);
+  assert.match(icons.get("icon_item_yusan"), /雨伞/);
+  assert.match(icons.get("icon_item_xiongzhen"), /珊德拉的胸针碎片/);
+  assert.equal(new Set(icons.values()).size, icons.size);
+});
 test("both editors use identical typed validation, choices and eight field columns", () => {
   const character = createCharacterBook();
   assert.deepEqual(book.columns, character.columns);

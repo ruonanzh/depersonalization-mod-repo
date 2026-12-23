@@ -50,6 +50,7 @@ for (const [id, snapshot] of [
   );
   const shared = [
     "index.html",
+    "art.js",
     "controls.js",
     "host.js",
     "references.js",

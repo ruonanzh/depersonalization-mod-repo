@@ -1127,7 +1127,7 @@ function createCharacterBook(explore = {}) {
       "EExploreSkill 枚举。显示 MOD_GlobalData.txt 的 Skills 名称，同号异名附上 BaseSkillDataTableConfig.txt 的名称。0 表示无。",
   };
   const lists = {
-    ItemBagList: ["背包物品", "item", "开局放进背包，可正常处理。"],
+    ItemBagList: ["背包物品", "item", "选择开局就放进角色背包的东西。点击“＋ 添加”可以再放一件。"],
     ItemEquipmentList: ["装备", "item", "角色携带的装备，与锁定装备分开。"],
     ItemWeaponList: ["武器", "item", "角色携带的武器，与基础武器分开。"],
     ItemBagBindList: [
@@ -1151,7 +1151,7 @@ function createCharacterBook(explore = {}) {
       "从这个列表抽取物品，抽取数量由上下限控制。",
     ],
     Magiclist: ["法术", "magic", "角色可用的法术，也可供 AI 选取。"],
-    Bufflist: ["状态", "buff", "给角色配置的状态，保留顺序。"],
+    Bufflist: ["状态", "buff", "选择要附加给角色的状态。可以添加多项。"],
     Specialist: ["特质", "trait", "角色配置的特质，和状态分开。"],
     CharacterSkillList: [
       "角色战技",
@@ -1163,7 +1163,7 @@ function createCharacterBook(explore = {}) {
       "skill",
       "怪物战技。检查行动是否仍引用被替换的招式。",
     ],
-    Career: ["职业", "career", "关联职业定义，保留未指定职业的记录。"],
+    Career: ["职业", "career", "选择这个人的职业。如果原来没有指定职业，也可以保持不变。"],
   };
   const textNames = {
     CharacterName: "角色名",
@@ -1172,37 +1172,37 @@ function createCharacterBook(explore = {}) {
     BattleTips: "战斗提示",
   };
   const stats = {
-    Strength: ["力量", "参与徒手伤害估算。"],
+    Strength: ["力量", "影响角色空手攻击时能造成的伤害。"],
     Dexterity: ["敏捷", "影响基础闪避与速度。"],
-    Intelligence: ["智力", "参与基础魔法值估算。"],
-    WillPower: ["意志", "参与基础精神值计算。"],
-    Constitution: ["体质", "参与基础生命值估算。"],
-    HP_Extra: ["额外生命", "在基础生命上加减。"],
-    MP_Extra: ["额外魔法值", "在基础魔法值上加减。"],
+    Intelligence: ["智力", "影响角色初始的魔法值。"],
+    WillPower: ["意志", "影响角色初始的精神值。"],
+    Constitution: ["体质", "影响角色初始的生命值。"],
+    HP_Extra: ["额外生命", "例如填 10 就多 10 点生命，填 0 保持原来的生命值。"],
+    MP_Extra: ["额外魔法值", "想让角色多 5 点魔法值就填 5，不额外增加就填 0。"],
     SV_Extra: ["精神值加成", "叠加到意志对应的精神值。"],
-    Dodge_Extra: ["闪避加成", "在敏捷折算值上加减。"],
-    Speed_Extra: ["速度加成", "在敏捷基础上调整战斗速度，区别于场景移动。"],
+    Dodge_Extra: ["闪避加成", "在敏捷带来的闪避值上再加减。例如填 5 就额外增加 5 点。"],
+    Speed_Extra: ["速度加成", "只调整战斗中的速度。想让角色在地图上走得更快，请调整移动速度。"],
     Armor: ["护甲", "战斗防护数值，战斗状态也可能影响它。"],
-    AutoRecoverHp: ["每回合耐久回复", "配置回合回复量。"],
-    AutoRecoverMp: ["每回合魔法值回复", "配置魔法值的回复加成。"],
+    AutoRecoverHp: ["每回合耐久回复", "每回合恢复多少点耐久。"],
+    AutoRecoverMp: ["每回合魔法值回复", "每回合额外恢复多少点魔法值。"],
     Gold: ["现金", "角色持有的现金数量。"],
     Bullets: ["弹药", "角色持有的弹药数量。"],
     MoonLightStone: ["月光石", "角色表标为游乐园模组专用。"],
     Components: ["零件", "角色持有的零件数量。"],
     Luck: ["幸运", "角色的幸运数值。"],
-    MinItemCount: ["随机最少件数", "非正值按 1 处理。"],
-    MaxItemCount: ["随机最多件数", "非正值使用道具池长度。"],
-    AlarmDistance: ["警戒距离", "调整角色的警戒范围，实际单位待核。"],
+    MinItemCount: ["随机最少件数", "至少抽取几件物品。填 0 或负数时按 1 件算。"],
+    MaxItemCount: ["随机最多件数", "最多抽取几件物品。填 0 或负数时，上限就是列表里的物品数。"],
+    AlarmDistance: ["警戒距离", "决定角色能在多远的地方察觉动静。数值越大，警戒范围越广。"],
   };
   const flags = {
-    UseNamePool: ["使用名字池", "启用后有候选名才可抽取。保留原固定姓名。"],
+    UseNamePool: ["随机选择姓名", "开启后，游戏会从下方的姓名列表中随机选一个名字。关闭后，角色使用上面填写的固定姓名。"],
     CanControlInBattle: [
       "战斗中可操作",
       "控制战斗中的操作权限，不改变敌我归属。",
     ],
     SetMultiple: [
       "一次解锁多条",
-      "开启时看 data，关闭时看单个 ClueKey，保留另一侧配置。",
+      "开启后按下方列表解锁多条线索。关闭后只使用单条线索。切换时不会删除已选内容。",
     ],
     IsLocked: ["锁定物品", "把此项标记为锁定。"],
     OverrideCharacterType: ["覆盖角色类型", "是否采用预设中的类型。"],
@@ -1264,7 +1264,7 @@ function createCharacterBook(explore = {}) {
     BattleConfig: ["战斗预设", "含警戒距离和 AI。"],
     AI: ["战斗 AI", "安排普通行动和按键切换的特殊策略。"],
     CommonActions: ["常规行动", "通常使用的行动，按位置区别重复项。"],
-    Strategys: ["特殊策略", "按策略键区分行动组合，切换可能由其他事件触发。"],
+    Strategys: ["特殊策略", "不同情况下使用的成套行动。触发时机由其他事件决定。"],
     Actions: ["策略行动", "只属于当前特殊策略，保留顺序。"],
     PreferData: ["目标偏好", "技能先限定目标，偏好只在适用的单体选择中生效。"],
     BattleClueOption: [
@@ -1272,7 +1272,7 @@ function createCharacterBook(explore = {}) {
       "本角色关联的线索动作，实际触发时机需试玩。",
     ],
     data: ["多条线索", "多条模式下逐项选择。"],
-    SkillSets: ["探索技能", "探索技能编号与技能数值成对保存。"],
+    SkillSets: ["探索技能", "先选一项技能，再填熟练程度。例如选择“斗殴”，再填写 50。"],
     ItemBagConfigs: ["预设背包", "每项记录道具编号和是否锁定。"],
     ItemWeaponConfigs: ["预设武器", "每项记录武器编号和是否锁定。"],
     ItemEquipmentConfigs: ["预设装备", "每项记录装备编号和是否锁定。"],
@@ -1490,7 +1490,7 @@ function createCharacterBook(explore = {}) {
     if (leaf === "CharacterId")
       return row(
         "角色编号",
-        "此处定义角色。房间人物实例通过 RoleConfigId 找它。",
+        "场景靠这个编号找到角色，改动它可能让场景找不到人。",
         "数字＋重复提示",
         none,
         "手动分配。比对当前 Mod 的 Game/Charator 文件名及 CharacterId。",
@@ -1500,7 +1500,7 @@ function createCharacterBook(explore = {}) {
     if (leaf === "CharacterType")
       return enumeration(
         "角色类型",
-        "影响可用战技，不能只据类型判断敌我。",
+        "角色类型会影响能用哪些战技。只看这一项还不能确定角色是敌是友。",
         "ERoleType · 0 人类、1 怪物、2 神话生物、3 旧日支配者、4 调查员、5 伙伴。",
         "CharacterType",
       );
@@ -1514,7 +1514,7 @@ function createCharacterBook(explore = {}) {
     if (leaf === "CustomTags")
       return row(
         "自定义标签",
-        "由作者命名，保留大小写和重复顺序。",
+        "给角色加上自己的标签。同一个标签请始终使用相同的写法。",
         array ? "标签列表" : "单行文本",
         none,
         "手填，可参考当前 Mod 已用字符串。",
@@ -1523,7 +1523,7 @@ function createCharacterBook(explore = {}) {
     if (leaf === "RoleModeName" || leaf === "RoleModelName")
       return ref(
         "模型名称",
-        "优先使用显式名称。为空时核对简化预设和模型资源键。",
+        "选择角色在场景里的样子。使用同一外观的其他角色不会跟着换。",
         "model",
         "同名时核实实际模型。",
       );
@@ -1541,10 +1541,10 @@ function createCharacterBook(explore = {}) {
           "换资源时按登记的类别核对，未知值不转换。",
         );
       return ref(
-        icon ? "头像资源" : "模型资源",
+        icon ? "人物头像" : "备用外观",
         icon
-          ? "记录中的头像引用。显示头像还要核对外观的 HeadIcons 和房间覆盖。"
-          : "备用模型键。核对显式外观名称是否生效。",
+          ? "选择这名角色的头像。某些场景会另外指定头像。"
+          : "这是备用外观。如果上方已选人物外观，请先在那里修改。",
         icon ? "portrait" : "prefab",
       );
     }
@@ -1570,10 +1570,10 @@ function createCharacterBook(explore = {}) {
         return row(
           n,
           root === "CharacterNamePool"
-            ? "名字池的一项，只有启用名字池时才参与选择。"
+            ? "每行填一个名字，例如“小岚”。记得开启“随机选择姓名”。"
             : root === "BattleTips"
               ? "给玩家的战斗提示，保留顺序。"
-              : "编辑显示原文，已有译文需要另行同步。",
+              : root === "CharacterName" ? "填写角色平时使用的名字。开启随机姓名后，这个名字仍会保留。" : "用一两句话介绍这个人，例如他是谁、在哪里工作。",
           root === "CharacterDes" || root === "BattleTips"
             ? "多行文本"
             : "单行文本",
@@ -1583,7 +1583,7 @@ function createCharacterBook(explore = {}) {
         );
       return row(
         n + (array ? "列表" : "文本组"),
-        "文本内容与本地化键成组保留。",
+        root === "CharacterNamePool" ? "点击“＋ 添加”，每次填写一个可供随机选择的名字。例如添加“小岚”和“阿宁”，这个角色就可能使用其中任意一个名字。" : root === "BattleTips" ? "点击“＋ 添加”，写下玩家在战斗时可以看到的提示。" : "修改这里的文字不会自动翻译成其他语言。",
         array ? "可排序列表" : "本地化分组",
         none,
         "本记录的 InputText、TarKey 和 SheetKey。",
@@ -1636,7 +1636,7 @@ function createCharacterBook(explore = {}) {
     if (leaf === "DB_Extra")
       return row(
         "徒手伤害覆盖",
-        "留空按力量估算，例 1D6+2。",
+        "留空时按力量估算。填 1D6+2 表示掷一颗六面骰，再加 2 点伤害。",
         "骰式输入",
         none,
         "手填。可参考当前 Mod 已用骰式。",
@@ -1665,7 +1665,7 @@ function createCharacterBook(explore = {}) {
             ? "随机道具编号"
             : "道具编号",
         leaf === "BaseWeapon"
-          ? "独立于携带列表，角色配置构造初值为 100。"
+          ? "选择角色默认使用的武器。想让角色另外带一把武器，请在“武器”列表里添加。"
           : ai
             ? "指定使用或投掷的道具，随机使用时保留旧值。"
             : "指定预设物品。",
@@ -1683,7 +1683,7 @@ function createCharacterBook(explore = {}) {
     if (root === "SkillSets" && leaf === "Id")
       return enumeration(
         "探索技能",
-        "固定技能种类，选择名称后写入对应编号。",
+        "选择要调整的技能，再在下面填写数值。",
         source.explore,
         "explore",
       );
@@ -1753,7 +1753,7 @@ function createCharacterBook(explore = {}) {
       if (leaf === "Id")
         return ref(
           "行动招式",
-          "先查法术标记，再区分敌方或角色战技。道具动作另看 ItemId。",
+          "选择角色要使用的招式。找不到时，先在“技能与状态”里添加它。",
           "own",
           " 核对本角色是否配置此招。",
         );
@@ -1770,14 +1770,14 @@ function createCharacterBook(explore = {}) {
       if (leaf === "Type")
         return enumeration(
           "目标偏好",
-          "仅适用的单体行动使用。5 查道具，6 查角色，7 查状态。",
+          "当招式只能选一个目标时，决定优先对谁使用，例如优先选择生命值最低的人。",
           "MOD.AI.EActionPreferType · 0–7，见候选列表。",
           "prefer",
         );
       if (leaf === "Ids")
         return row(
           "目标匹配编号",
-          "偏好 5 按持有道具筛选，6 按角色筛选。其他类型保留但不使用此列表。",
+          "选“持有道具”时在这里添加物品，选“指定角色”时在这里添加人物。",
           array ? "联动多选" : "联动选择",
           both,
           "5 → " +
@@ -1790,7 +1790,7 @@ function createCharacterBook(explore = {}) {
           "preferIds",
         );
       if (leaf === "BuffId")
-        return ref("目标状态", "偏好类型为 7 时才按状态筛选。", "buff");
+        return ref("目标状态", "选“指定状态”后，在这里选择用来寻找目标的状态。", "buff");
       if (leaf === "BuffType")
         return enumeration(
           "状态筛选",
@@ -1959,6 +1959,8 @@ function createCharacterBook(explore = {}) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -2021,6 +2023,7 @@ class ModIndex {
       .at(-1)
       .replace(/[._]txt$/i, "");
     const declared = modRecordKey(table, row);
+    const image = row.IconPathReference ?? row.CharacterIconReference;
     const key =
       table === "Charator"
         ? String(Number(stem)) === stem
@@ -2034,6 +2037,11 @@ class ModIndex {
       declared,
       name: label(row),
       cover: row.IsCover === true,
+      ...(Number.isInteger(image?.ReferenceType) &&
+      typeof image.Key === "string" &&
+      image.Key
+        ? { icon: { type: image.ReferenceType, key: image.Key } }
+        : {}),
       ...(table === "Item"
         ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
         : {}),
@@ -2069,6 +2077,7 @@ class ModIndex {
               key: row.Key,
               name: row.Path,
               path: row.Path,
+              extension: typeof row.Ext === "string" ? row.Ext : "",
               cover: false,
               file,
             });

@@ -189,7 +189,7 @@ function characterOptions(characterBook) {
     warnings(v, notes, listOptions) {
       const own = listOptions("own");
       if (v.UseNamePool && !v.CharacterNamePool?.length)
-        notes.push("名字池已开启，但没有候选名。");
+        notes.push("你开启了随机选择姓名。请在姓名列表中添加名字，或关闭随机选择。");
       if (v.MinItemCount > v.MaxItemCount && v.MaxItemCount > 0)
         notes.push("道具抽取下限大于上限，请核对数量。");
       const available = own.map((a) => a[0]);

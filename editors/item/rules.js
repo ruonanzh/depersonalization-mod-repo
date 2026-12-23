@@ -854,7 +854,7 @@ function createItemBook(explore = {}) {
     row(
       key + ".InputText",
       title,
-      help + " 本页只写当前 ES3，译文需另行同步。",
+      help + " 其他语言的译文不会跟着改变。",
       key === "ItemName" ? "text" : "textarea",
       "string|null",
     );
@@ -874,12 +874,12 @@ function createItemBook(explore = {}) {
   text(
     "ItemEffectDes",
     "效果说明",
-    "这里只改说明文字，实际效果由具体配置决定。",
+    "这里写给玩家看的效果说明。要改变实际效果，请到下方修改使用或装备效果。",
   );
   group(
     "IconPathReference",
     "物品图标",
-    "按当前资源类型选择图标。旧版路径单独保留。",
+    "在这里预览或更换物品的图标。",
   );
   row(
     "IconPathReference.ReferenceType",
@@ -888,47 +888,47 @@ function createItemBook(explore = {}) {
   );
   row(
     "IconPathReference.Key",
-    "图标键",
-    "只写资源键，不复制图片。",
+    "物品图标",
+    "选择背包中显示的小图。也可以描述一张新图，或选择自己的图片。",
     "reference",
     "string|null",
     "icon",
   );
   row("IconPath", "旧版图标路径", "与图标键分开存储。");
-  row("ItemId", "原始物品编号", "没有非空 UniqueKey 时通常使用此编号。");
+  row("ItemId", "原始物品编号", "其他地方需要填写物品编号时，请使用页面顶部的有效编号。");
   row("UniqueKey", "唯一键", "更改这个键可能使背包、商店和掉落中的引用失效。");
   row(
     "ItemType",
     "物品类别",
-    "道具、武器和装备使用不同配置。只改分类可能造成配置不匹配。",
+    "道具、武器和装备需要填写的内容不同。这里可以查看原来的类别。",
     "readonly",
     "number",
     "category",
   );
-  row("Price", "价格", "物品记录里的基础价格。", "integer", "number");
+  row("Price", "价格", "填写物品本身的价格。商店如果单独定了售价，这里的修改不会改变那个售价。", "integer", "number");
   row(
     "ChargingCount",
     "充能次数",
-    "物品的充能数量，需结合使用和耗尽规则。",
+    "设置物品拥有的充能次数。每次使用消耗多少，取决于物品的使用效果。",
     "integer",
     "number",
   );
   row(
     "AutoDestruct",
     "自动销毁",
-    "是否启用物品的自动销毁标记。",
+    "开启后，物品可以按自己的使用规则自动销毁。",
     "toggle",
     "boolean",
   );
   row(
     "IsCantDisboard",
     "禁止拆解",
-    "开启时标记为不可拆解。拆解内容仍保留。",
+    "开启后，玩家不能拆解这件物品。关闭后可以再次使用下面的拆解设置。",
     "toggle",
     "boolean",
   );
-  group("Disassemble", "拆解结果", "配置拆解所得的物品和零件。");
-  group("Disassemble.Items", "拆解产物", "按物品有效编号保存。");
+  group("Disassemble", "拆解结果", "想让玩家拆出 2 个零件，就把下面的“零件数量”填成 2。");
+  group("Disassemble.Items", "拆解产物", "选择玩家拆解这件物品后会得到什么。");
   row("Disassemble.Items.Type", "表类别", "保留当前记录的数据表标记。");
   refs("Disassemble.Items.Ids", "产出物品", "选择拆解后得到的物品。", "item");
   row(
@@ -941,14 +941,14 @@ function createItemBook(explore = {}) {
   refs(
     "BuffsLink",
     "关联状态",
-    "引用状态记录，触发方式取决于效果配置。",
+    "选择和这件物品相关的状态。何时生效还取决于使用或装备效果。",
     "buff",
   );
-  refs("Terms", "关联术语", "用于说明的术语记录。", "term");
+  refs("Terms", "关联术语", "选择物品说明中用到的术语，方便玩家理解效果。", "term");
   row(
     "MythicalId",
     "神话效果",
-    "神话标记对应 ItemAttrValue 中的 3。仅选择效果不会自动添加标记。",
+    "为神话物品选择特殊效果。普通物品不会因为选了效果就变成神话物品。",
     "reference",
     "number",
     "myth",
@@ -956,7 +956,7 @@ function createItemBook(explore = {}) {
   row(
     "IsBindCharacter",
     "绑定角色",
-    "物品是否带有角色绑定标记。",
+    "开启后，这件物品会标记为与角色绑定。",
     "toggle",
     "boolean",
   );
@@ -1021,7 +1021,7 @@ function createItemBook(explore = {}) {
   row(
     "ConfigData",
     "使用效果",
-    "各条使用配置按原有位置编辑。外部可能引用效果序号。",
+    "逐项修改使用这件物品时的效果。其他地方可能会指定第几项生效，所以这里不能调换顺序。",
     "list",
     "array",
   );
@@ -1034,11 +1034,11 @@ function createItemBook(explore = {}) {
     ["ConfigData[]", "使用效果"],
     ["ThrowConfigData", "投掷效果"],
   ]) {
-    group(key, label, "保留原有目标和触发规则。");
+    group(key, label, "在这里修改这条效果的说明和使用条件。");
     row(
       key + ".ExploreSkill",
       "探索技能",
-      "按技能编号选择检定项目。",
+      "选择使用物品时要考验哪项技能。",
       "enum",
       "number",
       "explore",
@@ -1060,7 +1060,7 @@ function createItemBook(explore = {}) {
     text(
       key + ".OverrideDesc",
       label + "说明",
-      "需同时核对启用和忽略说明两个开关。",
+      "想让玩家看到这段文字，请开启“启用自定义说明”，并关闭“忽略说明”。",
     );
     row(
       key + ".IgnoreInfoDesc",
@@ -1081,7 +1081,7 @@ function createItemBook(explore = {}) {
     row(
       key + ".TargetFilter.EnableBuffLayerFilter",
       "启用状态层数筛选",
-      "启用后请核对状态编号。",
+      "开启后会比较目标身上的状态层数。请在上方选择要比较的状态。",
       "toggle",
       "boolean",
     );
@@ -1089,14 +1089,14 @@ function createItemBook(explore = {}) {
   row(
     "ThrowConfigData.CanThrowOnNoCharge",
     "无充能时可投掷",
-    "投掷还需核对物品属性中的可投掷标记。",
+    "如果物品本身可以投掷，开启后即使没有充能也能扔出去。",
     "toggle",
     "boolean",
   );
   row(
     "ThrowConfigData.PlayThrowAnim",
     "播放投掷动画",
-    "动画名沿用原始配置。",
+    "使用物品时播放的动画。",
     "toggle",
     "boolean",
   );
@@ -1205,7 +1205,7 @@ function createItemBook(explore = {}) {
   row(
     eq + ".Damage.DB_Bonus",
     "伤害加值",
-    "武器伤害配置中的 DB 加值。",
+    "在武器原本的伤害上额外计算的加值。",
     "integer",
     "number",
   );
@@ -1310,6 +1310,8 @@ function createItemBook(explore = {}) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -1372,6 +1374,7 @@ class ModIndex {
       .at(-1)
       .replace(/[._]txt$/i, "");
     const declared = modRecordKey(table, row);
+    const image = row.IconPathReference ?? row.CharacterIconReference;
     const key =
       table === "Charator"
         ? String(Number(stem)) === stem
@@ -1385,6 +1388,11 @@ class ModIndex {
       declared,
       name: label(row),
       cover: row.IsCover === true,
+      ...(Number.isInteger(image?.ReferenceType) &&
+      typeof image.Key === "string" &&
+      image.Key
+        ? { icon: { type: image.ReferenceType, key: image.Key } }
+        : {}),
       ...(table === "Item"
         ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
         : {}),
@@ -1420,6 +1428,7 @@ class ModIndex {
               key: row.Key,
               name: row.Path,
               path: row.Path,
+              extension: typeof row.Ext === "string" ? row.Ext : "",
               cover: false,
               file,
             });

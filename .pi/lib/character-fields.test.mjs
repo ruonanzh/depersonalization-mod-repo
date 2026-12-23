@@ -41,6 +41,8 @@ test("all observed paths have eight documented properties and an executable cont
   assert.equal(field("WalkSpeed").control, "decimal");
   assert.equal(field("Strength").control, "integer");
   assert.equal(field("UseNamePool").control, "toggle");
+  assert.match(field("UseNamePool").help, /随机.*关闭/);
+  assert.match(field("CharacterNamePool").help, /添加/);
   assert.equal(field("CharacterName.TarKey").control, "textKey");
   assert.equal(field("AI.Strategys[0].Actions[1].Id").readOnly, true);
   assert.equal(field("Unknown"), undefined);

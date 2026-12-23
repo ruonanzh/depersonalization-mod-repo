@@ -71,6 +71,7 @@ try {
   writeFileSync(filePath, original);
   const item = {
     ItemId: 99,
+    IconPathReference: { ReferenceType: 1004, Key: "lamp" },
     UniqueKey: "盐灯💡",
     ItemName: { InputText: "盐灯" },
   };
@@ -85,6 +86,32 @@ try {
     }),
   );
   const itemPath = path.join(mod, game, "Item", "not-the-id.txt");
+  const png =
+    "Project_Depersonal/Assets/Resources/Texture/SceneTexture/OTS_SewingBasket.png";
+  cpSync(
+    path.join(repo, "reference/old_tailor_shop", png),
+    path.join(mod, png),
+  );
+  const iconRow = {
+    Path: "Resources/Texture/SceneTexture/OTS_SewingBasket",
+    Ext: ".png",
+  };
+  writeFileSync(
+    path.join(mod, game, "../InternalConfigure.txt"),
+    JSON.stringify({
+      ResourceReferenceConfigure: {
+        value: {
+          ResourceMap: {
+            1004: [
+              { Key: "lamp", ...iconRow },
+              { Key: "icon_item_xiongzhen", ...iconRow },
+              { Key: "missing", Path: "../unsafe", Ext: ".png" },
+            ],
+          },
+        },
+      },
+    }),
+  );
   mkdirSync(path.dirname(itemPath), { recursive: true });
   writeFileSync(itemPath, JSON.stringify({ Data: { value: item } }));
   writeFileSync(
@@ -139,7 +166,7 @@ try {
       "export async function call(k,p){let r=await window.rpc(k,p);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}",
     "@/lib/agent-client": "export function sendAgentCommand(){}",
     "@/hooks/useSendPromptToOwner":
-      "export const useSendPromptToOwner=()=>()=>{}",
+      "export const useSendPromptToOwner=()=>async text=>{(window.sent??=[]).push(text);return {ok:!window.offline,code:'OFFLINE'}}",
   });
   browser = await chromium.launch({ channel: "chrome", headless: true });
   const errors = [];
@@ -199,6 +226,64 @@ try {
     .getByText(/有效编号.*906001/)
     .first()
     .waitFor();
+  async function simpleForm(frame) {
+    assert.equal(await frame.locator("main pre, main code").count(), 0);
+    assert.doesNotMatch(
+      await frame.locator("main").innerText(),
+      /Both|待核|Data\.value|ItemAttrValue|RoleConfigId|UniqueKey|ReferenceType|ES3|Assembly-CSharp/,
+    );
+    for (const label of await frame.locator(".chapter .tag").allTextContents())
+      assert.ok(
+        ["游戏本体 + Mod", "当前 Mod", "游戏本体", "只读"].includes(label),
+        label,
+      );
+  }
+  async function previewIn(field) {
+    const img = field.locator("img").first();
+    await img.waitFor();
+    await img.evaluate((el) => el.decode());
+    assert.ok(await img.evaluate((el) => el.naturalWidth > 0));
+  }
+  await simpleForm(frame);
+  await previewIn(at("IconPathReference.Key"));
+  await at("IconPathReference.Key").locator("select").selectOption("missing");
+  await at("IconPathReference.Key")
+    .getByText(/暂无预览/)
+    .first()
+    .waitFor();
+  await at("IconPathReference.Key")
+    .getByText("恢复原值", { exact: true })
+    .click();
+  const prompt = frame.getByLabel("生成提示词", { exact: true });
+  await press("生成或替换图片");
+  await prompt.fill("银色顶针，透明背景");
+  await items.evaluate(() => {
+    window.offline = true;
+    window.piBridge.selectImage = async () => "D:/sample.png";
+  });
+  await press("生成候选图");
+  await frame
+    .getByText(/发送失败/)
+    .first()
+    .waitFor();
+  assert.equal(await prompt.inputValue(), "银色顶针，透明背景");
+  await items.evaluate(() => (window.offline = false));
+  await press("生成候选图");
+  await frame
+    .getByText(/已发送/)
+    .first()
+    .waitFor();
+  await press("选择图片");
+  await press("替换图片");
+  await items.waitForFunction(() => window.sent.length === 3);
+  const sent = await items.evaluate(() => window.sent);
+  assert.match(
+    sent[1],
+    /906001.txt.*银顶针.*生成物品图标候选图.*银色顶针，透明背景/,
+  );
+  assert.match(sent[2], /替换.*物品图标.*D:\/sample.png/);
+  assert.equal(load(silver), silverRaw);
+  assert.equal(await items.evaluate(() => !!window.dirty), false);
   await price.fill("31");
   await price.press("Enter");
   await price.fill("31.9");
@@ -261,6 +346,25 @@ try {
   const click = (name) =>
     f.getByRole("button", { name, exact: true }).first().click();
   await click("属性与资源");
+  await simpleForm(f);
+  assert.match(
+    await f.locator('[data-path="UseNamePool"]').innerText(),
+    /随机.*关闭/,
+  );
+  assert.equal(
+    await f.getByRole("button", { name: "生成或替换图片" }).count(),
+    1,
+  );
+  await click("生成或替换图片");
+  await f.getByLabel("生成提示词").fill("戴帽子");
+  await click("生成候选图");
+  await page.waitForFunction(() => window.sent.length === 1);
+  assert.match(
+    await page.evaluate(() => window.sent[0]),
+    /人物，编号 .*生成人物头像候选图。要求：戴帽子。请先展示预览，等我确认后再应用，不要改动其他记录。$/,
+  );
+  await click("生成或替换图片");
+  assert.equal(load(filePath), original);
   assert.equal(await strength.inputValue(), "25");
   await strength.fill("1.2");
   await strength.press("Tab");
@@ -296,6 +400,11 @@ try {
   await f
     .getByLabel("基础武器", { exact: true })
     .selectOption(String(itemEffectiveId(item)));
+  await previewIn(f.locator('[data-path="BaseWeapon"]'));
+  assert.equal(
+    await f.locator('[data-path="BaseWeapon"] [data-art-send]').count(),
+    0,
+  );
   await click("刷新当前 Mod 候选");
   await click("保存");
   await page.waitForFunction(() => !window.dirty);

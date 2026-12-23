@@ -10,9 +10,9 @@ function preview() {
   return (
     "<h2>" +
     esc(v.CharacterName?.InputText || "未命名人物") +
-    " <code>" +
+    " · 编号 " +
     esc(v.CharacterId) +
-    "</code></h2>"
+    "</h2>"
   );
 }
 
@@ -50,11 +50,11 @@ function referenceField(parent, k, kind, r) {
   const options = characterPanel
     .listOptions(kind)
     .map(
-      ([id, name, source]) =>
+      ([id, name, source], i) =>
         '<option value="' +
         esc(id) +
         '">' +
-        esc(source + " · " + name + " · " + id) +
+        esc(sheetArt.choice(id, name, source, i)) +
         "</option>",
     )
     .join("");
@@ -63,9 +63,7 @@ function referenceField(parent, k, kind, r) {
     n +
     '"><span><strong>' +
     label +
-    "</strong><code>" +
-    esc(r.short) +
-    "</code><small>" +
+    "</strong><small>" +
     esc(r.help) +
     "</small></span><div>" +
     '<input type="search" aria-label="筛选' +
@@ -77,13 +75,16 @@ function referenceField(parent, k, kind, r) {
     '"><option value="">手动输入…</option>' +
     options +
     "</select>" +
+    (kind === "model" ? "<details><summary>手动填写外观名称</summary>" : "") +
     '<input aria-label="' +
     label +
     '" data-field="' +
     act +
     '" value="' +
     esc(mem.bad ?? parent[k] ?? "") +
-    '"><output aria-live="polite"></output><div class="links"></div>' +
+    '">' +
+    (kind === "model" ? "</details>" : "") +
+    '<output aria-live="polite"></output><div class="links"></div>' +
     btn("恢复原值", () => {
       mem.good = mem.previous;
       input().value = mem.previous ?? "";

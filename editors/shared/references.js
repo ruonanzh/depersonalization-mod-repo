@@ -233,7 +233,7 @@ function links(r, key, owner) {
   const localButton = files.length
     ? files
         .map(
-          (file) =>
+          (file, i) =>
             '<button data-link="' +
             ref.kind +
             '" data-key="' +
@@ -243,7 +243,7 @@ function links(r, key, owner) {
             '">' +
             (files.length === 1
               ? "打开当前 Mod"
-              : esc(file.slice(config.length))) +
+              : "打开第 " + (i + 1) + " 个文件") +
             " ↗</button>",
         )
         .join(" ")
@@ -254,21 +254,7 @@ function links(r, key, owner) {
       '">' +
       label +
       " ↗</button>";
-  return (
-    localButton +
-    index
-      .matches(ref.kind, key)
-      .filter((h) => h.source !== "Mod")
-      .map(
-        (h) =>
-          '<details class="origin"><summary>' +
-          esc(h.label + " · " + h.title) +
-          "</summary><code>" +
-          esc(sheetSnapshot[h.source].files[ref.kind]?.[key] ?? key) +
-          "</code></details>",
-      )
-      .join("")
-  );
+  return localButton;
 }
 async function go(kind, key, exactPath, filename) {
   if (busy) return;
@@ -329,8 +315,7 @@ async function go(kind, key, exactPath, filename) {
 }
 resetLocal();
 for (const [kind, ref] of Object.entries(sheetBook.types)) {
-  if (!ref.resource)
-    $("#table").add(new Option(ref.label + " · " + ref.page, kind));
+  if (!ref.resource) $("#table").add(new Option(ref.label, kind));
 }
 $("#lookup").onclick = async () => {
   if (busy || mode !== "form" || showInvalidRow()) return;

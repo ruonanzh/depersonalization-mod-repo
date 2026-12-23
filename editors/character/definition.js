@@ -18,7 +18,7 @@ function preview() {
 
 const sheetBook = characterBook,
   sheetSnapshot = characterCandidates;
-function referenceField(parent, k, kind, r) {
+function referenceField(parent, k, kind, r, badges) {
   const label = kind === "model" ? "人物外观" : "敌方战技",
     n = visibleRows.length;
   const mem = (rowsFor(parent)[k] ??= { previous: parent[k] });
@@ -63,7 +63,9 @@ function referenceField(parent, k, kind, r) {
     n +
     '"><span><strong>' +
     label +
-    "</strong><small>" +
+    "</strong> " +
+    badges +
+    "<small>" +
     esc(r.help) +
     "</small></span><div>" +
     '<input type="search" aria-label="筛选' +

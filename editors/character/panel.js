@@ -119,7 +119,9 @@ function characterOptions(characterBook) {
             });
         });
         return (
-          "<fieldset><legend>战斗解锁线索</legend><small>尚未设置。选择后添加一条线索，可再开启多条模式。</small>" +
+          "<fieldset><legend>战斗解锁线索" +
+          hint(r) +
+          "</legend><small>尚未设置。选择后添加一条线索，可再开启多条模式。</small>" +
           (values.length
             ? '<div class="picker"><input type="search" aria-label="筛选战斗线索" placeholder="搜索线索键或名称"><select aria-label="新增战斗线索" data-field="' +
               act +
@@ -130,7 +132,6 @@ function characterOptions(characterBook) {
           (removedClues.has(parent)
             ? btn("撤销移除", () => apply(removedClues.get(parent)))
             : "") +
-          hint(r) +
           "</fieldset>"
         );
       }
@@ -189,7 +190,9 @@ function characterOptions(characterBook) {
     warnings(v, notes, listOptions) {
       const own = listOptions("own");
       if (v.UseNamePool && !v.CharacterNamePool?.length)
-        notes.push("你开启了随机选择姓名。请在姓名列表中添加名字，或关闭随机选择。");
+        notes.push(
+          "你开启了随机选择姓名。请在姓名列表中添加名字，或关闭随机选择。",
+        );
       if (v.MinItemCount > v.MaxItemCount && v.MaxItemCount > 0)
         notes.push("道具抽取下限大于上限，请核对数量。");
       const available = own.map((a) => a[0]);

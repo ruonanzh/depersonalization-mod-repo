@@ -387,7 +387,7 @@ ${config.intro(badge)}${summary()}
       r.control === "reference" &&
       config.manualReferences?.includes(r.lookup)
     )
-      return referenceField(parent, k, r.lookup, r) + hint(r);
+      return referenceField(parent, k, r.lookup, r, hint(r, locked));
     if (locked && r.control === "readonly" && v && typeof v === "object")
       return (
         "<p>" +
@@ -415,13 +415,13 @@ ${config.intro(badge)}${summary()}
       return (
         "<fieldset><legend>" +
         esc(r.name) +
+        hint(r) +
         "</legend><small>" +
         esc(r.help) +
         "</small>" +
         (config.groupAction?.({ path, locked, v, parent, k, clearErrors }) ??
           "") +
         groupFields(v, Object.keys(v), path + ".") +
-        hint(r) +
         "</fieldset>"
       );
     }
@@ -742,6 +742,7 @@ ${config.intro(badge)}${summary()}
       esc(r.name) +
       " · " +
       a.length +
+      hint(r) +
       "</strong>" +
       (readOnly
         ? "<small>顺序固定</small>"
@@ -753,7 +754,6 @@ ${config.intro(badge)}${summary()}
       "<small>" +
       esc(r.help) +
       "</small>" +
-      hint(r) +
       pending() +
       a
         .map((x, i) => {

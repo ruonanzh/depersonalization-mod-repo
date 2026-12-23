@@ -367,6 +367,18 @@ try {
     f.getByRole("button", { name, exact: true }).first().click();
   await click("属性与资源");
   await simpleForm(f);
+  for (const label of ["人物外观", "敌方战技"]) {
+    const heading = f
+      .locator(".field.reference strong")
+      .filter({ hasText: label })
+      .first();
+    assert.equal(
+      await heading.evaluate((el) => el.nextElementSibling.textContent),
+      "游戏本体 + Mod",
+      label,
+    );
+  }
+  assert.equal(await f.locator(".chapter [data-path] > .tag").count(), 0);
   assert.match(
     await f.locator('[data-path="UseNamePool"]').innerText(),
     /随机.*关闭/,

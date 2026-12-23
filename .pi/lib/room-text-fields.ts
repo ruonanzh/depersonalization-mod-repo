@@ -43,6 +43,7 @@ export function collectRoomText(
   if (
     roomType !== textRoom &&
     roomType !== explorationRoom &&
+    roomType !== "BattleRoomConfig" &&
     roomType !== areaMapRoom &&
     roomType !== "TransferMapConfig"
   )

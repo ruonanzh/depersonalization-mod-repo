@@ -1,9 +1,11 @@
 {
   "apiVersion": 1,
   "id": "room",
-  "name": "房间与地图",
+  "name": "房间、地图与场景模板",
   "match": [
-    "your_mods/*/Project_Depersonal/Assets/Resources/Config/GameModules/*/Room/*.txt"
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/GameModules/*/Room/*.txt",
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/*.txt",
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/*_txt"
   ],
   "entry": "index.html",
   "mode": "edit",

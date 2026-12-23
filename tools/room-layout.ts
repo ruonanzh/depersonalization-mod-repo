@@ -89,6 +89,7 @@ export type SceneLayer = {
   source: string;
   ref?: string;
   editRefs?: string[];
+  trail?:string;
   root: string;
   matrix: Matrix;
   z: number;
@@ -105,6 +106,9 @@ export type SceneLayer = {
   masked: boolean;
 };
 
+export function sceneRef(node: { _ES3Ref?:string;components?:RoomComponent[] }) {
+  return node._ES3Ref ?? node.components?.find(c=>c.__type?.split(",")[0]==="Transform")?._ES3Ref;
+}
 export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[] | undefined, branchId:number) {
   return branches?.find(b=>b.BranchId===branchId)?.BranchSceneKey || branches?.[0]?.BranchSceneKey;
 }
@@ -181,12 +185,13 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
-    const data: Record<string, any> | undefined = (!template && edit?.record) || parseCompatibleEs3(readFileSync(file, "utf8"));
+    const data: Record<string, any> | undefined = (file===choice.file && edit?.record) || parseCompatibleEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
-    function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[]) {
+    function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[], trail=path[0]) {
       if (!n) return;
-      if (!template && n._ES3Ref !== undefined && edit?.refs.has(n._ES3Ref)) editRefs = [...(editRefs ?? []), n._ES3Ref];
+      const ref=sceneRef(n);
+      if (!template && ref !== undefined && edit?.refs.has(ref)) editRefs = [...(editRefs ?? []), ref];
       const parts = n.components ?? [];
       const transform = parts.find((c) => c.__type?.split(",")[0] === "Transform");
       const branch = transform?._ES3Ref ? activeBranch.get(transform._ES3Ref)?.selected : undefined;
@@ -218,7 +223,8 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             node,
             source,
             root: choice.root,
-            ref: n._ES3Ref,
+            ref,
+            ...(edit?.record && {trail}),
             ...(editRefs && {editRefs}),
             matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y],
             z: o.z,
@@ -238,8 +244,9 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const design = parts.find((c) => c.__type?.startsWith("MapRoomDesignRoot,"));
       activeBranch = designBranches(design, choice.branch, activeBranch);
       const children = n.children ?? [];
-      for (const child of !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children)
-        walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs);
+      const rendered = !inactiveNode && npc && models ? models.children(npc, children, missing, node) : children;
+      for (const [i,child] of rendered.entries())
+        walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs, npc?trail:trail+"/"+i);
     }
     for (const key of template ? ["SceneTemplate"] : choice.sceneFile ? ["Design"] : ["Art", "Design"])
       walk(loadedRoomRoot(key, data?.[key]?.value), [key], [], new Map());

@@ -4536,12 +4536,15 @@ function sheetImage(table        , row                         ) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
   const field =
     (
       {
+        SceneTemplate: "TemplateName",
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
@@ -4682,6 +4685,18 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(table.toUpperCase() === "ZHANDOUCHANGJING"
+          ? { battleRoom: true }
+          : {}),
+        ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
+          ? {
+              scenes: room.ArtBranchConfig.map((b     ) => ({
+                branch: b?.BranchId,
+                key:
+                  b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
+              })),
+            }
+          : {}),
         cover: false,
         file,
       });

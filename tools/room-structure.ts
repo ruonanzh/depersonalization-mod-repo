@@ -1,4 +1,4 @@
-import { designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
+import { sceneRef, designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 import { sceneSprite } from "./scene-sprite-references.ts";
 
 type Data = Record<string, any>;
@@ -29,7 +29,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       inPreviewBranch = inPreviewBranch && scope?.selected !== false;
       const active = parentActive && (scope ? scope.selected : n.active !== false);
       const hierarchy = [...ancestors, transform];
-      const entry = { source, node, ref: n._ES3Ref, branchId, inPreviewBranch, active,
+      const entry = { source, node, ref: sceneRef(n), branchId, inPreviewBranch, active,
         position: positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy) };
       nodes.push({ ...entry, path, transformRef: transform?._ES3Ref, localPosition: transform?.localPosition });
       const pathRoot = path[0] === "PathFind" && path.length === 2;
@@ -44,10 +44,10 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         const component = { ...entry, type, path: [...path, "components", index] };
         if (type === "UnityEngine.SpriteRenderer") {
           const sprite = sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig);
-          const number = numbers.get(objectKey(source, node, n._ES3Ref));
+          const number = numbers.get(objectKey(source, node, entry.ref));
           art.push({ ...component, ...sprite, number, enabled: c.enabled });
           if ((path[0] === "Art" || path[0] === "Design" || (sourceRoom && path[0] === "SceneTemplate")) && !inPathfinding && path.length > 2 && active && !gameplay &&
-            n._ES3Ref && entry.position && (sprite.resourceKey || sprite.spriteRef) &&
+            entry.ref && entry.position && (sprite.resourceKey || sprite.spriteRef) &&
             c.enabled !== false && !c.forceRenderingOff && (c.color?.a ?? 1) > 0) {
             props.push({ ...entry, ...sprite, number });
           }

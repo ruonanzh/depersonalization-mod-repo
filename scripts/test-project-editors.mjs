@@ -133,7 +133,7 @@ test("wrong types never get a map form", () => {
   assert.throws(() =>
     projectDefinition("room").open(
       JSON.stringify({
-        Room: { value: { __type: "BattleRoomConfig,Assembly-CSharp" } },
+        Room: { value: { __type: "UnknownRoomConfig,Assembly-CSharp" } },
       }),
     ),
   );
@@ -144,6 +144,7 @@ test("wrong types never get a map form", () => {
     },
   });
   const d = projectDefinition("room");
+  assert.equal(d.open(source).scene.Room.value.RoomKey,"B");
   assert.equal(d.open(source, true).encode(), source);
   assert.throws(() => d.open("{}", true));
 });

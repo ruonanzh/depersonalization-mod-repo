@@ -4,6 +4,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
+import { draftScene } from "../lib/edit-room";
+import { forkScene } from "../lib/fork-scene";
 import { previewImage } from "../lib/editor-image";
 import { join } from "node:path";
 import { recordedGame } from "../lib/native-runtime";
@@ -34,6 +36,8 @@ export default function (pi: ExtensionAPI) {
             return { data, revision, encoding: "utf8" };
           },
         },
+        draft_scene: { mode: "read", run: draftScene },
+        fork_scene: { mode: "write", run: forkScene },
         room_scene: {
           mode: "read",
           async run({
@@ -47,13 +51,24 @@ export default function (pi: ExtensionAPI) {
             filePath: string;
             params: unknown;
           }) {
-            if (!Number.isSafeInteger(params)) return null;
+            const { branch, source } = params as {
+              branch: number;
+              source?: string;
+            };
+            if (
+              !Number.isSafeInteger(branch) ||
+              (source !== undefined &&
+                (typeof source !== "string" ||
+                  Buffer.byteLength(source) > 8 * 1024 * 1024))
+            )
+              return null;
             const game = recordedGame(cwd);
             const input = {
               kind: "editor-scene",
               root: join(modRoot, PROJECT_NAME, configDir),
               file: filePath,
-              branch: params,
+              branch,
+              source,
             };
             if (game.ok) {
               try {

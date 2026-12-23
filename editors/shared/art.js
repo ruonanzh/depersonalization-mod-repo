@@ -256,7 +256,7 @@ const sheetArt = (() => {
     );
     observe(field.querySelector(":scope > .art .thumbnail"));
   }
-  function mount(main) {
+  function mount(main, scene) {
     observer?.disconnect();
     observer = new IntersectionObserver(
       (entries) => {
@@ -364,8 +364,9 @@ const sheetArt = (() => {
           let same = false;
           try {
             same =
+              !scene &&
               identity(doc.Data.value) ===
-              identity(sheetDefinition.open(initial).data.Data.value);
+                identity(sheetDefinition.open(initial).data.Data.value);
           } catch {}
           if (!same) {
             const previous = panel.querySelector(".save-art");
@@ -388,12 +389,18 @@ const sheetArt = (() => {
         }
         const v = doc.Data.value,
           item = sheetDefinition.id === "item",
-          kind = item ? "物品" : "人物",
-          usage = item ? "物品图标" : "人物头像",
-          id = item ? itemEffectiveId(v) : v.CharacterId;
+          kind = scene ? "场景物件" : item ? "物品" : "人物",
+          usage = scene ? "场景图片" : item ? "物品图标" : "人物头像",
+          id = scene
+            ? scene._ES3Ref
+            : item
+              ? itemEffectiveId(v)
+              : v.CharacterId;
         if (id == null) return update("请先确认编号。");
         const name =
-          (item ? v.ItemName : v.CharacterName)?.InputText || "未命名" + kind;
+          scene?.name ||
+          (item ? v.ItemName : v.CharacterName)?.InputText ||
+          "未命名" + kind;
         const target =
           "当前 Mod 的" +
           $("#filename").textContent +

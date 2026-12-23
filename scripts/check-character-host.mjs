@@ -625,6 +625,32 @@ try {
       .locator("button[aria-pressed=true]")
       .filter({ hasText: "篮子" })
       .waitFor();
+    const horizontal = f.getByLabel("水平位置", { exact: true });
+    await horizontal.fill("2.5");
+    await horizontal.press("Enter");
+    await f.getByRole("button", { name: "撤销", exact: true }).click();
+    await f.getByRole("button", { name: "重做", exact: true }).click();
+    await f.locator("#code").click();
+    assert.equal(
+      JSON.parse(await f.locator("#source").inputValue()).Design.value
+        .children[0].components[0].localPosition.x,
+      2.5,
+    );
+    await f.locator("#form").click();
+    await f.locator("#save").click();
+    await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    assert.equal(
+      JSON.parse(load(file)).Design.value.children[0].components[0]
+        .localPosition.x,
+      2.5,
+    );
+    await canvas.waitFor();
+    await f.getByText("篮子", { exact: true }).click();
+    await f.getByLabel("水平位置", { exact: true }).fill("0");
+    await f.getByLabel("水平位置", { exact: true }).press("Enter");
+    await f.locator("#save").click();
+    await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    await canvas.waitFor();
     const toggle = f.getByLabel("房间物件");
     await toggle.uncheck();
     await toggle.check();
@@ -637,6 +663,36 @@ try {
     assert.equal(await page.evaluate(() => window.dirty), false);
     assert.equal(load(file), source);
     await page.close();
+
+    const folder = path.join(mod, game, "SceneTemplate");
+    mkdirSync(folder, { recursive: true });
+    const template = JSON.stringify({
+      Data: { value: { TemplateName: "Missing" } },
+      SceneTemplate: {
+        value: { name: "root", components: [transform], children: [] },
+      },
+    });
+    writeFileSync(path.join(folder, "Missing.txt"), template);
+    const copy = await openEditor(tool, file);
+    const frame = copy.frameLocator("iframe");
+    await frame.getByLabel("场景分支").selectOption("1");
+    await frame.getByLabel("副本名称").fill("Independent");
+    await frame.getByText("复制并切换当前分支", { exact: true }).click();
+    await frame
+      .locator("#status")
+      .filter({ hasText: /已创建|复制失败/ })
+      .waitFor();
+    assert.equal(
+      JSON.parse(load(file)).Room.value.ArtBranchConfig[1].BranchSceneKey,
+      "Independent",
+    );
+    assert.equal(
+      JSON.parse(load(path.join(folder, "Independent.txt"))).Data.value
+        .TemplateName,
+      "Independent",
+    );
+    assert.equal(load(path.join(folder, "Missing.txt")), template);
+    await copy.close();
     rmSync(file);
   }
   const wrapProject = (type, value) => ({

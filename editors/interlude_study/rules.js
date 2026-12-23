@@ -4578,6 +4578,7 @@ function collectRoomText(
   if (
     roomType !== textRoom &&
     roomType !== explorationRoom &&
+    roomType !== "BattleRoomConfig" &&
     roomType !== areaMapRoom &&
     roomType !== "TransferMapConfig"
   )
@@ -4850,6 +4851,7 @@ function mapRoute(
 
 const roomTitles = {
   ExploreRoomConfig: "探索房",
+  BattleRoomConfig: "战斗房",
   TextRoomConfig: "文字房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
@@ -4967,6 +4969,13 @@ function roomView(root, v) {
 function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
   function project(root, sourceMode) {
+    if (id === "room" && root.SceneTemplate?.value && !root.Room)
+      return {
+        __type: "SceneTemplate",
+        TemplateName: root.Data?.value?.TemplateName,
+        Lines: [],
+        Nodes: [],
+      };
     const wrapper = root?.[spec.root ?? "Data"],
       v = wrapper?.value,
       tag = v?.__type ?? wrapper?.__type;
@@ -5017,13 +5026,20 @@ function projectDefinition(id, rules = profileBook(id)) {
   return {
     id,
     check,
-    open: (source, sourceMode = false) =>
-      openSheet(
+    open(source, sourceMode = false) {
+      let scene;
+      const model = openSheet(
         source,
         () => {},
         check,
-        (root) => project(root, sourceMode),
-      ),
+        (root) => {
+          if (id === "room") scene = root;
+          return project(root, sourceMode);
+        },
+      );
+      if (scene) model.scene = scene;
+      return model;
+    },
     textChanges: (a, b) =>
       sheetTextChanges(
         id,
@@ -5122,12 +5138,15 @@ function sheetImage(table        , row                         ) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
   const field =
     (
       {
+        SceneTemplate: "TemplateName",
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
@@ -5268,6 +5287,18 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(table.toUpperCase() === "ZHANDOUCHANGJING"
+          ? { battleRoom: true }
+          : {}),
+        ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
+          ? {
+              scenes: room.ArtBranchConfig.map((b     ) => ({
+                branch: b?.BranchId,
+                key:
+                  b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
+              })),
+            }
+          : {}),
         cover: false,
         file,
       });

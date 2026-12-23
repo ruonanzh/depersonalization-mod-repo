@@ -2,7 +2,10 @@
 {
   const { form, mount } = sheetPanel;
   const explore = () =>
-    gameTypeName(doc.Data.value?.__type) === "ExploreRoomConfig";
+    !!model.scene?.SceneTemplate?.value ||
+    ["ExploreRoomConfig", "BattleRoomConfig"].includes(
+      gameTypeName(doc.Data.value?.__type),
+    );
   let dispose;
   sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : form());
   sheetPanel.mount = () => {
@@ -13,21 +16,19 @@
   };
 }
 function mountScene(el, room) {
-  if (raw !== initial || !canApply) {
-    el.textContent =
-      raw !== initial
-        ? "请先保存源码修改，再查看更新后的场景。"
-        : "当前窗口无法读取场景，请在工作区内打开。";
+  if (!canApply) {
+    el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
   }
   const branches = room.ArtBranchConfig?.length
     ? room.ArtBranchConfig
     : [{ BranchId: 0 }];
-  el.innerHTML = `<div class="bar"><strong>探索房 · ${esc(room.Localization_RoomName?.InputText || room.RoomKey || "未命名")}</strong>
+  el.innerHTML = `<div class="bar"><strong>${roomTitles[gameTypeName(room.__type)] || "场景模板"} · ${esc(room.Localization_RoomName?.InputText || room.RoomKey || room.TemplateName || "未命名")}</strong>
+ <button class="settings">场景设置</button><button class="add">添加</button><button class="undo">撤销</button><button class="redo">重做</button>
  <select aria-label="场景分支">${branches.map((b) => `<option value="${esc(b.BranchId)}">分支 ${esc(b.BranchId)}${b.BranchSceneKey ? " · " + esc(b.BranchSceneKey) : ""}</option>`).join("")}</select>
  <div class="tools"><button aria-label="缩小">−</button><output></output><button aria-label="放大">＋</button><button>适应窗口</button></div></div>
- <div class="body"><div class="side"><input type="search" placeholder="搜索场景中的对象" aria-label="搜索场景中的对象"><div class="tree"></div></div>
- <div class="stage"><canvas aria-label="探索房场景预览"></canvas><div class="info"></div></div></div>
+ <div class="battle"></div><div class="body"><div class="side"><input type="search" placeholder="搜索场景中的对象" aria-label="搜索场景中的对象"><div class="tree"></div></div>
+ <div class="stage"><canvas aria-label="探索房场景预览"></canvas><div class="info"></div></div><div class="inspector"></div></div>
  <div class="foot"><span class="message" role="status"></span></div>`;
   const q = (s) => el.querySelector(s),
     canvas = q("canvas"),
@@ -55,8 +56,154 @@ function mountScene(el, room) {
     drag,
     status = "";
   const alive = (v) => el.isConnected && version === v;
-  const visible = (l) => !hidden.has(l.group);
-  const hint = "只读预览 · 滚轮缩放，拖动画面，点击查看对象";
+  const undo = [],
+    redo = [];
+  let objects = [],
+    scene = {},
+    camera = false,
+    counts = {},
+    pendingSelection;
+  const inspector = q(".inspector");
+  const visible = (l) =>
+    !hidden.has(l.group) && (!l.side || counts[l.side] === l.count);
+  const settings = () => {
+    selected = null;
+    inspect();
+    redraw();
+  };
+  function history() {
+    q(".undo").disabled = !undo.length;
+    q(".redo").disabled = !redo.length;
+    q(".add").disabled = !writable;
+  }
+  function restore(from, to) {
+    if (!from.length) return;
+    to.push(raw);
+    raw = from.pop();
+    parse();
+    dirty();
+    history();
+    loadBranch(true);
+  }
+  q(".undo").onclick = () => restore(undo, redo);
+  q(".redo").onclick = () => restore(redo, undo);
+  q(".settings").onclick = settings;
+  q(".add").onclick = () => inspect("add");
+  history();
+  function edit(change, next) {
+    if (!writable || !el.isConnected) return;
+    const previous = raw;
+    try {
+      if (change) change();
+      const text = next ?? model.encode();
+      if (text === previous) return;
+      raw = text;
+      parse();
+      dirty();
+      undo.push(previous);
+      while (
+        undo.length > 1 &&
+        (undo.length > 32 || undo.reduce((s, t) => s + t.length, 0) > 24000000)
+      )
+        undo.shift();
+      redo.length = 0;
+      history();
+      pendingSelection =
+        selected && !next
+          ? {
+              trail: selected.object?.trail,
+              group: selected.group,
+              name: selected.name,
+            }
+          : null;
+      loadBranch(true);
+    } catch (e) {
+      raw = previous;
+      parse();
+      notice(e.message);
+      loadBranch(true);
+    }
+  }
+  async function operation(op) {
+    if (!writable || busy) return;
+    setBusy(true);
+    try {
+      const res = await query("draft_scene", {
+        operation: op,
+        source: raw,
+        branch: Number(select.value),
+      });
+      if (res.blocked) {
+        if (res.references?.length)
+          notice("未删除。仍有事件或其他对象引用它，请先处理关联内容。");
+        else {
+          const keep = document.createElement("button");
+          keep.textContent = "保留同位置的交互点，仅删除物件";
+          keep.onclick = () =>
+            operation({
+              ...op,
+              keepInteractionRefs: res.interactions.map((i) => i.ref),
+            });
+          inspector.append(keep);
+        }
+      } else edit(null, res.source);
+    } catch (e) {
+      notice("没有改动。请确认名称未重复、所选对象可操作且属于当前分支。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function inspect(mode) {
+    sceneInspector(inspector, {
+      mode,
+      selected,
+      objects,
+      scene,
+      branch: Number(select.value),
+      edit,
+      operation,
+      center: () => ({
+        x: (w / 2 - tx) / scale,
+        y: (ty - h / 2) / scale,
+        z: 0,
+      }),
+    });
+  }
+  function battle() {
+    const bar = q(".battle");
+    bar.replaceChildren();
+    for (const side of ["我方", "敌方", "观察者"]) {
+      const sizes = [
+        ...new Set(layers.filter((l) => l.side === side).map((l) => l.count)),
+      ].sort((a, b) => a - b);
+      if (!sizes.length) continue;
+      if (!sizes.includes(counts[side])) counts[side] = sizes[0];
+      if (side === "观察者") continue;
+      const box = document.createElement("select");
+      box.setAttribute("aria-label", side + "人数");
+      for (const n of sizes) box.add(new Option(side + " " + n + " 人", n));
+      box.value = counts[side];
+      box.onchange = () => {
+        counts[side] = Number(box.value);
+        settings();
+        list();
+      };
+      bar.append(box);
+    }
+    const cfg = model.scene.Room?.value;
+    if (cfg?.CameraSize || cfg?.BattleConfig?.CameraSize) {
+      const button = document.createElement("button");
+      button.textContent = "镜头范围示意";
+      button.setAttribute("aria-pressed", camera);
+      button.onclick = () => {
+        camera = !camera;
+        button.setAttribute("aria-pressed", camera);
+        redraw();
+      };
+      bar.append(button);
+    }
+  }
+  const hint = "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   function fit() {
     const points = layers
       .filter(visible)
@@ -115,6 +262,10 @@ function mountScene(el, room) {
       ctx.restore();
     }
     for (const l of shown) {
+      if (l.component || l.side) {
+        drawSceneGuide(ctx, l, scale, tx, ty, l === selected);
+        continue;
+      }
       if (l.bitmap && selected?.id !== l.id) continue;
       const x = tx + l.x * scale,
         y = ty - l.y * scale;
@@ -134,6 +285,22 @@ function mountScene(el, room) {
       ctx.lineWidth = l.id === selected?.id ? 3 : 1.5;
       ctx.stroke();
     }
+    if (camera) {
+      const room = model.scene.Room.value,
+        cfg = room.CameraSize ? room : room.BattleConfig,
+        off = cfg.CameraOffset ?? { x: 0, y: 0 };
+      const half = cfg.CameraSize * scale;
+      ctx.save();
+      ctx.strokeStyle = "#f7dc79";
+      ctx.setLineDash([7, 4]);
+      ctx.strokeRect(
+        tx + off.x * scale - (half * 16) / 9,
+        ty - off.y * scale - half,
+        (2 * half * 16) / 9,
+        2 * half,
+      );
+      ctx.restore();
+    }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
     info.textContent = selected
       ? selected.group +
@@ -148,6 +315,7 @@ function mountScene(el, room) {
   }
   function choose(l, center = false) {
     selected = l;
+    inspect();
     for (const b of tree.querySelectorAll("button"))
       b.setAttribute("aria-pressed", String(+b.dataset.id === l?.id));
     if (l) {
@@ -225,19 +393,61 @@ function mountScene(el, room) {
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, tx, ty };
+    if (writable && selected?.object?.parent && pick(e)?.id === selected.id) {
+      drag.object = selected.object;
+      drag.layers = layers
+        .filter((l) => l.object === drag.object)
+        .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
+    }
   };
   canvas.onpointermove = (e) => {
     if (!drag) return;
+    if (drag.object) {
+      const dx = (e.clientX - drag.x) / scale,
+        dy = (drag.y - e.clientY) / scale;
+      for (const [l, x, y, m, c, p] of drag.layers) {
+        l.x = x + dx;
+        l.y = y + dy;
+        if (m) l.matrix = [...m.slice(0, 4), m[4] + dx, m[5] + dy];
+        if (c) l.corners = c.map(([a, b]) => [a + dx, b + dy]);
+        if (p) l.points = p.map(([a, b]) => [a + dx, b + dy]);
+      }
+      redraw();
+      return;
+    }
     tx = drag.tx + e.clientX - drag.x;
     ty = drag.ty + e.clientY - drag.y;
     redraw();
   };
-  canvas.onpointercancel = () => (drag = null);
+  canvas.onpointercancel = () => {
+    if (drag?.object) loadBranch(true);
+    drag = null;
+  };
   canvas.onpointerup = (e) => {
     if (!drag) return;
     const click = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4;
+    const last = drag;
     drag = null;
+    if (last.object && !click) {
+      const o = last.object;
+      edit(() =>
+        moveSceneObject(
+          o,
+          o.position.x + (e.clientX - last.x) / scale,
+          o.position.y + (last.y - e.clientY) / scale,
+        ),
+      );
+      return;
+    }
     if (!click) return;
+    if (last.object)
+      for (const [l, x, y, m, c, p] of last.layers)
+        Object.assign(l, { x, y, matrix: m, corners: c, points: p });
+    search.value = "";
+    list();
+    choose(pick(e));
+  };
+  function pick(e) {
     const x = (e.offsetX - tx) / scale,
       y = (ty - e.offsetY) / scale;
     const hit =
@@ -266,10 +476,8 @@ function mountScene(el, room) {
         );
         return sample.getImageData(0, 0, 1, 1).data[3] > 0;
       });
-    search.value = "";
-    list();
-    choose(hit);
-  };
+    return hit;
+  }
   async function decode(key, data, v) {
     if (!data) return;
     const img = new Image();
@@ -294,26 +502,56 @@ function mountScene(el, room) {
     g.putImageData(pixels, 0, 0);
     l.bitmap = c;
   }
-  async function loadBranch() {
+  async function loadBranch(keep = false) {
     const v = ++version;
     layers = [];
     selected = null;
     search.value = "";
-    hidden.clear();
+    inspector.replaceChildren();
+    if (!keep) {
+      hidden.clear();
+      pendingSelection = null;
+    }
 
     list();
     q(".foot").innerHTML = '<span class="message" role="status"></span>';
     status = "正在读取布景与人物…";
     redraw();
     try {
-      const result = await query("room_scene", Number(select.value));
+      const result = await query("room_scene", {
+        branch: Number(select.value),
+        source: raw,
+      });
       if (!alive(v)) return;
+      scene = result;
+      objects = sceneObjects(model.scene, Number(select.value));
+      const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
+      for (const l of layers) l.object = byTrail.get(l.trail);
+      for (const l of sceneOverlays(objects)) {
+        l.id = layers.length;
+        layers.push(l);
+      }
+      if (!keep)
+        for (const group of ["灯光", "碰撞", "寻路边界"]) hidden.add(group);
+      battle();
+      const next =
+        pendingSelection &&
+        layers.find(
+          (l) =>
+            l.object?.trail === pendingSelection.trail &&
+            l.group === pendingSelection.group &&
+            l.name === pendingSelection.name,
+        );
+      pendingSelection = null;
+      if (next) selected = next;
+      inspect();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))
           select.add(new Option("分支 " + id, String(id)));
       }
-      if (layers.some((l) => l.group !== "交互点")) hidden.add("交互点");
+      if (!keep && layers.some((l) => visible(l) && l.group !== "交互点"))
+        hidden.add("交互点");
       status = layers.length ? "" : "这个分支没有可显示的对象";
       for (const group of new Set(layers.map((l) => l.group))) {
         const label = document.createElement("label");
@@ -322,14 +560,15 @@ function mountScene(el, room) {
         label.firstChild.onchange = (e) => {
           if (e.target.checked) hidden.delete(group);
           else hidden.add(group);
-          if (selected?.group === group) selected = null;
+          if (selected?.group === group) settings();
           list();
           redraw();
         };
         q(".foot").insertBefore(label, q(".message"));
       }
       list();
-      fit();
+      if (!keep) fit();
+      else redraw();
       const message = result.missingScene
         ? "找不到布景 " + result.scene
         : result.scene
@@ -368,7 +607,7 @@ function mountScene(el, room) {
       }
       for (const l of layers) if (!l.bitmap && images.has(l.image)) paint(l);
       const missing = layers.filter(
-        (l) => !l.bitmap && l.group !== "交互点",
+        (l) => !l.component && !l.side && !l.bitmap && l.group !== "交互点",
       ).length;
       list();
       q(".message").textContent =
@@ -395,7 +634,7 @@ function mountScene(el, room) {
     fit();
   });
   resize.observe(canvas);
-  select.onchange = loadBranch;
+  select.onchange = () => loadBranch();
   loadBranch();
   return () => {
     version++;

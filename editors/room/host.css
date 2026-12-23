@@ -262,3 +262,93 @@ main:has(.scene) {
     gap: 3px;
   }
 }
+.scene .body {
+  grid-template-columns: clamp(164px, 19%, 245px) minmax(0, 1fr) clamp(
+      220px,
+      24%,
+      320px
+    );
+  height: clamp(450px, 67vh, 940px);
+}
+.scene .inspector {
+  overflow: auto;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.scene .inspector h3 {
+  margin: 0 0 12px;
+}
+.scene .inspector label,
+.scene .inspector small {
+  display: block;
+  margin: 10px 0 5px;
+}
+.scene .inspector textarea,
+.scene .inspector input:not([type="checkbox"]),
+.scene .inspector select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  min-width: 0;
+  font-size: 14px;
+  padding: 6px 8px;
+}
+.scene .inspector input[type="color"] {
+  height: 36px;
+}
+.scene .inspector input[type="checkbox"] {
+  margin-left: 8px;
+}
+.scene .inspector button {
+  margin: 7px 5px 0 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.scene .inspector .art {
+  display: block;
+}
+.scene .battle:not(:empty) {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 16px 10px;
+}
+.scene .battle select {
+  width: auto;
+  padding: 6px;
+  font-size: 14px;
+}
+.scene .battle [aria-pressed="true"] {
+  background: #d4eee5;
+}
+@media (max-width: 900px) {
+  .scene .body {
+    height: auto;
+    grid-template-columns: minmax(158px, 30%) 1fr;
+    grid-template-rows: 440px auto;
+  }
+  .scene .inspector {
+    grid-column: 1/-1;
+    max-height: 360px;
+    border-top: 1px solid var(--line);
+  }
+  .scene .stage {
+    grid-column: 2;
+  }
+  .scene .side {
+    grid-row: 1;
+  }
+}
+@media (max-width: 550px) {
+  .scene .body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 310px 185px auto;
+  }
+  .scene .stage {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .scene .side {
+    grid-row: 2;
+  }
+}

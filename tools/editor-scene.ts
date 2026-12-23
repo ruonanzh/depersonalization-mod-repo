@@ -13,12 +13,34 @@ import { roomStructure } from "./room-structure.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import { placement, roomSprites, spriteIdentity } from "./room-preview.ts";
 
-type Input = { assets?: string; root: string; file: string; branch: number };
-export async function editorScene({ assets, root, file, branch }: Input) {
+type Input = {
+  assets?: string;
+  root: string;
+  file: string;
+  branch: number;
+  source?: string;
+};
+export async function editorScene({
+  assets,
+  root,
+  file,
+  branch,
+  source,
+}: Input) {
   const read = (f: string) => parseCompatibleEs3(readFileSync(f, "utf8"));
-  const data = read(file),
-    room = data?.Room?.value;
-  if (!data || room?.__type?.split(",")[0] !== "ExploreRoomConfig") return;
+  const data = source === undefined ? read(file) : parseCompatibleEs3(source);
+  const template = !!data?.SceneTemplate?.value && !data.Room;
+  const room = template
+    ? { RoomKey: data?.Data?.value?.TemplateName }
+    : data?.Room?.value;
+  if (
+    !data ||
+    (!template &&
+      !["ExploreRoomConfig", "BattleRoomConfig"].includes(
+        room?.__type?.split(",")[0],
+      ))
+  )
+    return;
   const scene = branchScene(room.ArtBranchConfig, branch);
   const roots = assets ? roomConfigRoots(assets, root) : ["", root];
   let sceneFile: string | undefined,
@@ -73,7 +95,7 @@ export async function editorScene({ assets, root, file, branch }: Input) {
     name: room.RoomKey,
     exact: true,
     matches: 0,
-    template: false,
+    template,
   };
   const models = assets
     ? npcModelResolver(assets, roots, catalog.effective)
@@ -112,12 +134,19 @@ export async function editorScene({ assets, root, file, branch }: Input) {
     }
     return images.get(path);
   }
+  const objectTrail = (n: { path: (number | string)[] }) =>
+    [
+      n.path[0],
+      ...n.path.filter((v) => typeof v === "number").slice(0, -1),
+    ].join("/");
   const npcIds = new Map<object, number>();
   const layers = layout.layers.map((l, i) => {
     const npc = npcs.find(
       (n) =>
         n.source === l.source &&
-        (l.node === n.node || l.node.startsWith(n.node + "/")),
+        (l.trail
+          ? l.trail === objectTrail(n)
+          : l.node === n.node || l.node.startsWith(n.node + "/")),
     );
     if (npc) npcIds.set(npc, i);
     const p =
@@ -134,6 +163,8 @@ export async function editorScene({ assets, root, file, branch }: Input) {
     const name = l.node.split("/").at(-1);
     return {
       id: i,
+      trail:
+        sceneFile && l.node.startsWith("SceneTemplate/") ? undefined : l.trail,
       name:
         npc?.roleKey ||
         (/^Art_Scene/i.test(name ?? "") ? l.key : name) ||
@@ -160,6 +191,7 @@ export async function editorScene({ assets, root, file, branch }: Input) {
     if (npcIds.has(n)) continue;
     layers.push({
       id: layers.length,
+      trail: objectTrail(n),
       name: n.roleKey || n.key || n.node.split("/").at(-1),
       group: npcs.includes(n) ? "人物" : "交互点",
       npc: undefined,
@@ -171,6 +203,11 @@ export async function editorScene({ assets, root, file, branch }: Input) {
   }
   return {
     scene,
+    templateFile:
+      sceneFile && origin === "当前 Mod"
+        ? "Project_Depersonal/Assets/Resources/Config/" +
+          relative(root, sceneFile).split(sep).join("/")
+        : undefined,
     origin,
     missingScene: !!scene && !sceneFile,
     disabledRoots: disabledRoots.length > 0,

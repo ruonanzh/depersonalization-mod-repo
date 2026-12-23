@@ -20,6 +20,8 @@ type Entry = {
   actionIcon?: number;
   icon?: { type: number; key: string };
   module?: string;
+  battleRoom?: boolean;
+  scenes?: { branch: number; key: string }[];
 };
 export const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 export function modRecordKey(table: string, row: Row): Key | undefined {
@@ -27,6 +29,7 @@ export function modRecordKey(table: string, row: Row): Key | undefined {
   const field =
     (
       {
+        SceneTemplate: "TemplateName",
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
@@ -167,6 +170,18 @@ export class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(table.toUpperCase() === "ZHANDOUCHANGJING"
+          ? { battleRoom: true }
+          : {}),
+        ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
+          ? {
+              scenes: room.ArtBranchConfig.map((b: Row) => ({
+                branch: b?.BranchId,
+                key:
+                  b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
+              })),
+            }
+          : {}),
         cover: false,
         file,
       });

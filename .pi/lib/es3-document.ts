@@ -96,7 +96,7 @@ export function es3Document(source: string, editable = false) {
   }
 
   function encodeDocument(value: any): string {
-    for (const key of roomSections) {
+    for (const key of [...roomSections, "SceneTemplate"]) {
       const section = value?.[key];
       if (!section?.value) continue;
       const root = orderNode(section.value);

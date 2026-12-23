@@ -1,0 +1,736 @@
+function drawSceneGuide(ctx, l, s, tx, ty, selected) {
+  const x = tx + l.x * s,
+    y = ty - l.y * s;
+  ctx.save();
+  ctx.lineWidth = selected ? 3 : 1.5;
+  ctx.strokeStyle = selected ? "#ffcf49" : "white";
+  if (l.points?.length) {
+    ctx.beginPath();
+    for (const [px, py] of l.points) ctx.lineTo(tx + px * s, ty - py * s);
+    ctx.closePath();
+    const color = l.object.path
+      ? "#4be6b7"
+      : l.component.isTrigger
+        ? "#80baff"
+        : "#ff805e";
+    if (l.component.enabled === false) ctx.setLineDash([5, 4]);
+    ctx.fillStyle = color + "35";
+    ctx.fill();
+    ctx.strokeStyle = selected ? "#ffcf49" : color;
+    ctx.stroke();
+  }
+  if (l.group === "灯光" && l.radius > 0) {
+    const c = l.color ?? { r: 1, g: 1, b: 1 },
+      r = l.radius * s;
+    const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+    light.addColorStop(
+      0,
+      "rgba(" +
+        [
+          c.r * 255,
+          c.g * 255,
+          c.b * 255,
+          Math.min(0.85, (l.intensity ?? 1) * 0.45),
+        ].join(",") +
+        ")",
+    );
+    light.addColorStop(1, "transparent");
+    ctx.fillStyle = light;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  ctx.fillStyle =
+    l.side === "敌方"
+      ? "#ac4535"
+      : l.side === "我方"
+        ? "#176c93"
+        : l.group === "灯光"
+          ? "#b47b16"
+          : "#157362";
+  ctx.beginPath();
+  ctx.arc(x, y, l.side ? 13 : 6, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.stroke();
+  if (l.side) {
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(l.index, x, y + 4);
+  }
+  ctx.restore();
+}
+
+function sceneInspector(
+  panel,
+  { mode, selected: l, objects, scene, branch, edit, operation, center },
+) {
+  panel.replaceChildren();
+  const data = model.scene,
+    room = data.Room?.value,
+    template = data.SceneTemplate?.value,
+    object = l?.object;
+  function element(tag, text, parent = panel) {
+    const e = document.createElement(tag);
+    e.textContent = text ?? "";
+    parent.append(e);
+    return e;
+  }
+  function note(text) {
+    element("small", text);
+  }
+  function title(text) {
+    element("h3", text);
+  }
+  function button(text, fn, read = false) {
+    const b = element("button", text);
+    b.disabled = !read && !writable;
+    b.onclick = fn;
+    return b;
+  }
+  function input(name, value, type = "text") {
+    const label = element("label", name);
+    const multi =
+      type === "text" &&
+      typeof value === "string" &&
+      (/[\r\n]/.test(value) || value.length > 35);
+    const field = element(multi ? "textarea" : "input", "", label);
+    if (!multi) field.type = type;
+    else field.rows = 5;
+    field.disabled = !writable;
+    field.setAttribute("aria-label", name);
+    if (type === "checkbox") field.checked = !!value;
+    else field.value = value ?? "";
+    field.onkeydown = (e) => {
+      if (e.key === "Enter" && !multi) field.blur();
+    };
+    return field;
+  }
+  function field(name, o, key, options = {}) {
+    if (!o || !(key in o)) return;
+    const v = o[key],
+      type = typeof v;
+    if (!["number", "string", "boolean"].includes(type) && v !== null) return;
+    const e = input(
+      name,
+      type === "number" ? Number(v.toFixed(6)) : v,
+      type === "boolean" ? "checkbox" : "text",
+    );
+    if (type === "number") e.inputMode = "decimal";
+    e.onchange = () => {
+      const n =
+        type === "boolean"
+          ? e.checked
+          : type === "number"
+            ? Number(e.value)
+            : e.value;
+      if (
+        type === "number" &&
+        (!e.value.trim() ||
+          !Number.isFinite(n) ||
+          n < options.min ||
+          n > options.max ||
+          (options.integer && !int32(n)))
+      ) {
+        e.value = v;
+        notice("请填写范围内的有效数字，已恢复原值。");
+        return;
+      }
+      edit(() => {
+        if (options.set) options.set(n);
+        else o[key] = n;
+      });
+    };
+    return e;
+  }
+  function color(name, c, other) {
+    if (!c) return;
+    const picker = input(
+      name,
+      "#" +
+        ["r", "g", "b"]
+          .map((k) =>
+            Math.round(Math.max(0, Math.min(1, c[k])) * 255)
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join(""),
+      "color",
+    );
+    picker.onchange = () =>
+      edit(() =>
+        ["r", "g", "b"].forEach((k, i) => {
+          c[k] = parseInt(picker.value.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+          if (other) other[k] = c[k];
+        }),
+      );
+  }
+  function link(text, path) {
+    if (path)
+      button(
+        text + " ↗",
+        () =>
+          request("openFile", { path }).catch(() =>
+            notice("请确认文件仍在当前 Mod。"),
+          ),
+        true,
+      );
+  }
+  function choices(name, table, kind, value, set) {
+    const rows = new Map();
+    for (const r of project?.rows ?? [])
+      if (
+        r.table === table &&
+        (table !== "Room" ||
+          (kind === "sceneBattle"
+            ? r.battleRoom
+            : !r.battleRoom && r.module === room.ModuleKey)) &&
+        !rows.has(r.key)
+      )
+        rows.set(r.key, "当前 Mod · " + (r.name || r.key));
+    for (const source of ["base", "MDJX"])
+      for (const [key, label] of sheetSnapshot[source]?.values?.[kind] ?? [])
+        if (!rows.has(key))
+          rows.set(
+            key,
+            (source === "base" ? "游戏本体" : "MDJX") + " · " + (label || key),
+          );
+    const box = input("搜索" + name, "", "search");
+    box.placeholder = "按名称或编号搜索";
+    const select = element("select");
+    select.setAttribute("aria-label", name);
+    select.disabled = !writable;
+    function list() {
+      select.replaceChildren(
+        new Option(
+          value == null ? "请选择" + name : rows.get(value) || String(value),
+          "",
+        ),
+      );
+      for (const [key, label] of rows) {
+        const text = label + " · " + key;
+        if (
+          key !== value &&
+          text.toLowerCase().includes(box.value.toLowerCase())
+        )
+          select.add(new Option(text, key));
+        if (select.options.length > 120) break;
+      }
+    }
+    list();
+    box.oninput = list;
+    box.onkeydown = null;
+    select.onchange = () => {
+      if (select.value && set)
+        set(
+          ["Charator", "Item"].includes(table)
+            ? Number(select.value)
+            : select.value,
+        );
+    };
+    if (value != null)
+      link(
+        "打开" + name,
+        (project?.rows ?? []).find(
+          (r) =>
+            r.table === table &&
+            r.key === value &&
+            (table !== "Room" ||
+              (kind === "sceneBattle"
+                ? r.battleRoom
+                : r.module === room.ModuleKey)),
+        )?.file,
+      );
+    return select;
+  }
+  function enumeration(name, obj, key, names) {
+    if (!Number.isInteger(obj?.[key])) return;
+    const label = element("label", name),
+      box = element("select", "", label);
+    for (const [i, text] of names.entries()) box.add(new Option(text, i));
+    if (!names[obj[key]]) box.add(new Option("保留原设置", obj[key]));
+    box.disabled = !writable;
+    box.value = obj[key];
+    box.onchange = () => edit(() => (obj[key] = Number(box.value)));
+  }
+  function events(o) {
+    if (!o || typeof o !== "object") return;
+    const item = (text, row, key) =>
+      choices(text, "Item", "sceneItem", row[key], (v) =>
+        edit(() => (row[key] = v)),
+      );
+    switch (o.__type?.split(",")[0]) {
+      case "RecordCheck": {
+        title("检查记录");
+        const key =
+          o.Type === 0
+            ? "ElementKey"
+            : o.UseCustomWorldKey
+              ? "CustomWorldKey"
+              : "WorldKey";
+        field(o.Type === 0 ? "对象记录名" : "全局记录名", o, key);
+        enumeration("条件", o, "State", [
+          "存在",
+          "不存在",
+          "等于",
+          "不等于",
+          "大于",
+          "大于或等于",
+          "小于",
+          "小于或等于",
+        ]);
+        if (o.State >= 2) field("比较数值", o, "Value", { integer: true });
+        return;
+      }
+      case "N_ItemCheck":
+        if (o.Type === 0 || o.Type === 1) {
+          title("检查物品");
+          enumeration("条件", o, "Type", ["拥有", "没有"]);
+          if (o.Id?.Id != null) item("所需物品", o.Id, "Id");
+        }
+        return;
+      case "GamePlayEvent.Drop.AddItemOption":
+        for (const [i, id] of (o.Ids ?? []).entries())
+          if (typeof id === "number") item("获得物品 " + (i + 1), o.Ids, i);
+        return;
+      case "GamePlayEvent.Transfer.EnterRoomOption":
+        choices("前往房间", "Room", "room", o.RoomKey, (k) =>
+          edit(() => (o.RoomKey = k)),
+        );
+        field("到达位置", o.Target_Node, "TargetNodeKey");
+        return;
+    }
+    for (const v of Object.values(o)) events(v);
+  }
+  function templateControls() {
+    if (!scene.scene) return;
+    note(
+      "当前布景 · " + scene.scene + "（" + (scene.origin || "未找到") + "）",
+    );
+    link("打开共用布景", scene.templateFile);
+    if (scene.missingScene) return;
+    const name = input("副本名称", scene.scene + "_副本");
+    note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
+    button("复制并切换当前分支", async () => {
+      if (changed) return notice("请先保存当前修改。");
+      if (!name.value.trim() || busy) return;
+      setBusy(true);
+      try {
+        const saved = await request("apply", {
+          action: "fork_scene",
+          data: raw,
+          baseRevision: revision,
+          params: { branch, name: name.value.trim() },
+        });
+        if (!saved.revision) throw Error();
+        initial = raw = saved.data;
+        revision = saved.revision;
+        parse();
+        dirty();
+        await loadReferences();
+        render();
+        notice("已创建副本并保存房间。");
+      } catch {
+        notice(
+          "复制失败，请检查名称是否已占用、文件是否已改变，以及是否已绑定 Mod 会话。",
+        );
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
+  if (mode === "add") {
+    title("添加到画面中心");
+    const name = input("对象名称", "");
+    if (room?.__type?.startsWith("ExploreRoomConfig")) {
+      const actor = choices("人物", "Charator", "sceneCharacter");
+      button("添加人物", () => {
+        if (!actor.value || !name.value.trim())
+          return notice("请填写独立的角色名称，并选择人物。");
+        operation({
+          op: "place_npc",
+          roleKey: name.value.trim(),
+          roleConfigId: Number(actor.value),
+          position: center(),
+        });
+      });
+    }
+    const picture = choices("布景图片", "resource:1021", "sceneImage");
+    const parents = objects.filter(
+      (o) =>
+        sceneRef(o.node) &&
+        o.transform &&
+        Array.isArray(o.node.children) &&
+        (template
+          ? o.node.name === "ArtRoot" || !o.parent
+          : (o.section === "Art" && !scene.scene && !o.parent) ||
+            (o.section === "Design" && o.parent && !o.parent.parent)),
+    );
+    const holder = element("select");
+    holder.setAttribute("aria-label", "放置位置");
+    for (const p of parents) holder.add(new Option(p.node.name, p.trail));
+    button("添加装饰物", () => {
+      const p = parents.find((o) => o.trail === holder.value);
+      if (!p || !picture.value) return notice("请选择图片和放置位置。");
+      const pos = positionInParent(center(), p.ancestors);
+      if (!pos) return notice("无法换算这个位置。");
+      const size = { x: 1, y: 1 },
+        color = { r: 1, g: 1, b: 1, a: 1 };
+      operation({
+        op: "add",
+        parentRef: sceneRef(p.node),
+        node: {
+          name: name.value.trim() || picture.value,
+          active: true,
+          layer: 0,
+          tag: "Untagged",
+          children: [],
+          components: [
+            {
+              __type: "Transform",
+              localPosition: pos,
+              localRotation: { x: 0, y: 0, z: 0, w: 1 },
+              localScale: { x: 1, y: 1, z: 1 },
+            },
+            {
+              __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+              enabled: true,
+              size,
+              color,
+              sortingOrder: 0,
+              sortingLayerName: "Default",
+              flipX: false,
+              flipY: false,
+              sprite: null,
+            },
+            {
+              __type: newGameType(
+                "CustomSpriteRenderEditor",
+                room?.__type,
+                template?.components?.find((c) =>
+                  c.__type?.startsWith("RTESceneTemplateConfig,"),
+                )?.__type,
+              ),
+              Config: {
+                SpriteTexture: { ReferenceType: 1021, Key: picture.value },
+                StartSpriteSize: size,
+                SortName: "Default",
+                SortOrder: 0,
+                SpriteColor: color,
+                FlipX: false,
+                FlipY: false,
+                SpriteSizeX: 1,
+                SpriteSizeY: 1,
+                RenderDrawMode: 0,
+              },
+            },
+          ],
+        },
+      });
+    });
+    note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
+    return;
+  }
+  if (!l) {
+    if (template) {
+      title("共用布景");
+      note("保存后，下列房间会一起改变。");
+      const key = data.Data?.value?.TemplateName;
+      const users = (project?.rows ?? []).filter(
+        (r) => r.table === "Room" && r.scenes?.some((s) => s.key === key),
+      );
+      if (!users.length) note("当前 Mod 未找到引用这份布景的房间。");
+      for (const r of users)
+        link(
+          r.module +
+            " · " +
+            r.key +
+            " · 分支 " +
+            r.scenes
+              .filter((s) => s.key === key)
+              .map((s) => s.branch)
+              .join("、"),
+          r.file,
+        );
+    } else {
+      title("房间设置");
+      field("房间名称", room.Localization_RoomName, "InputText");
+      field("启用传送地图", room, "IsActiveTransferMap");
+      const b = room.ArtBranchConfig?.find((b) => b.BranchId === branch);
+      if (b || room.__type?.startsWith("ExploreRoomConfig"))
+        choices(
+          "场景模板",
+          "SceneTemplate",
+          "sceneTemplate",
+          b?.BranchSceneKey,
+          (k) =>
+            edit(() => {
+              if (b) b.BranchSceneKey = k;
+              else
+                (room.ArtBranchConfig ??= []).push({
+                  BranchId: branch,
+                  BranchSceneKey: k,
+                });
+            }),
+        );
+      templateControls();
+      field("电脑镜头大小", room, "CameraSize_PC", { min: 0.001 });
+      field("手机镜头大小", room, "CameraSize_Phone", { min: 0.001 });
+      const battle = room.BattleConfig ?? room;
+      field("战斗镜头大小", battle, "CameraSize", { min: 0.001 });
+      field("镜头水平偏移", battle.CameraOffset, "x");
+      field("镜头垂直偏移", battle.CameraOffset, "y");
+      if (battle.CameraSize && !battle.CameraOffset)
+        button("设置镜头偏移", () =>
+          edit(() => (battle.CameraOffset = { x: 0, y: 0 })),
+        );
+      field("镜头晃动", battle, "IsNoise");
+      enumeration("战斗场景类型", battle, "SceneType", [
+        "无",
+        "教堂",
+        "宅邸",
+        "花园",
+        "野外",
+        "下水道",
+        "时间裂缝",
+      ]);
+      if (battle.CameraSize)
+        note("虚线按 16∶9 示意镜头范围。实际镜头还会跟随战斗中的角色。");
+      const audio = room.Auido?.DefaultAudio;
+      if (audio?.AudioReference)
+        choices(
+          "背景音乐",
+          "resource:1",
+          "music",
+          audio.AudioReference.Key,
+          (k) => edit(() => (audio.AudioReference.Key = k)),
+        );
+      field("音乐音量", audio, "Volume", { min: 0, max: 1 });
+      const fieldSet = room.Battlefield ?? room;
+      if (
+        "DefaultBattleScene" in fieldSet &&
+        !room.__type?.startsWith("BattleRoomConfig")
+      ) {
+        choices(
+          "默认战斗房",
+          "Room",
+          "sceneBattle",
+          fieldSet.DefaultBattleScene,
+          (k) => edit(() => (fieldSet.DefaultBattleScene = k)),
+        );
+        for (const [i, row] of (
+          fieldSet.OverrideBattleScenes ?? []
+        ).entries()) {
+          choices(
+            "满足条件时的战斗房 " + (i + 1),
+            "Room",
+            "sceneBattle",
+            row.OverrideBattleScene,
+            (k) => edit(() => (row.OverrideBattleScene = k)),
+          );
+          events(row.ConfigChecks ?? row.Checks);
+        }
+      }
+    }
+    if (data.PathFindScript)
+      note("保留已有寻路数据。改动边界后请在游戏中检查能否通行。");
+    return;
+  }
+  title(l.name);
+  if (!object) {
+    templateControls();
+    return;
+  }
+  const { node, transform: t, parts } = object;
+  if (object.slots.length > 1)
+    note(
+      "这个站位同时用于 " +
+        object.slots.map((s) => s.side + s.count + "人").join("、") +
+        "，移动后都会变化。",
+    );
+  if (object.parent && t?.localPosition) {
+    const p = object.position;
+    field("水平位置", p, "x", { set: (x) => moveSceneObject(object, x, p.y) });
+    field("垂直位置", p, "y", { set: (y) => moveSceneObject(object, p.x, y) });
+    note("向右增加水平位置，向上增加垂直位置。");
+    if (!l.side) {
+      field("横向比例", t.localScale, "x");
+      field("纵向比例", t.localScale, "y");
+      const rot = t.localRotation;
+      if (rot && !rot.x && !rot.y)
+        field(
+          "旋转角度",
+          { angle: (Math.atan2(rot.z, rot.w) * 360) / Math.PI },
+          "angle",
+          {
+            set: (a) => {
+              rot.z = Math.sin((a * Math.PI) / 360);
+              rot.w = Math.cos((a * Math.PI) / 360);
+            },
+          },
+        );
+    }
+  }
+  if (l.side) return;
+  if (l.component) {
+    const c = l.component;
+    if (l.group === "灯光") {
+      const cfg = l.custom;
+      color("灯光颜色", c.m_Color, cfg?.LightColor);
+      for (const [name, key, other] of [
+        ["亮度", "m_Intensity", "LightIntensity"],
+        ["照亮半径", "m_PointLightOuterRadius", "RadiusOuter"],
+        ["中心半径", "m_PointLightInnerRadius", "RadiusInner"],
+      ])
+        field(name, c, key, {
+          min: 0,
+          set: (n) => {
+            c[key] = n;
+            if (cfg) cfg[other] = n;
+          },
+        });
+      note("灯光为范围示意，实际亮度和阴影请进游戏查看。");
+    } else {
+      field("启用边界", c, "enabled");
+      field("只触发事件", c, "isTrigger");
+      note("勾选后只检测经过这个区域的对象。取消勾选后可用于阻挡。");
+      for (const [key, label] of [
+        ["x", "水平"],
+        ["y", "垂直"],
+        ["z", "前后"],
+      ]) {
+        field(label + "偏移", c.offset ?? c.center, key);
+        field(label + "尺寸", c.size, key, { min: 0 });
+      }
+      if (c.points) {
+        const set = (vertices) => {
+          if (c["path" + l.polygon]) c["path" + l.polygon] = vertices;
+          if (!l.polygon) c.points = vertices.map((p) => ({ ...p }));
+        };
+        l.vertices.forEach((p, i) => {
+          for (const axis of ["x", "y"])
+            field(
+              "顶点 " + (i + 1) + (axis === "x" ? " 水平" : " 垂直"),
+              p,
+              axis,
+              {
+                set: (n) => {
+                  p[axis] = n;
+                  set(l.vertices);
+                },
+              },
+            );
+          button("插入中点", () =>
+            edit(() => {
+              const b = l.vertices[(i + 1) % l.vertices.length];
+              set(
+                l.vertices.toSpliced(i + 1, 0, {
+                  x: (p.x + b.x) / 2,
+                  y: (p.y + b.y) / 2,
+                }),
+              );
+            }),
+          );
+          if (l.vertices.length > 3)
+            button("删除此顶点", () =>
+              edit(() => set(l.vertices.toSpliced(i, 1))),
+            );
+        });
+      }
+      note("这里只修改边界，不会重建寻路数据。请试玩确认能否通过。");
+    }
+    return;
+  }
+  const sprite = parts.find((c) => c.__type?.includes("SpriteRenderer")),
+    cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
+  const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
+  if (npc) {
+    choices("人物", "Charator", "sceneCharacter", npc.RoleConfigId, (id) =>
+      edit(() => (npc.RoleConfigId = id)),
+    );
+    field("显示名称", npc.Localization_OverrideName, "InputText");
+    field("出现时隐藏", npc, "IsHideCreate");
+    const dir = element("select");
+    dir.setAttribute("aria-label", "人物朝向");
+    for (const [i, text] of ["向左", "向右", "保留原朝向"].entries())
+      dir.add(new Option(text, i));
+    dir.value = npc.OriginDir;
+    dir.disabled = !writable;
+    dir.onchange = () => edit(() => (npc.OriginDir = Number(dir.value)));
+  }
+  if (sprite) {
+    if (cfg)
+      choices(
+        "布景图片",
+        "resource:1021",
+        "sceneImage",
+        cfg.SpriteTexture.Key,
+        (k) => edit(() => (cfg.SpriteTexture.Key = k)),
+      );
+    color("图片颜色", sprite.color, cfg?.SpriteColor);
+    field("不透明度", sprite.color, "a", {
+      min: 0,
+      max: 1,
+      set: (n) => {
+        sprite.color.a = n;
+        if (cfg?.SpriteColor) cfg.SpriteColor.a = n;
+      },
+    });
+    for (const [name, key, other] of [
+      ["前后顺序", "sortingOrder", "SortOrder"],
+      ["左右翻转", "flipX", "FlipX"],
+      ["上下翻转", "flipY", "FlipY"],
+    ])
+      field(name, sprite, key, {
+        integer: key === "sortingOrder",
+        set: (n) => {
+          sprite[key] = n;
+          if (cfg) cfg[other] = n;
+        },
+      });
+    if (sceneRef(node) && writable) {
+      const art = element("div");
+      art.className = "art";
+      art.innerHTML =
+        '<button data-art-toggle aria-expanded="false">生成或替换图片</button>';
+      sheetArt.mount(panel, { name: l.name, _ES3Ref: sceneRef(node) });
+    }
+  }
+  for (const c of parts.filter((c) => c.EventData)) {
+    field("交互名称", c.NodeName, "InputText");
+    field("默认关门", c, "IsDefaultClose");
+    field("目标门", c, "TargetKey");
+    field("关联人物", c, "BindNpc");
+    for (const tag of c.EventData?.Tags?.Tags ?? []) {
+      field("操作名称", tag.Config?.Localization_ButtonName, "InputText");
+      field("操作说明", tag.Config?.Localization_ButtonDes, "InputText");
+    }
+  }
+  const location =
+    object.trail
+      .replace(/^Design/, "Design.value")
+      .replace(/\/(\d+)/g, ".children[$1]") + ".components[";
+  for (const line of doc.Data.value.Lines ?? [])
+    if (line.location.startsWith(location))
+      field("剧情文字", line.slot, "InputText");
+  for (const c of parts) events(c.EventData);
+  if (sceneRef(node) && object.parent) {
+    if (sprite && !npc)
+      button("复制装饰物", () =>
+        operation({
+          op: "clone",
+          nodeRef: sceneRef(node),
+          parentRef: sceneRef(object.parent.node),
+          name: node.name + " 副本",
+          position: { ...t.localPosition, x: t.localPosition.x + 0.3 },
+        }),
+      );
+    if (npc || sprite)
+      button("删除", (e) => {
+        e.target.textContent = "确认删除这个对象";
+        e.target.onclick = () =>
+          operation({ op: "remove", nodeRef: sceneRef(node) });
+      });
+  }
+}

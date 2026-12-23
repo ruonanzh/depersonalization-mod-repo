@@ -1,5 +1,16 @@
 // Build every sheet editor. EditorHost restricts static resources to the manifest
 // directory. Only edit shared scripts in editors/shared, never the copies.
+import {
+  sceneRef,
+  positionInRoot,
+  positionInParent,
+  designBranches,
+} from "../tools/room-layout.ts";
+import {
+  sceneObjects,
+  sceneOverlays,
+  moveSceneObject,
+} from "../tools/scene-objects.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
@@ -32,12 +43,27 @@ for (const [id, snapshot] of [
     () => {
       const { base, MDJX } = candidateIndex();
       const { types } = profileBook(id);
+      function candidates(index) {
+        const result = sheetCandidates(types, index);
+        if (id === "room")
+          result.values.sceneBattle = index.modules.ZHANDOUCHANGJING.rooms.map(
+            (r) => [r.key, r.name],
+          );
+        return result;
+      }
+      if (id === "room")
+        Object.assign(types, {
+          sceneItem: { page: "Item" },
+          sceneCharacter: { page: "Charator" },
+          sceneImage: { resource: 1021 },
+          sceneTemplate: { page: "SceneTemplate" },
+        });
       return {
         id,
         build: base.build,
         explore: exploreNames(base),
-        base: sheetCandidates(types, base),
-        MDJX: sheetCandidates(types, MDJX),
+        base: candidates(base),
+        MDJX: candidates(MDJX),
       };
     },
   ]),
@@ -79,6 +105,18 @@ for (const [id, snapshot] of [
       .replace(/^export /gm, "")
       .replace(/[ \t]+$/gm, "");
   });
+  if (id === "room")
+    parts.push(
+      ...[
+        sceneRef,
+        positionInRoot,
+        positionInParent,
+        designBranches,
+        sceneObjects,
+        sceneOverlays,
+        moveSceneObject,
+      ].map(String),
+    );
   const data = snapshot();
   parts.push(
     ...(profile ? [String(newGameType)] : []),
@@ -148,6 +186,12 @@ for (const [id, snapshot] of [
     const scenePart =
       id === "room" && ["panel.js", "host.css"].includes(file)
         ? "\n" +
+          (file === "panel.js"
+            ? readFileSync(
+                new URL("../shared/scene-inspector.js", dir),
+                "utf8",
+              ) + "\n"
+            : "") +
           readFileSync(
             new URL("../shared/scene." + file.split(".").at(-1), dir),
             "utf8",

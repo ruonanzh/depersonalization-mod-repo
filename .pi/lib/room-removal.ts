@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseCompatibleEs3 } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
+import { sceneRef } from "../../tools/room-layout";
 import { roomStructure } from "../../tools/room-structure";
 
 type Data = Record<string, any>;
@@ -36,7 +37,7 @@ function overlappingInteractions(room: Data, structure: ReturnType<typeof roomSt
   inspect(structure.interactions);
   // Removing a common object also changes each of the room's other branches.
   if (target.branchId === null) {
-    for (const id of new Set<number>((room.Room.value.ArtBranchConfig ?? []).map((b: Data) => b.BranchId))) {
+    for (const id of new Set<number>((room.Room?.value?.ArtBranchConfig ?? []).map((b: Data) => b.BranchId))) {
       if (id !== branch) inspect(roomStructure({room}, id, []).interactions);
     }
   }
@@ -66,9 +67,9 @@ export async function otherRemovalRecords(parent: string, current: string, cwd: 
 
 export function checkRemoval(room: Data, file: string, branch: number, target: Data, targetPath: Location,
   other: RecordFile[], selected: SelectedNode[] = []) {
-  const structure = roomStructure({room}, branch, []);
-  const npc = structure.npcs.find(n => n.ref === target._ES3Ref && n.inPreviewBranch);
-  const prop = structure.props.find(p => p.ref === target._ES3Ref && p.inPreviewBranch);
+  const structure = roomStructure({room}, branch, [], !!room.SceneTemplate);
+  const npc = structure.npcs.find(n => n.ref === sceneRef(target) && n.inPreviewBranch);
+  const prop = structure.props.find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
   if (targetPath.length < 4 || !(npc || prop))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 
@@ -80,7 +81,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   const fallbackPaths = new Map<string,string>();
   const registryEntries: {field: "NodeKeys" | "DoorKeys"; key: string}[] = [];
   for (const {node} of selected) {
-    const match = samePositionInteractions.find(i => i.ref === node._ES3Ref);
+    const match = samePositionInteractions.find(i => i.ref === sceneRef(node));
     if (!match) throw new Error("INVALID_REMOVE_TARGET: Use a current samePositionInteractions ref.");
     for (const component of node.components ?? []) {
       const type = component.__type?.split(",")[0];
@@ -96,7 +97,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   }
   function collect(node: Data, path: Location, owner: Data, interaction: boolean) {
     for (const id of [node._ES3Ref, node.transformID, ...(node.components ?? []).map((c: Data) => c._ES3Ref)])
-      if (id && id !== "0") ownedIds.set(id, owner._ES3Ref);
+      if (id && id !== "0") ownedIds.set(id, sceneRef(owner)!);
     for (const [index, component] of (node.components ?? []).entries()) {
       const type = component.__type?.split(",")[0];
       const partPath = [...path, "components", index];
@@ -119,8 +120,8 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
     for (const [index, child] of (node.children ?? []).entries()) {
       const childPath = [...path, "children", index];
       if (removalRoots.has(child)) continue;
-      if (structure.props.some(p => p.ref === child._ES3Ref))
-        references.push({file, path:childPath, kind:"child prop", value:child._ES3Ref, node:child.name});
+      if (structure.props.some(p => p.ref === sceneRef(child)))
+        references.push({file, path:childPath, kind:"child prop", value:sceneRef(child)!, node:child.name});
       collect(child, childPath, owner, interaction);
     }
   }

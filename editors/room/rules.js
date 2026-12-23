@@ -4578,6 +4578,7 @@ function collectRoomText(
   if (
     roomType !== textRoom &&
     roomType !== explorationRoom &&
+    roomType !== "BattleRoomConfig" &&
     roomType !== areaMapRoom &&
     roomType !== "TransferMapConfig"
   )
@@ -4850,6 +4851,7 @@ function mapRoute(
 
 const roomTitles = {
   ExploreRoomConfig: "探索房",
+  BattleRoomConfig: "战斗房",
   TextRoomConfig: "文字房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
@@ -4967,6 +4969,13 @@ function roomView(root, v) {
 function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
   function project(root, sourceMode) {
+    if (id === "room" && root.SceneTemplate?.value && !root.Room)
+      return {
+        __type: "SceneTemplate",
+        TemplateName: root.Data?.value?.TemplateName,
+        Lines: [],
+        Nodes: [],
+      };
     const wrapper = root?.[spec.root ?? "Data"],
       v = wrapper?.value,
       tag = v?.__type ?? wrapper?.__type;
@@ -5017,13 +5026,20 @@ function projectDefinition(id, rules = profileBook(id)) {
   return {
     id,
     check,
-    open: (source, sourceMode = false) =>
-      openSheet(
+    open(source, sourceMode = false) {
+      let scene;
+      const model = openSheet(
         source,
         () => {},
         check,
-        (root) => project(root, sourceMode),
-      ),
+        (root) => {
+          if (id === "room") scene = root;
+          return project(root, sourceMode);
+        },
+      );
+      if (scene) model.scene = scene;
+      return model;
+    },
     textChanges: (a, b) =>
       sheetTextChanges(
         id,
@@ -5122,12 +5138,15 @@ function sheetImage(table        , row                         ) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
   const field =
     (
       {
+        SceneTemplate: "TemplateName",
         Charator: "CharacterId",
         RoleModel: "ModelName",
         PartnerData: "PartnerId",
@@ -5268,6 +5287,18 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(table.toUpperCase() === "ZHANDOUCHANGJING"
+          ? { battleRoom: true }
+          : {}),
+        ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
+          ? {
+              scenes: room.ArtBranchConfig.map((b     ) => ({
+                branch: b?.BranchId,
+                key:
+                  b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
+              })),
+            }
+          : {}),
         cover: false,
         file,
       });
@@ -5341,6 +5372,229 @@ async function scanMod(
   return idx;
 }
 
+function sceneRef(node                                                 ) {
+  return node._ES3Ref ?? node.components?.find(c=>c.__type?.split(",")[0]==="Transform")?._ES3Ref;
+}
+function positionInRoot(local                     , ancestors               ) {
+  if (!local) return undefined;
+  let { x, y, z } = local;
+  for (let i = ancestors.length - 1; i >= 1; i--) {
+    const t = ancestors[i];
+    if (!t?.localPosition || !t.localRotation || !t.localScale) return undefined;
+    x *= t.localScale.x;
+    y *= t.localScale.y;
+    z *= t.localScale.z;
+    const q = t.localRotation;
+    const dx = 2 * (q.y * z - q.z * y);
+    const dy = 2 * (q.z * x - q.x * z);
+    const dz = 2 * (q.x * y - q.y * x);
+    x += q.w * dx + q.y * dz - q.z * dy + t.localPosition.x;
+    y += q.w * dy + q.z * dx - q.x * dz + t.localPosition.y;
+    z += q.w * dz + q.x * dy - q.y * dx + t.localPosition.z;
+  }
+  return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
+}
+function positionInParent(point         , ancestors               ) {
+  let { x, y, z } = point;
+  for (const t of ancestors.slice(1)) {
+    const p = t?.localPosition, q = t?.localRotation, s = t?.localScale;
+    if (!p || !q || !s || !s.x || !s.y || !s.z) return;
+    x -= p.x;
+    y -= p.y;
+    z -= p.z;
+    // Unity serializes rotation as a unit quaternion. Apply its conjugate, then undo scaling.
+    const dx = 2 * (q.z * y - q.y * z);
+    const dy = 2 * (q.x * z - q.z * x);
+    const dz = 2 * (q.y * x - q.x * y);
+    x = (x + q.w * dx - q.y * dz + q.z * dy) / s.x;
+    y = (y + q.w * dy - q.z * dx + q.x * dz) / s.y;
+    z = (z + q.w * dz - q.x * dy + q.y * dx) / s.z;
+  }
+  if ([x, y, z].every(Number.isFinite)) return { x, y, z };
+}
+function designBranches(design                           , branch        , inherited                                                   ) {
+  if (!design) return inherited;
+  const refs = [
+    ...(design.Branchs ?? []).map((v, i) => [v?._ES3Ref, i]         ),
+    ...(design.BranchDatas ?? []).map(v => [v?.Node?._ES3Ref, v?.Index]         ),
+  ];
+  const branches = new Map(inherited);
+  for (const [ref, index] of refs) if (ref) branches.set(ref, { index, selected: false });
+  const selected = refs.filter(([ref, index]) => ref && index === branch).at(-1);
+  if (selected?.[0]) branches.set(selected[0], { index: branch, selected: true });
+  return branches;
+}
+function sceneObjects(data, branch) {
+  const objects = [],
+    slots = [],
+    refs = new Map();
+  for (const section of [
+    "Design",
+    "Art",
+    "SceneTemplate",
+    "Light",
+    "BattleLight",
+    "PathFind",
+    "BattleRoot",
+  ]) {
+    function walk(node, parent, scopes, trail) {
+      if (!node) return;
+      const parts = node.components ?? [];
+      const transform = parts.find(
+        (c) => c.__type?.split(",")[0] === "Transform",
+      );
+      const scope = scopes.get(transform?._ES3Ref);
+      if (scope && !scope.selected) return;
+      const ancestors = [...(parent?.ancestors ?? []), transform];
+      const position = positionInRoot({ x: 0, y: 0, z: 0 }, ancestors);
+      const object = {
+        node,
+        parts,
+        parent,
+        ancestors,
+        transform,
+        section,
+        trail,
+        position,
+        links: [],
+        slots: [],
+        path:
+          section === "PathFind" ||
+          node.name === "PathFindRoot" ||
+          parent?.path,
+      };
+      objects.push(object);
+      if (transform?._ES3Ref)
+        refs.set(section + ":" + transform._ES3Ref, object);
+      for (const c of parts) {
+        const type = c.__type?.split(",")[0];
+        if (type === "MapRoomDesignRoot")
+          scopes = designBranches(c, branch, scopes);
+        if (type === "BattleRoomNodeData") {
+          for (const [side, rows] of [
+            ["我方", c.HeroPosDatas],
+            ["敌方", c.EnemyPosDatas],
+            ["观察者", [c.ObserverPosDatas]],
+          ])
+            for (const row of rows ?? [])
+              for (const [i, point] of (row?.PosNodes ?? []).entries())
+                if (point)
+                  slots.push({
+                    side,
+                    count: row.Type,
+                    index: i + 1,
+                    point,
+                    section,
+                  });
+        }
+      }
+      for (const [i, child] of (node.children ?? []).entries())
+        walk(child, object, scopes, trail + "/" + i);
+    }
+    walk(data[section]?.value, null, new Map(), section);
+  }
+  for (const slot of slots) {
+    const target = refs.get(slot.section + ":" + slot.point._ES3Ref);
+    if (target) {
+      target.slots.push(slot);
+      target.links.push(slot.point);
+    }
+  }
+  return objects;
+}
+function sceneOverlays(objects) {
+  const layers = [];
+  for (const object of objects) {
+    if (!object.position) continue;
+    const { node, parts, position, ancestors } = object;
+    const add = (group, name, extra) =>
+      layers.push({
+        object,
+        group,
+        name,
+        x: position.x,
+        y: position.y,
+        ...extra,
+      });
+    for (const { side, count, index } of object.slots)
+      add("战斗站位", side + " " + index + " 号位", { side, count, index });
+    const point = (x, y) => {
+      const p = positionInRoot({ x, y, z: 0 }, ancestors);
+      return [p.x, p.y];
+    };
+    const custom = parts.find((c) =>
+      c.__type?.startsWith("CustomLight2D,"),
+    )?.Config;
+    for (const c of parts) {
+      const type = c.__type?.split(",")[0];
+      if (type === "UnityEngine.Rendering.Universal.Light2D") {
+        const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
+        const end = point(radius, 0);
+        add("灯光", node.name, {
+          component: c,
+          custom,
+          radius: Math.hypot(end[0] - position.x, end[1] - position.y),
+          color: custom?.LightColor ?? c.m_Color,
+          intensity: custom?.LightIntensity ?? c.m_Intensity,
+        });
+      }
+      if (
+        ![
+          "UnityEngine.BoxCollider",
+          "UnityEngine.BoxCollider2D",
+          "UnityEngine.PolygonCollider2D",
+        ].includes(type)
+      )
+        continue;
+      const offset = c.center ?? c.offset ?? { x: 0, y: 0 };
+      const polygons = c.points
+        ? Array.from(
+            { length: c.pathCount || 1 },
+            (_, i) => c["path" + i] ?? c.points,
+          )
+        : c.size
+          ? [
+              [
+                [-1, -1],
+                [1, -1],
+                [1, 1],
+                [-1, 1],
+              ].map(([x, y]) => ({
+                x: (x * c.size.x) / 2,
+                y: (y * c.size.y) / 2,
+              })),
+            ]
+          : [];
+      for (const [i, vertices] of polygons.entries()) {
+        const points = vertices.map((p) =>
+          point(offset.x + p.x, offset.y + p.y),
+        );
+        add(
+          object.path ? "寻路边界" : "碰撞",
+          (c.isTrigger ? "触发 · " : "阻挡 · ") + node.name,
+          { component: c, points, vertices, polygon: i },
+        );
+      }
+    }
+  }
+  return layers;
+}
+function moveSceneObject(object, x, y) {
+  if (
+    !object.parent ||
+    !object.transform?.localPosition ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  )
+    throw Error("请选择有位置的对象，输入有效数字。");
+  const local = positionInParent(
+    { x, y, z: object.position.z },
+    object.ancestors.slice(0, -1),
+  );
+  if (!local) throw Error("上级物件的比例为零或位置不完整，无法移动。");
+  for (const target of [object.transform, ...object.links])
+    if (target.localPosition) Object.assign(target.localPosition, local);
+}
 function newGameType(name        , ...tags           )         {
   for (const tag of tags) {
     if (typeof tag !== "string") continue;

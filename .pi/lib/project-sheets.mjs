@@ -11,6 +11,7 @@ import { projectSheets } from "./project-fields.mjs";
 
 export const roomTitles = {
   ExploreRoomConfig: "探索房",
+  BattleRoomConfig: "战斗房",
   TextRoomConfig: "文字房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
@@ -128,6 +129,13 @@ function roomView(root, v) {
 export function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
   function project(root, sourceMode) {
+    if (id === "room" && root.SceneTemplate?.value && !root.Room)
+      return {
+        __type: "SceneTemplate",
+        TemplateName: root.Data?.value?.TemplateName,
+        Lines: [],
+        Nodes: [],
+      };
     const wrapper = root?.[spec.root ?? "Data"],
       v = wrapper?.value,
       tag = v?.__type ?? wrapper?.__type;
@@ -178,13 +186,20 @@ export function projectDefinition(id, rules = profileBook(id)) {
   return {
     id,
     check,
-    open: (source, sourceMode = false) =>
-      openSheet(
+    open(source, sourceMode = false) {
+      let scene;
+      const model = openSheet(
         source,
         () => {},
         check,
-        (root) => project(root, sourceMode),
-      ),
+        (root) => {
+          if (id === "room") scene = root;
+          return project(root, sourceMode);
+        },
+      );
+      if (scene) model.scene = scene;
+      return model;
+    },
     textChanges: (a, b) =>
       sheetTextChanges(
         id,

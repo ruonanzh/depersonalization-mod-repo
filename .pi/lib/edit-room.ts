@@ -3,7 +3,7 @@ import { mkdir, readFile, rmdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { findProjectRoom } from "../../tools/project-room-preview";
 import { roomStructure } from "../../tools/room-structure";
-import { designBranches, positionInParent, positionInRoot } from "../../tools/room-layout";
+import { sceneRef, designBranches, positionInParent, positionInRoot } from "../../tools/room-layout";
 import { spriteComponents, type readRoomProps } from "../../tools/room-props";
 import { runAssetWorker } from "./asset-worker";
 import { dependencies, applyWrites, type Write } from "./copy-room";
@@ -96,10 +96,10 @@ function locateNode(room: Data, ref: string) {
   const matches: { node: Data; path: Path }[] = [];
   function visit(node: Data | undefined, path: Path) {
     if (!node) return;
-    if (node._ES3Ref === ref) matches.push({ node, path });
+    if (sceneRef(node) === ref) matches.push({ node, path });
     (node.children ?? []).forEach((child: Data, i: number) => visit(child, [...path, "children", i]));
   }
-  for (const root of roots) visit(room[root]?.value, [root, "value"]);
+  for (const root of [...roots,"SceneTemplate"]) visit(room[root]?.value, [root, "value"]);
   if (matches.length !== 1)
     throw new Error("INVALID_NODE: Locate a unique node reference with edit_mod_room or preview_mod_room.");
   return matches[0];
@@ -129,10 +129,10 @@ function importParentPath(room: Data, branch: number, npc = false): Path {
   const design = room.Design?.value;
   const config = design?.components?.find((c: Data) => typeOf(c) === "MapRoomDesignRoot");
   const branches = designBranches(config, branch, new Map());
-  const selected = design?.children?.findIndex((n: Data) => branches.get(n.transformID)?.selected);
+  const selected = design?.children?.findIndex((n: Data) => branches.get(n.transformID??transformOf(n)?._ES3Ref)?.selected);
   if (selected >= 0) return ["Design", "value", "children", selected];
   if (!npc && room.Art?.value) return ["Art", "value"];
-  const common = design?.children?.findIndex((n: Data) => config?.Common?._ES3Ref && n.transformID === config.Common._ES3Ref);
+  const common = design?.children?.findIndex((n: Data) => config?.Common?._ES3Ref && (n.transformID??transformOf(n)?._ES3Ref) === config.Common._ES3Ref);
   if (npc && !(common >= 0)) throw new Error("INVALID_NPC_PARENT: The room needs a registered design branch or Common group.");
   return common >= 0 ? ["Design", "value", "children", common] : ["Design", "value"];
 }
@@ -307,7 +307,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       const existing = matches.length ? locateNode(room, matches[0].ref) : undefined;
       const parentPath = existing ? existing.path.slice(0, -2) : importParentPath(room, branchId, true);
       const { parent, ancestors } = parentAt(room, parentPath);
-      if (!structure.nodes.some(n => n.ref === parent._ES3Ref && n.active && n.inPreviewBranch))
+      if (!structure.nodes.some(n => n.ref === sceneRef(parent) && n.active && n.inPreviewBranch))
         throw new Error("INVALID_NPC_PARENT: Select an active design group for the NPC.");
       const local = positionInParent(position, ancestors);
       if (!local) throw new Error("INVALID_TRANSFORM: The NPC parent cannot map the room position to local coordinates.");
@@ -329,7 +329,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         room = replace(room, existing.path, doc.revise(existing.node, { active: true,
           components: existing.node.components.map((c: Data) => c === tr ? doc.revise(c, {localPosition: local}) :
             c === npc ? doc.revise(c, {IsHideCreate: false, ...appearance}) : c) }));
-        ref = existing.node._ES3Ref;
+        ref = sceneRef(existing.node)!;
       } else {
         const sibling = parent.children?.flatMap((node: Data) => node.components ?? [])
           .findLast((c: Data) => typeOf(c) === "MOD_Data_Npc");
@@ -390,7 +390,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       // Removing siblings shifts their ES3 array indices. Resolve the remaining
       // refs against the revised tree, removing nested selections first.
       for (const entry of [{node,path}, ...selected].sort((a,b) => b.path.length - a.path.length)) {
-        const ref = entry.node._ES3Ref;
+        const ref = sceneRef(entry.node)!;
         const current = locateNode(room, ref);
         const before = nodeSnapshot(room, current.path);
         const parentPath = current.path.slice(0, -2);
@@ -414,7 +414,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
             room = replace(room, ["Room","value",field], doc.reviseArray(list,list.toSpliced(index,1)));
         }
       }
-      const keys: string[] | undefined = room.Room.value.NpcKeys;
+      const keys: string[] | undefined = room.Room?.value?.NpcKeys;
       if (unregisterKey && keys?.includes(unregisterKey)) room = replace(room, ["Room","value","NpcKeys"],
         doc.reviseArray(keys, keys.filter(key => key !== unregisterKey)));
     } else if (operation.op === "move") {
@@ -445,6 +445,29 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
     }
   }
   return { room, changes };
+}
+
+// Editor actions edit the supplied draft only. Use the same identity allocator,
+ // removal checks and NPC registration as the Agent, without its disk writes.
+export async function draftScene({cwd,modRoot,filePath,params}:{cwd:string;modRoot:string;filePath:string;params:{source:string;branch:number;operation:RoomOperation}}) {
+  const {source,branch,operation}=params;
+  if(typeof source!=="string" || Buffer.byteLength(source)>8*1024*1024 || !Number.isSafeInteger(branch) ||
+     !["clone","remove","add","place_npc"].includes(operation.op))throw Error("INVALID_SCENE");
+  const doc=es3Document(source,true);
+  const characters=new Map<number,Data>();
+  if(operation.op==="place_npc"){
+    if(!operation.roleKey.trim()||!Number.isSafeInteger(operation.roleConfigId))throw Error("INVALID_NPC");
+    if(roomStructure({room:doc.data},branch,[]).npcs.some(n=>n.inPreviewBranch&&n.roleKey===operation.roleKey))
+      throw Error("NPC_KEY_CONFLICT");
+    const root=join(modRoot,PROJECT_NAME,configDir);
+    const game=recordedGame(cwd);
+    characters.set(operation.roleConfigId,await characterRecord(game.ok?roomConfigRoots(game.streamingAssets,root).reverse():[root],operation.roleConfigId)??{});
+  }
+  const patched=await patchRoom(doc,[operation],branch,new Map(),characters,filePath,async()=>
+    otherRemovalRecords(modRoot,filePath,cwd,await projectTree(modRoot)));
+  if(patched.blockedRef)return {blocked:true, references:patched.references, interactions:patched.samePositionInteractions};
+  if(!patched.room)throw Error("INVALID_SCENE");
+  return {source:doc.encode(patched.room)};
 }
 
 export async function editRoom(cwd: string, entries: readonly unknown[], request: RoomEdit, signal?: AbortSignal) {

@@ -402,6 +402,22 @@ dd {
   width: 76px;
   text-align: center;
 }
+.chapter [data-path]:has(> .stat-icon) {
+  position: relative;
+  padding-inline-start: 38px;
+}
+.chapter .stat-icon {
+  position: absolute;
+  inset: 12px auto auto 0;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+}
+.chapter .thumbnail img {
+  image-rendering: pixelated;
+}
 .art-figure small {
   font-size: 12px;
   line-height: 1.4;

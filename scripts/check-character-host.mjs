@@ -383,6 +383,28 @@ try {
     f.getByRole("button", { name, exact: true }).first().click();
   await click("属性与资源");
   await simpleForm(f);
+  const enemy = f.locator('[data-path="MonsterSkillList.Ids[]"]').first();
+  const enemyInput = enemy.getByLabel("敌方战技", { exact: true });
+  await enemy.locator("select").selectOption("1");
+  await enemy.locator(".thumbnail").scrollIntoViewIfNeeded();
+  await enemy.locator("img").waitFor();
+  assert.equal(
+    JSON.parse(await enemy.locator(".thumbnail").getAttribute("data-preview"))
+      .id,
+    1,
+  );
+  await enemyInput.fill("999999999");
+  assert.equal(await enemy.locator("img").count(), 0);
+  await enemyInput.fill("2");
+  await enemyInput.press("Enter");
+  await enemy.locator("img").waitFor();
+  assert.equal(
+    JSON.parse(await enemy.locator(".thumbnail").getAttribute("data-preview"))
+      .id,
+    2,
+  );
+  await enemy.locator("select").selectOption("73701");
+  assert.equal(await enemy.locator("img").count(), 0);
   for (const label of ["人物外观", "敌方战技"]) {
     const heading = f
       .locator(".field.reference strong")

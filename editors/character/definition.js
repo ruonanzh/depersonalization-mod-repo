@@ -29,6 +29,7 @@ function referenceField(parent, k, kind, r, badges) {
     const el = input(),
       result = characterPanel.check(r, el.value, mem.good, parent);
     const bad = invalidRows.has(mem);
+    sheetArt.updateManual(box(), characterBook, parent, bad ? null : parent[k]);
     el.setAttribute("aria-invalid", String(bad));
     const status = box().querySelector("output");
     status.className = bad ? "bad" : "warn";

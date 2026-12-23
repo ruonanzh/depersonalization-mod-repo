@@ -1943,6 +1943,69 @@ function createCharacterBook(explore = {}) {
 
 
 
+// BattleSkillData.GetIcon uses the presence of the monster reference object.
+// The action element icon is a separate decoration, not a fallback skill icon.
+function battleImageReference(
+  table        ,
+  row                         ,
+) {
+  if (table === "Magic") return object(row.SpritePathReference);
+  if (table === "MonsterBattleSkill" && row.MonsterSkillIconReference != null)
+    return object(row.MonsterSkillIconReference);
+  if (row.UseCustomIcon === true) return object(row.BattleSkillIconReference);
+}
+
+function battleAction(table        , row                         ) {
+  const action = row.ActionType;
+  if (
+    (table === "BattleSkill" || table === "MonsterBattleSkill") &&
+    !battleImageReference(table, row) &&
+    typeof action === "number" &&
+    Number.isInteger(action) &&
+    action >= 1 &&
+    action <= 5
+  )
+    return action;
+}
+
+function firstIdleFrame(row                         ) {
+  const animations = row.AnimationList;
+  const frames = Array.isArray(animations)
+    ? animations.find((x) => x?.Key === "idle")?.SpriteDatas
+    : undefined;
+  return Array.isArray(frames) ? object(frames[0]) : undefined;
+}
+function sheetImage(table        , row                         ) {
+  let ref;
+  if (["BattleSkill", "MonsterBattleSkill", "Magic"].includes(table))
+    ref = battleImageReference(table, row);
+  else if (table === "RoleModel") {
+    const sprite = object(firstIdleFrame(row)?.AnimSprite);
+    ref = sprite?.Key ? sprite : object(defaultHead(row)?.IconResference);
+  } else ref = object(row.IconPathReference ?? row.CharacterIconReference);
+  if (
+    typeof ref?.Key === "string" &&
+    ref.Key &&
+    typeof ref.ReferenceType === "number" &&
+    Number.isInteger(ref.ReferenceType)
+  )
+    return { type: ref.ReferenceType, key: ref.Key };
+  if (table === "Item" && typeof row.IconPath === "string") {
+    const key = row.IconPath.split("/").at(-1);
+    const type = row.IconPath.includes("/Item/")
+      ? 1004
+      : row.IconPath.includes("/BattleSkill/")
+        ? 1006
+        : undefined;
+    if (type && key) return { type, key };
+  }
+}
+
+
+
+
+
+
 
 
 
@@ -2023,7 +2086,8 @@ class ModIndex {
       .at(-1)
       .replace(/[._]txt$/i, "");
     const declared = modRecordKey(table, row);
-    const image = row.IconPathReference ?? row.CharacterIconReference;
+    const icon = sheetImage(table, row);
+    const actionIcon = battleAction(table, row);
     const key =
       table === "Charator"
         ? String(Number(stem)) === stem
@@ -2037,11 +2101,8 @@ class ModIndex {
       declared,
       name: label(row),
       cover: row.IsCover === true,
-      ...(Number.isInteger(image?.ReferenceType) &&
-      typeof image.Key === "string" &&
-      image.Key
-        ? { icon: { type: image.ReferenceType, key: image.Key } }
-        : {}),
+      ...(icon ? { icon } : {}),
+      ...(actionIcon ? { actionIcon } : {}),
       ...(table === "Item"
         ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
         : {}),
@@ -2167,6 +2228,9 @@ function isGameType(tag         , type        )          {
 const legacyResourceLists = {"1":"BgmResUnitDatas","2":"SoundResUnitDatas","1001":"HeadIconResUnitDatas","1002":"CGResUnitDatas","1003":"CloseUpResUnitDatas","1004":"ItemIconResUnitDaras","1005":"MythologicalResUnitDatas","1006":"SkillIconResUnitDatas","1007":"BuffIconResUnitDatas","1008":"MagicIconResUnitDatas","1009":"ModuleCoverResUnitDatas","1010":"RelationSkillIconDatas","1011":"CharaSprUnitDatas","1012":"MeshMapNodeIconResUnitDatas","1013":"TextModSceneDatas","1014":"ExploreSkillDatas","1015":"LogoDatas","1016":"OptionTipDatas","1017":"GameAchievementDatas","1018":"RoleModelAnimDatas","1019":"ShopRoleTextureDatas","1020":"MapBgDatas","1021":"SceneTextureDatas","1022":"ScenePreviewDatas","1023":"ExtraAndEffectDatas","10002":"RoleModelUnitDatas"};
 function object(value         )                        {
   return value && typeof value === "object" && !Array.isArray(value) ? value              : undefined;
+}
+function defaultHead(row                          ) {
+  if (Array.isArray(row?.HeadIcons)) return object(row.HeadIcons.find(head => head?.Type === 0));
 }
 function resourceRows(registry                                     , type        ) {
   const map = object(registry?.ResourceMap);

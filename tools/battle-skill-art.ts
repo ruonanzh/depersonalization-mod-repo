@@ -6,6 +6,8 @@ import type { Skill } from "../.pi/lib/character-battle-skills.ts";
 import { readAssetConfig, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
 import { buildInConfigs } from "./shipped-configs.ts";
+import { battleImageReference } from "../.pi/lib/sheet-image.ts";
+import { skillTable } from "../.pi/lib/character-battle-skills.ts";
 
 type Art = { description:string; icon?:string };
 type Texture = { type:number; key:string; source?:string; previewFile?:string|null; targets:Art[] };
@@ -33,9 +35,7 @@ export async function battleSkillArt(skills:readonly Skill[], project:string, ga
     if (!row || row.Id !== skill.id) continue;
     const magic = skill.kind === "magic";
     art.description = [...new Set([plain(magic ? row.MagicDesc : row.Description),plain(row.EffectDesc)].filter(Boolean))].join("\n");
-    const ref = object(magic ? row.SpritePathReference :
-      skill.kind === "monster" && row.MonsterSkillIconReference != null ? row.MonsterSkillIconReference :
-      row.UseCustomIcon === true ? row.BattleSkillIconReference : undefined);
+    const ref = battleImageReference(skillTable[skill.kind],row);
     if (!ref || typeof ref.Key !== "string" || !ref.Key || !Number.isInteger(ref.ReferenceType)) continue;
     const type = Number(ref.ReferenceType), key = ref.Key, textureId = type + ":" + key;
     const request = textures.get(textureId) ?? {type,key,targets:[] as Art[]};

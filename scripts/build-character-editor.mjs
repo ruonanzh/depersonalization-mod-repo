@@ -8,6 +8,7 @@ import { itemSnapshot } from "../.pi/lib/item-candidates.mjs";
 import { gameTypeName, isGameType } from "../.pi/lib/editor-types.ts";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
+import { defaultHead } from "../.pi/lib/role-model.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 import { skillSelectable } from "../.pi/lib/candidate-index.ts";
 const lib = (name) =>
@@ -30,6 +31,7 @@ for (const [id, snapshot] of [
     "sheet-fields.mjs",
     id + "-document.mjs",
     id + "-fields.mjs",
+    "sheet-image.ts",
     "mod-index.ts",
   ].map((name) => {
     const src = lib(name);
@@ -44,6 +46,7 @@ for (const [id, snapshot] of [
     String(isGameType),
     "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
     String(object),
+    String(defaultHead),
     String(resourceRows),
     String(itemEffectiveId),
     String(skillSelectable),

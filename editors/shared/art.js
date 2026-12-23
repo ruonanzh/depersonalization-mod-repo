@@ -20,15 +20,51 @@ const sheetArt = (() => {
       .filter((x) => x !== "")
       .join(" · ");
   }
+  // GlobalRoleAttrs IDs in MOD_GlobalData for the displayed character stats.
+  const attributes = {
+    Strength: 1,
+    Dexterity: 2,
+    Intelligence: 3,
+    WillPower: 4,
+    Constitution: 6,
+    HP_Extra: 101,
+    SV_Extra: 102,
+    MP_Extra: 103,
+    Gold: 106,
+    Bullets: 107,
+    Luck: 108,
+    Armor: 112,
+    Components: 117,
+    Dodge_Extra: 118,
+    Speed_Extra: 119,
+    MoonLightStone: 120,
+  };
   function slot(path, rules, owner, value) {
     const own =
       path === "CharacterIconReference.Key" || path === "IconPathReference.Key";
     const r = rules.field(path);
-    const kind =
-      r?.control === "reference" ? rules.target(r, owner)?.kind : null;
-    if (!own && (!kind || !value)) return "";
+    const attr =
+      (demo
+        ? typeof itemCandidates === "undefined"
+        : sheetDefinition.id === "character") && Object.hasOwn(attributes, path)
+        ? attributes[path]
+        : null;
+    const kind = attr
+      ? "attribute"
+      : r?.lookup === "explore"
+        ? "explore"
+        : r?.control === "reference"
+          ? rules.target(r, owner)?.kind
+          : null;
+    if (!own && (!kind || (!attr && !value))) return "";
     let image;
-    if (!demo && project) {
+    if (attr || kind === "explore") {
+      image = {
+        source: "base",
+        table: attr ? "GlobalRoleAttrs" : "GlobalSkills",
+        id: attr || value,
+      };
+    } else if (!demo && project) {
       if (own)
         image = {
           type: owner.ReferenceType || rules.types[kind]?.resource,
@@ -37,19 +73,42 @@ const sheetArt = (() => {
       else {
         const rows = projectRows(kind, value);
         const source = index.matches(kind, value)[0]?.source;
-        if (source === "Mod")
-          image = rows.length === 1 ? rows[0].icon : undefined;
-        else if (source && ["item", "person", "buff"].includes(kind))
+        if (kind === "prefab" && source === "base")
+          image = { source, table: "Prefab", id: value };
+        else if (source === "Mod")
+          image =
+            rows.length === 1
+              ? (rows[0].icon ??
+                (rows[0].actionIcon
+                  ? { action: rows[0].actionIcon }
+                  : undefined))
+              : undefined;
+        else if (
+          source &&
+          [
+            "item",
+            "person",
+            "buff",
+            "battle",
+            "skill",
+            "magic",
+            "model",
+          ].includes(kind)
+        )
           image = { source, table: rules.types[kind].page, id: value };
       }
     }
     const sample =
-      demo && typeof sampleArt === "function" ? sampleArt(kind, value) : "";
-    if (!own && !image && !sample) return "";
+      demo && typeof sampleArt === "function"
+        ? sampleArt(kind, attr || value)
+        : "";
+    if (!own && (demo ? !sample : !image)) return "";
     const row =
-      image?.key && project.matches("resource:" + image.type, image.key).at(-1);
+      !demo &&
+      image?.key &&
+      project.matches("resource:" + image.type, image.key).at(-1);
     let file = "";
-    if (row && /^\.png$/i.test(row.extension)) {
+    if (row && /^\.(png|jpe?g|webp)$/i.test(row.extension)) {
       const parts = row.path.split(/[\\/]/);
       if (
         parts.every(
@@ -59,21 +118,33 @@ const sheetArt = (() => {
         file = "Project_Depersonal/Assets/" + parts.join("/") + row.extension;
     }
     const reference =
-      !demo && canPreview && (image?.key || image?.source) && !row
+      !demo &&
+      canPreview &&
+      (image?.key || image?.source || image?.action) &&
+      !row
         ? JSON.stringify(image)
         : "";
+    if (!own && !file && !reference && !sample) return "";
     const alt = own
       ? path.startsWith("Character")
         ? "人物头像"
         : "物品图标"
-      : index.matches(kind, value)[0]?.title || "关联图片";
+      : index.matches(kind, value)[0]?.title || r?.name || "关联图片";
+    if (attr)
+      return reference || sample
+        ? '<span class="thumbnail stat-icon" data-image="" data-preview="' +
+            esc(reference) +
+            '" aria-hidden="true">' +
+            sample +
+            "</span>"
+        : "";
     return (
       '<div class="art"><div class="art-row"><div class="art-figure"><span class="thumbnail" data-image="' +
       esc(file) +
       '" data-preview="' +
       esc(reference) +
       '" aria-label="' +
-      esc(alt) +
+      esc(alt + "预览") +
       '">' +
       (sample || "暂无预览") +
       "</span>" +
@@ -101,19 +172,66 @@ const sheetArt = (() => {
       );
     try {
       const file = await files.get(key);
-      if (!file.data || file.encoding !== "base64" || file.mime !== "image/png")
+      if (
+        !file.data ||
+        file.encoding !== "base64" ||
+        !["image/png", "image/jpeg", "image/webp"].includes(file.mime)
+      )
         return;
       const img = new Image();
-      img.alt = el.getAttribute("aria-label");
-      img.src = "data:image/png;base64," + file.data;
+      img.alt = el.getAttribute("aria-label") || "";
+      img.src = "data:" + file.mime + ";base64," + file.data;
       await img.decode();
       if (el.isConnected) el.replaceChildren(img);
     } catch {
       files.delete(key);
       /* A missing or unreadable preview never changes the selection. */
+    } finally {
+      if (
+        el.isConnected &&
+        !el.querySelector("img") &&
+        !el.closest(".art")?.querySelector("[data-art-toggle]")
+      ) {
+        if (el.classList.contains("stat-icon")) el.remove();
+        else el.closest(".art")?.remove();
+      }
+    }
+  }
+  // Bound simultaneous reads when expanding a long list of skills or stats.
+  const queue = [];
+  let active = 0;
+  function drain() {
+    while (active < 3 && queue.length) {
+      const el = queue.shift();
+      if (!el.isConnected) continue;
+      active++;
+      show(el).finally(() => {
+        active--;
+        drain();
+      });
     }
   }
   let observer;
+  function observe(el) {
+    if (el && (el.dataset.image || el.dataset.preview)) observer?.observe(el);
+  }
+  function updateManual(box, rules, owner, value) {
+    const field = box.closest("[data-path]");
+    if (!field || field.dataset.artValue === String(value)) return;
+    field.dataset.artValue = String(value);
+    const old = field.querySelector(":scope > .art");
+    if (old) {
+      const img = old.querySelector(".thumbnail");
+      if (img) observer?.unobserve(img);
+      old.remove();
+    }
+    if (value == null) return;
+    field.insertAdjacentHTML(
+      "beforeend",
+      slot(field.dataset.path, rules, owner, value),
+    );
+    observe(field.querySelector(":scope > .art .thumbnail"));
+  }
   function mount(main) {
     observer?.disconnect();
     observer = new IntersectionObserver(
@@ -121,15 +239,14 @@ const sheetArt = (() => {
         for (const entry of entries)
           if (entry.isIntersecting && entry.target.isConnected) {
             observer.unobserve(entry.target);
-            show(entry.target);
+            queue.push(entry.target);
+            drain();
           }
       },
       { rootMargin: "160px" },
     );
-    for (const el of main.querySelectorAll(".thumbnail[data-image]")) {
-      if (el.dataset.image) show(el);
-      else if (el.dataset.preview) observer.observe(el);
-    }
+    for (const el of main.querySelectorAll(".thumbnail[data-image]"))
+      observe(el);
     const toggle = main.querySelector("[data-art-toggle]");
     if (!toggle) return;
     const panel = document.createElement("div");
@@ -249,5 +366,5 @@ const sheetArt = (() => {
     if (v[field] && Object.hasOwn(v[field], "Key")) return "";
     return slot(field + ".Key", rules, {}, null);
   }
-  return { slot, mount, choice, missing };
+  return { slot, mount, choice, missing, updateManual };
 })();

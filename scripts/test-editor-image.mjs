@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { ModIndex } from "../.pi/lib/mod-index.ts";
 import { createRequire } from "node:module";
 import {
   copyFileSync,
@@ -42,6 +45,98 @@ function fixture(t) {
       preview({ cwd, modRoot, reference: JSON.stringify({ type, key }) }),
   };
 }
+test("mod previews respect skill icon switches and distinguish identical IDs across tables", () => {
+  const index = new ModIndex();
+  const ref = (Key, ReferenceType = 1006) => ({ Key, ReferenceType });
+  const icon = (table, row) => {
+    index.record(table, "7.txt", { Id: 7, ...row });
+    return index.rows.at(-1).icon?.key;
+  };
+  icon("BattleSkill", { ActionType: 1 });
+  assert.equal(index.rows.at(-1).actionIcon, 1);
+  const skill = {
+    UseCustomIcon: true,
+    BattleSkillIconReference: ref("custom"),
+    CustomSkillElementIconReference: ref("element"),
+  };
+  assert.equal(icon("BattleSkill", skill), "custom");
+  assert.equal(
+    icon("BattleSkill", { ...skill, UseCustomIcon: false }),
+    undefined,
+  );
+  assert.equal(
+    icon("MonsterBattleSkill", {
+      ...skill,
+      MonsterSkillIconReference: ref("enemy"),
+    }),
+    "enemy",
+  );
+  assert.equal(
+    icon("MonsterBattleSkill", {
+      ...skill,
+      MonsterSkillIconReference: ref(""),
+    }),
+    undefined,
+  );
+  assert.equal(
+    icon("MonsterBattleSkill", { ...skill, MonsterSkillIconReference: null }),
+    "custom",
+  );
+  assert.equal(
+    icon("Magic", { SpritePathReference: ref("spell", 1008) }),
+    "spell",
+  );
+  assert.equal(
+    icon("RoleModel", {
+      HeadIcons: [{ Type: 0, IconResference: ref("portrait", 1001) }],
+      AnimationList: [
+        { Key: "idle", SpriteDatas: [{ AnimSprite: ref("idle", 1018) }] },
+      ],
+    }),
+    "idle",
+  );
+  assert.equal(
+    icon("RoleModel", {
+      HeadIcons: [{ Type: 0, IconResference: ref("portrait", 1001) }],
+    }),
+    "portrait",
+  );
+});
+test("only resolvable previews occupy space and local skills work offline", () => {
+  const ctx = {
+    sheetDefinition: { id: "character" },
+    canPreview: false,
+    project: { matches: () => [] },
+    projectRows: () => [],
+    esc: String,
+    index: { matches: () => [{ source: "base" }] },
+  };
+  const art = runInNewContext(
+    readFileSync(join(root, "editors/shared/art.js"), "utf8") + "\nsheetArt",
+    ctx,
+  );
+  const rules = {
+    types: { skill: { page: "MonsterBattleSkill" } },
+    field: () => ({ control: "reference" }),
+    target: () => ({ kind: "skill" }),
+  };
+  const slot = () => art.slot("MonsterSkillList.Ids[]", rules, {}, 1);
+  assert.equal(slot(), "");
+  ctx.canPreview = true;
+  assert.match(slot(), /MonsterBattleSkill/);
+  ctx.index.matches = () => [{ source: "Mod" }];
+  ctx.projectRows = () => [{ icon: { key: "strike", type: 1006 } }];
+  ctx.project.matches = () => [
+    { extension: ".png", path: "Resources/Texture/Skill/strike" },
+  ];
+  ctx.canPreview = false;
+  assert.match(slot(), /Skill\/strike.png/);
+  ctx.project.matches = () => [{ extension: ".png", path: "../strike" }];
+  assert.equal(slot(), "");
+  ctx.projectRows = () => [{ actionIcon: 2 }];
+  ctx.canPreview = true;
+  assert.match(slot(), /"action":2/);
+});
 test("preview accepts image references only and stays optional without an installation", async (t) => {
   const { read, modRoot } = fixture(t);
   assert.equal(await read(1004, "icon_item_xiongzhen"), undefined);
@@ -64,6 +159,38 @@ test(
       reference: JSON.stringify({ source: "base", table: "Item", id: 100 }),
     });
     assert.deepEqual(linked, await read(1006, "icon_battleSkill_ouda"));
+    const fromTable = (table, id, source = "base") =>
+      preview({
+        cwd,
+        modRoot,
+        reference: JSON.stringify({ source, table, id }),
+      });
+    for (const [table, id, source] of [
+      ["Charator", 3],
+      ["Prefab", "Model_Custom_000"],
+      ["BattleSkill", 57],
+      ["MonsterBattleSkill", 1],
+      ["Magic", 1],
+      ["RoleModel", "Model_NPC_014"],
+      ["GlobalSkills", 101],
+      ["GlobalRoleAttrs", 1],
+      ["Buff", 2],
+      ["BattleSkill", 458489002, "MDJX"],
+      ["MonsterBattleSkill", 9008, "MDJX"],
+    ]) {
+      const bytes = await fromTable(table, id, source);
+      assert.equal(
+        bytes?.subarray(0, 8).toString("hex"),
+        "89504e470d0a1a0a",
+        table + " " + id,
+      );
+    }
+    assert.equal(
+      (await fromTable("BattleSkill", 2))?.subarray(0, 8).toString("hex"),
+      "89504e470d0a1a0a",
+    );
+    assert.equal(await fromTable("RoleModel", "../escape"), undefined);
+    assert.equal(await fromTable("Magic", 999999999), undefined);
     for (const [type, key] of [
       [1004, "icon_item_xiongzhen"],
       [1006, "icon_battleSkill_ouda"],

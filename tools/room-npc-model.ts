@@ -93,6 +93,26 @@ function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undef
   return walk(first);
 }
 
+// Use only the character renderer. Shadows and accessory sprites are separate.
+export async function previewPrefab(assets: string, key: string) {
+  const resolver = npcModelResolver(assets, [], new Map());
+  try {
+    const nodes = resolver.children({ ModelRes: { Key: key } }, [], [], "preview");
+    for (const node of nodes) {
+      nodes.push(...node.children ?? []);
+      if (node.name !== "Sprite_Render") continue;
+      for (const component of node.components ?? []) {
+        const scene = (component as { [prefabSprite]?: SceneSprite })[prefabSprite];
+        if (!scene?.unitySprite) continue;
+        const { fillGamePreviews } = await import("./game-sprites.ts");
+        const target: { preview: import("./asset-previews.ts").Preview | null } = { preview: null };
+        await fillGamePreviews(assets, [{ key: "", scene, target }], [], true);
+        return target.preview?.image;
+      }
+    }
+  } finally { resolver.close(); }
+}
+
 export function npcModelResolver(assets: string, roots: string[], registrations: Map<string, string>) {
   const archive = openUnityArchive(dirname(assets));
   const models = new Map<string, Prefab | undefined>();

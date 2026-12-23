@@ -16,6 +16,10 @@ async function execute() {
     return (await import("./find-mod.ts")).findWithMod(workerData.modParent,kind,keywords);
   if (!assets && keywords && !roomId)
     return (await import("./find-snapshot.ts")).findSnapshot(kind, keywords);
+  if (kind === "prefab-preview")
+    return (await import("./room-npc-model.ts")).previewPrefab(assets, workerData.key);
+  if (kind === "battle-action-preview")
+    return (await import("./battle-action-preview.ts")).battleActionPreview(assets, workerData.action);
   if (kind === "current-idle") {
     const { gameIdleSprite } = await import("../.pi/lib/idle-reference.ts");
     return gameIdleSprite(assets, workerData.first);

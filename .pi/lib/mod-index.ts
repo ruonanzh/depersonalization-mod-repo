@@ -1,4 +1,5 @@
 import { itemEffectiveId } from "./item-id.ts";
+import { sheetImage, battleAction } from "./sheet-image.ts";
 import { skillSelectable } from "./candidate-index.ts";
 import { parseCompatibleEs3 } from "./es3.ts";
 import { resourceRows, legacyResourceLists } from "./editor-assets.ts";
@@ -16,6 +17,7 @@ type Entry = {
   itemType?: number;
   path?: string;
   extension?: string;
+  actionIcon?: number;
   icon?: { type: number; key: string };
   module?: string;
 };
@@ -81,7 +83,8 @@ export class ModIndex {
       .at(-1)!
       .replace(/[._]txt$/i, "");
     const declared = modRecordKey(table, row);
-    const image = row.IconPathReference ?? row.CharacterIconReference;
+    const icon = sheetImage(table, row);
+    const actionIcon = battleAction(table, row);
     const key =
       table === "Charator"
         ? String(Number(stem)) === stem
@@ -95,11 +98,8 @@ export class ModIndex {
       declared,
       name: label(row),
       cover: row.IsCover === true,
-      ...(Number.isInteger(image?.ReferenceType) &&
-      typeof image.Key === "string" &&
-      image.Key
-        ? { icon: { type: image.ReferenceType, key: image.Key } }
-        : {}),
+      ...(icon ? { icon } : {}),
+      ...(actionIcon ? { actionIcon } : {}),
       ...(table === "Item"
         ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
         : {}),

@@ -68,7 +68,7 @@ const sheetArt = (() => {
         : "物品图标"
       : index.matches(kind, value)[0]?.title || "关联图片";
     return (
-      '<div class="art"><div class="art-row"><span class="thumbnail" data-image="' +
+      '<div class="art"><div class="art-row"><div class="art-figure"><span class="thumbnail" data-image="' +
       esc(file) +
       '" data-preview="' +
       esc(reference) +
@@ -78,6 +78,7 @@ const sheetArt = (() => {
       (sample || "暂无预览") +
       "</span>" +
       (sample ? "<small>示例图</small>" : "") +
+      "</div>" +
       (own && (demo || writable)
         ? '<button data-art-toggle aria-expanded="' +
           open +

@@ -185,7 +185,7 @@ dd {
   border-bottom: none;
   padding: 12px 0 5px;
 }
-[data-path]:focus {
+[data-path]:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 3px;
 }
@@ -394,4 +394,104 @@ dd {
 }
 .art-panel output {
   font-size: 13px;
+}
+.art-figure {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 76px;
+  text-align: center;
+}
+.art-figure small {
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.chapter {
+  container: chapter / inline-size;
+}
+/* Keep preview, title and actions together when the picker moves below them. */
+.chapter [data-path]:has(> .field + .art) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "image title picker"
+    "image action picker";
+  gap: 8px 16px;
+  align-items: start;
+  margin-block: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #f7faf8;
+}
+.chapter [data-path] > .field:has(+ .art),
+.chapter .field + .art,
+.chapter .field + .art > .art-row {
+  display: contents;
+}
+.chapter .field:has(+ .art) > span {
+  grid-area: title;
+  overflow-wrap: anywhere;
+}
+.chapter .field:has(+ .art) > span small {
+  text-wrap: pretty;
+  line-height: 1.55;
+}
+.chapter .entry > [data-path]:has(> .field + .art) {
+  margin: 12px 0 0;
+  background: none;
+  padding: 0;
+  border: none;
+}
+.chapter .entry .field:has(+ .art) select {
+  font-size: 13px;
+  padding-inline: 8px;
+}
+.chapter .field:has(+ .art) > div {
+  grid-area: picker;
+  min-width: 0;
+}
+.chapter .field + .art .art-figure {
+  grid-area: image;
+}
+.chapter .field + .art [data-art-toggle] {
+  grid-area: action;
+  justify-self: start;
+  font-size: 13px;
+  padding: 5px 10px;
+  background: white;
+  color: var(--teal);
+  border-color: #abc9be;
+}
+.chapter .field + .art [data-art-toggle]:is(:hover, [aria-expanded="true"]) {
+  background: var(--mist);
+}
+.chapter .field + .art .art-panel {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  background: white;
+  min-width: 0;
+}
+@container chapter (max-width: 620px) {
+  .chapter [data-path]:has(> .field + .art) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "image title"
+      "image action"
+      "picker picker";
+    gap: 8px 12px;
+    padding: 12px;
+  }
+  .chapter .field:has(+ .art) > span .tag {
+    margin-inline-start: 0;
+    display: inline-block;
+    max-width: 100%;
+  }
+  .chapter .field + .art :is(.art-figure, .thumbnail) {
+    width: 64px;
+  }
+  .chapter .field + .art .thumbnail {
+    height: 64px;
+  }
 }

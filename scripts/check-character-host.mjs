@@ -251,6 +251,22 @@ try {
     await img.waitFor();
     await img.evaluate((el) => el.decode());
     assert.ok(await img.evaluate((el) => el.naturalWidth > 0));
+    const aligned = await field.evaluate((el) => {
+      const box = (selector) =>
+        el.querySelector(selector).getBoundingClientRect();
+      const art = box(".thumbnail"),
+        title = box(".field strong"),
+        picker = box(".picker");
+      return (
+        art.right <= title.left &&
+        Math.abs(art.top - title.top) < 12 &&
+        (picker.top >= art.bottom - 1 || picker.left >= title.right)
+      );
+    });
+    assert.ok(
+      aligned,
+      "preview should sit beside its title without overlapping the picker",
+    );
   }
   await simpleForm(frame);
   await previewIn(at("IconPathReference.Key"));

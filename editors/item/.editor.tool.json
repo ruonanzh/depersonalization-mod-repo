@@ -1,0 +1,9 @@
+{
+  "apiVersion": 1,
+  "id": "item",
+  "name": "物品与装备",
+  "match": ["your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Item/*.txt"],
+  "entry": "index.html",
+  "mode": "edit",
+  "readScope": "mod"
+}

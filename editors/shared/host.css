@@ -1,0 +1,108 @@
+#mod-index {
+  width: min(1190px, 92%);
+  margin: 12px auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#mod-index[hidden] {
+  display: none;
+}
+#profile {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--teal);
+  background: #edf5f1;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#profile h2 {
+  margin: 0;
+}
+#profile small {
+  font-variant-numeric: tabular-nums;
+  color: var(--teal);
+}
+button[data-link] {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+header {
+  gap: 8px;
+  padding: 12px 4%;
+}
+#filename {
+  font-size: 13px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.changed::after {
+  content: " · 未保存";
+  color: #a75416;
+}
+#status,
+#resolve,
+#add-local {
+  width: min(1190px, 92%);
+  margin: 12px auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#status {
+  width: 100%;
+  margin: 0;
+  color: var(--teal);
+}
+#resolve,
+#add-local {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+#add-local :is(select, input, button),
+#resolve input {
+  max-width: 100%;
+  margin: 6px 0;
+}
+main {
+  margin-top: 14px;
+}
+#source {
+  width: 100%;
+  height: calc(100vh - 185px);
+  min-height: 300px;
+  tab-size: 3;
+  font:
+    14px/1.6 Consolas,
+    monospace;
+}
+.field > *,
+fieldset,
+.picker {
+  min-width: 0;
+}
+.origin,
+button[data-link] {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.origin summary {
+  color: var(--teal);
+}
+.origin code {
+  font-size: 12px;
+}
+button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+@media (max-width: 520px) {
+  header button {
+    padding: 7px 10px;
+  }
+  nav {
+    gap: 5px;
+  }
+}

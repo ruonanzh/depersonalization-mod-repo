@@ -1,0 +1,609 @@
+import { createSheetRules } from "./sheet-fields.mjs";
+
+// Resource types observed on Item.IconPathReference in the 27502592 snapshot.
+export const itemTargets = {
+  item: { page: "Item", label: "物品" },
+  buff: { page: "Buff", label: "状态" },
+  term: { page: "TermData", label: "术语" },
+  myth: { page: "MythicalItem", label: "神话效果" },
+  icon: {
+    page: "Registry",
+    resource: 1004,
+    label: "物品图标",
+    variants: { 1006: "skillIcon", 1021: "alternateIcon" },
+  },
+  skillIcon: { page: "Registry", resource: 1006, label: "图标 · 1006" },
+  alternateIcon: { page: "Registry", resource: 1021, label: "图标 · 1021" },
+};
+const formatFields = {
+  IsMobile: "移动端标记",
+  IsTempDiscarded: "临时弃用标记",
+  PresetData: "简化配置",
+  FullConfigData: "完整配置快照",
+  UseSimplifiedConfig: "使用简化配置",
+  HasSimplifiedConfigData: "简化配置标记",
+  HasFullConfigData: "完整配置标记",
+  SheetDataFlags: "表数据标记",
+  OnlyOnePerRole: "角色持有上限标记",
+  SameItemId: "同类物品编号",
+  EnableEquipRequirements: "装备要求开关",
+  EquipRequirements: "装备要求",
+};
+export const itemGroups = [
+  [
+    "物品资料",
+    [
+      "ItemName",
+      "ItemDes",
+      "ItemEffectDes",
+      "IconPathReference",
+      "IconPath",
+      "ItemId",
+      "UniqueKey",
+      "ItemType",
+      "Price",
+      "ChargingCount",
+      "AutoDestruct",
+    ],
+  ],
+  [
+    "拆解与关联",
+    [
+      "IsCantDisboard",
+      "Disassemble",
+      "BuffsLink",
+      "Terms",
+      "MythicalId",
+      "IsBindCharacter",
+      "ItemAttrValue",
+      "DesignTag",
+      "TagList",
+    ],
+  ],
+  [
+    "装备与武器",
+    ["EquipmentConfigData", "ItemStaticAffixList", "ItemDynamicAffixList"],
+  ],
+  ["使用与投掷", ["ConfigData", "ThrowConfigData", "ReplaceChargingConfig"]],
+  [
+    "事件与格式",
+    [
+      "GetItemOpts",
+      "EndingOpts",
+      "EditorSheetKey",
+      "__type",
+      ...Object.keys(formatFields),
+    ],
+  ],
+];
+export function createItemBook(explore = {}) {
+  const fields = [],
+    enums = {
+      explore: { 0: "无", ...explore },
+      category: { 1: "道具", 2: "武器", 3: "装备" },
+    };
+  const widgets = {
+    readonly: "只读",
+    group: "字段组",
+    list: "可排序列表",
+    reference: "搜索选择",
+    enum: "下拉选择",
+    text: "单行文本",
+    textarea: "多行文本",
+    integer: "整数输入",
+    decimal: "数值输入",
+    toggle: "开关",
+    dice: "骰式文本",
+  };
+  const targets = {
+    item: "Game/Item，按 UniqueKey 换算后的有效编号匹配。",
+    buff: "Game/Buff 的 Id。",
+    term: "Game/TermData 的 Id。",
+    myth: "Game/MythicalItem 的 Index。",
+    icon: "InternalConfigure.txt 的 ResourceMap，沿用记录中的资源类型。",
+    category: "ItemType 的已知分类。",
+    explore: "GlobalSkills 和 BaseSkillData 的技能名称。",
+  };
+  function row(
+    short,
+    name,
+    help,
+    control = "readonly",
+    type = "原始类型",
+    lookup = "",
+  ) {
+    const readOnly = control === "readonly",
+      ref = !!itemTargets[lookup];
+    const scope = ref
+      ? "Both"
+      : lookup
+        ? "游戏本体"
+        : readOnly && !["ItemId", "UniqueKey", "__type"].includes(short)
+          ? "待核"
+          : "无";
+    const group = itemGroups.find(([, keys]) =>
+      keys.includes(short.split(/[.\[]/)[0]),
+    )?.[0];
+    fields.push({
+      short,
+      zeroUnset:
+        short === "MythicalId" || short.endsWith(".TargetFilter.BuffId"),
+      path: "Data.value." + short,
+      group,
+      name,
+      help,
+      control,
+      type,
+      lookup,
+      readOnly,
+      widget: widgets[control],
+      scope,
+      from:
+        (ref ? "当前 Mod、游戏本体和 MDJX 快照。" : "") +
+        (targets[lookup] ??
+          (readOnly ? "当前记录的原始数据。" : "当前物品记录。")),
+      check: readOnly
+        ? "表单保留原值。"
+        : ref
+          ? "选择时核对引用。快照未收录的原值可以保留。"
+          : control === "integer"
+            ? "输入与保存时检查 32 位整数。"
+            : control === "decimal"
+              ? "输入与保存时检查有限数值。"
+              : control === "dice"
+                ? "非常见骰式只提示，允许保留。"
+                : "保存时检查已修改字段的类型。",
+      reset: readOnly
+        ? "可在源码查看原值。"
+        : control === "list"
+          ? "本次表单中可撤销最近一次删除。"
+          : control === "toggle"
+            ? "再次点击可切回。"
+            : "不自动填入缺失字段。格式错误时恢复上次有效值。",
+      evidence: "物品",
+    });
+  }
+  function group(key, title, help) {
+    row(key, title, help, "group", "object|null");
+  }
+  function text(key, title, help) {
+    group(key, title, help);
+    row(
+      key + ".InputText",
+      title,
+      help + " 本页只写当前 ES3，译文需另行同步。",
+      key === "ItemName" ? "text" : "textarea",
+      "string|null",
+    );
+    for (const [leaf, label] of [
+      ["TarKey", "翻译键"],
+      ["SheetKey", "文本表"],
+      ["Characteristic", "文本特征"],
+    ])
+      row(key + "." + leaf, label, "已有本地化信息会随原文保留。");
+  }
+  function refs(key, title, help, lookup) {
+    row(key, title, help, "list", "array", lookup);
+    row(key + "[]", title + "编号", help, "reference", "number", lookup);
+  }
+  text("ItemName", "物品名称", "在物品列表中识别这件物品。");
+  text("ItemDes", "物品描述", "描述物品的来历、外观或用途。");
+  text(
+    "ItemEffectDes",
+    "效果说明",
+    "这里只改说明文字，实际效果由具体配置决定。",
+  );
+  group(
+    "IconPathReference",
+    "物品图标",
+    "按当前资源类型选择图标。旧版路径单独保留。",
+  );
+  row(
+    "IconPathReference.ReferenceType",
+    "图标类型",
+    "决定查找哪个图标资源表。",
+  );
+  row(
+    "IconPathReference.Key",
+    "图标键",
+    "只写资源键，不复制图片。",
+    "reference",
+    "string|null",
+    "icon",
+  );
+  row("IconPath", "旧版图标路径", "与图标键分开存储。");
+  row("ItemId", "原始物品编号", "没有非空 UniqueKey 时通常使用此编号。");
+  row("UniqueKey", "唯一键", "更改这个键可能使背包、商店和掉落中的引用失效。");
+  row(
+    "ItemType",
+    "物品类别",
+    "道具、武器和装备使用不同配置。只改分类可能造成配置不匹配。",
+    "readonly",
+    "number",
+    "category",
+  );
+  row("Price", "价格", "物品记录里的基础价格。", "integer", "number");
+  row(
+    "ChargingCount",
+    "充能次数",
+    "物品的充能数量，需结合使用和耗尽规则。",
+    "integer",
+    "number",
+  );
+  row(
+    "AutoDestruct",
+    "自动销毁",
+    "是否启用物品的自动销毁标记。",
+    "toggle",
+    "boolean",
+  );
+  row(
+    "IsCantDisboard",
+    "禁止拆解",
+    "开启时标记为不可拆解。拆解内容仍保留。",
+    "toggle",
+    "boolean",
+  );
+  group("Disassemble", "拆解结果", "配置拆解所得的物品和零件。");
+  group("Disassemble.Items", "拆解产物", "按物品有效编号保存。");
+  row("Disassemble.Items.Type", "表类别", "保留当前记录的数据表标记。");
+  refs("Disassemble.Items.Ids", "产出物品", "选择拆解后得到的物品。", "item");
+  row(
+    "Disassemble.PartsCount",
+    "零件数量",
+    "拆解获得的零件数。",
+    "integer",
+    "number",
+  );
+  refs(
+    "BuffsLink",
+    "关联状态",
+    "引用状态记录，触发方式取决于效果配置。",
+    "buff",
+  );
+  refs("Terms", "关联术语", "用于说明的术语记录。", "term");
+  row(
+    "MythicalId",
+    "神话效果",
+    "神话标记对应 ItemAttrValue 中的 3。仅选择效果不会自动添加标记。",
+    "reference",
+    "number",
+    "myth",
+  );
+  row(
+    "IsBindCharacter",
+    "绑定角色",
+    "物品是否带有角色绑定标记。",
+    "toggle",
+    "boolean",
+  );
+  const eq = "EquipmentConfigData";
+  group(
+    eq,
+    "装备与武器配置",
+    "只显示文件中已有的属性。切换类别需要同时核对装备结构。",
+  );
+  for (const [key, label] of [
+    ["ShowConfirmEquipPopup", "装备前确认"],
+    ["EnableOverrideDesc", "使用自定义说明"],
+    ["DoubleWeapon", "双持标记"],
+    ["NeedReloadEffect", "启用装填效果"],
+  ])
+    row(
+      eq + "." + key,
+      label,
+      "控制当前装备的「" + label + "」设置。",
+      "toggle",
+      "boolean",
+    );
+  text(eq + ".ConfirmEquipDesc", "装备确认文字", "开启装备前确认时使用。");
+  text(eq + ".OverrideDesc", "装备效果说明", "启用自定义说明后使用。");
+  group(eq + ".Def", "防御配置", "装备的护甲与演出设置。");
+  row(
+    eq + ".Def.ArmorValue",
+    "护甲值",
+    "装备防御配置中的护甲数值。",
+    "integer",
+    "number",
+  );
+  for (const [key, label] of [
+    ["AttackCount", "攻击次数"],
+    ["ContinuousAttackCount", "连续攻击次数"],
+    ["RandomCount", "随机次数"],
+  ])
+    row(
+      eq + "." + key,
+      label,
+      "武器的" + label + "，需结合攻击方式核对。",
+      "integer",
+      "number",
+    );
+  for (const key of ["CheckSkill", "UniteCheckSkill"])
+    row(
+      eq + "." + key,
+      key === "CheckSkill" ? "检定技能" : "联合检定技能",
+      "按探索技能编号选择。",
+      "enum",
+      "number",
+      "explore",
+    );
+  group(eq + ".Damage", "武器伤害", "保留伤害类型和特殊效果。");
+  row(
+    eq + ".Damage.Value",
+    "伤害骰式",
+    "例如 1D4。非常见写法会提示。",
+    "dice",
+    "string|null",
+  );
+  row(
+    "ConfigData",
+    "使用效果",
+    "各条使用配置按原有位置编辑。外部可能引用效果序号。",
+    "list",
+    "array",
+  );
+  Object.assign(fields.at(-1), {
+    fixedOrder: true,
+    widget: "固定顺序列表",
+    reset: "保留每项的位置，只修改其内部字段。",
+  });
+  for (const [key, label] of [
+    ["ConfigData[]", "使用效果"],
+    ["ThrowConfigData", "投掷效果"],
+  ]) {
+    group(key, label, "保留原有目标和触发规则。");
+    row(
+      key + ".ExploreSkill",
+      "探索技能",
+      "按技能编号选择检定项目。",
+      "enum",
+      "number",
+      "explore",
+    );
+    row(
+      key + ".CanSelectDeathRole",
+      "允许选中死亡角色",
+      "是否允许选择已经死亡的目标。",
+      "toggle",
+      "boolean",
+    );
+    row(
+      key + ".EnableOverrideDesc",
+      "启用自定义说明",
+      "开启后使用当前效果的说明。",
+      "toggle",
+      "boolean",
+    );
+    text(
+      key + ".OverrideDesc",
+      label + "说明",
+      "需同时核对启用和忽略说明两个开关。",
+    );
+    row(
+      key + ".IgnoreInfoDesc",
+      "忽略说明",
+      "开启时不使用这条效果的说明。",
+      "toggle",
+      "boolean",
+    );
+    group(key + ".TargetFilter", "目标筛选", "已有筛选条件会保留。");
+    row(
+      key + ".TargetFilter.BuffId",
+      "筛选状态",
+      "按状态记录选择筛选目标。",
+      "reference",
+      "number",
+      "buff",
+    );
+    row(
+      key + ".TargetFilter.EnableBuffLayerFilter",
+      "启用状态层数筛选",
+      "启用后请核对状态编号。",
+      "toggle",
+      "boolean",
+    );
+  }
+  row(
+    "ThrowConfigData.CanThrowOnNoCharge",
+    "无充能时可投掷",
+    "投掷还需核对物品属性中的可投掷标记。",
+    "toggle",
+    "boolean",
+  );
+  row(
+    "ThrowConfigData.PlayThrowAnim",
+    "播放投掷动画",
+    "动画名沿用原始配置。",
+    "toggle",
+    "boolean",
+  );
+  for (const [key, label] of Object.entries({
+    ItemAttrValue: "物品属性标记",
+    DesignTag: "设计标签",
+    TagList: "标签列表",
+    ItemStaticAffixList: "固定词缀",
+    ItemDynamicAffixList: "动态词缀",
+    ReplaceChargingConfig: "替代充能配置",
+    GetItemOpts: "获得物品事件",
+    EndingOpts: "结束事件",
+    EditorSheetKey: "编辑器表键",
+    __type: "记录类型",
+  }))
+    row(key, label, label + "保留在原文件中，详细结构请查看源码。");
+  function keep(prefix, labels, help) {
+    for (const [key, name] of Object.entries(labels)) {
+      row(prefix + key, name, help);
+      fields.at(-1).secondary = true;
+    }
+  }
+  keep(
+    "",
+    formatFields,
+    "保留文件的版本和配置标记。编辑前先核对简化配置与完整记录的关系。",
+  );
+  const syncKeys = {
+    SyncVersion: "同步版本",
+    AutoNetworkSyncNetKey: "网络同步键",
+  };
+  for (const r of [...fields])
+    if (r.short.endsWith(".InputText"))
+      keep(
+        r.short.slice(0, -"InputText".length),
+        syncKeys,
+        "文本同步信息，保持与原记录一致。",
+      );
+  keep(
+    "Disassemble.Items.",
+    syncKeys,
+    "拆解产物的同步信息，保持与原记录一致。",
+  );
+  const checks = {
+    DiceCheckType: "骰子检定类型",
+    ResultCheckType: "结果检定类型",
+    TargetSelect: "目标选择方式",
+  };
+  keep(
+    eq + ".",
+    {
+      ...checks,
+      __type: "装备配置类型",
+      WeaponTypes: "武器类别",
+      AttackType: "攻击方式",
+      ReloadEffect: "装填效果",
+      InfoDatas: "装备触发效果",
+      Arrts: "属性与技能修正",
+      Skills: "装备技能",
+      EquipType: "装备类型",
+    },
+    "与当前装备或武器配置配套，表单保留原始结构。",
+  );
+  keep(
+    eq + ".Damage.",
+    {
+      DamageType: "伤害类型",
+      AttackType: "攻击类型",
+      AddAttrs: "附加属性",
+      CommonEffectId: "通用特效编号",
+      EffectShow: "特效展示",
+      EffectFlags: "效果标记",
+      AttributeDamageRole: "属性来源角色",
+      AttributeDamageValueMode: "属性取值方式",
+      AttributeDamageHeroAttribute: "伤害来源属性",
+      AttributeDamageExtraAttribute: "伤害来源附加属性",
+      AttributeDamageExploreSkill: "伤害来源技能",
+    },
+    "用于伤害计算或展示，具体取值依赖攻击配置。",
+  );
+  for (const [key, name] of Object.entries({
+    WithSuckBlood: "启用吸血",
+    UseCommonEffect: "使用通用特效",
+    IsDirectDeath: "直接死亡标记",
+    IsNotBlock: "不可格挡标记",
+    UseAttributeBasedDamage: "按属性计算伤害",
+  }))
+    row(
+      eq + ".Damage." + key,
+      name,
+      "切换当前武器伤害中的「" + name + "」设置，其他参数保留。",
+      "toggle",
+      "boolean",
+    );
+  for (const [key, name] of [
+    ["SuckBloodRatio", "吸血比例"],
+    ["AttributeDamageRatio", "属性伤害比例"],
+  ])
+    row(
+      eq + ".Damage." + key,
+      name,
+      "使用文件中的原始比例，不自动转换为百分数。",
+      "decimal",
+      "number",
+    );
+  row(
+    eq + ".Damage.DB_Bonus",
+    "伤害加值",
+    "武器伤害配置中的 DB 加值。",
+    "integer",
+    "number",
+  );
+  row(
+    eq + ".DifferentRondom",
+    "随机差异标记",
+    "与武器的随机次数一起核对。",
+    "toggle",
+    "boolean",
+  );
+  const effects = {
+    FxPath: "特效路径",
+    PointType: "特效挂点",
+    AudioClip: "音频配置",
+  };
+  keep(
+    eq + ".Def.",
+    { ...effects, FxPathReference: "防御特效引用", AudioName: "防御音频名" },
+    "影响防御表现，需配套资源。",
+  );
+  keep(
+    "ThrowConfigData.",
+    { ThrowAnimtorName: "投掷动画名", ThrowSpriteAnimName: "投掷序列帧动画" },
+    "投掷时使用的动画名称，尚未确认完整的动画候选范围。",
+  );
+  for (const prefix of ["ConfigData[].", "ThrowConfigData."]) {
+    keep(
+      prefix,
+      {
+        ...checks,
+        ...effects,
+        UseTag: "使用标签",
+        LimitType: "使用限制类型",
+        UsageCheck: "使用条件",
+        ConfigResultFuncs: "配置结果动作",
+        ResultFuncs: "检定结果动作",
+        AllowRestrictedOrdinaryTarget: "受限目标标记",
+      },
+      "属于当前效果的检定、执行或表现配置，依赖配套条件和动作。",
+    );
+    keep(
+      prefix + "TargetFilter.",
+      {
+        RoleFilter: "角色筛选条件",
+        Attribute: "筛选属性",
+        Skill: "筛选技能",
+        ExtraAttr: "筛选附加属性",
+        MaxMinType: "极值比较方式",
+        DistanceFilterType: "距离筛选类型",
+        BuffLayerMaxMinType: "状态层数比较方式",
+        FallbackRoleFilter: "备用角色筛选",
+      },
+      "限制效果的目标，需与同组筛选开关配合。",
+    );
+    for (const [key, name] of [
+      ["EnableMaxMinFilter", "启用极值筛选"],
+      ["EnableDistanceFilter", "启用距离筛选"],
+    ])
+      row(
+        prefix + "TargetFilter." + key,
+        name,
+        "选择目标时是否采用已有的筛选条件。",
+        "toggle",
+        "boolean",
+      );
+  }
+  keep(
+    "ConfigData[].",
+    { __type: "效果记录类型" },
+    "决定使用效果的结构，保留原类型。",
+  );
+  const rules = createSheetRules({ fields, types: itemTargets, enums });
+  const entryRule = (path) => rules.field(path + "[]");
+  return {
+    ...rules,
+    groupNames: itemGroups.map(([name]) => name),
+    entryRule,
+    newEntry(path, key, context) {
+      const r = rules.field(path);
+      if (r?.control !== "list" || r.fixedOrder) return;
+      return rules.select(entryRule(path), key, context)?.value;
+    },
+  };
+}

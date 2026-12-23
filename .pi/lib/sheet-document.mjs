@@ -1,0 +1,163 @@
+import {
+  es3ReadMode,
+  parseEs3,
+  parseCompatibleEs3,
+  quoteEs3String,
+} from "./es3.ts";
+import { int32 } from "./character-battle-fields.ts";
+import { modRecordKey } from "./mod-index.ts";
+export function checkSheetChanges(data, previous, rules) {
+  function visit(value, before, path) {
+    if (Object.is(value, before)) return;
+    const r = rules.field(path);
+    if (r && !r.readOnly) {
+      const shape = Array.isArray(value)
+        ? "array"
+        : value === null
+          ? "null"
+          : typeof value;
+      if (!r.type.split("|").includes(shape))
+        throw Error(r.name + "（" + path + "）的类型不正确。");
+      if (
+        shape === "number" &&
+        !(r.control === "decimal" ? Number.isFinite(value) : int32(value))
+      )
+        throw Error(r.name + "（" + path + "）的数值格式不正确。");
+    }
+    if (value && typeof value === "object")
+      for (const [key, child] of Object.entries(value))
+        visit(
+          child,
+          before?.[key],
+          Array.isArray(value) ? path + "[" + key + "]" : path + "." + key,
+        );
+  }
+  visit(data.Data.value, previous?.Data?.value, "Data.value");
+}
+
+// Patch values in their original spans. A moved object carries its own source
+// and scalar tokens, including unsafe integers and ES3-only literals.
+export function openSheet(source, identify, checkChanges) {
+  const dialect = es3ReadMode(source);
+  if (dialect === undefined)
+    throw Error("无法解析 ES3，请在源码中检查引号和括号。");
+  const spans = new WeakMap(),
+    properties = new WeakMap(),
+    originals = new WeakMap();
+  const seen = new Set(),
+    duplicates = new Set();
+  const data = parseEs3(
+    source,
+    undefined,
+    spans,
+    properties,
+    dialect,
+    undefined,
+    (_k, _p, _a, _b, _v, path) => {
+      const key = JSON.stringify(path);
+      if (seen.has(key)) duplicates.add(key);
+      seen.add(key);
+    },
+  );
+  const value = data?.Data?.value;
+  identify(value, data?.Data);
+  spans.set(data, [0, source.length]);
+  function remember(v, path) {
+    if (!v || typeof v !== "object") return;
+    originals.set(v, { values: { ...v }, path });
+    for (const [k, child] of Object.entries(v))
+      remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
+  }
+  remember(data, []);
+  const baseline = structuredClone(data);
+  function encode(v) {
+    if (v === null || typeof v !== "object")
+      return typeof v === "string" ? quoteEs3String(v) : JSON.stringify(v);
+    const old = originals.get(v),
+      array = Array.isArray(v);
+    if (!old)
+      return array
+        ? "[" + v.map((x) => encode(x)).join(", ") + "]"
+        : "{" +
+            Object.entries(v)
+              .map(([k, x]) => quoteEs3String(k) + ": " + encode(x))
+              .join(", ") +
+            "}";
+    const fields = properties.get(v);
+    const edits = [];
+    const additions = [];
+    for (const [k, x] of Object.entries(v)) {
+      const span = fields.get(k);
+      if (!span) {
+        if (!array) additions.push(quoteEs3String(k) + ": " + encode(x));
+        continue;
+      }
+      const [start, end] = span;
+      const token = source.slice(start, end);
+      if (Object.is(x, old.values[k]) && (x === null || typeof x !== "object"))
+        continue;
+      const next = encode(x);
+      if (next === token) continue;
+      if (!array && duplicates.has(JSON.stringify([...old.path, k])))
+        throw Error("重复字段 " + k + "，请改用源码。");
+      edits.push([start, end, next]);
+    }
+    if (array && v.length !== fields.size) {
+      return (
+        "[" +
+        v
+          .map((x, i) => {
+            const span = fields.get(String(i));
+            if (
+              span &&
+              Object.is(x, old.values[i]) &&
+              (x === null || typeof x !== "object")
+            )
+              return source.slice(span[0], span[1]);
+            return encode(x);
+          })
+          .join(", ") +
+        "]"
+      );
+    }
+    const [start, end] = spans.get(v);
+    if (additions.length)
+      edits.push([
+        end - 1,
+        end - 1,
+        (fields.size ? ", " : "") + additions.join(", "),
+      ]);
+    let result = "",
+      cursor = start;
+    for (const [a, b, text] of edits.sort((a, b) => a[0] - b[0])) {
+      result += source.slice(cursor, a) + text;
+      cursor = b;
+    }
+    return result + source.slice(cursor, end);
+  }
+  return {
+    data,
+    encode: () => {
+      checkChanges(data, baseline);
+      return encode(data);
+    },
+  };
+}
+export function matchSheetRecord(types, kind, key, text) {
+  const row = parseCompatibleEs3(text)?.Data?.value;
+  if (!row) return;
+  const table = types[kind]?.page;
+  if (
+    !table ||
+    modRecordKey(table, row) !== key ||
+    (["skill", "battle", "magic"].includes(kind) && (row.IsCover || key <= 0))
+  )
+    return;
+  const name =
+    row.CharacterName?.InputText ??
+    row.Name?.InputText ??
+    row.ItemName?.InputText ??
+    row.Localization_Name?.InputText ??
+    row.Speaker;
+  return typeof name === "string" && name ? name : String(key);
+}

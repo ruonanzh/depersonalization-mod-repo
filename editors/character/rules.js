@@ -286,12 +286,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
-
-
-let rules;
-// Only check changed, known fields. Old versions and unrecognized fields survive.
-function checkCharacterChanges(data, previous) {
-  rules ??= createCharacterBook();
+function checkSheetChanges(data, previous, rules) {
   function visit(value, before, path) {
     if (Object.is(value, before)) return;
     const r = rules.field(path);
@@ -322,7 +317,7 @@ function checkCharacterChanges(data, previous) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-function openCharacter(source) {
+function openSheet(source, identify, checkChanges) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -345,11 +340,7 @@ function openCharacter(source) {
     },
   );
   const value = data?.Data?.value;
-  if (
-    !Number.isInteger(value?.CharacterId) ||
-    (value.__type && !/^MOD\.CharacterData(?:,|$)/.test(value.__type))
-  )
-    throw Error("未识别人物记录，请核对 Data.value 和 CharacterId。");
+  identify(value, data?.Data);
   spans.set(data, [0, source.length]);
   function remember(v, path) {
     if (!v || typeof v !== "object") return;
@@ -427,16 +418,15 @@ function openCharacter(source) {
   return {
     data,
     encode: () => {
-      checkCharacterChanges(data, baseline);
+      checkChanges(data, baseline);
       return encode(data);
     },
   };
 }
-
-function matchRecord(kind, key, text) {
+function matchSheetRecord(types, kind, key, text) {
   const row = parseCompatibleEs3(text)?.Data?.value;
   if (!row) return;
-  const table = (rules ??= createCharacterBook()).types[kind]?.page;
+  const table = types[kind]?.page;
   if (
     !table ||
     modRecordKey(table, row) !== key ||
@@ -451,6 +441,245 @@ function matchRecord(kind, key, text) {
     row.Speaker;
   return typeof name === "string" && name ? name : String(key);
 }
+
+
+const fieldColumns = {
+  path: "原始字段名",
+  name: "中文显示名",
+  help: "用途解释",
+  widget: "推荐控件",
+  scope: "引用范围",
+  from: "候选值来源",
+  check: "校验规则与时机",
+  reset: "默认值与恢复",
+};
+function createSheetRules({
+  fields,
+  types,
+  enums,
+  resolvers = {},
+  disabled,
+}) {
+  const game = "游戏本体";
+  const paths = new Map(fields.map((r) => [r.short, r]));
+  function field(path) {
+    return paths.get(
+      path.replace(/^Data\.value\./, "").replace(/\[\d+\]/g, "[]"),
+    );
+  }
+  function kindFor(lookup, owner = {}) {
+    const variant = types[lookup]?.variants?.[owner.ReferenceType];
+    if (variant && Object.hasOwn(types, variant)) return variant;
+    if (Object.hasOwn(resolvers, lookup)) return resolvers[lookup].kind(owner);
+
+    if (Object.hasOwn(types, lookup)) return lookup;
+  }
+  function target(r, owner) {
+    const kind = kindFor(r.lookup, owner);
+    if (kind) return { kind, ...types[kind] };
+  }
+  function locked(r, owner = {}) {
+    if (r.readOnly) return true;
+    if (Object.hasOwn(resolvers, r.lookup)) return !kindFor(r.lookup, owner);
+    if (disabled?.(r, owner)) return true;
+    const resource = target(r, owner)?.resource;
+    return (
+      !!resource &&
+      r.control === "reference" &&
+      ![0, resource].includes(owner.ReferenceType)
+    );
+  }
+
+  // Inputs are projected by the shared snapshot reader and the current Mod adapter.
+  // Preserve every origin for navigation. Only the bare key is stored in ES3.
+  function candidates(snapshot, local = {}) {
+    const sources = { base: "游戏本体", MDJX: "MDJX", Mod: "当前 Mod" };
+    const byKind = new Map(),
+      choices = new Map();
+    const matches = (kind, key) => byKind.get(kind)?.get(key) ?? [];
+    for (const [kind, definition] of Object.entries(types)) {
+      const order =
+        kind === "clue"
+          ? ["Mod"]
+          : kind === "person"
+            ? ["base", "MDJX", "Mod"]
+            : definition.resource
+              ? ["Mod", "MDJX", "base"]
+              : ["Mod", "base", "MDJX"];
+      const map = new Map();
+      byKind.set(kind, map);
+      for (const source of order) {
+        const values = source === "Mod" ? local : snapshot[source].values;
+        for (const [key, name, itemType] of values[kind] ?? []) {
+          if (!map.has(key)) map.set(key, []);
+          const category = ["", "道具", "武器", "装备"][itemType];
+          const title =
+            (category ? category + " · " : "") +
+            (name || (typeof key === "number" ? "未命名" : definition.label));
+          map.get(key).push({
+            ...definition,
+            key,
+            title,
+            itemType,
+            source,
+            label: sources[source],
+            kind,
+          });
+        }
+      }
+      choices.set(
+        kind,
+        Array.from(map, ([key, hits]) => [
+          key,
+          hits[0].title,
+          [...new Set(hits.map((h) => h.label))].join(" / "),
+        ]),
+      );
+    }
+    function options(lookup, character = {}, owner = {}, path = "") {
+      if (resolvers[lookup]?.choices)
+        return resolvers[lookup].choices(character, matches);
+      if (Object.hasOwn(enums, lookup))
+        return Object.entries(enums[lookup]).map(([key, name]) => [
+          Number(key),
+          name,
+          game,
+        ]);
+      const kind = kindFor(lookup, owner),
+        rows = choices.get(kind) ?? [];
+      if (field(path)?.zeroUnset)
+        return [[0, "未指定", "默认"], ...rows.filter(([id]) => id !== 0)];
+      if (kind === "item" && /Weapon|Equipment/.test(path)) {
+        const preferred = path.includes("Weapon") ? 2 : 3;
+        const rank = ([id]) =>
+          Number(matches(kind, id)[0]?.itemType === preferred);
+        return rows.toSorted((a, b) => rank(b) - rank(a));
+      }
+      return rows;
+    }
+    return { matches, options };
+  }
+
+  // A malformed draft cannot replace a committed row. Missing evidence only warns.
+  function validate(r, raw, previous, { catalog, owner, character } = {}) {
+    const error = (message) => ({ level: "error", message, value: previous });
+    if (!r || locked(r, owner) || ["group", "list"].includes(r.control))
+      return error("此处保留原值。");
+    const text = String(raw ?? "");
+    let value = raw;
+    if (r.control === "decimal") {
+      if (
+        !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ||
+        !Number.isFinite(Number(text))
+      )
+        return error("请填有限数值。");
+      value = Number(text);
+    } else if (r.type === "number") {
+      if (!/^[+-]?\d+$/.test(text) || !int32(Number(text)))
+        return error("请填 32 位整数（−2147483648 至 2147483647）。");
+      value = Number(text);
+    } else if (r.type === "boolean") {
+      if (typeof raw !== "boolean") return error("请使用开关。");
+    } else if (r.type.includes("string")) {
+      value =
+        !text && previous === null && r.type.includes("null") ? null : text;
+    }
+    const warn = (message) => ({ level: "warning", value, message });
+    if (r.control === "dice" && text && !validBattleDice(text))
+      return warn("超出常见骰式，建议核对。");
+    if (r.control === "enum" && !Object.hasOwn(enums[r.lookup], value))
+      return warn("未收录的枚举值，原值可保留。");
+    if (r.control === "reference" && catalog) {
+      if (r.zeroUnset && value === 0)
+        return { level: "ok", value, message: "" };
+      const kind = kindFor(r.lookup, owner);
+      const hits = catalog.matches(kind, value);
+      if (!hits.length)
+        return warn(
+          !text ? "未指定，可保留空值。" : "当前范围内未找到，值可保留并保存。",
+        );
+      const resolver = resolvers[r.lookup];
+      if (
+        resolver?.choices &&
+        !catalog
+          .options(r.lookup, character)
+          .some(([key]) => key === resolver.choiceKey(kind, value))
+      )
+        return warn(resolver.missing);
+      if (hits.length > 1)
+        return warn("多个来源使用同一键，保存只写键值。请查看各来源。");
+      if (hits[0].source === "MDJX")
+        return warn("来自 MDJX，请确认玩家拥有此 DLC。");
+    }
+    return { level: "ok", value, message: "" };
+  }
+  function select(r, key, { owner = {}, character, catalog }) {
+    if (
+      !r ||
+      locked(r, owner) ||
+      key === "" ||
+      !["enum", "reference"].includes(r.control)
+    )
+      return;
+    const option = catalog
+      .options(r.lookup, character, owner, r.short)
+      .find(([value]) => String(value) === key);
+    if (!option) return;
+    if (resolvers[r.lookup]?.select) return resolvers[r.lookup].select(option);
+    const result = validate(r, option[0], undefined, {
+      owner,
+      character,
+      catalog,
+    });
+    if (result.level === "error") return;
+    const resource = target(r, owner)?.resource;
+    if (resource && owner.ReferenceType === 0)
+      return { value: result.value, patch: { ReferenceType: resource } };
+    return { value: result.value };
+  }
+  return {
+    resolvers,
+    columns: fieldColumns,
+    fields,
+    types,
+    enums,
+    field,
+    locked,
+    target,
+    candidates,
+    validate,
+    select,
+  };
+}
+
+
+
+let rules;
+function checkCharacterChanges(data, previous) {
+  checkSheetChanges(data, previous, (rules ??= createCharacterBook()));
+}
+function openCharacter(source) {
+  return openSheet(
+    source,
+    (value) => {
+      if (
+        !Number.isInteger(value?.CharacterId) ||
+        (value.__type && !/^MOD\.CharacterData(?:,|$)/.test(value.__type))
+      )
+        throw Error("未识别人物记录，请核对 Data.value 和 CharacterId。");
+    },
+    checkCharacterChanges,
+  );
+}
+function matchRecord(kind, key, text) {
+  return matchSheetRecord(
+    (rules ??= createCharacterBook()).types,
+    kind,
+    key,
+    text,
+  );
+}
+
 
 
 
@@ -813,16 +1042,6 @@ Data.value.PresetData.BasicConfig.BasicRandomConfig.PositiveProfiles[] 0 1 numbe
 
 // One rule per semantic field. Keep occurrences separate even where a preset repeats a full record.
 function createCharacterBook(explore = {}) {
-  const columns = {
-    path: "原始字段名",
-    name: "中文显示名",
-    help: "用途解释",
-    widget: "推荐控件",
-    scope: "引用范围",
-    from: "候选值来源",
-    check: "校验规则与时机",
-    reset: "默认值与恢复",
-  };
   const types = {
     item: { page: "Item", label: "物品" },
     career: { page: "Career", label: "职业" },
@@ -1635,202 +1854,56 @@ function createCharacterBook(explore = {}) {
   const fields = characterPaths
     .split("\n")
     .map((line) => describe(line.split(" ")));
-  const paths = new Map(fields.map((r) => [r.short, r]));
-  function field(path) {
-    return paths.get(
-      path.replace(/^Data\.value\./, "").replace(/\[\d+\]/g, "[]"),
-    );
-  }
-  function kindFor(lookup, owner = {}) {
-    if (lookup === "own") {
-      if (owner.IsItemUsage || owner.IsThrowItem) return;
-      return owner.IsMagic ? "magic" : owner.IsMonster ? "skill" : "battle";
-    }
-    if (lookup === "preferIds")
-      return owner.Type === 5
-        ? "item"
-        : owner.Type === 6
-          ? "person"
-          : undefined;
-    if (Object.hasOwn(types, lookup)) return lookup;
-  }
-  function target(r, owner) {
-    const kind = kindFor(r.lookup, owner);
-    if (kind) return { kind, ...types[kind] };
-  }
-  function locked(r, owner = {}) {
-    if (r.readOnly) return true;
-    if (r.lookup === "own" || r.lookup === "preferIds")
-      return !kindFor(r.lookup, owner);
-    if (/PreferData\.Buff/.test(r.short)) return owner.Type !== 7;
-    const resource = types[r.lookup]?.resource;
-    return (
-      !!resource &&
-      r.control === "reference" &&
-      ![0, resource].includes(owner.ReferenceType)
-    );
-  }
-
-  // Inputs are projected by the shared snapshot reader and the current Mod adapter.
-  // Preserve every origin for navigation. Only the bare key is stored in ES3.
-  function candidates(snapshot, local = {}) {
-    const sources = { base: "游戏本体", MDJX: "MDJX", Mod: "当前 Mod" };
-    const byKind = new Map(),
-      choices = new Map();
-    const matches = (kind, key) => byKind.get(kind)?.get(key) ?? [];
-    for (const [kind, definition] of Object.entries(types)) {
-      const order =
-        kind === "clue"
-          ? ["Mod"]
-          : kind === "person"
-            ? ["base", "MDJX", "Mod"]
-            : definition.resource
-              ? ["Mod", "MDJX", "base"]
-              : ["Mod", "base", "MDJX"];
-      const map = new Map();
-      byKind.set(kind, map);
-      for (const source of order) {
-        const values = source === "Mod" ? local : snapshot[source].values;
-        for (const [key, name, itemType] of values[kind] ?? []) {
-          if (!map.has(key)) map.set(key, []);
-          const category = ["", "道具", "武器", "装备"][itemType];
-          const title =
-            (category ? category + " · " : "") +
-            (name || (typeof key === "number" ? "未命名" : definition.label));
-          map.get(key).push({
-            ...definition,
-            key,
-            title,
-            itemType,
-            source,
-            label: sources[source],
-            kind,
-          });
-        }
-      }
-      choices.set(
-        kind,
-        Array.from(map, ([key, hits]) => [
-          key,
-          hits[0].title,
-          [...new Set(hits.map((h) => h.label))].join(" / "),
-        ]),
-      );
-    }
-    function options(lookup, character = {}, owner = {}, path = "") {
-      if (lookup === "own")
-        return Object.entries(slots).flatMap(([kind, slot]) => {
-          const ids = character[slot]?.Ids;
-          if (!Array.isArray(ids)) return [];
-          return [...new Set(ids)].flatMap((id) => {
-            const hit = matches(kind, id)[0];
-            return hit ? [[kind + ":" + id, hit.title, hit.label]] : [];
-          });
-        });
-      if (Object.hasOwn(enums, lookup))
-        return Object.entries(enums[lookup]).map(([key, name]) => [
-          Number(key),
-          name,
-          game,
-        ]);
-      const kind = kindFor(lookup, owner),
-        rows = choices.get(kind) ?? [];
-      if (kind === "item" && /Weapon|Equipment/.test(path)) {
-        const preferred = path.includes("Weapon") ? 2 : 3;
-        const rank = ([id]) =>
-          Number(matches(kind, id)[0]?.itemType === preferred);
-        return rows.toSorted((a, b) => rank(b) - rank(a));
-      }
-      return rows;
-    }
-    return { matches, options };
-  }
-
-  // A malformed draft cannot replace a committed row. Missing evidence only warns.
-  function validate(r, raw, previous, { catalog, owner, character } = {}) {
-    const error = (message) => ({ level: "error", message, value: previous });
-    if (!r || locked(r, owner) || ["group", "list"].includes(r.control))
-      return error("此处保留原值。");
-    const text = String(raw ?? "");
-    let value = raw;
-    if (r.control === "decimal") {
-      if (
-        !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ||
-        !Number.isFinite(Number(text))
-      )
-        return error("请填有限数值。");
-      value = Number(text);
-    } else if (r.type === "number") {
-      if (!/^[+-]?\d+$/.test(text) || !int32(Number(text)))
-        return error("请填 32 位整数（−2147483648 至 2147483647）。");
-      value = Number(text);
-    } else if (r.type === "boolean") {
-      if (typeof raw !== "boolean") return error("请使用开关。");
-    } else if (r.type.includes("string")) {
-      value =
-        !text && previous === null && r.type.includes("null") ? null : text;
-    }
-    const warn = (message) => ({ level: "warning", value, message });
-    if (r.control === "dice" && text && !validBattleDice(text))
-      return warn("超出常见骰式，建议核对。");
-    if (r.control === "enum" && !Object.hasOwn(enums[r.lookup], value))
-      return warn("未收录的枚举值，原值可保留。");
-    if (r.control === "reference" && catalog) {
-      const kind = kindFor(r.lookup, owner);
-      const hits = catalog.matches(kind, value);
-      if (!hits.length)
-        return warn(
-          !text ? "未指定，可保留空值。" : "当前范围内未找到，值可保留并保存。",
-        );
-      if (
-        r.lookup === "own" &&
-        !catalog
-          .options("own", character)
-          .some(([key]) => key === kind + ":" + value)
-      )
-        return warn("本角色未配置此招式，请核对技能列表。");
-      if (hits.length > 1)
-        return warn("多个来源使用同一键，保存只写键值。请查看各来源。");
-      if (hits[0].source === "MDJX")
-        return warn("来自 MDJX，请确认玩家拥有此 DLC。");
-    }
-    return { level: "ok", value, message: "" };
-  }
-  function select(r, key, { owner = {}, character, catalog }) {
-    if (
-      !r ||
-      locked(r, owner) ||
-      key === "" ||
-      !["enum", "reference"].includes(r.control)
-    )
-      return;
-    const option = catalog
-      .options(r.lookup, character, owner)
-      .find(([value]) => String(value) === key);
-    if (!option) return;
-    if (r.lookup === "own") {
-      const [kind, id] = option[0].split(":");
-      if (!int32(Number(id))) return;
-      return {
-        value: Number(id),
-        patch: {
-          Name: option[1],
-          IsMonster: kind === "skill",
-          IsMagic: kind === "magic",
+  const rules = createSheetRules({
+    fields,
+    types,
+    enums,
+    disabled: (r, owner) =>
+      /PreferData\.Buff/.test(r.short) && owner.Type !== 7,
+    resolvers: {
+      own: {
+        kind(owner) {
+          if (owner.IsItemUsage || owner.IsThrowItem) return;
+          return owner.IsMagic ? "magic" : owner.IsMonster ? "skill" : "battle";
         },
-      };
-    }
-    const result = validate(r, option[0], undefined, {
-      owner,
-      character,
-      catalog,
-    });
-    if (result.level === "error") return;
-    const resource = types[r.lookup]?.resource;
-    if (resource && owner.ReferenceType === 0)
-      return { value: result.value, patch: { ReferenceType: resource } };
-    return { value: result.value };
-  }
+        choices(character, matches) {
+          return Object.entries(slots).flatMap(([kind, slot]) => {
+            const ids = character[slot]?.Ids;
+            if (!Array.isArray(ids)) return [];
+            return [...new Set(ids)].flatMap((id) => {
+              const hit = matches(kind, id)[0];
+              return hit ? [[kind + ":" + id, hit.title, hit.label]] : [];
+            });
+          });
+        },
+        select(option) {
+          const [kind, id] = option[0].split(":");
+          if (!int32(Number(id))) return;
+          return {
+            value: Number(id),
+            patch: {
+              Name: option[1],
+              IsMonster: kind === "skill",
+              IsMagic: kind === "magic",
+            },
+          };
+        },
+        choiceKey: (kind, value) => kind + ":" + value,
+        missing: "本角色未配置此招式，请核对技能列表。",
+        empty: "请先在「技能与状态」添加可用的战技或法术。",
+      },
+      preferIds: {
+        kind(owner) {
+          return owner.Type === 5
+            ? "item"
+            : owner.Type === 6
+              ? "person"
+              : undefined;
+        },
+      },
+    },
+  });
+  const { field, locked, select } = rules;
   function entryRule(path) {
     const suffix =
       {
@@ -1864,21 +1937,7 @@ function createCharacterBook(explore = {}) {
       };
     return hit.value;
   }
-  return {
-    entryRule,
-    newEntry,
-    columns,
-    fields,
-    groupNames,
-    enums,
-    types,
-    field,
-    target,
-    locked,
-    candidates,
-    validate,
-    select,
-  };
+  return { ...rules, groupNames, entryRule, newEntry };
 }
 
 
@@ -2085,6 +2144,17 @@ async function scanMod(
   return idx;
 }
 
+function gameTypeName(tag         )                     {
+  if (typeof tag !== "string") return undefined;
+  const comma = tag.indexOf(",");
+  if (comma <= 0) return undefined;
+  const assembly = tag.slice(comma + 1).trim();
+  if (assembly === "Assembly-CSharp" || assembly === "Project.Scripts.Runtime")
+    return tag.slice(0, comma).trim();
+}
+function isGameType(tag         , type        )          {
+  return gameTypeName(tag) === type;
+}
 const legacyResourceLists = {"1":"BgmResUnitDatas","2":"SoundResUnitDatas","1001":"HeadIconResUnitDatas","1002":"CGResUnitDatas","1003":"CloseUpResUnitDatas","1004":"ItemIconResUnitDaras","1005":"MythologicalResUnitDatas","1006":"SkillIconResUnitDatas","1007":"BuffIconResUnitDatas","1008":"MagicIconResUnitDatas","1009":"ModuleCoverResUnitDatas","1010":"RelationSkillIconDatas","1011":"CharaSprUnitDatas","1012":"MeshMapNodeIconResUnitDatas","1013":"TextModSceneDatas","1014":"ExploreSkillDatas","1015":"LogoDatas","1016":"OptionTipDatas","1017":"GameAchievementDatas","1018":"RoleModelAnimDatas","1019":"ShopRoleTextureDatas","1020":"MapBgDatas","1021":"SceneTextureDatas","1022":"ScenePreviewDatas","1023":"ExtraAndEffectDatas","10002":"RoleModelUnitDatas"};
 function object(value         )                        {
   return value && typeof value === "object" && !Array.isArray(value) ? value              : undefined;

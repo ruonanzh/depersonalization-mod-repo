@@ -59,11 +59,9 @@ async function bundle(contents, platform) {
 }
 let browser;
 try {
-  cpSync(
-    path.join(repo, "editors/character"),
-    path.join(cwd, "editors/character"),
-    { recursive: true },
-  );
+  cpSync(path.join(repo, "editors"), path.join(cwd, "editors"), {
+    recursive: true,
+  });
   mkdirSync(path.dirname(filePath), { recursive: true });
   mkdirSync(path.dirname(target), { recursive: true });
   const original = load(
@@ -121,6 +119,16 @@ try {
   assert.ok(editor, "not discovered");
   assert.ok(tools.findEditorTool(cwd, editor.key, filePath));
   assert.equal(tools.findEditorTool(cwd, editor.key, target), undefined);
+  const silver = path.join(mod, game, "Item/906001.txt");
+  const silverRaw = load(
+    path.join(repo, "reference/old_tailor_shop", game, "Item/906001.txt"),
+  );
+  writeFileSync(silver, silverRaw);
+  const itemEditor = tools
+    .loadEditorTools(cwd, silver)
+    .find((t) => t.id === "item");
+  assert.ok(itemEditor, "item editor not discovered");
+  assert.equal(tools.findEditorTool(cwd, itemEditor.key, filePath), undefined);
   Object.assign(shims, {
     "@/i18n": "export const useI18n=()=>({t:k=>k,language:'zh'})",
     "@/hooks/useTheme": "export const useTheme=()=>({isDark:false})",
@@ -133,51 +141,121 @@ try {
     "@/hooks/useSendPromptToOwner":
       "export const useSendPromptToOwner=()=>()=>{}",
   });
-  const ui = await bundle(
-    'import {createRoot} from "react-dom/client";import {EditorHost} from "./src/renderer/components/EditorHost";window.piBridge={createEditorFrame:async()=>"/editor/index.html",releaseEditorFrame:async()=>{}};createRoot(document.body).render(<EditorHost {...' +
-      JSON.stringify({ editor, cwd, filePath }) +
-      "} onDirty={d=>window.dirty=d} onOpenFile={async p=>{if(window.dirty){window.cancelled=p;return false}window.opened=p;return true}}/>);",
-    "browser",
-  );
   browser = await chromium.launch({ channel: "chrome", headless: true });
-  const page = await browser.newPage();
-  page.setDefaultTimeout(4000);
   const errors = [];
-  page.on("pageerror", (e) => {
-    errors.push(e.message);
-    console.error(e.message);
-  });
-  await page.exposeFunction("rpc", async (k, p) => {
-    try {
-      return { result: await files[k.split(".")[1]](p) };
-    } catch (e) {
-      return { failure: e.message, code: e.code };
-    }
-  });
-  await page.route("http://localhost/**", (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/")
-      return route.fulfill({
-        contentType: "text/html",
-        body: "<style>html,body{height:100%;margin:0}</style><body></body>",
-      });
-    const asset = tools.resolveEditorAssetPath(
-      editor.dir,
-      url.pathname.slice(8),
+  async function openEditor(editor, filePath) {
+    const ui = await bundle(
+      'import {createRoot} from "react-dom/client";import {EditorHost} from "./src/renderer/components/EditorHost";window.piBridge={createEditorFrame:async()=>"/editor/index.html",releaseEditorFrame:async()=>{}};createRoot(document.body).render(<EditorHost {...' +
+        JSON.stringify({ editor, cwd, filePath }) +
+        "} onDirty={d=>window.dirty=d} onOpenFile={async p=>{if(window.dirty){window.cancelled=p;return false}window.opened=p;return true}}/>);",
+      "browser",
     );
-    if (!asset) return route.abort();
-    return route.fulfill({
-      path: asset,
-      headers: {
-        "Content-Security-Policy": tools.EDITOR_CSP.replaceAll(
-          "app:",
-          "http://localhost",
-        ),
-      },
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    page.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.error(e.message);
     });
-  });
-  await page.goto("http://localhost/");
-  await page.addScriptTag({ content: ui });
+    await page.exposeFunction("rpc", async (k, p) => {
+      try {
+        return { result: await files[k.split(".")[1]](p) };
+      } catch (e) {
+        return { failure: e.message, code: e.code };
+      }
+    });
+    await page.route("http://localhost/**", (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/")
+        return route.fulfill({
+          contentType: "text/html",
+          body: "<style>html,body{height:100%;margin:0}</style><body></body>",
+        });
+      const asset = tools.resolveEditorAssetPath(
+        editor.dir,
+        url.pathname.slice(8),
+      );
+      if (!asset) return route.abort();
+      return route.fulfill({
+        path: asset,
+        headers: {
+          "Content-Security-Policy": tools.EDITOR_CSP.replaceAll(
+            "app:",
+            "http://localhost",
+          ),
+        },
+      });
+    });
+    await page.goto("http://localhost/");
+    await page.addScriptTag({ content: ui });
+    return page;
+  }
+  const items = await openEditor(itemEditor, silver);
+  const frame = items.frameLocator("iframe"),
+    at = (key) => frame.locator('[data-path="' + key + '"]');
+  const press = (name) =>
+    frame.getByRole("button", { name, exact: true }).first().click();
+  const price = at("Price").locator("input");
+  await frame
+    .getByText(/有效编号.*906001/)
+    .first()
+    .waitFor();
+  await price.fill("31");
+  await price.press("Enter");
+  await price.fill("31.9");
+  await price.press("Tab");
+  assert.equal(await price.inputValue(), "31");
+  await at("ItemName.InputText").locator("input").fill("新银顶针");
+  await press("拆解与关联");
+  const ids = at("Disassemble.Items.Ids");
+  await ids.getByText("＋ 添加", { exact: true }).click();
+  const search = ids.locator('input[type="search"]');
+  await search.fill("盐灯");
+  await search.press("Enter");
+  await ids.getByText("删除", { exact: true }).click();
+  await ids.getByText("撤销删除", { exact: true }).click();
+  await press("保存");
+  await items.waitForFunction(() => window.dirty === false);
+  const savedItem = load(silver);
+  assert.equal(
+    savedItem,
+    silverRaw
+      .replace('"Price": 0', '"Price": 31')
+      .replace("银顶针", "新银顶针")
+      .replace('"Ids": []', '"Ids": [' + itemEffectiveId(item) + "]"),
+  );
+  await ids.locator('[data-link="item"]').click();
+  await items.waitForFunction(() => window.opened);
+  assert.equal(
+    path.resolve(await items.evaluate(() => window.opened)),
+    itemPath,
+  );
+  await press("源码");
+  const code = frame.getByLabel("ES3 源码");
+  await code.fill(savedItem.replace('"Price": 31', '"Price": 1.1'));
+  await press("保存");
+  assert.match(await frame.locator("#status").innerText(), /Price/);
+  assert.equal(load(silver), savedItem);
+  await code.fill(savedItem);
+  await press("可视化");
+  await items.setViewportSize({ width: 390, height: 840 });
+  await price.waitFor();
+  assert.ok(
+    await frame.locator("body").evaluate((b) => b.scrollWidth <= b.clientWidth),
+  );
+  await price.fill("45");
+  writeFileSync(silver, silverRaw);
+  await press("保存");
+  await frame
+    .getByText(/磁盘.*修改/)
+    .first()
+    .waitFor();
+  assert.equal(await price.inputValue(), "45");
+  assert.equal(load(silver), silverRaw);
+  await items.close();
+  console.log(
+    "PASS item editor, ES3, effective IDs, candidate navigation, conflict",
+  );
+  const page = await openEditor(editor, filePath);
   const f = page.frameLocator("iframe"),
     strength = f.getByLabel("力量", { exact: true });
   const click = (name) =>

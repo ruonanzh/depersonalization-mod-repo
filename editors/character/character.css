@@ -1,5 +1,9 @@
-body[data-page="Charator"] .layout:has(.dictionary) {
+.layout:has(.dictionary) {
   grid-template-columns: minmax(0, 1fr);
+}
+.chapter pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .layout:has(.dictionary) aside {
   display: none;

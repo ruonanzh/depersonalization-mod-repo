@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>物品与装备</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="character.css" />
+    <link rel="stylesheet" href="host.css" />
+  </head>
+  <body>
+    <header>
+      <strong>物品与装备</strong><span id="filename"></span>
+      <nav>
+        <button id="form">可视化</button><button id="code">源码</button>
+        <button id="reload">重新读取</button
+        ><button id="save" class="primary" disabled>保存</button>
+      </nav>
+      <div id="status" role="status">等待读取文件…</div>
+    </header>
+    <section id="resolve" hidden></section>
+    <details id="add-local" hidden>
+      <summary>添加当前 Mod 候选</summary>
+      <p>
+        选择记录类别，输入对应数据表下的文件名。只读取当前
+        Mod，手动添加的候选保留到重新读取为止。
+      </p>
+      <select id="table" aria-label="目标类别"></select>
+      <input
+        id="stem"
+        aria-label="文件名或模块目录"
+        placeholder="文件名或模块目录"
+      />
+      <button id="lookup">读取候选</button>
+    </details>
+    <div id="mod-index" hidden>
+      <button id="refresh">刷新当前 Mod 候选</button>
+      <select id="module" aria-label="线索所属模块" hidden></select>
+      <small id="coverage"></small>
+    </div>
+    <main></main>
+    <script src="catalog.js"></script>
+    <script src="uuid-md5.js"></script>
+    <script src="rules.js"></script>
+    <script src="definition.js"></script>
+    <script src="host.js"></script>
+    <script src="references.js"></script>
+    <script src="controls.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

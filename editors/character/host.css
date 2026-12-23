@@ -9,6 +9,21 @@
 #mod-index[hidden] {
   display: none;
 }
+#profile {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--teal);
+  background: #edf5f1;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#profile h2 {
+  margin: 0;
+}
+#profile small {
+  font-variant-numeric: tabular-nums;
+  color: var(--teal);
+}
 button[data-link] {
   overflow-wrap: anywhere;
   max-width: 100%;

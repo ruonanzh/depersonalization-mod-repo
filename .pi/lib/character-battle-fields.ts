@@ -13,16 +13,24 @@ export function battleFieldValue(row: Record<string, unknown>, key: string): str
   return Number.isInteger(value) ? String(value) : undefined;
 }
 
+export function validBattleDice(value: string) {
+  return value.length <= 128 && /^-?\d+(?:D[1-9]\d*)?(?:\+-?\d+(?:D[1-9]\d*)?)*$/i.test(value)
+    && !!value.match(/\d+/g)?.every(n => Number(n) <= 2147483647);
+}
+
+export function int32(value: number) {
+  return Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+}
+
 export function battleFieldLiteral(key: string, value: string) {
   if (key === "CanControlInBattle") {
     if (value === "true" || value === "false") return value;
   } else if (key === "DB_Extra") {
     if (!value) return "null";
-    if (value.length <= 128 && /^-?\d+(?:D[1-9]\d*)?(?:\+-?\d+(?:D[1-9]\d*)?)*$/i.test(value)
-        && value.match(/\d+/g)?.every(n => Number(n) <= 2147483647)) return JSON.stringify(value);
+    if (validBattleDice(value)) return JSON.stringify(value);
   } else if (battleFieldKeys.includes(key) && /^(?:0|-?[1-9]\d{0,9})$/.test(value)) {
     const number = Number(value);
-    if (key === "CharacterType" ? number >= 0 && number <= 5 : number >= -2147483648 && number <= 2147483647)
+    if (key === "CharacterType" ? number >= 0 && number <= 5 : int32(number))
       return value;
   }
   throw new Error("INVALID_NPC_FIELDS");

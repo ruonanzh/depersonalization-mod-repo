@@ -33,6 +33,7 @@ export function modRecordKey(table: string, row: Row): Key | undefined {
         CharacterCreation: "Index",
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
+        Speaker: "RoleName",
       } as Record<string, string>
     )[table] ?? "Id";
   const key = row[field];
@@ -45,6 +46,8 @@ function label(row: Row) {
     row.ItemName,
     row.Localization_Name,
     row.Speaker,
+    row.RoleName,
+    row.Localization_RoomName,
     row.ModuleName,
     row.RoomName,
   ]) {
@@ -142,6 +145,22 @@ export class ModIndex {
             });
         }
       }
+    } else if (
+      folder === "GameModules" &&
+      section === "Room" &&
+      typeof data.Room?.value?.RoomKey === "string" &&
+      data.Room.value.RoomKey
+    ) {
+      const room = data.Room.value;
+      this.add({
+        table: "Room",
+        key: room.RoomKey,
+        declared: room.RoomKey,
+        name: label(room),
+        module: room.ModuleKey,
+        cover: false,
+        file,
+      });
     } else if (folder === "GameModules" && section === "ModuleForm.txt") {
       const rows = data.ModuleRecord?.value?.ChaptClueConfigs;
       this.add({

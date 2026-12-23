@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "module",
+  "name": "模组总览",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/GameModules/*/ModuleForm.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

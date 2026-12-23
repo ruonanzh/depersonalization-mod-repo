@@ -1,0 +1,180 @@
+import { profileBook } from "./profile-sheets.mjs";
+import { gameTypeName } from "./editor-types.ts";
+import { collectRoomText, mapRoute } from "./room-text-fields.ts";
+import {
+  openSheet,
+  checkSheetChanges,
+  sheetTextChanges,
+} from "./sheet-document.mjs";
+export { projectSheets };
+import { projectSheets } from "./project-fields.mjs";
+
+export const roomTitles = {
+  TextRoomConfig: "文字房",
+  MapRoomConfig: "区域地图",
+  TransferMapConfig: "传送地图",
+};
+function visitSheetRows(row, path, visit) {
+  if (!row || typeof row !== "object") return;
+  if (Array.isArray(row))
+    return row.forEach((child, i) =>
+      visitSheetRows(child, path + "[" + i + "]", visit),
+    );
+  visit(row, path);
+  for (const [k, v] of Object.entries(row))
+    visitSheetRows(v, path + "." + k, visit);
+}
+// Keep ES3 tokens and identities on the original objects. Expose only the
+// relevant properties of nested components to the form.
+function sheetView(row, keys) {
+  const view = {};
+  for (const k of keys)
+    if (Object.hasOwn(row, k))
+      Object.defineProperty(view, k, {
+        enumerable: true,
+        get: () => row[k],
+        set: (v) => {
+          row[k] = v;
+        },
+      });
+  return view;
+}
+function roomView(root, v) {
+  const type = gameTypeName(v.__type),
+    view = sheetView(v, Object.keys(v)),
+    nodes = [];
+  const transforms = new Map();
+  const fields = collectRoomText(root, "", "", (x, path, visit) =>
+    visitSheetRows(x, path, (row, p) => {
+      visit(row, p);
+      if (type === "TransferMapConfig" && Array.isArray(row.components)) {
+        const position = row.components.find(
+          (c) => c?.__type === "Transform",
+        )?.localPosition;
+        if (position)
+          for (const c of row.components)
+            if (gameTypeName(c?.__type) === "MOD_Data_TransferMapNode")
+              transforms.set(c, position);
+      }
+      if (
+        !p.startsWith(".Design.value.") ||
+        type === "TextRoomConfig" ||
+        gameTypeName(row.__type) !==
+          (type === "MapRoomConfig"
+            ? "MOD_Data_MapNode"
+            : "MOD_Data_TransferMapNode")
+      )
+        return;
+      const node = sheetView(row, [
+        "Key",
+        "NodeName",
+        "IsStartNode",
+        "Consume",
+        "IsRepeatConsume",
+        "IsRepeatedly",
+        "UseCustomPoint",
+        "TarUIPos",
+        "NextMapKey",
+        "DisplayChecks",
+        "TriggerChecks",
+        "NodeType",
+        "AddExtraTips",
+        "IsRoot",
+        "BindMapKey",
+        "NodeReference",
+        "ExtraDesList",
+      ]);
+      node.location = p.slice(1);
+      if (transforms.has(row)) node.Position = transforms.get(row);
+      const route = mapRoute(row, visitSheetRows, true);
+      if (route) {
+        node.EnterRoomOpt = {
+          get RoomKey() {
+            return route.target.RoomKey;
+          },
+          set RoomKey(value) {
+            route.target.RoomKey = value;
+            if (route.action) route.action.RoomKey = value;
+            if (route.entry) route.entry.RoomKey = value;
+          },
+        };
+        if (route.target.Target_Node?.TargetNodeKey)
+          Object.defineProperty(node.EnterRoomOpt, "TargetNodeKey", {
+            enumerable: true,
+            get: () => route.target.Target_Node.TargetNodeKey,
+            set(value) {
+              route.target.Target_Node.TargetNodeKey = value;
+              if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
+            },
+          });
+        if (route.action) node.Branch = sheetView(route.action, ["Index"]);
+      } else if (row.EnterRoomOpt?.RoomKey) {
+        node.destination = row.EnterRoomOpt.RoomKey;
+        node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
+      }
+      nodes.push(node);
+    }),
+  );
+  view.Nodes = nodes;
+  view.Lines = [...fields.values()]
+    .filter(
+      (f) =>
+        !["room-name", "map-point-name"].includes(f.kind) && !f.newOverrideOn,
+    )
+    .map(({ kind, slot, location }) => ({ kind, slot, location }));
+  return view;
+}
+export function projectDefinition(id, rules = profileBook(id)) {
+  const spec = projectSheets[id];
+  function project(root, sourceMode) {
+    const wrapper = root?.[spec.root ?? "Data"],
+      v = wrapper?.value,
+      tag = v?.__type ?? wrapper?.__type;
+    const type = gameTypeName(tag);
+    // The path glob also sees battle and exploration rooms. Keep their raw editor usable.
+    if (
+      id === "room" &&
+      sourceMode &&
+      type?.endsWith("RoomConfig") &&
+      !Object.hasOwn(roomTitles, type)
+    )
+      return { Lines: [], Nodes: [] };
+    if (
+      !v ||
+      typeof v !== "object" ||
+      (id === "room"
+        ? !Object.hasOwn(roomTitles, type)
+        : id === "voice_list"
+          ? !Array.isArray(v) || !tag?.includes("[[VoiceDubbingForm,")
+          : type !== spec.type)
+    )
+      throw Error("此文件不属于" + spec.title + "，请查看源码。");
+    if (id === "voice_list") return { Modules: v };
+    if (id === "room") return roomView(root, v);
+    if (id === "module")
+      return Object.assign(sheetView(v, Object.keys(v)), {
+        Records: root.ModuleRecord?.value,
+      });
+    if (id === "registry")
+      return sheetView(
+        v,
+        Object.keys(v.ResourceMap ?? {}).length
+          ? ["ResourceMap"]
+          : Object.keys(v).filter((k) => k !== "ResourceMap"),
+      );
+    return v;
+  }
+  const check = (data, before) => checkSheetChanges(data, before, rules);
+  return {
+    id,
+    check,
+    open: (source, sourceMode = false) =>
+      openSheet(
+        source,
+        () => {},
+        check,
+        (root) => project(root, sourceMode),
+      ),
+    textChanges: (a, b) => sheetTextChanges(id, a.Data.value, b.Data.value),
+  };
+}

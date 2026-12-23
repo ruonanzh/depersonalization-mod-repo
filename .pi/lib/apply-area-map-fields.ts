@@ -1,3 +1,4 @@
+import { mapRoute } from "./room-text-fields";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isGameType, newGameType } from "./editor-types";
@@ -32,27 +33,7 @@ function gateText(row: Row) {
     return { kind: "record", key: "WorldKey", state: "State", value: JSON.stringify([row.WorldKey, row.State]) };
 }
 
-function route(point: Row) {
-  const target = object(point.EnterRoomOpt);
-  const node = object(target?.Target_Node);
-  const role = object(target?.Target_Role);
-  if (!target || typeof target.RoomKey !== "string" || !target.RoomKey || (role?.IsHero !== true && role?.IsUseTriggerElement !== true) ||
-      node?.IsHero || node?.IsUseTriggerElement || node?.TargetNodeKey || node?.TargetNpcKey)
-    return undefined;
-  if (point.OptionsDatas != null && !Array.isArray(point.OptionsDatas)) return undefined;
-  const groups = rows(point.OptionsDatas);
-  const actions: Row[] = [];
-  visitRecords({ groups: groups.filter(group => object(group)?.EType === enter) }, "", row => {
-    if (isGameType(row.__type, switchType)) actions.push(row);
-  });
-  if (!actions.length) return { target, value: JSON.stringify([target.RoomKey, null]) };
-  if (actions.length !== 1) return undefined;
-  const [action] = actions;
-  const group = groups.map(object).find(row => row?.EType === enter && rows(row.Options).includes(action));
-  if (!group || !Array.isArray(group.Checks) || group.Checks.length || action.RoomKey !== target.RoomKey || action.UseHeroRoom || !isIndex(action.Index))
-    return undefined;
-  return { target, group, action, value: JSON.stringify([target.RoomKey, action.Index]) };
-}
+function route(point: Row) { return mapRoute(point, visitRecords); }
 
 function pointDescription(point: Row) {
   const slot = object(point.AddExtraTips);

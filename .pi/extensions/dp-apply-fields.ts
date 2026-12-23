@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
@@ -8,6 +10,21 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("dp-apply-fields", {
     ...{
       editorActions: {
+        // The normal text preview can stop before the editor write limit.
+        // Only read the file already resolved by EditorHost, never a supplied path.
+        read_document: {
+          mode: "read",
+          async run({ filePath }: { filePath: string }) {
+            const limit = 8 * 1024 * 1024;
+            if ((await stat(filePath)).size > limit) return null;
+            const bytes = await readFile(filePath);
+            if (bytes.length > limit) return null;
+            const data = bytes.toString("utf8");
+            if (!Buffer.from(data).equals(bytes)) return null;
+            const revision = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+            return { data, revision, encoding: "utf8" };
+          },
+        },
         get_candidates: {
           mode: "read",
           async run({ modRoot }: { modRoot: string }) {

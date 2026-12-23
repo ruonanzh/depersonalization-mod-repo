@@ -46,6 +46,21 @@ const sheetArt = (() => {
       (path === "CharacterIconReference.Key" ||
         path === "IconPathReference.Key");
     const r = rules.field(path);
+    if (
+      !demo &&
+      sheetDefinition.id === "registry" &&
+      path.endsWith("[].Key") &&
+      typeof owner.Path === "string" &&
+      /^\.(png|webp|jpe?g)$/i.test(owner.Ext)
+    ) {
+      const parts = owner.Path.split(/[\\/]/);
+      if (parts.every((p) => p && p !== ".." && p !== "." && !p.includes(":")))
+        return (
+          '<div class="art"><span class="thumbnail" aria-label="资源图片" data-image="' +
+          esc("Project_Depersonal/Assets/" + parts.join("/") + owner.Ext) +
+          '"></span></div>'
+        );
+    }
     const attr =
       (demo
         ? typeof itemCandidates === "undefined"
@@ -72,7 +87,8 @@ const sheetArt = (() => {
       if (
         own ||
         [
-          1001, 1004, 1005, 1006, 1007, 1008, 1010, 1011, 1014, 1018, 1021,
+          1001, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013,
+          1014, 1018, 1020, 1021, 1023,
         ].includes(rules.types[kind]?.resource)
       )
         image = {

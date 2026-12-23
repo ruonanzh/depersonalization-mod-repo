@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "speaker",
+  "name": "说话人",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Speaker/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

@@ -1,0 +1,13 @@
+{
+  "apiVersion": 1,
+  "id": "voice",
+  "name": "模块配音",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Voice/*/AISpeaker/*/Record.txt",
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Voice/*/AISpeaker/Record.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

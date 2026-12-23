@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "voice_list",
+  "name": "配音总表",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Voice/*/Config/All.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

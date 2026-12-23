@@ -100,7 +100,7 @@ export function createSheetRules({
               ? character.AnimationList
               : []
             )
-              .map((row) => row?.Key)
+              .map((row) => row?.Key ?? row?.AnimName)
               .filter((key) => typeof key === "string" && key),
           ),
         ].map((key) => [key, key, "本文件"]);

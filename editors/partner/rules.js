@@ -323,7 +323,41 @@ function sheetTextChanges(kind, before, after) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (kind === "character" || kind === "partner") {
+  if (kind === "module") {
+    for (const [prop, key] of [
+      ["Localization_Name", "name"],
+      ["Localization_Des", "description"],
+    ])
+      slot(key, before.IntroduceConfig?.[prop], after.IntroduceConfig?.[prop]);
+  } else if (kind === "room") {
+    const prior = new Map(before.Lines.map((x) => [x.location, x.slot]));
+    slot(
+      "Room.value.Localization_RoomName",
+      before.Localization_RoomName,
+      after.Localization_RoomName,
+    );
+    for (const line of after.Lines)
+      slot(line.location, prior.get(line.location), line.slot);
+    for (const node of after.Nodes) {
+      const old = before.Nodes.find((n) => n.location === node.location);
+      for (const key of ["NodeName", "AddExtraTips"])
+        slot(node.location + "." + key, old?.[key], node[key]);
+      node.ExtraDesList?.forEach((x, i) =>
+        slot(
+          node.location + ".ExtraDesList[" + i + "].Des",
+          old?.ExtraDesList?.[i]?.Des,
+          x?.Des,
+        ),
+      );
+    }
+    after.MapLevelData?.forEach((x, i) =>
+      slot(
+        "Room.value.MapLevelData[" + i + "].Des",
+        before.MapLevelData?.[i]?.Des,
+        x?.Des,
+      ),
+    );
+  } else if (kind === "character" || kind === "partner") {
     for (const key of ["CharacterName", "CharacterDes"])
       slot(key, before?.[key], after[key]);
     for (const key of ["BattleTips", "CharacterNamePool"]) list(key, null, key);
@@ -436,7 +470,7 @@ function checkSheetChanges(data, previous, rules) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-function openSheet(source, identify, checkChanges) {
+function openSheet(source, identify, checkChanges, project) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -468,7 +502,8 @@ function openSheet(source, identify, checkChanges) {
       remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
   }
   remember(data, []);
-  const baseline = structuredClone(data);
+  const view = project ? { Data: { value: project(data) } } : data;
+  const baseline = structuredClone(view);
   function encode(v) {
     if (v === null || typeof v !== "object")
       return typeof v === "string" ? quoteEs3String(v) : JSON.stringify(v);
@@ -488,7 +523,15 @@ function openSheet(source, identify, checkChanges) {
     for (const [k, x] of Object.entries(v)) {
       const span = fields.get(k);
       if (!span) {
-        if (!array) additions.push(quoteEs3String(k) + ": " + encode(x));
+        if (!array) {
+          const numeric =
+            old.path.at(-1) === "ResourceMap" &&
+            /^\d+$/.test(k) &&
+            /^\{\s*\d+\s*:/.test(
+              source.slice(spans.get(v)[0], spans.get(v)[1]),
+            );
+          additions.push((numeric ? k : quoteEs3String(k)) + ": " + encode(x));
+        }
         continue;
       }
       const [start, end] = span;
@@ -535,9 +578,9 @@ function openSheet(source, identify, checkChanges) {
     return result + source.slice(cursor, end);
   }
   return {
-    data,
+    data: view,
     encode: () => {
-      checkChanges(data, baseline);
+      checkChanges(view, baseline);
       return encode(data);
     },
   };
@@ -645,7 +688,7 @@ function createSheetRules({
               ? character.AnimationList
               : []
             )
-              .map((row) => row?.Key)
+              .map((row) => row?.Key ?? row?.AnimName)
               .filter((key) => typeof key === "string" && key),
           ),
         ].map((key) => [key, key, "本文件"]);
@@ -3454,6 +3497,7 @@ function combatFields(id, ui) {
 
 
 
+
 const profileSheets = {
   trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
   item_process: {
@@ -3566,7 +3610,7 @@ const profileWidgets = {
   list: "可排序列表",
 };
 function profileBook(id, explore = {}) {
-  const spec = profileSheets[id],
+  const spec = profileSheets[id] ?? projectSheets[id],
     fields = [],
     groups = [],
     types = {},
@@ -3581,7 +3625,8 @@ function profileBook(id, explore = {}) {
     const readOnly = control === "readonly",
       ref = control === "reference";
     if (ref) {
-      const [page, label, resource] = profileTargets[lookup];
+      const [page, label, resource] =
+        profileTargets[lookup] ?? projectTargets[lookup];
       types[lookup] = { page, label, resource };
       const variants = profileIcons[lookup];
       if (variants) {
@@ -3643,6 +3688,23 @@ function profileBook(id, explore = {}) {
           : "保留原值，输入格式错误时恢复上次有效值。",
       evidence: spec.title,
     };
+    if (!profileSheets[id]) {
+      const root = spec.root ?? "Data";
+      r.path = root + ".value." + short;
+      if (short.startsWith("Records."))
+        r.path = "ModuleRecord.value." + short.slice(8);
+      if (id === "voice_list")
+        r.path = "VoiceDubbingForm.value" + short.slice("Modules".length);
+      if (id === "room" && short.startsWith("Nodes"))
+        r.path =
+          "Design.value.…components[]" +
+          short
+            .slice("Nodes[]".length)
+            .replace(".Position.", ".localPosition.");
+      if (id === "room" && short.startsWith("Lines"))
+        r.path =
+          "Design.value.…" + (short.endsWith("InputText") ? ".InputText" : "");
+    }
     fields.push(r);
     return r;
   }
@@ -3707,7 +3769,8 @@ function profileBook(id, explore = {}) {
   const effects = (path, name, family) =>
     registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  if (id === "item_process")
+  if (!profileSheets[id]) projectFields(id, { ...ui, point });
+  else if (id === "item_process")
     ref(
       "Id",
       "成功产物",
@@ -4249,7 +4312,7 @@ function profileBook(id, explore = {}) {
     );
     add("DeathOpts", "死亡效果", "保留角色死亡时执行的动作。");
   }
-  if (id !== "partner") {
+  if (id !== "partner" && profileSheets[id]) {
     add("__type", "记录类型", "游戏用它识别记录。");
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
@@ -4419,6 +4482,7 @@ function modRecordKey(table        , row     )                  {
         CharacterCreation: "Index",
         MythicalItem: "Index",
         ExtraAnim: "EffectName",
+        Speaker: "RoleName",
       }
     )[table] ?? "Id";
   const key = row[field];
@@ -4431,6 +4495,8 @@ function label(row     ) {
     row.ItemName,
     row.Localization_Name,
     row.Speaker,
+    row.RoleName,
+    row.Localization_RoomName,
     row.ModuleName,
     row.RoomName,
   ]) {
@@ -4528,6 +4594,22 @@ class ModIndex {
             });
         }
       }
+    } else if (
+      folder === "GameModules" &&
+      section === "Room" &&
+      typeof data.Room?.value?.RoomKey === "string" &&
+      data.Room.value.RoomKey
+    ) {
+      const room = data.Room.value;
+      this.add({
+        table: "Room",
+        key: room.RoomKey,
+        declared: room.RoomKey,
+        name: label(room),
+        module: room.ModuleKey,
+        cover: false,
+        file,
+      });
     } else if (folder === "GameModules" && section === "ModuleForm.txt") {
       const rows = data.ModuleRecord?.value?.ChaptClueConfigs;
       this.add({

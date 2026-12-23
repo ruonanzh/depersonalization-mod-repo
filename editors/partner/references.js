@@ -19,8 +19,12 @@ const tableFor = (kind, ref) =>
       : ref.page;
 function projectRows(kind, key) {
   const ref = sheetBook.types[kind];
-  return (project?.matches(tableFor(kind, ref), key) ?? []).filter(
-    (row) => kind !== "clue" || row.module === $("#module").value,
+  return (project?.matches(tableFor(kind, ref), key) ?? []).filter((row) =>
+    kind === "room"
+      ? !doc.Data.value.ModuleKey ||
+        !row.module ||
+        row.module === doc.Data.value.ModuleKey
+      : kind !== "clue" || row.module === $("#module").value,
   );
 }
 function projectChoices() {
@@ -43,7 +47,11 @@ function projectChoices() {
         blocked.get(kind).add(key);
         continue;
       }
-      if (kind !== "model" && kind !== "clue" && !ref.resource && !int32(key))
+      if (
+        !["model", "clue", "room", "speaker"].includes(kind) &&
+        !ref.resource &&
+        !int32(key)
+      )
         continue;
       local[kind].push([key, row.name || String(key), row.itemType]);
     }

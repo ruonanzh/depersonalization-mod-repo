@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "room",
+  "name": "文字房、区域地图或传送地图",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/GameModules/*/Room/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

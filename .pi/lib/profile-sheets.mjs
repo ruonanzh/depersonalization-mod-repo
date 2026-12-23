@@ -10,6 +10,11 @@ import {
 import { combatFields } from "./combat-fields.mjs";
 import { isGameType } from "./editor-types.ts";
 
+import {
+  projectFields,
+  projectSheets,
+  projectTargets,
+} from "./project-fields.mjs";
 export const profileSheets = {
   trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
   item_process: {
@@ -122,7 +127,7 @@ const profileWidgets = {
   list: "可排序列表",
 };
 export function profileBook(id, explore = {}) {
-  const spec = profileSheets[id],
+  const spec = profileSheets[id] ?? projectSheets[id],
     fields = [],
     groups = [],
     types = {},
@@ -137,7 +142,8 @@ export function profileBook(id, explore = {}) {
     const readOnly = control === "readonly",
       ref = control === "reference";
     if (ref) {
-      const [page, label, resource] = profileTargets[lookup];
+      const [page, label, resource] =
+        profileTargets[lookup] ?? projectTargets[lookup];
       types[lookup] = { page, label, resource };
       const variants = profileIcons[lookup];
       if (variants) {
@@ -199,6 +205,23 @@ export function profileBook(id, explore = {}) {
           : "保留原值，输入格式错误时恢复上次有效值。",
       evidence: spec.title,
     };
+    if (!profileSheets[id]) {
+      const root = spec.root ?? "Data";
+      r.path = root + ".value." + short;
+      if (short.startsWith("Records."))
+        r.path = "ModuleRecord.value." + short.slice(8);
+      if (id === "voice_list")
+        r.path = "VoiceDubbingForm.value" + short.slice("Modules".length);
+      if (id === "room" && short.startsWith("Nodes"))
+        r.path =
+          "Design.value.…components[]" +
+          short
+            .slice("Nodes[]".length)
+            .replace(".Position.", ".localPosition.");
+      if (id === "room" && short.startsWith("Lines"))
+        r.path =
+          "Design.value.…" + (short.endsWith("InputText") ? ".InputText" : "");
+    }
     fields.push(r);
     return r;
   }
@@ -263,7 +286,8 @@ export function profileBook(id, explore = {}) {
   const effects = (path, name, family) =>
     registerEffectList(ui, path, name, family);
   group(spec.title + "资料");
-  if (id === "item_process")
+  if (!profileSheets[id]) projectFields(id, { ...ui, point });
+  else if (id === "item_process")
     ref(
       "Id",
       "成功产物",
@@ -805,7 +829,7 @@ export function profileBook(id, explore = {}) {
     );
     add("DeathOpts", "死亡效果", "保留角色死亡时执行的动作。");
   }
-  if (id !== "partner") {
+  if (id !== "partner" && profileSheets[id]) {
     add("__type", "记录类型", "游戏用它识别记录。");
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");

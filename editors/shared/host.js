@@ -80,28 +80,36 @@ window.addEventListener("message", (event) => {
 function notice(text) {
   $("#status").textContent = text;
 }
+let pendingEncoding = false;
 function dirty() {
-  changed = initial !== raw || !!invalidRows.size || !!encodeError;
+  changed =
+    pendingEncoding || initial !== raw || !!invalidRows.size || !!encodeError;
   post({ type: "editor:dirty", dirty: changed });
   $("#save").disabled = busy || !writable || !changed;
   $("#filename").classList.toggle("changed", changed);
   if (changed && $("#status").textContent.startsWith("已保存"))
     notice("有未保存的修改");
 }
-function sync() {
-  try {
-    raw = model.encode();
-    encodeError = "";
-  } catch (e) {
-    encodeError = e.message;
-    notice(encodeError);
-  }
+function sync(typing = false) {
+  // Avoid serializing multi-megabyte dialogue files on every keystroke.
+  if (typing && raw.length > 250000) {
+    pendingEncoding = true;
+  } else
+    try {
+      pendingEncoding = false;
+      raw = model.encode();
+      encodeError = "";
+    } catch (e) {
+      encodeError = e.message;
+      notice(encodeError);
+    }
   dirty();
   const profile = $("#profile");
   if (profile) profile.innerHTML = preview();
   sheetPanel.report();
 }
 function showInvalidRow() {
+  if (pendingEncoding) sync();
   if (encodeError) {
     notice(encodeError);
     return true;
@@ -129,7 +137,14 @@ function setBusy(value) {
   checkFileChange();
 }
 async function read(path) {
-  const result = await request("readFile", path ? { path } : {});
+  let result;
+  try {
+    result = await request("readFile", path ? { path } : {});
+  } catch (e) {
+    if (path || !canApply || e.code !== "TOO_LARGE") throw e;
+    result = await query("read_document");
+    if (!result) throw Error("只支持不超过 8 MiB 的 UTF-8 文件。");
+  }
   if (
     result.encoding !== "utf8" ||
     typeof result.data !== "string" ||
@@ -140,6 +155,7 @@ async function read(path) {
   return result;
 }
 function parse() {
+  pendingEncoding = false;
   model = sheetDefinition.open(raw);
   doc = model.data;
   encodeError = "";
@@ -172,25 +188,27 @@ async function load({ onlyIfChanged = false } = {}) {
   }
 }
 async function save() {
-  if (busy || !changed || !writable || !revision || showInvalidRow()) return;
+  if (busy || !writable || !revision || showInvalidRow() || !changed) return;
   let checked,
     localized = false,
     manual = false;
   try {
-    checked = sheetDefinition.open(raw);
+    checked = sheetDefinition.open(raw, mode === "code");
     let previous;
     try {
-      previous = sheetDefinition.open(initial).data;
+      previous = sheetDefinition.open(initial, mode === "code").data;
     } catch {
       /* Repairing a previously unreadable source. */
     }
     if (previous) {
       sheetDefinition.check(checked.data, previous);
-      const edits = sheetTextChanges(
-        sheetDefinition.id,
-        previous.Data.value,
-        checked.data.Data.value,
-      );
+      const edits =
+        sheetDefinition.textChanges?.(previous, checked.data) ??
+        sheetTextChanges(
+          sheetDefinition.id,
+          previous.Data.value,
+          checked.data.Data.value,
+        );
       localized = edits.some((edit) => !edit.manual);
       manual = edits.some((edit) => edit.manual);
     }

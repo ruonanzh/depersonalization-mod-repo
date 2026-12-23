@@ -38,7 +38,41 @@ export function sheetTextChanges(kind, before, after) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (kind === "character" || kind === "partner") {
+  if (kind === "module") {
+    for (const [prop, key] of [
+      ["Localization_Name", "name"],
+      ["Localization_Des", "description"],
+    ])
+      slot(key, before.IntroduceConfig?.[prop], after.IntroduceConfig?.[prop]);
+  } else if (kind === "room") {
+    const prior = new Map(before.Lines.map((x) => [x.location, x.slot]));
+    slot(
+      "Room.value.Localization_RoomName",
+      before.Localization_RoomName,
+      after.Localization_RoomName,
+    );
+    for (const line of after.Lines)
+      slot(line.location, prior.get(line.location), line.slot);
+    for (const node of after.Nodes) {
+      const old = before.Nodes.find((n) => n.location === node.location);
+      for (const key of ["NodeName", "AddExtraTips"])
+        slot(node.location + "." + key, old?.[key], node[key]);
+      node.ExtraDesList?.forEach((x, i) =>
+        slot(
+          node.location + ".ExtraDesList[" + i + "].Des",
+          old?.ExtraDesList?.[i]?.Des,
+          x?.Des,
+        ),
+      );
+    }
+    after.MapLevelData?.forEach((x, i) =>
+      slot(
+        "Room.value.MapLevelData[" + i + "].Des",
+        before.MapLevelData?.[i]?.Des,
+        x?.Des,
+      ),
+    );
+  } else if (kind === "character" || kind === "partner") {
     for (const key of ["CharacterName", "CharacterDes"])
       slot(key, before?.[key], after[key]);
     for (const key of ["BattleTips", "CharacterNamePool"]) list(key, null, key);
@@ -151,7 +185,7 @@ export function checkSheetChanges(data, previous, rules) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-export function openSheet(source, identify, checkChanges) {
+export function openSheet(source, identify, checkChanges, project) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -183,7 +217,8 @@ export function openSheet(source, identify, checkChanges) {
       remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
   }
   remember(data, []);
-  const baseline = structuredClone(data);
+  const view = project ? { Data: { value: project(data) } } : data;
+  const baseline = structuredClone(view);
   function encode(v) {
     if (v === null || typeof v !== "object")
       return typeof v === "string" ? quoteEs3String(v) : JSON.stringify(v);
@@ -203,7 +238,15 @@ export function openSheet(source, identify, checkChanges) {
     for (const [k, x] of Object.entries(v)) {
       const span = fields.get(k);
       if (!span) {
-        if (!array) additions.push(quoteEs3String(k) + ": " + encode(x));
+        if (!array) {
+          const numeric =
+            old.path.at(-1) === "ResourceMap" &&
+            /^\d+$/.test(k) &&
+            /^\{\s*\d+\s*:/.test(
+              source.slice(spans.get(v)[0], spans.get(v)[1]),
+            );
+          additions.push((numeric ? k : quoteEs3String(k)) + ": " + encode(x));
+        }
         continue;
       }
       const [start, end] = span;
@@ -250,9 +293,9 @@ export function openSheet(source, identify, checkChanges) {
     return result + source.slice(cursor, end);
   }
   return {
-    data,
+    data: view,
     encode: () => {
-      checkChanges(data, baseline);
+      checkChanges(view, baseline);
       return encode(data);
     },
   };

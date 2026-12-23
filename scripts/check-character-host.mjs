@@ -4,6 +4,7 @@
 import { createRequire } from "node:module";
 import {
   mkdtempSync,
+  existsSync,
   readFileSync,
   writeFileSync,
   mkdirSync,
@@ -560,6 +561,222 @@ try {
       .click();
     await f.locator(".sources").first().waitFor();
     await page.close();
+  }
+  assert.equal(
+    commands.get("dp-apply-fields").editorActions.read_document?.mode,
+    "read",
+  );
+  const wrapProject = (type, value) => ({
+    __type: type + ",Assembly-CSharp",
+    value,
+  });
+  const voiceRow = {
+    ModuleName: "序章",
+    DubbingForm: Array.from({ length: 12 }, (_, i) => ({
+      RoleName: "角色" + i,
+      Speaker: "侦探",
+      Content: "台词" + i,
+    })),
+  };
+  const locProject = { InputText: "旧标题", TarKey: "" };
+  for (const [id, relative, root, field, value] of [
+    [
+      "speaker",
+      "Game/Speaker/A.txt",
+      {
+        Data: wrapProject("SpeakerConfigData", {
+          RoleName: "侦探",
+          TestStr: "旧",
+        }),
+      },
+      "TestStr",
+      "新试读",
+    ],
+    [
+      "extra_anim",
+      "Game/ExtraAnim/A.txt",
+      {
+        Data: wrapProject("CustomSpriteConfigData", {
+          EffectName: "A",
+          AnimationList: [{ AnimName: "循环", ExtraAnims: [] }],
+          DefaultPlayAnim: "循环",
+        }),
+      },
+      "EffectName",
+      "新动画",
+    ],
+    [
+      "voice",
+      "Voice/Chinese/AISpeaker/A/Record.txt",
+      { Data: wrapProject("VoiceDubbingForm", voiceRow) },
+      "DubbingForm[].Content",
+      "新台词",
+    ],
+    [
+      "voice_list",
+      "Voice/Chinese/Config/All.txt",
+      {
+        VoiceDubbingForm: wrapProject(
+          "System.Collections.Generic.List`1[[VoiceDubbingForm,Assembly-CSharp]]",
+          [{ ...voiceRow, padding: "大".repeat(1450000) }],
+        ),
+      },
+      "Modules[].DubbingForm[].Content",
+      "新配音",
+    ],
+    [
+      "module",
+      "GameModules/B/ModuleForm.txt",
+      {
+        Module: wrapProject("ModuleConfig", {
+          ModuleKey: "B",
+          IntroduceConfig: { Localization_Name: locProject },
+        }),
+        ModuleRecord: { value: {} },
+      },
+      "IntroduceConfig.Localization_Name.InputText",
+      "新模组",
+    ],
+    ...["TextRoomConfig", "MapRoomConfig", "TransferMapConfig"].map((t, i) => [
+      "room",
+      "GameModules/B/Room/R" + i + ".txt",
+      {
+        Room: wrapProject("BaseRoomConfig", {
+          __type: t + ",Assembly-CSharp",
+          ModuleKey: "B",
+          RoomKey: "房间" + i,
+          Localization_RoomName: locProject,
+        }),
+        Design: {
+          value: {
+            components: [
+              i
+                ? {
+                    __type:
+                      (i === 1
+                        ? "MOD_Data_MapNode"
+                        : "MOD_Data_TransferMapNode") + ",Assembly-CSharp",
+                    UseCustomPoint: true,
+                    TarUIPos: { x: 2, y: 1 },
+                    NodeName: locProject,
+                  }
+                : {
+                    __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp",
+                    Localization_Des: locProject,
+                  },
+            ],
+          },
+        },
+      },
+      i ? "Nodes[].NodeName.InputText" : "Lines[].slot.InputText",
+      "新地点" + i,
+    ]),
+    [
+      "test",
+      "TestConfig.txt",
+      {
+        Data: wrapProject("RTE_TestConfig", {
+          BornRoom: { RoomKey: "房间0", Branch: 0 },
+        }),
+      },
+      "BornRoom.Branch",
+      "17",
+    ],
+    [
+      "registry",
+      "InternalConfigure.txt",
+      {
+        ResourceReferenceConfigure: wrapProject("ResourceReferenceConfigure", {
+          ResourceMap: {
+            1: [{ Key: "音效", Path: "Resources/A", Ext: ".mp3" }],
+          },
+        }),
+      },
+      "ResourceMap.1[].Key",
+      "新资源",
+    ],
+  ]) {
+    const file = path.join(mod, game, "..", relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const backup = existsSync(file) ? readFileSync(file) : null;
+    writeFileSync(file, JSON.stringify({ ...root, untouched: "不变" }));
+    const tool = tools.loadEditorTools(cwd, file).find((t) => t.id === id);
+    assert.ok(tool, relative);
+    const page = await openEditor(tool, file),
+      f = page.frameLocator("iframe");
+    if (id.startsWith("voice")) {
+      await f.getByText("下一页", { exact: true }).click();
+      assert.equal(await f.getByLabel("台词", { exact: true }).count(), 2);
+      await f.locator("[data-link=speaker]").first().waitFor();
+    }
+    if (id === "registry") {
+      const select = f.getByLabel("资源分类", { exact: true });
+      await select.selectOption("1023");
+      await f.getByText("添加第一条登记", { exact: true }).click();
+      await f
+        .locator('[data-path="ResourceMap.1023[].Key"] input')
+        .fill("动画帧");
+      await select.selectOption("1");
+    }
+    if (id === "test") {
+      const link = f.locator("[data-link=room]").first();
+      await link.click();
+      await page.waitForFunction(() => window.opened?.endsWith("R0.txt"));
+      const branch = f.getByLabel("起始分支", { exact: true });
+      await branch.fill("2.5");
+      await branch.press("Tab");
+      assert.equal(await branch.inputValue(), "0");
+    }
+    const input = f
+      .locator('[data-path="' + field + '"]')
+      .locator("input,textarea")
+      .first();
+    await input.fill(value);
+    await input.press("Tab");
+    await f.locator("#code").click();
+    await f.locator("#form").click();
+    await f.locator("#save").click();
+    await page
+      .waitForFunction(() => window.dirty === false)
+      .catch(async (e) => {
+        throw Error((await f.locator("#status").innerText()) + e);
+      });
+    const saved = load(file);
+    if (id === "registry")
+      assert.equal(
+        JSON.parse(saved).ResourceReferenceConfigure.value.ResourceMap[1023][0]
+          .Key,
+        "动画帧",
+      );
+    if (id === "voice_list") {
+      await input.fill("冲突草稿");
+      writeFileSync(file, saved + " ");
+      await f.locator("#save").click();
+      await f
+        .locator("#status")
+        .getByText(/草稿已保留/)
+        .waitFor();
+      assert.equal(load(file), saved + " ");
+    }
+    assert.ok(saved.includes(value) && saved.includes("不变"), relative);
+    if (id === "module" || id === "room")
+      assert.ok(saved.includes(id === "room" ? "dp_text_room_" : "dp_module_"));
+    if (id.startsWith("voice"))
+      assert.equal(
+        (id === "voice"
+          ? JSON.parse(saved).Data.value
+          : JSON.parse(saved).VoiceDubbingForm.value[0]
+        ).DubbingForm[10].Content,
+        value,
+      );
+    await f
+      .getByText(/八项清单/)
+      .first()
+      .click();
+    await f.locator(".sources").first().waitFor();
+    await page.close();
+    if (backup) writeFileSync(file, backup);
+    console.log("PASS", relative);
   }
   const unavailable = await openEditor(itemEditor, silver, true);
   const view = unavailable.frameLocator("iframe");

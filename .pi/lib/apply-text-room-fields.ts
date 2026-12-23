@@ -1,24 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gameTypeName } from "./editor-types";
+import { collectRoomText, npcOverride } from "./room-text-fields";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
-import { generatedDialogues, rewriteGeneratedDialogue, type GeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
-import { object } from "./room-design";
+import { generatedDialogues, rewriteGeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
 
 type Row = Record<string, unknown>;
-type FieldKind = "room-name" | "menu-title" | "button" | "button-hint" | "dialogue" | "narration"
-  | "option-title" | "option" | "option-hint" | "npc-name" | "map-point-name";
-type RoomTextField = { text: string; kind: FieldKind; location: string; slot: Row; speaker?: Row; newOverrideOn?: Row;
-  generated?: GeneratedDialogue & { option: Row } };
-const textRoom = "TextRoomConfig";
-const explorationRoom = "ExploreRoomConfig";
-const areaMapRoom = "MapRoomConfig";
-const npcOverride = "Localization_OverrideName";
+
 const fieldPattern = /^textroom\/([^/]+)\/([^/]+)\/(?:Room\.value\.Localization_RoomName|Design\.value(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+)$/u;
 
 export function isTextRoomField(field: unknown): boolean {
@@ -26,97 +18,7 @@ export function isTextRoomField(field: unknown): boolean {
 }
 
 export function textRoomFields(data: Row, module: string, room: string, parser?: TextParserConfigData) {
-  const config = object(object(data.Room)?.value);
-  const roomType = gameTypeName(config?.__type);
-  if (roomType !== textRoom && roomType !== explorationRoom && roomType !== areaMapRoom)
-    throw new Error("TEXT_ROOM_REQUIRED: This file must define a text, exploration, or area-map room.");
-  const fields = new Map<string, RoomTextField>();
-  function add(location: string, value: unknown, kind: FieldKind, details?: Pick<RoomTextField, "speaker" | "newOverrideOn" | "generated">) {
-    const slot = object(value);
-    if (!slot || (typeof slot.InputText !== "string" && slot.InputText !== null) || slot.SheetKey || slot.Characteristic) return;
-    const field = `textroom/${module}/${room}/${location.slice(1)}`;
-    fields.set(field, { text: slot.InputText ?? "", kind, location: location.slice(1), slot, ...details });
-  }
-  function addOptions(row: Row, path: string, property: "Options" | "NOptions" | "Opts") {
-    const options = row[property];
-    if (!Array.isArray(options)) return;
-    for (const [index, value] of options.entries()) {
-      const option = object(value);
-      if (!option) continue;
-      const prefix = `${path}.${property}[${index}]`;
-      add(prefix + ".Localization_Description", option.Localization_Description, "option");
-      add(prefix + ".Localization_OptionTip", option.Localization_OptionTip, "option-hint");
-    }
-  }
-  function addGenerated(option: Row, path: string) {
-    if (!parser) return;
-    for (const line of generatedDialogues(option, parser))
-      add(`${path}.List[${line.index}].Text`, line.slot, line.kind, { speaker: line.speaker, generated: { ...line, option } });
-  }
-  const editorOnly: string[] = [];
-  add(".Room.value.Localization_RoomName", config?.Localization_RoomName, "room-name");
-  visitRecords(data, "", (row, path) => {
-    if (!path.startsWith(".Design.value.") || path.includes(".OptLines[") || path.includes(".List[") ||
-        editorOnly.some(prefix => path === prefix || path.startsWith(`${prefix}.`))) return;
-    if (roomType === areaMapRoom) {
-      if (gameTypeName(row.__type) === "MOD_Data_MapNode") add(path + ".NodeName", row.NodeName, "map-point-name");
-      return;
-    }
-    switch (gameTypeName(row.__type)) {
-      case "GamePlayEvent.OptionsToCommandLine": {
-        // Run executes TextParser; Options is only used by the editor's conversion button.
-        editorOnly.push(`${path}.Options`);
-        const live = object(row.TextParser);
-        if (live && live.__type == null) addGenerated(live, `${path}.TextParser`);
-        break;
-      }
-      case "GamePlayEvent.TextParserOption":
-        addGenerated(row, path);
-        break;
-      case "GamePlayTag.TouchTriggerConfig":
-        add(path + ".Localization_ButtonName", row.Localization_ButtonName, "button");
-        add(path + ".Localization_ButtonDes", row.Localization_ButtonDes, "button-hint");
-        break;
-      case "MOD_Data_BaseUnit":
-      case "MOD_Data_Node":
-      case "MOD_Data_Door":
-        add(path + ".NodeName", row.NodeName, "menu-title");
-        break;
-      case "MOD_Data_Npc":
-        add(path + ".NodeName", row.NodeName, "menu-title");
-        if (row[npcOverride] == null) {
-          add(`${path}.${npcOverride}`, { TarKey: "", SheetKey: "", InputText: null, Characteristic: null },
-            "npc-name", { newOverrideOn: row });
-        } else add(`${path}.${npcOverride}`, row[npcOverride], "npc-name");
-        break;
-      case "GamePlayEvent.ShowEventSelectOption":
-        add(path + ".Localization_Name", row.Localization_Name, "option-title");
-        addOptions(row, path, "Opts");
-        break;
-      case "GamePlayEvent.ShowSelectPanelOption":
-        addOptions(row, path, row.NOptions == null ? "Options" : "NOptions");
-        break;
-      case "GamePlayEvent.ShowContent":
-        if (Array.isArray(row.Localization_ShowDesList)) {
-          for (const [index, value] of row.Localization_ShowDesList.entries())
-            add(`${path}.Localization_ShowDesList[${index}]`, value, "narration");
-        }
-        addOptions(row, path, "Options");
-        break;
-      case "GamePlayEvent.ShowNarratorOption":
-        add(path + ".Localization_Des", row.Localization_Des, "narration");
-        break;
-      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
-        if (!Array.isArray(row.Dialogs)) break;
-        for (const [index, value] of row.Dialogs.entries()) {
-          const line = object(object(value)?.Data);
-          if (!line) continue;
-          add(`${path}.Dialogs[${index}].Data.Localization_DesKey`, line.Localization_DesKey,
-            line.IsNarrator === true ? "narration" : "dialogue", { speaker: object(line.Target_Role) });
-        }
-    }
-  });
-  return fields;
+  return collectRoomText(data, module, room, visitRecords, parser ? row => generatedDialogues(row, parser) : undefined);
 }
 
 export async function planTextRoomFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], parser?: TextParserConfigData) {

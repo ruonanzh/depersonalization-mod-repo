@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "registry",
+  "name": "资源登记",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/InternalConfigure.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

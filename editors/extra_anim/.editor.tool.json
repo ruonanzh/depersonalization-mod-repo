@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "extra_anim",
+  "name": "贴图动画",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/ExtraAnim/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

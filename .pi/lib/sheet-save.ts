@@ -1,3 +1,4 @@
+import { projectDefinition } from "./project-sheets.mjs";
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { localizationFolders } from "./ending-localization";
@@ -29,6 +30,87 @@ export async function saveDocument({
   const path = relative(root, await realpath(filePath))
     .split(sep)
     .join("/");
+  const { document, changes, bookKind, workbook, fieldName, keyFor } =
+    prepareSheet(path, content, previous);
+  const file = join(root, path);
+  const original = await readFile(file);
+  if (original.toString("utf8") !== previous) throw Error("PROJECT_CHANGED");
+  // Translation keys can be shared across all four localization folders.
+  const folders = localizationFolders.map((folder) => configDir + "/" + folder);
+  const entries = await projectTree(
+    modRoot,
+    undefined,
+    (name) =>
+      name === path ||
+      path.startsWith(name + "/") ||
+      folders.some(
+        (folder) => name === folder || name.startsWith(folder + "/"),
+      ) ||
+      (name.startsWith(configDir + "/") && name.endsWith("_OnlyLoad.txt")),
+  );
+  const paths = new Set(entries.filter((x) => !x.directory).map((x) => x.path));
+  if (!paths.has(path)) throw Error("INVALID_SHEET_PATH");
+  const books = localizedPageWorkbooks(root, paths, bookKind);
+  for (const { field, previous: old, current, manual } of changes) {
+    if (manual) continue;
+    const text = current.InputText ?? "",
+      originalKey = current.TarKey || "";
+    if (
+      text.length > 32767 ||
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(text)
+    )
+      throw Error("INVALID_TRANSLATION_TEXT");
+    const key = await books.add(
+      workbook,
+      fieldName(field),
+      old?.InputText ?? "",
+      text,
+      originalKey,
+      keyFor?.(field, text, originalKey),
+    );
+    if (!keyFor || originalKey) current.TarKey = key;
+  }
+  const saved = document.encode();
+  if (Buffer.byteLength(saved) > 8 * 1024 * 1024)
+    throw Error("SHEET_TOO_LARGE");
+  const { writes } = await books.plan();
+  // Place the revision-checked ES3 last. A concurrent change rolls back workbook writes.
+  await applyWrites([
+    ...writes,
+    { file, bytes: Buffer.from(saved), previous: original },
+  ]);
+  return saved;
+}
+function prepareSheet(path: string, content: string, previous: string) {
+  const parts =
+    path.startsWith(configDir + "/") &&
+    /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/.exec(
+      path.slice(configDir.length + 1),
+    );
+  if (parts) {
+    const [, directory, room] = parts;
+    const def = projectDefinition(room ? "room" : "module"),
+      document = def.open(content),
+      before = def.open(previous);
+    def.check(document.data, before.data);
+    return {
+      document,
+      changes: def.textChanges(before.data, document.data),
+      bookKind: room ? ("text-room" as const) : ("module" as const),
+      workbook:
+        configDir +
+        "/GameModules/Localization_" +
+        (room ? "TextRoom" : "Module") +
+        "_" +
+        directory +
+        ".xlsx",
+      fieldName: (field: string) =>
+        room
+          ? ["textroom", directory, room, field].join("/")
+          : ["module", directory, field].join("/"),
+      keyFor: undefined,
+    };
+  }
   const prefix = configDir + "/Game/";
   const match =
     path.startsWith(prefix) &&
@@ -65,30 +147,12 @@ export async function saveDocument({
     row = document.data.Data.value;
   const id = modRecordKey(table, row);
   if (!Number.isSafeInteger(id)) throw Error("INVALID_SHEET_ID");
-  const file = join(root, path);
-  const original = await readFile(file);
-  if (original.toString("utf8") !== previous) throw Error("PROJECT_CHANGED");
   const before = open(previous).data.Data.value;
   const changes = sheetTextChanges(
     kind === "npc" ? "character" : kind,
     before,
     row,
   );
-  // Translation keys can be shared across all four localization folders.
-  const folders = localizationFolders.map((folder) => configDir + "/" + folder);
-  const entries = await projectTree(
-    modRoot,
-    undefined,
-    (name) =>
-      name === path ||
-      path.startsWith(name + "/") ||
-      folders.some(
-        (folder) => name === folder || name.startsWith(folder + "/"),
-      ) ||
-      (name.startsWith(configDir + "/") && name.endsWith("_OnlyLoad.txt")),
-  );
-  const paths = new Set(entries.filter((x) => !x.directory).map((x) => x.path));
-  if (!paths.has(path)) throw Error("INVALID_SHEET_PATH");
   const workbook =
     configDir +
     "/GameModules/Localization_" +
@@ -96,7 +160,7 @@ export async function saveDocument({
     "_" +
     id +
     ".xlsx";
-  const bookKind =
+  const bookKind: Parameters<typeof localizedPageWorkbooks>[2] =
     kind === "item_process"
       ? "item"
       : kind === "battle_skill" ||
@@ -105,38 +169,18 @@ export async function saveDocument({
           kind === "explore_skill"
         ? "catalog-text"
         : kind;
-  const books = localizedPageWorkbooks(root, paths, bookKind);
-  for (const { field, previous: old, current, manual } of changes) {
-    if (manual) continue;
-    const text = current.InputText ?? "",
-      originalKey = current.TarKey || "";
-    if (
-      text.length > 32767 ||
-      /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(text)
-    )
-      throw Error("INVALID_TRANSLATION_TEXT");
-    const key = await books.add(
-      workbook,
+  return {
+    document,
+    changes,
+    bookKind,
+    workbook,
+    fieldName: (field: string) =>
       bookKind === "catalog-text"
         ? ["catalogtext", table, id, field].join("/")
         : kind + "." + id + "." + field,
-      old?.InputText ?? "",
-      text,
-      originalKey,
-      profile
-        ? profileTextKey(kind, String(id), field, text, originalKey)
-        : undefined,
-    );
-    if (!profile || originalKey) current.TarKey = key;
-  }
-  const saved = document.encode();
-  if (Buffer.byteLength(saved) > 8 * 1024 * 1024)
-    throw Error("SHEET_TOO_LARGE");
-  const { writes } = await books.plan();
-  // Place the revision-checked ES3 last. A concurrent change rolls back workbook writes.
-  await applyWrites([
-    ...writes,
-    { file, bytes: Buffer.from(saved), previous: original },
-  ]);
-  return saved;
+    keyFor: profile
+      ? (field: string, text: string, originalKey: string) =>
+          profileTextKey(kind, String(id), field, text, originalKey)
+      : undefined,
+  };
 }

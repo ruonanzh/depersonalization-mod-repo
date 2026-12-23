@@ -64,7 +64,7 @@ function createSheetPanel(rules, snapshot, config) {
         invalidRows.delete(mem);
         delete mem.bad;
         parent[k] = result.value;
-        sync();
+        sync(true);
       }
       paint();
     }
@@ -80,7 +80,10 @@ function createSheetPanel(rules, snapshot, config) {
         el.value = mem.good ?? "";
         sync();
         paint();
-      } else mem.good = parent[k];
+      } else {
+        mem.good = parent[k];
+        if (typeof pendingEncoding !== "undefined" && pendingEncoding) sync();
+      }
     }
     function bind() {
       const el = input();
@@ -398,6 +401,7 @@ ${config.intro(badge)}${summary()}
       hint,
       optionList,
       listOptions,
+      edit,
     });
     if (custom !== undefined) return custom;
     if (v == null && r.initial && !locked)
@@ -676,6 +680,7 @@ ${config.intro(badge)}${summary()}
       });
       if (next === undefined) return notice("未能添加，请核对候选。");
       a.push(next);
+      config.appended?.(a, path);
       adding.delete(a);
       sync();
       render();
@@ -757,6 +762,8 @@ ${config.intro(badge)}${summary()}
     }
     function entryTitle(i) {
       const x = a[i];
+      const label = config.entryLabel?.(x, path);
+      if (label) return i + 1 + " · " + label;
       if (r.templates)
         return (
           "第 " +
@@ -784,6 +791,7 @@ ${config.intro(badge)}${summary()}
           : "")
       );
     }
+    const page = config.page?.(a, path);
     return (
       '<section class="list"><div class="row"><strong>' +
       esc(r.name) +
@@ -803,8 +811,11 @@ ${config.intro(badge)}${summary()}
       esc(r.help) +
       "</small>" +
       pending() +
-      a
-        .map((x, i) => {
+      (page?.nav ?? "") +
+      (page?.indices ?? a)
+        .map((entry, pos) => {
+          const i = page ? entry : pos,
+            x = a[i];
           const controls = readOnly
             ? ""
             : (i ? btn("上移", () => move(i, i - 1)) : "") +
@@ -874,6 +885,7 @@ ${config.intro(badge)}${summary()}
     const sections = groups
       .map(([label, keys], i) => {
         let body = groupFields(v, keys);
+        if (!body) return "";
 
         return (
           '<details class="chapter" id="group-' +
@@ -900,13 +912,15 @@ ${config.intro(badge)}${summary()}
       sheetArt.missing(config.table, v, rules) +
       '<nav class="jump">' +
       groups
-        .map(([name], i) =>
-          btn(name, () => {
-            const el = $("#group-" + i);
-            openGroups.add(i);
-            el.open = true;
-            el.scrollIntoView();
-          }),
+        .map(([name, keys], i) =>
+          !keys.some((k) => visible(k) && Object.hasOwn(v, k))
+            ? ""
+            : btn(name, () => {
+                const el = $("#group-" + i);
+                openGroups.add(i);
+                el.open = true;
+                el.scrollIntoView();
+              }),
         )
         .join("") +
       '</nav><div id="character-warning"></div>' +

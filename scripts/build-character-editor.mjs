@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
 import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { projectSheets } from "../.pi/lib/project-fields.mjs";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 import { exploreNames, sheetCandidates } from "../.pi/lib/sheet-candidates.mjs";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
@@ -26,7 +27,7 @@ const lib = (name) =>
 for (const [id, snapshot] of [
   ["character", characterSnapshot],
   ["item", itemSnapshot],
-  ...Object.keys(profileSheets).map((id) => [
+  ...Object.keys({ ...profileSheets, ...projectSheets }).map((id) => [
     id,
     () => {
       const { base, MDJX } = candidateIndex();
@@ -42,7 +43,8 @@ for (const [id, snapshot] of [
   ]),
 ]) {
   const dir = new URL("../editors/" + id + "/", import.meta.url);
-  const profile = profileSheets[id];
+  const project = projectSheets[id];
+  const profile = profileSheets[id] ?? project;
   const manifest = JSON.parse(
     readFileSync(new URL(".editor.tool.json", dir), "utf8"),
   );
@@ -57,6 +59,13 @@ for (const [id, snapshot] of [
           "combat-effects.mjs",
           "combat-fields.mjs",
           "profile-sheets.mjs",
+          ...(project
+            ? [
+                "project-fields.mjs",
+                "room-text-fields.ts",
+                "project-sheets.mjs",
+              ]
+            : []),
         ]
       : [id + "-document.mjs", id + "-fields.mjs"]),
     "sheet-image.ts",
@@ -65,6 +74,7 @@ for (const [id, snapshot] of [
     const src = lib(name);
     return (name.endsWith(".ts") ? stripTypeScriptTypes(src) : src)
       .replace(/^import \{[^}]+\} from "\.\/[^"]+";$/gm, "")
+      .replace(/^export \{\s*projectSheets\s*\};$/gm, "")
       .replace(/^export /gm, "")
       .replace(/[ \t]+$/gm, "");
   });
@@ -106,15 +116,22 @@ for (const [id, snapshot] of [
           [
             "definition.js",
             readFileSync(
-              new URL("../shared/profile-definition.js", dir),
+              new URL(
+                project
+                  ? "../shared/project-definition.js"
+                  : "../shared/profile-definition.js",
+                dir,
+              ),
               "utf8",
             ),
           ],
           [
             "panel.js",
-            id === "partner"
-              ? readFileSync(new URL("../character/panel.js", dir), "utf8")
-              : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
+            project
+              ? readFileSync(new URL("../shared/project-panel.js", dir), "utf8")
+              : id === "partner"
+                ? readFileSync(new URL("../character/panel.js", dir), "utf8")
+                : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
           ],
         ]
       : []),

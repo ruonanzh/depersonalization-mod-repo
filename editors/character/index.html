@@ -19,20 +19,6 @@
       <div id="status" role="status">等待读取文件…</div>
     </header>
     <section id="resolve" hidden></section>
-    <details id="add-local" hidden>
-      <summary>添加当前 Mod 的可选内容</summary>
-      <p>
-        选择记录类别，输入对应数据表下的文件名。只读取当前
-        Mod，重新读取文件后，手动添加的内容会从列表中移除。
-      </p>
-      <select id="table" aria-label="目标类别"></select>
-      <input
-        id="stem"
-        aria-label="文件名或模块目录"
-        placeholder="文件名或模块目录"
-      />
-      <button id="lookup">读取可选内容</button>
-    </details>
     <div id="mod-index" hidden>
       <button id="refresh">刷新可选内容</button>
       <select id="module" aria-label="线索所属模块" hidden></select>

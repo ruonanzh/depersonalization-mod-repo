@@ -259,6 +259,17 @@ try {
     await page.addScriptTag({ content: ui });
     return page;
   }
+  async function assertAutomaticReferences(frame) {
+    await frame.locator("#refresh").waitFor({ state: "attached" });
+    assert.equal(
+      await frame.locator("#add-local, #lookup, #stem, #retry").count(),
+      0,
+    );
+    assert.equal(
+      await frame.locator("[data-link]:not([data-path])").count(),
+      0,
+    );
+  }
   const unavailable = await openEditor(itemEditor, silver, true);
   const view = unavailable.frameLocator("iframe");
   await view.locator("#coverage").filter({ hasText: "暂时无法读取" }).waitFor();
@@ -266,6 +277,7 @@ try {
     .locator('[data-path="Price"] input')
     .first()
     .waitFor({ state: "attached" });
+  await assertAutomaticReferences(view);
   await unavailable.evaluate(() => (window.failIndex = false));
   await view.locator("#refresh").click();
   await view.locator("#coverage").filter({ hasText: "条记录" }).waitFor();
@@ -487,6 +499,7 @@ try {
   const click = (name) =>
     f.getByRole("button", { name, exact: true }).first().click();
   await click("属性与资源");
+  await assertAutomaticReferences(f);
   await simpleForm(f);
   const enemy = f.locator('[data-path="MonsterSkillList.Ids[]"]').first();
   const enemyInput = enemy.getByLabel("敌方战技", { exact: true });

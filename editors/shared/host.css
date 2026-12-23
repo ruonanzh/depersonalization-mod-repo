@@ -42,8 +42,7 @@ header {
   color: #a75416;
 }
 #status,
-#resolve,
-#add-local {
+#resolve {
   width: min(1190px, 92%);
   margin: 12px auto;
   font-size: 14px;
@@ -54,17 +53,11 @@ header {
   margin: 0;
   color: var(--teal);
 }
-#resolve,
-#add-local {
+#resolve {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px;
-}
-#add-local :is(select, input, button),
-#resolve input {
-  max-width: 100%;
-  margin: 6px 0;
 }
 main {
   margin-top: 14px;

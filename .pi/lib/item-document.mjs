@@ -1,9 +1,5 @@
-import {
-  checkSheetChanges,
-  openSheet,
-  matchSheetRecord,
-} from "./sheet-document.mjs";
-import { createItemBook, itemTargets } from "./item-fields.mjs";
+import { checkSheetChanges, openSheet } from "./sheet-document.mjs";
+import { createItemBook } from "./item-fields.mjs";
 import { itemEffectiveId } from "./item-id.ts";
 import { int32 } from "./character-battle-fields.ts";
 import { isGameType } from "./editor-types.ts";
@@ -26,7 +22,4 @@ export function openItem(source) {
     },
     checkItemChanges,
   );
-}
-export function matchRecord(kind, key, text) {
-  return matchSheetRecord(itemTargets, kind, key, text);
 }

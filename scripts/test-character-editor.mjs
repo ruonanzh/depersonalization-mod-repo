@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openCharacter, matchRecord } from "../.pi/lib/character-document.mjs";
+import { ModIndex, configRoot } from "../.pi/lib/mod-index.ts";
+import { openCharacter } from "../.pi/lib/character-document.mjs";
 import { createCharacterBook } from "../.pi/lib/character-fields.mjs";
 
 test("new structured entries require eligible choices and never inherit another row", () => {
@@ -88,22 +89,22 @@ test("reject malformed, ambiguous edited keys and non-character files", () => {
   c.data.Data.value.Strength = 5;
   assert.throws(() => c.encode());
 });
-test("cross-file links require the target record key and table", () => {
-  assert.equal(matchRecord("person", 900301, source), "老太太");
-  assert.equal(matchRecord("person", 123, source), undefined);
-  assert.equal(matchRecord("skill", 900301, source), undefined);
-  assert.equal(
-    matchRecord("skill", 7, '{"Data":{"value":{"Id":7,"IsCover":true}}}'),
-    undefined,
+test("cross-file links use indexed keys, tables and skill availability", () => {
+  const index = new ModIndex();
+  index.ingest(configRoot + "Game/Charator/900301.txt", source);
+  assert.equal(index.first("Charator", 900301).name, "老太太");
+  assert.equal(index.first("Charator", 123), undefined);
+  assert.equal(index.first("MonsterBattleSkill", 900301), undefined);
+  index.ingest(
+    configRoot + "Game/MonsterBattleSkill/7.txt",
+    '{"Data":{"value":{"Id":7,"IsCover":true}}}',
   );
-  assert.equal(
-    matchRecord(
-      "model",
-      "A",
-      '{"Data":{"value":{"ModelName":"A","Speaker":"B"}}}',
-    ),
-    "B",
+  assert.equal(index.selectable("MonsterBattleSkill", 7), false);
+  index.ingest(
+    configRoot + "Game/RoleModel/custom.txt",
+    '{"Data":{"value":{"ModelName":"A","Speaker":"B"}}}',
   );
+  assert.equal(index.first("RoleModel", "A").name, "B");
 });
 test("editor manifest targets only native character txt files", () => {
   const m = JSON.parse(

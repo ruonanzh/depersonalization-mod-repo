@@ -1,12 +1,6 @@
-import {
-  es3ReadMode,
-  parseEs3,
-  parseCompatibleEs3,
-  quoteEs3String,
-} from "./es3.ts";
+import { es3ReadMode, parseEs3, quoteEs3String } from "./es3.ts";
 import { int32 } from "./character-battle-fields.ts";
-import { modRecordKey } from "./mod-index.ts";
-// Both the browser and the save provider use this list. Keep bindings supplied
+// Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 export function sheetTextChanges(kind, before, after) {
   const changes = [];
@@ -201,22 +195,4 @@ export function openSheet(source, identify, checkChanges) {
       return encode(data);
     },
   };
-}
-export function matchSheetRecord(types, kind, key, text) {
-  const row = parseCompatibleEs3(text)?.Data?.value;
-  if (!row) return;
-  const table = types[kind]?.page;
-  if (
-    !table ||
-    modRecordKey(table, row) !== key ||
-    (["skill", "battle", "magic"].includes(kind) && (row.IsCover || key <= 0))
-  )
-    return;
-  const name =
-    row.CharacterName?.InputText ??
-    row.Name?.InputText ??
-    row.ItemName?.InputText ??
-    row.Localization_Name?.InputText ??
-    row.Speaker;
-  return typeof name === "string" && name ? name : String(key);
 }

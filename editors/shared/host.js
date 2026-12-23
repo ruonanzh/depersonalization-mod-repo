@@ -122,7 +122,6 @@ function checkFileChange() {
 function setBusy(value) {
   busy = value;
   main.inert = busy;
-  $("#add-local").inert = busy;
   $("#mod-index").inert = busy;
   for (const button of document.querySelectorAll("header button"))
     button.disabled = busy;
@@ -156,10 +155,9 @@ async function load({ onlyIfChanged = false } = {}) {
     revision = file.revision;
     invalidRows.clear();
     encodeError = "";
-    resetLocal();
     try {
       parse();
-      await loadReferences(doc.Data.value);
+      await loadReferences();
       notice(writable ? "已读取磁盘文件" : "只读");
     } catch (error) {
       mode = "code";
@@ -250,7 +248,6 @@ async function save() {
 function render() {
   actions.length = 0;
   visibleRows = [];
-  $("#add-local").hidden = canApply || mode !== "form";
   $("#mod-index").hidden = mode !== "form" || !canApply;
   $("#resolve").hidden = true;
   $("#form").classList.toggle("active", mode === "form");
@@ -288,7 +285,7 @@ $("#form").onclick = async () => {
   }
   setBusy(true);
   try {
-    await loadReferences(doc.Data.value);
+    await loadReferences();
     mode = "form";
     render();
     notice("已读取源码草稿。");

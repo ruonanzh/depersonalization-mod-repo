@@ -44,14 +44,14 @@ function fixture(t) {
   return { parent, game, project, paths, record, registry };
 }
 
-test("DLC registrations take priority over bundled and base, broken local PNG still blocks", async t => {
+test("DLC registrations override base, local installs are ignored and broken project PNG still blocks", async t => {
   const { project, game, registry } = fixture(t);
   const icon = () => resolveItemIcon(project, 1004, "new", game);
   registry(join(game, "ExtraUGCProject/Player", location), 1004);
   assert.equal(await icon(), undefined);
   registry(game, 1004);
   registry(join(game, bundled), 1004);
-  assert.equal((await icon()).sourceType, "bundled_mod");
+  assert.equal((await icon()).sourceType, "base_game");
   registry(join(game, dlc), 1004, 1009);
   assert.deepEqual(await icon(), { source: "game", previewFile: null, sourceType: "dlc", sourcePath: dlc + "/InternalConfigure.txt" });
   assert.equal((await resolveModuleCover(project, 1009, "new", game)).sourceType, "dlc");

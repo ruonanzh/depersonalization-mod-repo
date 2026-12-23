@@ -1,9 +1,6 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// Historical local installs supported by live tools. These are not depot contents.
-const legacyExtraMods = ["3098816861", "3149119351"];
-
 // Check each directory below StreamingAssets without following symlinks or junctions.
 function directory(path: string) {
   return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -23,13 +20,6 @@ function projectConfigs(group: string, names?: string[]): string[] {
   return configs;
 }
 
-function installedProjects(assets: string) {
-  return {
-    dlc: projectConfigs(join(assets, "DLCUGCProject")),
-    bundled: projectConfigs(join(assets, "ExtraUGCProject"), legacyExtraMods),
-  };
-}
-
 // Reproducible offline exports must not vary with workshop subscriptions or other DLC.
 export function editorSnapshotConfigs(assets: string) {
   const [MDJX] = projectConfigs(join(assets, "DLCUGCProject"), ["MDJX"]);
@@ -37,16 +27,13 @@ export function editorSnapshotConfigs(assets: string) {
   return { base: assets, MDJX };
 }
 
+// ExtraUGCProject is a local mod install directory, regardless of folder name.
 export function shippedConfigs(assets: string) {
-  const { dlc, bundled } = installedProjects(assets);
-  return [assets, ...dlc, ...bundled];
+  return [assets, ...projectConfigs(join(assets, "DLCUGCProject"))];
 }
 
 // MODHelper.GetAllFactoryConfig keeps the first BuildIn record.
-export function buildInConfigs(assets: string) {
-  const { dlc, bundled } = installedProjects(assets);
-  return [assets, ...bundled, ...dlc];
-}
+export const buildInConfigs = shippedConfigs;
 
 // LoadAllExtraReference applies the active project last. Later registrations win.
 export function roomConfigRoots(assets: string, project: string) {

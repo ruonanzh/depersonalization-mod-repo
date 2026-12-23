@@ -697,21 +697,24 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
 test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path:f.gameDir});
-  assert.ok((await loadTool("find-game-asset")).description.includes("Find assets in the base game, installed DLC projects, and known bundled mods. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
+  assert.ok((await loadTool("find-game-asset")).description.includes("Find assets in the base game and installed DLC projects. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
   const bundled = join(f.assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}
   }));
   register(f.assets, "sunset");
   register(bundled, "moonlight");
+  for (const id of ["3098816861", "3149119351"])
+    register(join(f.assets, "ExtraUGCProject", id, "Project_Depersonal/Assets/Resources/Config"), "workshopOnly");
   for (const [kind,keywords,base,dlc] of [
     ["image",["sunset"],true,false], ["magic",["moonlight"],false,true],
     ["magic",["sunset","moonlight"],true,true], ["image",["zzzzzz"],false,false],
+    ["image",["workshopOnly"],false,false],
   ]) {
     const result = await call("find-game-asset", f, {kind,keywords});
     const text = result.content[0].text;
     assert.equal(text.includes("To reuse an original registered resource, use its reference in a compatible ES3 field. Match ReferenceType and Key. Extraction and registration are unnecessary for direct references. Check for conflicting project registrations."), base);
-    assert.equal(text.includes("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."), dlc);
+    assert.equal(text.includes("Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC."), dlc);
     assert.equal(text.includes("NEXT: Try another name or resource key"), !base && !dlc);
     for (const row of result.structuredContent.assetMatches)
       assert.deepEqual(row.reference, {ReferenceType:1008, Key:row.key});
@@ -791,14 +794,14 @@ test("asset extension reads character, room and item and reports a missing game 
   assert.doesNotMatch(incomplete.content[0].text, /Try another name/);
   const partial = (await query("item")).content[0].text;
   assert.match(partial, /^PARTIAL:/);
-  assert.ok(partial.includes("NEXT: Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC or bundled mod."));
+  assert.ok(partial.includes("NEXT: Check the source path. Before referencing this resource, verify that the target mod can resolve it and that players have the required DLC."));
   assert.ok(partial.endsWith("Inspect the listed sources or verify the appearance in game."));
 });
 
 test("copy_room_to_mod copies the selected branch and its registered scenery into a bound empty project", async t => {
   const f = fixture(t);
   f.put(f.stateFile, JSON.stringify({gameDir:f.gameDir}));
-  const resources = join(f.assets, "ExtraUGCProject/3149119351/Project_Depersonal/Assets/Resources");
+  const resources = join(f.assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
   const config = join(resources, "Config");
   const template = join(config, "Game/SceneTemplate/Store.txt");
   const tex = { ReferenceType: 1021, Key: "Shelf" };
@@ -1130,7 +1133,7 @@ test("place_prop copies a visible sprite at room coordinates without copying gam
   // Reuse the ref in a different source room: its sprite and its parent basis
   // must come from the chosen room, even when the destination also has that ref.
   await call("set-game-dir", f, { path:f.gameDir });
-  const resources = join(f.assets,"ExtraUGCProject/3149119351/Project_Depersonal/Assets/Resources");
+  const resources = join(f.assets,"DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources");
   const sourceConfig = join(resources,"Config");
   const roomFile = join(sourceConfig,"GameModules/Hardware/Room/Counter.txt");
   f.put(roomFile, JSON.stringify({Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"Counter",

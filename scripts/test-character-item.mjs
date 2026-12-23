@@ -236,7 +236,8 @@ test("item search returns icon references without images, reports typed usage an
   const entry = { Data: { value: { ItemId: 9, ItemName: { InputText: "Fitting" },
     ItemDes: { InputText: "A small glass part" }, IconPathReference: { ReferenceType: 1004, Key: "part" } } } };
   write(join(assets, "Game/Item/9.txt"), entry);
-  write(join(assets, "ExtraUGCProject/player/Project_Depersonal/Assets/Resources/Config/Game/Item/9.txt"), entry);
+  for (const folder of ["player", "3098816861", "3149119351"])
+    write(join(assets, "ExtraUGCProject", folder, "Project_Depersonal/Assets/Resources/Config/Game/Item/9.txt"), entry);
   write(join(project, "Texture/Item/part.txt.rtview"), Buffer.concat([Buffer.from([2, 3]), png, Buffer.from([7])]));
   write(join(assets, "GameModules/RoomTest/Room/Workshop.txt"), { Design: { value: { name: "Bench", components: [
     { __type: "GamePlayEvent.Drop.AddItemOption", Id: 9, Target_Role: { IsHero: true } },

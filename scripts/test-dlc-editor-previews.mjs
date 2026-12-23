@@ -32,7 +32,7 @@ for (const [kind, type, file] of [
   ["magic", 1008, "Game/Magic/1.txt"],
   ["module", 1009, "GameModules/Island/ModuleForm.txt"],
 ]) {
-  test(`${kind} candidates distinguish DLC, bundled and base sources when previews are unavailable`, async t => {
+  test(`${kind} candidates distinguish DLC and base, leaving Workshop keys unresolved`, async t => {
     const dir = await mkdtemp(join(tmpdir(), "dp-editor-previews-"));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const game = join(dir, "StreamingAssets");
@@ -57,10 +57,11 @@ for (const [kind, type, file] of [
       game, "missing", "extra", "base",
     ], { encoding: "utf8" }));
     const options = results.icons ?? results.cover.options;
+    if (kind === "module") assert.deepEqual(results.cover.unavailable, ["extra"]);
     assert.deepEqual(options.map(o => [o.key, o.source, o.sourceType, o.sourcePath, o.previewFile]), [
       ["紫水晶", "game", "dlc", dlc + "/" + registry, png],
       ["missing", "game", "dlc", dlc + "/" + registry, null],
-      ["extra", "game", "bundled_mod", bundled + "/" + registry, null],
+      ...(kind === "module" ? [] : [["extra", null, undefined, undefined, null]]),
       ["base", "game", "base_game", registry, null],
     ]);
   });

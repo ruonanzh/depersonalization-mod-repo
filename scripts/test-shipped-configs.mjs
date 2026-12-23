@@ -12,7 +12,7 @@ function fixture(t) {
 }
 const config = "Project_Depersonal/Assets/Resources/Config";
 
-test("discover installed DLC and known bundled projects with distinct load and search order", t => {
+test("only base and DLC are built in, even with both historical Workshop copies installed", t => {
   const root = fixture(t);
   const assets = join(root, "StreamingAssets");
   const project = join(root, "project");
@@ -27,18 +27,19 @@ test("discover installed DLC and known bundled projects with distinct load and s
   const beta = install(join(dlc, "Beta"));
   const alpha = install(join(dlc, "Alpha"));
   const first = install(join(extra, "3098816861"));
-  const second = install(join(extra, "3149119351"));
+  install(join(extra, "3149119351"));
   install(join(extra, "player"));
   install(join(extra, "99999"));
   install(join(root, "workshop/content/1477070/3098816861"));
   mkdirSync(join(dlc, "incomplete"));
   writeFileSync(join(dlc, "readme.txt"), "notes");
-  assert.deepEqual(shippedConfigs(assets), [assets, alpha, beta, first, second]);
-  assert.deepEqual(buildInConfigs(assets), [assets, first, second, alpha, beta]);
-  assert.deepEqual(roomConfigRoots(assets, project), [assets, first, second, alpha, beta, project]);
+  assert.deepEqual(shippedConfigs(assets), [assets, alpha, beta]);
+  assert.deepEqual(buildInConfigs(assets), [assets, alpha, beta]);
+  assert.deepEqual(roomConfigRoots(assets, project), [assets, alpha, beta, project]);
+  assert.deepEqual(roomConfigRoots(assets, first), [assets, alpha, beta, first]);
   rmSync(alpha, { recursive: true });
   rmSync(first, { recursive: true });
-  assert.deepEqual(shippedConfigs(assets), [assets, beta, second]);
+  assert.deepEqual(shippedConfigs(assets), [assets, beta]);
   assert.throws(() => editorSnapshotConfigs(assets), /MDJX/);
   const MDJX = install(join(dlc, "MDJX"));
   assert.deepEqual(editorSnapshotConfigs(assets), { base: assets, MDJX });

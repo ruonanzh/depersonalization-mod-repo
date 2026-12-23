@@ -4,7 +4,7 @@
 
 ## 搜索范围和输出
 
-- 搜索原版、已安装的 DLC 工程和已知随包工程。来源发现见 [shipped-configs.ts](../tools/shipped-configs.ts)。当前工程和玩家下载的 Workshop 目录不在默认搜索范围内。
+- 默认搜索游戏本体和已安装的 DLC。来源发现见 [shipped-configs.ts](../tools/shipped-configs.ts)。当前 Mod、`ExtraUGCProject` 下的所有本地副本和 Steam 工坊目录均不参加原版搜索。
 - `keywords` 至少含一个非空词，任一词可命中。复用 [asset-search.ts](../.pi/lib/asset-search.ts) 的评分和拼音匹配。拼音可能命中同音词，分数只用于排序和过滤。
 - 各组独立排序。保留前 10 个已有候选，从第 11 个起过滤低于 50 分的结果。房间最多 20 个，其他类别最多 20 条记录和 20 条资源。返回数按实际展示量统计。无分页，关键词搜索只返回文本。
 - 记录与资源分别看 `candidates` 和 `assetMatches`。房间搜索看 `rooms`，用 `kind=room` 和 `roomId` 单独读取详情和可用预览。来源不可读时检查 `PARTIAL` 和失败来源，勿由零命中推断不存在。

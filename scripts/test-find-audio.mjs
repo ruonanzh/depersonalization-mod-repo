@@ -53,8 +53,8 @@ test("legacy audio sources preserve conflicts even when only one path matches", 
   assert.equal(row.path, b.Path);
   assert.equal(row.ext, b.Ext);
   const track = await findAudio(root, "music", ["爆炸"]);
-  assert.equal(track.resourceShown, 1);
-  assert.equal(track.assetMatches[0].ambiguous, undefined);
+  assert.equal(track.resourceShown, 0);
+  assert.deepEqual(track.assetMatches, []);
 });
 
 test("audio caps ranked results and reports unreadable source files", async t => {

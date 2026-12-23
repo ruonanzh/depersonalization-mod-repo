@@ -51,7 +51,8 @@ test("battle list and save use first built-in character and exclude player mods"
   assert.deepEqual(characters[0], { id: 2, name: "bear", source: "game", sourceType: "dlc",
     sourcePath: dlc + "/Game/Charator/2.txt", skills: [7] });
   assert.equal(characters[1].source, null);
-  assert.equal(characters[2].sourceType, "bundled_mod");
+  assert.equal(characters[2].sourceType, "dlc");
+  assert.equal(characters[2].name, "other");
   const save = newValue => planBattleFields(dir, new Set([config + "/" + path]),
     [{ field: "battle/M/R/Design.value.Opts[0]/enemy/0", expectedValue: "1", newValue }], game);
   assert.deepEqual(JSON.parse((await save("2")).writes[0].bytes).Design.value.Opts[0].MonsterCfgIds, [2]);
@@ -72,14 +73,14 @@ test("career items resolve effective DLC IDs and retain project priority", async
   assert.equal(itemOptions[2].source, null);
 });
 
-test("trait buff references resolve DLC, known bundles and base game with source paths", async t => {
+test("trait buff references resolve DLC and base game only, excluding Workshop copies", async t => {
   const { game, record, mod, extra } = await fixture(t);
   const trait = await record(mod, "Trait", 1, { __type: "MOD.TraitData,Assembly-CSharp", Id: 1, BuffsLink: [2, 3, 4, 5] });
   for (const [root, id] of [[join(game, dlc), 2], [join(game, bundle), 3], [game, 4], [extra, 5]])
     await record(root, "Buff", id, { Id: id, Name: { InputText: "buff" + id } });
   const { statuses } = list("trait", trait, "--game", game);
   assert.deepEqual(statuses[0], { id: 2, name: "buff2", source: "game", sourceType: "dlc", sourcePath: dlc + "/Game/Buff/2.txt" });
-  assert.equal(statuses[1].sourceType, "bundled_mod");
+  assert.equal(statuses[1].source, null);
   assert.equal(statuses[2].sourceType, "base_game");
   assert.equal(statuses[3].source, null);
 });

@@ -236,7 +236,7 @@ function output(result) {
   return result.content[0].text;
 }
 
-installTest("factory loads and typed references distinguish original, bundled, local, missing and unchecked records", async t => {
+installTest("factory loads resolve base, DLC and current mod but never unrelated Workshop copies", async t => {
   const { cwd, parent, installRoot, targetDir } = installFixture(t, { populate: false });
   const assets = dirname(installRoot);
   const game = join(config, "Game");
@@ -248,7 +248,15 @@ installTest("factory loads and typed references distinguish original, bundled, l
   write(parent, join(game, "Trait/12.txt"), trait(300));
   write(parent, join(game, "Magic/local.txt"), data({ Id: 300 }));
   write(assets, "Game/Magic/original.txt", data({ Id: 10 }));
-  write(installRoot, join("3098816861", game, "Magic/shipped.txt"), data({ Id: 11 }));
+  write(assets, join("DLCUGCProject/MDJX", game, "Magic/shipped.txt"), data({ Id: 11 }));
+  for (const [folder, id] of [["3098816861", 12], ["3149119351", 13]]) {
+    write(installRoot, join(folder, game, "Magic/workshop.txt"), data({ Id: id }));
+    write(parent, join(game, "Trait/12.txt"), trait(id));
+    const result = await validate();
+    assert.equal(result.details.ok, false, output(result));
+    assert.match(output(result), new RegExp("Magic ID " + id + " was not found"));
+    assert.equal(result.details.references[0].target, undefined);
+  }
   write(installRoot, join("unrelated", game, "Magic/301.txt"), data({ Id: 301 }));
   for (const [id, file] of [[300, "local.txt"], [10, "original.txt"], [11, "shipped.txt"]]) {
     write(parent, join(game, "Trait/12.txt"), trait(id));
@@ -3088,7 +3096,7 @@ function itemFixture(t, { shipped = true, keyed = true } = {}) {
   });
   const career = join(config, "Game/Career/7717171.txt");
   const localItem = join(config, "Game/Item/ref-fixture-item.txt");
-  const shippedItem = join(installRoot, "3149119351", config, "Game/Item/218527.txt");
+  const shippedItem = join(dirname(installRoot), "DLCUGCProject/MDJX", config, "Game/Item/218527.txt");
   // A complete installation has original items, so the search can finish.
   write(dirname(installRoot), "Game/Item/18.txt", data("ItemData", { ItemId: 18 }));
   if (shipped) write(dirname(shippedItem), "218527.txt", data("ItemData", { ItemId: 0, UniqueKey: "218527" }));
@@ -4240,7 +4248,8 @@ installTest("ordinary NPC model lookup accepts a room source, a shared character
   write(assets, "InternalConfigure.txt", JSON.stringify({ ResourceReferenceConfigure: { value: {
     RoleModelUnitDatas: [{ Key: "Prefab", Path: "Resources/Prefabs/Tailor" }],
   } } }));
-  write(installRoot, join("3098816861", config, "Game/RoleModel/Bundled.txt"), model("Bundled"));
+  write(assets, join("DLCUGCProject/MDJX", config, "Game/RoleModel/Bundled.txt"), model("Bundled"));
+  write(installRoot, join("3098816861", config, "Game/RoleModel/Workshop.txt"), model("Workshop"));
   write(parent, join(config, "Game/RoleModel/Shared.txt"), model("Shared"));
   write(parent, join(config, "Game/Charator/43.txt"), sheet({ CharacterId: 43, RoleModeName: "Shared" }));
   const valid = async (...args) => {
@@ -4251,6 +4260,7 @@ installTest("ordinary NPC model lookup accepts a room source, a shared character
   await valid({ RoleModeName: "Shared" }, {}, { RoleConfigId: 43 });
   await valid({ ModelPathReference: { Key: "Vanilla", ReferenceType: 10002 } }, {});
   await valid({ RoleModeName: "Bundled" }, { OverrideModelName: "Missing" });
+  assert.match(output(await check({ RoleModeName: "Workshop" }, {})), /FAIL: NPC_MODEL_MISSING: .*Workshop/);
   await valid({}, { OverrideModelName: "Vanilla" }, { ModelRes: { Key: "Prefab", ReferenceType: 10002 } },
     { Model: { _ES3Ref: "81723" } }, { IsPartner: true }, { IsHeroNpc: true }, { RoleConfigId: 0, OverrideModelName: "Shared" });
   await valid({ RoleModeName: "Missing", ModelPathReference: { ReferenceType: 10002, Key: "Prefab" } }, {});

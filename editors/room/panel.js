@@ -21,6 +21,7 @@ function entryLabel(x) {
       x.NarratorData?.Localization_Des?.InputText ??
       x.RoleDialog?.Dialogs?.[0]?.InputText ??
       x.RoleName ??
+      x.ShopKey ??
       x.ModuleName ??
       x.AnimName ??
       x.NodeName?.InputText ??
@@ -350,6 +351,7 @@ function sceneInspector(
   { mode, selected: l, objects, scene, branch, edit, operation, center },
 ) {
   panel.replaceChildren();
+  panel.scenePicture = null;
   const data = model.scene,
     room = data.Room?.value,
     template = data.SceneTemplate?.value,
@@ -390,8 +392,10 @@ function sceneInspector(
     };
     return field;
   }
+  const displayedText = new Set();
   function field(name, o, key, options = {}) {
     if (!o || !(key in o)) return;
+    if (key === "InputText") displayedText.add(o);
     const v = o[key],
       type = typeof v;
     if (!["number", "string", "boolean"].includes(type) && v !== null) return;
@@ -401,29 +405,69 @@ function sceneInspector(
       type === "boolean" ? "checkbox" : "text",
     );
     if (type === "number") e.inputMode = "decimal";
+    if (type !== "boolean") {
+      e.oninput = () => {
+        pendingEncoding = true;
+        dirty();
+      };
+      e.onblur = () => {
+        if (pendingEncoding) {
+          pendingEncoding = false;
+          dirty();
+        }
+      };
+      e.onkeydown = (event) => {
+        if (
+          ((event.ctrlKey || event.metaKey) &&
+            event.key.toLowerCase() === "s") ||
+          (event.key === "Enter" && e.tagName !== "TEXTAREA")
+        )
+          e.blur();
+      };
+    }
     e.onchange = () => {
-      const n =
-        type === "boolean"
+      const numeric =
+        type === "number"
+          ? sheetBook.validate(
+              { control: options.integer ? "integer" : "decimal", type },
+              e.value,
+              v,
+            )
+          : null;
+      const n = numeric
+        ? numeric.value
+        : type === "boolean"
           ? e.checked
-          : type === "number"
-            ? Number(e.value)
-            : e.value;
+          : e.value;
       if (
-        type === "number" &&
-        (!e.value.trim() ||
-          !Number.isFinite(n) ||
-          n < options.min ||
-          n > options.max ||
-          (options.integer && !int32(n)))
+        numeric &&
+        (numeric.level === "error" || n < options.min || n > options.max)
       ) {
         e.value = v;
+        pendingEncoding = false;
+        dirty();
         notice("请填写范围内的有效数字，已恢复原值。");
         return;
       }
-      edit(() => {
-        if (options.set) options.set(n);
-        else o[key] = n;
-      });
+      edit(
+        () => {
+          if (options.set) options.set(n);
+          else o[key] = n;
+        },
+        undefined,
+        !options.set &&
+          (key === "InputText" ||
+            !object ||
+            [
+              "TargetKey",
+              "BindNpc",
+              "Value",
+              "WorldKey",
+              "CustomWorldKey",
+              "ElementKey",
+              "TargetNodeKey",
+            ].includes(key)),
+      );
     };
     return e;
   }
@@ -449,82 +493,81 @@ function sceneInspector(
         }),
       );
   }
-  function link(text, path) {
-    if (path)
-      button(
-        text + " ↗",
-        () =>
-          request("openFile", { path }).catch(() =>
-            notice("请确认文件仍在当前 Mod。"),
-          ),
-        true,
-      );
+  function link(text, path, kind, key) {
+    if (path) button(text + " ↗", () => go(kind, key, path), true);
   }
   function choices(name, table, kind, value, set) {
-    const rows = new Map();
-    for (const r of project?.rows ?? [])
-      if (
-        r.table === table &&
-        (table !== "Room" ||
-          (kind === "sceneBattle"
-            ? r.battleRoom
-            : !r.battleRoom && r.module === room.ModuleKey)) &&
-        !rows.has(r.key)
-      )
-        rows.set(r.key, "当前 Mod · " + (r.name || r.key));
-    for (const source of ["base", "MDJX"])
-      for (const [key, label] of sheetSnapshot[source]?.values?.[kind] ?? [])
-        if (!rows.has(key))
-          rows.set(
-            key,
-            (source === "base" ? "游戏本体" : "MDJX") + " · " + (label || key),
-          );
+    const numeric = table === "Charator" || table === "Item";
+    const field = {
+      name,
+      lookup: kind,
+      control: "reference",
+      type: numeric ? "number" : "string|null",
+    };
+    const owner = { ReferenceType: sheetBook.types[kind]?.resource };
+    const rows = index.options(kind, doc.Data.value, owner);
     const box = input("搜索" + name, "", "search");
-    box.placeholder = "按名称或编号搜索";
+    box.placeholder =
+      numeric && set ? "按名称搜索，或输入编号后按回车" : "按名称或编号搜索";
     const select = element("select");
     select.setAttribute("aria-label", name);
     select.disabled = !writable;
+    const current = rows.find(([key]) => key === value);
     function list() {
       select.replaceChildren(
         new Option(
-          value == null ? "请选择" + name : rows.get(value) || String(value),
+          current
+            ? sheetArt.choice(...current)
+            : value == null || value === ""
+              ? "请选择" + name
+              : String(value),
           "",
         ),
       );
-      for (const [key, label] of rows) {
-        const text = label + " · " + key;
-        if (
-          key !== value &&
-          text.toLowerCase().includes(box.value.toLowerCase())
-        )
-          select.add(new Option(text, key));
+      const query = box.value.toLowerCase();
+      for (const row of rows) {
+        if (row[0] === value) continue;
+        const label = sheetArt.choice(...row);
+        if (!query || [...row, label].join(" ").toLowerCase().includes(query))
+          select.add(new Option(label, row[0]));
         if (select.options.length > 120) break;
       }
     }
+    function change(raw) {
+      const result = sheetBook.validate(field, raw, value, {
+        catalog: index,
+        owner,
+        character: doc.Data.value,
+      });
+      if (result.level === "error") {
+        box.value = "";
+        list();
+        notice(result.message);
+        return;
+      }
+      set(result.value);
+      if (result.level === "warning") notice(result.message);
+    }
     list();
     box.oninput = list;
-    box.onkeydown = null;
-    select.onchange = () => {
-      if (select.value && set)
-        set(
-          ["Charator", "Item"].includes(table)
-            ? Number(select.value)
-            : select.value,
-        );
+    box.onkeydown = (e) => {
+      if (
+        e.key === "Enter" &&
+        numeric &&
+        set &&
+        /^[+-]?\d/.test(box.value.trim())
+      )
+        change(box.value.trim());
     };
-    if (value != null)
-      link(
-        "打开" + name,
-        (project?.rows ?? []).find(
-          (r) =>
-            r.table === table &&
-            r.key === value &&
-            (table !== "Room" ||
-              (kind === "sceneBattle"
-                ? r.battleRoom
-                : r.module === room.ModuleKey)),
-        )?.file,
-      );
+    select.onchange = () => {
+      if (select.value && set) change(select.value);
+    };
+    if (value != null && value !== "") {
+      const extra = element("div");
+      extra.innerHTML =
+        sheetArt.slot("", sheetBook, owner, value, field) +
+        links(field, value, owner);
+    }
     return select;
   }
   function enumeration(name, obj, key, names) {
@@ -540,19 +583,36 @@ function sceneInspector(
   function events(o) {
     if (!o || typeof o !== "object") return;
     const item = (text, row, key) =>
-      choices(text, "Item", "sceneItem", row[key], (v) =>
+      choices(text, "Item", "item", row[key], (v) =>
         edit(() => (row[key] = v)),
       );
     switch (o.__type?.split(",")[0]) {
+      case "GamePlayEvent.DelayOption":
+        field("等待秒数", o, "Duration", { min: 0 });
+        return;
+      case "GamePlayEvent.Record.SaveRecordOption":
       case "RecordCheck": {
-        title("检查记录");
+        const write = o.__type.startsWith("GamePlayEvent.");
+        const scope = write ? o.RecordType : o.Type;
+        title(write ? "更新记录" : "检查记录");
         const key =
-          o.Type === 0
+          scope === 0
             ? "ElementKey"
             : o.UseCustomWorldKey
               ? "CustomWorldKey"
               : "WorldKey";
-        field(o.Type === 0 ? "对象记录名" : "全局记录名", o, key);
+        field(scope === 0 ? "对象记录名" : "全局记录名", o, key);
+        if (write) {
+          if (o.Result === 1 || o.Result === 4)
+            field(o.Result === 1 ? "写入数值" : "计数变化", o, "Value", {
+              integer: true,
+            });
+          else if (o.Result === 2)
+            for (const [i] of (o.RandomList ?? []).entries())
+              field("随机数值 " + (i + 1), o.RandomList, i, { integer: true });
+          else if (o.Result === 3) note("记录游戏时间。");
+          return;
+        }
         enumeration("条件", o, "State", [
           "存在",
           "不存在",
@@ -563,17 +623,29 @@ function sceneInspector(
           "小于",
           "小于或等于",
         ]);
-        if (o.State >= 2) field("比较数值", o, "Value", { integer: true });
+        if (o.State >= 2) field("比较数值", o, "Value");
         return;
       }
       case "N_ItemCheck":
         if (o.Type === 0 || o.Type === 1) {
           title("检查物品");
           enumeration("条件", o, "Type", ["拥有", "没有"]);
-          if (o.Id?.Id != null) item("所需物品", o.Id, "Id");
+          const any = o.OneOfItems?.Ids,
+            all = o.NeedItems?.Ids;
+          if (any?.length || all?.length) {
+            const ids = any?.length ? any : all;
+            for (const [i] of ids.entries())
+              item(
+                (any?.length ? "任意一种" : "全部需要") + " · 物品 " + (i + 1),
+                ids,
+                i,
+              );
+          } else if (o.Id?.Id != null) item("所需物品", o.Id, "Id");
         }
         return;
       case "GamePlayEvent.Drop.AddItemOption":
+        if (!o.Ids?.length && typeof o.Id === "number")
+          item("获得物品", o, "Id");
         for (const [i, id] of (o.Ids ?? []).entries())
           if (typeof id === "number") item("获得物品 " + (i + 1), o.Ids, i);
         return;
@@ -591,7 +663,8 @@ function sceneInspector(
     note(
       "当前布景 · " + scene.scene + "（" + (scene.origin || "未找到") + "）",
     );
-    link("打开共用布景", scene.templateFile);
+    if (l)
+      link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
     if (scene.missingScene) return;
     const name = input("副本名称", scene.scene + "_副本");
     note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
@@ -627,7 +700,7 @@ function sceneInspector(
     title("添加到画面中心");
     const name = input("对象名称", "");
     if (room?.__type?.startsWith("ExploreRoomConfig")) {
-      const actor = choices("人物", "Charator", "sceneCharacter");
+      const actor = choices("人物", "Charator", "person");
       button("添加人物", () => {
         if (!actor.value || !name.value.trim())
           return notice("请填写独立的角色名称，并选择人物。");
@@ -735,6 +808,8 @@ function sceneInspector(
               .map((s) => s.branch)
               .join("、"),
           r.file,
+          r.battleRoom ? "sceneBattle" : "room",
+          r.key,
         );
     } else {
       title("房间设置");
@@ -929,9 +1004,18 @@ function sceneInspector(
     cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
   const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
   if (npc) {
-    choices("人物", "Charator", "sceneCharacter", npc.RoleConfigId, (id) =>
+    choices("人物", "Charator", "person", npc.RoleConfigId, (id) =>
       edit(() => (npc.RoleConfigId = id)),
     );
+    if (npc.ModelRes?.Key || npc.OverrideModelName) {
+      note("单独指定的外观将覆盖人物默认外观。更换人物时会保留当前外观。");
+      button("使用人物默认外观", () =>
+        edit(() => {
+          if (npc.ModelRes) npc.ModelRes.Key = null;
+          if (npc.OverrideModelName) npc.OverrideModelName = null;
+        }),
+      );
+    }
     field("显示名称", npc.Localization_OverrideName, "InputText");
     field("出现时隐藏", npc, "IsHideCreate");
     const dir = element("select");
@@ -977,7 +1061,13 @@ function sceneInspector(
       art.className = "art";
       art.innerHTML =
         '<button data-art-toggle aria-expanded="false">生成或替换图片</button>';
-      sheetArt.mount(panel, { name: l.name, _ES3Ref: sceneRef(node) });
+      panel.scenePicture = {
+        name: l.name,
+        _ES3Ref: sceneRef(node),
+        branch,
+        nameInFile: node.name,
+        texture: cfg?.SpriteTexture,
+      };
     }
   }
   for (const c of parts.filter((c) => c.EventData)) {
@@ -995,8 +1085,14 @@ function sceneInspector(
       .replace(/^Design/, "Design.value")
       .replace(/\/(\d+)/g, ".children[$1]") + ".components[";
   for (const line of doc.Data.value.Lines ?? [])
-    if (line.location.startsWith(location))
-      field("剧情文字", line.slot, "InputText");
+    if (line.location.startsWith(location) && !displayedText.has(line.slot))
+      field(
+        [kinds[line.kind] || "剧情文字", line.speakerName]
+          .filter(Boolean)
+          .join(" · "),
+        line.slot,
+        "InputText",
+      );
   for (const c of parts) events(c.EventData);
   if (sceneRef(node) && object.parent) {
     if (sprite && !npc)
@@ -1026,16 +1122,15 @@ function sceneInspector(
     ["ExploreRoomConfig", "BattleRoomConfig"].includes(
       gameTypeName(doc.Data.value?.__type),
     );
-  let dispose;
+  let dispose, view;
   sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : form());
   sheetPanel.mount = () => {
-    dispose?.();
+    view = dispose?.() ?? view;
     if (!explore()) return mount();
-    $("#mod-index").hidden = true;
-    dispose = mountScene($(".scene"), doc.Data.value);
+    dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }
-function mountScene(el, room) {
+function mountScene(el, room, view) {
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
@@ -1084,6 +1179,23 @@ function mountScene(el, room) {
     counts = {},
     pendingSelection;
   const inspector = q(".inspector");
+  const selection = () =>
+    selected
+      ? {
+          trail: selected.object?.trail,
+          group: selected.group,
+          name: selected.name,
+          polygon: selected.polygon,
+        }
+      : pendingSelection;
+  if (view) {
+    if (!Array.from(select.options).some((o) => o.value === view.branch))
+      select.add(new Option("分支 " + view.branch, view.branch));
+    select.value = view.branch;
+    search.value = view.search;
+    for (const group of view.hidden) hidden.add(group);
+    ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
+  }
   const visible = (l) =>
     !hidden.has(l.group) && (!l.side || counts[l.side] === l.count);
   const settings = () => {
@@ -1110,15 +1222,19 @@ function mountScene(el, room) {
   q(".settings").onclick = settings;
   q(".add").onclick = () => inspect("add");
   history();
-  function edit(change, next) {
+  function edit(change, next, local = false) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
       if (change) change();
       const text = next ?? model.encode();
-      if (text === previous) return;
+      pendingEncoding = false;
+      if (text === previous) {
+        dirty();
+        return;
+      }
       raw = text;
-      parse();
+      if (!local) parse();
       dirty();
       undo.push(previous);
       while (
@@ -1128,14 +1244,19 @@ function mountScene(el, room) {
         undo.shift();
       redo.length = 0;
       history();
-      pendingSelection =
-        selected && !next
-          ? {
-              trail: selected.object?.trail,
-              group: selected.group,
-              name: selected.name,
-            }
-          : null;
+      if (local) {
+        if (!selected)
+          q(".bar strong").textContent =
+            (roomTitles[gameTypeName(room.__type)] || "场景模板") +
+            " · " +
+            (doc.Data.value.Localization_RoomName?.InputText ||
+              room.RoomKey ||
+              room.TemplateName ||
+              "未命名");
+        redraw();
+        return;
+      }
+      pendingSelection = next ? null : selection();
       loadBranch(true);
     } catch (e) {
       raw = previous;
@@ -1188,6 +1309,7 @@ function mountScene(el, room) {
         z: 0,
       }),
     });
+    sheetArt.mount(inspector, inspector.scenePicture);
   }
   function battle() {
     const bar = q(".battle");
@@ -1524,9 +1646,10 @@ function mountScene(el, room) {
   }
   async function loadBranch(keep = false) {
     const v = ++version;
+    if (keep) pendingSelection = selection();
     layers = [];
     selected = null;
-    search.value = "";
+    if (!keep) search.value = "";
     inspector.replaceChildren();
     if (!keep) {
       hidden.clear();
@@ -1561,7 +1684,8 @@ function mountScene(el, room) {
           (l) =>
             l.object?.trail === pendingSelection.trail &&
             l.group === pendingSelection.group &&
-            l.name === pendingSelection.name,
+            l.name === pendingSelection.name &&
+            l.polygon === pendingSelection.polygon,
         );
       pendingSelection = null;
       if (next) selected = next;
@@ -1651,15 +1775,31 @@ function mountScene(el, room) {
     h = canvas.clientHeight;
     canvas.width = w * devicePixelRatio;
     canvas.height = h * devicePixelRatio;
-    fit();
+    if (view) redraw();
+    else fit();
   });
   resize.observe(canvas);
-  select.onchange = () => loadBranch();
-  loadBranch();
+  select.onchange = () => {
+    view = null;
+    loadBranch();
+  };
+  loadBranch(!!view);
   return () => {
     version++;
     resize.disconnect();
     cancelAnimationFrame(frame);
     images.clear();
+    return {
+      scale,
+      base,
+      tx,
+      ty,
+      counts,
+      camera,
+      hidden,
+      branch: select.value,
+      search: search.value,
+      pendingSelection: selection(),
+    };
   };
 }

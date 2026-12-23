@@ -20,6 +20,7 @@ function entryLabel(x) {
       x.NarratorData?.Localization_Des?.InputText ??
       x.RoleDialog?.Dialogs?.[0]?.InputText ??
       x.RoleName ??
+      x.ShopKey ??
       x.ModuleName ??
       x.AnimName ??
       x.NodeName?.InputText ??

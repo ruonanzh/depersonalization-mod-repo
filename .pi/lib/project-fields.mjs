@@ -1,5 +1,5 @@
 import { legacyResourceLists } from "./editor-assets.ts";
-import { extraSheets } from "./extra-fields.mjs";
+import { extraSheets, shopFields } from "./extra-fields.mjs";
 export const projectSheets = {
   ...extraSheets,
   speaker: {
@@ -94,7 +94,7 @@ export function resourceName(type) {
 }
 export function projectFields(
   id,
-  { add, ref, group, list, block, loc, numbers, point, resource, refs },
+  { add, ref, group, list, block, loc, numbers, point, resource, refs, choice },
 ) {
   const str = (p, n, h) => add(p, n, h, "text"),
     flag = (p, n, h) => add(p, n, h, "toggle"),
@@ -273,6 +273,13 @@ export function projectFields(
       entries("ResourceMap." + n, resourceName(n));
   }
   if (id === "module") {
+    choice(
+      "Type",
+      "模组类型",
+      "选择探索、文字或规则玩法。更改类型不会自动生成相应地图。",
+      "moduleType",
+      ["探索模组", "文字模组", "规则模组"],
+    );
     add("ModuleKey", "模组标识", "房间通过这个标识关联模组。");
     block("IntroduceConfig", "模组介绍", "玩家在选择模组时看到的内容。");
     loc(
@@ -351,6 +358,43 @@ export function projectFields(
       "room",
     );
     flag("TransferMap.List[].IsRoot", "根地图", "这是地图的最上层。");
+    group("规则模组地图");
+    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
+    for (const [key, title] of [
+      ["ActionCostTriggerEvents", "行动事件"],
+      ["RuleModuleStageTriggers", "地图阶段"],
+    ]) {
+      const p = "MeshMap." + key;
+      fixed(p, title, "修改已有触发规则，原有剧情条件和效果会保留。");
+      choice(
+        p + "[].TriggerType",
+        "如何计算行动数",
+        "按已用次数或可用次数判断。",
+        "actionCount",
+        ["未指定", "累积行动数", "剩余行动数"],
+      );
+      num(
+        p + "[].TriggerActionCost",
+        "触发所需行动数",
+        "达到这个行动数时检查触发条件。",
+      );
+      flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
+      if (key === "RuleModuleStageTriggers") {
+        add(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。");
+        flag(p + "[].IsDefaultStage", "默认阶段", "将此阶段设为默认阶段。");
+      }
+    }
+    group("模组商店");
+    list(
+      "Shop",
+      "剧情中的商店",
+      "编辑已有商店的资金和商品。商店开关和剧情事件会保留。",
+      ".ShopKey",
+      null,
+      true,
+    );
+    shopFields({ add, ref, resource, group, list }, "Shop[].");
+    group("模组记录");
     block("Records", "模组记录", "记录和线索保存在同一份文件中。");
     add("Records.ChaptRecordConfigs", "剧情记录", "保留已有记录。");
     add("Records.ChaptClueConfigs", "线索", "保留已有线索。");

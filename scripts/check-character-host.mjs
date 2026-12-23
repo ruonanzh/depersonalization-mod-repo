@@ -262,6 +262,23 @@ try {
     await page.addScriptTag({ content: ui });
     return page;
   }
+  async function checkPicture(page, f, usage, key) {
+    const button = f.locator("[data-art-toggle]");
+    await f.locator("#profile").waitFor({ state: "attached" });
+    assert.equal(await button.count(), 1, usage);
+    await button.evaluate((b) => {
+      b.closest("details")?.setAttribute("open", "");
+    });
+    await button.click();
+    await f.getByLabel("生成提示词").fill("夜景");
+    await f.getByText("生成候选图", { exact: true }).click();
+    await page.waitForFunction(() => window.sent?.length === 1);
+    assert.match(
+      await page.evaluate(() => window.sent[0]),
+      new RegExp("编号 " + key + "）生成" + usage + "候选图"),
+    );
+    await button.click();
+  }
   async function assertAutomaticReferences(frame) {
     await frame.locator("#refresh").waitFor({ state: "attached" });
     assert.equal(
@@ -327,6 +344,7 @@ try {
         __type: "MOD.MagicData,Assembly-CSharp",
         Id: 42,
         Name: { InputText: "旧名" },
+        EffectShow: { Duration: 1, EffectShows: [] },
         MagicEffectList: [],
         Costs: [],
       },
@@ -429,6 +447,15 @@ try {
       .locator('[data-path="' + field + '"]')
       .locator("input,textarea")
       .first();
+    if (["partner", "investigator", "magic"].includes(id))
+      await checkPicture(
+        page,
+        f,
+        { partner: "伙伴头像", investigator: "调查员头像", magic: "法术图标" }[
+          id
+        ],
+        "42",
+      );
     await input.fill("新名" + id);
     const fieldAt = (key) => f.locator('[data-path="' + key + '"]').first();
     const addRow = (key) =>
@@ -484,6 +511,14 @@ try {
       await effects.getByText("删除", { exact: true }).first().click();
       await effects.getByText("撤销删除", { exact: true }).first().click();
     }
+    if (id === "magic") {
+      await f.getByRole("button", { name: "施法演出", exact: true }).click();
+      await choose("EffectShow.EffectShows", "MOD.PlaySoundData");
+      await addRow("EffectShow.EffectShows");
+      await fieldAt("EffectShow.EffectShows[].DelayTime")
+        .locator("input")
+        .fill("0.25");
+    }
     if (id === "role_model") {
       await f.getByRole("button", { name: "动画与帧", exact: true }).click();
       await addRow("AnimationList[].SpriteDatas");
@@ -532,6 +567,8 @@ try {
       assert.deepEqual(saved.Events[0].Funcs[0].ItemIds, [906001]);
       assert.equal(saved.Events[0].Checks[0].Value, 1);
     }
+    if (id === "magic")
+      assert.equal(saved.EffectShow.EffectShows[0].DelayTime, 0.25);
     if (id === "partner") assert.equal(saved.DefaultUnLock, false);
     if (id === "role_model")
       assert.deepEqual(saved.AnimationList[0].SpriteDatas[0].AnimSprite, {
@@ -626,6 +663,19 @@ try {
       .filter({ hasText: "篮子" })
       .waitFor();
     const horizontal = f.getByLabel("水平位置", { exact: true });
+    await horizontal.fill("1.5");
+    assert.equal(await page.evaluate(() => window.dirty), true);
+    await horizontal.press("Control+s");
+    await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    assert.equal(
+      JSON.parse(load(file)).Design.value.children[0].components[0]
+        .localPosition.x,
+      1.5,
+    );
+    await horizontal.waitFor();
+    assert.ok(await f.locator("#refresh").isVisible());
+    await f.locator("#refresh").click();
+    await horizontal.waitFor();
     await horizontal.fill("2.5");
     await horizontal.press("Enter");
     await f.getByRole("button", { name: "撤销", exact: true }).click();
@@ -645,7 +695,7 @@ try {
       2.5,
     );
     await canvas.waitFor();
-    await f.getByText("篮子", { exact: true }).click();
+    await f.getByRole("button", { name: "篮子", exact: true }).click();
     await f.getByLabel("水平位置", { exact: true }).fill("0");
     await f.getByLabel("水平位置", { exact: true }).press("Enter");
     await f.locator("#save").click();
@@ -693,6 +743,84 @@ try {
     );
     assert.equal(load(path.join(folder, "Missing.txt")), template);
     await copy.close();
+    const example = JSON.parse(source);
+    const actor = {
+      __type: "MOD_Data_Npc,Assembly-CSharp",
+      RoleKey: "向导",
+      Key: "向导",
+      RoleConfigId: 42,
+      ModelRes: { ReferenceType: 10002, Key: "hero" },
+      OverrideModelName: "hero",
+      Localization_OverrideName: { InputText: "向导" },
+      NodeName: { InputText: "打招呼" },
+      EventData: {
+        Steps: [
+          {
+            __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp",
+            Localization_Des: { InputText: "天黑了" },
+          },
+          {
+            __type: "RecordCheck,Assembly-CSharp",
+            Type: 1,
+            State: 3,
+            WorldKey: "夜晚",
+            Value: 1,
+          },
+          {
+            __type: "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
+            RecordType: 1,
+            Result: 1,
+            WorldKey: "夜晚",
+            Value: 3,
+          },
+          {
+            __type: "GamePlayEvent.Drop.AddItemOption,Assembly-CSharp",
+            Id: 906001,
+            Ids: [],
+          },
+          { __type: "GamePlayEvent.DelayOption,Assembly-CSharp", Duration: 1 },
+          { __type: "Untouched,Assembly-CSharp", Opaque: "unchanged" },
+        ],
+      },
+    };
+    example.Design.value.children = [
+      { name: "角色", components: [transform, actor], children: [] },
+    ];
+    writeFileSync(file, JSON.stringify(example));
+    const story = await openEditor(tool, file),
+      ui = story.frameLocator("iframe");
+    story.setDefaultTimeout(9000);
+    await ui
+      .locator(".tree button")
+      .filter({ hasText: "向导" })
+      .first()
+      .click();
+    const control = (name) => ui.getByLabel(name, { exact: true });
+    assert.equal(
+      await ui
+        .locator(".inspector input")
+        .evaluateAll((nodes) => nodes.filter((n) => n.value === "向导").length),
+      1,
+    );
+    assert.equal(await control("旁白").inputValue(), "天黑了");
+    assert.equal(await control("写入数值").inputValue(), "3");
+    assert.equal(await control("等待秒数").inputValue(), "1");
+    await ui.locator('[data-link="item"]').first().waitFor();
+    await control("比较数值").fill("1.25");
+    await control("比较数值").press("Enter");
+    await ui.getByText("使用人物默认外观", { exact: true }).click();
+    await control("旁白").waitFor();
+    await ui.locator("#code").click();
+    const result = JSON.parse(await ui.locator("#source").inputValue()).Design
+      .value.children[0].components[1];
+    assert.equal(result.ModelRes.Key, null);
+    assert.equal(result.OverrideModelName, null);
+    assert.equal(result.EventData.Steps[1].Value, 1.25);
+    assert.deepEqual(
+      result.EventData.Steps.at(-1),
+      actor.EventData.Steps.at(-1),
+    );
+    await story.close();
     rmSync(file);
   }
   const wrapProject = (type, value) => ({
@@ -760,6 +888,13 @@ try {
         Module: wrapProject("ModuleConfig", {
           ModuleKey: "B",
           IntroduceConfig: { Localization_Name: locProject },
+          Shop: [
+            {
+              ShopKey: "商店",
+              ShopMoney: 300,
+              ShopItemData: [{ ItemId: 906001, Price: 30, Count: 2 }],
+            },
+          ],
         }),
         ModuleRecord: { value: {} },
       },
@@ -860,6 +995,13 @@ try {
       .locator('[data-path="' + field + '"]')
       .locator("input,textarea")
       .first();
+    if (id === "module") {
+      await checkPicture(page, f, "模组封面", "B");
+      await f.getByRole("button", { name: "模组商店", exact: true }).click();
+      await f
+        .locator('[data-path="Shop[].ShopItemData[].Count"] input')
+        .fill("7");
+    }
     await input.fill(value);
     await input.press("Tab");
     await f.locator("#code").click();
@@ -888,6 +1030,11 @@ try {
       assert.equal(load(file), saved + " ");
     }
     assert.ok(saved.includes(value) && saved.includes("不变"), relative);
+    if (id === "module")
+      assert.equal(
+        JSON.parse(saved).Module.value.Shop[0].ShopItemData[0].Count,
+        7,
+      );
     if (id === "module" || id === "room")
       assert.ok(saved.includes(id === "room" ? "dp_text_room_" : "dp_module_"));
     if (id.startsWith("voice"))

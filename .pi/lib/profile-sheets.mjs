@@ -89,6 +89,8 @@ const profileIcons = {
   activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
 };
 const profileTargets = {
+  sound: ["Registry", "音效", 2],
+  spellFx: ["Registry", "特效", 10001],
   itemIcon: ["Registry", "物品图标", 1004],
   characterArt: ["Registry", "人物图片", 1011],
   otherIcon: ["Registry", "其他图标", 1021],
@@ -836,6 +838,15 @@ export function profileBook(id, explore = {}) {
     add("__type", "记录类型", "游戏用它识别记录。");
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
+  }
+  if (id === "room") {
+    for (const kind of ["item", "person"]) {
+      const [page, label] = profileTargets[kind];
+      types[kind] = { page, label };
+    }
+    types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
+    types.sceneTemplate = { page: "SceneTemplate", label: "场景模板" };
+    types.sceneBattle = { page: "Room", label: "战斗房" };
   }
   const groupNames = groups.map(([title]) => title);
   const rules =

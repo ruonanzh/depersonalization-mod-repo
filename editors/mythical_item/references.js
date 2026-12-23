@@ -17,15 +17,19 @@ const tableFor = (kind, ref) =>
     : kind === "clue"
       ? "clue"
       : ref.page;
-function projectRows(kind, key) {
+function projectRows(kind, key, source = project) {
   const ref = sheetBook.types[kind];
-  return (project?.matches(tableFor(kind, ref), key) ?? []).filter((row) =>
-    kind === "room"
-      ? !doc.Data.value.ModuleKey ||
-        !row.module ||
-        row.module === doc.Data.value.ModuleKey
-      : kind !== "clue" || row.module === $("#module").value,
-  );
+  return (source?.matches(tableFor(kind, ref), key) ?? []).filter((row) => {
+    if (kind === "sceneBattle") return row.battleRoom;
+    if (kind === "room")
+      return (
+        (!sheetBook.types.sceneBattle || !row.battleRoom) &&
+        (!doc.Data.value.ModuleKey ||
+          !row.module ||
+          row.module === doc.Data.value.ModuleKey)
+      );
+    return kind !== "clue" || row.module === $("#module").value;
+  });
 }
 function projectChoices() {
   const local = {};
@@ -48,7 +52,14 @@ function projectChoices() {
         continue;
       }
       if (
-        !["model", "clue", "room", "speaker"].includes(kind) &&
+        ![
+          "model",
+          "clue",
+          "room",
+          "speaker",
+          "sceneBattle",
+          "sceneTemplate",
+        ].includes(kind) &&
         !ref.resource &&
         !int32(key)
       )
@@ -194,7 +205,7 @@ async function go(kind, key, path) {
     } catch {
       // A renamed or deleted target needs a new lookup.
     }
-    if (!fresh.first(tableFor(kind, sheetBook.types[kind]), key)) {
+    if (!projectRows(kind, key, fresh).length) {
       await refresh();
       render();
       notice(

@@ -1913,6 +1913,8 @@ function combatFields(id, ui) {
   }
   if (id === "mythical_item") {
     ref("ItemId", "对应物品", "选择这个神话条目关联的实际物品。", "item");
+    add("Icon", "旧版条目图标", "保留原文件记录的图标路径。");
+    add("ProjectionIcon", "旧版投影图标", "保留原文件记录的投影路径。");
     resource("IconReference", "条目图标", "选择条目显示的图片。", "mythIcon");
     resource(
       "ProjectionIconReference",
@@ -2044,6 +2046,107 @@ function combatFields(id, ui) {
     ])
       resource(k, n, "选择" + n + "使用的图片。", "skillIcon");
   }
+  if (magic) {
+    group("施法演出");
+    block("EffectShow", "法术演出", "调整动画和声音的播放顺序。");
+    add("EffectShow.Duration", "总时长", "设置整段演出的时间。", "decimal");
+    typedEntries(list, "EffectShow.EffectShows", "演出内容", [
+      [
+        "MOD.PlayRoleEffectData",
+        "角色特效",
+        {
+          IsSelf: false,
+          UseFrameEffect: false,
+          FxPath: "",
+          FxPathReference: { ReferenceType: 10001, Key: null },
+          EffectName: "",
+          EffectAnimName: "",
+          Duration: 0,
+          PlayCenterPoint: false,
+          UseSameFx: true,
+          DelayTime: 0,
+        },
+      ],
+      [
+        "MOD.PlaySoundData",
+        "播放音效",
+        {
+          AudioClip: {
+            AudioReference: { ReferenceType: 2, Key: null },
+            Volume: 1,
+            FadeTime: 0,
+          },
+          IsLoop: false,
+          StopOnBattleFinish: false,
+          DelayTime: 0,
+        },
+      ],
+    ]);
+    const p = "EffectShow.EffectShows[].";
+    block(p + "AudioClip", "音效设置", "选择已有声音并调整音量。");
+    resource(
+      p + "AudioClip.AudioReference",
+      "音效",
+      "选择施法时播放的声音。",
+      "sound",
+    );
+    add(p + "AudioClip.Volume", "音量", "0 为静音，1 为原音量。", "decimal");
+    add(
+      p + "AudioClip.FadeTime",
+      "过渡时间",
+      "调整音量变化所需的时间。",
+      "decimal",
+    );
+    add(
+      p + "DelayTime",
+      "开始前等待",
+      "从演出开始到播放这一步的时间。",
+      "decimal",
+    );
+    add(p + "Duration", "持续时间", "这段特效持续多久。", "decimal");
+    for (const [k, n, h] of [
+      ["IsSelf", "在施法者身上播放", "关闭后在目标身上播放。"],
+      [
+        "UseFrameEffect",
+        "使用逐帧动画",
+        "开启时使用动画名称，关闭时使用特效资源。",
+      ],
+      ["PlayCenterPoint", "在目标中心播放", "多个目标共用一个中心点。"],
+      ["UseSameFx", "沿用同一特效", "在中心位置播放相同的特效。"],
+      ["IsLoop", "循环播放音效", "反复播放这段声音。"],
+      ["StopOnBattleFinish", "战斗结束时停止", "战斗结束后停止循环播放。"],
+    ])
+      flag(p + k, n, h);
+    resource(
+      p + "FxPathReference",
+      "角色特效",
+      "选择播放在人物身上的特效。",
+      "spellFx",
+    );
+    resource(
+      p + "PointFxPathReference",
+      "中心特效",
+      "多名目标共用一个中心点时，可以单独选择特效。",
+      "spellFx",
+    );
+    add(p + "FxPath", "旧版特效路径", "没有指定特效资源时使用原来的路径。");
+    text(p + "EffectName", "逐帧动画", "填写动画资源名称。");
+    text(p + "EffectAnimName", "播放动作", "选择这份动画中的动作名称。");
+    add("SpritePath", "旧版法术图片", "保留旧文件中的图片路径。");
+  } else {
+    select("AttackEffectType", "目标能怎样应对", "启用自定义应对方式时生效。", [
+      "可闪避或反击",
+      "不可闪避",
+      "不可反击",
+      "不可闪避或反击",
+    ]);
+    add(
+      "CustomSkillElementIconPath",
+      "旧版行动图标",
+      "原文件使用的行动栏图片路径。",
+    );
+    add("MonsterSkillIcon", "旧版敌方图标", "原文件使用的敌人战技图片路径。");
+  }
   group("条件与目标");
   effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
   any("AnyCheckReach");
@@ -2170,9 +2273,9 @@ function combatFields(id, ui) {
       UseWeaponDamage: "沿用武器伤害",
       DirectDamage: "直接伤害",
       DisableOffhandWeapon: "禁用副手武器",
-      UseWeaponAttackEffectType: "沿用武器攻击特效",
-      UseCustomAttackEffectType: "自定义攻击特效",
-      UseThrowItemEffectType: "沿用投掷物特效",
+      UseWeaponAttackEffectType: "沿用武器的应对规则",
+      UseCustomAttackEffectType: "自定义应对方式",
+      UseThrowItemEffectType: "沿用投掷物的应对规则",
     }))
       flag(key, n, "使用此战技时" + n + "。");
   select("DamageValueType", "伤害取值", "随机取值或取最高伤害。", [
@@ -2350,6 +2453,8 @@ const profileIcons = {
   activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
 };
 const profileTargets = {
+  sound: ["Registry", "音效", 2],
+  spellFx: ["Registry", "特效", 10001],
   itemIcon: ["Registry", "物品图标", 1004],
   characterArt: ["Registry", "人物图片", 1011],
   otherIcon: ["Registry", "其他图标", 1021],
@@ -3098,6 +3203,15 @@ function profileBook(id, explore = {}) {
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
+  if (id === "room") {
+    for (const kind of ["item", "person"]) {
+      const [page, label] = profileTargets[kind];
+      types[kind] = { page, label };
+    }
+    types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
+    types.sceneTemplate = { page: "SceneTemplate", label: "场景模板" };
+    types.sceneBattle = { page: "Room", label: "战斗房" };
+  }
   const groupNames = groups.map(([title]) => title);
   const rules =
     id === "partner"
@@ -3248,6 +3362,35 @@ const blankLoc = () => ({
 const comparison = ["小于", "不超过", "等于", "大于", "不低于"];
 const eventTargets = ["自己", "所有友方", "所有敌方", "随机友方", "随机敌方"];
 
+function shopFields({ add, ref, resource, group, list }, p = "") {
+  const num = (key, name, help) => add(key, name, help, "integer");
+  const flag = (key, name, help) => add(key, name, help, "toggle");
+  if (p) {
+    add(p + "ShopKey", "商店名称", "剧情用这个名称找到商店。");
+    flag(p + "CanSell", "允许卖出", "允许玩家把物品卖给商店。");
+  }
+  num(p + "ShopMoney", "商店资金", "商店可以使用的金钱。");
+  if (!p) num(p + "Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
+  flag(p + "IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
+  ref(p + "ShopRoleId", "店主", "选择担任店主的人物。", "person");
+  resource(
+    p + "RoleImgReference",
+    "店主图片",
+    "选择商店界面中显示的人物图片。",
+    "shopPicture",
+  );
+  if (!p) group("商品与价格");
+  list(
+    p + "ShopItemData",
+    "出售商品",
+    "选择物品，再设置价格和数量。删除商品不会删除物品文件。",
+    ".ItemId",
+    (ItemId) => ({ ItemId, Price: 0, Count: 1 }),
+  );
+  ref(p + "ShopItemData[].ItemId", "商品", "玩家可以购买的物品。", "item");
+  num(p + "ShopItemData[].Price", "价格", "购买一件商品要付多少钱。");
+  num(p + "ShopItemData[].Count", "库存", "商店出售多少件这种物品。");
+}
 function extraFields(id, ui) {
   const { add, block, ref, refs, group, loc, list, resource, choice, explore } =
     ui;
@@ -3266,27 +3409,7 @@ function extraFields(id, ui) {
     "其他记录用它查找当前内容。改名或改号时请核对相关文件。",
   );
   if (id === "common_shop") {
-    num("ShopMoney", "商店资金", "商店可以使用的金钱。");
-    num("Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
-    flag("IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
-    ref("ShopRoleId", "店主", "选择担任店主的人物。", "person");
-    resource(
-      "RoleImgReference",
-      "店主图片",
-      "选择商店界面中显示的人物图片。",
-      "shopPicture",
-    );
-    group("商品与价格");
-    list(
-      "ShopItemData",
-      "出售商品",
-      "选择物品，再设置价格和数量。删除商品不会删除物品文件。",
-      ".ItemId",
-      (ItemId) => ({ ItemId, Price: 0, Count: 1 }),
-    );
-    ref("ShopItemData[].ItemId", "商品", "玩家可以购买的物品。", "item");
-    num("ShopItemData[].Price", "价格", "购买一件商品要付多少钱。");
-    num("ShopItemData[].Count", "库存", "商店出售多少件这种物品。");
+    shopFields(ui);
     return;
   }
   if (id === "chat_param") {
@@ -4101,7 +4224,7 @@ function resourceName(type) {
 }
 function projectFields(
   id,
-  { add, ref, group, list, block, loc, numbers, point, resource, refs },
+  { add, ref, group, list, block, loc, numbers, point, resource, refs, choice },
 ) {
   const str = (p, n, h) => add(p, n, h, "text"),
     flag = (p, n, h) => add(p, n, h, "toggle"),
@@ -4280,6 +4403,13 @@ function projectFields(
       entries("ResourceMap." + n, resourceName(n));
   }
   if (id === "module") {
+    choice(
+      "Type",
+      "模组类型",
+      "选择探索、文字或规则玩法。更改类型不会自动生成相应地图。",
+      "moduleType",
+      ["探索模组", "文字模组", "规则模组"],
+    );
     add("ModuleKey", "模组标识", "房间通过这个标识关联模组。");
     block("IntroduceConfig", "模组介绍", "玩家在选择模组时看到的内容。");
     loc(
@@ -4358,6 +4488,43 @@ function projectFields(
       "room",
     );
     flag("TransferMap.List[].IsRoot", "根地图", "这是地图的最上层。");
+    group("规则模组地图");
+    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
+    for (const [key, title] of [
+      ["ActionCostTriggerEvents", "行动事件"],
+      ["RuleModuleStageTriggers", "地图阶段"],
+    ]) {
+      const p = "MeshMap." + key;
+      fixed(p, title, "修改已有触发规则，原有剧情条件和效果会保留。");
+      choice(
+        p + "[].TriggerType",
+        "如何计算行动数",
+        "按已用次数或可用次数判断。",
+        "actionCount",
+        ["未指定", "累积行动数", "剩余行动数"],
+      );
+      num(
+        p + "[].TriggerActionCost",
+        "触发所需行动数",
+        "达到这个行动数时检查触发条件。",
+      );
+      flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
+      if (key === "RuleModuleStageTriggers") {
+        add(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。");
+        flag(p + "[].IsDefaultStage", "默认阶段", "将此阶段设为默认阶段。");
+      }
+    }
+    group("模组商店");
+    list(
+      "Shop",
+      "剧情中的商店",
+      "编辑已有商店的资金和商品。商店开关和剧情事件会保留。",
+      ".ShopKey",
+      null,
+      true,
+    );
+    shopFields({ add, ref, resource, group, list }, "Shop[].");
+    group("模组记录");
     block("Records", "模组记录", "记录和线索保存在同一份文件中。");
     add("Records.ChaptRecordConfigs", "剧情记录", "保留已有记录。");
     add("Records.ChaptClueConfigs", "线索", "保留已有线索。");
@@ -4963,7 +5130,14 @@ function roomView(root, v) {
       (f) =>
         !["room-name", "map-point-name"].includes(f.kind) && !f.newOverrideOn,
     )
-    .map(({ kind, slot, location }) => ({ kind, slot, location }));
+    .map(({ kind, slot, location, speaker }) => ({
+      kind,
+      slot,
+      location,
+      ...(speaker
+        ? { speakerName: speaker.IsHero ? "主角" : speaker.TargetNpcKey }
+        : {}),
+    }));
   return view;
 }
 function projectDefinition(id, rules = profileBook(id)) {

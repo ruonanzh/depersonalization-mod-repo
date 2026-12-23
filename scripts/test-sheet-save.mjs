@@ -30,6 +30,38 @@ const extension = await jiti.import(
   join(root, ".pi/extensions/dp-apply-fields.ts"),
 );
 let save;
+test("room named .txt saves localized title without changing its room key", async (t) => {
+  const modRoot = mkdtempSync(join(tmpdir(), "room-title-"));
+  t.after(() => rmSync(modRoot, { recursive: true, force: true }));
+  const folder = join(
+    modRoot,
+    "Project_Depersonal/Assets/Resources/Config/GameModules/M/Room",
+  );
+  mkdirSync(folder, { recursive: true });
+  const filePath = join(folder, ".txt"),
+    previous = JSON.stringify({
+      Room: {
+        value: {
+          __type: "TextRoomConfig,Assembly-CSharp",
+          RoomKey: "神社",
+          ModuleKey: "M",
+          Localization_RoomName: { InputText: "Old", TarKey: "" },
+        },
+      },
+    });
+  writeFileSync(filePath, previous);
+  const saved = JSON.parse(
+    await save({
+      modRoot,
+      filePath,
+      previous,
+      content: previous.replace("Old", "New"),
+    }),
+  );
+  assert.equal(saved.Room.value.RoomKey, "神社");
+  assert.ok(saved.Room.value.Localization_RoomName.TarKey);
+  assert.ok(existsSync(join(folder, "../../Localization_TextRoom_M.xlsx")));
+});
 test("sheet saves ignore unrelated asset links but reject a redirected translation folder", async (t) => {
   const modRoot = mkdtempSync(join(tmpdir(), "sheet-scope-"));
   t.after(() => rmSync(modRoot, { recursive: true, force: true }));

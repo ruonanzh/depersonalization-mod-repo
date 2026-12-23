@@ -6,16 +6,15 @@
     ["ExploreRoomConfig", "BattleRoomConfig"].includes(
       gameTypeName(doc.Data.value?.__type),
     );
-  let dispose;
+  let dispose, view;
   sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : form());
   sheetPanel.mount = () => {
-    dispose?.();
+    view = dispose?.() ?? view;
     if (!explore()) return mount();
-    $("#mod-index").hidden = true;
-    dispose = mountScene($(".scene"), doc.Data.value);
+    dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }
-function mountScene(el, room) {
+function mountScene(el, room, view) {
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
@@ -64,6 +63,23 @@ function mountScene(el, room) {
     counts = {},
     pendingSelection;
   const inspector = q(".inspector");
+  const selection = () =>
+    selected
+      ? {
+          trail: selected.object?.trail,
+          group: selected.group,
+          name: selected.name,
+          polygon: selected.polygon,
+        }
+      : pendingSelection;
+  if (view) {
+    if (!Array.from(select.options).some((o) => o.value === view.branch))
+      select.add(new Option("分支 " + view.branch, view.branch));
+    select.value = view.branch;
+    search.value = view.search;
+    for (const group of view.hidden) hidden.add(group);
+    ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
+  }
   const visible = (l) =>
     !hidden.has(l.group) && (!l.side || counts[l.side] === l.count);
   const settings = () => {
@@ -90,15 +106,19 @@ function mountScene(el, room) {
   q(".settings").onclick = settings;
   q(".add").onclick = () => inspect("add");
   history();
-  function edit(change, next) {
+  function edit(change, next, local = false) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
       if (change) change();
       const text = next ?? model.encode();
-      if (text === previous) return;
+      pendingEncoding = false;
+      if (text === previous) {
+        dirty();
+        return;
+      }
       raw = text;
-      parse();
+      if (!local) parse();
       dirty();
       undo.push(previous);
       while (
@@ -108,14 +128,19 @@ function mountScene(el, room) {
         undo.shift();
       redo.length = 0;
       history();
-      pendingSelection =
-        selected && !next
-          ? {
-              trail: selected.object?.trail,
-              group: selected.group,
-              name: selected.name,
-            }
-          : null;
+      if (local) {
+        if (!selected)
+          q(".bar strong").textContent =
+            (roomTitles[gameTypeName(room.__type)] || "场景模板") +
+            " · " +
+            (doc.Data.value.Localization_RoomName?.InputText ||
+              room.RoomKey ||
+              room.TemplateName ||
+              "未命名");
+        redraw();
+        return;
+      }
+      pendingSelection = next ? null : selection();
       loadBranch(true);
     } catch (e) {
       raw = previous;
@@ -168,6 +193,7 @@ function mountScene(el, room) {
         z: 0,
       }),
     });
+    sheetArt.mount(inspector, inspector.scenePicture);
   }
   function battle() {
     const bar = q(".battle");
@@ -504,9 +530,10 @@ function mountScene(el, room) {
   }
   async function loadBranch(keep = false) {
     const v = ++version;
+    if (keep) pendingSelection = selection();
     layers = [];
     selected = null;
-    search.value = "";
+    if (!keep) search.value = "";
     inspector.replaceChildren();
     if (!keep) {
       hidden.clear();
@@ -541,7 +568,8 @@ function mountScene(el, room) {
           (l) =>
             l.object?.trail === pendingSelection.trail &&
             l.group === pendingSelection.group &&
-            l.name === pendingSelection.name,
+            l.name === pendingSelection.name &&
+            l.polygon === pendingSelection.polygon,
         );
       pendingSelection = null;
       if (next) selected = next;
@@ -631,15 +659,31 @@ function mountScene(el, room) {
     h = canvas.clientHeight;
     canvas.width = w * devicePixelRatio;
     canvas.height = h * devicePixelRatio;
-    fit();
+    if (view) redraw();
+    else fit();
   });
   resize.observe(canvas);
-  select.onchange = () => loadBranch();
-  loadBranch();
+  select.onchange = () => {
+    view = null;
+    loadBranch();
+  };
+  loadBranch(!!view);
   return () => {
     version++;
     resize.disconnect();
     cancelAnimationFrame(frame);
     images.clear();
+    return {
+      scale,
+      base,
+      tx,
+      ty,
+      counts,
+      camera,
+      hidden,
+      branch: select.value,
+      search: search.value,
+      pendingSelection: selection(),
+    };
   };
 }

@@ -69,6 +69,35 @@ const blankLoc = () => ({
 const comparison = ["小于", "不超过", "等于", "大于", "不低于"];
 const eventTargets = ["自己", "所有友方", "所有敌方", "随机友方", "随机敌方"];
 
+export function shopFields({ add, ref, resource, group, list }, p = "") {
+  const num = (key, name, help) => add(key, name, help, "integer");
+  const flag = (key, name, help) => add(key, name, help, "toggle");
+  if (p) {
+    add(p + "ShopKey", "商店名称", "剧情用这个名称找到商店。");
+    flag(p + "CanSell", "允许卖出", "允许玩家把物品卖给商店。");
+  }
+  num(p + "ShopMoney", "商店资金", "商店可以使用的金钱。");
+  if (!p) num(p + "Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
+  flag(p + "IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
+  ref(p + "ShopRoleId", "店主", "选择担任店主的人物。", "person");
+  resource(
+    p + "RoleImgReference",
+    "店主图片",
+    "选择商店界面中显示的人物图片。",
+    "shopPicture",
+  );
+  if (!p) group("商品与价格");
+  list(
+    p + "ShopItemData",
+    "出售商品",
+    "选择物品，再设置价格和数量。删除商品不会删除物品文件。",
+    ".ItemId",
+    (ItemId) => ({ ItemId, Price: 0, Count: 1 }),
+  );
+  ref(p + "ShopItemData[].ItemId", "商品", "玩家可以购买的物品。", "item");
+  num(p + "ShopItemData[].Price", "价格", "购买一件商品要付多少钱。");
+  num(p + "ShopItemData[].Count", "库存", "商店出售多少件这种物品。");
+}
 export function extraFields(id, ui) {
   const { add, block, ref, refs, group, loc, list, resource, choice, explore } =
     ui;
@@ -87,27 +116,7 @@ export function extraFields(id, ui) {
     "其他记录用它查找当前内容。改名或改号时请核对相关文件。",
   );
   if (id === "common_shop") {
-    num("ShopMoney", "商店资金", "商店可以使用的金钱。");
-    num("Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
-    flag("IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
-    ref("ShopRoleId", "店主", "选择担任店主的人物。", "person");
-    resource(
-      "RoleImgReference",
-      "店主图片",
-      "选择商店界面中显示的人物图片。",
-      "shopPicture",
-    );
-    group("商品与价格");
-    list(
-      "ShopItemData",
-      "出售商品",
-      "选择物品，再设置价格和数量。删除商品不会删除物品文件。",
-      ".ItemId",
-      (ItemId) => ({ ItemId, Price: 0, Count: 1 }),
-    );
-    ref("ShopItemData[].ItemId", "商品", "玩家可以购买的物品。", "item");
-    num("ShopItemData[].Price", "价格", "购买一件商品要付多少钱。");
-    num("ShopItemData[].Count", "库存", "商店出售多少件这种物品。");
+    shopFields(ui);
     return;
   }
   if (id === "chat_param") {

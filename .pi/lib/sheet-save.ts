@@ -84,11 +84,12 @@ export async function saveDocument({
 function prepareSheet(path: string, content: string, previous: string) {
   const parts =
     path.startsWith(configDir + "/") &&
-    /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/.exec(
+    /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]*)\.txt)$/.exec(
       path.slice(configDir.length + 1),
     );
   if (parts) {
-    const [, directory, room] = parts;
+    const [, directory, stem] = parts;
+    const room = stem !== undefined;
     const def = projectDefinition(room ? "room" : "module"),
       document = def.open(content),
       before = def.open(previous);
@@ -106,7 +107,12 @@ function prepareSheet(path: string, content: string, previous: string) {
         ".xlsx",
       fieldName: (field: string) =>
         room
-          ? ["textroom", directory, room, field].join("/")
+          ? [
+              "textroom",
+              directory,
+              stem || document.data.Data.value.RoomKey,
+              field,
+            ].join("/")
           : ["module", directory, field].join("/"),
       keyFor: undefined,
     };

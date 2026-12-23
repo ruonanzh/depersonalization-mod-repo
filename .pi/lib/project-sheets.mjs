@@ -123,7 +123,14 @@ function roomView(root, v) {
       (f) =>
         !["room-name", "map-point-name"].includes(f.kind) && !f.newOverrideOn,
     )
-    .map(({ kind, slot, location }) => ({ kind, slot, location }));
+    .map(({ kind, slot, location, speaker }) => ({
+      kind,
+      slot,
+      location,
+      ...(speaker
+        ? { speakerName: speaker.IsHero ? "主角" : speaker.TargetNpcKey }
+        : {}),
+    }));
   return view;
 }
 export function projectDefinition(id, rules = profileBook(id)) {

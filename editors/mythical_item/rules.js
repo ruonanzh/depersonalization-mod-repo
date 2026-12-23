@@ -1913,6 +1913,8 @@ function combatFields(id, ui) {
   }
   if (id === "mythical_item") {
     ref("ItemId", "对应物品", "选择这个神话条目关联的实际物品。", "item");
+    add("Icon", "旧版条目图标", "保留原文件记录的图标路径。");
+    add("ProjectionIcon", "旧版投影图标", "保留原文件记录的投影路径。");
     resource("IconReference", "条目图标", "选择条目显示的图片。", "mythIcon");
     resource(
       "ProjectionIconReference",
@@ -2044,6 +2046,107 @@ function combatFields(id, ui) {
     ])
       resource(k, n, "选择" + n + "使用的图片。", "skillIcon");
   }
+  if (magic) {
+    group("施法演出");
+    block("EffectShow", "法术演出", "调整动画和声音的播放顺序。");
+    add("EffectShow.Duration", "总时长", "设置整段演出的时间。", "decimal");
+    typedEntries(list, "EffectShow.EffectShows", "演出内容", [
+      [
+        "MOD.PlayRoleEffectData",
+        "角色特效",
+        {
+          IsSelf: false,
+          UseFrameEffect: false,
+          FxPath: "",
+          FxPathReference: { ReferenceType: 10001, Key: null },
+          EffectName: "",
+          EffectAnimName: "",
+          Duration: 0,
+          PlayCenterPoint: false,
+          UseSameFx: true,
+          DelayTime: 0,
+        },
+      ],
+      [
+        "MOD.PlaySoundData",
+        "播放音效",
+        {
+          AudioClip: {
+            AudioReference: { ReferenceType: 2, Key: null },
+            Volume: 1,
+            FadeTime: 0,
+          },
+          IsLoop: false,
+          StopOnBattleFinish: false,
+          DelayTime: 0,
+        },
+      ],
+    ]);
+    const p = "EffectShow.EffectShows[].";
+    block(p + "AudioClip", "音效设置", "选择已有声音并调整音量。");
+    resource(
+      p + "AudioClip.AudioReference",
+      "音效",
+      "选择施法时播放的声音。",
+      "sound",
+    );
+    add(p + "AudioClip.Volume", "音量", "0 为静音，1 为原音量。", "decimal");
+    add(
+      p + "AudioClip.FadeTime",
+      "过渡时间",
+      "调整音量变化所需的时间。",
+      "decimal",
+    );
+    add(
+      p + "DelayTime",
+      "开始前等待",
+      "从演出开始到播放这一步的时间。",
+      "decimal",
+    );
+    add(p + "Duration", "持续时间", "这段特效持续多久。", "decimal");
+    for (const [k, n, h] of [
+      ["IsSelf", "在施法者身上播放", "关闭后在目标身上播放。"],
+      [
+        "UseFrameEffect",
+        "使用逐帧动画",
+        "开启时使用动画名称，关闭时使用特效资源。",
+      ],
+      ["PlayCenterPoint", "在目标中心播放", "多个目标共用一个中心点。"],
+      ["UseSameFx", "沿用同一特效", "在中心位置播放相同的特效。"],
+      ["IsLoop", "循环播放音效", "反复播放这段声音。"],
+      ["StopOnBattleFinish", "战斗结束时停止", "战斗结束后停止循环播放。"],
+    ])
+      flag(p + k, n, h);
+    resource(
+      p + "FxPathReference",
+      "角色特效",
+      "选择播放在人物身上的特效。",
+      "spellFx",
+    );
+    resource(
+      p + "PointFxPathReference",
+      "中心特效",
+      "多名目标共用一个中心点时，可以单独选择特效。",
+      "spellFx",
+    );
+    add(p + "FxPath", "旧版特效路径", "没有指定特效资源时使用原来的路径。");
+    text(p + "EffectName", "逐帧动画", "填写动画资源名称。");
+    text(p + "EffectAnimName", "播放动作", "选择这份动画中的动作名称。");
+    add("SpritePath", "旧版法术图片", "保留旧文件中的图片路径。");
+  } else {
+    select("AttackEffectType", "目标能怎样应对", "启用自定义应对方式时生效。", [
+      "可闪避或反击",
+      "不可闪避",
+      "不可反击",
+      "不可闪避或反击",
+    ]);
+    add(
+      "CustomSkillElementIconPath",
+      "旧版行动图标",
+      "原文件使用的行动栏图片路径。",
+    );
+    add("MonsterSkillIcon", "旧版敌方图标", "原文件使用的敌人战技图片路径。");
+  }
   group("条件与目标");
   effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
   any("AnyCheckReach");
@@ -2170,9 +2273,9 @@ function combatFields(id, ui) {
       UseWeaponDamage: "沿用武器伤害",
       DirectDamage: "直接伤害",
       DisableOffhandWeapon: "禁用副手武器",
-      UseWeaponAttackEffectType: "沿用武器攻击特效",
-      UseCustomAttackEffectType: "自定义攻击特效",
-      UseThrowItemEffectType: "沿用投掷物特效",
+      UseWeaponAttackEffectType: "沿用武器的应对规则",
+      UseCustomAttackEffectType: "自定义应对方式",
+      UseThrowItemEffectType: "沿用投掷物的应对规则",
     }))
       flag(key, n, "使用此战技时" + n + "。");
   select("DamageValueType", "伤害取值", "随机取值或取最高伤害。", [
@@ -2350,6 +2453,8 @@ const profileIcons = {
   activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
 };
 const profileTargets = {
+  sound: ["Registry", "音效", 2],
+  spellFx: ["Registry", "特效", 10001],
   itemIcon: ["Registry", "物品图标", 1004],
   characterArt: ["Registry", "人物图片", 1011],
   otherIcon: ["Registry", "其他图标", 1021],
@@ -3097,6 +3202,15 @@ function profileBook(id, explore = {}) {
     add("__type", "记录类型", "游戏用它识别记录。");
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
+  }
+  if (id === "room") {
+    for (const kind of ["item", "person"]) {
+      const [page, label] = profileTargets[kind];
+      types[kind] = { page, label };
+    }
+    types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
+    types.sceneTemplate = { page: "SceneTemplate", label: "场景模板" };
+    types.sceneBattle = { page: "Room", label: "战斗房" };
   }
   const groupNames = groups.map(([title]) => title);
   const rules =

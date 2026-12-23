@@ -8,6 +8,74 @@ import { profileBook } from "../.pi/lib/profile-sheets.mjs";
 const wrap = (type, value) => ({ __type: type + ",Assembly-CSharp", value });
 const loc = (InputText) => ({ InputText, TarKey: "" });
 const voice = { ModuleName: "序章", DubbingForm: [{ Content: "你好" }] };
+test("module type, rule stages and new effect resources have controls", () => {
+  const m = profileBook("module"),
+    fx = profileBook("magic");
+  assert.equal(m.field("Type")?.control, "enum");
+  assert.equal(
+    m.field("MeshMap.RuleModuleStageTriggers[].TriggerActionCost")?.control,
+    "integer",
+  );
+  assert.equal(fx.types.spellFx?.resource, 10001);
+  assert.equal(
+    profileBook("mythical_item").field("ProjectionIcon")?.readOnly,
+    true,
+  );
+});
+test("module shops expose stock and preserve their events", () => {
+  const book = profileBook("module");
+  assert.equal(book.field("Shop[].ShopItemData[].ItemId")?.lookup, "item");
+  const raw = JSON.stringify({
+    Module: wrap("ModuleConfig", {
+      ModuleKey: "abc",
+      Shop: [
+        {
+          ShopKey: "s",
+          OpenOpt: [{ unknown: 9 }],
+          ShopItemData: [{ ItemId: 2, Count: 1, Price: 4 }],
+        },
+      ],
+    }),
+  });
+  const m = projectDefinition("module").open(raw);
+  m.data.Data.value.Shop[0].ShopItemData[0].Count = 3;
+  assert.equal(m.encode(), raw.replace('"Count":1', '"Count":3'));
+});
+test("magic shows and combat response rules have typed controls", () => {
+  assert.equal(
+    profileBook("magic").field("EffectShow.Duration")?.control,
+    "decimal",
+  );
+  const magic = profileBook("magic");
+  assert.ok(magic.field("EffectShow.EffectShows[].FxPath"));
+  assert.equal(
+    magic.newEntry("EffectShow.EffectShows", "MOD.PlaySoundData", {
+      character: { __type: "MOD.MagicData,Project.Scripts.Runtime" },
+    }).__type,
+    "MOD.PlaySoundData,Project.Scripts.Runtime",
+  );
+  for (const kind of ["battle_skill", "monster_battle_skill"])
+    assert.ok(profileBook(kind).field("AttackEffectType"));
+});
+test("scene references use the shared lookup and keep distinct sources", () => {
+  const b = profileBook("room");
+  assert.equal(b.types.person?.page, "Charator");
+  assert.equal(b.types.item?.page, "Item");
+  assert.equal(b.types.sceneImage?.resource, 1021);
+  assert.equal(b.types.sceneTemplate?.page, "SceneTemplate");
+  const index = b.candidates(
+    {
+      base: { values: { person: [[42, "base"]] } },
+      MDJX: { values: { person: [[42, "dlc"]] } },
+    },
+    { person: [[42, "mine"]] },
+  );
+  assert.equal(index.options("person").length, 1);
+  assert.deepEqual(
+    index.matches("person", 42).map((x) => x.source),
+    ["base", "MDJX", "Mod"],
+  );
+});
 const fixtures = [
   [
     "speaker",
@@ -144,7 +212,7 @@ test("wrong types never get a map form", () => {
     },
   });
   const d = projectDefinition("room");
-  assert.equal(d.open(source).scene.Room.value.RoomKey,"B");
+  assert.equal(d.open(source).scene.Room.value.RoomKey, "B");
   assert.equal(d.open(source, true).encode(), source);
   assert.throws(() => d.open("{}", true));
 });

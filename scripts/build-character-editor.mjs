@@ -51,13 +51,6 @@ for (const [id, snapshot] of [
           );
         return result;
       }
-      if (id === "room")
-        Object.assign(types, {
-          sceneItem: { page: "Item" },
-          sceneCharacter: { page: "Charator" },
-          sceneImage: { resource: 1021 },
-          sceneTemplate: { page: "SceneTemplate" },
-        });
       return {
         id,
         build: base.build,

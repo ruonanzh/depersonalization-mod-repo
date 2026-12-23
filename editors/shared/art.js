@@ -39,12 +39,58 @@ const sheetArt = (() => {
     Speed_Extra: 119,
     MoonLightStone: 120,
   };
-  function slot(path, rules, owner, value) {
-    const own =
-      (demo || ["character", "item"].includes(sheetDefinition.id)) &&
-      (path === "CharacterIconReference.Key" ||
-        path === "IconPathReference.Key");
-    const r = rules.field(path);
+  const ownArt = demo
+    ? null
+    : {
+        character: [
+          "CharacterIconReference",
+          "人物",
+          "人物头像",
+          (v) => v.CharacterId,
+          (v) => v.CharacterName?.InputText,
+        ],
+        item: [
+          "IconPathReference",
+          "物品",
+          "物品图标",
+          (v) => itemEffectiveId(v),
+          (v) => v.ItemName?.InputText,
+        ],
+        partner: [
+          "HeadCoverIcon",
+          "伙伴",
+          "伙伴头像",
+          (v) => v.PartnerId,
+          (v) => v.CharacterName?.InputText,
+        ],
+        investigator: [
+          "HeadIconReferenece",
+          "调查员",
+          "调查员头像",
+          (v) => v.Index,
+          (v) => v.Name,
+        ],
+        magic: [
+          "SpritePathReference",
+          "法术",
+          "法术图标",
+          (v) => v.Id,
+          (v) => v.Name?.InputText,
+        ],
+        module: [
+          "IntroduceConfig.ModuleCoverReference",
+          "模组",
+          "模组封面",
+          (v) => v.ModuleKey,
+          (v) => v.IntroduceConfig?.Localization_Name?.InputText,
+        ],
+      }[sheetDefinition.id];
+  const ownRef = (v) => ownArt?.[0].split(".").reduce((o, k) => o?.[k], v);
+  function slot(path, rules, owner, value, explicit) {
+    const own = demo
+      ? ["CharacterIconReference.Key", "IconPathReference.Key"].includes(path)
+      : ownArt && path === ownArt[0] + ".Key";
+    const r = explicit ?? rules.field(path);
     if (
       !demo &&
       sheetDefinition.id === "registry" &&
@@ -152,9 +198,8 @@ const sheetArt = (() => {
         : "";
     if (!own && !file && !reference && !sample) return "";
     const alt = own
-      ? path.startsWith("Character")
-        ? "人物头像"
-        : "物品图标"
+      ? (ownArt?.[2] ??
+        (path.startsWith("Character") ? "人物头像" : "物品图标"))
       : index.matches(kind, value)[0]?.title || r?.name || "关联图片";
     if (attr)
       return reference || sample
@@ -345,28 +390,31 @@ const sheetArt = (() => {
         if (demo) return update("这是示例，内容未发送。");
         if (!writable) return update("当前文件只读，无法发送。");
         if (changed) {
-          const item = sheetDefinition.id === "item";
-          const identity = (v) =>
-            JSON.stringify(
-              item
-                ? [
-                    itemEffectiveId(v),
-                    v.ItemName?.InputText,
-                    v.IconPathReference,
-                    v.IconPath,
-                  ]
-                : [
-                    v.CharacterId,
-                    v.CharacterName?.InputText,
-                    v.CharacterIconReference,
-                  ],
-            );
           let same = false;
           try {
-            same =
-              !scene &&
-              identity(doc.Data.value) ===
-                identity(sheetDefinition.open(initial).data.Data.value);
+            const before = sheetDefinition.open(initial);
+            if (scene) {
+              const original = sceneObjects(before.scene, scene.branch).find(
+                (o) => sceneRef(o.node) === scene._ES3Ref,
+              );
+              same =
+                !!original &&
+                original.node.name === scene.nameInFile &&
+                JSON.stringify(
+                  original.parts.find((c) => c.Config?.SpriteTexture)?.Config
+                    .SpriteTexture,
+                ) === JSON.stringify(scene.texture);
+            } else {
+              const identity = (v) =>
+                JSON.stringify([
+                  ownArt[3](v),
+                  ownArt[4](v),
+                  ownRef(v),
+                  v.IconPath,
+                ]);
+              same =
+                identity(doc.Data.value) === identity(before.data.Data.value);
+            }
           } catch {}
           if (!same) {
             const previous = panel.querySelector(".save-art");
@@ -380,27 +428,22 @@ const sheetArt = (() => {
             confirm.firstElementChild.onclick = async () => {
               confirm.remove();
               if (!(await save())) return;
-              main
-                .querySelector('[data-art-send="' + b.dataset.artSend + '"]')
-                ?.click();
+              if (scene) b.click();
+              else
+                main
+                  .querySelector('[data-art-send="' + b.dataset.artSend + '"]')
+                  ?.click();
             };
             return;
           }
         }
         const v = doc.Data.value,
-          item = sheetDefinition.id === "item",
-          kind = scene ? "场景物件" : item ? "物品" : "人物",
-          usage = scene ? "场景图片" : item ? "物品图标" : "人物头像",
-          id = scene
-            ? scene._ES3Ref
-            : item
-              ? itemEffectiveId(v)
-              : v.CharacterId;
-        if (id == null) return update("请先确认编号。");
-        const name =
-          scene?.name ||
-          (item ? v.ItemName : v.CharacterName)?.InputText ||
-          "未命名" + kind;
+          kind = scene ? "场景物件" : ownArt[1],
+          usage = scene ? "场景图片" : ownArt[2],
+          id = scene ? scene._ES3Ref : ownArt[3](v);
+        if (id == null || id === "") return update("请先确认编号。");
+        const name = (scene ? scene.name : ownArt[4](v)) || "未命名" + kind;
+        "未命名" + kind;
         const target =
           "当前 Mod 的" +
           $("#filename").textContent +
@@ -434,6 +477,10 @@ const sheetArt = (() => {
       };
   }
   function missing(table, v, rules) {
+    if (!demo) {
+      if (!ownArt || Object.hasOwn(ownRef(v) ?? {}, "Key")) return "";
+      return slot(ownArt[0] + ".Key", rules, {}, null);
+    }
     if (!["Item", "Charator"].includes(table)) return "";
     const field =
       table === "Item" ? "IconPathReference" : "CharacterIconReference";

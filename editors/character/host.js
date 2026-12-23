@@ -32,6 +32,7 @@ let visibleRows = [],
   revision,
   mode = "form",
   writable = false,
+  canList = false,
   busy = false,
   changed = false,
   initialized = false,
@@ -53,6 +54,7 @@ window.addEventListener("message", (event) => {
   const msg = event.data;
   if (msg.type === "editor:init") {
     writable = !!msg.writable;
+    canList = !!msg.canList;
     $("#filename").textContent = msg.file.name;
     if (!initialized) {
       initialized = true;
@@ -110,6 +112,7 @@ function setBusy(value) {
   busy = value;
   main.inert = busy;
   $("#add-local").inert = busy;
+  $("#mod-index").inert = busy;
   for (const button of document.querySelectorAll("header button"))
     button.disabled = busy;
   $("#save").disabled = busy || !writable || !changed;
@@ -197,7 +200,8 @@ async function save() {
 function render() {
   actions.length = 0;
   visibleRows = [];
-  $("#add-local").hidden = mode !== "form";
+  $("#add-local").hidden = canList || mode !== "form";
+  $("#mod-index").hidden = mode !== "form" || !canList;
   $("#resolve").hidden = true;
   $("#form").classList.toggle("active", mode === "form");
   $("#code").classList.toggle("active", mode === "code");
@@ -270,7 +274,8 @@ main.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
   if (button) actions[button.dataset.action - 1]();
   const link = e.target.closest("[data-link]");
-  if (link) go(link.dataset.link, JSON.parse(link.dataset.key));
+  if (link)
+    go(link.dataset.link, JSON.parse(link.dataset.key), link.dataset.path);
 });
 function preview() {
   const v = doc.Data.value;

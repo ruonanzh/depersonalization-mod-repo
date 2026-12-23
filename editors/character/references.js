@@ -1,16 +1,119 @@
 "use strict";
-const config = "Project_Depersonal/Assets/Resources/Config/";
+const config = configRoot;
 const local = {},
   locations = new Map();
 let index;
+// Match GameHelper.UniqueKeyToInt using the browser build of uuid's MD5.
+function uniqueKeyToInt(key) {
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(key);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const digest = itemHash(encoder.encode(btoa(binary)));
+  return new DataView(digest.buffer, digest.byteOffset).getInt32(0, true);
+}
+let project;
+const tableFor = (kind, ref) =>
+  ref.resource
+    ? "resource:" + ref.resource
+    : kind === "clue"
+      ? "clue"
+      : ref.page;
+function projectRows(kind, key) {
+  const ref = characterBook.types[kind];
+  return (project?.matches(tableFor(kind, ref), key) ?? []).filter(
+    (row) => kind !== "clue" || row.module === $("#module").value,
+  );
+}
+function projectChoices() {
+  resetLocal();
+  const blocked = new Map();
+  for (const [kind, ref] of Object.entries(characterBook.types)) {
+    for (const [key] of project.tables.get(tableFor(kind, ref)) ?? []) {
+      const row = projectRows(kind, key)[0];
+      if (!row) continue;
+      if (
+        !ref.resource &&
+        kind !== "clue" &&
+        kind !== "person" &&
+        row.declared === undefined
+      )
+        continue;
+      if (!project.selectable(tableFor(kind, ref), key)) {
+        if (!blocked.has(kind)) blocked.set(kind, new Set());
+        blocked.get(kind).add(key);
+        continue;
+      }
+      if (kind !== "model" && kind !== "clue" && !ref.resource && !int32(key))
+        continue;
+      register(kind, key, row.name || String(key), row.file, row.itemType);
+    }
+  }
+  // A covered local combat record shadows the same ID from both snapshots.
+  const available = {};
+  for (const source of ["base", "MDJX"]) {
+    const values = { ...characterCandidates[source].values };
+    for (const [kind, ids] of blocked)
+      values[kind] = values[kind].filter(([id]) => !ids.has(id));
+    available[source] = { values };
+  }
+  index = characterBook.candidates(available, local);
+}
+async function refresh() {
+  project = await scanMod(
+    (dir) => request("listFiles", { path: dir }),
+    async (file) => (await read(file)).data,
+  );
+  const modules = [
+    ...new Set(
+      project.rows.filter((r) => r.table === "clue").map((r) => r.module),
+    ),
+  ];
+  const select = $("#module"),
+    old = select.value;
+  select.replaceChildren(
+    new Option("选择线索所属模块", ""),
+    ...modules.map((m) => new Option(m, m)),
+  );
+  select.hidden = !modules.length;
+  select.value = modules.includes(old)
+    ? old
+    : modules.length === 1
+      ? modules[0]
+      : "";
+  projectChoices();
+  $("#coverage").textContent =
+    "当前 Mod · " +
+    project.rows.length +
+    " 条记录和资源" +
+    (project.unreadable.length
+      ? " · " + project.unreadable.length + " 处未读取，索引不完整"
+      : "");
+  $("#coverage").title = project.unreadable.join("\n");
+}
+$("#refresh").onclick = async () => {
+  if (busy || showInvalidRow()) return;
+  setBusy(true);
+  try {
+    await refresh();
+    render();
+    notice("候选已刷新，人物草稿已保留。");
+  } finally {
+    setBusy(false);
+  }
+};
+$("#module").onchange = () => {
+  projectChoices();
+  render();
+};
 function resetLocal() {
   locations.clear();
   for (const kind of Object.keys(characterBook.types)) local[kind] = [];
   index = characterBook.candidates(characterCandidates, local);
 }
-function register(kind, key, name, path) {
+function register(kind, key, name, path, itemType) {
   const id = kind + ":" + key;
-  if (!locations.has(id)) local[kind].push([key, name]);
+  if (!locations.has(id)) local[kind].push([key, name, itemType]);
   locations.set(id, path);
 }
 function segment(s) {
@@ -74,6 +177,7 @@ async function probe(kind, key, path, provided) {
   return true;
 }
 async function loadReferences(value) {
+  if (canList) return refresh();
   const jobs = new Map();
   function walk(v, path, owner) {
     if (Array.isArray(v)) {
@@ -118,14 +222,31 @@ function links(r, key, owner) {
     return "";
   const id = ref.kind + ":" + key;
   const label = locations.has(id) ? "打开当前 Mod" : "查找当前 Mod";
-  const localButton =
-    '<button data-link="' +
-    ref.kind +
-    '" data-key="' +
-    esc(JSON.stringify(key)) +
-    '">' +
-    label +
-    " ↗</button>";
+  const files = [...new Set(projectRows(ref.kind, key).map((row) => row.file))];
+  const localButton = files.length
+    ? files
+        .map(
+          (file) =>
+            '<button data-link="' +
+            ref.kind +
+            '" data-key="' +
+            esc(JSON.stringify(key)) +
+            '" data-path="' +
+            esc(file) +
+            '">' +
+            (files.length === 1
+              ? "打开当前 Mod"
+              : esc(file.slice(config.length))) +
+            " ↗</button>",
+        )
+        .join(" ")
+    : '<button data-link="' +
+      ref.kind +
+      '" data-key="' +
+      esc(JSON.stringify(key)) +
+      '">' +
+      label +
+      " ↗</button>";
   return (
     localButton +
     index
@@ -142,16 +263,36 @@ function links(r, key, owner) {
       .join("")
   );
 }
-async function go(kind, key, filename) {
+async function go(kind, key, exactPath, filename) {
   if (busy) return;
   const box = $("#resolve");
   const path =
+    exactPath ||
     (!filename && locations.get(kind + ":" + key)) ||
     pathFor(kind, key, filename);
   setBusy(true);
   try {
-    if (!(await probe(kind, key, path))) throw Error();
-    index = characterBook.candidates(characterCandidates, local);
+    if (canList && !filename) {
+      await refresh();
+      const files = [...new Set(projectRows(kind, key).map((row) => row.file))];
+      if (!files.includes(path)) {
+        render();
+        if (files.length) {
+          notice("目标路径已变更，已刷新候选。请重新选择。");
+          return;
+        }
+      }
+      if (!files.includes(path)) throw Error();
+    }
+    if (canList) {
+      const fresh = new ModIndex();
+      fresh.ingest(path, (await read(path)).data);
+      if (!fresh.first(tableFor(kind, characterBook.types[kind]), key))
+        throw Error();
+    } else {
+      if (!(await probe(kind, key, path))) throw Error();
+      index = characterBook.candidates(characterCandidates, local);
+    }
     // The host owns the unsaved-changes dialog and may cancel navigation.
     await request("openFile", { path });
   } catch (e) {
@@ -164,7 +305,7 @@ async function go(kind, key, filename) {
       " · " +
       esc(key) +
       "。请核对文件和记录键。</p>" +
-      (characterBook.types[kind].resource
+      (canList || characterBook.types[kind].resource
         ? ""
         : '<input aria-label="目标文件" placeholder="' +
           (clue ? "模块目录名" : "文件名，不含 .txt") +
@@ -172,7 +313,7 @@ async function go(kind, key, filename) {
       '<button id="dismiss">关闭</button>';
     if ($("#retry"))
       $("#retry").onclick = () =>
-        go(kind, key, box.querySelector("input").value);
+        go(kind, key, undefined, box.querySelector("input").value);
     $("#dismiss").onclick = () => (box.hidden = true);
     box.scrollIntoView({ block: "center" });
   } finally {
@@ -200,13 +341,7 @@ $("#lookup").onclick = async () => {
     const key =
       kind === "clue"
         ? parsed?.ModuleRecord?.value?.ChaptClueConfigs?.[0]?.ClueKey
-        : value?.[
-            { model: "ModelName", person: "CharacterId", item: "ItemId" }[
-              kind
-            ] ?? "Id"
-          ];
-    if (kind === "item" && value?.UniqueKey)
-      return notice("此物品使用 UniqueKey，当前无法离线核实有效编号。");
+        : value && modRecordKey(characterBook.types[kind].page, value);
     if (kind === "person" && String(key) !== stem)
       return notice("人物编号与文件名不一致。");
     if (

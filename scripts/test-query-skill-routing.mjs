@@ -32,7 +32,7 @@ test("creator prioritizes existing ES3 examples, asset discovery and record chec
   assert.match(research, /可复用的资源.*先用 `find_game_asset`/);
   assert.match(research, /核对原版数据.*`inspect_game_data`.*直接读取.*ES3 文件/);
   assert.match(research, /已有资料足以.*停止调研/);
-  assert.match(research, /已安装 DLC.*现有资源.*`find_game_asset`.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
+  assert.match(research, /现有资源.*`find_game_asset`.*当前会话绑定的 Mod.*游戏本体和 MDJX 快照.*UniqueKey.*有效编号.*近义词.*资源键.*名称、来源和匹配字段.*同音词.*更具体的关键词/);
   assert.match(research, /原版记录和实际引用.*`inspect_game_data`/);
 });
 

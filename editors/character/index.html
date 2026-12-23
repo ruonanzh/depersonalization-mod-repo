@@ -33,8 +33,14 @@
       />
       <button id="lookup">读取候选</button>
     </details>
+    <div id="mod-index" hidden>
+      <button id="refresh">刷新当前 Mod 候选</button>
+      <select id="module" aria-label="线索所属模块" hidden></select>
+      <small id="coverage"></small>
+    </div>
     <main></main>
     <script src="catalog.js"></script>
+    <script src="uuid-md5.js"></script>
     <script src="rules.js"></script>
     <script src="host.js"></script>
     <script src="references.js"></script>

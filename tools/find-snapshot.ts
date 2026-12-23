@@ -9,7 +9,7 @@ import { finishCombat } from "./combat-search.ts";
 import { skillTables } from "./find-skill-buff.ts";
 import { rankRooms } from "./room-search-index.ts";
 
-const categories: Record<string, [string[], number[]]> = {
+export const categories: Record<string, [string[], number[]]> = {
   character: [["Charator"], [10002, 1001]],
   item: [["Item"], [1004]],
   magic: [["Magic"], [1008]],

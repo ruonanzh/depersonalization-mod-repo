@@ -287,6 +287,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+
 let rules;
 // Only check changed, known fields. Old versions and unrecognized fields survive.
 function checkCharacterChanges(data, previous) {
@@ -435,11 +436,10 @@ function openCharacter(source) {
 function matchRecord(kind, key, text) {
   const row = parseCompatibleEs3(text)?.Data?.value;
   if (!row) return;
-  const field =
-    { person: "CharacterId", model: "ModelName", item: "ItemId" }[kind] ?? "Id";
+  const table = (rules ??= createCharacterBook()).types[kind]?.page;
   if (
-    row[field] !== key ||
-    (kind === "item" && row.UniqueKey) ||
+    !table ||
+    modRecordKey(table, row) !== key ||
     (["skill", "battle", "magic"].includes(kind) && (row.IsCover || key <= 0))
   )
     return;
@@ -1848,6 +1848,210 @@ function createCharacterBook(explore = {}) {
   };
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const configRoot = "Project_Depersonal/Assets/Resources/Config/";
+function modRecordKey(table        , row     )                  {
+  if (table === "Item") return itemEffectiveId(row);
+  const field =
+    (
+      {
+        Charator: "CharacterId",
+        RoleModel: "ModelName",
+        PartnerData: "PartnerId",
+        MythicalItem: "Index",
+        ExtraAnim: "EffectName",
+      }
+    )[table] ?? "Id";
+  const key = row[field];
+  if (typeof key === "string" || Number.isSafeInteger(key)) return key;
+}
+function label(row     ) {
+  for (const name of [
+    row.CharacterName,
+    row.Name,
+    row.ItemName,
+    row.Localization_Name,
+    row.Speaker,
+    row.ModuleName,
+    row.RoomName,
+  ]) {
+    const text = name?.InputText ?? name;
+    if (typeof text === "string" && text) return text;
+  }
+  return "";
+}
+class ModIndex {
+  rows          = [];
+  unreadable           = [];
+  tables = new Map                           ();
+  matches(table        , key     )          {
+    return this.tables.get(table)?.get(key) ?? [];
+  }
+  first(table        , key     )                    {
+    return this.matches(table, key)[0];
+  }
+  selectable(table        , key     ) {
+    const hit = this.first(table, key);
+    if (!hit) return false;
+    if (["MonsterBattleSkill", "Magic", "BattleSkill"].includes(table))
+      return typeof key === "number" && skillSelectable(key, hit.cover);
+    return true;
+  }
+  add(entry       ) {
+    const { table, key } = entry;
+    if (!this.tables.has(table)) this.tables.set(table, new Map());
+    const bucket = this.tables.get(table) ;
+    if (!bucket.has(key)) bucket.set(key, []);
+    bucket.get(key) .push(entry);
+    this.rows.push(entry);
+  }
+  record(table        , file        , row     ) {
+    const stem = file
+      .split(/[\\/]/)
+      .at(-1)
+      .replace(/[._]txt$/i, "");
+    const declared = modRecordKey(table, row);
+    const key =
+      table === "Charator"
+        ? String(Number(stem)) === stem
+          ? Number(stem)
+          : stem
+        : (declared ?? stem);
+    this.add({
+      table,
+      file,
+      key,
+      declared,
+      name: label(row),
+      cover: row.IsCover === true,
+      ...(table === "Item"
+        ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
+        : {}),
+    });
+  }
+  ingest(file        , source        ) {
+    const data = parseCompatibleEs3(source)                   ;
+    if (!data) {
+      this.unreadable.push(file);
+      return;
+    }
+    const relative = file.slice(configRoot.length);
+    const [folder, table, section] = relative.split("/");
+    if (folder === "Game" && section) {
+      if (data.Data?.value && typeof data.Data.value === "object")
+        this.record(table, file, data.Data.value);
+      else this.record(table, file, {});
+    } else if (relative === "InternalConfigure.txt") {
+      const registry = data.ResourceReferenceConfigure?.value;
+      const map = registry?.ResourceMap;
+      for (const type of Object.keys(
+        map && Object.keys(map).length ? map : legacyResourceLists,
+      )) {
+        for (const row of resourceRows(registry, Number(type))) {
+          if (
+            typeof row?.Key === "string" &&
+            row.Key &&
+            typeof row.Path === "string" &&
+            row.Path
+          )
+            this.add({
+              table: "resource:" + type,
+              key: row.Key,
+              name: row.Path,
+              path: row.Path,
+              cover: false,
+              file,
+            });
+        }
+      }
+    } else if (folder === "GameModules" && section === "ModuleForm.txt") {
+      const rows = data.ModuleRecord?.value?.ChaptClueConfigs;
+      this.add({
+        table: "Module",
+        key: data.Module?.value?.ModuleKey ?? table,
+        name: label(data.Module?.value ?? {}),
+        module: table,
+        cover: false,
+        file,
+      });
+      if (Array.isArray(rows))
+        for (const row of rows)
+          if (typeof row?.ClueKey === "string" && row.ClueKey)
+            this.add({
+              table: "clue",
+              key: row.ClueKey,
+              name: label(row) || row.ClueKey,
+              module: table,
+              cover: false,
+              file,
+            });
+    } else {
+      this.add({
+        table: folder === "GameModules" ? section : folder,
+        key: relative
+          .split("/")
+          .at(-1)
+          .replace(/[._]txt$/i, ""),
+        name: label(data.Data?.value ?? {}),
+        cover: false,
+        file,
+      });
+    }
+  }
+}
+// The same traversal is used by the sandbox bridge and by the Node search worker.
+async function scanMod(
+  list                                                                      ,
+  read                                   ,
+) {
+  const idx = new ModIndex(),
+    files           = [];
+  const dirs = [configRoot.slice(0, -1)];
+  for (const dir of dirs) {
+    try {
+      const result = await list(dir);
+      for (const sub of result.directories) dirs.push(dir + "/" + sub);
+      for (const file of result.files)
+        if (/[._]txt$/i.test(file)) files.push(dir + "/" + file);
+    } catch {
+      idx.unreadable.push(dir);
+    }
+  }
+  files.sort();
+  for (let start = 0; start < files.length; start += 8) {
+    const batch = files.slice(start, start + 8);
+    const results = await Promise.allSettled(batch.map(read));
+    for (const [i, result] of results.entries()) {
+      if (result.status === "rejected") idx.unreadable.push(batch[i]);
+      else
+        try {
+          idx.ingest(batch[i], result.value);
+        } catch {
+          idx.unreadable.push(batch[i]);
+        }
+    }
+  }
+  return idx;
+}
+
 const legacyResourceLists = {"1":"BgmResUnitDatas","2":"SoundResUnitDatas","1001":"HeadIconResUnitDatas","1002":"CGResUnitDatas","1003":"CloseUpResUnitDatas","1004":"ItemIconResUnitDaras","1005":"MythologicalResUnitDatas","1006":"SkillIconResUnitDatas","1007":"BuffIconResUnitDatas","1008":"MagicIconResUnitDatas","1009":"ModuleCoverResUnitDatas","1010":"RelationSkillIconDatas","1011":"CharaSprUnitDatas","1012":"MeshMapNodeIconResUnitDatas","1013":"TextModSceneDatas","1014":"ExploreSkillDatas","1015":"LogoDatas","1016":"OptionTipDatas","1017":"GameAchievementDatas","1018":"RoleModelAnimDatas","1019":"ShopRoleTextureDatas","1020":"MapBgDatas","1021":"SceneTextureDatas","1022":"ScenePreviewDatas","1023":"ExtraAndEffectDatas","10002":"RoleModelUnitDatas"};
 function object(value         )                        {
   return value && typeof value === "object" && !Array.isArray(value) ? value              : undefined;
@@ -1856,4 +2060,16 @@ function resourceRows(registry                                     , type       
   const map = object(registry?.ResourceMap);
   const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];
   return Array.isArray(list) ? list : [];
+}
+function itemEffectiveId(record                                     )                     {
+  const key = record?.UniqueKey;
+  if (typeof key === "string" && key) {
+    const converted = uniqueKeyToInt(key);
+    if (converted !== 0) return converted;
+  }
+  const id = record?.ItemId;
+  return typeof id === "number" ? id : undefined;
+}
+function skillSelectable(id        , cover         ) {
+  return !cover && Number.isInteger(id) && id > 0 && id <= 2147483647;
 }

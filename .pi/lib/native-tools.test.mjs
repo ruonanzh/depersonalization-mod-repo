@@ -754,7 +754,7 @@ test("asset worker suggests narrower terms only when the resource limit hides a 
 test("image and magic NEXT instructions follow returned registrations, including mixed sources", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path:f.gameDir});
-  assert.ok((await loadTool("find-game-asset")).description.includes("Search game and DLC assets. Keyword searches use the repository snapshot by default. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
+  assert.ok((await loadTool("find-game-asset")).description.includes("Search game and DLC assets. Default keyword searches also include matching records in the bound mod. Use kind mod to search only that mod. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview."));
   const bundled = join(f.assets, "DLCUGCProject/Glacier/Project_Depersonal/Assets/Resources/Config");
   const register = (root, Key) => f.put(join(root, "InternalConfigure.txt"), JSON.stringify({
     ResourceReferenceConfigure: {value: {ResourceMap: {1008: [{Key, Path:"Resources/Card/" + Key}]}}}

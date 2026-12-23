@@ -1,3 +1,18 @@
+#mod-index {
+  width: min(1190px, 92%);
+  margin: 12px auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#mod-index[hidden] {
+  display: none;
+}
+button[data-link] {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
 header {
   gap: 8px;
   padding: 12px 4%;

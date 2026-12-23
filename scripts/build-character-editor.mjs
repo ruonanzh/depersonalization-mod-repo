@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
+import { itemEffectiveId } from "../.pi/lib/item-id.ts";
+import { skillSelectable } from "../.pi/lib/candidate-index.ts";
 const lib = (name) =>
   readFileSync(
     new URL("../.pi/lib/" + name, import.meta.url),
@@ -15,6 +17,7 @@ const parts = [
   "character-battle-fields.ts",
   "character-document.mjs",
   "character-fields.mjs",
+  "mod-index.ts",
 ].map((name) => {
   const src = lib(name);
   return (name.endsWith(".ts") ? stripTypeScriptTypes(src) : src)
@@ -27,6 +30,8 @@ parts.push(
   "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
   String(object),
   String(resourceRows),
+  String(itemEffectiveId),
+  String(skillSelectable),
 );
 for (const [file, js] of [
   ["rules.js", parts.join("\n")],

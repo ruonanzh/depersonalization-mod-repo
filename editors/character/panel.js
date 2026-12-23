@@ -22,7 +22,7 @@ const characterPanel = (() => {
   );
   function summary() {
     return `<details class="guide sources"><summary>离线候选 · 游戏本体 + MDJX　<small>Steam ${characterCandidates.build}　查看数量</small></summary>
-    <p>可按名称、编号或来源搜索。请确认玩家拥有 MDJX。当前 Mod 只列已核对的引用和资源，未收录的值仍可保留。</p>
+    <p>可按名称、编号或来源搜索。请确认玩家拥有 MDJX。当前 Mod 列出已读取的候选，未收录的值仍可保留。</p>
     <table><thead><tr><th>引用目标</th><th>游戏本体</th><th>MDJX</th><th>当前 Mod</th></tr></thead><tbody>
     ${Object.entries(labels)
       .map(
@@ -145,7 +145,7 @@ const characterPanel = (() => {
  <details class="guide"><summary>怎样读引用范围和候选来源</summary>
  <p>${badge("游戏本体")} 游戏定义的枚举或固定键。 ${badge("Mod")} 当前 Mod，必要时限所属模块。 ${badge("Both")} 游戏本体和当前 Mod 均可提供目标。 ${badge("无")} 直接填写、定义或结构字段。 ${badge("待核")} 证据不足，保留原值。</p>
  <p>表名相对 Assets/Resources/Config。游戏本体候选用相同表名查游戏数据。随包和 DLC 需确认可用性，单独标识来源，不把任意第三方 Mod 混入。角色的行动先按本人已配置的招式过滤，再显示来源。列表内 Type 是表类别，不能用它代替 Id。</p>
- <p>游戏本体和 MDJX 的候选来自 DP 仓离线快照。当前 Mod 仅列已核对的引用。面板不读取游戏安装目录。目标不在索引时保留原始键，不能推断来源。</p>
+ <p>游戏本体和 MDJX 的候选来自 DP 仓离线快照。面板不读取游戏安装目录。目标不在索引时保留原始键，不能推断来源。</p>
  <p>样本组成　开发仓 reference 3、your_mods 5、DLCUGCProject 74、工坊 158、本体 Game/Charator 205。统计每份文本中实际出现的路径，容器、类型键、数组元素分开计，空数组不推断元素。保留 FullConfigData 的字节串，不展开字节内容。未把界面估算的 HP 等当作已存字段。</p>
  <p>八项说明与表单共用 DP 仓的字段规则。格式错误时离开输入框或按回车可恢复上次有效值。找不到引用时给出提示。预设、快照和联机字段暂只读，缺失的字段不自动补齐。</p></details>
  <div class="filters"><input aria-label="搜索字段" placeholder="搜索字段、中文名、表名或来源…" value="${esc(filter.q)}" id="query">

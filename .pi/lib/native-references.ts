@@ -6,7 +6,7 @@ import { object, parseEs3 } from "./room-design";
 import { readEs3Int32, type Es3FieldText, type Es3Int32 } from "./es3";
 import { characterSources } from "./npc-model-check";
 import { candidateIndex } from "./candidate-index.ts";
-import { itemEffectiveId } from "./item-id";
+import { ModIndex, modRecordKey } from "./mod-index.ts";
 import { additionalSlots } from "./es3-27439983";
 import type { ReaderBuild } from "./game-build";
 import { readerChildFields } from "./native-reader-fields";
@@ -284,8 +284,7 @@ export function int32TokenError(location: string, issue: Int32Failure) {
 
 // Consumers look records up by GetUniqueId. Only ItemData overrides it with a key.
 function recordId(table: TargetTable, record: Row | undefined) {
-  if (table === "Item") return itemEffectiveId(record);
-  const id = record?.[targetIds[table]];
+  const id = record && modRecordKey(table,record);
   return typeof id === "number" ? id : undefined;
 }
 
@@ -297,18 +296,16 @@ export class TableChecks {
   readonly monsterSkillReferences: MonsterSkillReference[] = [];
   // Project battle-skill records by Data.value.Id, with the IsCover flag the
   // role loader tests.
-  private monsterSkills = new Map<number, { file: string; cover: boolean }>();
+  private project = new ModIndex();
   // Project battle-skill files this check could not parse. A wanted id may sit in
   // one of them, so an unresolved reference stays unverified.
   private monsterSkillUnreadable: string[] = [];
   // Project character records by file name, by their CharacterId, and by file
   // name when the load key could not be read.
-  private characterFiles = new Map<string, string>();
   private characterIds = new Map<number, string>();
   private characterUnreadable = new Map<string, string>();
   private localForms: ModuleForms = { folders: new Map(), byKey: new Map() };
   private moduleDir = "Assets/Resources/Config/GameModules";
-  private local = { Item: new Map<number, string>(), Magic: new Map<number, string>(), PartnerData: new Map<number, string>() };
   private opaque = new Set<string>();
   // Extra sentences for a reference diagnostic, keyed by the same source string.
   // A text-command check adds one when the source parameter it could not convert
@@ -378,7 +375,6 @@ export class TableChecks {
       const name = basename(file).replace(/\.txt$/i, "");
       if (!record) this.characterUnreadable.set(name, file);
       else {
-        this.characterFiles.set(name, file);
         this.characterModels.set(file, characterSources(record));
         const id = record.CharacterId;
         if (typeof id === "number" && Number.isSafeInteger(id)) this.characterIds.set(id, file);
@@ -390,23 +386,19 @@ export class TableChecks {
         "; RoleData.LoadConfigData cannot install this MonsterSkillList entry, so the character does not get this skill.");
       for (const item of skillIds ?? [])
         this.monsterSkillReferences.push({ table: "MonsterBattleSkill", ...item });
+      if (record?.BaseWeapon) this.add("Item", record.BaseWeapon, file + ": Data.value.BaseWeapon");
+      for (const field of ["ItemBagList","ItemEquipmentList","ItemWeaponList","ItemBagBindList","ItemEquipmentBindList","ItemWeaponBindList","ItemPoolList","Magiclist"]) {
+        const ids = object(record?.[field])?.Ids;
+        if (Array.isArray(ids)) ids.forEach((id,i) => {
+          if (id) this.add(field === "Magiclist" ? "Magic" : "Item", id, file + ": Data.value." + field + ".Ids[" + i + "]");
+        });
+      }
     }
     if (!record) {
       report.errors.push(file + ": missing required ES3 load key Data or its value object.");
       return;
     }
-    if (table === "Magic" || table === "Item" || table === "PartnerData") {
-      const id = recordId(table, record);
-      if (id !== undefined) this.local[table].set(id, file);
-    }
-    if (table === "MonsterBattleSkill") {
-      // The role loader matches Data.value.Id, not the file name. UGC is read
-      // before BuildIn, so the first project record of an id is the one the
-      // factory keeps.
-      const id = record.Id;
-      if (typeof id === "number" && Number.isSafeInteger(id) && !this.monsterSkills.has(id))
-        this.monsterSkills.set(id, { file, cover: record.IsCover === true });
-    }
+    this.project.record(table,file,record);
     if (table === "Career") {
       const baseItems = this.int32Items(record.BaseItems, file, "Data.value.BaseItems", report, raw,
         "; the game cannot read this career record's BaseItems, so HallWorld.GenerateCareerItemsList cannot grant this starting item.");
@@ -572,7 +564,7 @@ export class TableChecks {
       const name = String(id);
       const unreadable = this.characterUnreadable.get(name);
       if (unreadable) { decide(id, unreadable, false); continue; }
-      const file = this.characterFiles.get(name);
+      const file = this.project.first("Charator",id)?.file;
       if (file) decide(id, file, true);
     }
     for (const [id, refs] of pending) {
@@ -625,7 +617,7 @@ export class TableChecks {
       if (!found.has(id)) found.set(id, { file, cover });
     };
     for (const id of pending.keys()) {
-      const record = this.monsterSkills.get(id);
+      const record = this.project.first("MonsterBattleSkill",id);
       if (record) settle(id, record.file, record.cover);
       else if (!assets) {
         const hit = candidateIndex().lookup("MonsterBattleSkill", id);
@@ -709,7 +701,7 @@ export class TableChecks {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
         if (ref.table !== table) return false;
-        ref.target = this.local[table].get(ref.id);
+        ref.target = this.project.first(table,ref.id)?.file;
         return !ref.target;
       });
       if (!unresolved.length) continue;

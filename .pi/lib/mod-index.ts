@@ -1,0 +1,203 @@
+import { itemEffectiveId } from "./item-id.ts";
+import { skillSelectable } from "./candidate-index.ts";
+import { parseCompatibleEs3 } from "./es3.ts";
+import { resourceRows, legacyResourceLists } from "./editor-assets.ts";
+
+type Row = Record<string, any>;
+type Key = string | number;
+type Entry = {
+  table: string;
+  key: Key;
+  file: string;
+  name: string;
+  cover: boolean;
+  declared?: Key;
+  uniqueKey?: string;
+  itemType?: number;
+  path?: string;
+  module?: string;
+};
+export const configRoot = "Project_Depersonal/Assets/Resources/Config/";
+export function modRecordKey(table: string, row: Row): Key | undefined {
+  if (table === "Item") return itemEffectiveId(row);
+  const field =
+    (
+      {
+        Charator: "CharacterId",
+        RoleModel: "ModelName",
+        PartnerData: "PartnerId",
+        MythicalItem: "Index",
+        ExtraAnim: "EffectName",
+      } as Record<string, string>
+    )[table] ?? "Id";
+  const key = row[field];
+  if (typeof key === "string" || Number.isSafeInteger(key)) return key;
+}
+function label(row: Row) {
+  for (const name of [
+    row.CharacterName,
+    row.Name,
+    row.ItemName,
+    row.Localization_Name,
+    row.Speaker,
+    row.ModuleName,
+    row.RoomName,
+  ]) {
+    const text = name?.InputText ?? name;
+    if (typeof text === "string" && text) return text;
+  }
+  return "";
+}
+export class ModIndex {
+  rows: Entry[] = [];
+  unreadable: string[] = [];
+  tables = new Map<string, Map<Key, Entry[]>>();
+  matches(table: string, key: Key): Entry[] {
+    return this.tables.get(table)?.get(key) ?? [];
+  }
+  first(table: string, key: Key): Entry | undefined {
+    return this.matches(table, key)[0];
+  }
+  selectable(table: string, key: Key) {
+    const hit = this.first(table, key);
+    if (!hit) return false;
+    if (["MonsterBattleSkill", "Magic", "BattleSkill"].includes(table))
+      return typeof key === "number" && skillSelectable(key, hit.cover);
+    return true;
+  }
+  add(entry: Entry) {
+    const { table, key } = entry;
+    if (!this.tables.has(table)) this.tables.set(table, new Map());
+    const bucket = this.tables.get(table)!;
+    if (!bucket.has(key)) bucket.set(key, []);
+    bucket.get(key)!.push(entry);
+    this.rows.push(entry);
+  }
+  record(table: string, file: string, row: Row) {
+    const stem = file
+      .split(/[\\/]/)
+      .at(-1)!
+      .replace(/[._]txt$/i, "");
+    const declared = modRecordKey(table, row);
+    const key =
+      table === "Charator"
+        ? String(Number(stem)) === stem
+          ? Number(stem)
+          : stem
+        : (declared ?? stem);
+    this.add({
+      table,
+      file,
+      key,
+      declared,
+      name: label(row),
+      cover: row.IsCover === true,
+      ...(table === "Item"
+        ? { uniqueKey: row.UniqueKey, itemType: row.ItemType }
+        : {}),
+    });
+  }
+  ingest(file: string, source: string) {
+    const data = parseCompatibleEs3(source) as Row | undefined;
+    if (!data) {
+      this.unreadable.push(file);
+      return;
+    }
+    const relative = file.slice(configRoot.length);
+    const [folder, table, section] = relative.split("/");
+    if (folder === "Game" && section) {
+      if (data.Data?.value && typeof data.Data.value === "object")
+        this.record(table, file, data.Data.value);
+      else this.record(table, file, {});
+    } else if (relative === "InternalConfigure.txt") {
+      const registry = data.ResourceReferenceConfigure?.value;
+      const map = registry?.ResourceMap;
+      for (const type of Object.keys(
+        map && Object.keys(map).length ? map : legacyResourceLists,
+      )) {
+        for (const row of resourceRows(registry, Number(type))) {
+          if (
+            typeof row?.Key === "string" &&
+            row.Key &&
+            typeof row.Path === "string" &&
+            row.Path
+          )
+            this.add({
+              table: "resource:" + type,
+              key: row.Key,
+              name: row.Path,
+              path: row.Path,
+              cover: false,
+              file,
+            });
+        }
+      }
+    } else if (folder === "GameModules" && section === "ModuleForm.txt") {
+      const rows = data.ModuleRecord?.value?.ChaptClueConfigs;
+      this.add({
+        table: "Module",
+        key: data.Module?.value?.ModuleKey ?? table,
+        name: label(data.Module?.value ?? {}),
+        module: table,
+        cover: false,
+        file,
+      });
+      if (Array.isArray(rows))
+        for (const row of rows)
+          if (typeof row?.ClueKey === "string" && row.ClueKey)
+            this.add({
+              table: "clue",
+              key: row.ClueKey,
+              name: label(row) || row.ClueKey,
+              module: table,
+              cover: false,
+              file,
+            });
+    } else {
+      this.add({
+        table: folder === "GameModules" ? section : folder,
+        key: relative
+          .split("/")
+          .at(-1)!
+          .replace(/[._]txt$/i, ""),
+        name: label(data.Data?.value ?? {}),
+        cover: false,
+        file,
+      });
+    }
+  }
+}
+// The same traversal is used by the sandbox bridge and by the Node search worker.
+export async function scanMod(
+  list: (dir: string) => Promise<{ directories: string[]; files: string[] }>,
+  read: (file: string) => Promise<string>,
+) {
+  const idx = new ModIndex(),
+    files: string[] = [];
+  const dirs = [configRoot.slice(0, -1)];
+  for (const dir of dirs) {
+    try {
+      const result = await list(dir);
+      for (const sub of result.directories) dirs.push(dir + "/" + sub);
+      for (const file of result.files)
+        if (/[._]txt$/i.test(file)) files.push(dir + "/" + file);
+    } catch {
+      idx.unreadable.push(dir);
+    }
+  }
+  files.sort();
+  for (let start = 0; start < files.length; start += 8) {
+    const batch = files.slice(start, start + 8);
+    const results = await Promise.allSettled(batch.map(read));
+    for (const [i, result] of results.entries()) {
+      if (result.status === "rejected") idx.unreadable.push(batch[i]);
+      else
+        try {
+          idx.ingest(batch[i], result.value);
+        } catch {
+          idx.unreadable.push(batch[i]);
+        }
+    }
+  }
+  return idx;
+}

@@ -6,6 +6,7 @@ import {
 } from "./es3.ts";
 import { createCharacterBook } from "./character-fields.mjs";
 import { int32 } from "./character-battle-fields.ts";
+import { modRecordKey } from "./mod-index.ts";
 
 let rules;
 // Only check changed, known fields. Old versions and unrecognized fields survive.
@@ -155,11 +156,10 @@ export function openCharacter(source) {
 export function matchRecord(kind, key, text) {
   const row = parseCompatibleEs3(text)?.Data?.value;
   if (!row) return;
-  const field =
-    { person: "CharacterId", model: "ModelName", item: "ItemId" }[kind] ?? "Id";
+  const table = (rules ??= createCharacterBook()).types[kind]?.page;
   if (
-    row[field] !== key ||
-    (kind === "item" && row.UniqueKey) ||
+    !table ||
+    modRecordKey(table, row) !== key ||
     (["skill", "battle", "magic"].includes(kind) && (row.IsCover || key <= 0))
   )
     return;

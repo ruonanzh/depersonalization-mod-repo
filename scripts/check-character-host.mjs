@@ -8,11 +8,13 @@ import {
   writeFileSync,
   mkdirSync,
   rmSync,
+  renameSync,
   cpSync,
 } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 const repo = path.resolve(import.meta.dirname, "..");
 const pi = path.resolve(process.argv[2] ?? path.join(repo, "../pi-desktop"));
 const require = createRequire(path.join(pi, "package.json"));
@@ -69,6 +71,14 @@ try {
   ).replace(/("MonsterSkillList":\s*\{[^}]*"Ids":\s*)\[\]/, "$1[73701]");
   assert.match(original, /73701/);
   writeFileSync(filePath, original);
+  const item = {
+    ItemId: 99,
+    UniqueKey: "盐灯💡",
+    ItemName: { InputText: "盐灯" },
+  };
+  const itemPath = path.join(mod, game, "Item", "not-the-id.txt");
+  mkdirSync(path.dirname(itemPath), { recursive: true });
+  writeFileSync(itemPath, JSON.stringify({ Data: { value: item } }));
   writeFileSync(
     target,
     JSON.stringify({
@@ -184,17 +194,63 @@ try {
   await page.waitForFunction(() => window.dirty === false);
   assert.equal(load(filePath), original);
   await click("可视化");
-  await f.getByText("添加当前 Mod 候选", { exact: true }).click();
-  await f.getByLabel("目标类别").selectOption("skill");
-  await f.getByLabel("文件名或模块目录").fill("special");
+  const itemOption = f.locator(
+    'select[aria-label="基础武器"] option[value="' +
+      itemEffectiveId(item) +
+      '"]',
+  );
+  await f
+    .locator('select[aria-label="基础武器"]')
+    .waitFor({ state: "attached" });
+  assert.equal(await itemOption.count(), 1);
+  assert.match(await itemOption.textContent(), /盐灯/);
+  await click("背包与装备");
+  await f
+    .getByLabel("基础武器", { exact: true })
+    .selectOption(String(itemEffectiveId(item)));
+  await click("刷新当前 Mod 候选");
+  await click("保存");
+  await page.waitForFunction(() => !window.dirty);
+  assert.equal(
+    load(filePath),
+    original.replace(
+      '"BaseWeapon": 100',
+      '"BaseWeapon": ' + itemEffectiveId(item),
+    ),
+  );
+  const weaponLink = f.locator('[data-path="BaseWeapon"] [data-link="item"]');
+  await weaponLink.click();
+  await page.waitForFunction(() => window.opened);
+  assert.equal(
+    path.resolve(await page.evaluate(() => window.opened)),
+    itemPath,
+  );
+  await page.evaluate(() => {
+    window.opened = undefined;
+  });
+  const renamed = path.join(path.dirname(itemPath), "new-name.txt");
+  renameSync(itemPath, renamed);
+  await weaponLink.click();
+  await f.getByText(/目标路径已变更/).waitFor();
+  assert.equal(await page.evaluate(() => window.opened), undefined);
+  await weaponLink.click();
+  await page.waitForFunction(() => window.opened);
+  assert.equal(path.resolve(await page.evaluate(() => window.opened)), renamed);
+  await page.evaluate(() => {
+    window.opened = undefined;
+  });
+  await f.getByLabel("基础武器", { exact: true }).selectOption("100");
+  await click("保存");
+  await page.waitForFunction(() => !window.dirty);
   writeFileSync(
     path.join(path.dirname(target), "special.txt"),
     JSON.stringify({
       Data: { value: { Id: 73702, Name: { InputText: "守灯" } } },
     }),
   );
-  await click("读取候选");
-  await f.getByText(/已添加.*守灯/).waitFor();
+  await click("刷新当前 Mod 候选");
+  await f.getByText(/候选已刷新/).waitFor();
+  await f.locator("main:not([inert])").waitFor();
   assert.equal(
     await f
       .locator('select[aria-label="选择敌方战技"] option[value="73702"]')

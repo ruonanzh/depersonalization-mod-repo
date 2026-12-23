@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { openCharacter, matchRecord } from "../.pi/lib/character-document.mjs";
+
+const source = readFileSync(
+  new URL(
+    "../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/Game/Charator/900301.txt",
+    import.meta.url,
+  ),
+  "utf8",
+);
+test("real character: change one scalar without rewriting existing ES3", () => {
+  const s = source.replace(
+    '"Strength": 25',
+    '"other": {1: 0, "x": NaN, "_ES3Ref": 9223372036854775807, "a": 1, "a": 2}, "Strength": 25',
+  );
+  const c = openCharacter(s);
+  assert.equal(c.encode(), s);
+  c.data.Data.value.Strength = 32;
+  assert.equal(c.encode(), s.replace('"Strength": 25', '"Strength": 32'));
+  c.data.Data.value.Strength = 25;
+  assert.equal(c.encode(), s);
+  c.data.Data.value.CharacterName.InputText = "新“人”/x\n";
+  assert.equal(
+    openCharacter(c.encode()).data.Data.value.CharacterName.InputText,
+    "新“人”/x\n",
+  );
+});
+test("schema refuses changed malformed numeric fields but keeps legacy values", () => {
+  const c = openCharacter(source);
+  c.data.Data.value.Strength = 1.5;
+  assert.throws(() => c.encode());
+  const original = source.replace('"Strength": 25', '"Strength": 1.5');
+  assert.equal(openCharacter(original).encode(), original);
+});
+test("array insert, move, edit and remove keep untouched tokens and object contents", () => {
+  const s =
+    '\ufeff{"Data":{"value":{"CharacterId":1,"rows":[{"v": 1, "x": NaN,"i":9223372036854775807},{"v":2}],"a":[1e2, 3]}}}\r\n';
+  const c = openCharacter(s),
+    { rows, a } = c.data.Data.value;
+  rows.reverse();
+  rows[1].v = 4;
+  rows.push({ key: "x" });
+  a.push(2);
+  assert.ok(c.encode().includes('{"v": 4, "x": NaN,"i":9223372036854775807}'));
+  assert.ok(c.encode().includes("1e2"));
+  rows.pop();
+  rows.reverse();
+  rows[0].v = 1;
+  a.pop();
+  assert.equal(c.encode(), s);
+});
+test("reject malformed, ambiguous edited keys and non-character files", () => {
+  for (const s of ["{}", source.slice(0, -10), '{"Data":{"value":{"Id":1}}}'])
+    assert.throws(() => openCharacter(s));
+  const c = openCharacter(
+    '{"Data":{"value":{"CharacterId":1,"Strength":3,"Strength":4}}}',
+  );
+  c.data.Data.value.Strength = 5;
+  assert.throws(() => c.encode());
+});
+test("cross-file links require the target record key and table", () => {
+  assert.equal(matchRecord("person", 900301, source), "老太太");
+  assert.equal(matchRecord("person", 123, source), undefined);
+  assert.equal(matchRecord("skill", 900301, source), undefined);
+  assert.equal(
+    matchRecord("skill", 7, '{"Data":{"value":{"Id":7,"IsCover":true}}}'),
+    undefined,
+  );
+  assert.equal(
+    matchRecord(
+      "model",
+      "A",
+      '{"Data":{"value":{"ModelName":"A","Speaker":"B"}}}',
+    ),
+    "B",
+  );
+});
+test("editor manifest targets only native character txt files", () => {
+  const m = JSON.parse(
+    readFileSync(
+      new URL("../editors/character/.editor.tool.json", import.meta.url),
+    ),
+  );
+  assert.equal(m.mode, "edit");
+  assert.equal(m.readScope, "mod");
+  assert.deepEqual(m.match, [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Charator/*.txt",
+  ]);
+});
+test("sandbox scripts are up to date with ES3, reference and field rules", () => {
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL("build-character-editor.mjs", import.meta.url)),
+    "--check",
+  ]);
+});

@@ -1,0 +1,9 @@
+{
+  "apiVersion": 1,
+  "id": "character",
+  "name": "人物与敌人",
+  "match": ["your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Charator/*.txt"],
+  "entry": "index.html",
+  "mode": "edit",
+  "readScope": "mod"
+}

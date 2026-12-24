@@ -1,5 +1,5 @@
 import type { Preview } from "./asset-previews.ts";
-import { fillGamePreviews } from "./game-sprites.ts";
+import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 
 type EditorTexturePreview = {
   type: number;
@@ -7,6 +7,7 @@ type EditorTexturePreview = {
   source?: string | null;
   sourceType?: string;
   previewFile?: string | null;
+  geometry?: SpriteGeometry;
 };
 
 export async function fillEditorTexturePreviews(gameAssets: string | undefined, requests: readonly EditorTexturePreview[]) {
@@ -16,11 +17,12 @@ export async function fillEditorTexturePreviews(gameAssets: string | undefined, 
     (request.sourceType === undefined || request.sourceType === "base_game")).map(request => ({
     key: request.key,
     scene: { resourceType: request.type, resourceKey: request.key },
-    target: { preview: null as Preview | null },
+    target: { preview: null as Preview | null, geometry: undefined as SpriteGeometry | undefined },
     request,
   }));
   await fillGamePreviews(gameAssets, jobs, [], true);
   for (const { request, target } of jobs) {
     if (target.preview) request.previewFile = target.preview.image;
+    if (request.type === 1018 || request.type === 1023) request.geometry = target.geometry;
   }
 }

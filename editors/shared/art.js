@@ -430,6 +430,7 @@ const sheetArt = (() => {
         return;
       const img = new Image();
       img.alt = el.getAttribute("aria-label") || "";
+      if (file.geometry) img.geometry = file.geometry;
       img.src = "data:" + file.mime + ";base64," + file.data;
       await img.decode();
       if (el.isConnected) el.replaceChildren(img);
@@ -461,6 +462,11 @@ const sheetArt = (() => {
       });
     }
   }
+  function preload(el) {
+    if (!el.dataset.image && !el.dataset.preview) return;
+    queue.push(el);
+    drain();
+  }
   let observer;
   function observe(el) {
     if (el && (el.dataset.image || el.dataset.preview)) observer?.observe(el);
@@ -489,8 +495,7 @@ const sheetArt = (() => {
         for (const entry of entries)
           if (entry.isIntersecting && entry.target.isConnected) {
             observer.unobserve(entry.target);
-            queue.push(entry.target);
-            drain();
+            preload(entry.target);
           }
       },
       { rootMargin: "160px" },
@@ -715,5 +720,5 @@ const sheetArt = (() => {
     if (v[field] && Object.hasOwn(v[field], "Key")) return "";
     return slot(field + ".Key", rules, {}, null);
   }
-  return { slot, mount, choice, missing, updateManual };
+  return { slot, mount, choice, missing, updateManual, preload };
 })();

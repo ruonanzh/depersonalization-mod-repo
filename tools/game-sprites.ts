@@ -21,7 +21,7 @@ function enlarge(image: { width: number, height: number, data: Uint8Array }) {
   return { width, height, data };
 }
 
-export async function fillGamePreviews(assets: string, missing: Target[], unreadable: string[], naturalSize = false) {
+export async function fillGamePreviews(assets: string, missing: Target[], unreadable: string[], naturalSize = false, spriteName?: string) {
   if (!missing.length) return;
   const dir = dirname(assets), source = join(dir, "resources.assets");
   if (!existsSync(source)) return;
@@ -60,7 +60,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
         const hit = locate(ptr, { fileName: managers });
         if (!hit || hit.info.classId !== unity.ClassID.Sprite) continue;
         // _LoadResByInternal uses Load<Sprite>(path) or LoadAll<Sprite>(path).Find(name == key).
-        if (!path.includes(key) && object(hit.name, hit.info).readAlignedString() !== key) continue;
+        if ((spriteName || !path.includes(key)) && object(hit.name, hit.info).readAlignedString() !== (spriteName ?? key)) continue;
         named.set(id, hit);
         break;
       }

@@ -1,0 +1,561 @@
+"use strict";
+const clipRules = {
+  seconds(count, speed) {
+    return Math.abs(speed)
+      ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))
+      : null;
+  },
+  hold(seconds, speed) {
+    const n = Number((seconds * 10 * Math.abs(speed)).toFixed(6));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  },
+  // Restore the cropped sprite relative to its original Unity pivot, in game units.
+  rect(img, role) {
+    const g = img.geometry;
+    const ppu = g?.ppu || (role ? 64 : 100);
+    const w = img.naturalWidth / ppu,
+      h = img.naturalHeight / ppu;
+    if (!g) return { x: -w / 2, y: role ? -h : -h / 2, w, h };
+    return {
+      x: (g.offsetX - g.pivotX * g.rectWidth) / ppu,
+      y: (g.pivotY * g.rectHeight - g.offsetY - img.naturalHeight) / ppu,
+      w,
+      h,
+    };
+  },
+  group(v, key) {
+    return v.PointPosDatas?.find((g) => g?.AnimKeys?.includes(key)) ?? v;
+  },
+};
+// Only the two frame editors include this module. Keep the ordinary fields available.
+(() => {
+  const role =
+    typeof sheetDefinition !== "undefined" &&
+    sheetDefinition.id === "role_model";
+  const listKey = role ? "SpriteDatas" : "ExtraAnims",
+    nameKey = role ? "Key" : "AnimName";
+  const path = "AnimationList[]." + listKey;
+  const labels = {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "移动",
+    attack: "攻击",
+    shoot: "射击",
+    death: "倒地",
+    battle_idle: "战斗待机",
+    magic: "施法",
+  };
+  let action = -1,
+    pos = 0,
+    zoom = 1,
+    light = false,
+    onion = false,
+    points = true,
+    shadows = true,
+    collision = false,
+    defaults = false;
+  let stop = () => {},
+    editing = false;
+  const { mount, report } = sheetPanel;
+  sheetPanel.mount = () => {
+    mount();
+    build();
+  };
+  sheetPanel.report = () => {
+    report();
+    if (!editing && $("#clip")) build();
+  };
+  function thumbnail(f) {
+    const ref = f?.AnimSprite;
+    if (ref?.Key)
+      return sheetArt.slot(path + "[].AnimSprite.Key", sheetBook, ref, ref.Key);
+    if (!role && canApply && f?.ResLoadPath && (!f.UseAtals || f.SpriteName)) {
+      const request = {
+        animation: f.ResLoadPath,
+        sprite: f.UseAtals ? f.SpriteName : undefined,
+      };
+      return `<span class="thumbnail" data-image="" data-preview="${esc(JSON.stringify(request))}">暂无预览</span>`;
+    }
+    return "";
+  }
+  function build() {
+    stop();
+    const profile = $("#profile"),
+      v = doc.Data.value,
+      clips = v.AnimationList;
+    $("#clip")?.remove();
+    if (!profile || !Array.isArray(clips) || !clips.length) return;
+    if (!clips[action]) {
+      action = Math.max(
+        0,
+        clips.findIndex(
+          (c) => c?.[nameKey] === (role ? v.DefaultName : v.DefaultPlayAnim),
+        ),
+      );
+      pos = 0;
+    }
+    const a = clips[action];
+    if (!a) return;
+    const title = a[nameKey],
+      legacy = role && a.IsUseOldMode;
+    const frames = Array.isArray(a[listKey]) && !legacy ? a[listKey] : [],
+      n = frames.length;
+    const speed = v.AnimSpeed ?? 1,
+      reverse = speed < 0;
+    const duration = (f) => clipRules.seconds(f?.ShowCount, speed);
+    const total = frames.reduce((sum, f) => sum + duration(f), 0);
+    pos = Math.min(Math.max(0, pos), Math.max(n - 1, 0));
+    const group = role ? clipRules.group(v, title) : v,
+      owner = defaults ? v : group;
+    const box = document.createElement("section");
+    box.id = "clip";
+    box.setAttribute("aria-label", "动画预览");
+    profile.after(box);
+    const q = (s) => box.querySelector(s);
+    const check = (id, label, on) =>
+      `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}>${label}</label>`;
+    const edit = !writable || legacy ? "disabled" : "";
+    const names = clips
+      .map((c, i) => {
+        const key = c?.[nameKey];
+        return `<option value="${i}" ${i === action ? "selected" : ""}>${esc((role && Object.hasOwn(labels, key) ? labels[key] + " · " : "") + (key || "动作 " + (i + 1)))}</option>`;
+      })
+      .join("");
+    box.innerHTML = `<div class="clipbar"><strong>${role ? "角色动作" : "动态特效"}</strong>
+    <select aria-label="选择动作">${names}</select><small>${n} 帧 · ${speed ? Number(total.toFixed(4)) + " 秒" : "速度为零"}</small><label>全部动作倍速<input id="clipSpeed" type="number" step="any" value="${esc(speed)}" ${edit}></label>
+    ${check("clipLoop", "循环播放", a.IsLoop)}</div>
+    <div class="clipwork"><div class="clipstage"><svg viewBox="0 0 540 310" aria-label="动画画布"></svg>
+    <div class="clipbar"><button id="clipPrev" aria-label="上一帧">◀</button><button id="clipPlay">播放</button><button id="clipNext" aria-label="下一帧">▶</button>
+    <span id="clipIndex"></span><button id="clipMinus" aria-label="缩小">−</button><button id="clipPlus" aria-label="放大">＋</button><button id="clipBg">切换底色</button></div></div>
+    <div class="clipsettings">${check("clipGhost", "叠看上一帧", onion)}
+    ${
+      role
+        ? check("clipPoints", "显示挂点", points) +
+          check("clipShadow", "显示阴影", shadows) +
+          check("clipBox", "显示碰撞框", collision) +
+          (group !== v ? check("clipDefaults", "调整默认位置", defaults) : "") +
+          `<small>${owner === v ? "默认位置" : "当前这组位置同时用于 " + group.AnimKeys.filter(Boolean).length + " 个动作"}。拖动圆点调整位置，拖动方块改变大小。下方可填写精确坐标。</small>`
+        : "<small>沿用原图的定位。下方可以调整大小、显示顺序和光照。</small>"
+    }
+    <label>当前帧秒数<input id="clipTime" aria-label="当前帧秒数" type="number" step="any" min="0" ${edit}></label>
+    <button id="clipAll" ${edit}>整段使用这个时长</button>
+    <small id="clipStatus" role="status"></small></div></div>
+    <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
+    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button></div><div id="clipPick" hidden></div>`}`;
+    const rail = q(".cliprail"),
+      buttons = [...rail.children],
+      svg = q("svg"),
+      time = q("#clipTime"),
+      say = (t) => (q("#clipStatus").textContent = t);
+    for (const el of rail.querySelectorAll(".thumbnail")) sheetArt.preload(el);
+    const loop = q("#clipLoop");
+    loop.disabled = !!edit;
+    const rate = q("#clipSpeed");
+    rate.onchange = () => {
+      const next = rate.valueAsNumber;
+      if (!Number.isFinite(next)) {
+        rate.value = speed;
+        say("请填写播放倍速，已恢复原值。");
+        return;
+      }
+      commit(() => {
+        v.AnimSpeed = next;
+        delete rowsFor(v).AnimSpeed;
+      });
+    };
+    const stage = (delta) =>
+      draw(
+        svg,
+        buttons,
+        pos,
+        owner,
+        v,
+        role,
+        { points, shadows, collision, onion, light, zoom },
+        delta,
+      );
+    const images = new MutationObserver(() => stage());
+    images.observe(rail, { subtree: true, childList: true });
+    let playing = false,
+      timer;
+    function pause() {
+      playing = false;
+      clearTimeout(timer);
+      q("#clipPlay").textContent = "播放";
+    }
+    stop = () => {
+      pause();
+      images.disconnect();
+    };
+    function commit(fn) {
+      pause();
+      if (!writable || showInvalidRow()) return;
+      editing = true;
+      try {
+        fn();
+        sync();
+        render();
+      } finally {
+        editing = false;
+      }
+    }
+    function show(i) {
+      pos = n ? (i + n) % n : 0;
+      buttons.forEach((b, j) => b.setAttribute("aria-pressed", j === pos));
+      const b = buttons[pos];
+      if (
+        b &&
+        (b.offsetLeft < rail.scrollLeft ||
+          b.offsetLeft + b.offsetWidth > rail.scrollLeft + rail.clientWidth)
+      )
+        rail.scrollLeft = b.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2;
+      q("#clipIndex").textContent = n ? pos + 1 + " / " + n : "暂无帧";
+      time.value = n ? (duration(frames[pos]) ?? "") : "";
+      time.disabled = q("#clipAll").disabled = !!edit || !n || !speed;
+      q("#clipPlay").disabled = !n || !speed;
+      q("#clipPrev").disabled = q("#clipNext").disabled = n < 2;
+      if (!legacy) {
+        for (const el of q("#clipTools").children)
+          el.disabled = !writable || (!n && el.id !== "clipAdd");
+        q("#clipEarlier").disabled = !writable || !pos;
+        q("#clipLater").disabled = !writable || pos >= n - 1;
+        q("#clipPick").hidden = true;
+      }
+      stage();
+    }
+    function tick() {
+      if (!box.isConnected) return stop();
+      const next = pos + (reverse ? -1 : 1);
+      if (!a.IsLoop && (next < 0 || next >= n)) return pause();
+      show(next);
+      timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
+    }
+    q("#clipPlay").onclick = () => {
+      if (playing) return pause();
+      if (!a.IsLoop && pos === (reverse ? 0 : n - 1)) show(reverse ? n - 1 : 0);
+      playing = true;
+      q("#clipPlay").textContent = "暂停";
+      timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
+    };
+    q("#clipPrev").onclick = () => {
+      pause();
+      show(pos - 1);
+    };
+    q("#clipNext").onclick = () => {
+      pause();
+      show(pos + 1);
+    };
+    q("#clipMinus").onclick = () => {
+      zoom = Math.max(0.125, zoom / 1.25);
+      stage();
+    };
+    q("#clipPlus").onclick = () => {
+      zoom = Math.min(8, zoom * 1.25);
+      stage();
+    };
+    q("#clipBg").onclick = () => {
+      light = !light;
+      stage();
+    };
+    q("#clipGhost").onchange = (e) => {
+      onion = e.target.checked;
+      stage();
+    };
+    if (role) {
+      q("#clipPoints").onchange = (e) => {
+        points = e.target.checked;
+        stage();
+      };
+      q("#clipShadow").onchange = (e) => {
+        shadows = e.target.checked;
+        stage();
+      };
+      q("#clipBox").onchange = (e) => {
+        collision = e.target.checked;
+        stage();
+      };
+      if (q("#clipDefaults"))
+        q("#clipDefaults").onchange = (e) => {
+          defaults = e.target.checked;
+          build();
+        };
+      bindPoints(svg, owner, stage, pause, commit);
+    }
+    q("select").onchange = (e) => {
+      action = Number(e.target.value);
+      pos = 0;
+      defaults = false;
+      build();
+    };
+    loop.onchange = () =>
+      commit(() => {
+        a.IsLoop = loop.checked;
+        delete rowsFor(a).IsLoop;
+      });
+    time.onfocus = pause;
+    function setTime(all) {
+      const count = clipRules.hold(Number(time.value), speed);
+      if (count == null) {
+        time.value = duration(frames[pos]);
+        say("请输入大于零的秒数，已恢复原值。");
+        return;
+      }
+      commit(() => {
+        for (const f of all ? frames : [frames[pos]]) {
+          f.ShowCount = count;
+          delete rowsFor(f).ShowCount;
+        }
+      });
+    }
+    time.onchange = () => setTime(false);
+    q("#clipAll").onmousedown = (e) => e.preventDefault();
+    q("#clipAll").onclick = () => setTime(true);
+    show(pos);
+    if (legacy) return;
+    function move(i, j) {
+      if (i === j || !frames[i] || !frames[j]) return;
+      commit(() => {
+        frames.splice(j, 0, frames.splice(i, 1)[0]);
+        pos = j;
+      });
+    }
+    buttons.forEach((b, i) => {
+      b.onclick = () => {
+        pause();
+        show(i);
+      };
+      if (!writable) return;
+      b.ondragstart = (e) => {
+        pause();
+        e.dataTransfer.setData("application/x-dp-frame", String(i));
+      };
+      b.ondragover = (e) => e.preventDefault();
+      b.ondrop = (e) => {
+        e.preventDefault();
+        const x = e.dataTransfer.getData("application/x-dp-frame");
+        if (x) move(Number(x), i);
+      };
+    });
+    q("#clipEarlier").onclick = () => move(pos, pos - 1);
+    q("#clipLater").onclick = () => move(pos, pos + 1);
+    q("#clipCopy").onclick = () =>
+      commit(() => {
+        frames.splice(pos + 1, 0, structuredClone(frames[pos]));
+        pos++;
+      });
+    q("#clipDelete").onclick = () => commit(() => frames.splice(pos, 1));
+    function pick(add) {
+      pause();
+      const picker = q("#clipPick");
+      picker.hidden = false;
+      const rows = sheetPanel.listOptions(
+        role ? "frame" : "effectFrame",
+        a,
+        path,
+      );
+      picker.innerHTML = `<input type="search" aria-label="搜索帧图片" placeholder="搜索已登记的图片"><select aria-label="可选帧图片"></select><button>${add ? "插入图片" : "使用这张图片"}</button><button>取消</button>`;
+      const input = picker.querySelector("input"),
+        select = picker.querySelector("select"),
+        ok = picker.querySelector("button");
+      input.oninput = () => {
+        const term = input.value.toLowerCase().trim();
+        select.replaceChildren(
+          ...rows
+            .filter((row) => row.join(" ").toLowerCase().includes(term))
+            .slice(0, 60)
+            .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v)),
+        );
+        ok.disabled = !select.value;
+      };
+      input.oninput();
+      input.focus();
+      picker.lastElementChild.onclick = () => (picker.hidden = true);
+      ok.onclick = () => {
+        const fresh = sheetBook.newEntry(path, select.value, {
+          owner: a,
+          character: v,
+          catalog: index,
+        });
+        if (!fresh) return say("请重新选择一张已登记的图片。");
+        commit(() => {
+          if (add) {
+            pos = n ? pos + 1 : 0;
+            (a[listKey] ??= []).splice(pos, 0, fresh);
+          } else {
+            const f = frames[pos];
+            f.AnimSprite = { ...f.AnimSprite, ...fresh.AnimSprite };
+            if (!role) {
+              f.IsInternal = false;
+              f.UseAtals = false;
+              f.ResLoadPath = null;
+              f.SpriteName = null;
+            }
+            memory.delete(f);
+          }
+        });
+      };
+    }
+    q("#clipAdd").onclick = () => pick(true);
+    q("#clipSwap").onclick = () => pick(false);
+  }
+
+  function draw(svg, buttons, pos, o, v, role, view, delta) {
+    const { points, shadows, collision, onion, light, zoom } = view;
+    svg.classList.toggle("dark", !light);
+    const ground = role ? 245 : 155;
+    const imageAt = (i) => buttons[i]?.querySelector("img");
+    // All frames in the selected clip share a scale and origin.
+    let fit = role ? 140 : 800;
+    for (const b of buttons) {
+      const img = b.querySelector("img");
+      if (!img) continue;
+      const g = img.geometry,
+        r = clipRules.rect(img, role);
+      const w = g?.ppu ? g.rectWidth / g.ppu : r.w,
+        h = g?.ppu ? g.rectHeight / g.ppu : r.h;
+      const px = g?.pivotX ?? 0.5,
+        py = g?.pivotY ?? (role ? 0 : 0.5);
+      fit = Math.min(
+        fit,
+        240 / (w * Math.max(px, 1 - px)),
+        (ground - 22) / (h * (1 - py)),
+        (288 - ground) / (h * py),
+      );
+    }
+    const unit = fit * zoom;
+    svg.dataset.unit = unit;
+    const color = light ? "#274c4b" : "#ebf6ef";
+    const p = (k) => (delta?.key === k ? delta : o[k]);
+    const x = (k) => 270 + (p(k)?.x || 0) * unit,
+      y = (k) => ground - (p(k)?.y || 0) * unit;
+    const active = o !== v,
+      shadow = active ? "Shadow_Pos" : "ShadowPos",
+      size = active ? "Shadow_Size" : "ShadowSize";
+    const center = active ? "Col_Center" : "ModelBoxColiderCenter",
+      bounds = active ? "Col_Size" : "ModelBoxColiderSize";
+    function image(i, alpha) {
+      const img = imageAt(i);
+      if (!img) return "";
+      const r = clipRules.rect(img, role);
+      const sx = role ? 1 : (v.AnimSize?.x ?? 1),
+        sy = role ? 1 : (v.AnimSize?.y ?? 1);
+      return `<image transform="translate(270 ${ground}) scale(${sx} ${sy})" x="${r.x * unit}" y="${r.y * unit}" width="${r.w * unit}" height="${r.h * unit}" opacity="${alpha}" href="${img.src}" preserveAspectRatio="none"/>`;
+    }
+    const half = (k, axis) => (Math.abs(p(k)?.[axis] || 0) * unit) / 2;
+    const sx = half(size, "x"),
+      sy = half(size, "y") * 0.2;
+    let html = `<path d="M0 ${ground}H540 M270 0V310" stroke="${color}" opacity=".36" stroke-dasharray="4 5"/>`;
+    if (role && shadows && p(shadow) && p(size))
+      html += `<ellipse cx="${x(shadow)}" cy="${y(shadow)}" rx="${sx}" ry="${sy}" fill="#142425" opacity=".35"/>`;
+    if (onion && buttons.length > 1)
+      html += image(pos ? pos - 1 : buttons.length - 1, 0.28);
+    html +=
+      image(pos, 1) ||
+      `<text x="270" y="110" text-anchor="middle" fill="${color}">${buttons.length ? "暂无图片预览" : "添加图片帧后可在这里预览"}</text>`;
+    const handles = [];
+    function mark(
+      k,
+      label,
+      xx = x(k),
+      yy = y(k),
+      tint = "#f7be50",
+      factor = 0,
+    ) {
+      if (!p(k) || !Number.isFinite(p(k).x) || !Number.isFinite(p(k).y)) return;
+      // Keep coincident handles selectable, with a leader back to the true point.
+      const originalX = xx,
+        originalY = yy;
+      const left = xx > 400 || k === shadow || k === "BackPos";
+      if (!delta?.key)
+        while (
+          handles.some(
+            ([x, y]) => Math.abs(x - xx) < 19 && Math.abs(y - yy) < 20,
+          )
+        ) {
+          xx += left ? -32 : 32;
+          yy += originalY > 180 ? -22 : 22;
+        }
+      handles.push([xx, yy]);
+      if (xx !== originalX)
+        html += `<path d="M${originalX} ${originalY}L${xx} ${yy}" stroke="${tint}" stroke-width="1.5"/>`;
+      html += `<g transform="translate(${xx} ${yy})"><rect data-handle="${k}" data-size="${factor}" x="-7" y="-7" width="14" height="14" rx="${factor ? 2 : 7}" fill="${tint}" stroke="#123f40" stroke-width="1.7"><title>${label}</title></rect><text class="cliptag" x="${left ? -11 : 11}" text-anchor="${left ? "end" : "start"}" y="-9">${label}</text></g>`;
+    }
+    if (role && points) {
+      mark("HeadPos", "头顶");
+      mark("CenterPos", "中心");
+      mark("BasePos", "脚底");
+      if (!active) {
+        mark("FrontPos", "前方");
+        mark("BackPos", "后方");
+      }
+    }
+    if (role && shadows) {
+      mark(shadow, "阴影", x(shadow), y(shadow), "#b9aafb");
+      if (p(shadow))
+        mark(size, "阴影大小", x(shadow) + sx, y(shadow) + sy, "#b9aafb", 0.2);
+    }
+    if (role && collision && p(center) && p(bounds)) {
+      const w = half(bounds, "x"),
+        h = half(bounds, "y");
+      html += `<rect x="${x(center) - w}" y="${y(center) - h}" width="${w * 2}" height="${h * 2}" fill="#53e6d01a" stroke="#0dad97" stroke-dasharray="6 3" pointer-events="none"/>`;
+      mark(center, "碰撞中心", x(center), y(center), "#55dfc1");
+      mark(bounds, "碰撞大小", x(center) + w, y(center) + h, "#55dfc1", 1);
+    }
+    svg.innerHTML = html;
+  }
+  function bindPoints(svg, owner, stage, pause, commit) {
+    let drag;
+    const local = (e) =>
+      new DOMPoint(e.clientX, e.clientY).matrixTransform(
+        svg.getScreenCTM().inverse(),
+      );
+    svg.onpointerdown = (e) => {
+      const handle = e.target.closest("[data-handle]");
+      if (!writable || !handle || e.button !== 0) return;
+      e.preventDefault();
+      pause();
+      drag = {
+        key: handle.dataset.handle,
+        size: +handle.dataset.size,
+        start: local(e),
+        unit: +svg.dataset.unit,
+      };
+      svg.setPointerCapture(e.pointerId);
+    };
+    function value(e) {
+      const { key, size, start, unit } = drag,
+        m = local(e),
+        origin = owner[key];
+      const round = (x) => Number(x.toFixed(4));
+      const change = (axis, factor) => {
+        const v = origin[axis] + ((m[axis] - start[axis]) / unit) * factor;
+        return round(size ? Math.max(0, v) : v);
+      };
+      return {
+        key,
+        x: change("x", size ? 2 : 1),
+        y: change("y", size ? 2 / size : -1),
+      };
+    }
+    svg.onpointermove = (e) => {
+      if (drag) stage(value(e));
+    };
+    svg.onpointercancel = () => {
+      drag = null;
+      stage();
+    };
+    svg.onpointerup = (e) => {
+      if (!drag) return;
+      const { key, x, y } = value(e),
+        p = owner[key];
+      drag = null;
+      if (x === p.x && y === p.y) return stage();
+      commit(() => {
+        p.x = x;
+        p.y = y;
+        memory.delete(p);
+      });
+    };
+  }
+})();

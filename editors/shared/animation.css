@@ -1,0 +1,205 @@
+#clip {
+  margin: 16px 0;
+  padding: 16px;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  container-type: inline-size;
+}
+#clip .clipbar,
+#clipPick:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#clip .clipbar strong {
+  font-size: 17px;
+  margin-right: 6px;
+}
+#clip label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+#clip .clipbar > label {
+  margin-left: auto;
+}
+#clip button,
+#clip input,
+#clip select {
+  font-size: 14px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+}
+#clip #clipSpeed {
+  width: 76px;
+}
+#clip select {
+  max-width: min(100%, 260px);
+}
+#clip input[type="checkbox"] {
+  accent-color: var(--teal);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+#clip .clipwork {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 226px;
+  gap: 16px;
+  margin-top: 14px;
+}
+#clip .clipstage {
+  min-width: 0;
+}
+#clip svg {
+  display: block;
+  touch-action: none;
+  user-select: none;
+  width: 100%;
+  height: clamp(245px, 54cqw, 380px);
+  background-color: #e3eae5;
+  background-image: conic-gradient(
+    #ffffff45 25%,
+    transparent 0 50%,
+    #ffffff45 0 75%,
+    transparent 0
+  );
+  background-size: 24px 24px;
+  border-radius: 10px;
+}
+#clip svg.dark {
+  background-color: #223334;
+  background-image: conic-gradient(
+    #ffffff0c 25%,
+    transparent 0 50%,
+    #ffffff0c 0 75%,
+    transparent 0
+  );
+}
+#clip svg image,
+#clip .thumbnail img {
+  image-rendering: pixelated;
+}
+#clip .cliptag {
+  paint-order: stroke;
+  stroke: #173638;
+  fill: white;
+  font-size: 12px;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+#clip [data-handle] {
+  cursor: grab;
+}
+#clip .clipstage .clipbar {
+  justify-content: center;
+  margin-top: 10px;
+}
+#clipPlay,
+#clip button[aria-pressed="true"] {
+  background: var(--teal);
+  color: white;
+}
+#clipIndex {
+  font-variant-numeric: tabular-nums;
+  margin: 0 5px;
+}
+#clip .clipsettings {
+  padding: 14px;
+  background: #f1f6f3;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  border-radius: 10px;
+}
+#clip .clipsettings small {
+  font-size: 13px;
+  line-height: 1.6;
+}
+#clip .clipsettings input[type="number"] {
+  width: 90px;
+  margin-left: auto;
+}
+#clip .cliprail {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 14px 0;
+  max-width: 100%;
+}
+#clip .cliprail button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  flex: 0 0 100px;
+}
+#clip .cliprail button > span:first-child {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  border-radius: 5px;
+  z-index: 1;
+  min-width: 20px;
+  background: #123431dd;
+  color: white;
+  font-size: 12px;
+}
+#clip .cliprail .art,
+#clip .cliprail .art-row,
+#clip .cliprail .art-figure {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  width: auto;
+}
+#clip .cliprail .thumbnail {
+  width: 84px;
+  height: 68px;
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden;
+}
+#clip .cliprail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#clip .cliprail small {
+  color: inherit;
+  white-space: nowrap;
+}
+#clipPick:not([hidden]) {
+  margin-top: 12px;
+}
+#clipStatus {
+  color: #a44221;
+}
+@container (max-width:650px) {
+  #clip .clipwork {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #clip .clipsettings {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  #clip .clipsettings small {
+    flex-basis: 100%;
+  }
+  #clip .clipbar > label {
+    margin-left: 0;
+  }
+  #clip button {
+    padding: 5px 8px;
+  }
+}

@@ -13,8 +13,9 @@ import { object } from "./room-design";
 import { modRecordKey } from "./mod-index";
 import { defaultHead } from "./role-model";
 
+import type { RoomTexture as Texture } from "../../tools/room-preview-textures";
+
 type Request = { cwd: string; modRoot: string; reference: string };
-type Texture = { source: "game" | "bundled" | "project"; previewFile: string };
 type Origin = "base" | "MDJX";
 type ImageKey = { type: number; key: string };
 
@@ -135,21 +136,24 @@ export async function previewImage({ cwd, modRoot, reference }: Request) {
   const game = recordedGame(cwd);
   if (!game.ok) return;
   const assets = game.streamingAssets;
-  const load = (image: ImageKey) => loadTexture(image, assets, modRoot);
+  const load = async (image: ImageKey) => (await loadTexture(image, assets, modRoot))?.bytes;
   if (ref?.source === "base" || ref?.source === "MDJX")
-    return recordImage(assets, ref.source, ref.table, ref.id, load);
-  // TextModule stores these as Unity resource names, outside InternalConfigure.
-  if (typeof ref?.interlude === "string") {
-    if (ref.interlude.length > 512 || !ref.interlude.startsWith("UI/Textures/Icon/") ||
-        ref.interlude.split("/").some((part: string) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))) return;
-    const file = await runAssetWorker<string | undefined>({
-      kind: "original-texture-preview", assets, reference: ref,
+    return { bytes: await recordImage(assets, ref.source, ref.table, ref.id, load), geometry: undefined };
+  // Built-in art is addressed by Unity resource name, never a disk path.
+  const resource = ref?.animation ?? ref?.interlude;
+  if (typeof resource === "string") {
+    if (ref.animation != null ? !/^(Effect|GameModule)\//.test(resource) : !resource.startsWith("UI/Textures/Icon/")) return;
+    if (ref.sprite !== undefined && (typeof ref.sprite !== "string" || !ref.sprite || ref.sprite.length > 256)) return;
+    if (resource.length > 512 ||
+        resource.split("/").some((part: string) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))) return;
+    const frame = await runAssetWorker<Texture | undefined>({
+      kind: "original-texture-preview", assets, reference: { resourcePath: resource, sprite: ref.sprite },
     });
-    if (file) return boundedFile(previewDirectory(), file, 8 * 1024 * 1024);
+    if (frame) return { bytes: await boundedFile(previewDirectory(), frame.previewFile, 8 * 1024 * 1024), geometry: ref.animation ? frame.geometry : undefined };
     return;
   }
-  if (ref?.action !== undefined) return loadAction(assets, ref.action);
-  return load(ref);
+  if (ref?.action !== undefined) return { bytes: await loadAction(assets, ref.action), geometry: undefined };
+  return loadTexture(ref, assets, modRoot);
 }
 async function loadAction(assets: string, action: number) {
   if (!Number.isInteger(action) || action < 1 || action > 5) return;
@@ -198,7 +202,7 @@ async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
       join(dirname(row.root), ...parts) + row.extension,
       8 * 1024 * 1024,
     );
-    if (bytes) return (await preparePngBytes(bytes)).bytes;
+    if (bytes) return { bytes: (await preparePngBytes(bytes)).bytes, geometry: undefined };
     return;
   }
   const root =
@@ -207,5 +211,5 @@ async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
       : image.source === "bundled"
         ? assets
         : modRoot;
-  return boundedFile(root, image.previewFile, 8 * 1024 * 1024);
+  return { bytes: await boundedFile(root, image.previewFile, 8 * 1024 * 1024), geometry: image.geometry };
 }

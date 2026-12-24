@@ -2,10 +2,11 @@ import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resourceRegistration } from "../.pi/lib/editor-assets.ts";
 import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
+import type { SpriteGeometry } from "./game-sprites.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 
 export type RoomPreviewReference = { type: number; key: string };
-type RoomTexture = { source: "project" | "bundled" | "game"; previewFile: string };
+export type RoomTexture = { geometry?: SpriteGeometry; source: "project" | "bundled" | "game"; previewFile: string };
 
 async function registeredPng(config: string, path: string, extension: string) {
   const parts = path.split(/[/\\]/);
@@ -41,8 +42,8 @@ export async function resolveRoomPreviewTexture(config: string, reference: RoomP
     return;
   }
   if (assets) {
-    const request = { ...reference, source: "game" as const, previewFile: null as string | null };
+    const request = { ...reference, source: "game" as const, previewFile: null as string | null, geometry: undefined as SpriteGeometry | undefined };
     await fillEditorTexturePreviews(assets, [request]);
-    if (request.previewFile) return { previewFile: request.previewFile, source: "game" };
+    if (request.previewFile) return { previewFile: request.previewFile, source: "game", geometry: request.geometry };
   }
 }

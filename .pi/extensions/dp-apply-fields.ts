@@ -127,11 +127,12 @@ export default function (pi: ExtensionAPI) {
           }) {
             if (typeof params !== "string" || !params || params.length > 1024)
               return null;
-            const bytes = await previewImage({
+            const picture = await previewImage({
               cwd,
               modRoot,
               reference: params,
             });
+            const bytes = picture?.bytes;
             if (
               !bytes ||
               bytes.length > 8 * 1024 * 1024 ||
@@ -144,6 +145,7 @@ export default function (pi: ExtensionAPI) {
               encoding: "base64",
               mime: "image/png",
               data: Buffer.from(bytes).toString("base64"),
+              ...(picture?.geometry ? {geometry:picture.geometry} : {}),
             };
           },
         },

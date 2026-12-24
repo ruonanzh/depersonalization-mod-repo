@@ -4365,7 +4365,7 @@ function projectFields(
       "这一帧显示哪张图片。",
       "effectFrame",
     );
-    num(f + ".ShowCount", "显示次数", "增加次数可让这一帧停留更久。");
+    decimal(f + ".ShowCount", "停留时长系数", "数值越大，画面停留越久。可以在时间轴上直接设置秒数。");
     flag(f + ".IsInternal", "使用内置图片", "启用后请核对内置资源路径。");
     str(f + ".ResLoadPath", "内置资源路径", "仅在使用内置图片时修改。");
     flag(f + ".UseAtals", "使用图集", "从同一张大图中取出指定的小图。");

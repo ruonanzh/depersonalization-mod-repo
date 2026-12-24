@@ -487,7 +487,33 @@ try {
           { Type: 1, IconResference: imageRef(1001) },
         ],
         Speaker: "旧名",
-        AnimationList: [{ Key: "idle", SpriteDatas: [] }],
+        AnimationList: [
+          { Key: "idle", SpriteDatas: [], IsLoop: true },
+          {
+            Key: "walk",
+            SpriteDatas: [
+              {
+                AnimSprite: { ReferenceType: 1018, Key: "索托斯箱子3" },
+                ShowCount: 2,
+              },
+            ],
+          },
+        ],
+        HeadPos: { x: 0, y: 1 },
+        BasePos: { x: 0, y: 0 },
+        CenterPos: { x: 0, y: 0.5 },
+        PointPosDatas: [
+          {
+            AnimKeys: ["idle", "walk"],
+            HeadPos: { x: 0, y: 0.9, z: 3 },
+            CenterPos: { x: 0, y: 0.4, z: 0 },
+            BasePos: { x: 0, y: 0, z: 0 },
+            Col_Center: { x: 0, y: 0.4 },
+            Col_Size: { x: 0.5, y: 0.8 },
+            Shadow_Pos: { x: 0, y: 0 },
+            Shadow_Size: { x: 1, y: 1 },
+          },
+        ],
         DefaultName: "idle",
       },
     ],
@@ -625,6 +651,38 @@ try {
       await list.locator('input[type="search"]').first().fill("索托斯箱子3");
       await list.locator("select").first().selectOption("索托斯箱子3");
       await list.locator(".thumbnail img").first().waitFor();
+      const clip = f.locator("#clip");
+      await clip
+        .locator("[data-frame]")
+        .first()
+        .scrollIntoViewIfNeeded({ timeout: 4000 });
+      await clip.locator("[data-frame] img").first().waitFor({ timeout: 4000 });
+      await clip.getByLabel("选择动作").selectOption("1");
+      assert.equal(await clip.getByLabel("当前帧秒数").inputValue(), "0.2");
+      await clip.getByLabel("选择动作").selectOption("0");
+      await clip.getByLabel("显示碰撞框").check();
+      const basePin = await clip.locator("[data-handle=BasePos]").boundingBox();
+      const shadePin = await clip
+        .locator("[data-handle=Shadow_Pos]")
+        .boundingBox();
+      assert.ok(shadePin.x < basePin.x, "separate overlapping handles");
+      await clip.locator("[data-handle=Col_Size]").waitFor({ timeout: 3000 });
+      const point = clip.locator("[data-handle=HeadPos]");
+      await point.scrollIntoViewIfNeeded();
+      const p = await point.boundingBox();
+      await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(p.x + p.width / 2 + 24, p.y + p.height / 2 + 8, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      await f.locator("#code").click();
+      const updated = JSON.parse(await f.locator("#source").inputValue()).Data
+        .value;
+      assert.ok(updated.PointPosDatas[0].HeadPos.x > 0);
+      assert.equal(updated.PointPosDatas[0].HeadPos.z, 3);
+      assert.equal(updated.HeadPos.x, 0);
+      await f.locator("#form").click();
     }
     if (id === "partner") {
       const toggle = fieldAt("DefaultUnLock").locator("input");
@@ -669,6 +727,7 @@ try {
     if (id === "magic")
       assert.equal(saved.EffectShow.EffectShows[0].DelayTime, 0.25);
     if (id === "partner") assert.equal(saved.DefaultUnLock, false);
+    if (id === "role_model") assert.ok(saved.PointPosDatas[0].HeadPos.x > 0);
     if (id === "role_model")
       assert.deepEqual(saved.AnimationList[0].SpriteDatas[0].AnimSprite, {
         ReferenceType: 1018,
@@ -954,7 +1013,22 @@ try {
       {
         Data: wrapProject("CustomSpriteConfigData", {
           EffectName: "A",
-          AnimationList: [{ AnimName: "循环", ExtraAnims: [] }],
+          AnimSpeed: 1,
+          AnimationList: [
+            {
+              AnimName: "循环",
+              IsLoop: true,
+              ExtraAnims: ["01 0", "01 1"].map((SpriteName, i) => ({
+                SpriteName,
+                ResLoadPath: "Effect/FX/2D_PFX/FX/Electric/01/Sprites/01",
+                IsInternal: true,
+                UseAtals: true,
+                AnimSprite: { ReferenceType: 1023, Key: null },
+                ShowCount: i ? 1 : 0.83,
+                extra: i,
+              })),
+            },
+          ],
           DefaultPlayAnim: "循环",
         }),
       },
@@ -1088,6 +1162,46 @@ try {
     assert.ok(tool, relative);
     const page = await openEditor(tool, file),
       f = page.frameLocator("iframe");
+    if (id === "extra_anim") {
+      const clip = f.locator("#clip");
+      await clip
+        .locator("[data-frame] img")
+        .first()
+        .waitFor({ timeout: 4000 })
+        .catch(async (e) => {
+          throw Error((await f.locator("body").innerText()).slice(0, 430) + e);
+        });
+      const time = clip.getByLabel("当前帧秒数");
+      assert.equal(await time.inputValue(), "0.083");
+      await clip.getByRole("button", { name: "播放", exact: true }).click();
+      await clip
+        .locator('[data-frame="1"][aria-pressed=true]')
+        .waitFor({ timeout: 4000 });
+      await clip.getByRole("button", { name: "暂停", exact: true }).click();
+      await clip.locator('[data-frame="0"]').click();
+      await time.fill("-1");
+      await time.press("Tab");
+      assert.equal(await time.inputValue(), "0.083");
+      await time.fill("0.125");
+      await time.press("Tab");
+      await clip.getByText("复制帧", { exact: true }).click();
+      assert.equal(await clip.locator("[data-frame]").count(), 3);
+      await clip.getByText("删除帧", { exact: true }).click();
+      await clip.locator('[data-frame="0"]').click();
+      await clip.getByText("后移", { exact: true }).click();
+      await clip.getByText("添加帧", { exact: true }).click();
+      await clip.getByText("插入图片", { exact: true }).click();
+      assert.equal(await clip.locator("[data-frame]").count(), 3);
+      await clip.getByText("更换帧图片", { exact: true }).click();
+      await clip.getByText("使用这张图片", { exact: true }).click();
+      await clip.getByText("删除帧", { exact: true }).click();
+      const rate = clip.getByLabel("全部动作倍速");
+      await rate.fill("2");
+      await rate.press("Tab");
+      assert.equal(await time.inputValue(), "0.0625");
+      await rate.fill("1");
+      await rate.press("Tab");
+    }
     if (id === "room") {
       if (relative.endsWith("R0.txt")) {
         await checkStatic(
@@ -1207,6 +1321,16 @@ try {
         throw Error((await f.locator("#status").innerText()) + e);
       });
     const saved = load(file);
+    if (id === "extra_anim") {
+      const frames = JSON.parse(saved).Data.value.AnimationList[0].ExtraAnims;
+      assert.deepEqual(
+        frames.map((x) => [x.extra, x.ShowCount, x.SpriteName]),
+        [
+          [1, 1, "01 1"],
+          [0, 1.25, "01 0"],
+        ],
+      );
+    }
     if (id === "registry")
       assert.equal(
         JSON.parse(saved).ResourceReferenceConfigure.value.ResourceMap[1023][0]

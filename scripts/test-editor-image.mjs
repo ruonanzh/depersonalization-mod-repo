@@ -26,9 +26,10 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false });
 const extension = await jiti.import(
   join(root, ".pi/extensions/dp-apply-fields.ts"),
 );
-let preview;
+let preview, readImage;
 extension.default({
   registerCommand(name, options) {
+    if (name === "dp-apply-fields") readImage = options.editorActions.get_image;
     if (name === "dp-apply-fields")
       preview = (req) =>
         options.editorActions.get_image
@@ -289,6 +290,31 @@ test(
       join(cwd, ".gamer-agent.local.json"),
       JSON.stringify({ gameDir: process.env.DP_PREVIEW_GAME_DIR }),
     );
+    const details = async (ref) =>
+      (await readImage.run({ cwd, modRoot, params: JSON.stringify(ref) }))
+        ?.geometry;
+    const actor = await details({ type: 1018, key: "luoli_idle" });
+    assert.equal(actor?.rectWidth, 48);
+    assert.equal(actor.ppu, 64);
+    assert.ok(actor.offsetX > 0 && actor.width < actor.rectWidth);
+    const lightning = await details({
+      animation: "Effect/FX/2D_PFX/FX/Electric/01/Sprites/01",
+      sprite: "01 0",
+    });
+    assert.equal(lightning.rectHeight, 169);
+    assert.ok(lightning.offsetY > 0);
+    const atlas = (name, path = "Effect/FX/2D_PFX/FX/Electric/01/Sprites/01") =>
+      preview({
+        cwd,
+        modRoot,
+        reference: JSON.stringify({ animation: path, sprite: name }),
+      });
+    const first = await atlas("01 0"),
+      second = await atlas("01 1");
+    assert.ok(first?.length && second?.length);
+    assert.notDeepEqual(first, second);
+    assert.equal(await atlas("missing"), undefined);
+    assert.equal(await atlas("01 0", "../outside"), undefined);
     for (const interlude of [
       "UI/Textures/Icon/Interlude/YYSW/yysw_fengmian",
       "UI/Textures/Icon/Interlude/YYSW/yysw_senlin",

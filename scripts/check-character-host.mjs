@@ -1121,6 +1121,91 @@ try {
     );
     assert.equal(load(path.join(folder, "Missing.txt")), template);
     await copy.close();
+    const overlap = JSON.parse(source);
+    const box = {
+      __type: "UnityEngine.BoxCollider",
+      isTrigger: false,
+      enabled: true,
+      center: { x: 0, y: 0, z: 0 },
+      size: { x: 1, y: 1, z: 1 },
+    };
+    overlap.Design.value.children.push({
+      name: "BasketEvent",
+      components: [
+        transform,
+        {
+          __type: "MOD_Data_Node,Assembly-CSharp",
+          NodeName: { InputText: "翻找针线篮" },
+          EventData: {},
+        },
+        box,
+      ],
+    });
+    overlap.Design.value.children[0].components.push(
+      structuredClone(box),
+      structuredClone(box),
+    );
+    writeFileSync(file, JSON.stringify(overlap));
+    const testPage = await openEditor(tool, file),
+      work = testPage.frameLocator("iframe");
+    const stage = work.locator("canvas[data-loaded='1']");
+    await stage.waitFor({ timeout: 8000 });
+    const option = (name) =>
+      work.locator(".foot").getByLabel(name, { exact: true });
+    await option("互动范围").check();
+    // Click a painted detection boundary, then the event marker over the same image.
+    const outline = await stage.evaluate(async (canvas) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const { width, height } = canvas;
+      const pixels = canvas
+        .getContext("2d")
+        .getImageData(0, 0, width, height).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (
+          pixels[i] === 112 &&
+          pixels[i + 1] === 196 &&
+          pixels[i + 2] === 255
+        ) {
+          return {
+            x: ((i / 4) % width) / devicePixelRatio,
+            y: Math.floor(i / 4 / width) / devicePixelRatio,
+          };
+        }
+      }
+    });
+    assert.ok(outline);
+    await stage.click({ position: outline });
+    await work.locator(".inspector").getByLabel("水平尺寸").waitFor();
+    await option("交互点").check();
+    await option("辅助框").check();
+    // The marker is above the canvas centre to leave room for the status bar.
+    const size = await stage.boundingBox();
+    await stage.click({
+      position: { x: size.width / 2, y: size.height / 2 - 10 },
+    });
+    const panel = work.locator(".inspector");
+    await panel.getByLabel("交互名称", { exact: true }).waitFor();
+    assert.equal(
+      await panel.getByLabel("交互名称", { exact: true }).inputValue(),
+      "翻找针线篮",
+    );
+    assert.doesNotMatch(await panel.innerText(), /阻挡通行|只触发事件/);
+    await panel
+      .getByRole("button", { name: /互动检测范围/ })
+      .first()
+      .click();
+    await panel.getByLabel("水平尺寸").waitFor();
+    await panel.getByLabel("水平尺寸").fill("2");
+    await panel.getByLabel("水平尺寸").press("Enter");
+    await panel.getByLabel("水平尺寸").waitFor();
+    await work.locator("#save").click();
+    await work.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    const savedScene = JSON.parse(load(file));
+    overlap.Design.value.children[1].components[2].size.x = 2;
+    assert.deepEqual(savedScene, overlap);
+    await option("互动范围").uncheck();
+    await option("互动范围").check();
+    await testPage.close();
     const example = JSON.parse(source);
     const actor = {
       __type: "MOD_Data_Npc,Assembly-CSharp",

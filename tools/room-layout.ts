@@ -181,11 +181,11 @@ export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
 }
 
 export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[],
-  edit?: {refs: Set<string>; record?: Record<string, any>}) {
+  edit?: {refs: Set<string>; record?: Record<string, any>; shared?: Record<string, any>}) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
   function collect(file: string, template: boolean) {
-    const data: Record<string, any> | undefined = (file===choice.file && edit?.record) || parseCompatibleEs3(readFileSync(file, "utf8"));
+    const data: Record<string, any> | undefined = (file===choice.file ? edit?.record : edit?.shared) || parseCompatibleEs3(readFileSync(file, "utf8"));
     const source = relative(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
     function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[], trail=path[0]) {

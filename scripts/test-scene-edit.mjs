@@ -84,7 +84,7 @@ test("template exposes light and scaled collision geometry while preserving unkn
   const layers = sceneOverlays(sceneObjects(m.scene, 0));
   assert.ok(layers.some((l) => l.group === "灯光"));
   assert.deepEqual(
-    layers.find((l) => l.group === "碰撞").points[0],
+    layers.find((l) => l.group === "辅助框").points[0],
     [-2, -0.5],
   );
   assert.equal(JSON.parse(m.encode()).unknown, 42);
@@ -274,5 +274,123 @@ test("workshop templates with only transform IDs support add, clone and delete w
   assert.equal(
     JSON.parse(del.source).SceneTemplate.value.children[0].name,
     "copy",
+  );
+});
+
+import { sceneObjects, sceneOverlays } from "../tools/scene-objects.mjs";
+const box3 = {
+  __type: "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+  size: { x: 1, y: 1, z: 1 },
+  isTrigger: false,
+};
+test("an interaction box and a linked child stay with the event even without isTrigger", () => {
+  const root = node(
+    1,
+    {
+      __type: "MOD_Data_Node,Assembly-CSharp",
+      _ES3Ref: "8",
+      NodeName: { InputText: "翻找针线篮" },
+      EventData: {},
+    },
+    box3,
+  );
+  root.children.push(
+    node(
+      3,
+      {
+        __type: "MOD_Extend_Link,Assembly-CSharp",
+        LinkElement: { _ES3Ref: "8" },
+      },
+      box3,
+    ),
+  );
+  const objects = sceneObjects({ Design: { value: root } }, 0);
+  const rows = sceneOverlays(objects);
+  assert.deepEqual(
+    rows.map((l) => l.group),
+    ["互动范围", "互动范围"],
+  );
+  assert.equal(rows[1].owner, objects[0]);
+  assert.equal(rows[0].component.isTrigger, false);
+});
+test("group equal helper boxes per object without changing serialized components", () => {
+  const root = node(
+    1,
+    { __type: "UnityEngine.SpriteRenderer" },
+    ...Array.from({ length: 224 }, (_, i) => ({
+      ...box3,
+      _ES3Ref: String(i + 10),
+      size: { ...box3.size, x: i < 8 ? 1 : 2 },
+    })),
+  );
+  const before = JSON.stringify(root);
+  const rows = sceneOverlays(sceneObjects({ Art: { value: root } }, 0));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((l) => l.components.length),
+    [8, 216],
+  );
+  assert.ok(
+    rows.every((l) => l.group === "辅助框" && !l.name.includes("阻挡")),
+  );
+  assert.equal(JSON.stringify(root), before);
+});
+test("only eligible 2D shapes in the scan mask are obstacles, including outside PathFind", () => {
+  const data = { Design: { value: sample() }, PathFind: { value: sample() } };
+  data.Design.value.children[0].children[0].layer = 6;
+  data.PathFind.value.children[0].children[0].layer = 10;
+  const rows = sceneOverlays(sceneObjects(data, 0), 64).filter((l) => l.points);
+  assert.deepEqual(
+    rows.map((l) => l.group),
+    ["禁行区域", "辅助框"],
+  );
+});
+test("nearby artwork and interactions are separate from direct links", async () => {
+  const { sceneRelations } = await import("../tools/scene-objects.mjs");
+  const root = node(1);
+  root.children = [
+    node(3, { __type: "MOD_Data_Node", EventData: {}, BindNpc: "shop" }, box3),
+    node(5, { __type: "MOD_Data_Npc", RoleKey: "shop" }),
+    node(7, { __type: "UnityEngine.SpriteRenderer" }),
+  ];
+  const objects = sceneObjects({ Design: { value: root } }, 0);
+  const [event, npc, art] = objects.slice(1).map((object, i) => ({
+    object,
+    id: i,
+    group: ["交互点", "人物", "房间物件"][i],
+    x: 0,
+    y: 0,
+  }));
+  const [area] = sceneOverlays(objects);
+  area.id = 3;
+  const list = [event, npc, art, area];
+  const rows = sceneRelations(event, list);
+  assert.ok(rows.some((r) => r.layer === npc && !r.nearby));
+  assert.ok(rows.some((r) => r.layer === area && !r.nearby));
+  assert.ok(rows.some((r) => r.layer === art && r.nearby));
+  art.x = 20;
+  assert.ok(!sceneRelations(event, list).some((r) => r.layer === art));
+});
+
+test("area navigation uses the event as its anchor instead of listing unrelated events", async () => {
+  const { sceneRelations } = await import("../tools/scene-objects.mjs");
+  const owner = { parts: [] };
+  const event = { id: 1, object: owner, group: "交互点", x: 0, y: 0 };
+  const area = {
+    id: 2,
+    object: owner,
+    owner,
+    group: "互动范围",
+    points: [
+      [-1, -1],
+      [1, 1],
+    ],
+  };
+  const exit = { id: 3, group: "交互点", x: 1, y: 0 };
+  const basket = { id: 4, group: "共用布景", x: 0, y: 0.5 };
+  const layers = [event, area, exit, basket];
+  assert.deepEqual(
+    sceneRelations(area, layers).map((r) => r.layer.id),
+    [1, 4],
   );
 });

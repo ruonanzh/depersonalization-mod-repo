@@ -1,3 +1,5 @@
+import { inflateRawSync } from "node:zlib";
+import { sceneObjects, sceneOverlays } from "./scene-objects.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep, basename } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
@@ -12,6 +14,42 @@ import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import { placement, roomSprites, spriteIdentity } from "./room-preview.ts";
+
+// A* stores graph settings in small graphN.json members. Read only those
+// headers in the shipped ZIP format. Unknown formats remain unclassified.
+function walkLayers(encoded: unknown) {
+  if (typeof encoded !== "string") return;
+  const zip = Buffer.from(encoded, "base64");
+  let mask = 0;
+  try {
+    for (
+      let p = 0;
+      p + 30 <= zip.length && zip.readUInt32LE(p) === 0x04034b50;
+    ) {
+      const nameEnd = p + 30 + zip.readUInt16LE(p + 26);
+      const start = nameEnd + zip.readUInt16LE(p + 28),
+        end = start + zip.readUInt32LE(p + 18);
+      if (end > zip.length || zip.readUInt16LE(p + 6) & 8) return;
+      if (/^graph\d+\.json$/.test(zip.toString("utf8", p + 30, nameEnd))) {
+        const bytes = zip.subarray(start, end),
+          method = zip.readUInt16LE(p + 8);
+        const json =
+          method === 8
+            ? inflateRawSync(bytes, { maxOutputLength: 65536 })
+            : method === 0 && bytes.length <= 65536
+              ? bytes
+              : null;
+        if (!json) return;
+        const c = JSON.parse(json.toString()).collision;
+        if (c?.use2D && c.collisionCheck) mask |= c.mask?.value;
+      }
+      p = end;
+    }
+    return mask;
+  } catch {
+    return;
+  }
+}
 
 type Input = {
   assets?: string;
@@ -85,6 +123,7 @@ export async function editorScene({
     read,
     [1001, 1004, 1006, 1018, 1020, 1021, 10002],
   );
+  const shared = sceneFile ? read(sceneFile) : undefined;
   const choice = {
     file,
     root,
@@ -105,6 +144,7 @@ export async function editorScene({
     layout = roomLayers(root, choice, models, [], {
       refs: new Set(),
       record: data,
+      shared,
     });
   } finally {
     models?.close();
@@ -140,7 +180,7 @@ export async function editorScene({
       ...n.path.filter((v) => typeof v === "number").slice(0, -1),
     ].join("/");
   const npcIds = new Map<object, number>();
-  const layers = layout.layers.map((l, i) => {
+  const layers: Record<string, any>[] = layout.layers.map((l, i) => {
     const npc = npcs.find(
       (n) =>
         n.source === l.source &&
@@ -192,7 +232,12 @@ export async function editorScene({
     layers.push({
       id: layers.length,
       trail: objectTrail(n),
-      name: n.roleKey || n.key || n.node.split("/").at(-1),
+      name:
+        n.roleKey ||
+        n.path.reduce((item: any, key: string | number) => item?.[key], data)
+          ?.NodeName?.InputText ||
+        n.key ||
+        n.node.split("/").at(-1),
       group: npcs.includes(n) ? "人物" : "交互点",
       npc: undefined,
       x: n.position.x,
@@ -201,8 +246,31 @@ export async function editorScene({
       alpha: 1,
     });
   }
+  const walkMask = walkLayers(
+    data.PathFindScript?.value ?? shared?.PathFindScript?.value,
+  );
+  // Only pass geometry for linked templates. Their ES3 objects belong to another file.
+  if (shared && !data.PathFind?.value) {
+    for (const layer of sceneOverlays(sceneObjects(shared, branch), walkMask)) {
+      if (layer.group !== "禁行区域") continue;
+      const { name, x, y, group, points } = layer;
+      layers.push({
+        id: layers.length,
+        name,
+        x,
+        y,
+        group,
+        points,
+        templateBoundary: true,
+        enabled: layer.component.enabled !== false,
+        alpha: 1,
+        tint: [1, 1, 1],
+      });
+    }
+  }
   return {
     scene,
+    walkMask,
     templateFile:
       sceneFile && origin === "当前 Mod"
         ? "Project_Depersonal/Assets/Resources/Config/" +

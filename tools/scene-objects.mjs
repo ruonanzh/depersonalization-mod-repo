@@ -99,8 +99,19 @@ export function moveSceneObject(object, x, y) {
   for (const target of [object.transform, ...object.links])
     if (target.localPosition) Object.assign(target.localPosition, local);
 }
-export function sceneOverlays(objects) {
-  const layers = [];
+export function sceneOverlays(objects, walkMask) {
+  const layers = [],
+    units = new Map();
+  for (const o of objects)
+    for (const c of o.parts) {
+      if (
+        c.EventData ||
+        /^MOD_Data_(Node|Door|Npc|MultipleAreaNode)(,|$)/.test(c.__type)
+      ) {
+        if (c._ES3Ref) units.set(o.section + ":" + c._ES3Ref, o);
+        units.set(o, o);
+      }
+    }
   for (const object of objects) {
     if (!object.position) continue;
     const { node, parts, position, ancestors } = object;
@@ -122,6 +133,15 @@ export function sceneOverlays(objects) {
     const custom = parts.find((c) =>
       c.__type?.startsWith("CustomLight2D,"),
     )?.Config;
+    const link = parts.find(
+      (c) => c.__type?.split(",")[0] === "MOD_Extend_Link",
+    );
+    const owner = link
+      ? (units.get(object.section + ":" + link.LinkElement?._ES3Ref) ??
+        units.get(object) ??
+        units.get(object.parent))
+      : units.get(object);
+    const boxes = new Map();
     for (const c of parts) {
       const type = c.__type?.split(",")[0];
       if (type === "UnityEngine.Rendering.Universal.Light2D") {
@@ -166,13 +186,111 @@ export function sceneOverlays(objects) {
         const points = vertices.map((p) =>
           point(offset.x + p.x, offset.y + p.y),
         );
-        add(
-          object.path ? "寻路边界" : "碰撞",
-          (c.isTrigger ? "触发 · " : "阻挡 · ") + node.name,
-          { component: c, points, vertices, polygon: i },
-        );
+        const box = type === "UnityEngine.BoxCollider";
+        const obstacle =
+          !box &&
+          Number.isInteger(node.layer) &&
+          !!(walkMask & (1 << node.layer));
+        const group =
+          box && owner ? "互动范围" : obstacle ? "禁行区域" : "辅助框";
+        const signature =
+          box && JSON.stringify([c.center, c.size, c.enabled, c.isTrigger]);
+        if (signature && boxes.has(signature)) {
+          boxes.get(signature).components.push(c);
+          continue;
+        }
+        const event = owner?.parts.find((p) => p.EventData);
+        const name =
+          group === "互动范围"
+            ? event?.NodeName?.InputText || event?.Key || owner.node.name
+            : node.name;
+        add(group, name, {
+          component: c,
+          components: [c],
+          points,
+          vertices,
+          polygon: i,
+          owner: group === "互动范围" ? owner : undefined,
+          componentIndex: parts.indexOf(c),
+        });
+        if (signature) boxes.set(signature, layers.at(-1));
       }
     }
   }
   return layers;
+}
+
+// Relationships affect navigation only. Never use proximity for writes.
+export function sceneRelations(selected, layers) {
+  const rows = [],
+    seen = new Set([selected.id]),
+    owner = selected.owner ?? selected.object;
+  const identity = (o) =>
+    o?.parts.find((c) => c.__type?.split(",")[0] === "MOD_Data_Npc");
+  const bound = (a, b) => {
+    const npc = identity(b);
+    return (
+      npc &&
+      a?.parts.some(
+        (c) =>
+          c.BindNpc && (c.BindNpc === npc.RoleKey || c.BindNpc === npc.Key),
+      )
+    );
+  };
+  const category = (l) =>
+    l.group === "交互点" || l.group === "人物"
+      ? "event"
+      : l.points
+        ? l.group
+        : "art";
+  const point = (l) => l.points || l.corners || [[l.x, l.y]];
+  const rect = (l) => {
+    let xs = point(l).map((p) => p[0]),
+      ys = point(l).map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  const anchor = selected.owner
+    ? (layers.find((l) => l.object === owner && l.group === "交互点") ??
+      selected)
+    : selected;
+  const [x, y, X, Y] = rect(anchor);
+  for (const l of layers) {
+    if (seen.has(l.id) || l.side || l.group === "灯光") continue;
+    const other = l.owner ?? l.object;
+    const direct =
+      owner &&
+      other &&
+      (owner === other || bound(owner, other) || bound(other, owner));
+    if (
+      !direct &&
+      (l.group === "辅助框" ||
+        l.group === "互动范围" ||
+        selected.group === "辅助框" ||
+        category(l) === category(anchor))
+    )
+      continue;
+    const [u, v, U, V] = rect(l);
+    const distance = Math.hypot(
+      Math.max(0, x - U, u - X),
+      Math.max(0, y - V, v - Y),
+    );
+    if (
+      !direct &&
+      (distance > 1 || Math.max(U - u, V - v) > 4 || Math.max(X - x, Y - y) > 4)
+    )
+      continue;
+    seen.add(l.id);
+    rows.push({ layer: l, nearby: !direct, distance });
+  }
+  const counts = new Map();
+  return rows
+    .sort(
+      (a, b) => Number(a.nearby) - Number(b.nearby) || a.distance - b.distance,
+    )
+    .filter((r) => {
+      if (!r.nearby) return true;
+      const k = category(r.layer);
+      counts.set(k, (counts.get(k) || 0) + 1);
+      return counts.get(k) <= 2;
+    });
 }

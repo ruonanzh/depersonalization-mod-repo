@@ -294,16 +294,24 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
     ctx.beginPath();
     for (const [px, py] of l.points) ctx.lineTo(tx + px * s, ty - py * s);
     ctx.closePath();
-    const color = l.object.path
-      ? "#4be6b7"
-      : l.component.isTrigger
-        ? "#80baff"
-        : "#ff805e";
-    if (l.component.enabled === false) ctx.setLineDash([5, 4]);
-    ctx.fillStyle = color + "35";
+    const color =
+      l.group === "禁行区域"
+        ? "#ff5055"
+        : l.group === "互动范围"
+          ? "#70c4ff"
+          : "#bb9ae9";
+    if (
+      l.group === "互动范围" ||
+      l.component?.enabled === false ||
+      l.enabled === false
+    )
+      ctx.setLineDash([5, 4]);
+    ctx.fillStyle = color + (selected ? "66" : "35");
     ctx.fill();
-    ctx.strokeStyle = selected ? "#ffcf49" : color;
+    ctx.strokeStyle = color;
     ctx.stroke();
+    ctx.restore();
+    return;
   }
   if (l.group === "灯光" && l.radius > 0) {
     const c = l.color ?? { r: 1, g: 1, b: 1 },
@@ -350,7 +358,18 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
 
 function sceneInspector(
   panel,
-  { mode, selected: l, objects, scene, branch, edit, operation, center },
+  {
+    mode,
+    selected: l,
+    relations,
+    navigate,
+    objects,
+    scene,
+    branch,
+    edit,
+    operation,
+    center,
+  },
 ) {
   panel.replaceChildren();
   panel.scenePicture = null;
@@ -898,6 +917,91 @@ function sceneInspector(
     return;
   }
   title(l.name);
+  const category = (layer) =>
+    ({
+      互动范围: "互动检测范围",
+      交互点: "互动与事件",
+      禁行区域: "禁行区域",
+      辅助框: "辅助框",
+      人物: "人物",
+      灯光: "灯光",
+      战斗站位: "战斗站位",
+    })[layer.group] || "外观与位置";
+  const source =
+    l.templateBoundary || (!object && scene.scene)
+      ? (scene.origin || "共用布景") + " · " + scene.scene
+      : template
+        ? "当前 Mod · 场景模板"
+        : "当前 Mod · 当前房间";
+  element("small", source).className = "scene-origin";
+  const nav = element("div");
+  nav.className = "scene-links";
+  const current = element("strong", category(l), nav);
+  current.dataset.group = l.group;
+  function relationButton({ layer, nearby }, parent) {
+    const b = element(
+      "button",
+      (nearby ? "附近的" : "") +
+        (nearby && layer.group === "交互点" ? "互动" : category(layer)) +
+        " · " +
+        layer.name +
+        "\u00a0↗",
+      parent,
+    );
+    b.dataset.group = layer.group;
+    b.onclick = () => navigate(layer);
+  }
+  const helpers = relations.filter((r) => r.layer.group === "辅助框");
+  for (const r of relations)
+    if (!r.nearby && r.layer.group !== "辅助框") relationButton(r, nav);
+  const nearby = relations.filter((r) => r.nearby);
+  if (nearby.length) {
+    const section = element("details");
+    section.open = !l.points && l.group !== "交互点";
+    element("summary", "附近对象 · " + nearby.length, section);
+    const links = element("div", "", section);
+    links.className = "scene-links";
+    for (const r of nearby) relationButton(r, links);
+    element(
+      "small",
+      "这些对象按位置列出。移动当前物件时，独立的对象会留在原位。",
+      section,
+    );
+  }
+  if (helpers.length) {
+    const details = element("details");
+    const count = helpers.reduce((n, r) => n + r.layer.components.length, 0);
+    element("summary", "高级设置 · " + count + " 个辅助框", details);
+    element(
+      "small",
+      "这些框可能只供编辑时选取物件，不能据此判断角色能否通过。",
+      details,
+    );
+    for (const r of helpers) {
+      relationButton(r, details);
+      const size = r.layer.component.size;
+      element(
+        "small",
+        r.layer.components.length +
+          " 个框" +
+          (Number.isFinite(size?.x) && Number.isFinite(size?.y)
+            ? " · 宽 " +
+              Number(size.x.toFixed(3)) +
+              "，高 " +
+              Number(size.y.toFixed(3))
+            : ""),
+        details,
+      );
+    }
+  }
+  if (l.group === "互动范围")
+    note("蓝色虚线框用于检测附近的角色。能否互动还取决于距离和事件条件。");
+  if (l.group === "禁行区域")
+    note(
+      "红色区域参与行走计算，可能影响手动移动和自动寻路。实际路线请在游戏中确认。",
+    );
+  if (l.group === "辅助框")
+    note("保留原文件中的框。它不能单独说明角色能否通行。");
   if (!object) {
     templateControls();
     return;
@@ -909,7 +1013,7 @@ function sceneInspector(
         object.slots.map((s) => s.side + s.count + "人").join("、") +
         "，移动后都会变化。",
     );
-  if (object.parent && t?.localPosition) {
+  if (!l.points && object.parent && t?.localPosition) {
     const p = object.position;
     field("水平位置", p, "x", { set: (x) => moveSceneObject(object, x, p.y) });
     field("垂直位置", p, "y", { set: (y) => moveSceneObject(object, p.x, y) });
@@ -952,9 +1056,22 @@ function sceneInspector(
         });
       note("灯光为范围示意，实际亮度和阴影请进游戏查看。");
     } else {
-      field("启用边界", c, "enabled");
-      field("只触发事件", c, "isTrigger");
-      note("勾选后只检测经过这个区域的对象。取消勾选后可用于阻挡。");
+      if (l.components.length > 1) {
+        note("这些框的设置相同。修改只应用到选中的一个框。");
+        const picker = element("select");
+        picker.setAttribute("aria-label", "选择原始框");
+        for (const [i, component] of l.components.entries())
+          picker.add(
+            new Option("第 " + (i + 1) + " 个框", i, false, component === c),
+          );
+        picker.onchange = () => {
+          l.component = l.components[Number(picker.value)];
+          l.componentIndex = parts.indexOf(l.component);
+          navigate(l);
+        };
+      }
+      field("启用范围", c, "enabled");
+      if (l.group === "辅助框") field("设为触发器", c, "isTrigger");
       for (const [key, label] of [
         ["x", "水平"],
         ["y", "垂直"],
@@ -998,7 +1115,7 @@ function sceneInspector(
             );
         });
       }
-      note("这里只修改边界，不会重建寻路数据。请试玩确认能否通过。");
+      note("偏移只移动范围，物件位置保持不变。");
     }
     return;
   }
@@ -1188,6 +1305,7 @@ function mountScene(el, room, view) {
           group: selected.group,
           name: selected.name,
           polygon: selected.polygon,
+          componentIndex: selected.componentIndex,
         }
       : pendingSelection;
   if (view) {
@@ -1300,6 +1418,18 @@ function mountScene(el, room, view) {
     sceneInspector(inspector, {
       mode,
       selected,
+      relations:
+        selected && !selected.side && selected.group !== "灯光"
+          ? sceneRelations(selected, layers)
+          : [],
+      navigate(layer) {
+        hidden.delete(layer.group);
+        for (const input of el.querySelectorAll(".foot input"))
+          if (input.dataset.group === layer.group) input.checked = true;
+        search.value = "";
+        list();
+        choose(layer, true);
+      },
       objects,
       scene,
       branch: Number(select.value),
@@ -1351,7 +1481,7 @@ function mountScene(el, room, view) {
   function fit() {
     const points = layers
       .filter(visible)
-      .flatMap((l) => l.corners || [[l.x, l.y]]);
+      .flatMap((l) => l.points || l.corners || [[l.x, l.y]]);
     let left = Infinity,
       right = -Infinity,
       top = -Infinity,
@@ -1406,7 +1536,7 @@ function mountScene(el, room, view) {
       ctx.restore();
     }
     for (const l of shown) {
-      if (l.component || l.side) {
+      if (l.component || l.points || l.side) {
         drawSceneGuide(ctx, l, scale, tx, ty, l === selected);
         continue;
       }
@@ -1422,7 +1552,7 @@ function mountScene(el, room, view) {
         ctx.closePath();
       } else {
         ctx.rect(x - 8, y - 8, 16, 16);
-        ctx.fillStyle = l.group === "交互点" ? "#13727a" : "#774525";
+        ctx.fillStyle = l.group === "交互点" ? "#176baf" : "#774525";
         ctx.fill();
       }
       ctx.strokeStyle = l.id === selected?.id ? "#ffdc67" : "#fff";
@@ -1460,6 +1590,7 @@ function mountScene(el, room, view) {
   function choose(l, center = false) {
     selected = l;
     inspect();
+    inspector.scrollTop = 0;
     for (const b of tree.querySelectorAll("button"))
       b.setAttribute("aria-pressed", String(+b.dataset.id === l?.id));
     if (l) {
@@ -1469,12 +1600,17 @@ function mountScene(el, room, view) {
         b.scrollIntoView({ block: "nearest" });
       }
       if (center) {
-        const mid = l.corners
-          ? [
-              (l.corners[0][0] + l.corners[3][0]) / 2,
-              (l.corners[0][1] + l.corners[3][1]) / 2,
-            ]
-          : [l.x, l.y];
+        const mid = l.points?.length
+          ? [0, 1].map(
+              (axis) =>
+                l.points.reduce((sum, p) => sum + p[axis], 0) / l.points.length,
+            )
+          : l.corners
+            ? [
+                (l.corners[0][0] + l.corners[3][0]) / 2,
+                (l.corners[0][1] + l.corners[3][1]) / 2,
+              ]
+            : [l.x, l.y];
         tx = w / 2 - mid[0] * scale;
         ty = h / 2 + mid[1] * scale;
       }
@@ -1505,7 +1641,10 @@ function mountScene(el, room, view) {
         "<summary>" + esc(group) + " · " + items.length + "</summary>";
       for (const l of items) {
         const b = document.createElement("button");
-        b.textContent = l.name;
+        b.textContent =
+          l.name +
+          (l.components?.length > 1 ? " × " + l.components.length : "");
+        b.dataset.group = group;
         b.dataset.id = l.id;
         if (l.bitmap) {
           const thumb = document.createElement("canvas");
@@ -1537,7 +1676,12 @@ function mountScene(el, room, view) {
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, tx, ty };
-    if (writable && selected?.object?.parent && pick(e)?.id === selected.id) {
+    if (
+      writable &&
+      selected?.object?.parent &&
+      !selected.points &&
+      pick(e)?.id === selected.id
+    ) {
       drag.object = selected.object;
       drag.layers = layers
         .filter((l) => l.object === drag.object)
@@ -1594,33 +1738,65 @@ function mountScene(el, room, view) {
   function pick(e) {
     const x = (e.offsetX - tx) / scale,
       y = (ty - e.offsetY) / scale;
-    const hit =
-      layers.findLast(
-        (l) =>
-          visible(l) &&
-          !l.bitmap &&
-          Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) * scale <= 9,
-      ) ||
-      layers.findLast((l) => {
-        if (!visible(l) || !l.bitmap) return false;
-        const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
-        if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))
-          return false;
-        sample.clearRect(0, 0, 1, 1);
-        sample.drawImage(
-          l.bitmap,
-          Math.floor(p.x),
-          Math.floor(p.y),
-          1,
-          1,
-          0,
-          0,
-          1,
-          1,
-        );
-        return sample.getImageData(0, 0, 1, 1).data[3] > 0;
-      });
-    return hit;
+    const marker = layers.findLast(
+      (l) =>
+        visible(l) &&
+        !l.bitmap &&
+        !l.points &&
+        Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) * scale <= 9,
+    );
+    if (marker) return marker;
+    const image = layers.findLast((l) => {
+      if (!visible(l) || !l.bitmap) return false;
+      const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
+      if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))
+        return false;
+      sample.clearRect(0, 0, 1, 1);
+      sample.drawImage(
+        l.bitmap,
+        Math.floor(p.x),
+        Math.floor(p.y),
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+      );
+      return sample.getImageData(0, 0, 1, 1).data[3] > 0;
+    });
+    // A visible outline can be clicked even over an opaque background.
+    // Inside the outline, keep the sprite selectable.
+    let best = image,
+      priority = image ? 2 : Infinity,
+      area = Infinity;
+    ctx.save();
+    ctx.resetTransform();
+    ctx.lineWidth = 8 / scale;
+    for (const l of layers) {
+      if (!visible(l) || !l.points?.length) continue;
+      const shape = new Path2D();
+      for (const [px, py] of l.points) shape.lineTo(px, py);
+      shape.closePath();
+      const edge = ctx.isPointInStroke(shape, x, y);
+      if (!edge && !ctx.isPointInPath(shape, x, y)) continue;
+      const rank =
+        l.group === "辅助框"
+          ? 5
+          : (edge ? 0 : 3) + (l.group === "禁行区域" ? 1 : 0);
+      if (rank > priority) continue;
+      const size = l.points.reduce((sum, [px, py], i) => {
+        const [u, v] = l.points[(i + 1) % l.points.length];
+        return sum + px * v - py * u;
+      }, 0);
+      if (rank < priority || Math.abs(size) < area) {
+        best = l;
+        priority = rank;
+        area = Math.abs(size);
+      }
+    }
+    ctx.restore();
+    return best;
   }
   async function decode(key, data, v) {
     if (!data) return;
@@ -1673,12 +1849,13 @@ function mountScene(el, room, view) {
       const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
       for (const l of layers) l.object = byTrail.get(l.trail);
-      for (const l of sceneOverlays(objects)) {
+      for (const l of sceneOverlays(objects, result.walkMask)) {
         l.id = layers.length;
         layers.push(l);
       }
       if (!keep)
-        for (const group of ["灯光", "碰撞", "寻路边界"]) hidden.add(group);
+        for (const group of ["灯光", "辅助框", "禁行区域", "互动范围"])
+          hidden.add(group);
       battle();
       const next =
         pendingSelection &&
@@ -1687,7 +1864,8 @@ function mountScene(el, room, view) {
             l.object?.trail === pendingSelection.trail &&
             l.group === pendingSelection.group &&
             l.name === pendingSelection.name &&
-            l.polygon === pendingSelection.polygon,
+            l.polygon === pendingSelection.polygon &&
+            l.componentIndex === pendingSelection.componentIndex,
         );
       pendingSelection = null;
       if (next) selected = next;
@@ -1703,10 +1881,12 @@ function mountScene(el, room, view) {
         const label = document.createElement("label");
         label.innerHTML = '<input checked type="checkbox">' + esc(group);
         label.firstChild.checked = !hidden.has(group);
+        label.firstChild.dataset.group = group;
+        label.dataset.group = group;
         label.firstChild.onchange = (e) => {
           if (e.target.checked) hidden.delete(group);
           else hidden.add(group);
-          if (selected?.group === group) settings();
+          if (selected?.group === group && !e.target.checked) settings();
           list();
           redraw();
         };
@@ -1753,7 +1933,12 @@ function mountScene(el, room, view) {
       }
       for (const l of layers) if (!l.bitmap && images.has(l.image)) paint(l);
       const missing = layers.filter(
-        (l) => !l.component && !l.side && !l.bitmap && l.group !== "交互点",
+        (l) =>
+          !l.component &&
+          !l.points &&
+          !l.side &&
+          !l.bitmap &&
+          l.group !== "交互点",
       ).length;
       list();
       q(".message").textContent =

@@ -8,16 +8,24 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
     ctx.beginPath();
     for (const [px, py] of l.points) ctx.lineTo(tx + px * s, ty - py * s);
     ctx.closePath();
-    const color = l.object.path
-      ? "#4be6b7"
-      : l.component.isTrigger
-        ? "#80baff"
-        : "#ff805e";
-    if (l.component.enabled === false) ctx.setLineDash([5, 4]);
-    ctx.fillStyle = color + "35";
+    const color =
+      l.group === "禁行区域"
+        ? "#ff5055"
+        : l.group === "互动范围"
+          ? "#70c4ff"
+          : "#bb9ae9";
+    if (
+      l.group === "互动范围" ||
+      l.component?.enabled === false ||
+      l.enabled === false
+    )
+      ctx.setLineDash([5, 4]);
+    ctx.fillStyle = color + (selected ? "66" : "35");
     ctx.fill();
-    ctx.strokeStyle = selected ? "#ffcf49" : color;
+    ctx.strokeStyle = color;
     ctx.stroke();
+    ctx.restore();
+    return;
   }
   if (l.group === "灯光" && l.radius > 0) {
     const c = l.color ?? { r: 1, g: 1, b: 1 },
@@ -64,7 +72,18 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
 
 function sceneInspector(
   panel,
-  { mode, selected: l, objects, scene, branch, edit, operation, center },
+  {
+    mode,
+    selected: l,
+    relations,
+    navigate,
+    objects,
+    scene,
+    branch,
+    edit,
+    operation,
+    center,
+  },
 ) {
   panel.replaceChildren();
   panel.scenePicture = null;
@@ -612,6 +631,91 @@ function sceneInspector(
     return;
   }
   title(l.name);
+  const category = (layer) =>
+    ({
+      互动范围: "互动检测范围",
+      交互点: "互动与事件",
+      禁行区域: "禁行区域",
+      辅助框: "辅助框",
+      人物: "人物",
+      灯光: "灯光",
+      战斗站位: "战斗站位",
+    })[layer.group] || "外观与位置";
+  const source =
+    l.templateBoundary || (!object && scene.scene)
+      ? (scene.origin || "共用布景") + " · " + scene.scene
+      : template
+        ? "当前 Mod · 场景模板"
+        : "当前 Mod · 当前房间";
+  element("small", source).className = "scene-origin";
+  const nav = element("div");
+  nav.className = "scene-links";
+  const current = element("strong", category(l), nav);
+  current.dataset.group = l.group;
+  function relationButton({ layer, nearby }, parent) {
+    const b = element(
+      "button",
+      (nearby ? "附近的" : "") +
+        (nearby && layer.group === "交互点" ? "互动" : category(layer)) +
+        " · " +
+        layer.name +
+        "\u00a0↗",
+      parent,
+    );
+    b.dataset.group = layer.group;
+    b.onclick = () => navigate(layer);
+  }
+  const helpers = relations.filter((r) => r.layer.group === "辅助框");
+  for (const r of relations)
+    if (!r.nearby && r.layer.group !== "辅助框") relationButton(r, nav);
+  const nearby = relations.filter((r) => r.nearby);
+  if (nearby.length) {
+    const section = element("details");
+    section.open = !l.points && l.group !== "交互点";
+    element("summary", "附近对象 · " + nearby.length, section);
+    const links = element("div", "", section);
+    links.className = "scene-links";
+    for (const r of nearby) relationButton(r, links);
+    element(
+      "small",
+      "这些对象按位置列出。移动当前物件时，独立的对象会留在原位。",
+      section,
+    );
+  }
+  if (helpers.length) {
+    const details = element("details");
+    const count = helpers.reduce((n, r) => n + r.layer.components.length, 0);
+    element("summary", "高级设置 · " + count + " 个辅助框", details);
+    element(
+      "small",
+      "这些框可能只供编辑时选取物件，不能据此判断角色能否通过。",
+      details,
+    );
+    for (const r of helpers) {
+      relationButton(r, details);
+      const size = r.layer.component.size;
+      element(
+        "small",
+        r.layer.components.length +
+          " 个框" +
+          (Number.isFinite(size?.x) && Number.isFinite(size?.y)
+            ? " · 宽 " +
+              Number(size.x.toFixed(3)) +
+              "，高 " +
+              Number(size.y.toFixed(3))
+            : ""),
+        details,
+      );
+    }
+  }
+  if (l.group === "互动范围")
+    note("蓝色虚线框用于检测附近的角色。能否互动还取决于距离和事件条件。");
+  if (l.group === "禁行区域")
+    note(
+      "红色区域参与行走计算，可能影响手动移动和自动寻路。实际路线请在游戏中确认。",
+    );
+  if (l.group === "辅助框")
+    note("保留原文件中的框。它不能单独说明角色能否通行。");
   if (!object) {
     templateControls();
     return;
@@ -623,7 +727,7 @@ function sceneInspector(
         object.slots.map((s) => s.side + s.count + "人").join("、") +
         "，移动后都会变化。",
     );
-  if (object.parent && t?.localPosition) {
+  if (!l.points && object.parent && t?.localPosition) {
     const p = object.position;
     field("水平位置", p, "x", { set: (x) => moveSceneObject(object, x, p.y) });
     field("垂直位置", p, "y", { set: (y) => moveSceneObject(object, p.x, y) });
@@ -666,9 +770,22 @@ function sceneInspector(
         });
       note("灯光为范围示意，实际亮度和阴影请进游戏查看。");
     } else {
-      field("启用边界", c, "enabled");
-      field("只触发事件", c, "isTrigger");
-      note("勾选后只检测经过这个区域的对象。取消勾选后可用于阻挡。");
+      if (l.components.length > 1) {
+        note("这些框的设置相同。修改只应用到选中的一个框。");
+        const picker = element("select");
+        picker.setAttribute("aria-label", "选择原始框");
+        for (const [i, component] of l.components.entries())
+          picker.add(
+            new Option("第 " + (i + 1) + " 个框", i, false, component === c),
+          );
+        picker.onchange = () => {
+          l.component = l.components[Number(picker.value)];
+          l.componentIndex = parts.indexOf(l.component);
+          navigate(l);
+        };
+      }
+      field("启用范围", c, "enabled");
+      if (l.group === "辅助框") field("设为触发器", c, "isTrigger");
       for (const [key, label] of [
         ["x", "水平"],
         ["y", "垂直"],
@@ -712,7 +829,7 @@ function sceneInspector(
             );
         });
       }
-      note("这里只修改边界，不会重建寻路数据。请试玩确认能否通过。");
+      note("偏移只移动范围，物件位置保持不变。");
     }
     return;
   }

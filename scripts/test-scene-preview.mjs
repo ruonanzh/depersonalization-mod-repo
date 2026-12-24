@@ -164,3 +164,26 @@ test("a built-in sprite with null renderer reference retains its saved resource 
     "GameModule/Common/Texture/Awake/yogEye_sea_bg",
   );
 });
+
+test("tailor template projects read-only walking boundaries alongside named room events", async () => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const { resolve } = await import("node:path");
+  const dir = resolve(
+    "reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config",
+  );
+  const result = await editorScene({
+    root: dir,
+    file: join(dir, "GameModules/OldTailorShop/Room/TailorShop.txt"),
+    branch: 0,
+  });
+  assert.equal(result.walkMask, 64);
+  assert.ok(
+    result.layers.some((l) => l.name === "翻找针线篮" && l.group === "交互点"),
+  );
+  assert.ok(
+    result.layers.some(
+      (l) => l.group === "禁行区域" && l.points.length === 4 && !l.trail,
+    ),
+  );
+  assert.ok(!result.layers.some((l) => l.group === "辅助框"));
+});

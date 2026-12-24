@@ -352,3 +352,61 @@ main:has(.scene) {
     grid-row: 2;
   }
 }
+
+.scene [data-group="禁行区域"] {
+  --guide: #e83f48;
+}
+.scene [data-group="互动范围"],
+.scene [data-group="交互点"] {
+  --guide: #287abc;
+}
+.scene [data-group="辅助框"] {
+  --guide: #9465be;
+}
+.scene .foot [data-group] input {
+  accent-color: var(--guide, #007c6a);
+}
+.scene
+  .foot
+  label:is(
+    [data-group="禁行区域"],
+    [data-group="互动范围"],
+    [data-group="辅助框"]
+  )::after {
+  content: "";
+  background: var(--guide);
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.scene .inspector .scene-origin {
+  color: #566760;
+  margin-bottom: 10px;
+}
+.scene-links {
+  display: grid;
+  gap: 6px;
+}
+.scene .inspector .scene-links > * {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--guide, #127360);
+  text-align: left;
+  padding: 9px 10px;
+  margin: 0;
+  border-radius: 7px;
+  white-space: normal;
+}
+.scene-links strong {
+  background: #e3f3ef;
+  color: #154e45;
+}
+.scene .inspector details {
+  border-block: 1px solid var(--line);
+  margin: 12px 0;
+  padding: 10px 0;
+}
+.scene .inspector summary {
+  cursor: pointer;
+  color: #146858;
+  font-weight: 600;
+}

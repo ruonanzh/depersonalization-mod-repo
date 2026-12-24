@@ -9,6 +9,7 @@ import {
 import {
   sceneObjects,
   sceneOverlays,
+  sceneRelations,
   moveSceneObject,
 } from "../tools/scene-objects.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -107,6 +108,7 @@ for (const [id, snapshot] of [
         designBranches,
         sceneObjects,
         sceneOverlays,
+        sceneRelations,
         moveSceneObject,
       ].map(String),
     );

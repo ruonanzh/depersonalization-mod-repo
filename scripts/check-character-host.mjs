@@ -263,15 +263,22 @@ try {
     return page;
   }
   async function checkPicture(page, f, usage, key) {
-    const button = f.locator("[data-art-toggle]");
+    const button = f.locator(
+      usage === "模组封面"
+        ? '[data-art-toggle="IntroduceConfig.ModuleCoverReference.Key"]'
+        : usage === "伙伴头像"
+          ? '[data-art-toggle="HeadCoverIcon.Key"]'
+          : "[data-art-toggle]",
+    );
     await f.locator("#profile").waitFor({ state: "attached" });
     assert.equal(await button.count(), 1, usage);
     await button.evaluate((b) => {
       b.closest("details")?.setAttribute("open", "");
     });
     await button.click();
-    await f.getByLabel("生成提示词").fill("夜景");
-    await f.getByText("生成候选图", { exact: true }).click();
+    const art = button.locator("..").locator("..");
+    await art.getByLabel("生成提示词").fill("夜景");
+    await art.getByText("生成候选图", { exact: true }).click();
     await page.waitForFunction(() => window.sent?.length === 1);
     assert.match(
       await page.evaluate(() => window.sent[0]),
@@ -390,6 +397,8 @@ try {
       {
         __type: "PartnerData,Assembly-CSharp",
         PartnerId: 42,
+        HeadCoverIcon: { ReferenceType: 1001, Key: "same" },
+        CharacterIconReference: { ReferenceType: 1001, Key: "same" },
         CharacterId: 0,
         CharacterName: { InputText: "旧名", TarKey: "old42" },
         DefaultUnLock: false,
@@ -456,6 +465,25 @@ try {
         ],
         "42",
       );
+    if (id === "partner") {
+      const toggle = f.locator(
+        '[data-art-toggle="CharacterIconReference.Key"]',
+      );
+      await toggle.evaluate((el) => {
+        for (let p = el; p; p = p.parentElement)
+          if (p.tagName === "DETAILS") p.open = true;
+      });
+      await toggle.click();
+      const pic = toggle.locator("..").locator("..");
+      assert.equal(await pic.locator("textarea").inputValue(), "");
+      await pic.getByLabel("图片来源").fill("D:/partner.png");
+      await pic.locator("[data-art-send=replace]").click();
+      await page.waitForFunction(() => window.sent.length === 2);
+      assert.match(
+        await page.evaluate(() => window.sent[1]),
+        /字段 Data\.value\.CharacterIconReference\.Key）的人物资料头像.*partner\.png/,
+      );
+    }
     await input.fill("新名" + id);
     const fieldAt = (key) => f.locator('[data-path="' + key + '"]').first();
     const addRow = (key) =>
@@ -891,8 +919,14 @@ try {
           Shop: [
             {
               ShopKey: "商店",
+              RoleImgReference: { ReferenceType: 1019, Key: "same" },
               ShopMoney: 300,
               ShopItemData: [{ ItemId: 906001, Price: 30, Count: 2 }],
+            },
+            {
+              ShopKey: "分店",
+              RoleImgReference: { ReferenceType: 1019, Key: "same" },
+              ShopItemData: [],
             },
           ],
         }),
@@ -998,6 +1032,32 @@ try {
     if (id === "module") {
       await checkPicture(page, f, "模组封面", "B");
       await f.getByRole("button", { name: "模组商店", exact: true }).click();
+      const pictures = f.locator(
+        '[data-path="Shop[].RoleImgReference.Key"] > .art',
+      );
+      assert.equal(await pictures.count(), 2);
+      const first = pictures.first(),
+        second = pictures.last();
+      for (const pic of [first, second]) {
+        await pic.evaluate((el) => {
+          for (let p = el; p; p = p.parentElement)
+            if (p.tagName === "DETAILS") p.open = true;
+        });
+        await pic.locator("[data-art-toggle]").click();
+        assert.equal(await pic.locator("textarea").inputValue(), "");
+        await pic.locator("textarea").fill(pic === first ? "清晨" : "傍晚");
+      }
+      await input.fill("临时模组名");
+      await input.press("Tab");
+      await second.locator("[data-art-send=generate]").click();
+      await second.getByText("保存并发送", { exact: true }).click();
+      await page.waitForFunction(() => window.sent.length === 2);
+      assert.match(
+        await page.evaluate(() => window.sent[1]),
+        /临时模组名.*字段 Module\.value\.Shop\[1\]\.RoleImgReference\.Key，商店 分店）生成店主立绘.*傍晚/,
+      );
+      assert.equal(await first.locator("output").innerText(), "");
+      assert.equal(await first.locator("textarea").inputValue(), "清晨");
       await f
         .locator('[data-path="Shop[].ShopItemData[].Count"] input')
         .fill("7");

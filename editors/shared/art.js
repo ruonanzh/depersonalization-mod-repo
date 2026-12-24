@@ -1,11 +1,7 @@
 "use strict";
 const sheetArt = (() => {
   const demo = typeof sheetDefinition === "undefined";
-  let draft = "",
-    source = "",
-    open = false,
-    pending = false,
-    message = "";
+  const states = new Map();
   const cache = new WeakMap();
   function choice(value, title, source, i) {
     const text = String(title || value || "")
@@ -39,57 +35,93 @@ const sheetArt = (() => {
     Speed_Extra: 119,
     MoonLightStone: 120,
   };
-  const ownArt = demo
-    ? null
-    : {
-        character: [
-          "CharacterIconReference",
-          "人物",
-          "人物头像",
-          (v) => v.CharacterId,
-          (v) => v.CharacterName?.InputText,
-        ],
-        item: [
-          "IconPathReference",
-          "物品",
-          "物品图标",
-          (v) => itemEffectiveId(v),
-          (v) => v.ItemName?.InputText,
-        ],
-        partner: [
-          "HeadCoverIcon",
-          "伙伴",
-          "伙伴头像",
-          (v) => v.PartnerId,
-          (v) => v.CharacterName?.InputText,
-        ],
-        investigator: [
-          "HeadIconReferenece",
-          "调查员",
-          "调查员头像",
-          (v) => v.Index,
-          (v) => v.Name,
-        ],
-        magic: [
-          "SpritePathReference",
-          "法术",
-          "法术图标",
-          (v) => v.Id,
-          (v) => v.Name?.InputText,
-        ],
-        module: [
-          "IntroduceConfig.ModuleCoverReference",
-          "模组",
-          "模组封面",
-          (v) => v.ModuleKey,
-          (v) => v.IntroduceConfig?.Localization_Name?.InputText,
-        ],
-      }[sheetDefinition.id];
-  const ownRef = (v) => ownArt?.[0].split(".").reduce((o, k) => o?.[k], v);
+  const pictures = {
+    character: {
+      kind: "人物",
+      fields: {
+        "CharacterIconReference.Key": { usage: "人物头像", fallback: true },
+      },
+      id: (v) => v.CharacterId,
+      name: (v) => v.CharacterName?.InputText,
+    },
+    item: {
+      kind: "物品",
+      fields: {
+        "IconPathReference.Key": {
+          usage: "物品图标",
+          fallback: true,
+          legacy: (v) => v.IconPath,
+        },
+      },
+      id: (v) => itemEffectiveId(v),
+      name: (v) => v.ItemName?.InputText,
+    },
+    partner: {
+      kind: "伙伴",
+      fields: {
+        "HeadCoverIcon.Key": { usage: "伙伴头像", fallback: true },
+        "CharacterIconReference.Key": {
+          usage: "人物资料头像",
+          detail: (path) => "，字段 Data.value." + path,
+        },
+      },
+      id: (v) => v.PartnerId,
+      name: (v) => v.CharacterName?.InputText,
+    },
+    investigator: {
+      kind: "调查员",
+      fields: {
+        "HeadIconReferenece.Key": { usage: "调查员头像", fallback: true },
+      },
+      id: (v) => v.Index,
+      name: (v) => v.Name,
+    },
+    magic: {
+      kind: "法术",
+      fields: {
+        "SpritePathReference.Key": { usage: "法术图标", fallback: true },
+      },
+      id: (v) => v.Id,
+      name: (v) => v.Name?.InputText,
+    },
+    module: {
+      kind: "模组",
+      fields: {
+        "IntroduceConfig.ModuleCoverReference.Key": {
+          usage: "模组封面",
+          fallback: true,
+        },
+        "Shop[].RoleImgReference.Key": {
+          usage: "店主立绘",
+          rowKey: "ShopKey",
+          detail: (path, key) =>
+            "，字段 Module.value." + path + "，商店 " + (key ?? ""),
+        },
+      },
+      id: (v) => v.ModuleKey,
+      name: (v) => v.IntroduceConfig?.Localization_Name?.InputText,
+    },
+  };
+  const record = !demo && pictures[sheetDefinition.id];
+  const fields = demo
+    ? { ...pictures.character.fields, ...pictures.item.fields }
+    : (record?.fields ?? {});
+  const read = (v, path) =>
+    path
+      .replace(/\[(\d+)\]/g, ".$1")
+      .split(".")
+      .reduce((o, k) => o?.[k], v);
   function slot(path, rules, owner, value, explicit) {
-    const own = demo
-      ? ["CharacterIconReference.Key", "IconPathReference.Key"].includes(path)
-      : ownArt && path === ownArt[0] + ".Key";
+    const own = Object.hasOwn(fields, path);
+    let address = own ? path : "";
+    if (address.includes("[]")) {
+      // Compare the reference object itself. Several rows can share the same image.
+      const [list, tail] = address.split("[].");
+      const i = read(doc.Data.value, list)?.findIndex(
+        (row) => read(row, tail.replace(/\.Key$/, "")) === owner,
+      );
+      address = i >= 0 ? address.replace("[]", "[" + i + "]") : "";
+    }
     const r = explicit ?? rules.field(path);
     if (
       !demo &&
@@ -198,8 +230,7 @@ const sheetArt = (() => {
         : "";
     if (!own && !file && !reference && !sample) return "";
     const alt = own
-      ? (ownArt?.[2] ??
-        (path.startsWith("Character") ? "人物头像" : "物品图标"))
+      ? fields[path].usage
       : index.matches(kind, value)[0]?.title || r?.name || "关联图片";
     if (attr)
       return reference || sample
@@ -221,10 +252,10 @@ const sheetArt = (() => {
       "</span>" +
       (sample ? "<small>示例图</small>" : "") +
       "</div>" +
-      (own && (demo || writable)
-        ? '<button data-art-toggle aria-expanded="' +
-          open +
-          '">生成或替换图片</button>'
+      (address && (demo || writable)
+        ? '<button data-art-toggle="' +
+          esc(address) +
+          '" aria-expanded="false">生成或替换图片</button>'
         : "") +
       "</div></div>"
     );
@@ -316,8 +347,34 @@ const sheetArt = (() => {
     );
     for (const el of main.querySelectorAll(".thumbnail[data-image]"))
       observe(el);
-    const toggle = main.querySelector("[data-art-toggle]");
-    if (!toggle) return;
+    for (const toggle of main.querySelectorAll("[data-art-toggle]"))
+      bind(toggle, scene);
+    for (const [key, state] of states)
+      if (!main.contains(state.panel)) states.delete(key);
+  }
+  function bind(toggle, scene) {
+    const address = toggle.dataset.artToggle;
+    const field = address.replace(/\[\d+\]/g, "[]");
+    const refPath = address.replace(/\.Key$/, "");
+    const rowPath = address.match(/^(.+?\[\d+\])/)?.[1];
+    const spec = fields[field];
+    const row = rowPath ? read(doc.Data.value, rowPath) : undefined;
+    const rowKey = (v) =>
+      rowPath ? read(v, rowPath)?.[spec.rowKey] : undefined;
+    // Preserve drafts on re-render and save, but never transfer one to a different shop at this index.
+    if (
+      !states.has(address) ||
+      (row && states.get(address).row?.[spec.rowKey] !== row[spec.rowKey])
+    )
+      states.set(address, {
+        draft: "",
+        source: "",
+        open: false,
+        pending: false,
+        message: "",
+      });
+    const state = states.get(address);
+    state.row = row;
     const panel = document.createElement("div");
     panel.className = "art-panel";
     panel.innerHTML =
@@ -329,30 +386,33 @@ const sheetArt = (() => {
       '<textarea aria-label="生成提示词" placeholder="描述你想要的图片，例如银色顶针，透明背景"></textarea><button data-art-send="generate">生成候选图</button>' +
       '<input aria-label="图片来源" placeholder="选择图片或粘贴图片链接"><button data-pick>选择图片</button> <button data-art-send="replace">替换图片</button><output role="status"></output>';
     toggle.closest(".art").append(panel);
-    panel.hidden = !open;
+    state.panel = panel;
+    toggle.setAttribute("aria-expanded", state.open);
+    panel.hidden = !state.open;
     toggle.onclick = () => {
-      open = !open;
-      panel.hidden = !open;
-      toggle.setAttribute("aria-expanded", open);
+      state.open = !state.open;
+      panel.hidden = !state.open;
+      toggle.setAttribute("aria-expanded", state.open);
     };
     const text = panel.querySelector("textarea"),
       url = panel.querySelector("input");
-    text.value = draft;
-    url.value = source;
+    text.value = state.draft;
+    url.value = state.source;
     function update(status) {
-      message = status;
-      const current = main.querySelector(".art-panel");
+      state.message = status;
+      const current = state.panel;
       if (!current) return;
-      current.querySelector("output").textContent = message;
-      for (const b of current.querySelectorAll("button")) b.disabled = pending;
+      current.querySelector("output").textContent = state.message;
+      for (const b of current.querySelectorAll("button"))
+        b.disabled = state.pending;
     }
-    update(message);
+    update(state.message);
     text.oninput = () => {
-      draft = text.value;
+      state.draft = text.value;
       update("");
     };
     url.oninput = () => {
-      source = url.value;
+      state.source = url.value;
       update("");
     };
     panel.querySelector("[data-pick]").onclick = async () => {
@@ -362,7 +422,7 @@ const sheetArt = (() => {
         picker.accept = "image/*";
         picker.onchange = () => {
           if (picker.files.length) {
-            source = url.value = picker.files[0].name;
+            state.source = url.value = picker.files[0].name;
             update("");
           }
         };
@@ -372,7 +432,7 @@ const sheetArt = (() => {
       try {
         const picked = await request("pickImage");
         if (picked.path) {
-          source = url.value = picked.path;
+          state.source = url.value = picked.path;
           update("");
         }
       } catch (e) {
@@ -382,8 +442,8 @@ const sheetArt = (() => {
     for (const b of panel.querySelectorAll("[data-art-send]"))
       b.onclick = async () => {
         const generate = b.dataset.artSend === "generate";
-        if (pending) return;
-        if (!(generate ? draft : source).trim())
+        if (state.pending) return;
+        if (!(generate ? state.draft : state.source).trim())
           return update(
             generate ? "请先描述你想要的图片。" : "请先选择图片或粘贴链接。",
           );
@@ -407,10 +467,11 @@ const sheetArt = (() => {
             } else {
               const identity = (v) =>
                 JSON.stringify([
-                  ownArt[3](v),
-                  ownArt[4](v),
-                  ownRef(v),
-                  v.IconPath,
+                  record.id(v),
+                  record.name(v),
+                  read(v, refPath),
+                  rowKey(v),
+                  spec.legacy?.(v),
                 ]);
               same =
                 identity(doc.Data.value) === identity(before.data.Data.value);
@@ -429,8 +490,8 @@ const sheetArt = (() => {
               confirm.remove();
               if (!(await save())) return;
               if (scene) b.click();
-              else
-                main
+              else if (state.panel.isConnected)
+                state.panel
                   .querySelector('[data-art-send="' + b.dataset.artSend + '"]')
                   ?.click();
             };
@@ -438,12 +499,11 @@ const sheetArt = (() => {
           }
         }
         const v = doc.Data.value,
-          kind = scene ? "场景物件" : ownArt[1],
-          usage = scene ? "场景图片" : ownArt[2],
-          id = scene ? scene._ES3Ref : ownArt[3](v);
+          kind = scene ? "场景物件" : record.kind,
+          usage = scene ? "场景图片" : spec.usage,
+          id = scene ? scene._ES3Ref : record.id(v);
         if (id == null || id === "") return update("请先确认编号。");
-        const name = (scene ? scene.name : ownArt[4](v)) || "未命名" + kind;
-        "未命名" + kind;
+        const name = (scene ? scene.name : record.name(v)) || "未命名" + kind;
         const target =
           "当前 Mod 的" +
           $("#filename").textContent +
@@ -453,33 +513,45 @@ const sheetArt = (() => {
           kind +
           "，编号 " +
           id +
+          (spec?.detail?.(address, rowKey(v)) ?? "") +
           "）";
         const prompt =
           (generate
-            ? "请为" + target + "生成" + usage + "候选图。要求：" + draft.trim()
+            ? "请为" +
+              target +
+              "生成" +
+              usage +
+              "候选图。要求：" +
+              state.draft.trim()
             : "请用我提供的图片替换" +
               target +
               "的" +
               usage +
               "。图片来源：" +
-              source.trim()) +
+              state.source.trim()) +
           "。请先展示预览，等我确认后再应用，不要改动其他记录。";
-        pending = true;
+        state.pending = true;
         update("正在发送…");
         try {
           await request("sendPrompt", { text: prompt });
-          pending = false;
+          state.pending = false;
           update("已发送，请在聊天中查看预览。");
         } catch {
-          pending = false;
+          state.pending = false;
           update("发送失败，内容已保留，请重试。");
         }
       };
   }
   function missing(table, v, rules) {
     if (!demo) {
-      if (!ownArt || Object.hasOwn(ownRef(v) ?? {}, "Key")) return "";
-      return slot(ownArt[0] + ".Key", rules, {}, null);
+      return Object.keys(fields)
+        .filter(
+          (path) =>
+            fields[path].fallback &&
+            !Object.hasOwn(read(v, path.replace(/\.Key$/, "")) ?? {}, "Key"),
+        )
+        .map((path) => slot(path, rules, {}, null))
+        .join("");
     }
     if (!["Item", "Charator"].includes(table)) return "";
     const field =

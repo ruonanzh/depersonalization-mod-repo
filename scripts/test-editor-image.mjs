@@ -108,6 +108,53 @@ test("mod previews respect skill icon switches and distinguish identical IDs acr
     "portrait",
   );
 });
+test("picture actions identify fields and repeated rows, not the shared resource key", () => {
+  const data = {
+    Shop: ["A", "B"].map((ShopKey) => ({
+      ShopKey,
+      RoleImgReference: { Key: "same", ReferenceType: 1019 },
+    })),
+  };
+  const ctx = {
+    sheetDefinition: { id: "module" },
+    doc: { Data: { value: data } },
+    project: { matches: () => [] },
+    canApply: false,
+    writable: true,
+    esc: String,
+  };
+  const art = runInNewContext(
+    readFileSync(join(root, "editors/shared/art.js"), "utf8") + "\nsheetArt",
+    ctx,
+  );
+  const rules = {
+    field: () => ({ control: "reference" }),
+    target: () => ({ kind: "shop" }),
+    types: { shop: { resource: 1019 } },
+  };
+  const slot = (row) =>
+    art.slot(
+      "Shop[].RoleImgReference.Key",
+      rules,
+      row.RoleImgReference,
+      "same",
+    );
+  const second = data.Shop[1];
+  assert.ok(
+    slot(second).includes('data-art-toggle="Shop[1].RoleImgReference.Key"'),
+  );
+  data.Shop.shift();
+  assert.ok(
+    slot(second).includes('data-art-toggle="Shop[0].RoleImgReference.Key"'),
+  );
+  assert.doesNotMatch(
+    slot({ RoleImgReference: { Key: "same" } }),
+    /data-art-toggle/,
+  );
+  assert.match(art.missing("Module", data, rules), /ModuleCoverReference/);
+  ctx.writable = false;
+  assert.doesNotMatch(slot(second), /data-art-toggle/);
+});
 test("only resolvable previews occupy space and local skills work offline", () => {
   const ctx = {
     sheetDefinition: { id: "character" },

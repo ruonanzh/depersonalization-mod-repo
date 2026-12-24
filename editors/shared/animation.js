@@ -142,7 +142,7 @@ const clipRules = {
     <button id="clipAll" ${edit}>整段使用这个时长</button>
     <small id="clipStatus" role="status"></small></div></div>
     <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
-    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button></div><div id="clipPick" hidden></div>`}`;
+    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button></div><div id="clipPick" hidden></div>`}`;
     const rail = q(".cliprail"),
       buttons = [...rail.children],
       svg = q("svg"),
@@ -217,7 +217,8 @@ const clipRules = {
       q("#clipPrev").disabled = q("#clipNext").disabled = n < 2;
       if (!legacy) {
         for (const el of q("#clipTools").children)
-          el.disabled = !writable || (!n && el.id !== "clipAdd");
+          el.disabled =
+            !writable || (!n && !["clipAdd", "clipBatch"].includes(el.id));
         q("#clipEarlier").disabled = !writable || !pos;
         q("#clipLater").disabled = !writable || pos >= n - 1;
         q("#clipPick").hidden = true;
@@ -396,6 +397,108 @@ const clipRules = {
         });
       };
     }
+    q("#clipBatch").onclick = () => {
+      pause();
+      const panel = q("#clipPick");
+      panel.hidden = false;
+      if (changed) {
+        panel.innerHTML =
+          "<p>先保存当前修改，再选择图片。</p><button>保存并继续</button><button>取消</button>";
+        panel.querySelector("button").onclick = async () => {
+          if (await save()) $("#clipBatch")?.click();
+        };
+        panel.lastElementChild.onclick = () => (panel.hidden = true);
+        return;
+      }
+      panel.innerHTML = `<p>选择多张 PNG 图片。按文件名中的数字排序，例如第 2 张排在第 10 张前面。</p>
+      <input type="file" aria-label="选择动画帧" accept="image/png,.png" multiple>
+      <div class="cliprail"></div>
+      <div class="clipbar"><select aria-label="导入方式"><option value="append">追加到末尾</option><option value="replace">替换整段（原有 ${n} 帧）</option></select>
+      <label>每帧秒数<input type="number" min="0" step="any" value="${duration(frames[pos]) || 0.1}"></label></div>
+      <p>导入会保存到当前 Mod，原图片文件会保留。</p>
+      <div class="clipbar"><button disabled>导入并保存</button><button>取消</button><output role="status"></output></div>`;
+      const input = panel.querySelector("input"),
+        preview = panel.querySelector(".cliprail"),
+        [apply, cancel] = panel.querySelectorAll("button"),
+        output = panel.querySelector("output");
+      cancel.onclick = () => {
+        panel.hidden = true;
+        panel.replaceChildren();
+      };
+      let images = [];
+      input.onchange = async () => {
+        const files = [...input.files].sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true }),
+        );
+        apply.disabled = true;
+        preview.replaceChildren();
+        output.textContent = "正在读取图片…";
+        if (files.reduce((sum, f) => sum + f.size, 0) > 64 * 1024 * 1024) {
+          output.textContent = "一次最多导入 64 MB，请分批追加。";
+          return;
+        }
+        input.disabled = true;
+        try {
+          images = [];
+          for (const file of files) {
+            const data = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(file);
+            });
+            const img = new Image();
+            img.alt = img.title = file.name;
+            img.src = data;
+            preview.append(img);
+            images.push(data.split(",")[1]);
+          }
+          apply.disabled = !images.length;
+          output.textContent = "已选择 " + images.length + " 帧";
+        } catch {
+          output.textContent = "无法读取图片，请重新选择。";
+        } finally {
+          input.disabled = false;
+        }
+      };
+      apply.onclick = async () => {
+        const hold = clipRules.hold(
+          panel.querySelector("input[type=number]").valueAsNumber,
+          speed,
+        );
+        if (!hold)
+          return (output.textContent =
+            "请填写正数秒数，并确保播放倍速不为零。");
+        if (changed)
+          return (output.textContent = "请先保存其他修改，再导入图片。");
+        const mode = panel.querySelector("select").value;
+        setBusy(true);
+        try {
+          const saved = await request("apply", {
+            action: "import_frames",
+            data: raw,
+            baseRevision: revision,
+            params: { action, mode, hold, images },
+          });
+          if (!saved.revision || typeof saved.data !== "string") throw Error();
+          initial = raw = saved.data;
+          revision = saved.revision;
+          parse();
+          dirty();
+          pos = mode === "append" ? n : 0;
+          await loadReferences();
+          render();
+          notice("已导入 " + images.length + " 帧并保存。");
+        } catch (e) {
+          output.textContent =
+            e.code === "CONFLICT"
+              ? "文件已被修改，请重新读取后再导入。"
+              : "导入失败，请检查 PNG 图片和当前 Mod 的会话绑定。";
+        } finally {
+          setBusy(false);
+        }
+      };
+    };
     q("#clipAdd").onclick = () => pick(true);
     q("#clipSwap").onclick = () => pick(false);
   }

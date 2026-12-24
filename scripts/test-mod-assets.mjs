@@ -10,7 +10,7 @@ import test from "node:test";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { manageAssets, applyIdle } = await import("../.pi/lib/manage-mod-assets.ts");
+const { manageAssets, applyIdle, importFrames } = await import("../.pi/lib/manage-mod-assets.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 hooks.deregister();
 
@@ -27,6 +27,27 @@ async function write(root, path, bytes) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
 }
+
+test("frame imports roll back files and registry on a stale animation, never follow arbitrary paths", async t => {
+  const modRoot = await mkdtemp(join(tmpdir(), "dp-frames-"));
+  t.after(() => rm(modRoot, { recursive: true, force: true }));
+  const path = base + "/Config/Game/ExtraAnim/spark.txt";
+  const previous = '{"Data":{"value":{"AnimationList":[{"AnimName":"idle","ExtraAnims":[]}]}}}';
+  const params = { action: 0, hold: 1, mode: "append", images: [cover.toString("base64")] };
+  const filePath = join(modRoot, path);
+  const input = { filePath, modRoot, previous, content: previous, params };
+  await write(modRoot, path, previous + " ");
+  await write(modRoot, "other.txt", previous);
+  await assert.rejects(importFrames({ ...input, filePath: join(modRoot, "other.txt") }), /INVALID_ANIMATION/);
+  await assert.rejects(importFrames(input), /PROJECT_CHANGED/);
+  assert.equal(await readFile(filePath, "utf8"), previous + " ");
+  assert.equal(existsSync(join(modRoot, base, "Config/InternalConfigure.txt")), false);
+  assert.deepEqual(await readdir(join(modRoot, base, "Texture/ModAssets/1023")), []);
+  await write(modRoot, path, previous);
+  const saved = await importFrames(input);
+  assert.equal(saved, await readFile(filePath, "utf8"));
+  assert.equal(JSON.parse(saved).Data.value.AnimationList[0].ExtraAnims[0].AnimSprite.ReferenceType, 1023);
+});
 
 test("register a portrait for one NPC and roll back stale targets without touching a shared appearance", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-portrait-target-"));

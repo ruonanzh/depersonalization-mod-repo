@@ -94,6 +94,85 @@ try {
     path.join(repo, "reference/old_tailor_shop", png),
     path.join(mod, png),
   );
+  async function batch(page, f, file, role) {
+    const clip = f.locator("#clip"),
+      registry = path.join(mod, game, "../InternalConfigure.txt");
+    const before = load(file),
+      assets = load(registry);
+    const open = clip.getByText("批量导入", { exact: true });
+    assert.equal(await open.count(), 1, "animation batch import");
+    await open.click();
+    await clip.locator("#clipPick").getByText("取消", { exact: true }).click();
+    assert.equal(load(file), before);
+    await open.click();
+    const input = clip.locator("input[type=file]");
+    const buffer = readFileSync(path.join(mod, png));
+    const image = (name) => ({ name, mimeType: "image/png", buffer });
+    const apply = clip.getByText("导入并保存", { exact: true });
+    await input.setInputFiles([
+      image("10.png"),
+      { ...image("2.png"), buffer: Buffer.from("bad") },
+    ]);
+    await apply.click();
+    await clip
+      .getByText(/导入失败|无法读取/)
+      .first()
+      .waitFor({ timeout: 4000 });
+    assert.equal(load(file), before);
+    assert.equal(load(registry), assets);
+    await input.setInputFiles([image("10.png"), image("2.png")]);
+    await clip.getByLabel("导入方式").selectOption(role ? "append" : "replace");
+    await clip.getByLabel("每帧秒数", { exact: true }).fill("0.12");
+    await clip.locator("#clipPick img").nth(1).waitFor({ timeout: 3000 });
+    assert.ok(
+      await clip.locator("#clipPick img").evaluateAll(async (imgs) => {
+        await Promise.all(imgs.map((i) => i.decode()));
+        return imgs.every((i) => i.naturalWidth > 0);
+      }),
+    );
+    assert.deepEqual(
+      await clip
+        .locator("#clipPick img")
+        .evaluateAll((imgs) => imgs.map((i) => i.alt)),
+      ["2.png", "10.png"],
+    );
+    await apply.click();
+    await f
+      .locator("#status")
+      .filter({ hasText: /已导入/ })
+      .waitFor({ timeout: 5000 })
+      .catch(async (e) => {
+        throw Error(
+          (await f.locator("#status").innerText()) +
+            (await clip.locator("#clipPick").innerText()) +
+            e,
+        );
+      });
+    const saved = JSON.parse(load(file)).Data.value,
+      old = JSON.parse(before).Data.value;
+    const rows = saved.AnimationList[0][role ? "SpriteDatas" : "ExtraAnims"];
+    assert.equal(rows.length, role ? 3 : 2);
+    assert.deepEqual(saved.AnimationList.slice(1), old.AnimationList.slice(1));
+    assert.deepEqual(saved.PointPosDatas, old.PointPosDatas);
+    if (role) assert.deepEqual(rows[0], old.AnimationList[0].SpriteDatas[0]);
+    for (const row of rows.slice(-2)) {
+      assert.equal(row.ShowCount, 1.2);
+      assert.equal(row.AnimSprite.ReferenceType, role ? 1018 : 1023);
+      assert.ok(load(registry).includes(row.AnimSprite.Key));
+      assert.deepEqual(
+        readFileSync(
+          path.join(
+            mod,
+            "Project_Depersonal/Assets/Resources/Texture/ModAssets",
+            String(row.AnimSprite.ReferenceType),
+            row.AnimSprite.Key + ".png",
+          ),
+        ),
+        buffer,
+      );
+    }
+    assert.equal(await clip.locator("[data-frame]").count(), rows.length);
+  }
   const iconRow = {
     Path: "Resources/Texture/SceneTexture/OTS_SewingBasket",
     Ext: ".png",
@@ -733,6 +812,7 @@ try {
         ReferenceType: 1018,
         Key: "索托斯箱子3",
       });
+    if (id === "role_model") await batch(page, f, file, true);
     console.log("PASS", id, "form and save");
     if (field.includes("."))
       assert.match(
@@ -1331,6 +1411,7 @@ try {
         ],
       );
     }
+    if (id === "extra_anim") await batch(page, f, file, false);
     if (id === "registry")
       assert.equal(
         JSON.parse(saved).ResourceReferenceConfigure.value.ResourceMap[1023][0]

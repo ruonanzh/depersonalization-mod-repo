@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room";
 import { es3Document } from "./es3-document";
@@ -325,6 +325,55 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   return { frames, durations, loop: timing.loop !== false };
 }
 
+async function writeFrames(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {
+  const file = join(root, registryFile), previous = await optionalBytes(file);
+  const registration = addRegistration(readRegistry(previous), type, keys[0], keys.slice(1));
+  const images = frames.map((bytes, i) => ({
+    file: join(root, dirname(registration.file), keys[i] + ".png"), bytes,
+  }));
+  await applyWrites([...images, { file, previous, bytes: registration.bytes }, ...writes], signal);
+}
+
+export async function importFrames({ modRoot, filePath, previous, content, params }: {
+  modRoot: string; filePath: string; previous: string; content: string;
+  params: { action: number; mode: "append" | "replace"; hold: number; images: string[] };
+}) {
+  const { action, mode, hold, images } = params;
+  const root = join(modRoot, PROJECT_NAME);
+  const path = relative(await realpath(root), await realpath(filePath)).split(sep).join("/");
+  const folder = path.startsWith(configDir + "/") && /^Game\/(RoleModel|ExtraAnim)\/[^/]+\.txt$/i.exec(path.slice(configDir.length + 1));
+  if (!folder || content !== previous || !Number.isSafeInteger(action) ||
+      !["append", "replace"].includes(mode) || !Number.isFinite(hold) || hold <= 0 ||
+      !Array.isArray(images) || !images.length) throw Error("INVALID_ANIMATION");
+  const role = folder[1].toLowerCase() === "rolemodel";
+  const type = role ? 1018 : 1023, field = role ? "SpriteDatas" : "ExtraAnims";
+  const dir = "Assets/Resources/Texture/ModAssets/" + type;
+  await projectTree(modRoot, undefined, p => [path, registryFile, dir].some(t => t === p || t.startsWith(p + "/")));
+  const doc = es3Document(previous, true), wrapper = doc.data.Data;
+  const value = wrapper.value, clips = value.AnimationList, clip = clips?.[action];
+  const old = clip?.[field] ?? [];
+  if (!Array.isArray(clips) || !clip || clip.IsUseOldMode || !Array.isArray(old)) throw Error("INVALID_ANIMATION");
+  const prefix = (role ? "Role_" : "Effect_") + randomUUID().slice(0, 8);
+  const frames = images.map(image => {
+    if (typeof image !== "string") throw Error("INVALID_PNG");
+    const bytes = Buffer.from(image, "base64");
+    pngInfo(bytes);
+    return bytes;
+  });
+  const keys = frames.map((_, i) => prefix + "_" + String(i + 1).padStart(3, "0"));
+  const added = keys.map(Key => ({
+    AnimSprite: { ReferenceType: type, Key }, ShowCount: hold,
+    ...(role ? { ActiveChild: false, ChildSprites: [] } :
+      { IsInternal: false, ResLoadPath: null, UseAtals: false, SpriteName: null }),
+  }));
+  const next = [...clips];
+  next[action] = doc.revise(clip, { [field]: mode === "append" ? old.concat(added) : added });
+  const updated = doc.revise(value, { AnimationList: doc.reviseArray(clips, next) });
+  const data = doc.encode(doc.revise(doc.data, { Data: doc.revise(wrapper, { value: updated }) }));
+  await writeFrames(root, type, keys, frames, [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(data) }]);
+  return data;
+}
+
 export async function applyIdle(cwd: string, entries: readonly unknown[], request: IdleRequest, signal?: AbortSignal) {
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   const root = join(parent, PROJECT_NAME), lock = join(parent, ".asset-edit.lock");
@@ -357,12 +406,7 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
       }
       return model.write(copied);
     });
-    const file = join(root, registryFile), previous = await optionalBytes(file);
-    const registration = addRegistration(readRegistry(previous), 1018, keys[0], keys.slice(1));
-    const images = frames.map((bytes, index) => ({
-      file: join(root, "Assets/Resources/Texture/ModAssets/1018", keys[index] + ".png"), bytes,
-    }));
-    await applyWrites([...images, { file, previous, bytes: registration.bytes }, ...plan.writes], signal);
+    await writeFrames(root, 1018, keys, frames, plan.writes, signal);
     return { roleId, modelName: plan.modelName, copied: plan.copied, frameCount: frames.length };
   } finally {
     await rmdir(lock);

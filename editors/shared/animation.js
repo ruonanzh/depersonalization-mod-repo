@@ -142,7 +142,7 @@ const clipRules = {
     <button id="clipAll" ${edit}>整段使用这个时长</button>
     <small id="clipStatus" role="status"></small></div></div>
     <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
-    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button></div><div id="clipPick" hidden></div>`}`;
+    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button><button id="clipAsk">AI 生成或替换</button></div><div id="clipPick" hidden></div>`}`;
     const rail = q(".cliprail"),
       buttons = [...rail.children],
       svg = q("svg"),
@@ -218,7 +218,8 @@ const clipRules = {
       if (!legacy) {
         for (const el of q("#clipTools").children)
           el.disabled =
-            !writable || (!n && !["clipAdd", "clipBatch"].includes(el.id));
+            !writable ||
+            (!n && !["clipAdd", "clipBatch", "clipAsk"].includes(el.id));
         q("#clipEarlier").disabled = !writable || !pos;
         q("#clipLater").disabled = !writable || pos >= n - 1;
         q("#clipPick").hidden = true;
@@ -397,19 +398,90 @@ const clipRules = {
         });
       };
     }
-    q("#clipBatch").onclick = () => {
+    function openPanel(button) {
       pause();
       const panel = q("#clipPick");
       panel.hidden = false;
       if (changed) {
         panel.innerHTML =
-          "<p>先保存当前修改，再选择图片。</p><button>保存并继续</button><button>取消</button>";
+          "<p>先保存当前修改，再继续。</p><button>保存并继续</button><button>取消</button>";
         panel.querySelector("button").onclick = async () => {
-          if (await save()) $("#clipBatch")?.click();
+          if (await save()) $(button)?.click();
         };
         panel.lastElementChild.onclick = () => (panel.hidden = true);
         return;
       }
+      return panel;
+    }
+    q("#clipAsk").onclick = () => {
+      const panel = openPanel("#clipAsk");
+      if (!panel) return;
+      panel.innerHTML = `<div class="clipbar">
+      <label>操作范围<select aria-label="操作范围"><option value="all">整段动画（${n} 帧）</option>${n ? '<option value="frame">当前帧（第 ' + (pos + 1) + " 帧）</option>" : ""}</select></label>
+      <label>操作方式<select aria-label="操作方式"><option value="generate">AI 生成</option><option value="replace">使用已有素材替换</option></select></label></div>
+      <textarea rows="3" aria-label="动画描述" placeholder="${role ? "描述动作，例如轻轻呼吸，双脚保持不动" : "描述特效，例如一道由亮变暗的蓝色闪电"}"></textarea>
+      <div hidden><div class="clipbar"><input aria-label="素材来源"><button>选择图片</button></div></div>
+      <p>发送后，在聊天中查看预览。确认后再应用。</p>
+      <div class="clipbar"><button>发送到聊天</button><button>取消</button><output role="status"></output></div>`;
+      const [scope, method] = panel.querySelectorAll("select"),
+        [pickImage, send, cancel] = panel.querySelectorAll("button"),
+        draft = panel.querySelector("textarea"),
+        source = panel.querySelector("input"),
+        status = panel.querySelector("output");
+      scope.onchange = method.onchange = () => {
+        draft.hidden = method.value === "replace";
+        source.parentElement.parentElement.hidden = !draft.hidden;
+        source.placeholder =
+          scope.value === "all"
+            ? "粘贴图片文件夹、视频路径或素材链接"
+            : "选择图片或粘贴路径、链接";
+        status.textContent = "";
+      };
+      scope.onchange();
+      cancel.onclick = () => (panel.hidden = true);
+      pickImage.onclick = async () => {
+        try {
+          const picked = await request("pickImage");
+          if (picked.path) source.value = picked.path;
+        } catch (e) {
+          if (e.code !== "CANCELLED")
+            status.textContent = "无法选择图片，请粘贴路径或链接。";
+        }
+      };
+      send.onclick = async () => {
+        const replace = method.value === "replace",
+          input = (replace ? source : draft).value.trim();
+        if (!input)
+          return (status.textContent = replace
+            ? "请先选择图片或填写素材来源。"
+            : "请先描述想要的画面。");
+        if (changed) return (status.textContent = "请先保存当前修改，再发送。");
+        const file =
+          (role ? "Game/RoleModel/" : "Game/ExtraAnim/") +
+          $("#filename").textContent;
+        const name = (role ? v.ModelName : v.EffectName) || "未命名";
+        const target = `当前 Mod 的${file}中「${name}」的${title || "未命名"}（第${action + 1}段）`;
+        const range = scope.value === "all" ? "整段动画" : `第${pos + 1}帧`;
+        const text =
+          (replace
+            ? `请用我提供的素材替换${target}的${range}。素材来源：${input}`
+            : `请为${target}生成${range}。要求：${input}`) +
+          "。请先展示预览，等我确认后再应用，保留其他动作和锚点。";
+        send.disabled = true;
+        status.textContent = "正在发送…";
+        try {
+          await request("sendPrompt", { text });
+          status.textContent = "已发送，请在聊天中查看预览。";
+        } catch {
+          status.textContent = "发送失败，内容已保留，请重试。";
+        } finally {
+          send.disabled = false;
+        }
+      };
+    };
+    q("#clipBatch").onclick = () => {
+      const panel = openPanel("#clipBatch");
+      if (!panel) return;
       panel.innerHTML = `<p>选择多张 PNG 图片。按文件名中的数字排序，例如第 2 张排在第 10 张前面。</p>
       <input type="file" aria-label="选择动画帧" accept="image/png,.png" multiple>
       <div class="cliprail"></div>

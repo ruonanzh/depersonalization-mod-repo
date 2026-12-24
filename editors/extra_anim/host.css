@@ -284,6 +284,21 @@ button:disabled {
 #clipPick:not([hidden]) {
   margin-top: 12px;
 }
+#clipPick > .clipbar,
+#clipPick > div:not([hidden]),
+#clipPick textarea {
+  width: 100%;
+}
+#clipPick > .clipbar > label {
+  margin-left: 0;
+  flex-wrap: wrap;
+}
+#clipPick input[aria-label="素材来源"] {
+  flex: 1 1 260px;
+}
+#clipPick [hidden] {
+  display: none;
+}
 #clipPick .cliprail {
   width: 100%;
   padding: 0;

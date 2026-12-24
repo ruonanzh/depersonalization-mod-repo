@@ -172,6 +172,70 @@ try {
       );
     }
     assert.equal(await clip.locator("[data-frame]").count(), rows.length);
+    const ask = clip.getByText("AI 生成或替换", { exact: true });
+    assert.equal(await ask.count(), 1, "animation AI controls");
+    const sent = () => page.evaluate(() => window.sent ?? []);
+    let count = (await sent()).length;
+    await page.evaluate(() => {
+      window.piBridge.selectImage = async () => "D:/帧.png";
+    });
+    const panel = clip.locator("#clipPick");
+    await clip.locator('[data-frame="1"]').click();
+    await ask.click();
+    const submit = panel.getByText("发送到聊天", { exact: true });
+    await submit.click();
+    assert.equal((await sent()).length, count);
+    const original = load(file);
+    for (const frame of [true, false]) {
+      for (const replace of [false, true]) {
+        if (!frame && role) await clip.getByLabel("选择动作").selectOption("1");
+        await ask.click();
+        await panel
+          .getByLabel("操作范围")
+          .selectOption(frame ? "frame" : "all");
+        await panel
+          .getByLabel("操作方式")
+          .selectOption(replace ? "replace" : "generate");
+        if (replace && frame)
+          await panel.getByText("选择图片", { exact: true }).click();
+        else
+          await panel
+            .getByLabel(replace ? "素材来源" : "动画描述")
+            .fill(replace ? "D:/序列/" : "蓝光");
+        await submit.click();
+        await panel.getByText(/已发送/).waitFor();
+        const messages = await sent();
+        assert.equal(messages.length, ++count);
+        const text = messages.at(-1);
+        assert.ok(
+          text.includes(
+            role ? "Game/RoleModel/42.txt" : "Game/ExtraAnim/A.txt",
+          ),
+        );
+        assert.ok(text.includes(role ? saved.ModelName : saved.EffectName));
+        assert.ok(text.includes(role ? (frame ? "idle" : "walk") : "循环"));
+        assert.ok(text.includes(!frame && role ? "第2段" : "第1段"));
+        assert.ok(text.includes(frame ? "第2帧" : "整段动画"));
+        assert.ok(
+          text.includes(replace ? (frame ? "D:/帧.png" : "D:/序列/") : "蓝光"),
+        );
+        assert.match(text, /预览.*确认.*锚点/);
+      }
+    }
+    assert.equal(load(file), original);
+    await clip.getByLabel("循环播放").click();
+    await ask.click();
+    await panel.getByText("保存并继续").click();
+    assert.equal((await sent()).length, count);
+    await panel.getByLabel("动画描述").fill("重试测试");
+    await page.evaluate(() => (window.offline = true));
+    await submit.click();
+    await panel.getByText(/发送失败/).waitFor();
+    assert.equal(await panel.getByLabel("动画描述").inputValue(), "重试测试");
+    await page.evaluate(() => (window.offline = false));
+    await submit.click();
+    await panel.getByText(/已发送/).waitFor();
+    assert.equal((await sent()).length, count + 2);
   }
   const iconRow = {
     Path: "Resources/Texture/SceneTexture/OTS_SewingBasket",

@@ -286,6 +286,42 @@ try {
     );
     await button.click();
   }
+  async function checkStatic(
+    page,
+    f,
+    path,
+    usage,
+    actual = "Data.value." + path,
+  ) {
+    const toggle = f.locator('[data-art-toggle="' + path + '"]');
+    await toggle.waitFor({ state: "attached", timeout: 4000 });
+    await toggle.evaluate((el) => {
+      for (let p = el; p; p = p.parentElement)
+        if (p.tagName === "DETAILS") p.open = true;
+    });
+    await toggle.click();
+    const box = toggle.locator("..").locator("..");
+    const n = await page.evaluate(() => window.sent?.length ?? 0);
+    const replace = n % 2 === 1;
+    await box
+      .getByLabel(replace ? "图片来源" : "生成提示词")
+      .fill(replace ? "D:/icon.png" : "清晨");
+    await box
+      .locator(replace ? "[data-art-send=replace]" : "[data-art-send=generate]")
+      .click();
+    await page.waitForFunction(
+      (count) => window.sent?.length === count + 1,
+      n,
+      { timeout: 4000 },
+    );
+    const text = await page.evaluate(() => window.sent.at(-1));
+    assert.ok(
+      text.includes("，字段 " + actual + "）") && text.includes(usage),
+      text,
+    );
+    await toggle.click();
+  }
+  const imageRef = (ReferenceType) => ({ ReferenceType, Key: "same" });
   async function assertAutomaticReferences(frame) {
     await frame.locator("#refresh").waitFor({ state: "attached" });
     assert.equal(
@@ -328,6 +364,8 @@ try {
         __type: "MOD.MythicalItemData,Assembly-CSharp",
         Index: 42,
         Localization_Name: { InputText: "旧名" },
+        IconReference: imageRef(1005),
+        ProjectionIconReference: imageRef(1005),
         TriggerEven: { Opts: [] },
       },
     ],
@@ -339,6 +377,7 @@ try {
         __type: "MOD.ExploreInitiativeSkillData,Assembly-CSharp",
         Id: 42,
         Name: { InputText: "旧名" },
+        Sprite: imageRef(1014),
         DisplayChecks: [],
         Opts: [],
       },
@@ -365,6 +404,9 @@ try {
         Id: 42,
         Name: { InputText: "旧名" },
         EffectList: [],
+        BattleSkillIconReference: imageRef(1006),
+        CustomSkillElementIconReference: imageRef(1006),
+        MonsterSkillIconReference: imageRef(1007),
       },
     ],
     [
@@ -376,6 +418,9 @@ try {
         Id: 42,
         Name: { InputText: "旧名" },
         EffectList: [],
+        BattleSkillIconReference: imageRef(1006),
+        CustomSkillElementIconReference: imageRef(1006),
+        MonsterSkillIconReference: imageRef(1007),
       },
     ],
     [
@@ -386,6 +431,7 @@ try {
         __type: "MOD.BuffTableData,Assembly-CSharp",
         Id: 42,
         Name: { InputText: "旧名" },
+        IconPathReference: imageRef(1007),
         Duration: 3,
         Events: [],
       },
@@ -436,6 +482,10 @@ try {
       {
         __type: "RoleModelData,Assembly-CSharp",
         ModelName: "hero",
+        HeadIcons: [
+          { Type: 0, IconResference: imageRef(1001) },
+          { Type: 1, IconResference: imageRef(1001) },
+        ],
         Speaker: "旧名",
         AnimationList: [{ Key: "idle", SpriteDatas: [] }],
         DefaultName: "idle",
@@ -456,6 +506,27 @@ try {
       .locator('[data-path="' + field + '"]')
       .locator("input,textarea")
       .first();
+    const icons = {
+      mythical_item: [
+        ["IconReference.Key", "条目图标"],
+        ["ProjectionIconReference.Key", "投影图标"],
+      ],
+      explore_skill: [["Sprite.Key", "探索技能图标"]],
+      buff: [["IconPathReference.Key", "状态图标"]],
+      role_model: [["HeadIcons[1].IconResference.Key", "表情头像"]],
+    };
+    for (const [p, u] of icons[id] ?? []) await checkStatic(page, f, p, u);
+    if (["battle_skill", "monster_battle_skill"].includes(id)) {
+      await checkStatic(page, f, "BattleSkillIconReference.Key", "战技图标");
+      await checkStatic(
+        page,
+        f,
+        "CustomSkillElementIconReference.Key",
+        "行动图标",
+      );
+      if (id === "monster_battle_skill")
+        await checkStatic(page, f, "MonsterSkillIconReference.Key", "敌方图标");
+    }
     if (["partner", "investigator", "magic"].includes(id))
       await checkPicture(
         page,
@@ -915,6 +986,9 @@ try {
       {
         Module: wrapProject("ModuleConfig", {
           ModuleKey: "B",
+          TransferMap: {
+            List: [{ NodeList: [{ NodeReference: imageRef(1012) }] }],
+          },
           IntroduceConfig: { Localization_Name: locProject },
           Shop: [
             {
@@ -943,6 +1017,17 @@ try {
           __type: t + ",Assembly-CSharp",
           ModuleKey: "B",
           RoomKey: "房间" + i,
+          ...(i === 0
+            ? {
+                ResTrigger: {
+                  DefaultRoomCover: imageRef(1013),
+                  DefaultIcon: imageRef(1012),
+                  TriggerDatas: [{ RoomCoverRes: imageRef(1002) }],
+                },
+              }
+            : i === 1
+              ? { MapBgTrigger: { DefaultMapBg: imageRef(1020) } }
+              : {}),
           Localization_RoomName: locProject,
         }),
         Design: {
@@ -954,6 +1039,7 @@ try {
                       (i === 1
                         ? "MOD_Data_MapNode"
                         : "MOD_Data_TransferMapNode") + ",Assembly-CSharp",
+                    NodeReference: imageRef(1012),
                     UseCustomPoint: true,
                     TarUIPos: { x: 2, y: 1 },
                     NodeName: locProject,
@@ -1002,6 +1088,47 @@ try {
     assert.ok(tool, relative);
     const page = await openEditor(tool, file),
       f = page.frameLocator("iframe");
+    if (id === "room") {
+      if (relative.endsWith("R0.txt")) {
+        await checkStatic(
+          page,
+          f,
+          "ResTrigger.DefaultRoomCover.Key",
+          "房间背景",
+          "Room.value.ResTrigger.DefaultRoomCover.Key",
+        );
+        await checkStatic(
+          page,
+          f,
+          "ResTrigger.TriggerDatas[0].RoomCoverRes.Key",
+          "条件背景",
+          "Room.value.ResTrigger.TriggerDatas[0].RoomCoverRes.Key",
+        );
+        await checkStatic(
+          page,
+          f,
+          "ResTrigger.DefaultIcon.Key",
+          "地点图标",
+          "Room.value.ResTrigger.DefaultIcon.Key",
+        );
+      } else {
+        if (relative.endsWith("R1.txt"))
+          await checkStatic(
+            page,
+            f,
+            "MapBgTrigger.DefaultMapBg.Key",
+            "地图背景",
+            "Room.value.MapBgTrigger.DefaultMapBg.Key",
+          );
+        await checkStatic(
+          page,
+          f,
+          "Nodes[0].NodeReference.Key",
+          "地点图标",
+          "Design.value.components[0].NodeReference.Key",
+        );
+      }
+    }
     if (id.startsWith("voice")) {
       await f.getByText("下一页", { exact: true }).click();
       assert.equal(await f.getByLabel("台词", { exact: true }).count(), 2);
@@ -1058,6 +1185,13 @@ try {
       );
       assert.equal(await first.locator("output").innerText(), "");
       assert.equal(await first.locator("textarea").inputValue(), "清晨");
+      await checkStatic(
+        page,
+        f,
+        "TransferMap.List[0].NodeList[0].NodeReference.Key",
+        "地点图标",
+        "Module.value.TransferMap.List[0].NodeList[0].NodeReference.Key",
+      );
       await f
         .locator('[data-path="Shop[].ShopItemData[].Count"] input')
         .fill("7");
@@ -1226,12 +1360,16 @@ try {
       "MOD.InterludeData",
       {
         ModuleKey: "A",
+        InterludeCoverPath: "UI/Textures/Icon/Interlude/YYSW/yysw_fengmian",
         Config: {
           All: [
             {
               ChooseKey: "01",
               Segments: [
-                { NarratorData: { Localization_Des: { InputText: "旧" } } },
+                {
+                  SpriteReference: imageRef(1003),
+                  NarratorData: { Localization_Des: { InputText: "旧" } },
+                },
               ],
               InterludeOptions: [
                 {
@@ -1240,6 +1378,19 @@ try {
                       __type:
                         "InterludeEvent.JumpToTarChooseOption,Assembly-CSharp",
                       TarKey: "01",
+                    },
+                    {
+                      __type:
+                        "InterludeEvent.SetInterludeTxtBg,Assembly-CSharp",
+                      SpritePath: "UI/Textures/Icon/Interlude/YYSW/yysw_senlin",
+                    },
+                    {
+                      __type:
+                        "InterludeEvent.ShowCenterDialogOption,Assembly-CSharp",
+                      Localization_Dialog: {
+                        SpriteReference: null,
+                        SpritePath: null,
+                      },
                     },
                   ],
                 },
@@ -1282,7 +1433,30 @@ try {
       assert.ok(
         !(await f.locator("main").innerText()).includes("hidden-fixture"),
       );
+    if (id === "text_module") {
+      await checkStatic(page, f, "InterludeCoverPath", "幕间封面");
+      await checkStatic(
+        page,
+        f,
+        "Config.All[0].InterludeOptions[0].Opts[1].SpritePath",
+        "幕间背景",
+      );
+      await checkStatic(
+        page,
+        f,
+        "Config.All[0].InterludeOptions[0].Opts[2].Localization_Dialog.SpriteReference.Key",
+        "对白特写",
+      );
+    }
+    if (id === "text_module")
+      await checkStatic(
+        page,
+        f,
+        "Config.All[0].Segments[0].SpriteReference.Key",
+        "幕间特写",
+      );
     if (id === "common_shop") {
+      await checkStatic(page, f, "RoleImgReference.Key", "店主立绘");
       await f.locator("[data-link=item]").first().waitFor();
       await f.locator(".thumbnail img").first().waitFor();
     }

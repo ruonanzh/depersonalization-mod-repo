@@ -54,7 +54,13 @@ async function execute() {
   if (kind === "project-room") return renderProjectRoom(workerData);
   if (kind === "room-preview-texture") return resolveRoomPreviewTexture(workerData.root, workerData.reference, assets);
   if (kind === "original-texture-preview") {
-    const { type, key } = workerData.reference;
+    const { type, key, interlude } = workerData.reference;
+    if (interlude) {
+      const { fillGamePreviews } = await import("./game-sprites.ts");
+      const target = { preview: null as import("./asset-previews.ts").Preview | null };
+      await fillGamePreviews(assets, [{ key: interlude, scene: { resourcePath: interlude }, target }], [], true);
+      return target.preview?.image;
+    }
     if (!await registeredResource([assets], type, key)) return;
     const request = { type, key, source: "game", previewFile: null as string | null };
     await fillEditorTexturePreviews(assets, [request]);

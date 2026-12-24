@@ -241,9 +241,11 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
       if (key === "CheckList") return parent.TarCheckList?.length;
       if (key === "TarCheckList")
         return !parent.TarCheckList?.length && parent.CheckList?.length;
+      if (key === "SpriteReference" && parent[key] === null)
+        return !!parent.SpritePath;
       if (
         parent[key] === null &&
-        ["NarratorData", "RoleDialog", "SpriteReference", "Sound"].includes(key)
+        ["NarratorData", "RoleDialog", "Sound"].includes(key)
       )
         return true;
     }

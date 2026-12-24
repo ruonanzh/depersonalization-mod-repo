@@ -4487,6 +4487,17 @@ function projectFields(
       "当前地图的上一级。",
       "room",
     );
+    fixed(
+      "TransferMap.List[].NodeList",
+      "地图地点",
+      "这里的图标用于模组中登记的传送地图。",
+    );
+    resource(
+      "TransferMap.List[].NodeList[].NodeReference",
+      "地点图标",
+      "选择这个地点在地图上显示的图标。",
+      "marker",
+    );
     flag("TransferMap.List[].IsRoot", "根地图", "这是地图的最上层。");
     group("规则模组地图");
     block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
@@ -4596,6 +4607,17 @@ function projectFields(
       "ResTrigger.DefaultRoomCover",
       "房间背景",
       "未触发其他画面时显示的背景。",
+      "scene",
+    );
+    fixed(
+      "ResTrigger.TriggerDatas",
+      "条件画面",
+      "满足对应条件时，房间会切换背景。",
+    );
+    resource(
+      "ResTrigger.TriggerDatas[].RoomCoverRes",
+      "条件背景",
+      "选择触发这项条件后显示的背景。",
       "scene",
     );
     decimal("ResTrigger.CoverYOffest", "背景上下偏移", "沿竖直方向移动背景。");

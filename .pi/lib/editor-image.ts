@@ -138,6 +138,16 @@ export async function previewImage({ cwd, modRoot, reference }: Request) {
   const load = (image: ImageKey) => loadTexture(image, assets, modRoot);
   if (ref?.source === "base" || ref?.source === "MDJX")
     return recordImage(assets, ref.source, ref.table, ref.id, load);
+  // TextModule stores these as Unity resource names, outside InternalConfigure.
+  if (typeof ref?.interlude === "string") {
+    if (ref.interlude.length > 512 || !ref.interlude.startsWith("UI/Textures/Icon/") ||
+        ref.interlude.split("/").some((part: string) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))) return;
+    const file = await runAssetWorker<string | undefined>({
+      kind: "original-texture-preview", assets, reference: ref,
+    });
+    if (file) return boundedFile(previewDirectory(), file, 8 * 1024 * 1024);
+    return;
+  }
   if (ref?.action !== undefined) return loadAction(assets, ref.action);
   return load(ref);
 }
@@ -153,7 +163,7 @@ async function loadAction(assets: string, action: number) {
 async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
   if (
     ![
-      1001, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1018, 1019, 1020, 1021, 1023,
+      1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1018, 1019, 1020, 1021, 1023,
     ].includes(ref?.type) ||
     typeof ref.key !== "string" ||
     !ref.key ||

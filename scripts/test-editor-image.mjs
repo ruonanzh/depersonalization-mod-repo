@@ -108,6 +108,89 @@ test("mod previews respect skill icon switches and distinguish identical IDs acr
     "portrait",
   );
 });
+test("static pictures are limited to their own record and use concrete nested indices", () => {
+  const code =
+    readFileSync(join(root, "editors/shared/art.js"), "utf8") + "\nsheetArt";
+  const rules = {
+    field: () => ({ control: "reference" }),
+    target: () => ({ kind: "test" }),
+    types: { test: { resource: 1006 } },
+  };
+  function check(id, path, data = {}, owner = {}, key = "shared") {
+    const ctx = {
+      sheetDefinition: { id },
+      doc: { Data: { value: data } },
+      project: { matches: () => [] },
+      canApply: false,
+      writable: true,
+      esc: String,
+      gameTypeName: (t) => t?.split(",")[0],
+    };
+    return runInNewContext(code, ctx).slot(path, rules, owner, key);
+  }
+  for (const [id, paths] of Object.entries({
+    buff: ["IconPathReference"],
+    mythical_item: ["IconReference", "ProjectionIconReference"],
+    explore_skill: ["Sprite"],
+    battle_skill: [
+      "BattleSkillIconReference",
+      "CustomSkillElementIconReference",
+    ],
+    monster_battle_skill: [
+      "BattleSkillIconReference",
+      "CustomSkillElementIconReference",
+      "MonsterSkillIconReference",
+    ],
+    common_shop: ["RoleImgReference"],
+  }))
+    for (const p of paths)
+      assert.ok(
+        check(id, p + ".Key").includes('data-art-toggle="' + p + '.Key"'),
+        id + p,
+      );
+  const make = () => ({ SpriteReference: { Key: "shared" } });
+  const last = make(),
+    v = {
+      Config: { All: [{ Segments: [make()] }, { Segments: [make(), last] }] },
+    };
+  assert.ok(
+    check(
+      "text_module",
+      "Config.All[].Segments[].SpriteReference.Key",
+      v,
+      last.SpriteReference,
+    ).includes(
+      'data-art-toggle="Config.All[1].Segments[1].SpriteReference.Key"',
+    ),
+  );
+  const dialog = { SpriteReference: null };
+  v.Config.All[1].InterludeOptions = [
+    { Opts: [{ SucOpt: [{ Localization_Dialog: dialog }] }] },
+  ];
+  assert.ok(
+    check(
+      "text_module",
+      "Config.All[].InterludeOptions[].Opts[].SucOpt[].Localization_Dialog.SpriteReference",
+      v,
+      dialog,
+      null,
+    ).includes(
+      'data-art-toggle="Config.All[1].InterludeOptions[0].Opts[0].SucOpt[0].Localization_Dialog.SpriteReference.Key"',
+    ),
+  );
+  for (const [id, path] of [
+    ["room", "ResTrigger.DefaultRoomCover.Key"],
+    ["role_model", "AnimationList[].SpriteDatas[].AnimSprite.Key"],
+    ["extra_anim", "AnimationList[].ExtraAnims[].AnimSprite.Key"],
+    ["battle_skill", "MonsterSkillIconReference.Key"],
+    ["test", "Charators[].CharacterIconReference.Key"],
+    ["registry", "ResourceMap.1004[].Key"],
+  ])
+    assert.doesNotMatch(
+      check(id, path, { __type: "ExploreRoomConfig" }),
+      /data-art-toggle/,
+    );
+});
 test("picture actions identify fields and repeated rows, not the shared resource key", () => {
   const data = {
     Shop: ["A", "B"].map((ShopKey) => ({
@@ -206,6 +289,23 @@ test(
       join(cwd, ".gamer-agent.local.json"),
       JSON.stringify({ gameDir: process.env.DP_PREVIEW_GAME_DIR }),
     );
+    for (const interlude of [
+      "UI/Textures/Icon/Interlude/YYSW/yysw_fengmian",
+      "UI/Textures/Icon/Interlude/YYSW/yysw_senlin",
+      "UI/Textures/Icon/Closeup/closeUp_newspaper_2",
+      "UI/Textures/Icon/Interlude/../outside",
+    ]) {
+      const bytes = await preview({
+        cwd,
+        modRoot,
+        reference: JSON.stringify({ interlude }),
+      });
+      assert.equal(
+        bytes?.subarray(0, 8).toString("hex"),
+        interlude.includes("..") ? undefined : "89504e470d0a1a0a",
+        interlude,
+      );
+    }
     const linked = await preview({
       cwd,
       modRoot,
@@ -248,6 +348,12 @@ test(
     assert.equal(await fromTable("RoleModel", "../escape"), undefined);
     assert.equal(await fromTable("Magic", 999999999), undefined);
     for (const [type, key] of [
+      [1002, "CG_amyEnd"],
+      [1003, "closeUp_221B"],
+      [1012, "avgMapPanel_nodeIcon_0"],
+      [1013, "tms_amusementPark_guangchang"],
+      [1020, "mapPanel_map_1"],
+      [1019, "yaodian_role_1"],
       [1004, "icon_item_xiongzhen"],
       [1006, "icon_battleSkill_ouda"],
       [1004, "“洋菩萨”雕像"],

@@ -35,7 +35,98 @@ const sheetArt = (() => {
     Speed_Extra: 119,
     MoonLightStone: 120,
   };
+  function picture(usage, options = {}) {
+    return { usage, detail: (path) => "，字段 Data.value." + path, ...options };
+  }
+  const battleIcons = {
+    "BattleSkillIconReference.Key": picture("战技图标"),
+    "CustomSkillElementIconReference.Key": picture("行动图标"),
+  };
+  const named = (v) => v.Name?.InputText;
+  const byId = (v) => v.Id;
+  const roomPicture = (usage) =>
+    picture(usage, { detail: (path) => "，字段 Room.value." + path });
   const pictures = {
+    buff: {
+      kind: "状态",
+      id: byId,
+      name: named,
+      fields: {
+        "IconPathReference.Key": picture("状态图标", { fallback: true }),
+      },
+    },
+    mythical_item: {
+      kind: "神话条目",
+      id: (v) => v.Index,
+      name: (v) => v.Localization_Name?.InputText,
+      fields: {
+        "IconReference.Key": picture("条目图标", { fallback: true }),
+        "ProjectionIconReference.Key": picture("投影图标"),
+      },
+    },
+    explore_skill: {
+      kind: "探索主动技能",
+      id: byId,
+      name: named,
+      fields: { "Sprite.Key": picture("探索技能图标", { fallback: true }) },
+    },
+    battle_skill: {
+      kind: "我方战技",
+      id: byId,
+      name: named,
+      fields: battleIcons,
+    },
+    monster_battle_skill: {
+      kind: "敌方战技",
+      id: byId,
+      name: named,
+      fields: {
+        ...battleIcons,
+        "MonsterSkillIconReference.Key": picture("敌方图标"),
+      },
+    },
+    common_shop: {
+      kind: "通用商店",
+      id: (v) => v.ShopKey,
+      name: (v) => v.ShopKey,
+      fields: {
+        "RoleImgReference.Key": picture("店主立绘", { fallback: true }),
+      },
+    },
+    role_model: {
+      kind: "人物外观",
+      id: (v) => v.ModelName,
+      name: (v) => v.Speaker || v.ModelName,
+      fields: {
+        "HeadIcons[].IconResference.Key": picture("表情头像", {
+          rowKey: "Type",
+        }),
+      },
+    },
+    room: {
+      kind: "房间",
+      id: (v) => v.RoomKey,
+      name: (v) => v.Localization_RoomName?.InputText || v.RoomKey,
+      fields: {
+        "ResTrigger.DefaultRoomCover.Key": roomPicture("房间背景"),
+        "ResTrigger.DefaultIcon.Key": roomPicture("地点图标"),
+        "ResTrigger.TriggerDatas[].RoomCoverRes.Key": roomPicture("条件背景"),
+        "MapBgTrigger.DefaultMapBg.Key": roomPicture("地图背景"),
+        "Nodes[].NodeReference.Key": picture("地点图标", {
+          rowKey: "location",
+          detail: (_, location) => "，字段 " + location + ".NodeReference.Key",
+        }),
+      },
+    },
+    text_module: {
+      kind: "文字幕间",
+      id: (v) => v.ModuleKey,
+      name: (v) => v.Localization_ModuleName?.InputText || v.ModuleKey,
+      fields: {
+        InterludeCoverPath: picture("幕间封面"),
+        "Config.All[].Segments[].SpriteReference.Key": picture("幕间特写"),
+      },
+    },
     character: {
       kind: "人物",
       fields: {
@@ -91,6 +182,9 @@ const sheetArt = (() => {
           usage: "模组封面",
           fallback: true,
         },
+        "TransferMap.List[].NodeList[].NodeReference.Key": picture("地点图标", {
+          detail: (path) => "，字段 Module.value." + path,
+        }),
         "Shop[].RoleImgReference.Key": {
           usage: "店主立绘",
           rowKey: "ShopKey",
@@ -111,17 +205,66 @@ const sheetArt = (() => {
       .replace(/\[(\d+)\]/g, ".$1")
       .split(".")
       .reduce((o, k) => o?.[k], v);
-  function slot(path, rules, owner, value, explicit) {
-    const own = Object.hasOwn(fields, path);
-    let address = own ? path : "";
-    if (address.includes("[]")) {
-      // Compare the reference object itself. Several rows can share the same image.
-      const [list, tail] = address.split("[].");
-      const i = read(doc.Data.value, list)?.findIndex(
-        (row) => read(row, tail.replace(/\.Key$/, "")) === owner,
-      );
-      address = i >= 0 ? address.replace("[]", "[" + i + "]") : "";
+  function pictureSpec(path) {
+    if (!demo && sheetDefinition.id === "text_module") {
+      if (path.endsWith(".Localization_Dialog.SpriteReference.Key"))
+        return picture("对白特写");
+      if (path.endsWith(".SpritePath"))
+        return picture(
+          path.endsWith(".Localization_Dialog.SpritePath") ||
+            path.endsWith(".Segments[].SpritePath")
+            ? "幕间特写"
+            : "幕间背景",
+        );
     }
+    return Object.hasOwn(fields, path) ? fields[path] : undefined;
+  }
+  // Resolve indices by owner identity, including nested choices with identical images.
+  function addressOf(v, path, owner) {
+    const at = path.indexOf("[].");
+    if (at < 0) {
+      const last = path.lastIndexOf(".");
+      return (last < 0 ? v : read(v, path.slice(0, last))) === owner
+        ? path
+        : "";
+    }
+    const list = path.slice(0, at),
+      rows = read(v, list);
+    if (Array.isArray(rows))
+      for (const [i, row] of rows.entries()) {
+        const tail = addressOf(row, path.slice(at + 3), owner);
+        if (tail) return list + "[" + i + "]." + tail;
+      }
+    return "";
+  }
+  function slot(path, rules, owner, value, explicit) {
+    // A new dialogue can have a null reference until the first picture is chosen.
+    const emptyRef =
+      value == null && !path.endsWith(".Key") && pictureSpec(path + ".Key");
+    const spec = emptyRef || pictureSpec(path);
+    let own = !!spec;
+    if (
+      own &&
+      !demo &&
+      sheetDefinition.id === "room" &&
+      !["TextRoomConfig", "MapRoomConfig", "TransferMapConfig"].includes(
+        gameTypeName(doc.Data.value.__type),
+      )
+    )
+      own = false;
+    if (
+      own &&
+      path.endsWith(".SpritePath") &&
+      !value &&
+      Object.hasOwn(owner, "SpriteReference")
+    )
+      own = false;
+    let address = own
+      ? path.includes("[]")
+        ? addressOf(doc.Data.value, path, owner)
+        : path
+      : "";
+    if (address && emptyRef) address += ".Key";
     const r = explicit ?? rules.field(path);
     if (
       !demo &&
@@ -160,12 +303,19 @@ const sheetArt = (() => {
         table: attr ? "GlobalRoleAttrs" : "GlobalSkills",
         id: attr || value,
       };
-    } else if (!demo && project) {
+    } else if (
+      own &&
+      !demo &&
+      sheetDefinition.id === "text_module" &&
+      !path.endsWith(".Key")
+    ) {
+      if (!emptyRef && value) image = { interlude: value };
+    } else if (!demo && project && !emptyRef) {
       if (
         own ||
         [
-          1001, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013,
-          1014, 1018, 1019, 1020, 1021, 1023,
+          1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
+          1012, 1013, 1014, 1018, 1019, 1020, 1021, 1023,
         ].includes(rules.types[kind]?.resource)
       )
         image = {
@@ -224,13 +374,13 @@ const sheetArt = (() => {
     const reference =
       !demo &&
       canApply &&
-      (image?.key || image?.source || image?.action) &&
+      (image?.key || image?.source || image?.action || image?.interlude) &&
       !row
         ? JSON.stringify(image)
         : "";
     if (!own && !file && !reference && !sample) return "";
     const alt = own
-      ? fields[path].usage
+      ? spec.usage
       : index.matches(kind, value)[0]?.title || r?.name || "关联图片";
     if (attr)
       return reference || sample
@@ -356,15 +506,19 @@ const sheetArt = (() => {
     const address = toggle.dataset.artToggle;
     const field = address.replace(/\[\d+\]/g, "[]");
     const refPath = address.replace(/\.Key$/, "");
-    const rowPath = address.match(/^(.+?\[\d+\])/)?.[1];
-    const spec = fields[field];
+    const rowPath = address.match(/^(.+\[\d+\])/)?.[1];
+    const spec = pictureSpec(field);
     const row = rowPath ? read(doc.Data.value, rowPath) : undefined;
     const rowKey = (v) =>
       rowPath ? read(v, rowPath)?.[spec.rowKey] : undefined;
-    // Preserve drafts on re-render and save, but never transfer one to a different shop at this index.
+    // A delete or reorder can put a different row at the same address.
+    const previous = states.get(address);
     if (
-      !states.has(address) ||
-      (row && states.get(address).row?.[spec.rowKey] !== row[spec.rowKey])
+      !previous ||
+      (row &&
+        (previous.root === doc
+          ? previous.row !== row
+          : previous.row?.[spec.rowKey] !== row[spec.rowKey]))
     )
       states.set(address, {
         draft: "",
@@ -375,6 +529,7 @@ const sheetArt = (() => {
       });
     const state = states.get(address);
     state.row = row;
+    if (row) state.root = doc;
     const panel = document.createElement("div");
     panel.className = "art-panel";
     panel.innerHTML =
@@ -548,6 +703,7 @@ const sheetArt = (() => {
         .filter(
           (path) =>
             fields[path].fallback &&
+            read(v, path.replace(/\.Key$/, "")) !== null &&
             !Object.hasOwn(read(v, path.replace(/\.Key$/, "")) ?? {}, "Key"),
         )
         .map((path) => slot(path, rules, {}, null))

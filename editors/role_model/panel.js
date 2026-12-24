@@ -349,6 +349,15 @@ const clipRules = {
         pos++;
       });
     q("#clipDelete").onclick = () => commit(() => frames.splice(pos, 1));
+    function replaceSprite(f, sprite) {
+      Object.assign((f.AnimSprite ??= {}), sprite);
+      if (!role) {
+        f.IsInternal = false;
+        f.UseAtals = false;
+        f.ResLoadPath = null;
+        f.SpriteName = null;
+      }
+    }
     function pick(add) {
       pause();
       const picker = q("#clipPick");
@@ -375,6 +384,12 @@ const clipRules = {
       input.oninput();
       input.focus();
       picker.lastElementChild.onclick = () => (picker.hidden = true);
+      if (!add)
+        sheetArt.local(
+          picker,
+          `AnimationList[${action}].${listKey}[${pos}].AnimSprite.Key`,
+          replaceSprite,
+        );
       ok.onclick = () => {
         const fresh = sheetBook.newEntry(path, select.value, {
           owner: a,
@@ -388,13 +403,7 @@ const clipRules = {
             (a[listKey] ??= []).splice(pos, 0, fresh);
           } else {
             const f = frames[pos];
-            f.AnimSprite = { ...f.AnimSprite, ...fresh.AnimSprite };
-            if (!role) {
-              f.IsInternal = false;
-              f.UseAtals = false;
-              f.ResLoadPath = null;
-              f.SpriteName = null;
-            }
+            replaceSprite(f, fresh.AnimSprite);
             memory.delete(f);
           }
         });
@@ -515,12 +524,7 @@ const clipRules = {
         try {
           images = [];
           for (const file of files) {
-            const data = await new Promise((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(reader.result);
-              reader.onerror = reject;
-              reader.readAsDataURL(file);
-            });
+            const data = await sheetArt.imageData(file);
             const img = new Image();
             img.alt = img.title = file.name;
             img.src = data;

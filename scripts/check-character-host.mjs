@@ -94,9 +94,79 @@ try {
     path.join(repo, "reference/old_tailor_shop", png),
     path.join(mod, png),
   );
+  async function replaceLocal(page, f, panel, file, type) {
+    const local = panel.locator("[data-local-png]");
+    assert.equal(await local.count(), 1, "local PNG picker");
+    const before = load(file),
+      count = await page.evaluate(() => window.sent?.length ?? 0);
+    const buffer = readFileSync(path.join(mod, png));
+    assert.equal(await local.locator("img").isVisible(), false);
+    await local
+      .locator("input")
+      .setInputFiles({ name: "new.png", mimeType: "image/png", buffer });
+    await local.locator("img").waitFor();
+    assert.ok(
+      await local.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    await local.locator("img").evaluate((el) => el.decode());
+    assert.equal(load(file), before);
+    await local.getByText("确认换图并保存", { exact: true }).click();
+    await f
+      .locator("#status")
+      .filter({ hasText: /已换图/ })
+      .waitFor({ timeout: 5000 })
+      .catch(async (e) => {
+        throw Error(
+          (await f.locator("#status").innerText()) +
+            (await local.innerText()) +
+            e,
+        );
+      });
+    const after = load(file);
+    assert.equal(await page.evaluate(() => window.sent?.length ?? 0), count);
+    const key = after.match(/PNG_[a-f0-9]+/)?.[0];
+    assert.ok(key);
+    assert.ok(
+      load(path.join(mod, game, "../InternalConfigure.txt")).includes(key),
+    );
+    assert.deepEqual(
+      readFileSync(
+        path.join(
+          mod,
+          "Project_Depersonal/Assets/Resources/Texture/ModAssets",
+          String(type),
+          key + ".png",
+        ),
+      ),
+      buffer,
+    );
+    return { key, old: JSON.parse(before), saved: JSON.parse(after) };
+  }
   async function batch(page, f, file, role) {
     const clip = f.locator("#clip"),
       registry = path.join(mod, game, "../InternalConfigure.txt");
+    await clip.locator('[data-frame="0"]').click();
+    await clip.getByText("更换帧图片", { exact: true }).click();
+    const result = await replaceLocal(
+      page,
+      f,
+      clip.locator("#clipPick"),
+      file,
+      role ? 1018 : 1023,
+    );
+    const frame =
+      result.old.Data.value.AnimationList[0][
+        role ? "SpriteDatas" : "ExtraAnims"
+      ][0];
+    frame.AnimSprite.Key = result.key;
+    if (!role)
+      Object.assign(frame, {
+        IsInternal: false,
+        UseAtals: false,
+        ResLoadPath: null,
+        SpriteName: null,
+      });
+    assert.deepEqual(result.saved, result.old);
     const before = load(file),
       assets = load(registry);
     const open = clip.getByText("批量导入", { exact: true });
@@ -420,6 +490,7 @@ try {
     });
     await button.click();
     const art = button.locator("..").locator("..");
+    assert.equal(await art.locator("[data-local-png]").count(), 1, usage);
     await art.getByLabel("生成提示词").fill("夜景");
     await art.getByText("生成候选图", { exact: true }).click();
     await page.waitForFunction(() => window.sent?.length === 1);
@@ -444,6 +515,11 @@ try {
     });
     await toggle.click();
     const box = toggle.locator("..").locator("..");
+    assert.equal(
+      await box.locator("[data-local-png]").count(),
+      path.endsWith(".Key") ? 1 : 0,
+      path,
+    );
     const n = await page.evaluate(() => window.sent?.length ?? 0);
     const replace = n % 2 === 1;
     await box
@@ -1385,6 +1461,19 @@ try {
           "地点图标",
           "Design.value.components[0].NodeReference.Key",
         );
+        const node = f.locator(
+          '[data-art-toggle="Nodes[0].NodeReference.Key"]',
+        );
+        await node.click();
+        const swap = await replaceLocal(
+          page,
+          f,
+          node.locator("../.."),
+          file,
+          1012,
+        );
+        swap.old.Design.value.components[0].NodeReference.Key = swap.key;
+        assert.deepEqual(swap.saved, swap.old);
       }
     }
     if (id.startsWith("voice")) {
@@ -1443,6 +1532,9 @@ try {
       );
       assert.equal(await first.locator("output").innerText(), "");
       assert.equal(await first.locator("textarea").inputValue(), "清晨");
+      const swap = await replaceLocal(page, f, second, file, 1019);
+      swap.old.Module.value.Shop[1].RoleImgReference.Key = swap.key;
+      assert.deepEqual(swap.saved, swap.old);
       await checkStatic(
         page,
         f,
@@ -1724,6 +1816,22 @@ try {
         "Config.All[0].Segments[0].SpriteReference.Key",
         "幕间特写",
       );
+    if (id === "text_module") {
+      const toggle = f
+        .locator('[data-art-toggle$="Localization_Dialog.SpriteReference.Key"]')
+        .first();
+      await toggle.click();
+      const swap = await replaceLocal(
+        page,
+        f,
+        toggle.locator("../.."),
+        file,
+        1003,
+      );
+      swap.old.Data.value.Config.All[0].InterludeOptions[0].Opts[2].Localization_Dialog.SpriteReference =
+        { ReferenceType: 1003, Key: swap.key };
+      assert.deepEqual(swap.saved, swap.old);
+    }
     if (id === "common_shop") {
       await checkStatic(page, f, "RoleImgReference.Key", "店主立绘");
       await f.locator("[data-link=item]").first().waitFor();
@@ -1925,7 +2033,7 @@ try {
     .first()
     .waitFor();
   await press("选择图片");
-  await press("替换图片");
+  await press("交给 Agent 替换");
   await items.waitForFunction(() => window.sent.length === 3);
   const sent = await items.evaluate(() => window.sent);
   assert.match(
@@ -2029,6 +2137,17 @@ try {
     await items.evaluate(() => window.sent.at(-1)),
     /图片测试.*一枚顶针/,
   );
+  if (!(await prompt.isVisible())) await press("生成或替换图片");
+  const icon = at("IconPathReference.Key");
+  const swap = await replaceLocal(items, frame, icon, silver, 1004);
+  swap.old.Data.value.IconPathReference.Key = swap.key;
+  assert.deepEqual(swap.saved, swap.old);
+  await previewIn(icon);
+  assert.ok(
+    (
+      await icon.locator(".art-figure [data-image]").getAttribute("data-image")
+    ).endsWith(swap.key + ".png"),
+  );
   await items.close();
   console.log(
     "PASS item editor, ES3, effective IDs, candidate navigation, conflict",
@@ -2084,6 +2203,7 @@ try {
     1,
   );
   await click("生成或替换图片");
+  assert.equal(await f.locator("[data-local-png]").count(), 1);
   await f.getByLabel("生成提示词").fill("戴帽子");
   await click("生成候选图");
   await page.waitForFunction(() => window.sent.length === 1);

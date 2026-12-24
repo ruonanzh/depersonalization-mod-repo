@@ -5,7 +5,7 @@ import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
 import { draftScene } from "../lib/edit-room";
-import { importFrames } from "../lib/manage-mod-assets";
+import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
 import { previewImage } from "../lib/editor-image";
 import { join } from "node:path";
@@ -38,6 +38,7 @@ export default function (pi: ExtensionAPI) {
           },
         },
         draft_scene: { mode: "read", run: draftScene },
+        import_picture: { mode: "write", run: importPicture },
         import_frames: { mode: "write", run: importFrames },
         fork_scene: { mode: "write", run: forkScene },
         room_scene: {

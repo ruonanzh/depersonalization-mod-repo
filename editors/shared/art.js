@@ -507,6 +507,109 @@ const sheetArt = (() => {
     for (const [key, state] of states)
       if (!main.contains(state.panel)) states.delete(key);
   }
+  function imageData(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+  // Work on a fresh view so a cancelled or failed import cannot change the draft.
+  function local(panel, address, patch) {
+    const ref = address.slice(0, -4);
+    const rule = sheetBook.field(address.replace(/\[\d+\]/g, "[]"));
+    const type =
+      rule && sheetBook.target(rule, read(doc.Data.value, ref) ?? {})?.resource;
+    if (!type) return;
+    const box = document.createElement("div");
+    box.dataset.localPng = "";
+    box.className = "art-row";
+    box.style.width = "100%";
+    box.innerHTML =
+      '<input hidden type="file" accept=".png,image/png" aria-label="本地 PNG"><button>选择本地 PNG</button><small style="flex:0 1 auto">只换这里的图片，不影响其他地方。</small><img hidden width="80" height="80" style="object-fit:contain" alt="新图片预览"><button hidden>确认换图并保存</button><small role="status"></small>';
+    const input = box.querySelector("input"),
+      img = box.querySelector("img"),
+      [pick, apply] = box.querySelectorAll("button"),
+      status = box.lastElementChild;
+    if (sheetDefinition.id === "text_module") {
+      box.querySelector("small").textContent =
+        "这里可以保存图片引用。游戏播放幕间时会读取内置路径，可能不会显示新图。";
+    }
+    panel.prepend(box);
+    pick.onclick = () => input.click();
+    input.onchange = async () => {
+      const file = input.files[0];
+      apply.hidden = img.hidden = true;
+      status.textContent = "";
+      if (!file) return;
+      if (file.type && file.type !== "image/png")
+        return (status.textContent =
+          "直接换图需要 PNG，其他格式可以交给 AI 处理。");
+      if (file.size > 64 * 1024 * 1024)
+        return (status.textContent = "请选择不超过 64 MB 的 PNG 图片。");
+      pick.disabled = true;
+      try {
+        img.src = await imageData(file);
+        await img.decode();
+        apply.hidden = img.hidden = false;
+        if (changed) status.textContent = "确认后会先保存当前修改。";
+      } catch {
+        status.textContent = "无法读取图片，请重新选择 PNG 文件。";
+      } finally {
+        pick.disabled = false;
+      }
+    };
+    apply.onclick = async () => {
+      if (busy || !writable || showInvalidRow()) return;
+      if (changed && !(await save())) return;
+      setBusy(true);
+      try {
+        const copy = sheetDefinition.open(raw);
+        const split = ref.lastIndexOf(".");
+        const owner =
+          split < 0
+            ? copy.data.Data.value
+            : read(copy.data.Data.value, ref.slice(0, split));
+        const prop = ref.slice(split + 1);
+        const key =
+          "PNG_" +
+          Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join("");
+        const image = img.src.split(",")[1];
+        const next = { ReferenceType: type, Key: key };
+        if (patch) patch(owner, next);
+        else Object.assign((owner[prop] ??= {}), next);
+        const data = copy.encode();
+        const saved = await request("apply", {
+          action: "import_picture",
+          data,
+          baseRevision: revision,
+          params: { type, key, image },
+        });
+        if (!saved.revision || saved.data !== data) throw Error();
+        initial = raw = data;
+        revision = saved.revision;
+        parse();
+        dirty();
+        await loadReferences();
+        render();
+        notice("已换图并保存，其他引用未改变。");
+      } catch (e) {
+        const message =
+          e.code === "CONFLICT"
+            ? "文件已被修改，请重新读取后再换图。"
+            : e.code === "MOD_DIRECTORY_REQUIRED"
+              ? "请从绑定这个 Mod 的聊天打开文件后再换图。"
+              : "换图失败，请检查 PNG 文件和当前图片字段。";
+        notice(message);
+        status.textContent = message;
+      } finally {
+        setBusy(false);
+      }
+    };
+  }
   function bind(toggle, scene) {
     const address = toggle.dataset.artToggle;
     const field = address.replace(/\[\d+\]/g, "[]");
@@ -556,6 +659,18 @@ const sheetArt = (() => {
     };
     const text = panel.querySelector("textarea"),
       url = panel.querySelector("input");
+    if (!demo && !scene && writable) {
+      if (address.endsWith(".Key")) {
+        panel.querySelector("small").textContent =
+          "需要 AI 生成或加工素材时，发送到聊天，确认预览后再应用。";
+        panel.querySelector("[data-art-send=replace]").textContent =
+          "交给 Agent 替换";
+        local(panel, address);
+      } else
+        panel
+          .querySelector("small")
+          .prepend("这里使用游戏内置路径，不能直接导入 Mod 图片。");
+    }
     text.value = state.draft;
     url.value = state.source;
     function update(status) {
@@ -720,5 +835,14 @@ const sheetArt = (() => {
     if (v[field] && Object.hasOwn(v[field], "Key")) return "";
     return slot(field + ".Key", rules, {}, null);
   }
-  return { slot, mount, choice, missing, updateManual, preload };
+  return {
+    slot,
+    mount,
+    choice,
+    missing,
+    updateManual,
+    preload,
+    local,
+    imageData,
+  };
 })();

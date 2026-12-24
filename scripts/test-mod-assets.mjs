@@ -10,7 +10,7 @@ import test from "node:test";
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
-const { manageAssets, applyIdle, importFrames } = await import("../.pi/lib/manage-mod-assets.ts");
+const { manageAssets, applyIdle, importFrames, importPicture } = await import("../.pi/lib/manage-mod-assets.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 hooks.deregister();
 
@@ -27,6 +27,29 @@ async function write(root, path, bytes) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
 }
+
+test("direct PNG keeps a shared original, rejects invalid images, keys and stale edits", async t => {
+  const modRoot = await mkdtemp(join(tmpdir(), "dp-picture-"));
+  t.after(() => rm(modRoot, { recursive: true, force: true }));
+  const path = base + "/Config/Game/Item/1.txt", registry = base + "/Config/InternalConfigure.txt";
+  const previous = '{"Data":{"value":{"IconPathReference":{"ReferenceType":1004,"Key":"same"}}}}';
+  const old = '{"ResourceReferenceConfigure":{"value":{"ItemIconResUnitDaras":[{"Key":"same","Path":"Resources/Texture/shared","Ext":".png"}]}}}';
+  await write(modRoot, registry, old);
+  await write(modRoot, base + "/Texture/shared.png", "original");
+  await write(modRoot, path, previous);
+  const key = "PNG_0123456789abcdef", params = { type: 1004, key, image: cover.toString("base64") };
+  const input = { modRoot, filePath: join(modRoot,path), previous, content:previous.replace("same",key), params };
+  for(const patch of [{image:"bad"},{key:"../bad"},{type:1}])
+    await assert.rejects(importPicture({...input,params:{...params,...patch}}));
+  await assert.rejects(importPicture({...input,previous:previous+" "}),/PROJECT_CHANGED/);
+  assert.equal(await readFile(join(modRoot,registry),"utf8"),old);
+  assert.equal(await importPicture(input),input.content);
+  assert.equal(await readFile(input.filePath,"utf8"),input.content);
+  const list=JSON.parse(await readFile(join(modRoot,registry),"utf8")).ResourceReferenceConfigure.value.ItemIconResUnitDaras;
+  assert.deepEqual(list.map(r=>r.Key),["same",key]);
+  assert.equal(await readFile(join(modRoot,base,"Texture/shared.png"),"utf8"),"original");
+  assert.deepEqual(await readFile(join(modRoot,base,"Texture/ModAssets/1004",key+".png")),cover);
+});
 
 test("frame imports roll back files and registry on a stale animation, never follow arbitrary paths", async t => {
   const modRoot = await mkdtemp(join(tmpdir(), "dp-frames-"));

@@ -325,7 +325,29 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   return { frames, durations, loop: timing.loop !== false };
 }
 
-async function writeFrames(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {
+async function checkImagePaths(modRoot: string, path: string, type: number) {
+  const dir = "Assets/Resources/Texture/ModAssets/" + type;
+  await projectTree(modRoot, undefined, p => [path, registryFile, dir].some(t => t === p || t.startsWith(p + "/")));
+}
+
+export async function importPicture({ modRoot, filePath, previous, content, params }: {
+  modRoot: string; filePath: string; previous: string; content: string;
+  params: { type: number; key: string; image: string };
+}) {
+  const { type, key, image } = params;
+  const root = join(modRoot, PROJECT_NAME);
+  const path = relative(await realpath(root), await realpath(filePath)).split(sep).join("/");
+  if (!path.startsWith(configDir + "/") || !path.endsWith(".txt") || path === registryFile ||
+      !textureTypes.includes(type) || typeof key !== "string" || !/^PNG_[a-f0-9]{16}$/.test(key) ||
+      !content.includes('"' + key + '"') || typeof image !== "string") throw Error("INVALID_PICTURE");
+  const bytes = Buffer.from(image, "base64");
+  pngInfo(bytes);
+  await checkImagePaths(modRoot, path, type);
+  await writePictures(root, type, [key], [bytes], [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(content) }]);
+  return content;
+}
+
+async function writePictures(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {
   const file = join(root, registryFile), previous = await optionalBytes(file);
   const registration = addRegistration(readRegistry(previous), type, keys[0], keys.slice(1));
   const images = frames.map((bytes, i) => ({
@@ -347,8 +369,7 @@ export async function importFrames({ modRoot, filePath, previous, content, param
       !Array.isArray(images) || !images.length) throw Error("INVALID_ANIMATION");
   const role = folder[1].toLowerCase() === "rolemodel";
   const type = role ? 1018 : 1023, field = role ? "SpriteDatas" : "ExtraAnims";
-  const dir = "Assets/Resources/Texture/ModAssets/" + type;
-  await projectTree(modRoot, undefined, p => [path, registryFile, dir].some(t => t === p || t.startsWith(p + "/")));
+  await checkImagePaths(modRoot, path, type);
   const doc = es3Document(previous, true), wrapper = doc.data.Data;
   const value = wrapper.value, clips = value.AnimationList, clip = clips?.[action];
   const old = clip?.[field] ?? [];
@@ -370,7 +391,7 @@ export async function importFrames({ modRoot, filePath, previous, content, param
   next[action] = doc.revise(clip, { [field]: mode === "append" ? old.concat(added) : added });
   const updated = doc.revise(value, { AnimationList: doc.reviseArray(clips, next) });
   const data = doc.encode(doc.revise(doc.data, { Data: doc.revise(wrapper, { value: updated }) }));
-  await writeFrames(root, type, keys, frames, [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(data) }]);
+  await writePictures(root, type, keys, frames, [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(data) }]);
   return data;
 }
 
@@ -406,7 +427,7 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
       }
       return model.write(copied);
     });
-    await writeFrames(root, 1018, keys, frames, plan.writes, signal);
+    await writePictures(root, 1018, keys, frames, plan.writes, signal);
     return { roleId, modelName: plan.modelName, copied: plan.copied, frameCount: frames.length };
   } finally {
     await rmdir(lock);

@@ -5336,6 +5336,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -5380,6 +5381,20 @@ function label(row     ) {
     if (typeof text === "string" && text) return text;
   }
   return "";
+}
+function inheritedSceneBranches(data     ) {
+  const rows = data.Room?.value?.ArtBranchConfig ?? [];
+  const design = data.Design?.value?.components?.find?.(
+    (c     ) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
+  );
+  const ids = new Set        ();
+  design?.Branchs?.forEach?.((v     , i        ) => {
+    if (v?._ES3Ref) ids.add(i);
+  });
+  for (const b of design?.BranchDatas ?? [])
+    if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
+  for (const b of rows) ids.delete(b?.BranchId);
+  return ids;
 }
 class ModIndex {
   rows          = [];
@@ -5483,12 +5498,20 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
+          ? { doors: room.DoorKeys }
+          : {}),
         ...(table.toUpperCase() === "ZHANDOUCHANGJING"
           ? { battleRoom: true }
           : {}),
         ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
           ? {
-              scenes: room.ArtBranchConfig.map((b     ) => ({
+              scenes: [
+                ...room.ArtBranchConfig,
+                ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
+                  BranchId,
+                })),
+              ].map((b     ) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
@@ -5698,6 +5721,22 @@ function sceneObjects(data, branch) {
   }
   return objects;
 }
+function moveSceneGuide(layer, dx, dy) {
+  if (layer.station) {
+    layer.station.Pos.x += dx;
+    layer.station.Pos.y += dy;
+    return;
+  }
+  const { position, ancestors } = layer.object;
+  const p = positionInParent(
+    { ...position, x: position.x + dx, y: position.y + dy },
+    ancestors,
+  );
+  if (!p) throw Error("上级物件的比例为零或位置不完整，无法移动。");
+  const offset = layer.component.offset ?? layer.component.center;
+  offset.x += p.x;
+  offset.y += p.y;
+}
 function sceneOverlays(objects, walkMask) {
   const layers = [],
     units = new Map();
@@ -5743,6 +5782,29 @@ function sceneOverlays(objects, walkMask) {
     const boxes = new Map();
     for (const c of parts) {
       const type = c.__type?.split(",")[0];
+      // GetDataPos adds a world-space offset without applying rotation or scale.
+      for (const [i, station] of [
+        c.PosData,
+        ...(c.InteractivePosDatas ?? []),
+      ].entries()) {
+        const p = station?.Pos;
+        if (!p || (!p.x && !p.y && !p.z)) continue;
+        add(
+          "互动站位",
+          (c.NodeName?.InputText || c.SelfKey || c.Key || node.name) +
+            " · " +
+            (i || "主站位"),
+          {
+            component: c,
+            station,
+            number: i,
+            owner: object,
+            componentIndex: parts.indexOf(c),
+            x: p.x + (station.IsWorld ? 0 : position.x),
+            y: p.y + (station.IsWorld ? 0 : position.y),
+          },
+        );
+      }
       if (type === "UnityEngine.Rendering.Universal.Light2D") {
         const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
         const end = point(radius, 0);
@@ -5801,7 +5863,10 @@ function sceneOverlays(objects, walkMask) {
         const event = owner?.parts.find((p) => p.EventData);
         const name =
           group === "互动范围"
-            ? event?.NodeName?.InputText || event?.Key || owner.node.name
+            ? event?.NodeName?.InputText ||
+              event?.SelfKey ||
+              event?.Key ||
+              owner.node.name
             : node.name;
         add(group, name, {
           component: c,
@@ -5860,7 +5925,8 @@ function sceneRelations(selected, layers) {
       (owner === other || bound(owner, other) || bound(other, owner));
     if (
       !direct &&
-      (l.group === "辅助框" ||
+      (l.station ||
+        l.group === "辅助框" ||
         l.group === "互动范围" ||
         selected.group === "辅助框" ||
         category(l) === category(anchor))

@@ -300,6 +300,47 @@ function mountScene(el, room, view) {
       ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
       ctx.restore();
     }
+    if (!hidden.has("寻路网格"))
+      for (const g of scene.walkGrids ?? []) {
+        if (!g.aligned) continue;
+        const left = tx + (g.x - g.width / 2) * scale,
+          top = ty - (g.y + g.height / 2) * scale;
+        const width = g.width * scale,
+          height = g.height * scale,
+          step = g.step * scale;
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,.5)";
+        ctx.strokeRect(left, top, width, height);
+        if (
+          step >= 4 &&
+          Number.isFinite(left + top + width + height) &&
+          Math.max(width, height) / step < 10000
+        ) {
+          ctx.beginPath();
+          for (
+            let x = left + step;
+            x < left + width && x < w && x > left;
+            x += step
+          ) {
+            if (x >= 0) {
+              ctx.moveTo(x, top);
+              ctx.lineTo(x, top + height);
+            }
+          }
+          for (
+            let y = top + step;
+            y < top + height && y < h && y > top;
+            y += step
+          ) {
+            if (y >= 0) {
+              ctx.moveTo(left, y);
+              ctx.lineTo(left + width, y);
+            }
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     for (const l of shown) {
       if (l.component || l.points || l.side) {
         drawSceneGuide(ctx, l, scale, tx, ty, l === selected);
@@ -444,12 +485,20 @@ function mountScene(el, room, view) {
     if (
       writable &&
       selected?.object?.parent &&
-      !selected.points &&
+      (!selected.points ||
+        selected.component?.offset ||
+        selected.component?.center) &&
       pick(e)?.id === selected.id
     ) {
       drag.object = selected.object;
+      if (selected.station || selected.points) drag.guide = selected;
       drag.layers = layers
-        .filter((l) => l.object === drag.object)
+        .filter((l) =>
+          drag.guide
+            ? l === drag.guide ||
+              (drag.guide.points && l.component === drag.guide.component)
+            : l.object === drag.object && !l.station?.IsWorld,
+        )
         .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
     }
   };
@@ -482,6 +531,14 @@ function mountScene(el, room, view) {
     const last = drag;
     drag = null;
     if (last.object && !click) {
+      if (last.guide)
+        return edit(() =>
+          moveSceneGuide(
+            last.guide,
+            (e.clientX - last.x) / scale,
+            (last.y - e.clientY) / scale,
+          ),
+        );
       const o = last.object;
       edit(() =>
         moveSceneObject(
@@ -619,7 +676,14 @@ function mountScene(el, room, view) {
         layers.push(l);
       }
       if (!keep)
-        for (const group of ["灯光", "辅助框", "禁行区域", "互动范围"])
+        for (const group of [
+          "灯光",
+          "辅助框",
+          "禁行区域",
+          "互动范围",
+          "互动站位",
+          "寻路网格",
+        ])
           hidden.add(group);
       battle();
       const next =
@@ -642,7 +706,10 @@ function mountScene(el, room, view) {
       if (!keep && layers.some((l) => visible(l) && l.group !== "交互点"))
         hidden.add("交互点");
       status = layers.length ? "" : "这个分支没有可显示的对象";
-      for (const group of new Set(layers.map((l) => l.group))) {
+      for (const group of new Set([
+        ...layers.map((l) => l.group),
+        ...(result.walkGrids?.some((g) => g.aligned) ? ["寻路网格"] : []),
+      ])) {
         const label = document.createElement("label");
         label.innerHTML = '<input checked type="checkbox">' + esc(group);
         label.firstChild.checked = !hidden.has(group);
@@ -664,7 +731,9 @@ function mountScene(el, room, view) {
         ? "找不到布景 " + result.scene
         : result.scene
           ? result.origin + " · " + result.scene
-          : "当前房间";
+          : model.scene.SceneTemplate
+            ? "当前场景模板"
+            : "当前房间";
       const note =
         (result.offline ? " · 仅使用本地素材" : "") +
         (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");

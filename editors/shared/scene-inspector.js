@@ -4,6 +4,19 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
   ctx.save();
   ctx.lineWidth = selected ? 3 : 1.5;
   ctx.strokeStyle = selected ? "#ffcf49" : "white";
+  if (l.station) {
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, 2 * Math.PI);
+    ctx.fillStyle = "#ffd265";
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#422900";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(l.number || "主", x, y + 4);
+    ctx.restore();
+    return;
+  }
   if (l.points?.length) {
     ctx.beginPath();
     for (const [px, py] of l.points) ctx.lineTo(tx + px * s, ty - py * s);
@@ -20,6 +33,8 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
       l.enabled === false
     )
       ctx.setLineDash([5, 4]);
+    if (l.component?.enabled === false || l.enabled === false)
+      ctx.globalAlpha = 0.4;
     ctx.fillStyle = color + (selected ? "66" : "35");
     ctx.fill();
     ctx.strokeStyle = color;
@@ -398,9 +413,16 @@ function sceneInspector(
     note(
       "当前布景 · " + scene.scene + "（" + (scene.origin || "未找到") + "）",
     );
-    if (l)
-      link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
+    const inherited = !room.ArtBranchConfig?.find((b) => b.BranchId === branch)
+      ?.BranchSceneKey;
+    if (inherited) note("这个分支沿用第一份布景。");
     if (scene.missingScene) return;
+    note(
+      scene.templateFile
+        ? "房间里只能查看共用布景。打开后修改，所有使用它的房间都会变化。"
+        : "共用布景来自游戏资源。请先复制到当前 Mod 再修改。",
+    );
+    link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
     const name = input("副本名称", scene.scene + "_副本");
     note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
     button("复制并切换当前分支", async () => {
@@ -626,13 +648,38 @@ function sceneInspector(
         }
       }
     }
-    if (data.PathFindScript)
-      note("保留已有寻路数据。改动边界后请在游戏中检查能否通行。");
+    if (scene.walkGrids?.length) {
+      title("寻路网格 · " + scene.walkSource);
+      for (const g of scene.walkGrids) {
+        note(
+          "宽 " +
+            Number(g.width.toFixed(3)) +
+            "，高 " +
+            Number(g.height.toFixed(3)) +
+            "，每格 " +
+            Number(g.step.toFixed(4)) +
+            "。" +
+            (g.mask
+              ? "检测第 " +
+                Array.from({ length: 32 }, (_, i) => i)
+                  .filter((i) => g.mask & (1 << i))
+                  .join("、") +
+                " 层的障碍。"
+              : "未启用二维障碍检测。"),
+        );
+        if (!g.aligned) note("该网格有特殊旋转或缩放，仅显示参数。");
+      }
+      note(
+        "网格只显示检测范围和格子大小。修改红色禁行区域并保存后，请停止试玩，再重新试玩检查路线。",
+      );
+    } else if (data.PathFindScript)
+      note("无法读取网格设置，保存时保留原数据。");
     return;
   }
   title(l.name);
   const category = (layer) =>
     ({
+      互动站位: "互动站位",
       互动范围: "互动检测范围",
       交互点: "互动与事件",
       禁行区域: "禁行区域",
@@ -671,7 +718,7 @@ function sceneInspector(
   const nearby = relations.filter((r) => r.nearby);
   if (nearby.length) {
     const section = element("details");
-    section.open = !l.points && l.group !== "交互点";
+    section.open = !l.points && !l.station && l.group !== "交互点";
     element("summary", "附近对象 · " + nearby.length, section);
     const links = element("div", "", section);
     links.className = "scene-links";
@@ -708,11 +755,13 @@ function sceneInspector(
       );
     }
   }
-  if (l.group === "互动范围")
+  if (l.component?.enabled === false || l.enabled === false)
+    note("这个范围已停用。");
+  else if (l.group === "互动范围")
     note("蓝色虚线框用于检测附近的角色。能否互动还取决于距离和事件条件。");
-  if (l.group === "禁行区域")
+  else if (l.group === "禁行区域")
     note(
-      "红色区域参与行走计算，可能影响手动移动和自动寻路。实际路线请在游戏中确认。",
+      "红色区域参与行走计算，可能影响手动移动和自动寻路。保存后请停止并重新试玩，检查实际路线。",
     );
   if (l.group === "辅助框")
     note("保留原文件中的框。它不能单独说明角色能否通行。");
@@ -721,6 +770,36 @@ function sceneInspector(
     return;
   }
   const { node, transform: t, parts } = object;
+  if (l.station) {
+    const s = l.station;
+    note(
+      s.IsWorld
+        ? "黄点是角色互动时的固定站位。移动物件后它会留在原地。"
+        : "黄点是角色互动时的站位。移动物件时，黄点会跟着移动。",
+    );
+    note("拖动黄点可调整站位。三个数都为零时，游戏会跳过这个站位。");
+    for (const [axis, key] of [
+      ["水平", "x"],
+      ["垂直", "y"],
+      ["前后", "z"],
+    ])
+      field("站位" + axis + (s.IsWorld ? "坐标" : "偏移"), s.Pos, key);
+    button(s.IsWorld ? "改为跟随物件" : "固定在这里", () =>
+      edit(() => {
+        for (const k of ["x", "y", "z"])
+          if (k in s.Pos)
+            s.Pos[k] += (s.IsWorld ? -1 : 1) * (object.position[k] ?? 0);
+        s.IsWorld = !s.IsWorld;
+      }),
+    );
+    button("删除站位", () =>
+      edit(() => {
+        if (l.number) l.component.InteractivePosDatas.splice(l.number - 1, 1);
+        else Object.assign(s.Pos, { x: 0, y: 0, z: 0 });
+      }),
+    );
+    return;
+  }
   if (object.slots.length > 1)
     note(
       "这个站位同时用于 " +
@@ -829,7 +908,7 @@ function sceneInspector(
             );
         });
       }
-      note("偏移只移动范围，物件位置保持不变。");
+      note("选中后拖动边线可移动范围。物件位置保持不变。");
     }
     return;
   }
@@ -903,11 +982,121 @@ function sceneInspector(
       };
     }
   }
-  for (const c of parts.filter((c) => c.EventData)) {
+  function suggest(label, row, key, options) {
+    const control = field(label, row, key, { set: (v) => (row[key] = v) });
+    if (!control || !options.length) return;
+    const list = element("datalist");
+    list.id = "scene-options-" + panel.querySelectorAll("datalist").length;
+    control.setAttribute("list", list.id);
+    for (const [key, text] of options) list.append(new Option(text, key));
+  }
+  for (const c of parts.filter(
+    (c) => c.EventData || c.__type?.startsWith("MOD_Data_MultipleAreaNode,"),
+  )) {
+    if (Array.isArray(c.InteractivePosDatas) || c.PosData) {
+      title("互动站位");
+      note("角色会从可用站位中选择停靠点。点击上方站位可在画布中调整。");
+      button("添加站位", () =>
+        edit(() => {
+          const spots = (c.InteractivePosDatas ??= []);
+          let x = 0.5;
+          while (spots.some((s) => s?.Pos?.x === x && !s.IsWorld && !s.Pos.y))
+            x += 0.5;
+          spots.push({ IsWorld: false, Pos: { x, y: 0, z: 0 } });
+        }),
+      );
+    }
+    if (c.SelfKey)
+      note("这扇门叫「" + c.SelfKey + "」。目标门决定穿过后从哪里出来。");
     field("交互名称", c.NodeName, "InputText");
     field("默认关门", c, "IsDefaultClose");
-    field("目标门", c, "TargetKey");
-    field("关联人物", c, "BindNpc");
+    if ("TargetKey" in c) {
+      const rooms = (project?.rows ?? []).filter(
+        (r) =>
+          r.table === "Room" &&
+          r.doors?.length &&
+          (!room?.ModuleKey || r.module === room.ModuleKey),
+      );
+      suggest(
+        "目标门",
+        c,
+        "TargetKey",
+        rooms.flatMap((r) =>
+          r.doors
+            .filter((k) => k && k !== c.SelfKey)
+            .map((k) => [k, r.name || r.key]),
+        ),
+      );
+      const target = rooms.find((r) => r.doors.includes(c.TargetKey));
+      if (target && target.key !== room?.RoomKey)
+        link("打开目标房间 · " + target.key, target.file, "room", target.key);
+      field("门按钮名称", c.Localization_ButtonName, "InputText");
+      field("门按钮说明", c.Localization_ButtonDes, "InputText");
+      for (const [key, name] of [
+        ["ConfigChecks", "开门条件"],
+        ["ConfigFailOpts", "开门失败时"],
+        ["ConfigBeforeOpts", "穿过门前"],
+        ["ConfigAfterOpts", "穿过门后"],
+      ])
+        if (c[key]?.length) {
+          title(name);
+          events(c[key]);
+        }
+    }
+    field("作为出生点", c, "IsBornNode");
+    if ("BindNpc" in c)
+      suggest(
+        "关联人物",
+        c,
+        "BindNpc",
+        objects.flatMap((o) =>
+          o.parts
+            .filter(
+              (p) =>
+                p.__type?.startsWith("MOD_Data_Npc,") && (p.RoleKey || p.Key),
+            )
+            .map((p) => [
+              p.RoleKey || p.Key,
+              p.NodeName?.InputText || o.node.name,
+            ]),
+        ),
+      );
+    if (c.__type?.startsWith("MOD_Data_MultipleAreaNode,")) {
+      title("多人区域事件");
+      events(c.Checks);
+      events(c.Check);
+      events(c.Opts);
+    }
+    for (const [i, tr] of (c.EventData?.Triggers ?? []).entries()) {
+      if (!tr) continue;
+      title("区域与事件 · " + (i + 1));
+      const select = element("select");
+      select.setAttribute("aria-label", "触发时机");
+      select.disabled = !writable;
+      const names = {
+        0: "无",
+        1: "节点创建时",
+        4: "远离时",
+        8: "靠近时",
+        10: "事件记录改变时",
+        11: "离开检测范围时",
+        12: "节点激活时",
+        13: "进入房间时",
+        14: "分支激活时",
+        15: "使用物品时",
+        20: "离开房间时",
+      };
+      if (!(tr.Type in names)) select.add(new Option("保留原设置", tr.Type));
+      for (const [key, name] of Object.entries(names))
+        select.add(new Option(name, key));
+      select.value = tr.Type;
+      select.onchange = () => edit(() => (tr.Type = Number(select.value)));
+      if ([4, 8].includes(tr.Type))
+        field("触发距离", tr, "Distance", { min: 0 });
+      field("持续触发", tr, "IsContinued");
+      if (tr.IsContinued)
+        field("触发间隔（秒）", tr, "TriggerInterval", { min: 0 });
+    }
     for (const tag of c.EventData?.Tags?.Tags ?? []) {
       field("操作名称", tag.Config?.Localization_ButtonName, "InputText");
       field("操作说明", tag.Config?.Localization_ButtonDes, "InputText");

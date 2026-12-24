@@ -11,6 +11,7 @@ import { recordedGame } from "./native-runtime";
 import { applyWrites } from "./copy-room";
 import { findRecord } from "../../tools/project-room-preview";
 import { shippedConfigs } from "../../tools/shipped-configs";
+import { inheritedSceneBranches } from "./mod-index.ts";
 import { branchScene } from "../../tools/room-layout";
 
 export async function forkScene({
@@ -46,7 +47,12 @@ export async function forkScene({
     v = doc.data.Room.value,
     rows = v.ArtBranchConfig;
   const key = branchScene(rows, branch);
-  if (!key || key === name || !rows.some((b: any) => b.BranchId === branch))
+  const implicit = inheritedSceneBranches(doc.data);
+  if (
+    !key ||
+    key === name ||
+    !(implicit.has(branch) || rows.some((b: any) => b.BranchId === branch))
+  )
     throw Error("INVALID_BRANCH");
   const folder = join(root, "Game/SceneTemplate");
   await projectTree(modRoot, undefined, (p) =>
@@ -95,6 +101,9 @@ export async function forkScene({
         ? doc.revise(b, { BranchSceneKey: key })
         : b,
   );
+  for (const id of implicit)
+    if (id === branch || rows[0].BranchId === branch)
+      next.push({ BranchId: id, BranchSceneKey: id === branch ? name : key });
   const contentOut = doc.encode(
     doc.revise(doc.data, {
       Room: doc.revise(doc.data.Room, {

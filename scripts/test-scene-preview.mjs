@@ -177,6 +177,11 @@ test("tailor template projects read-only walking boundaries alongside named room
     branch: 0,
   });
   assert.equal(result.walkMask, 64);
+  assert.equal(result.walkSource, "场景模板");
+  assert.equal(result.walkGrids[0].width, 4.375);
+  assert.equal(result.walkGrids[0].mask, 64);
+  assert.ok(result.walkGrids[0].step > 0);
+  assert.ok(result.templateFile.endsWith("TailorWorkroom.txt"));
   assert.ok(
     result.layers.some((l) => l.name === "翻找针线篮" && l.group === "交互点"),
   );

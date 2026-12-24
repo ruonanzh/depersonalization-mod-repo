@@ -21,6 +21,7 @@ function walkLayers(encoded: unknown) {
   if (typeof encoded !== "string") return;
   const zip = Buffer.from(encoded, "base64");
   let mask = 0;
+  const grids = [];
   try {
     for (
       let p = 0;
@@ -40,12 +41,41 @@ function walkLayers(encoded: unknown) {
               ? bytes
               : null;
         if (!json) return;
-        const c = JSON.parse(json.toString()).collision;
-        if (c?.use2D && c.collisionCheck) mask |= c.mask?.value;
+        const {
+          collision: c,
+          unclampedSize: size,
+          center,
+          nodeSize: step,
+          rotation,
+          aspectRatio,
+          isometricAngle,
+        } = JSON.parse(json.toString());
+        const active = c?.use2D && c.collisionCheck ? c.mask?.value : 0;
+        mask |= active;
+        if (
+          [size?.x, size?.y, step].every((n) => Number.isFinite(n) && n > 0) &&
+          Number.isFinite(center?.x) &&
+          Number.isFinite(center.y)
+        ) {
+          grids.push({
+            width: size.x,
+            height: size.y,
+            x: center.x,
+            y: center.y,
+            step,
+            mask: active,
+            aligned:
+              rotation?.x === -90 &&
+              rotation.y === 270 &&
+              rotation.z === 90 &&
+              !isometricAngle &&
+              aspectRatio === 1,
+          });
+        }
       }
       p = end;
     }
-    return mask;
+    return { mask, grids };
   } catch {
     return;
   }
@@ -98,7 +128,13 @@ export async function editorScene({
         )
           sceneFile = match.file;
         origin =
-          dir === root ? "当前 Mod" : dir === assets ? "游戏本体" : "DLC";
+          dir === root
+            ? "当前 Mod"
+            : dir === assets
+              ? "游戏本体"
+              : dir.split(sep).includes("MDJX")
+                ? "MDJX"
+                : "DLC";
         break;
       }
     }
@@ -229,13 +265,17 @@ export async function editorScene({
     ...structure.interactions.filter((n) => n.active && n.position),
   ]) {
     if (npcIds.has(n)) continue;
+    const unit = n.path.reduce(
+      (item: any, key: string | number) => item?.[key],
+      data,
+    );
     layers.push({
       id: layers.length,
       trail: objectTrail(n),
       name:
         n.roleKey ||
-        n.path.reduce((item: any, key: string | number) => item?.[key], data)
-          ?.NodeName?.InputText ||
+        unit?.NodeName?.InputText ||
+        unit?.SelfKey ||
         n.key ||
         n.node.split("/").at(-1),
       group: npcs.includes(n) ? "人物" : "交互点",
@@ -246,13 +286,18 @@ export async function editorScene({
       alpha: 1,
     });
   }
-  const walkMask = walkLayers(
+  const walk = walkLayers(
     data.PathFindScript?.value ?? shared?.PathFindScript?.value,
   );
+  const walkMask = walk?.mask;
   // Only pass geometry for linked templates. Their ES3 objects belong to another file.
-  if (shared && !data.PathFind?.value) {
+  if (shared) {
     for (const layer of sceneOverlays(sceneObjects(shared, branch), walkMask)) {
-      if (layer.group !== "禁行区域") continue;
+      if (
+        layer.group !== "灯光" &&
+        (layer.group !== "禁行区域" || data.PathFind?.value)
+      )
+        continue;
       const { name, x, y, group, points } = layer;
       layers.push({
         id: layers.length,
@@ -261,6 +306,14 @@ export async function editorScene({
         y,
         group,
         points,
+        ...(layer.group === "灯光"
+          ? {
+              component: {},
+              radius: layer.radius,
+              color: layer.color,
+              intensity: layer.intensity,
+            }
+          : {}),
         templateBoundary: true,
         enabled: layer.component.enabled !== false,
         alpha: 1,
@@ -271,6 +324,12 @@ export async function editorScene({
   return {
     scene,
     walkMask,
+    walkGrids: walk?.grids ?? [],
+    walkSource: walk
+      ? template || data.PathFindScript?.value == null
+        ? "场景模板"
+        : "当前房间"
+      : undefined,
     templateFile:
       sceneFile && origin === "当前 Mod"
         ? "Project_Depersonal/Assets/Resources/Config/" +

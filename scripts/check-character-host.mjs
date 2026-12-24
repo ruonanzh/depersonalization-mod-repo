@@ -1104,6 +1104,8 @@ try {
     const copy = await openEditor(tool, file);
     const frame = copy.frameLocator("iframe");
     await frame.getByLabel("场景分支").selectOption("1");
+    await frame.getByRole("button", { name: /打开共用布景/ }).click();
+    await copy.waitForFunction(() => window.opened?.endsWith("Missing.txt"));
     await frame.getByLabel("副本名称").fill("Independent");
     await frame.getByText("复制并切换当前分支", { exact: true }).click();
     await frame
@@ -1136,7 +1138,12 @@ try {
         {
           __type: "MOD_Data_Node,Assembly-CSharp",
           NodeName: { InputText: "翻找针线篮" },
-          EventData: {},
+          InteractivePosDatas: [
+            { IsWorld: false, Pos: { x: 0.25, y: 0, z: 0 } },
+          ],
+          EventData: {
+            Triggers: [{ Type: 8, Distance: 2, IsContinued: false }],
+          },
         },
         box,
       ],
@@ -1203,6 +1210,26 @@ try {
     const savedScene = JSON.parse(load(file));
     overlap.Design.value.children[1].components[2].size.x = 2;
     assert.deepEqual(savedScene, overlap);
+    await option("互动站位").check();
+    await work
+      .locator(".tree button")
+      .filter({ hasText: "翻找针线篮 · 1" })
+      .click({ timeout: 4000 });
+    const spot = panel.getByLabel("站位水平偏移", { exact: true });
+    await spot.fill("0.4");
+    await spot.press("Enter");
+    await panel
+      .getByRole("button", { name: /互动与事件/ })
+      .first()
+      .click();
+    await panel.getByLabel("触发时机").selectOption("4");
+    await panel.getByLabel("触发距离").waitFor();
+    await work.locator("#save").click();
+    await work.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    const target = overlap.Design.value.children[1].components[1];
+    target.InteractivePosDatas[0].Pos.x = 0.4;
+    target.EventData.Triggers[0].Type = 4;
+    assert.deepEqual(JSON.parse(load(file)), overlap);
     await option("互动范围").uncheck();
     await option("互动范围").check();
     await testPage.close();

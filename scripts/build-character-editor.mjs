@@ -8,7 +8,7 @@ import {
 } from "../tools/room-layout.ts";
 import {
   sceneObjects,
-  sceneOverlays,
+  moveSceneGuide, sceneOverlays,
   sceneRelations,
   moveSceneObject,
 } from "../tools/scene-objects.mjs";
@@ -107,7 +107,7 @@ for (const [id, snapshot] of [
         positionInParent,
         designBranches,
         sceneObjects,
-        sceneOverlays,
+        moveSceneGuide, sceneOverlays,
         sceneRelations,
         moveSceneObject,
       ].map(String),

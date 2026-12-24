@@ -99,6 +99,22 @@ export function moveSceneObject(object, x, y) {
   for (const target of [object.transform, ...object.links])
     if (target.localPosition) Object.assign(target.localPosition, local);
 }
+export function moveSceneGuide(layer, dx, dy) {
+  if (layer.station) {
+    layer.station.Pos.x += dx;
+    layer.station.Pos.y += dy;
+    return;
+  }
+  const { position, ancestors } = layer.object;
+  const p = positionInParent(
+    { ...position, x: position.x + dx, y: position.y + dy },
+    ancestors,
+  );
+  if (!p) throw Error("上级物件的比例为零或位置不完整，无法移动。");
+  const offset = layer.component.offset ?? layer.component.center;
+  offset.x += p.x;
+  offset.y += p.y;
+}
 export function sceneOverlays(objects, walkMask) {
   const layers = [],
     units = new Map();
@@ -144,6 +160,29 @@ export function sceneOverlays(objects, walkMask) {
     const boxes = new Map();
     for (const c of parts) {
       const type = c.__type?.split(",")[0];
+      // GetDataPos adds a world-space offset without applying rotation or scale.
+      for (const [i, station] of [
+        c.PosData,
+        ...(c.InteractivePosDatas ?? []),
+      ].entries()) {
+        const p = station?.Pos;
+        if (!p || (!p.x && !p.y && !p.z)) continue;
+        add(
+          "互动站位",
+          (c.NodeName?.InputText || c.SelfKey || c.Key || node.name) +
+            " · " +
+            (i || "主站位"),
+          {
+            component: c,
+            station,
+            number: i,
+            owner: object,
+            componentIndex: parts.indexOf(c),
+            x: p.x + (station.IsWorld ? 0 : position.x),
+            y: p.y + (station.IsWorld ? 0 : position.y),
+          },
+        );
+      }
       if (type === "UnityEngine.Rendering.Universal.Light2D") {
         const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
         const end = point(radius, 0);
@@ -202,7 +241,10 @@ export function sceneOverlays(objects, walkMask) {
         const event = owner?.parts.find((p) => p.EventData);
         const name =
           group === "互动范围"
-            ? event?.NodeName?.InputText || event?.Key || owner.node.name
+            ? event?.NodeName?.InputText ||
+              event?.SelfKey ||
+              event?.Key ||
+              owner.node.name
             : node.name;
         add(group, name, {
           component: c,
@@ -263,7 +305,8 @@ export function sceneRelations(selected, layers) {
       (owner === other || bound(owner, other) || bound(other, owner));
     if (
       !direct &&
-      (l.group === "辅助框" ||
+      (l.station ||
+        l.group === "辅助框" ||
         l.group === "互动范围" ||
         selected.group === "辅助框" ||
         category(l) === category(anchor))

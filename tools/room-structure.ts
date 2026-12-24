@@ -60,7 +60,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           mapNodes.push({ ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
             coordinates: c.UseCustomPoint === true ? c.TarUIPos : undefined });
         const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];
-        if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || tags.length || triggers.length)
+        if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || type === "MOD_Data_MultipleAreaNode" || tags.length || triggers.length)
           interactions.push({ ...component, key: c.Key, bindNpc: c.BindNpc, isBornNode: c.IsBornNode,
             titles: tags.map(tag => tag?.TipTitle || tag?.Config?.Localization_ButtonName?.InputText).filter(Boolean),
             tagCount: tags.length, triggerCount: triggers.length });

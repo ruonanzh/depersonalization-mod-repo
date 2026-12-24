@@ -5336,6 +5336,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -5380,6 +5381,20 @@ function label(row     ) {
     if (typeof text === "string" && text) return text;
   }
   return "";
+}
+function inheritedSceneBranches(data     ) {
+  const rows = data.Room?.value?.ArtBranchConfig ?? [];
+  const design = data.Design?.value?.components?.find?.(
+    (c     ) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
+  );
+  const ids = new Set        ();
+  design?.Branchs?.forEach?.((v     , i        ) => {
+    if (v?._ES3Ref) ids.add(i);
+  });
+  for (const b of design?.BranchDatas ?? [])
+    if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
+  for (const b of rows) ids.delete(b?.BranchId);
+  return ids;
 }
 class ModIndex {
   rows          = [];
@@ -5483,12 +5498,20 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
+          ? { doors: room.DoorKeys }
+          : {}),
         ...(table.toUpperCase() === "ZHANDOUCHANGJING"
           ? { battleRoom: true }
           : {}),
         ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
           ? {
-              scenes: room.ArtBranchConfig.map((b     ) => ({
+              scenes: [
+                ...room.ArtBranchConfig,
+                ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
+                  BranchId,
+                })),
+              ].map((b     ) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,

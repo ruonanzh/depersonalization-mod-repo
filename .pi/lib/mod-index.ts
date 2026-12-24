@@ -21,6 +21,7 @@ type Entry = {
   icon?: { type: number; key: string };
   module?: string;
   battleRoom?: boolean;
+  doors?: string[];
   scenes?: { branch: number; key: string }[];
 };
 export const configRoot = "Project_Depersonal/Assets/Resources/Config/";
@@ -67,6 +68,20 @@ function label(row: Row) {
     if (typeof text === "string" && text) return text;
   }
   return "";
+}
+export function inheritedSceneBranches(data: Row) {
+  const rows = data.Room?.value?.ArtBranchConfig ?? [];
+  const design = data.Design?.value?.components?.find?.(
+    (c: Row) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
+  );
+  const ids = new Set<number>();
+  design?.Branchs?.forEach?.((v: Row, i: number) => {
+    if (v?._ES3Ref) ids.add(i);
+  });
+  for (const b of design?.BranchDatas ?? [])
+    if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
+  for (const b of rows) ids.delete(b?.BranchId);
+  return ids;
 }
 export class ModIndex {
   rows: Entry[] = [];
@@ -170,12 +185,20 @@ export class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
+          ? { doors: room.DoorKeys }
+          : {}),
         ...(table.toUpperCase() === "ZHANDOUCHANGJING"
           ? { battleRoom: true }
           : {}),
         ...(Array.isArray(room.ArtBranchConfig) && room.ArtBranchConfig.length
           ? {
-              scenes: room.ArtBranchConfig.map((b: Row) => ({
+              scenes: [
+                ...room.ArtBranchConfig,
+                ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
+                  BranchId,
+                })),
+              ].map((b: Row) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,

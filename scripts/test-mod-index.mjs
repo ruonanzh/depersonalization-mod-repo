@@ -157,3 +157,40 @@ test("agent default search merges current mod and snapshot, mod-only stays bound
   );
   await assert.rejects(query("mod", ["x"], false), /MOD_DIRECTORY_REQUIRED/);
 });
+
+test("rooms expose doors and inherited template branches for scene navigation", async (t) => {
+  const { parent } = fixture(t);
+  const dir = join(
+    parent,
+    "Project_Depersonal/Assets/Resources/Config/GameModules/M/Room",
+  );
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "R.txt"),
+    JSON.stringify({
+      Room: {
+        value: {
+          RoomKey: "R",
+          DoorKeys: ["Exit"],
+          ArtBranchConfig: [{ BranchId: 0, BranchSceneKey: "House" }],
+        },
+      },
+      Design: {
+        value: {
+          components: [
+            {
+              __type: "MapRoomDesignRoot,Assembly-CSharp",
+              BranchDatas: [{ Index: 2, Node: { _ES3Ref: "3" } }],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const room = (await indexProject(parent)).first("Room", "R");
+  assert.deepEqual(room.doors, ["Exit"]);
+  assert.deepEqual(room.scenes, [
+    { branch: 0, key: "House" },
+    { branch: 2, key: "House" },
+  ]);
+});

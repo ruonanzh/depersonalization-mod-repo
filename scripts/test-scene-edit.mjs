@@ -211,6 +211,34 @@ test("fork template only for selected branch and never overwrite a file", async 
     content: previous,
     params: { branch: 1, name: "New" },
   };
+  const implicit = JSON.stringify({
+    ...JSON.parse(previous),
+    Design: {
+      value: {
+        components: [
+          {
+            __type: "MapRoomDesignRoot,Assembly-CSharp",
+            BranchDatas: [{ Node: { _ES3Ref: "99" }, Index: 2 }],
+          },
+        ],
+      },
+    },
+  });
+  for (const branch of [2, 0]) {
+    writeFileSync(filePath, implicit);
+    const name = "Copy" + branch;
+    const copy = await forkScene({
+      ...input,
+      previous: implicit,
+      content: implicit,
+      params: { branch, name },
+    });
+    assert.deepEqual(
+      JSON.parse(copy).Room.value.ArtBranchConfig.map((b) => b.BranchSceneKey),
+      branch ? ["Old", "", name] : [name, "Old", "Old"],
+    );
+  }
+  writeFileSync(filePath, previous);
   const result = await forkScene(input);
   assert.deepEqual(
     JSON.parse(result).Room.value.ArtBranchConfig.map((b) => b.BranchSceneKey),
@@ -393,4 +421,47 @@ test("area navigation uses the event as its anchor instead of listing unrelated 
     sceneRelations(area, layers).map((r) => r.layer.id),
     [1, 4],
   );
+});
+
+test("station positions use translation only and range dragging respects object scale", async () => {
+  const { moveSceneGuide } = await import("../tools/scene-objects.mjs");
+  const station = (x, IsWorld = false) => ({ IsWorld, Pos: { x, y: 0, z: 0 } });
+  const unit = {
+    __type: "MOD_Data_Npc",
+    Key: "A",
+    PosData: station(0),
+    InteractivePosDatas: [station(1), station(4, true)],
+  };
+  const box = {
+    __type: "UnityEngine.BoxCollider",
+    center: { x: 0, y: 0, z: 3 },
+    size: { x: 1, y: 1 },
+  };
+  const o = {
+    node: { name: "npc" },
+    position: { x: 2, y: 0, z: 0 },
+    ancestors: [
+      null,
+      {
+        localPosition: { x: 2, y: 0, z: 0 },
+        localScale: { x: 2, y: 1, z: 1 },
+        localRotation: { x: 0, y: 0, z: 0, w: 1 },
+      },
+    ],
+    parts: [unit, box],
+    slots: [],
+  };
+  const layers = sceneOverlays([o]);
+  const spots = layers.filter((l) => l.group === "互动站位");
+  assert.deepEqual(
+    spots.map((l) => l.x),
+    [3, 4],
+  );
+  for (const l of layers) moveSceneGuide(l, 2, 1);
+  assert.deepEqual(
+    unit.InteractivePosDatas.map((p) => p.Pos.x),
+    [3, 6],
+  );
+  assert.deepEqual(box.center, { x: 1, y: 1, z: 3 });
+  assert.equal(o.position.x, 2);
 });

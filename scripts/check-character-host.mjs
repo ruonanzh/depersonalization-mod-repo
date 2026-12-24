@@ -1123,6 +1123,76 @@ try {
     );
     assert.equal(load(path.join(folder, "Missing.txt")), template);
     await copy.close();
+    {
+      const scene = JSON.parse(source);
+      const desk = scene.Design.value.children[0];
+      desk._ES3Ref = "11";
+      const component = desk.components[2];
+      component.__type = "CustomSpriteRenderEditor,Assembly-CSharp";
+      component._ES3Ref = "9007199254740997";
+      component.Config.IsCustomPivot = false;
+      component.Config.SpritePivot = { x: 0.5, y: 0 };
+      const other = structuredClone(desk);
+      other.name = "另一只篮子";
+      other._ES3Ref = "12";
+      other.components[2]._ES3Ref = "22";
+      other.components[0].localPosition.x = 2;
+      scene.Design.value.children.push(other);
+      const original = JSON.stringify(scene);
+      writeFileSync(file, original);
+      const test = await openEditor(tool, file),
+        ui = test.frameLocator("iframe");
+      await ui
+        .locator(".tree button")
+        .filter({ hasText: /^篮子$/ })
+        .click({ timeout: 10000 });
+      const inspector = ui.locator(".inspector");
+      const upload = inspector.getByLabel("本地 PNG", { exact: true });
+      await upload.waitFor({ state: "attached", timeout: 3500 });
+      assert.equal(await upload.isVisible(),false);
+      const registry = path.join(mod, game, "../InternalConfigure.txt"),
+        before = load(registry);
+      const buffer = readFileSync(path.join(mod, png));
+      await upload.setInputFiles({
+        name: "basket.png",
+        mimeType: "image/png",
+        buffer,
+      });
+      await inspector.getByText("新图片尚未保存").waitFor();
+      assert.equal(load(file), original);
+      assert.equal(load(registry), before);
+      await ui.getByRole("button", { name: "撤销", exact: true }).click();
+      await upload.waitFor({ state: "attached" });
+      assert.equal(await test.evaluate(() => window.dirty), false);
+      await ui.getByRole("button", { name: "重做", exact: true }).click();
+      await inspector.getByText("新图片尚未保存").waitFor();
+      await inspector.getByLabel("自定义图片锚点").check();
+      await inspector.getByLabel("锚点水平位置").fill("0.3");
+      await inspector.getByLabel("锚点水平位置").press("Enter");
+      await upload.waitFor({ state: "attached" });
+      await ui.locator("#save").click();
+      await ui
+        .locator("#status")
+        .filter({ hasText: "已保存" })
+        .waitFor({ timeout: 10000 });
+      const saved = JSON.parse(load(file)),
+        key =
+          saved.Design.value.children[0].components[2].Config.SpriteTexture.Key;
+      assert.match(key, /^PNG_[a-f0-9]{16}$/);
+      component.Config.SpriteTexture.Key = key;
+      component.Config.IsCustomPivot = true;
+      component.Config.SpritePivot.x = 0.3;
+      assert.deepEqual(saved, scene);
+      assert.ok(load(registry).includes(key));
+      assert.deepEqual(
+        readFileSync(
+          path.join(mod, game, "../../Texture/ModAssets/1021", key + ".png"),
+        ),
+        buffer,
+      );
+      await ui.locator('canvas[data-loaded="2"]').waitFor();
+      await test.close();
+    }
     const overlap = JSON.parse(source);
     const box = {
       __type: "UnityEngine.BoxCollider",
@@ -1160,6 +1230,7 @@ try {
     const option = (name) =>
       work.locator(".foot").getByLabel(name, { exact: true });
     await option("互动范围").check();
+    await work.getByRole("button", { name: "适应窗口", exact: true }).click();
     // Click a painted detection boundary, then the event marker over the same image.
     const outline = await stage.evaluate(async (canvas) => {
       await new Promise((resolve) => requestAnimationFrame(resolve));

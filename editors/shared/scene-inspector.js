@@ -263,14 +263,17 @@ function sceneInspector(
     select.setAttribute("aria-label", name);
     select.disabled = !writable;
     const current = rows.find(([key]) => key === value);
+    const draft = kind === "sceneImage" && scenePictures.get(value);
     function list() {
       select.replaceChildren(
         new Option(
-          current
-            ? sheetArt.choice(...current)
-            : value == null || value === ""
-              ? "请选择" + name
-              : String(value),
+          draft
+            ? "本地图片 · " + draft.naturalWidth + " × " + draft.naturalHeight
+            : current
+              ? sheetArt.choice(...current)
+              : value == null || value === ""
+                ? "请选择" + name
+                : String(value),
           "",
         ),
       );
@@ -312,7 +315,13 @@ function sceneInspector(
     select.onchange = () => {
       if (select.value && set) change(select.value);
     };
-    if (value != null && value !== "") {
+    if (draft) {
+      const thumb = element("img");
+      thumb.src = draft.src;
+      thumb.alt = "待保存的图片";
+      thumb.style.cssText =
+        "max-width:100%;max-height:80px;object-fit:contain;image-rendering:pixelated";
+    } else if (value != null && value !== "") {
       const extra = element("div");
       extra.innerHTML =
         sheetArt.slot("", sheetBook, owner, value, field) +
@@ -718,7 +727,8 @@ function sceneInspector(
   const nearby = relations.filter((r) => r.nearby);
   if (nearby.length) {
     const section = element("details");
-    section.open = !l.points && !l.station && l.group !== "交互点";
+    section.open =
+      !l.textureKey && !l.points && !l.station && l.group !== "交互点";
     element("summary", "附近对象 · " + nearby.length, section);
     const links = element("div", "", section);
     links.className = "scene-links";
@@ -800,6 +810,9 @@ function sceneInspector(
     );
     return;
   }
+  const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
+  const target = !npc && scenePictureTarget(object, l, objects);
+  if (target) pictureControls(target.Config);
   if (object.slots.length > 1)
     note(
       "这个站位同时用于 " +
@@ -914,7 +927,6 @@ function sceneInspector(
   }
   const sprite = parts.find((c) => c.__type?.includes("SpriteRenderer")),
     cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
-  const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
   if (npc) {
     choices("人物", "Charator", "person", npc.RoleConfigId, (id) =>
       edit(() => (npc.RoleConfigId = id)),
@@ -938,15 +950,77 @@ function sceneInspector(
     dir.disabled = !writable;
     dir.onchange = () => edit(() => (npc.OriginDir = Number(dir.value)));
   }
+  function pictureControls(cfg) {
+    title("更换图片");
+    if (template) note("保存后，使用这份布景的房间都会看到新图。");
+    choices(
+      "布景图片",
+      "resource:1021",
+      "sceneImage",
+      cfg.SpriteTexture.Key,
+      (k) => edit(() => (cfg.SpriteTexture.Key = k)),
+    );
+    if (writable) {
+      const picker = element("input");
+      picker.type = "file";
+      picker.accept = ".png,image/png";
+      picker.hidden = true;
+      picker.setAttribute("aria-label", "本地 PNG");
+      const pick = button("导入本地 PNG", () => picker.click());
+      picker.onchange = async () => {
+        const file = picker.files[0];
+        if (!file || busy) return;
+        const img = new Image();
+        pick.disabled = true;
+        try {
+          await sheetArt.readPng(file, img);
+          if (!picker.isConnected || busy) return;
+          const key = sheetArt.pngKey();
+          scenePictures.set(key, img);
+          edit(() => (cfg.SpriteTexture.Key = key));
+        } catch (error) {
+          notice(error.message);
+        } finally {
+          pick.disabled = false;
+          picker.value = "";
+        }
+      };
+      if (scenePictures.has(cfg.SpriteTexture.Key)) note("新图片尚未保存");
+      const art = element("div");
+      art.className = "art";
+      art.innerHTML =
+        '<button data-art-toggle aria-expanded="false">AI 生成或加工</button>';
+      panel.scenePicture = {
+        name: l.name,
+        _ES3Ref: target._ES3Ref,
+        branch,
+        trail: object.trail,
+        nameInFile: node.name,
+        texture: cfg.SpriteTexture,
+      };
+    }
+  }
   if (sprite) {
-    if (cfg)
-      choices(
-        "布景图片",
-        "resource:1021",
-        "sceneImage",
-        cfg.SpriteTexture.Key,
-        (k) => edit(() => (cfg.SpriteTexture.Key = k)),
+    if (target) {
+      field(
+        "自定义图片锚点",
+        { IsCustomPivot: !!cfg.IsCustomPivot },
+        "IsCustomPivot",
+        {
+          set: (on) => {
+            cfg.IsCustomPivot = on;
+            if (on) cfg.SpritePivot ??= { x: 0.5, y: 0.5 };
+          },
+        },
       );
+      if (cfg.IsCustomPivot) {
+        note(
+          "锚点决定图片的哪个位置对准物件。0 是左边或底边，1 是右边或顶边。",
+        );
+        field("锚点水平位置", cfg.SpritePivot, "x");
+        field("锚点垂直位置", cfg.SpritePivot, "y");
+      }
+    } else if (!npc) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
     color("图片颜色", sprite.color, cfg?.SpriteColor);
     field("不透明度", sprite.color, "a", {
       min: 0,
@@ -968,19 +1042,6 @@ function sceneInspector(
           if (cfg) cfg[other] = n;
         },
       });
-    if (sceneRef(node) && writable) {
-      const art = element("div");
-      art.className = "art";
-      art.innerHTML =
-        '<button data-art-toggle aria-expanded="false">生成或替换图片</button>';
-      panel.scenePicture = {
-        name: l.name,
-        _ES3Ref: sceneRef(node),
-        branch,
-        nameInFile: node.name,
-        texture: cfg?.SpriteTexture,
-      };
-    }
   }
   function suggest(label, row, key, options) {
     const control = field(label, row, key, { set: (v) => (row[key] = v) });

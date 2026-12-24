@@ -54,7 +54,8 @@ export default function (pi: ExtensionAPI) {
             filePath: string;
             params: unknown;
           }) {
-            const { branch, source } = params as {
+            const { branch, source, drafts } = params as {
+              drafts?: { key: string; width: number; height: number }[];
               branch: number;
               source?: string;
             };
@@ -72,6 +73,7 @@ export default function (pi: ExtensionAPI) {
               file: filePath,
               branch,
               source,
+              drafts,
             };
             if (game.ok) {
               try {
@@ -148,7 +150,7 @@ export default function (pi: ExtensionAPI) {
               encoding: "base64",
               mime: "image/png",
               data: Buffer.from(bytes).toString("base64"),
-              ...(picture?.geometry ? {geometry:picture.geometry} : {}),
+              ...(picture?.geometry ? { geometry: picture.geometry } : {}),
             };
           },
         },

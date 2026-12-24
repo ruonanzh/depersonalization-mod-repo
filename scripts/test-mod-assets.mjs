@@ -537,3 +537,39 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
     assert.ok(motion.SpriteDatas[0].AnimSprite.Key.toLowerCase().includes("_" + type + "_"));
   }
 });
+
+test("scene save registers multiple local textures together and rolls back stale changes", async t=>{
+ const modRoot=await mkdtemp(join(tmpdir(),"dp-scene-png-"));
+ t.after(()=>rm(modRoot,{recursive:true,force:true}));
+ const path=base+"/Config/Game/SceneTemplate/Table.txt",filePath=join(modRoot,path);
+ const registry=join(modRoot,base,"Config/InternalConfigure.txt");
+ const pictures=["PNG_1234567890abcdef","PNG_abcdef1234567890"].map(key=>({key,image:cover.toString("base64")}));
+ const content=JSON.stringify({SceneTemplate:{value:{components:pictures.map(({key})=>({Config:{SpriteTexture:{ReferenceType:1021,Key:key}}}))}}});
+ const input={modRoot,filePath,previous:"{}",content,params:{pictures}};
+ await write(modRoot,path,"{}");
+ await assert.rejects(importPicture({...input,previous:"stale"}),/PROJECT_CHANGED/);
+ assert.equal(existsSync(registry),false);
+ await importPicture(input);
+ for(const {key} of pictures){
+  assert.ok((await readFile(registry,"utf8")).includes(key));
+  assert.deepEqual(await readFile(join(modRoot,base,"Texture/ModAssets/1021",key+".png")),cover);
+ }
+ assert.equal(await readFile(filePath,"utf8"),content);
+});
+
+test("one scene save commits a PNG and localized room title together",async t=>{
+ const modRoot=await mkdtemp(join(tmpdir(),"dp-room-art-text-"));
+ t.after(()=>rm(modRoot,{recursive:true,force:true}));
+ const path=base+"/Config/GameModules/M/Room/R.txt",filePath=join(modRoot,path);
+ const key="PNG_bbbbccccddddeeee";
+ const previous=JSON.stringify({Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"R",ModuleKey:"M",Localization_RoomName:{InputText:"Old",TarKey:""}}},Design:{value:{components:[{Config:{SpriteTexture:{ReferenceType:1021,Key:"original"}}}]}}});
+ await write(modRoot,path,previous);
+ const {createRequire}=await import("node:module");
+ const require=createRequire(join(process.env.PI_DESKTOP_DIR??join(import.meta.dirname,"../../pi-desktop"),"package.json"));
+ const {importPicture:saveRoom}=await require("jiti").createJiti(import.meta.url,{fsCache:false}).import("../.pi/lib/manage-mod-assets.ts");
+ const saved=await saveRoom({modRoot,filePath,previous,content:previous.replace("Old","New").replace("original",key),params:{pictures:[{key,image:cover.toString("base64")}],localized:true}});
+ assert.ok(JSON.parse(saved).Room.value.Localization_RoomName.TarKey);
+ assert.equal(await readFile(filePath,"utf8"),saved);
+ assert.ok(existsSync(join(modRoot,base,"Config/GameModules/Localization_TextRoom_M.xlsx")));
+ assert.deepEqual(await readFile(join(modRoot,base,"Texture/ModAssets/1021",key+".png")),cover);
+});

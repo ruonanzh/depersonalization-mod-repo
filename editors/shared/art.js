@@ -515,6 +515,26 @@ const sheetArt = (() => {
       reader.readAsDataURL(file);
     });
   }
+  function pngKey() {
+    return (
+      "PNG_" +
+      Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("")
+    );
+  }
+  async function readPng(file, img) {
+    if (file.type && file.type !== "image/png")
+      throw Error("直接换图需要 PNG，其他格式可以交给 AI 处理。");
+    if (file.size > 64 * 1024 * 1024)
+      throw Error("请选择不超过 64 MB 的 PNG 图片。");
+    try {
+      img.src = await imageData(file);
+      await img.decode();
+    } catch {
+      throw Error("无法读取图片，请重新选择 PNG 文件。");
+    }
+  }
   // Work on a fresh view so a cancelled or failed import cannot change the draft.
   function local(panel, address, patch) {
     const ref = address.slice(0, -4);
@@ -543,19 +563,13 @@ const sheetArt = (() => {
       apply.hidden = img.hidden = true;
       status.textContent = "";
       if (!file) return;
-      if (file.type && file.type !== "image/png")
-        return (status.textContent =
-          "直接换图需要 PNG，其他格式可以交给 AI 处理。");
-      if (file.size > 64 * 1024 * 1024)
-        return (status.textContent = "请选择不超过 64 MB 的 PNG 图片。");
       pick.disabled = true;
       try {
-        img.src = await imageData(file);
-        await img.decode();
+        await readPng(file, img);
         apply.hidden = img.hidden = false;
         if (changed) status.textContent = "确认后会先保存当前修改。";
-      } catch {
-        status.textContent = "无法读取图片，请重新选择 PNG 文件。";
+      } catch (error) {
+        status.textContent = error.message;
       } finally {
         pick.disabled = false;
       }
@@ -572,11 +586,7 @@ const sheetArt = (() => {
             ? copy.data.Data.value
             : read(copy.data.Data.value, ref.slice(0, split));
         const prop = ref.slice(split + 1);
-        const key =
-          "PNG_" +
-          Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
-            b.toString(16).padStart(2, "0"),
-          ).join("");
+        const key = pngKey();
         const image = img.src.split(",")[1];
         const next = { ReferenceType: type, Key: key };
         if (patch) patch(owner, next);
@@ -611,7 +621,7 @@ const sheetArt = (() => {
     };
   }
   function bind(toggle, scene) {
-    const address = toggle.dataset.artToggle;
+    const address = scene ? "scene:" + scene._ES3Ref : toggle.dataset.artToggle;
     const field = address.replace(/\[\d+\]/g, "[]");
     const refPath = address.replace(/\.Key$/, "");
     const rowPath = address.match(/^(.+\[\d+\])/)?.[1];
@@ -659,6 +669,9 @@ const sheetArt = (() => {
     };
     const text = panel.querySelector("textarea"),
       url = panel.querySelector("input");
+    if (scene)
+      panel.querySelector("[data-art-send=replace]").textContent =
+        "交给 Agent 加工替换";
     if (!demo && !scene && writable) {
       if (address.endsWith(".Key")) {
         panel.querySelector("small").textContent =
@@ -730,15 +743,16 @@ const sheetArt = (() => {
             const before = sheetDefinition.open(initial);
             if (scene) {
               const original = sceneObjects(before.scene, scene.branch).find(
-                (o) => sceneRef(o.node) === scene._ES3Ref,
+                (o) => o.trail === scene.trail,
+              );
+              const part = original?.parts.find(
+                (c) => c._ES3Ref === scene._ES3Ref,
               );
               same =
-                !!original &&
+                !!part &&
                 original.node.name === scene.nameInFile &&
-                JSON.stringify(
-                  original.parts.find((c) => c.Config?.SpriteTexture)?.Config
-                    .SpriteTexture,
-                ) === JSON.stringify(scene.texture);
+                JSON.stringify(part.Config?.SpriteTexture) ===
+                  JSON.stringify(scene.texture);
             } else {
               const identity = (v) =>
                 JSON.stringify([
@@ -843,6 +857,8 @@ const sheetArt = (() => {
     updateManual,
     preload,
     local,
+    readPng,
+    pngKey,
     imageData,
   };
 })();

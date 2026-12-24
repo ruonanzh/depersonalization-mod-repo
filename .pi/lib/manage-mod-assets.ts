@@ -332,28 +332,44 @@ async function checkImagePaths(modRoot: string, path: string, type: number) {
 
 export async function importPicture({ modRoot, filePath, previous, content, params }: {
   modRoot: string; filePath: string; previous: string; content: string;
-  params: { type: number; key: string; image: string };
+  params: { type: number; key: string; image: string } | { pictures: {key:string; image:string}[]; localized?: boolean };
 }) {
-  const { type, key, image } = params;
+  const type = "pictures" in params ? 1021 : params.type;
+  const pictures = "pictures" in params ? params.pictures : [params];
   const root = join(modRoot, PROJECT_NAME);
   const path = relative(await realpath(root), await realpath(filePath)).split(sep).join("/");
   if (!path.startsWith(configDir + "/") || !path.endsWith(".txt") || path === registryFile ||
-      !textureTypes.includes(type) || typeof key !== "string" || !/^PNG_[a-f0-9]{16}$/.test(key) ||
-      !content.includes('"' + key + '"') || typeof image !== "string") throw Error("INVALID_PICTURE");
-  const bytes = Buffer.from(image, "base64");
-  pngInfo(bytes);
+      !textureTypes.includes(type) || !Array.isArray(pictures) || !pictures.length) throw Error("INVALID_PICTURE");
+  const keys = pictures.map(p => p.key);
+  if (new Set(keys).size !== keys.length) throw Error("INVALID_PICTURE");
+  const frames = pictures.map(({key,image}) => {
+    if (typeof key !== "string" || !/^PNG_[a-f0-9]{16}$/.test(key) ||
+        !content.includes('"' + key + '"') || typeof image !== "string") throw Error("INVALID_PICTURE");
+    const bytes = Buffer.from(image, "base64");
+    pngInfo(bytes);
+    return bytes;
+  });
   await checkImagePaths(modRoot, path, type);
-  await writePictures(root, type, [key], [bytes], [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(content) }]);
+  const writes = await pictureWrites(root,type,keys,frames);
+  if ("pictures" in params && params.localized) {
+    const { saveDocument } = await import("./sheet-save.ts");
+    return saveDocument({modRoot,filePath,previous,content},writes);
+  }
+  await applyWrites([...writes,{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(content) }]);
   return content;
 }
 
 async function writePictures(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {
+  await applyWrites([...(await pictureWrites(root,type,keys,frames)), ...writes],signal);
+}
+
+async function pictureWrites(root:string,type:number,keys:string[],frames:Buffer[]):Promise<Write[]> {
   const file = join(root, registryFile), previous = await optionalBytes(file);
   const registration = addRegistration(readRegistry(previous), type, keys[0], keys.slice(1));
   const images = frames.map((bytes, i) => ({
     file: join(root, dirname(registration.file), keys[i] + ".png"), bytes,
   }));
-  await applyWrites([...images, { file, previous, bytes: registration.bytes }, ...writes], signal);
+  return [...images, { file, previous, bytes: registration.bytes }];
 }
 
 export async function importFrames({ modRoot, filePath, previous, content, params }: {

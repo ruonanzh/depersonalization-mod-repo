@@ -183,6 +183,13 @@ function panel(
   };
 }
 
+export function localRoomSprite(type:number, preview:Preview, w:number, h:number):Sprite {
+  return {preview, local:type!==1021, geometry:{
+    width:w,height:h,rectWidth:w,rectHeight:h,ppu:type===1021?64:1,
+    pivotX:0.5,pivotY:type===1018?0:0.5,offsetX:0,offsetY:0
+  }};
+}
+
 export async function roomSprites(assets: string | undefined, layerGroups: SceneLayer[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>) {
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
@@ -205,20 +212,7 @@ export async function roomSprites(assets: string | undefined, layerGroups: Scene
         if (bytes.length < 24 || bytes.readUInt32BE() !== 0x89504e47) continue;
         const w = bytes.readUInt32BE(16),
           h = bytes.readUInt32BE(20);
-        target.preview = registered;
-        target.local = true;
-        target.geometry = {
-          width: w,
-          height: h,
-          rectWidth: w,
-          rectHeight: h,
-          ppu: 1,
-          pivotX: 0.5,
-          // ResourceLibraryData._LoadResByExtra anchors only role animation frames at the feet.
-          pivotY: type === 1018 ? 0 : 0.5,
-          offsetX: 0,
-          offsetY: 0,
-        };
+        Object.assign(target,localRoomSprite(type,registered,w,h));
       } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
     }
   if (assets) await fillGamePreviews(assets, jobs, missing, true);

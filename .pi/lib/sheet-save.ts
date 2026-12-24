@@ -2,7 +2,7 @@ import { projectDefinition, projectSheets } from "./project-sheets.mjs";
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { localizationFolders } from "./ending-localization";
-import { applyWrites } from "./copy-room";
+import { applyWrites, type Write } from "./copy-room";
 import { configDir, PROJECT_NAME, projectTree } from "./native-project";
 import {
   localizedPageWorkbooks,
@@ -20,12 +20,10 @@ type Request = {
   previous: string;
   content: string;
 };
-export async function saveDocument({
-  modRoot,
-  filePath,
-  previous,
-  content,
-}: Request) {
+export async function saveDocument(
+  { modRoot, filePath, previous, content }: Request,
+  pictureWrites: Write[] = [],
+) {
   const root = join(await realpath(modRoot), PROJECT_NAME);
   const path = relative(root, await realpath(filePath))
     .split(sep)
@@ -76,6 +74,7 @@ export async function saveDocument({
   const { writes } = await books.plan();
   // Place the revision-checked ES3 last. A concurrent change rolls back workbook writes.
   await applyWrites([
+    ...pictureWrites,
     ...writes,
     { file, bytes: Buffer.from(saved), previous: original },
   ]);

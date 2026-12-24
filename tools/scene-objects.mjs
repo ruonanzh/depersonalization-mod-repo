@@ -337,3 +337,32 @@ export function sceneRelations(selected, layers) {
       return counts.get(k) <= 2;
     });
 }
+
+export function scenePictureTarget(object, layer, objects) {
+  if (
+    !layer.textureKey ||
+    object.parts.filter((c) => c.__type?.includes("SpriteRenderer")).length !==
+      1
+  )
+    return;
+  const candidates = object.parts.filter((c) => c.Config?.SpriteTexture);
+  if (candidates.length !== 1) return;
+  const [component] = candidates;
+  const { Config: cfg, _ES3Ref: id } = component;
+  if (
+    !id ||
+    id === "0" ||
+    cfg.EffectSetConfig ||
+    cfg.RenderDrawMode ||
+    cfg.SpriteTexture.ReferenceType !== 1021 ||
+    cfg.SpriteTexture.Key !== layer.textureKey
+  )
+    return;
+  if (
+    objects.some((o) =>
+      o.parts.some((c) => c !== component && c._ES3Ref === id),
+    )
+  )
+    return;
+  return component;
+}

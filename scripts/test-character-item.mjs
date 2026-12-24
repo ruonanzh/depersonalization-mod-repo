@@ -610,7 +610,8 @@ test("registered room PNGs use the game's pivot unless the renderer sets a custo
     ResourceMap: { 1018: [entry], 1021: [entry], 1004: [entry] },
   } } });
   write(join(project, "Texture/SceneTexture/pixel.png"), Buffer.from(encodePng({
-    width: 1, height: 1, data: Uint8Array.of(255, 180, 75, 255),
+    // A 64 px scene texture is one world unit, matching the other fixture sprites.
+    width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(255),
   })));
   function sprite(x, type, pivotY) {
     return { name: String(x), components: [

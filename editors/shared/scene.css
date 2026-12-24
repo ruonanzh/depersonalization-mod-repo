@@ -182,7 +182,7 @@ main:has(.scene) {
   margin: 10px 0 5px;
 }
 .scene .inspector textarea,
-.scene .inspector input:not([type="checkbox"]),
+.scene .inspector input:not([type="checkbox"]):not([hidden]),
 .scene .inspector select {
   display: block;
   width: 100%;

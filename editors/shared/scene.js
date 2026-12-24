@@ -1,3 +1,9 @@
+const scenePictures = new Map();
+sheetPanel.clearPictures = () => scenePictures.clear();
+sheetPanel.pendingPictures = () =>
+  [...scenePictures]
+    .filter(([key]) => raw.includes('"' + key + '"'))
+    .map(([key, img]) => ({ key, image: img.src.split(",")[1] }));
 // Only the room bundle includes the scene viewer. Source editing still uses the shared host.
 {
   const { form, mount } = sheetPanel;
@@ -664,13 +670,22 @@ function mountScene(el, room, view) {
       const result = await query("room_scene", {
         branch: Number(select.value),
         source: raw,
+        drafts: [...scenePictures].map(([key, img]) => ({
+          key,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+        })),
       });
       if (!alive(v)) return;
       scene = result;
       objects = sceneObjects(model.scene, Number(select.value));
       const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
-      for (const l of layers) l.object = byTrail.get(l.trail);
+      for (const l of layers) {
+        l.object = byTrail.get(l.trail);
+        if (scenePictures.has(l.image))
+          images.set(l.image, scenePictures.get(l.image));
+      }
       for (const l of sceneOverlays(objects, result.walkMask)) {
         l.id = layers.length;
         layers.push(l);
@@ -692,7 +707,7 @@ function mountScene(el, room, view) {
           (l) =>
             l.object?.trail === pendingSelection.trail &&
             l.group === pendingSelection.group &&
-            l.name === pendingSelection.name &&
+            (l.name === pendingSelection.name || (l.textureKey && l.object)) &&
             l.polygon === pendingSelection.polygon &&
             l.componentIndex === pendingSelection.componentIndex,
         );

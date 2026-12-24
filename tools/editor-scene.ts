@@ -13,7 +13,12 @@ import { roomConfigRoots } from "./shipped-configs.ts";
 import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
-import { placement, roomSprites, spriteIdentity } from "./room-preview.ts";
+import {
+  localRoomSprite,
+  placement,
+  roomSprites,
+  spriteIdentity,
+} from "./room-preview.ts";
 
 // A* stores graph settings in small graphN.json members. Read only those
 // headers in the shipped ZIP format. Unknown formats remain unclassified.
@@ -87,6 +92,7 @@ type Input = {
   file: string;
   branch: number;
   source?: string;
+  drafts?: { key: string; width: number; height: number }[];
 };
 export async function editorScene({
   assets,
@@ -94,6 +100,7 @@ export async function editorScene({
   file,
   branch,
   source,
+  drafts = [],
 }: Input) {
   const read = (f: string) => parseCompatibleEs3(readFileSync(f, "utf8"));
   const data = source === undefined ? read(file) : parseCompatibleEs3(source);
@@ -225,10 +232,20 @@ export async function editorScene({
           : l.node === n.node || l.node.startsWith(n.node + "/")),
     );
     if (npc) npcIds.set(npc, i);
-    const p =
-      !l.masked && !l.drawMode
-        ? placement(l, sprites.get(spriteIdentity(l)))
+    const textureKey =
+      !npc && !l.masked && !l.drawMode && l.sceneSprite.resourceType === 1021
+        ? l.sceneSprite.resourceKey
         : undefined;
+    const draft = textureKey && drafts.find((d) => d.key === textureKey);
+    const sprite = draft
+      ? localRoomSprite(
+          1021,
+          { image: draft.key, source: "" },
+          draft.width,
+          draft.height,
+        )
+      : sprites.get(spriteIdentity(l));
+    const p = !l.masked && !l.drawMode ? placement(l, sprite) : undefined;
     const group = npc
       ? "人物"
       : l.node.startsWith("SceneTemplate/")
@@ -256,7 +273,8 @@ export async function editorScene({
         corners: p.corners,
         width: p.width,
         height: p.height,
-        image: imageKey(p.image),
+        textureKey,
+        image: draft ? draft.key : imageKey(p.image),
       }),
     };
   });

@@ -192,3 +192,57 @@ test("tailor template projects read-only walking boundaries alongside named room
   );
   assert.ok(!result.layers.some((l) => l.group === "辅助框"));
 });
+
+test("only a unique active static scene texture offers replacement by component ID", async () => {
+  const { scenePictureTarget } = await import("../tools/scene-objects.mjs");
+  const texture = { ReferenceType: 1021, Key: "desk" },
+    component = {
+      __type: "CustomSpriteRenderEditor,Assembly-CSharp",
+      _ES3Ref: "9007199254740997",
+      Config: { SpriteTexture: texture },
+    };
+  const o = { parts: [...picture("desk", 0).components, component] };
+  const target = (layer = {}, objects = [o]) =>
+    scenePictureTarget(o, { textureKey: "desk", ...layer }, objects);
+  assert.equal(target(), component);
+  assert.equal(target({ textureKey: "override" }), undefined);
+  assert.equal(
+    target({}, [o, { parts: [structuredClone(component)] }]),
+    undefined,
+  );
+  component.Config.EffectSetConfig = true;
+  assert.equal(target(), undefined);
+  component.Config.EffectSetConfig = false;
+  texture.ReferenceType = 1023;
+  assert.equal(target(), undefined);
+});
+test("scene PNG draft uses game 64 pixels per unit and respects custom pivot", async (t) => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const c = fixture(t),
+    source = structuredClone(room),
+    desk = source.Design.value.children[0];
+  const key = "PNG_0123456789abcdef";
+  desk.components.push({
+    __type: "CustomSpriteRenderEditor,Assembly-CSharp",
+    _ES3Ref: "123",
+    Config: {
+      SpriteTexture: { ReferenceType: 1021, Key: key },
+      IsCustomPivot: true,
+      SpritePivot: { x: 0, y: 0 },
+      StartSpriteSize: { x: 20, y: 20 },
+    },
+  });
+  const result = await editorScene({
+    ...c,
+    source: JSON.stringify(source),
+    drafts: [{ key, width: 64, height: 32 }],
+  });
+  const l = result.layers.find((l) => l.name === "desk");
+  assert.equal(l.textureKey, key);
+  assert.deepEqual(l.corners, [
+    [3, 0.5],
+    [4, 0.5],
+    [3, 0],
+    [4, 0],
+  ]);
+});

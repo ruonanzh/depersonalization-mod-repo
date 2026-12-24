@@ -167,6 +167,7 @@ async function load({ onlyIfChanged = false } = {}) {
   try {
     const file = await read();
     if (onlyIfChanged && revision === file.revision) return;
+    sheetPanel.clearPictures?.();
     initial = raw = file.data;
     revision = file.revision;
     invalidRows.clear();
@@ -222,11 +223,19 @@ async function save() {
       notice("无法同步中文翻译，草稿已保留。");
       return false;
     }
-    const saved = await request(localized ? "apply" : "save", {
-      ...(localized ? { action: "save_document" } : {}),
-      data: raw,
-      baseRevision: revision,
-    });
+    const pictures = sheetPanel.pendingPictures?.();
+    const saved = await request(
+      localized || pictures?.length ? "apply" : "save",
+      {
+        ...(pictures?.length
+          ? { action: "import_picture", params: { pictures, localized } }
+          : localized
+            ? { action: "save_document" }
+            : {}),
+        data: raw,
+        baseRevision: revision,
+      },
+    );
     if (!saved.revision) throw Error("缺少保存版本，请重新读取。");
     if (localized) {
       if (typeof saved.data !== "string") throw Error("未收到同步后的内容。");
@@ -235,6 +244,7 @@ async function save() {
     }
     revision = saved.revision;
     initial = raw;
+    sheetPanel.clearPictures?.();
     model = checked;
     doc = model.data;
     dirty();
@@ -245,12 +255,13 @@ async function save() {
           ? "已保存到当前 Mod，中文翻译已同步。"
           : "已保存到当前 Mod",
     );
+    if (pictures?.length) await loadReferences();
     if (mode === "form" || localized) render();
     return true;
   } catch (e) {
     notice(
       e.code === "MOD_DIRECTORY_REQUIRED"
-        ? "请从绑定此 Mod 的会话打开文件，再保存翻译。草稿已保留。"
+        ? "请从绑定此 Mod 的会话打开文件，再保存修改。草稿已保留。"
         : /INVALID_TRANSLATION_TEXT/.test(e.message)
           ? "文字过长或包含翻译表无法保存的字符，草稿已保留。"
           : /LOCALIZATION_CONFLICT/.test(e.message)

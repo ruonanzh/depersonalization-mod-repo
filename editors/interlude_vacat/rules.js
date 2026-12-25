@@ -3640,6 +3640,17 @@ function extraSpec(table, title, type, key = "Id") {
   };
 }
 const extraSheets = {
+  relation_skill: extraSpec(
+    "RelationSkill",
+    "关系技能",
+    "MOD.RelationSkillData",
+  ),
+  achievement: extraSpec(
+    "Achievement",
+    "成就",
+    "MOD.AchievementData",
+    "AchievementId",
+  ),
   common_shop: extraSpec(
     "CommonShop",
     "通用商店",
@@ -3748,6 +3759,16 @@ function extraFields(id, ui) {
     spec.stringKey ? "引用名称" : "编号",
     "其他记录用它查找当前内容。改名或改号时请核对相关文件。",
   );
+  if (id === "relation_skill") {
+    resource(
+      "RelationSprite",
+      "关系技能图标",
+      "玩家选择这项互动时看到的图标。",
+      "relationIcon",
+    );
+    return;
+  }
+  if (id === "achievement") return;
   if (id === "common_shop") {
     shopFields(ui);
     return;
@@ -4609,6 +4630,7 @@ const projectTargets = {
   room: ["Room", "房间"],
   speaker: ["Speaker", "说话人"],
   career: ["Career", "职业"],
+  relationIcon: ["Registry", "关系技能图标", 1010],
   shopPicture: ["Registry", "商店人物", 1019],
   closeUp: ["Registry", "特写", 1003],
   music: ["Registry", "背景音乐", 1],

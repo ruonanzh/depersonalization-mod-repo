@@ -60,6 +60,9 @@ window.addEventListener("message", (event) => {
     writable = !!msg.writable;
     canApply = !!msg.canApply;
     $("#filename").textContent = msg.file.name;
+    $("#filename").dataset.modPath = (msg.file.path || msg.file.name)
+      .replaceAll("\\", "/")
+      .replace(/^.*?(?=Project_Depersonal\/)/, "");
     if (!initialized) {
       initialized = true;
       load();

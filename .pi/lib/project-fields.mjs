@@ -51,6 +51,7 @@ export const projectTargets = {
   room: ["Room", "房间"],
   speaker: ["Speaker", "说话人"],
   career: ["Career", "职业"],
+  relationIcon: ["Registry", "关系技能图标", 1010],
   shopPicture: ["Registry", "商店人物", 1019],
   closeUp: ["Registry", "特写", 1003],
   music: ["Registry", "背景音乐", 1],

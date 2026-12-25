@@ -21,8 +21,35 @@ const types = {
   map: "general", room: "general", trait: "general", battle: "general",
 };
 const manual = Object.keys(types).filter(name => name === "shop" || types[name] === "general");
-const keys = new Set(["modDir", "type", "prompt", "gameReference", "playerReference", "size", "background"]);
-const backgrounds = { map: "opaque", room: "transparent", trait: "transparent", battle: "transparent" };
+import { staticArt, artPrompt } from "../.pi/lib/static-art.ts";
+function checkExamples(art) {
+  const guide = skill(art);
+  assert.ok(guide.includes("generate_2d_asset") && guide.includes("../static-art.md"));
+  const examples = [...guide.matchAll(/~~~json\s*([\s\S]*?)~~~/g)].map(m => JSON.parse(m[1]));
+  assert.ok(examples.length, art);
+  for (const args of examples) {
+    const recipe = staticArt[args.type];
+    assert.ok(recipe && args.modDir, args.type);
+    assert.ok(recipe.reference || args.gameReference);
+    assert.ok(!args.editCurrent || args.contentReference);
+    assert.ok(args.contentReference || args.prompt);
+    assert.ok(!args.prompt?.includes("以下为固定提示词"));
+    const actual = artPrompt(args.type, args.prompt ?? "", !!args.contentReference, args.editCurrent);
+    if (!args.editCurrent) assert.ok(actual.endsWith(recipe.fixed));
+    else assert.match(actual, /修改图 2/);
+  }
+  return examples;
+}
+
+test("all static art types route to a skill with a working example", () => {
+  for (const skillName of new Set(Object.values(staticArt).map(r=>r.skill))) {
+    const examples=checkExamples(skillName);
+    for(const [type,r] of Object.entries(staticArt)) if(r.skill===skillName)
+      assert.ok(examples.some(a=>a.type===type),type);
+  }
+  const guide=read("skills/static-art.md");
+  assert.match(guide,/确认后.*只更新指定引用/);
+});
 
 for (const [topic, type] of Object.entries(types)) {
   const art = `${topic}-art-design`;
@@ -32,63 +59,8 @@ for (const [topic, type] of Object.entries(types)) {
     assert.doesNotMatch(body, /\basset-design\b|"prompt"\s*:|固定风格段/);
   });
 
-  test(`${art} has standalone generate_2d_asset examples`, () => {
-    const body = skill(art);
-    assert.ok(body.split(/\r?\n/).includes(`name: ${art}`), "skill name must match its folder");
-    assert.match(body, /\bgenerate_2d_asset\b/);
-    assert.doesNotMatch(body, /\basset-design\b/);
-    assert.ok(!body.includes("../" + topic + "-design/"), "standalone art should not reload its business page skill");
-    const blocks = [...body.matchAll(/^(`{3}|~{3})json[ \t]*\r?\n([\s\S]*?)^\1[ \t]*\r?$/gm)];
-    if (type !== "general") assert.equal(blocks.length, 3);
-    const examples = blocks.map(block => JSON.parse(block[2]));
-    const modes = new Set();
-    const [reference, fixed] = [...body.matchAll(/^\s*~~~text\r?\n([\s\S]*?)^\s*~~~/gm)]
-      .map(block => block[1].trim().replaceAll("\r\n", "\n"));
-    assert.ok(reference && fixed);
-    for (const args of examples) {
-      for (const [key, value] of Object.entries(args)) {
-        assert.ok(keys.has(key), `unknown argument ${key}`);
-        assert.ok(typeof value === "string" && value.trim(), `invalid ${key}`);
-      }
-      assert.equal(args.type, type);
-      assert.equal(args.background, backgrounds[topic], topic);
-      assert.ok(args.modDir);
-      if (type === "general") {
-        assert.match(args.size, /^(?:[1-9]\d*x[1-9]\d*|<width>x<height>)$/);
-        assert.equal(args.prompt.split("\n\n").at(-1), fixed);
-        const game = !!args.gameReference;
-        const player = !!args.playerReference;
-        modes.add(game ? (player ? "both" : "game") : (player ? "player" : "text"));
-        assert.equal(/图\s*[一1]|image\s*1/i.test(args.prompt), game || player);
-        assert.equal(/图\s*[二2]|image\s*2/i.test(args.prompt), game && player);
-        if (game && player) {
-          assert.notEqual(args.playerReference, args.gameReference);
-          assert.equal(args.prompt.split("\n\n").at(-2), reference);
-        }
-        continue;
-      }
-      const parts = args.prompt.split(/\n\n/);
-      assert.equal(parts.pop(), fixed);
-      if (args.playerReference) assert.equal(parts.pop(), reference);
-      assert.ok(parts.length <= 1 && parts.every(text => text.trim()));
-      modes.add(parts.length ? (args.playerReference ? "both" : "text") : "image");
-      assert.match(args.prompt, /图\s*[一1]|image\s*1/i);
-      assert.equal(/图\s*[二2]|image\s*2/i.test(args.prompt), !!args.playerReference);
-      if (args.playerReference) assert.notEqual(args.playerReference, args.gameReference);
-    }
-    if (type === "general") {
-      for (const mode of ["text", "player", "game", "both"]) assert.ok(modes.has(mode), mode);
-      assert.match(fixed, /像素/);
-      if (["room", "battle", "trait"].includes(topic)) assert.match(fixed, /透明/);
-      if (topic === "map") assert.match(fixed, /图钉/);
-      if (topic === "text-room") {
-        assert.match(fixed, /场景.*底边/);
-        assert.match(fixed, /白条/);
-      }
-      return;
-    }
-    assert.deepEqual(modes, new Set(["text", "image", "both"]));
-    assert.equal(new Set(examples.map(args => args.prompt)).size, 3);
+  test(`${art} uses short static asset examples`, () => {
+    checkExamples(art);
   });
 }
 

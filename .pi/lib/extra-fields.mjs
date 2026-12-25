@@ -15,6 +15,17 @@ function extraSpec(table, title, type, key = "Id") {
   };
 }
 export const extraSheets = {
+  relation_skill: extraSpec(
+    "RelationSkill",
+    "关系技能",
+    "MOD.RelationSkillData",
+  ),
+  achievement: extraSpec(
+    "Achievement",
+    "成就",
+    "MOD.AchievementData",
+    "AchievementId",
+  ),
   common_shop: extraSpec(
     "CommonShop",
     "通用商店",
@@ -123,6 +134,16 @@ export function extraFields(id, ui) {
     spec.stringKey ? "引用名称" : "编号",
     "其他记录用它查找当前内容。改名或改号时请核对相关文件。",
   );
+  if (id === "relation_skill") {
+    resource(
+      "RelationSprite",
+      "关系技能图标",
+      "玩家选择这项互动时看到的图标。",
+      "relationIcon",
+    );
+    return;
+  }
+  if (id === "achievement") return;
   if (id === "common_shop") {
     shopFields(ui);
     return;

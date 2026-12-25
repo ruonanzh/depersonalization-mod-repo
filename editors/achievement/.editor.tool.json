@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "achievement",
+  "name": "成就",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/Achievement/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

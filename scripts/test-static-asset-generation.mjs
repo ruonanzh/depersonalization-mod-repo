@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -255,7 +255,7 @@ test("an explicit style override precedes the player subject and the request wri
     async confirm() { steps.push("confirmed"); return true; },
     async generate({ prompt, plan, references }) {
       steps.push("sent");
-      assert.equal(prompt, request.prompt);
+      assert.ok(prompt.startsWith(request.prompt + "\n\n取图二的主体"));
       assert.equal(plan.background, "transparent");
       assert.deepEqual(references, [game, player]);
       return png(plan.source.width, plan.source.height);
@@ -573,4 +573,88 @@ test("existing model starting frame is free and includes a companion palette", a
   assert.match(html,/调色板/);
   assert.match(await readFile(join(root,result.palettePath),"utf8"),/GIMP Palette/);
   await assert.rejects(generateStaticAsset(root, entries, {...options,playerReference:"player.png"},{}),/ASSET_PROMPT_INVALID/);
+});
+
+test("static art keeps the tuned two-image blocks verbatim and separates editing", async () => {
+  const { staticArt, artPrompt } = await import("../.pi/lib/static-art.ts");
+  const { createHash } = await import("node:crypto");
+  // Reference paragraph + fixed paragraph in the original SKILLs at 560cd72.
+  const original = {
+  "item": "41320a9bcb6d5f899a27bca61515046ee2125725355cfb94987b0d6d51ffb24c",
+  "buff": "bbea6df35cb8efc0e6c6fbb3546dfc80591aa7c8dd6e43b2b12597a13511f9e6",
+  "battle": "d51c35219dce0f073d35879541273cc18f95f4b0691836dc670afce1ed38d407",
+  "magic": "dca4feda4aac2efaa5ac26e9922d31d11e6bc03177fe22658ca1cef184f625a7",
+  "npc-icon": "8592f150815f00af49a34e1410d8987a8c7c33cd77f8cb8377448540aee82b3f",
+  "npc": "5886e295ec0dfd2985cfda6359bef591ceff98e2f72e06111ab1ca792a1ce151",
+  "cover": "b26ae7ea840604c273ae7338393c723248abfbe6fe0bfb5988eac980baa29d79",
+  "shop": "980efe5a75f24c100dd777b782a26a445ef4c4e7e363b64dc046d06980e26725",
+  "story-bg": "b43a02fb43cd12c9c53a4ea26aa478fdda9d9b6d09f182b8000927c7040b0620",
+  "map": "2f639b17c1b4d35e15ef0665acfa953d369a661f455f271636fc0d7791e31879",
+  "room-object": "33b22d239768ff2dcb38508a6d3d2072dbbf249f636b419345107100df1aabfa"
+};
+  for (const [type, recipe] of Object.entries(staticArt)) {
+    const prompt = artPrompt(type, "画一扇门", true, false);
+    assert.match(prompt, /^画一扇门\n\n/);
+    assert.match(prompt, /图[ 二]*[二2]/);
+    if (original[type]) assert.equal(createHash("sha256").update(prompt.slice("画一扇门\n\n".length)).digest("hex"),original[type],type);
+    const single = artPrompt(type, "夜景", false, false);
+    assert.doesNotMatch(single, /图二|图 2/);
+    assert.match(single, /图一|图 1/);
+    const edit = artPrompt(type, "灯光改成暖色", true, true);
+    assert.match(edit, /直接修改图 2.*保留.*图 1/s);
+    assert.doesNotMatch(edit, /以下为固定提示词/);
+    if(recipe.size) assert.equal(planStaticAsset(type).output.width,recipe.size.width);
+  }
+});
+
+test("current picture stays second and keeps its canvas, bad inputs stop before billing", async t => {
+  const {root,project}=await fixture(t);
+  const game=png(11,11,33), current=png(25,25,88);
+  await writeFile(join(root,"current.png"),current);
+  await writeFile(join(root,"game.png"),game);
+  const services={
+    resolveDefaultStyle:async ref=>{assert.deepEqual(ref,{type:1007,key:"buffIcon_armor"});return "game.png"},
+    findUnfake:async()=>"unfake",confirm:async()=>true,
+    generate:async({references,prompt,plan})=>{
+      assert.deepEqual(references,[game,current]);
+      assert.match(prompt,/请直接修改图 2/);
+      assert.equal(plan.output.width,25);
+      return png(plan.source.width,plan.source.height);
+    },unfake:async()=>current
+  };
+  await generateStaticAsset(root,entries,{...request,type:"buff",contentReference:"current.png",editCurrent:true},services);
+  assert.deepEqual(await readdir(project),["untouched.txt"]);
+  for(const spec of [{type:"map"},{type:"room-object"},{type:"item",editCurrent:true},{type:"item",contentReference:"current.png",playerReference:"current.png"}])
+    await assert.rejects(generateStaticAsset(root,entries,{...request,...spec},{}),/ASSET_REFERENCE_INVALID/);
+});
+
+test("game resource keys and built-in interlude art supply the actual two images", async t => {
+  const {root}=await fixture(t);
+  const game=png(24,18,34), current=png(31,26,55);
+  await writeFile(join(root,"style.png"),game);
+  for (const [type, contentReference, expected] of [
+    ["room-object","1021:lamp",{type:1021,key:"lamp"}],
+    ["interlude-cover","UI/Textures/Icon/CG_blackCar",{interlude:"UI/Textures/Icon/CG_blackCar"}],
+  ]) {
+    const services={
+      resolveDefaultStyle:async ref=>{
+        if(type==="room-object") assert.deepEqual(ref,{type:1021,key:"oldBlueBox"});
+        return "style.png";
+      },
+      resolveContent:async (dir,ref)=>{
+        assert.deepEqual(ref,expected);
+        assert.equal(dir,await realpath(join(root,modDir)));
+        return current;
+      },
+      findUnfake:async()=>"unfake",confirm:async()=>true,
+      generate:async({references,plan})=>{
+        assert.deepEqual(references,[game,current]);
+        assert.deepEqual(plan.output,{width:31,height:26});
+        return png(plan.source.width,plan.source.height);
+      },unfake:async()=>current
+    };
+    await generateStaticAsset(root,entries,{...request,type,contentReference,editCurrent:true,
+      gameReference:type==="room-object"?"1021:oldBlueBox":undefined},services);
+  }
+  assert.throws(()=>planStaticAsset("map"),/ASSET_SIZE_INVALID/);
 });

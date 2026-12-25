@@ -970,7 +970,7 @@ try {
     await page.waitForFunction(() => window.sent?.length === 1);
     assert.match(
       await page.evaluate(() => window.sent[0]),
-      new RegExp("编号 " + key + "）生成" + usage + "候选图"),
+      new RegExp("编号 " + key + "，字段 .+）生成" + usage + "候选图"),
     );
     await button.click();
   }
@@ -1001,6 +1001,7 @@ try {
     const example = await description.getAttribute("placeholder");
     assert.ok(example && !example.includes("顶针"), usage);
     assert.equal(await box.locator("[data-art-send]").innerText(), "生成图片");
+    assert.equal(await box.locator("[data-art-mode]").count(), 1);
     await description.fill("清晨");
     await box.locator("[data-art-send=generate]").click();
     await page.waitForFunction(
@@ -1009,6 +1010,8 @@ try {
       { timeout: 4000 },
     );
     const text = await page.evaluate(() => window.sent.at(-1));
+    assert.match(text, /使用 [a-z-]+-art-design（type=[a-z-]+）/);
+    assert.match(text, /只更新指定图片引用|只展示预览/);
     assert.ok(
       text.includes("，字段 " + actual + "）") && text.includes(usage),
       text,
@@ -1608,6 +1611,16 @@ try {
       const component = desk.components[2];
       component.__type = "CustomSpriteRenderEditor,Assembly-CSharp";
       component._ES3Ref = "9007199254740997";
+      component.EventData = {
+        Choices: [
+          {
+            Button_IconTip: {
+              ReferenceType: 1016,
+              Key: "optionPanel_chatMark",
+            },
+          },
+        ],
+      };
       component.Config.IsCustomPivot = false;
       component.Config.SpritePivot = { x: 0.5, y: 0 };
       const other = structuredClone(desk);
@@ -1629,6 +1642,18 @@ try {
         .filter({ hasText: /^篮子/ })
         .click({ timeout: 10000 });
       const inspector = ui.locator(".inspector");
+      const tip = inspector.getByText("选项提示图标 · optionPanel_chatMark", {
+        exact: true,
+      });
+      await tip.click({ timeout: 5000 });
+      await tip.locator("..").getByLabel("生成提示词").fill("线团");
+      await tip.locator("..").locator("[data-art-send]").click();
+      await test.waitForFunction(() => window.sent?.length === 1);
+      assert.match(
+        await test.evaluate(() => window.sent[0]),
+        /icon-art-design（type=option-tip）.*components\[2\]\.EventData\.Choices\[0\]\.Button_IconTip.Key.*1016:optionPanel_chatMark/,
+      );
+      await tip.click();
       const upload = inspector.getByLabel("本地 PNG", { exact: true });
       await upload.waitFor({ state: "attached", timeout: 3500 });
       assert.equal(await upload.isVisible(), false);
@@ -2316,6 +2341,72 @@ try {
     if (backup) writeFileSync(file, backup);
     console.log("PASS", relative);
   }
+  for (const [id, table, type, row] of [
+    [
+      "relation_skill",
+      "RelationSkill",
+      "MOD.RelationSkillData",
+      {
+        Id: 17,
+        Name: { InputText: "试探" },
+        RelationSprite: { ReferenceType: 1010, Key: "npcActionIcon_steal" },
+      },
+    ],
+    [
+      "achievement",
+      "Achievement",
+      "MOD.AchievementData",
+      { AchievementId: 17, Config: { AchievementName: { InputText: "霜夜" } } },
+    ],
+  ]) {
+    const file = path.join(mod, game, table, "17.txt");
+    mkdirSync(path.dirname(file), { recursive: true });
+    const original = JSON.stringify({
+      Data: {
+        __type: "BaseSheetData,Assembly-CSharp",
+        value: { __type: type + ",Assembly-CSharp", ...row },
+      },
+    });
+    writeFileSync(file, original);
+    const tool = tools.loadEditorTools(cwd, file).find((t) => t.id === id);
+    assert.ok(tool, id);
+    const page = await openEditor(tool, file),
+      f = page.frameLocator("iframe");
+    if (id === "relation_skill") {
+      await checkStatic(page, f, "RelationSprite.Key", "关系技能图标");
+      const box = f.locator("[data-path='RelationSprite.Key']").first();
+      await box.locator("[data-art-toggle]").click();
+      await box.locator("[data-art-mode]").selectOption("edit");
+      await box.locator("[data-art-send]").click();
+      await page.waitForFunction(() => window.sent.length === 2);
+      assert.match(
+        await page.evaluate(() => window.sent.at(-1)),
+        /type=relation-skill.*1010:npcActionIcon_steal.*修改当前图片/,
+      );
+      await box.locator("[data-art-mode]").selectOption("player");
+      await box.getByLabel("玩家参考图路径").fill("D:/image.png");
+      await box.locator("[data-art-send]").click();
+      await page.waitForFunction(() => window.sent.length === 3);
+      assert.match(
+        await page.evaluate(() => window.sent.at(-1)),
+        /玩家参考图：D:\/image.png/,
+      );
+    } else {
+      await f
+        .getByText("预览成就图标", { exact: true })
+        .click({ timeout: 6000 });
+      await f.getByLabel("生成提示词").fill("雨夜");
+      await f.locator("[data-art-send]").click();
+      await page.waitForFunction(() => window.sent?.length === 1);
+      assert.match(
+        await page.evaluate(() => window.sent[0]),
+        /type=achievement.*霜夜.*只展示预览，不写入模组/,
+      );
+    }
+    assert.equal(load(file), original);
+    await page.close();
+    console.log("PASS", id);
+  }
   for (const [id, table, title, field, type, row] of [
     [
       "common_shop",
@@ -2704,7 +2795,7 @@ try {
   await simpleForm(frame);
   await previewIn(at("IconPathReference.Key"));
   assert.deepEqual(await items.evaluate(() => window.previews ?? []), []);
-  const iconSelect = at("IconPathReference.Key").locator("select");
+  const iconSelect = at("IconPathReference.Key").locator("select[data-field]");
   await keptControl(price, () =>
     keptControl(iconSelect, () => iconSelect.selectOption("icon_item_yusan")),
   );
@@ -2717,7 +2808,9 @@ try {
   await at("IconPathReference.Key")
     .getByText("恢复原值", { exact: true })
     .click();
-  await at("IconPathReference.Key").locator("select").selectOption("missing");
+  await at("IconPathReference.Key")
+    .locator("select[data-field]")
+    .selectOption("missing");
   await at("IconPathReference.Key")
     .getByText(/暂无预览/)
     .first()
@@ -2750,7 +2843,7 @@ try {
   const sent = await items.evaluate(() => window.sent);
   assert.match(
     sent[1],
-    /906001.txt.*银顶针.*生成物品图标候选图.*银色顶针，透明背景/,
+    /item-art-design（type=item）.*906001.txt.*银顶针.*Data\.value\.IconPathReference\.Key.*生成物品图标候选图.*银色顶针，透明背景/,
   );
   assert.equal(load(silver), silverRaw);
   assert.equal(await items.evaluate(() => !!window.dirty), false);
@@ -2924,9 +3017,18 @@ try {
   await page.waitForFunction(() => window.sent.length === 1);
   assert.match(
     await page.evaluate(() => window.sent[0]),
-    /人物，编号 .*生成人物头像候选图。要求：戴帽子。请先展示预览，等我确认后再应用，不要改动其他记录。$/,
+    /character-art-design（type=npc-icon）.*人物，编号 .*CharacterIconReference.Key.*生成人物头像候选图。.*要求：戴帽子。请先展示预览，等我确认后再应用。只更新指定图片引用，保留原图和其他字段。$/,
   );
   await click("生成或替换图片");
+  await click("预览人物立绘");
+  await f.getByLabel("立绘要求").fill("女仆全身");
+  await click("生成图片");
+  await page.waitForFunction(() => window.sent.length === 2);
+  assert.match(
+    await page.evaluate(() => window.sent[1]),
+    /character-art-design（type=npc）.*只展示预览，不写入模组/,
+  );
+  await click("预览人物立绘");
   assert.equal(load(filePath), original);
   assert.equal(await strength.inputValue(), "25");
   await strength.fill("1.2");
@@ -3236,7 +3338,7 @@ try {
   await click("生成或替换图片");
   await click("生成图片");
   await click("保存并发送");
-  await page.waitForFunction(() => window.sent.length === 2);
+  await page.waitForFunction(() => window.sent.length === 3);
   assert.match(await page.evaluate(() => window.sent.at(-1)), /灯塔守卫/);
   assert.equal(
     JSON.parse(load(filePath)).Data.value.CharacterName.InputText,

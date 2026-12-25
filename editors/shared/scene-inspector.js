@@ -1009,6 +1009,9 @@ function sceneInspector(
         wish,
         "描述你想要的图片。AI 会先生成预览图，等你满意后再添加到场景。",
       );
+      const player = element("input", "", ai);
+      player.placeholder = "可选：玩家参考图的本地路径";
+      player.setAttribute("aria-label", "玩家参考图路径");
       const send = button("生成图片", async () => {
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
@@ -1022,8 +1025,8 @@ function sceneInspector(
         try {
           await request("sendPrompt", {
             text:
-              "请为当前 Mod 的" +
-              $("#filename").textContent +
+              "使用 room-art-design（type=room-object）。请为当前 Mod 的" +
+              ($("#filename").dataset.modPath || $("#filename").textContent) +
               "新增一个场景装饰物「" +
               name.value.trim() +
               "」。放置位置：" +
@@ -1034,7 +1037,11 @@ function sceneInspector(
               Number(at.x.toFixed(4)) +
               "，" +
               Number(at.y.toFixed(4)) +
-              "）。绘图要求：" +
+              "）。" +
+              (player.value.trim()
+                ? "图 2 使用玩家参考图：" + player.value.trim() + "。"
+                : "") +
+              "绘图要求：" +
               wish.value.trim() +
               "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
           });
@@ -1796,7 +1803,32 @@ function sceneInspector(
         "InputText",
         { help: sceneFieldHelp[kinds[line.kind]] || sceneFieldHelp.剧情文字 },
       );
-  for (const c of parts) events(c.EventData);
+  for (const c of parts) {
+    events(c.EventData);
+    if (!writable || !c.EventData) continue;
+    visitSheetRows(
+      c.EventData,
+      location + node.components.indexOf(c) + "].EventData",
+      (row, path) => {
+        if (!row.Button_IconTip || !sceneRef(node)) return;
+        const art = element("div");
+        art.className = "art";
+        const toggle = element(
+          "button",
+          "选项提示图标 · " + (row.Button_IconTip.Key || "生成图片"),
+          art,
+        );
+        toggle.dataset.artToggle = "";
+        toggle.pictureTarget = {
+          name: l.name,
+          _ES3Ref: sceneRef(node),
+          branch,
+          field: path + ".Button_IconTip.Key",
+          texture: row.Button_IconTip,
+        };
+      },
+    );
+  }
   if (sceneRef(node) && object.parent) {
     container = panel;
     objectActions(sprite && !npc ? "装饰物" : null);

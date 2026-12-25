@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "relation_skill",
+  "name": "关系技能",
+  "match": [
+    "your_mods/*/Project_Depersonal/Assets/Resources/Config/Game/RelationSkill/*.txt"
+  ],
+  "entry": "index.html",
+  "mode": "edit",
+  "applyCommand": "dp-apply-fields",
+  "readScope": "mod"
+}

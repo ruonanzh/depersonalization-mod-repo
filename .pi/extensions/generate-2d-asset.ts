@@ -29,8 +29,10 @@ export default function (pi: ExtensionAPI) {
         description: "Optional. Background for general images. Defaults to automatic selection.",
       })),
       prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedream prompt. With idleFrame and modelName, a missing prompt extracts the existing starting frame." })),
+      contentReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Image 2 for static art. Supply a local image path or a game resource reference." })),
+      editCurrent: Type.Optional(Type.Boolean({ description: "Optional. Set true to edit image 2 in place in the preview. Requires contentReference." })),
       playerReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local path to the player's reference image." })),
-      gameReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local game style image path. Mutually exclusive with modelName." })),
+      gameReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Game style image 1. Use a local path or a game resource reference. Required for map and room-object. Mutually exclusive with modelName." })),
       modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. RoleModel name for idleFrame. Extraction supports project and original models." })),
       size: Type.Optional(Type.String({ description: "Optional. Final canvas size in WIDTHxHEIGHT pixels. Defaults depend on type and reference model." })),
       grounded: Type.Optional(Type.Boolean({ description: "Optional. Idle frame alignment. True aligns to the bottom. False keeps the generated margin. Defaults to the reference margin." })),
@@ -55,6 +57,10 @@ export default function (pi: ExtensionAPI) {
               referenceSignal?.throwIfAborted();
               throw new AssetGenerationError("IDLE_REFERENCE_MISSING", "Choose an original RoleModel with a readable idle first frame.");
             }
+          },
+          async resolveContent(modRoot, ref) {
+            const { previewImage } = await import("../lib/editor-image.ts");
+            return (await previewImage({ cwd: ctx.cwd, modRoot, reference: JSON.stringify(ref) }))?.bytes;
           },
           async resolveDefaultStyle(reference, referenceSignal) {
             const game = recordedGame(ctx.cwd);

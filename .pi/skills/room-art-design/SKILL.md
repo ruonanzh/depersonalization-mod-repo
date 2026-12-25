@@ -26,75 +26,38 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 
 ## 探索房间物件贴图提示词示例
 
-生成类型用 `general`。用 `size` 指定最终画幅。默认将 `background` 设为 `transparent`。新图按已核实的同用途原图确定画幅。未确认尺寸时先核实，不能用放大预览代替原图。没有默认风格参考图。纯文字时不写图序。玩家要求保留原布局或对齐时，优先用已核实的现图作参考。用原始底图或独立贴图，跳过带标记的叠加图和整房全景。
+收到 Editor 指定字段的图片请求时，按[静态图片候选](../static-art.md)生成、展示和确认。只按指定范围应用。下文的成品图、直接应用和页面反馈流程仅用于其他请求。
 
-1. **玩家的提示词**。逐字复制玩家的绘图要求。只有参考图时省略。
-2. **玩家的参考图**。用 `playerReference` 传入。只传玩家图时是图一。同时传原版图和玩家图时，玩家图是图二。
-3. **有玩家参考图时增加的提示词**。没有玩家图时省略。玩家图是图一时用「以图一的玩家参考图为主，按玩家提示保留或修改画面内容。」玩家图是图二时用下段。
+调用 `generate_2d_asset`。保留玩家原话，固定段由工具添加。
 
-   ~~~text
-   取图二的主体和画面内容，按图一的画风重绘。按玩家原话修改指定的部分。
-   ~~~
-
-4. **游戏内风格参考图**。按需用 `gameReference` 传原版图作为图一。省略时工具不自动添加原版图。
-5. **固定提示词**。有无玩家图都使用下方固定段。
-
-按第 1、3、5 项的顺序拼成 `prompt`，各段之间空一行。图片路径只放在对应参数中。第 3、5 项与玩家明确要求冲突时，以玩家要求为准，只省略冲突的内容。
-
-~~~text
-以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。
-未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。
-~~~
-
-**示例 · 只提供文字**
+先看房间，再按同类物件的视角、接地面和光源选独立贴图。避开图集与特效。 用 `find_game_asset` 查询本体，核对登记和预览。下例的 `gameReference` 仅示范已选的原版资源。换成目标对应的类型和键，或已提取的同类游戏图片路径。
 
 ~~~json
 {
-  "modDir": "your_mods/<mod_directory_name>",
-  "type": "general",
-  "background": "transparent",
-  "size": "<width>x<height>",
-  "prompt": "画一只落地木箱。左上方受光，黄铜锁扣泛着绿锈。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。"
+  "modDir": "your_mods/<目录名>",
+  "type": "room-object",
+  "gameReference": "1021:oldBlueBox",
+  "prompt": "旧木箱，铜锁生锈，左上方受光。"
 }
 ~~~
 
-**示例 · 只传原版参考图**
-
 ~~~json
 {
-  "modDir": "your_mods/<mod_directory_name>",
-  "type": "general",
-  "background": "transparent",
-  "size": "<width>x<height>",
-  "gameReference": "<style_reference_path>",
-  "prompt": "画一只医药箱。参考图一的箱盖透视和金属包角，把提手改成皮带。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。"
+  "modDir": "your_mods/<目录名>",
+  "type": "room-object",
+  "gameReference": "1021:oldBlueBox",
+  "contentReference": "<player_reference_path>"
 }
 ~~~
 
-**示例 · 玩家参考图和修改要求**
-
 ~~~json
 {
-  "modDir": "your_mods/<mod_directory_name>",
-  "type": "general",
-  "background": "transparent",
-  "size": "<width>x<height>",
-  "playerReference": "<player_reference_path>",
-  "prompt": "把我图中的工具箱改成褪色的蓝色，保留右下角的凹痕。\n\n以图一的玩家参考图为主，按玩家提示保留或修改画面内容。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。"
-}
-~~~
-
-**示例 · 同时提供原版和玩家参考图**
-
-~~~json
-{
-  "modDir": "your_mods/<mod_directory_name>",
-  "type": "general",
-  "background": "transparent",
-  "size": "<width>x<height>",
-  "playerReference": "<player_reference_path>",
-  "prompt": "照我的草图画一只旧旅行箱，箱盖上贴两张磨损的车票。\n\n取图二的主体和画面内容，按图一的画风重绘。按玩家原话修改指定的部分。\n\n以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。",
-  "gameReference": "<style_reference_path>"
+  "modDir": "your_mods/<目录名>",
+  "type": "room-object",
+  "gameReference": "1021:oldBlueBox",
+  "contentReference": "<当前图片路径>",
+  "editCurrent": true,
+  "prompt": "把木箱上的铜锁做旧一点，木板和箱子的位置别动。\n只在锁面增加少量暗绿锈迹，保留锁形、木纹、箱体透视、底边接地点与透明轮廓。"
 }
 ~~~
 

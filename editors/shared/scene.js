@@ -196,7 +196,9 @@ function mountScene(el, room, view) {
     }
   }
   function inspect(mode) {
+    inspector.scrollTop = 0;
     sceneInspector(inspector, {
+      inspect,
       mode,
       selected,
       relations:
@@ -399,7 +401,7 @@ function mountScene(el, room, view) {
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
     info.textContent = selected
-      ? selected.group +
+      ? groupLabel(selected.group) +
         " · " +
         selected.name +
         "　水平 " +
@@ -439,6 +441,7 @@ function mountScene(el, room, view) {
     }
     redraw();
   }
+  const groupLabel = (group) => (group === "交互点" ? "互动与事件" : group);
   function list() {
     tree.innerHTML = "";
     for (const group of new Set(layers.map((l) => l.group))) {
@@ -460,7 +463,11 @@ function mountScene(el, room, view) {
       const d = document.createElement("details");
       d.open = true;
       d.innerHTML =
-        "<summary>" + esc(group) + " · " + items.length + "</summary>";
+        "<summary>" +
+        esc(groupLabel(group)) +
+        " · " +
+        items.length +
+        "</summary>";
       for (const l of items) {
         const b = document.createElement("button");
         b.textContent =
@@ -740,7 +747,8 @@ function mountScene(el, room, view) {
         ...(result.walkGrids?.some((g) => g.aligned) ? ["寻路网格"] : []),
       ])) {
         const label = document.createElement("label");
-        label.innerHTML = '<input checked type="checkbox">' + esc(group);
+        label.innerHTML =
+          '<input checked type="checkbox">' + esc(groupLabel(group));
         label.firstChild.checked = !hidden.has(group);
         label.firstChild.dataset.group = group;
         label.dataset.group = group;

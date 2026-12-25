@@ -528,16 +528,134 @@ try {
       await panel.getByLabel("水平位置", { exact: true }).count(),
       0,
     );
+    const originalRoom = load(room);
+    const interaction = async (name) => {
+      await panel.getByLabel("互动名称", { exact: true }).fill(name);
+      await panel.getByLabel("互动后显示的文字").fill(name + "的结果");
+      await panel
+        .getByRole("button", { name: "创建互动", exact: true })
+        .click();
+      await panel
+        .getByLabel("交互名称", { exact: true })
+        .waitFor({ timeout: 6000 });
+      assert.equal(
+        await panel.getByLabel("交互名称", { exact: true }).inputValue(),
+        name,
+      );
+    };
+    assert.equal(
+      await panel
+        .getByRole("button", { name: "添加互动", exact: true })
+        .count(),
+      1,
+    );
+    await panel.getByText("添加互动", { exact: true }).click();
+    await interaction("观察针线篮");
+    assert.equal(await panel.getByLabel("关联人物").inputValue(), "");
+    await f
+      .locator(".tree button")
+      .filter({ hasText: "BasketWithThread" })
+      .first()
+      .click();
+    await panel.getByText(/附近的互动 · 观察针线篮/).waitFor({ timeout: 3000 });
+    const lady = f
+      .locator('.tree button[data-group="人物"]')
+      .filter({ hasText: "OldLady" })
+      .first();
+    await lady.click();
+    await panel
+      .getByText(/已绑定的互动 · 与老太太说话/)
+      .waitFor({ timeout: 3000 });
+    await panel.getByText("添加互动", { exact: true }).click();
+    await interaction("询问来历");
+    assert.equal(await panel.getByLabel("关联人物").inputValue(), "OldLady");
+    await lady.click();
+    await panel.getByText(/已绑定的互动 · 询问来历/).click();
+    await panel.getByLabel("交互名称", { exact: true }).waitFor();
+    await f.getByRole("button", { name: "添加", exact: true }).click();
+    await panel.getByRole("button", { name: "互动", exact: true }).click();
+    await interaction("环顾四周");
+    for (const kind of ["区域事件", "房间出口"]) {
+      await f.getByRole("button", { name: "添加", exact: true }).click();
+      await panel.getByRole("button", { name: kind, exact: true }).click();
+      await panel.getByLabel("互动名称", { exact: true }).fill(kind);
+      if (kind === "区域事件") {
+        await panel.getByLabel("互动后显示的文字").fill("附近有脚印");
+      } else {
+        await panel
+          .getByLabel("前往房间", { exact: true })
+          .selectOption("TailorShop", { timeout: 4000 });
+        await panel.getByLabel("到达位置（可选）").fill("SpawnPoint");
+      }
+      await panel
+        .getByRole("button", { name: "创建" + kind, exact: true })
+        .click();
+      await panel
+        .getByLabel(kind === "区域事件" ? "触发距离" : "交互名称", {
+          exact: true,
+        })
+        .waitFor({ timeout: 6000 });
+    }
+    await f.locator("#save").click();
+    await f
+      .locator("#status")
+      .filter({ hasText: "已保存" })
+      .waitFor({ timeout: 10000 });
+    assert.equal(load(template), before);
+    const savedRoom = JSON.parse(load(room));
+    const created = savedRoom.Design.value.children.find(
+      (n) => n.name === "0",
+    ).children;
+    assert.equal(created.length, 5);
+    for (const [i, n] of created.entries()) {
+      const unit = n.components.find((c) =>
+        c.__type.startsWith("MOD_Data_Node,"),
+      );
+      assert.equal(unit.BindNpc, i === 1 ? "OldLady" : null);
+      assert.ok(savedRoom.Room.value.NodeKeys.includes(unit.Key));
+      if (i === 3) {
+        const trigger = unit.EventData.Triggers[0];
+        assert.equal(trigger.Type, 8);
+        assert.equal(
+          trigger.ConfigFuncs[0].Localization_Des.InputText,
+          "附近有脚印",
+        );
+        continue;
+      }
+      assert.equal(unit.InteractiveTip._ES3Ref, n.children[0]._ES3Ref);
+      if (i === 4) {
+        const exit = unit.EventData.Tags.Tags[0].Config.Opts[0];
+        assert.equal(exit.RoomKey, "TailorShop");
+        assert.equal(exit.Target_Node.TargetNodeKey, "SpawnPoint");
+        continue;
+      }
+      assert.equal(
+        unit.EventData.Tags.Tags[0].Config.Opts[0].Localization_Des.InputText,
+        unit.NodeName.InputText + "的结果",
+      );
+    }
+    assert.equal(
+      new Set(savedRoom.Room.value.NodeKeys).size,
+      savedRoom.Room.value.NodeKeys.length,
+    );
+    assert.equal(created[1].components[0].localPosition.x, 1);
+    await f
+      .locator(".tree button")
+      .filter({ hasText: "BasketWithThread" })
+      .first()
+      .click();
     await panel.getByText(/编辑场景模板/).click();
     await page.waitForFunction(() =>
       window.opened?.endsWith("TailorWorkroom.txt"),
     );
     await page.close();
+    writeFileSync(room, originalRoom);
     const art = await openEditor(tool, template),
       ui = art.frameLocator("iframe"),
       ins = ui.locator(".inspector");
-    const add = async () => {
+    const add = async (kind = "图片装饰") => {
       await ui.getByRole("button", { name: "添加", exact: true }).click();
+      await ins.getByRole("button", { name: kind, exact: true }).click();
     };
     await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
     await ui.getByRole("button", { name: "场景设置", exact: true }).click();
@@ -560,7 +678,7 @@ try {
       ["禁行区域", "新边界"],
       ["灯光", "新灯"],
     ]) {
-      await add();
+      await add(group);
       await ins.getByLabel("对象名称").fill(name);
       await ins
         .getByRole("button", { name: "添加" + group, exact: true })
@@ -1426,7 +1544,7 @@ try {
     assert.ok(outline);
     await stage.click({ position: outline });
     await work.locator(".inspector").getByLabel("水平尺寸").waitFor();
-    await option("交互点").check();
+    await option("互动与事件").check();
     assert.equal(await option("辅助框").count(), 0);
     // The marker is above the canvas centre to leave room for the status bar.
     const size = await stage.boundingBox();

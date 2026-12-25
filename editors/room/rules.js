@@ -5955,17 +5955,20 @@ function sceneRelations(selected, layers) {
   for (const l of layers) {
     if (seen.has(l.id) || l.side || l.group === "灯光") continue;
     const other = l.owner ?? l.object;
-    const direct =
+    const linked = !!(
       owner &&
       other &&
-      (owner === other || bound(owner, other) || bound(other, owner));
+      (bound(owner, other) || bound(other, owner))
+    );
+    const direct = linked || (owner && owner === other);
     if (
       !direct &&
       (l.station ||
         l.group === "辅助框" ||
         l.group === "互动范围" ||
         selected.group === "辅助框" ||
-        category(l) === category(anchor))
+        (category(l) === category(anchor) &&
+          !(anchor.group === "人物" && l.group === "交互点")))
     )
       continue;
     const [u, v, U, V] = rect(l);
@@ -5979,7 +5982,7 @@ function sceneRelations(selected, layers) {
     )
       continue;
     seen.add(l.id);
-    rows.push({ layer: l, nearby: !direct, distance });
+    rows.push({ layer: l, nearby: !direct, bound: linked, distance });
   }
   const counts = new Map();
   return rows
@@ -5987,7 +5990,7 @@ function sceneRelations(selected, layers) {
       (a, b) => Number(a.nearby) - Number(b.nearby) || a.distance - b.distance,
     )
     .filter((r) => {
-      if (!r.nearby) return true;
+      if (!r.nearby || r.layer.group === "交互点") return true;
       const k = category(r.layer);
       counts.set(k, (counts.get(k) || 0) + 1);
       return counts.get(k) <= 2;

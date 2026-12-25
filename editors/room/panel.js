@@ -375,6 +375,7 @@ function sceneInspector(
   panel,
   {
     mode,
+    inspect,
     selected: l,
     relations,
     navigate,
@@ -784,15 +785,246 @@ function sceneInspector(
       }
     };
   }
-  if (mode === "add") {
-    title("添加到画面中心");
+  const explore = room?.__type?.startsWith("ExploreRoomConfig");
+  if (mode) {
+    const rootFor = (section, rootName) =>
+      objects.find(
+        (o) =>
+          o.transform?._ES3Ref &&
+          (template
+            ? o.section === "SceneTemplate" && o.node.name === rootName
+            : !o.parent && section.includes(o.section)),
+      );
+    const path = rootFor(["PathFind"], "PathFindRoot"),
+      light = rootFor(["Light", "BattleLight"], "LightRoot");
+    if (mode === "add") {
+      title("要添加什么？");
+      const kinds = ["图片装饰"];
+      if (explore) kinds.push("人物", "互动", "区域事件", "房间出口");
+      if (path && scene.walkMask) kinds.push("禁行区域");
+      if (light) kinds.push("灯光");
+      const menu = element("div");
+      menu.className = "scene-links";
+      for (const kind of kinds) menu.append(button(kind, () => inspect(kind)));
+      if (template) note("要给物件添加互动，请在探索房中选中它。");
+      else if (scene.scene && (!light || !path)) {
+        note("请打开场景模板添加灯光和禁行区域。");
+        link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
+      }
+      button("取消", () => inspect(), true);
+      return;
+    }
+    button(
+      l ? "返回物件" : "返回添加菜单",
+      () => inspect(l ? undefined : "add"),
+      true,
+    );
+    title("添加" + mode);
+    const interactive = ["互动", "区域事件", "房间出口"].includes(mode);
+    const name = input(interactive ? "互动名称" : "对象名称", "");
+    function transform(localPosition) {
+      return {
+        __type: "Transform",
+        localPosition,
+        localRotation: { x: 0, y: 0, z: 0, w: 1 },
+        localScale: { x: 1, y: 1, z: 1 },
+      };
+    }
+    function place(
+      parent,
+      label,
+      layer,
+      components,
+      point = center(),
+      children = [],
+    ) {
+      if (!parent) return notice("请选择放置位置。");
+      const pos = positionInParent(point, parent.ancestors);
+      if (!pos) return notice("无法换算这个位置。");
+      return operation({
+        op: "add",
+        parentRef: sceneRef(parent.node),
+        node: {
+          name: name.value.trim() || label,
+          active: true,
+          layer,
+          tag: "Untagged",
+          children,
+          components: [transform(pos), ...components],
+        },
+      });
+    }
+    if (interactive) {
+      const design = objects.find((o) => o.section === "Design" && !o.parent);
+      const config = design?.parts.find(
+        (c) => gameTypeName(c.__type) === "MapRoomDesignRoot",
+      );
+      const branches = designBranches(config, branch, new Map());
+      const groups = objects.filter(
+        (o) => design && o.parent === design && sceneRef(o.node),
+      );
+      const parent =
+        groups.find((o) => branches.get(o.transform?._ES3Ref)?.selected) ??
+        groups.find(
+          (o) =>
+            config?.Common?._ES3Ref &&
+            o.transform?._ES3Ref === config.Common._ES3Ref,
+        );
+      if (!parent) return note("当前房间缺少分支或共用分组，无法添加互动。");
+      const actor = object?.parts.find(
+        (c) => gameTypeName(c.__type) === "MOD_Data_Npc",
+      );
+      const bind = actor?.RoleKey || actor?.Key || null;
+      const area = mode === "区域事件",
+        exit = mode === "房间出口";
+      if (actor && !bind)
+        return note("该人物没有可绑定的名称。请先设置人物名称。");
+      if (l)
+        note(
+          bind
+            ? "绑定人物「" + l.name + "」。创建后可单独调整互动范围。"
+            : "在「" +
+                l.name +
+                "」的位置添加独立互动。移动图片时，互动不会跟着移动。",
+        );
+      else note("创建在画面中心，可拖动调整位置。");
+      if (!branches.get(parent.transform?._ES3Ref)?.selected)
+        note("房间没有独立分组，互动将用于所有分支。");
+      if (area) note("玩家靠近时自动触发。创建后可以调整触发距离。");
+      const dest = exit ? choices("前往房间", "Room", "room") : null;
+      const target = exit ? input("到达位置（可选）", "") : null;
+      const message = exit ? null : input("互动后显示的文字", "");
+      const item = exit ? null : choices("获得物品（可选）", "Item", "item");
+      button("创建" + mode, () => {
+        const label = name.value.trim(),
+          text = message?.value.trim();
+        if (!label) return notice("请填写互动名称。");
+        if (exit && !dest.value) return notice("请选择要前往的房间。");
+        if (!exit && !text && !item.value)
+          return notice("请填写要显示的文字，或选择获得的物品。");
+        const type = (k) => newGameType(k, config?.__type, room.__type);
+        const loc = (InputText) => ({ TarKey: "", SheetKey: "", InputText });
+        const hero = {
+          IsHero: true,
+          IsUseTriggerElement: false,
+          TargetNpcKey: null,
+          TargetNodeKey: null,
+          ShowType: 0,
+        };
+        const actions = [];
+        if (text)
+          actions.push({
+            __type: type("GamePlayEvent.ShowNarratorOption"),
+            Localization_Des: loc(text),
+            ShowReference: { ReferenceType: 0, Key: null },
+          });
+        if (item?.value)
+          actions.push({
+            __type: type("GamePlayEvent.Drop.AddItemOption"),
+            Target_Role: hero,
+            Id: Number(item.value),
+            Ids: [],
+          });
+        if (exit)
+          actions.push({
+            __type: type("GamePlayEvent.Transfer.EnterRoomOption"),
+            Target_Role: hero,
+            RoomKey: dest.value,
+            Target_Node: {
+              ...hero,
+              IsHero: false,
+              TargetNodeKey: target.value.trim() || null,
+            },
+            RoleDir: 0,
+          });
+        const tags = area
+          ? []
+          : [
+              {
+                TipTitle: label,
+                Tag: 14,
+                Config: {
+                  __type: type("GamePlayTag.TouchTriggerConfig"),
+                  IsCloseEnter: false,
+                  TagChecks: [],
+                  Opts: actions,
+                  NeedItems: { Type: 7, Ids: [] },
+                  Localization_ButtonName: loc(label),
+                  Localization_ButtonDes: loc(null),
+                  Button_IconTip: { ReferenceType: 1016, Key: null },
+                  IsDouble: true,
+                },
+              },
+            ];
+        const components = [
+          {
+            __type: type("MOD_Data_Node"),
+            BindNpc: bind,
+            NodeName: loc(label),
+            IsBornNode: false,
+            SceneItems: [],
+            InteractiveTip: area ? null : { _ES3Ref: "1" },
+            InteractivePosDatas: [],
+            Trans_Nodes: [],
+            SeekerLayer: 1,
+            EventData: {
+              Scenario: null,
+              Search: null,
+              RelationEvent: null,
+              Tags: { Tags: tags, BaseContent: null },
+              Triggers: area
+                ? [
+                    {
+                      Type: 8,
+                      Distance: 1,
+                      IsContinued: false,
+                      TriggerInterval: 0,
+                      ConfigChecks: [],
+                      ConfigFuncs: actions,
+                    },
+                  ]
+                : [],
+            },
+          },
+        ];
+        if (!area)
+          components.push({
+            __type: "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
+            enabled: true,
+            isTrigger: false,
+            center: { x: 0, y: 0, z: 0 },
+            size: { x: 1.4, y: 1.4, z: 0.2 },
+          });
+        const children = area
+          ? []
+          : [
+              {
+                name: "交互提示",
+                _ES3Ref: "1",
+                active: true,
+                layer: 0,
+                tag: "Untagged",
+                children: [],
+                components: [transform({ x: 0, y: 0.78, z: 0 })],
+              },
+            ];
+        place(
+          parent,
+          label,
+          0,
+          components,
+          l ? { x: l.x, y: l.y, z: 0 } : center(),
+          children,
+        );
+      });
+      return;
+    }
     note(
       template
         ? "添加到场景模板后，所有使用它的房间都会显示新物件。"
         : "只添加到当前房间，不修改场景模板。",
     );
-    const name = input("对象名称", "");
-    if (room?.__type?.startsWith("ExploreRoomConfig")) {
+    if (mode === "人物") {
       const actor = choices("人物", "Charator", "person");
       button("添加人物", () => {
         if (!actor.value || !name.value.trim())
@@ -804,164 +1036,133 @@ function sceneInspector(
           position: center(),
         });
       });
+      return;
     }
-    const picture = choices("布景图片", "resource:1021", "sceneImage");
-    const parents = objects.filter(
-      (o) =>
-        sceneRef(o.node) &&
-        o.transform?._ES3Ref &&
-        (template
-          ? o.node.name === "ArtRoot" || !o.parent
-          : (o.section === "Art" && !scene.scene && !o.parent) ||
-            (o.section === "Design" && o.parent && !o.parent.parent)),
-    );
-    const holder = element("select");
-    holder.setAttribute("aria-label", "放置位置");
-    const parentLabel = (p) =>
-      template
-        ? "场景模板"
-        : p.section === "Art"
-          ? "房间布景"
-          : p.node.name === "Common"
-            ? "共用分组"
-            : p.node.name;
-    for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
-    const artRoot = parents.find((o) => o.node.name === "ArtRoot");
-    if (template && artRoot) {
-      holder.value = artRoot.trail;
-      holder.remove();
-    }
-    const selectedParent = () => parents.find((o) => o.trail === holder.value);
-    button("添加装饰物", () => {
-      if (!picture.value) return notice("请选择图片。");
-      addPicture(picture.value);
-    });
-    function place(parent, label, layer, components) {
-      if (!parent) return notice("请选择放置位置。");
-      const pos = positionInParent(center(), parent.ancestors);
-      if (!pos) return notice("无法换算这个位置。");
-      return operation({
-        op: "add",
-        parentRef: sceneRef(parent.node),
-        node: {
-          name: name.value.trim() || label,
-          active: true,
-          layer,
-          tag: "Untagged",
-          children: [],
-          components: [
-            {
-              __type: "Transform",
-              localPosition: pos,
-              localRotation: { x: 0, y: 0, z: 0, w: 1 },
-              localScale: { x: 1, y: 1, z: 1 },
-            },
-            ...components,
-          ],
-        },
-      });
-    }
-    function addPicture(key, img, file) {
-      const size = img
-          ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
-          : { x: 1, y: 1 },
-        color = { r: 1, g: 1, b: 1, a: 1 };
-      return place(
-        selectedParent(),
-        file?.name.replace(/\.png$/i, "") || key,
-        0,
-        [
-          {
-            __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
-            enabled: true,
-            size,
-            color,
-            sortingOrder: 0,
-            sortingLayerName: "Chara",
-            flipX: false,
-            flipY: false,
-            sprite: null,
-          },
-          {
-            __type: newGameType(
-              "CustomSpriteRenderEditor",
-              room?.__type,
-              template?.components?.find((c) =>
-                c.__type?.startsWith("RTESceneTemplateConfig,"),
-              )?.__type,
-            ),
-            Config: {
-              SpriteTexture: { ReferenceType: 1021, Key: key },
-              StartSpriteSize: size,
-              SortName: "Chara",
-              SortOrder: 0,
-              SpriteColor: color,
-              FlipX: false,
-              FlipY: false,
-              SpriteSizeX: 1,
-              SpriteSizeY: 1,
-              RenderDrawMode: 0,
-            },
-          },
-        ],
-      );
-    }
-    localPicture("导入 PNG 添加装饰物", addPicture);
-    note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
-    const ai = element("details");
-    element("summary", "AI 生成新装饰物", ai);
-    const wish = element("textarea", "", ai);
-    wish.setAttribute("aria-label", "绘图要求");
-    wish.placeholder = "描述你想添加的物件";
-    const send = button("发送到聊天", async () => {
-      if (changed) return notice("请先保存当前修改，再发送绘图要求。");
-      const p = selectedParent();
-      if (!p || !name.value.trim() || !wish.value.trim())
-        return notice("请填写对象名称、放置位置和绘图要求。");
-      const at = center(),
-        scope = template
-          ? "共用布景"
-          : "分支 " + branch + " · " + parentLabel(p);
-      send.disabled = true;
-      try {
-        await request("sendPrompt", {
-          text:
-            "请为当前 Mod 的" +
-            $("#filename").textContent +
-            "新增一个场景装饰物「" +
-            name.value.trim() +
-            "」。放置位置：" +
-            scope +
-            "，父物件编号 " +
-            sceneRef(p.node) +
-            "，场景坐标（" +
-            Number(at.x.toFixed(4)) +
-            "，" +
-            Number(at.y.toFixed(4)) +
-            "）。绘图要求：" +
-            wish.value.trim() +
-            "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
-        });
-        notice("已发送，请在聊天中查看候选图。");
-      } catch {
-        notice("发送失败，请重试。");
-      } finally {
-        send.disabled = false;
-      }
-    });
-    ai.append(send);
-    const rootFor = (section, rootName) =>
-      objects.find(
+    if (mode === "图片装饰") {
+      const picture = choices("布景图片", "resource:1021", "sceneImage");
+      const parents = objects.filter(
         (o) =>
+          sceneRef(o.node) &&
           o.transform?._ES3Ref &&
           (template
-            ? o.section === "SceneTemplate" && o.node.name === rootName
-            : !o.parent && section.includes(o.section)),
+            ? o.node.name === "ArtRoot" || !o.parent
+            : (o.section === "Art" && !scene.scene && !o.parent) ||
+              (o.section === "Design" && o.parent && !o.parent.parent)),
       );
-    const path = rootFor(["PathFind"], "PathFindRoot"),
-      light = rootFor(["Light", "BattleLight"], "LightRoot");
-    if (path || light) title("通行与照明");
-    if (path && scene.walkMask) {
+      const holder = element("select");
+      holder.setAttribute("aria-label", "放置位置");
+      const parentLabel = (p) =>
+        template
+          ? "场景模板"
+          : p.section === "Art"
+            ? "房间布景"
+            : p.node.name === "Common"
+              ? "共用分组"
+              : p.node.name;
+      for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
+      const artRoot = parents.find((o) => o.node.name === "ArtRoot");
+      if (template && artRoot) {
+        holder.value = artRoot.trail;
+        holder.remove();
+      }
+      const selectedParent = () =>
+        parents.find((o) => o.trail === holder.value);
+      button("添加装饰物", () => {
+        if (!picture.value) return notice("请选择图片。");
+        addPicture(picture.value);
+      });
+      function addPicture(key, img, file) {
+        const size = img
+            ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
+            : { x: 1, y: 1 },
+          color = { r: 1, g: 1, b: 1, a: 1 };
+        return place(
+          selectedParent(),
+          file?.name.replace(/\.png$/i, "") || key,
+          0,
+          [
+            {
+              __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+              enabled: true,
+              size,
+              color,
+              sortingOrder: 0,
+              sortingLayerName: "Chara",
+              flipX: false,
+              flipY: false,
+              sprite: null,
+            },
+            {
+              __type: newGameType(
+                "CustomSpriteRenderEditor",
+                room?.__type,
+                template?.components?.find((c) =>
+                  c.__type?.startsWith("RTESceneTemplateConfig,"),
+                )?.__type,
+              ),
+              Config: {
+                SpriteTexture: { ReferenceType: 1021, Key: key },
+                StartSpriteSize: size,
+                SortName: "Chara",
+                SortOrder: 0,
+                SpriteColor: color,
+                FlipX: false,
+                FlipY: false,
+                SpriteSizeX: 1,
+                SpriteSizeY: 1,
+                RenderDrawMode: 0,
+              },
+            },
+          ],
+        );
+      }
+      localPicture("导入 PNG 添加装饰物", addPicture);
+      note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
+      const ai = element("details");
+      element("summary", "AI 生成新装饰物", ai);
+      const wish = element("textarea", "", ai);
+      wish.setAttribute("aria-label", "绘图要求");
+      wish.placeholder = "描述你想添加的物件";
+      const send = button("发送到聊天", async () => {
+        if (changed) return notice("请先保存当前修改，再发送绘图要求。");
+        const p = selectedParent();
+        if (!p || !name.value.trim() || !wish.value.trim())
+          return notice("请填写对象名称、放置位置和绘图要求。");
+        const at = center(),
+          scope = template
+            ? "共用布景"
+            : "分支 " + branch + " · " + parentLabel(p);
+        send.disabled = true;
+        try {
+          await request("sendPrompt", {
+            text:
+              "请为当前 Mod 的" +
+              $("#filename").textContent +
+              "新增一个场景装饰物「" +
+              name.value.trim() +
+              "」。放置位置：" +
+              scope +
+              "，父物件编号 " +
+              sceneRef(p.node) +
+              "，场景坐标（" +
+              Number(at.x.toFixed(4)) +
+              "，" +
+              Number(at.y.toFixed(4)) +
+              "）。绘图要求：" +
+              wish.value.trim() +
+              "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
+          });
+          notice("已发送，请在聊天中查看候选图。");
+        } catch {
+          notice("发送失败，请重试。");
+        } finally {
+          send.disabled = false;
+        }
+      });
+      ai.append(send);
+      return;
+    }
+    if (mode === "禁行区域") {
       const layer =
         scene.walkMask & 64
           ? 6
@@ -979,8 +1180,8 @@ function sceneInspector(
           },
         ]),
       );
-    } else if (path) note("没有可用的寻路检测层，暂时无法添加禁行区域。");
-    if (light)
+    }
+    if (mode === "灯光")
       button("添加灯光", () => {
         const color = { r: 1, g: 1, b: 1, a: 1 };
         const layers = objects
@@ -1024,10 +1225,6 @@ function sceneInspector(
           },
         ]);
       });
-    if (!template && scene.scene && (!light || !path)) {
-      note("请打开场景模板添加灯光和禁行区域。");
-      link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
-    }
     return;
   }
   if (!l) {
@@ -1183,11 +1380,16 @@ function sceneInspector(
   nav.className = "scene-links";
   const current = element("strong", category(l), nav);
   current.dataset.group = l.group;
-  function relationButton({ layer, nearby }, parent) {
+  function relationButton({ layer, nearby, bound }, parent) {
     const b = element(
       "button",
-      (nearby ? "附近的" : "") +
-        (nearby && layer.group === "交互点" ? "互动" : category(layer)) +
+      (layer.group === "交互点" && (bound || nearby)
+        ? bound
+          ? "已绑定的互动"
+          : "附近的互动"
+        : bound && layer.group === "人物"
+          ? "已绑定的人物"
+          : (nearby ? "附近的" : "") + category(layer)) +
         " · " +
         layer.name +
         "\u00a0↗",
@@ -1196,8 +1398,19 @@ function sceneInspector(
     b.dataset.group = layer.group;
     b.onclick = () => navigate(layer);
   }
-  for (const r of relations) if (!r.nearby) relationButton(r, nav);
-  const nearby = relations.filter((r) => r.nearby);
+  for (const r of relations)
+    if (!r.nearby || r.layer.group === "交互点") relationButton(r, nav);
+  if (
+    explore &&
+    ["人物", "场景模板", "房间物件", "房间布景"].includes(l.group)
+  ) {
+    nav.before(button("添加互动", () => inspect("互动")));
+    if (relations.some((r) => r.nearby && r.layer.group === "交互点"))
+      note("附近的互动只按距离列出，不会跟随物件移动。");
+  }
+  const nearby = relations.filter(
+    (r) => r.nearby && r.layer.group !== "交互点",
+  );
   if (nearby.length) {
     const section = element("details");
     section.open =
@@ -1828,7 +2041,9 @@ function mountScene(el, room, view) {
     }
   }
   function inspect(mode) {
+    inspector.scrollTop = 0;
     sceneInspector(inspector, {
+      inspect,
       mode,
       selected,
       relations:
@@ -2031,7 +2246,7 @@ function mountScene(el, room, view) {
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
     info.textContent = selected
-      ? selected.group +
+      ? groupLabel(selected.group) +
         " · " +
         selected.name +
         "　水平 " +
@@ -2071,6 +2286,7 @@ function mountScene(el, room, view) {
     }
     redraw();
   }
+  const groupLabel = (group) => (group === "交互点" ? "互动与事件" : group);
   function list() {
     tree.innerHTML = "";
     for (const group of new Set(layers.map((l) => l.group))) {
@@ -2092,7 +2308,11 @@ function mountScene(el, room, view) {
       const d = document.createElement("details");
       d.open = true;
       d.innerHTML =
-        "<summary>" + esc(group) + " · " + items.length + "</summary>";
+        "<summary>" +
+        esc(groupLabel(group)) +
+        " · " +
+        items.length +
+        "</summary>";
       for (const l of items) {
         const b = document.createElement("button");
         b.textContent =
@@ -2372,7 +2592,8 @@ function mountScene(el, room, view) {
         ...(result.walkGrids?.some((g) => g.aligned) ? ["寻路网格"] : []),
       ])) {
         const label = document.createElement("label");
-        label.innerHTML = '<input checked type="checkbox">' + esc(group);
+        label.innerHTML =
+          '<input checked type="checkbox">' + esc(groupLabel(group));
         label.firstChild.checked = !hidden.has(group);
         label.firstChild.dataset.group = group;
         label.dataset.group = group;

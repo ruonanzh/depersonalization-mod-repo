@@ -393,7 +393,15 @@ test("nearby artwork and interactions are separate from direct links", async () 
   area.id = 3;
   const list = [event, npc, art, area];
   const rows = sceneRelations(event, list);
-  assert.ok(rows.some((r) => r.layer === npc && !r.nearby));
+  assert.ok(rows.some((r) => r.layer === npc && r.bound && !r.nearby));
+  assert.ok(
+    sceneRelations(npc, list).some((r) => r.layer === event && r.bound),
+  );
+  assert.ok(
+    sceneRelations(art, list).some(
+      (r) => r.layer === event && !r.bound && r.nearby,
+    ),
+  );
   assert.ok(rows.some((r) => r.layer === area && !r.nearby));
   assert.ok(rows.some((r) => r.layer === art && r.nearby));
   art.x = 20;

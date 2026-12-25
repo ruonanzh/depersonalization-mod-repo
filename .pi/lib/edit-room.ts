@@ -440,6 +440,15 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         operation.op === "clone"
           ? newNode(source, parent, operation.name, operation.position)
           : newNode(source, parent);
+      if (editor && operation.op === "add" && path[0] === "Design") {
+        const interaction = added.components.find((c: Data) => typeOf(c) === "MOD_Data_Node");
+        if (interaction) {
+          const config = room.Room.value;
+          const key = interaction.Key || "Interaction_" + added._ES3Ref;
+          interaction.Key = key;
+          room = replace(room, ["Room", "value"], doc.revise(config, {NodeKeys: [...(config.NodeKeys ?? []), key]}));
+        }
+      }
       room = replace(room, path, doc.revise(parent, {children: [...(parent.children ?? []), added]}));
       changes.push({ op: operation.op, nodeRef: added._ES3Ref, after: nodeSnapshot(room, [...path,"children",parent.children?.length ?? 0]) });
     }

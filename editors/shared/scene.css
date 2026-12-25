@@ -294,6 +294,146 @@ main:has(.scene) {
   border-radius: 7px;
   white-space: normal;
 }
+body:has(.exploration) header {
+  padding: 7px 2%;
+  gap: 6px;
+}
+body:has(.exploration) #mod-index {
+  margin: 5px auto;
+  width: 96%;
+}
+body:has(.exploration) main {
+  margin: 5px auto;
+}
+.exploration .bar {
+  background: #f5f8f6;
+  padding: 8px 12px;
+  gap: 6px;
+}
+.exploration .bar .battle {
+  padding: 0;
+  margin: 0;
+}
+.exploration .bar strong {
+  margin-right: 6px;
+  order: -2;
+}
+.exploration .bar select {
+  order: -1;
+  max-width: 40%;
+}
+.exploration .bar .add {
+  margin-left: auto;
+  background: #176557;
+  color: white;
+}
+.exploration .scene-links strong {
+  display: none;
+}
+.exploration .scene-links details button {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+.exploration .stage {
+  background:
+    radial-gradient(#34464a 1px, transparent 1px) 0 0/16px 16px,
+    #1c292e;
+}
+.exploration .side input {
+  background: #f4f7f6;
+}
+.exploration .inspector {
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+@media (min-width: 901px) {
+  .exploration .body {
+    height: max(460px, calc(100vh - 222px));
+  }
+}
+.scene .tree summary small,
+.scene .tree button small {
+  float: right;
+  font-size: 11px;
+  background: #edf4f1;
+  color: #496760;
+  border-radius: 4px;
+  padding: 2px 5px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.scene .tree details details {
+  padding-left: 10px;
+}
+.scene .tree details details summary {
+  font-size: 13px;
+  font-weight: 500;
+}
+.scene .tree > details {
+  border-bottom: 1px solid var(--line);
+}
+.scene .tree button {
+  padding-left: 8px;
+  font-size: 13px;
+}
+.scene .inspector h3 canvas {
+  background: #eff3ef;
+  border-radius: 9px;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.exploration .settings {
+  text-align: left;
+  background: #edf5f2;
+}
+.exploration .info {
+  top: 10px;
+  bottom: auto;
+}
+.exploration .stage .tools,
+.scene .switches {
+  position: absolute;
+  bottom: 10px;
+  background: white;
+  padding: 4px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #13262630;
+}
+.exploration .stage .tools {
+  right: 10px;
+  gap: 1px;
+}
+.exploration .tools button {
+  padding: 5px 7px;
+  border: 0;
+}
+.scene .switches {
+  left: 10px;
+  z-index: 1;
+}
+.scene .switches summary {
+  padding: 5px 9px;
+}
+.scene .switches .foot {
+  display: grid;
+  gap: 10px;
+  max-height: 38vh;
+  overflow: auto;
+}
+.exploration > .message {
+  display: block;
+  font-size: 12px;
+  padding: 6px 14px;
+}
+.scene .inspector details > summary {
+  margin: 0;
+}
+@media (max-width: 1040px) {
+  .exploration .stage .tools {
+    bottom: 52px;
+  }
+}
 .scene-links strong {
   background: #e3f3ef;
   color: #154e45;

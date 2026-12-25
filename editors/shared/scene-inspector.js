@@ -90,6 +90,7 @@ function sceneInspector(
   {
     mode,
     inspect,
+    labelOf,
     selected: l,
     relations,
     navigate,
@@ -107,7 +108,13 @@ function sceneInspector(
     room = data.Room?.value,
     template = data.SceneTemplate?.value,
     object = l?.object;
-  function element(tag, text, parent = panel) {
+  let container = panel;
+  function section(name, open = true) {
+    container = element("details", "", panel);
+    container.open = open;
+    element("summary", name, container);
+  }
+  function element(tag, text, parent = container) {
     const e = document.createElement(tag);
     e.textContent = text ?? "";
     parent.append(e);
@@ -147,8 +154,9 @@ function sceneInspector(
   function field(name, o, key, options = {}) {
     if (!o || !(key in o)) return;
     if (key === "InputText") displayedText.add(o);
-    const v = o[key],
-      type = typeof v;
+    let v = o[key];
+
+    const type = typeof v;
     if (!["number", "string", "boolean"].includes(type) && v !== null) return;
     const e = input(
       name,
@@ -204,20 +212,10 @@ function sceneInspector(
         () => {
           if (options.set) options.set(n);
           else o[key] = n;
+          v = n;
         },
         undefined,
-        !options.set &&
-          (key === "InputText" ||
-            !object ||
-            [
-              "TargetKey",
-              "BindNpc",
-              "Value",
-              "WorldKey",
-              "CustomWorldKey",
-              "ElementKey",
-              "TargetNodeKey",
-            ].includes(key)),
+        options.update ?? (l?.station || l?.component ? "guides" : "data"),
       );
     };
     return e;
@@ -237,11 +235,14 @@ function sceneInspector(
       "color",
     );
     picker.onchange = () =>
-      edit(() =>
-        ["r", "g", "b"].forEach((k, i) => {
-          c[k] = parseInt(picker.value.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
-          if (other) other[k] = c[k];
-        }),
+      edit(
+        () =>
+          ["r", "g", "b"].forEach((k, i) => {
+            c[k] = parseInt(picker.value.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+            if (other) other[k] = c[k];
+          }),
+        undefined,
+        l.component ? "guides" : "asset",
       );
   }
   function link(text, path, kind, key) {
@@ -263,8 +264,9 @@ function sceneInspector(
     const select = element("select");
     select.setAttribute("aria-label", name);
     select.disabled = !writable;
-    const current = rows.find(([key]) => key === value);
-    const draft = kind === "sceneImage" && scenePictures.get(value);
+    let current = rows.find(([key]) => key === value),
+      extra;
+    let draft = kind === "sceneImage" && scenePictures.get(value);
     function list() {
       select.replaceChildren(
         new Option(
@@ -301,9 +303,38 @@ function sceneInspector(
         return;
       }
       set(result.value);
+      if (select.isConnected) {
+        value = result.value;
+        draft = null;
+        current = rows.find(([key]) => key === value);
+        box.value = "";
+        list();
+        if (extra) {
+          extra.innerHTML =
+            sheetArt.slot("", sheetBook, owner, value, field) +
+            links(field, value, owner);
+          sheetArt.mount(extra);
+        }
+      }
       if (result.level === "warning") notice(result.message);
     }
-    list();
+    if (set) {
+      select.add(
+        new Option(
+          current
+            ? sheetArt.choice(...current)
+            : value == null || value === ""
+              ? "请选择" + name
+              : String(value),
+          "",
+        ),
+      );
+      const prepare = () => {
+        if (select.length === 1) list();
+      };
+      select.onpointerdown = prepare;
+      select.onfocus = prepare;
+    } else list();
     box.oninput = list;
     box.onkeydown = (e) => {
       if (
@@ -323,11 +354,12 @@ function sceneInspector(
       thumb.alt = "待保存的图片";
       thumb.style.cssText =
         "max-width:100%;max-height:80px;object-fit:contain;image-rendering:pixelated";
-    } else if (value != null && value !== "") {
-      const extra = element("div");
-      extra.innerHTML =
-        sheetArt.slot("", sheetBook, owner, value, field) +
-        links(field, value, owner);
+    } else if (set) {
+      extra = element("div");
+      if (value != null && value !== "")
+        extra.innerHTML =
+          sheetArt.slot("", sheetBook, owner, value, field) +
+          links(field, value, owner);
     }
     return select;
   }
@@ -339,7 +371,12 @@ function sceneInspector(
     if (!names[obj[key]]) box.add(new Option("保留原设置", obj[key]));
     box.disabled = !writable;
     box.value = obj[key];
-    box.onchange = () => edit(() => (obj[key] = Number(box.value)));
+    box.onchange = () =>
+      edit(
+        () => (obj[key] = Number(box.value)),
+        undefined,
+        key === "State" ? "panel" : "data",
+      );
   }
   function events(o) {
     if (!o || typeof o !== "object") return;
@@ -439,9 +476,11 @@ function sceneInspector(
     );
     link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     if (l) {
-      note("只想改当前分支？请在场景设置里复制场景模板。");
+      if (room.ArtBranchConfig?.length > 1)
+        note("只想改当前分支？请在房间设置里复制场景模板。");
       return;
     }
+    section("复制模板", false);
     const name = input("副本名称", scene.scene + "_副本");
     note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
     button("复制并切换当前分支", async () => {
@@ -514,7 +553,7 @@ function sceneInspector(
     if (mode === "add") {
       title("要添加什么？");
       const kinds = ["图片装饰"];
-      if (explore) kinds.push("人物", "互动", "区域事件", "房间出口");
+      if (explore) kinds.push("人物", "互动", "区域事件", "房间出口", "出生点");
       if (path && scene.walkMask) kinds.push("禁行区域");
       if (light) kinds.push("灯光");
       const menu = element("div");
@@ -534,8 +573,14 @@ function sceneInspector(
       true,
     );
     title("添加" + mode);
-    const interactive = ["互动", "区域事件", "房间出口"].includes(mode);
-    const name = input(interactive ? "互动名称" : "对象名称", "");
+    const spawn = mode === "出生点";
+    const interactive = ["互动", "区域事件", "房间出口", "出生点"].includes(
+      mode,
+    );
+    const name = input(
+      spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
+      "",
+    );
     function transform(localPosition) {
       return {
         __type: "Transform",
@@ -596,7 +641,7 @@ function sceneInspector(
       if (l)
         note(
           bind
-            ? "绑定人物「" + l.name + "」。创建后可单独调整互动范围。"
+            ? "绑定人物「" + labelOf(l) + "」。创建后可单独调整互动范围。"
             : "在「" +
                 l.name +
                 "」的位置添加独立互动。移动图片时，互动不会跟着移动。",
@@ -607,14 +652,15 @@ function sceneInspector(
       if (area) note("玩家靠近时自动触发。创建后可以调整触发距离。");
       const dest = exit ? choices("前往房间", "Room", "room") : null;
       const target = exit ? input("到达位置（可选）", "") : null;
-      const message = exit ? null : input("互动后显示的文字", "");
-      const item = exit ? null : choices("获得物品（可选）", "Item", "item");
+      const message = exit || spawn ? null : input("互动后显示的文字", "");
+      const item =
+        exit || spawn ? null : choices("获得物品（可选）", "Item", "item");
       button("创建" + mode, () => {
         const label = name.value.trim(),
           text = message?.value.trim();
-        if (!label) return notice("请填写互动名称。");
+        if (!label) return notice("请填写名称。");
         if (exit && !dest.value) return notice("请选择要前往的房间。");
-        if (!exit && !text && !item.value)
+        if (!spawn && !exit && !text && !item.value)
           return notice("请填写要显示的文字，或选择获得的物品。");
         const type = (k) => newGameType(k, config?.__type, room.__type);
         const loc = (InputText) => ({ TarKey: "", SheetKey: "", InputText });
@@ -651,33 +697,34 @@ function sceneInspector(
             },
             RoleDir: 0,
           });
-        const tags = area
-          ? []
-          : [
-              {
-                TipTitle: label,
-                Tag: 14,
-                Config: {
-                  __type: type("GamePlayTag.TouchTriggerConfig"),
-                  IsCloseEnter: false,
-                  TagChecks: [],
-                  Opts: actions,
-                  NeedItems: { Type: 7, Ids: [] },
-                  Localization_ButtonName: loc(label),
-                  Localization_ButtonDes: loc(null),
-                  Button_IconTip: { ReferenceType: 1016, Key: null },
-                  IsDouble: true,
+        const tags =
+          area || spawn
+            ? []
+            : [
+                {
+                  TipTitle: label,
+                  Tag: 14,
+                  Config: {
+                    __type: type("GamePlayTag.TouchTriggerConfig"),
+                    IsCloseEnter: false,
+                    TagChecks: [],
+                    Opts: actions,
+                    NeedItems: { Type: 7, Ids: [] },
+                    Localization_ButtonName: loc(label),
+                    Localization_ButtonDes: loc(null),
+                    Button_IconTip: { ReferenceType: 1016, Key: null },
+                    IsDouble: true,
+                  },
                 },
-              },
-            ];
+              ];
         const components = [
           {
             __type: type("MOD_Data_Node"),
             BindNpc: bind,
             NodeName: loc(label),
-            IsBornNode: false,
+            IsBornNode: spawn,
             SceneItems: [],
-            InteractiveTip: area ? null : { _ES3Ref: "1" },
+            InteractiveTip: area || spawn ? null : { _ES3Ref: "1" },
             InteractivePosDatas: [],
             Trans_Nodes: [],
             SeekerLayer: 1,
@@ -701,7 +748,7 @@ function sceneInspector(
             },
           },
         ];
-        if (!area)
+        if (!area && !spawn)
           components.push({
             __type: "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
             enabled: true,
@@ -709,19 +756,20 @@ function sceneInspector(
             center: { x: 0, y: 0, z: 0 },
             size: { x: 1.4, y: 1.4, z: 0.2 },
           });
-        const children = area
-          ? []
-          : [
-              {
-                name: "交互提示",
-                _ES3Ref: "1",
-                active: true,
-                layer: 0,
-                tag: "Untagged",
-                children: [],
-                components: [transform({ x: 0, y: 0.78, z: 0 })],
-              },
-            ];
+        const children =
+          area || spawn
+            ? []
+            : [
+                {
+                  name: "交互提示",
+                  _ES3Ref: "1",
+                  active: true,
+                  layer: 0,
+                  tag: "Untagged",
+                  children: [],
+                  components: [transform({ x: 0, y: 0.78, z: 0 })],
+                },
+              ];
         place(
           parent,
           label,
@@ -966,6 +1014,7 @@ function sceneInspector(
         );
     } else {
       title("房间设置");
+      section("基本信息");
       field("房间名称", room.Localization_RoomName, "InputText");
       field("启用传送地图", room, "IsActiveTransferMap");
       const b = room.ArtBranchConfig?.find((b) => b.BranchId === branch);
@@ -976,16 +1025,21 @@ function sceneInspector(
           "sceneTemplate",
           b?.BranchSceneKey,
           (k) =>
-            edit(() => {
-              if (b) b.BranchSceneKey = k;
-              else
-                (room.ArtBranchConfig ??= []).push({
-                  BranchId: branch,
-                  BranchSceneKey: k,
-                });
-            }),
+            edit(
+              () => {
+                if (b) b.BranchSceneKey = k;
+                else
+                  (room.ArtBranchConfig ??= []).push({
+                    BranchId: branch,
+                    BranchSceneKey: k,
+                  });
+              },
+              undefined,
+              "structure",
+            ),
         );
       templateControls();
+      section("镜头", false);
       field("电脑镜头大小", room, "CameraSize_PC", { min: 0.001 });
       field("手机镜头大小", room, "CameraSize_Phone", { min: 0.001 });
       const battle = room.BattleConfig ?? room;
@@ -994,7 +1048,11 @@ function sceneInspector(
       field("镜头垂直偏移", battle.CameraOffset, "y");
       if (battle.CameraSize && !battle.CameraOffset)
         button("设置镜头偏移", () =>
-          edit(() => (battle.CameraOffset = { x: 0, y: 0 })),
+          edit(
+            () => (battle.CameraOffset = { x: 0, y: 0 }),
+            undefined,
+            "panel",
+          ),
         );
       field("镜头晃动", battle, "IsNoise");
       enumeration("战斗场景类型", battle, "SceneType", [
@@ -1009,6 +1067,7 @@ function sceneInspector(
       if (battle.CameraSize)
         note("虚线按 16∶9 示意镜头范围。实际镜头还会跟随战斗中的角色。");
       const audio = room.Auido?.DefaultAudio;
+      if (audio) section("背景音乐", false);
       if (audio?.AudioReference)
         choices(
           "背景音乐",
@@ -1023,6 +1082,7 @@ function sceneInspector(
         "DefaultBattleScene" in fieldSet &&
         !room.__type?.startsWith("BattleRoomConfig")
       ) {
+        section("战斗房", false);
         choices(
           "默认战斗房",
           "Room",
@@ -1045,6 +1105,7 @@ function sceneInspector(
       }
     }
     if (scene.walkGrids?.length) {
+      container = panel;
       title("寻路网格 · " + scene.walkSource);
       for (const g of scene.walkGrids) {
         note(
@@ -1072,7 +1133,7 @@ function sceneInspector(
       note("无法读取网格设置，保存时保留原数据。");
     return;
   }
-  title(l.name);
+  title(labelOf(l));
   const category = (layer) =>
     ({
       互动时的玩家站立位置: "互动时的玩家站立位置",
@@ -1105,15 +1166,32 @@ function sceneInspector(
           ? "已绑定的人物"
           : (nearby ? "附近的" : "") + category(layer)) +
         " · " +
-        layer.name +
+        labelOf(layer) +
         "\u00a0↗",
       parent,
     );
     b.dataset.group = layer.group;
     b.onclick = () => navigate(layer);
   }
+  let ranges;
   for (const r of relations)
-    if (!r.nearby || r.layer.group === "交互点") relationButton(r, nav);
+    if (
+      (!r.nearby || r.layer.group === "交互点") &&
+      !r.layer.internal &&
+      (!r.bound || ["人物", "交互点"].includes(r.layer.group)) &&
+      (!r.nearby || l.group !== "交互点")
+    ) {
+      if (
+        l.group === "人物" &&
+        (r.layer.station || r.layer.group === "互动范围")
+      ) {
+        if (!ranges) {
+          ranges = element("details", "", nav);
+          element("summary", "互动范围和站立位置", ranges);
+        }
+        relationButton(r, ranges);
+      } else relationButton(r, nav);
+    }
   if (
     explore &&
     ["人物", "场景模板", "房间物件", "房间布景"].includes(l.group)
@@ -1121,23 +1199,6 @@ function sceneInspector(
     nav.before(button("添加互动", () => inspect("互动")));
     if (relations.some((r) => r.nearby && r.layer.group === "交互点"))
       note("附近的互动只按距离列出，不会跟随物件移动。");
-  }
-  const nearby = relations.filter(
-    (r) => r.nearby && r.layer.group !== "交互点",
-  );
-  if (nearby.length) {
-    const section = element("details");
-    section.open =
-      !l.textureKey && !l.points && !l.station && l.group !== "交互点";
-    element("summary", "附近对象 · " + nearby.length, section);
-    const links = element("div", "", section);
-    links.className = "scene-links";
-    for (const r of nearby) relationButton(r, links);
-    element(
-      "small",
-      "这些对象按位置列出。移动当前物件时，独立的对象会留在原位。",
-      section,
-    );
   }
   if (l.component?.enabled === false || l.enabled === false)
     note("这个范围已停用。");
@@ -1167,18 +1228,26 @@ function sceneInspector(
     ])
       field("站位" + axis + (s.IsWorld ? "坐标" : "偏移"), s.Pos, key);
     button(s.IsWorld ? "改为跟随物件" : "固定在这里", () =>
-      edit(() => {
-        for (const k of ["x", "y", "z"])
-          if (k in s.Pos)
-            s.Pos[k] += (s.IsWorld ? -1 : 1) * (object.position[k] ?? 0);
-        s.IsWorld = !s.IsWorld;
-      }),
+      edit(
+        () => {
+          for (const k of ["x", "y", "z"])
+            if (k in s.Pos)
+              s.Pos[k] += (s.IsWorld ? -1 : 1) * (object.position[k] ?? 0);
+          s.IsWorld = !s.IsWorld;
+        },
+        undefined,
+        "structure",
+      ),
     );
     button("删除站位", () =>
-      edit(() => {
-        if (l.number) l.component.InteractivePosDatas.splice(l.number - 1, 1);
-        else Object.assign(s.Pos, { x: 0, y: 0, z: 0 });
-      }),
+      edit(
+        () => {
+          if (l.number) l.component.InteractivePosDatas.splice(l.number - 1, 1);
+          else Object.assign(s.Pos, { x: 0, y: 0, z: 0 });
+        },
+        undefined,
+        "structure",
+      ),
     );
     return;
   }
@@ -1192,13 +1261,21 @@ function sceneInspector(
         "，移动后都会变化。",
     );
   if (!l.points && object.parent && t?.localPosition) {
+    section("位置");
     const p = object.position;
-    field("水平位置", p, "x", { set: (x) => moveSceneObject(object, x, p.y) });
-    field("垂直位置", p, "y", { set: (y) => moveSceneObject(object, p.x, y) });
+    field("水平位置", p, "x", {
+      update: "geometry",
+      set: (x) => moveSceneObject(object, x, p.y),
+    });
+    field("垂直位置", p, "y", {
+      update: "geometry",
+      set: (y) => moveSceneObject(object, p.x, y),
+    });
     note("向右增加水平位置，向上增加垂直位置。");
     if (!l.side) {
-      field("横向比例", t.localScale, "x");
-      field("纵向比例", t.localScale, "y");
+      section("缩放与旋转", false);
+      field("横向比例", t.localScale, "x", { update: "geometry" });
+      field("纵向比例", t.localScale, "y", { update: "geometry" });
       const rot = t.localRotation;
       if (rot && !rot.x && !rot.y)
         field(
@@ -1206,6 +1283,7 @@ function sceneInspector(
           { angle: (Math.atan2(rot.z, rot.w) * 360) / Math.PI },
           "angle",
           {
+            update: "geometry",
             set: (a) => {
               rot.z = Math.sin((a * Math.PI) / 360);
               rot.w = Math.cos((a * Math.PI) / 360);
@@ -1214,6 +1292,7 @@ function sceneInspector(
         );
     }
   }
+  container = panel;
   if (l.side) return;
   if (l.component) {
     const c = l.component;
@@ -1276,19 +1355,27 @@ function sceneInspector(
               },
             );
           button("插入中点", () =>
-            edit(() => {
-              const b = l.vertices[(i + 1) % l.vertices.length];
-              set(
-                l.vertices.toSpliced(i + 1, 0, {
-                  x: (p.x + b.x) / 2,
-                  y: (p.y + b.y) / 2,
-                }),
-              );
-            }),
+            edit(
+              () => {
+                const b = l.vertices[(i + 1) % l.vertices.length];
+                set(
+                  l.vertices.toSpliced(i + 1, 0, {
+                    x: (p.x + b.x) / 2,
+                    y: (p.y + b.y) / 2,
+                  }),
+                );
+              },
+              undefined,
+              "structure",
+            ),
           );
           if (l.vertices.length > 3)
             button("删除此顶点", () =>
-              edit(() => set(l.vertices.toSpliced(i, 1))),
+              edit(
+                () => set(l.vertices.toSpliced(i, 1)),
+                undefined,
+                "structure",
+              ),
             );
         });
       }
@@ -1306,27 +1393,45 @@ function sceneInspector(
   const sprite = parts.find((c) => c.__type?.includes("SpriteRenderer")),
     cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
   if (npc) {
+    section("人物与外观");
     choices("人物", "Charator", "person", npc.RoleConfigId, (id) =>
-      edit(() => (npc.RoleConfigId = id)),
+      edit(
+        () => (npc.RoleConfigId = id),
+        undefined,
+        npc.ModelRes?.Key || npc.OverrideModelName ? "data" : "asset",
+      ),
     );
     if (npc.ModelRes?.Key || npc.OverrideModelName) {
       note("单独指定的外观将覆盖人物默认外观。更换人物时会保留当前外观。");
       button("使用人物默认外观", () =>
-        edit(() => {
-          if (npc.ModelRes) npc.ModelRes.Key = null;
-          if (npc.OverrideModelName) npc.OverrideModelName = null;
-        }),
+        edit(
+          () => {
+            if (npc.ModelRes) npc.ModelRes.Key = null;
+            if (npc.OverrideModelName) npc.OverrideModelName = null;
+          },
+          undefined,
+          "structure",
+        ),
       );
     }
-    field("显示名称", npc.Localization_OverrideName, "InputText");
-    field("出现时隐藏", npc, "IsHideCreate");
+    field("显示名称", npc.Localization_OverrideName, "InputText", {
+      update: "label",
+    });
+    field("出现时隐藏", npc, "IsHideCreate", {
+      update: l.portrait ? "data" : "asset",
+    });
     const dir = element("select");
     dir.setAttribute("aria-label", "人物朝向");
     for (const [i, text] of ["向左", "向右", "保留原朝向"].entries())
       dir.add(new Option(text, i));
     dir.value = npc.OriginDir;
     dir.disabled = !writable;
-    dir.onchange = () => edit(() => (npc.OriginDir = Number(dir.value)));
+    dir.onchange = () => {
+      const next = Number(dir.value),
+        flip = npc.OriginDir !== 2 && next !== 2;
+      edit(() => (npc.OriginDir = next), undefined, flip ? "flip" : "asset");
+    };
+    container = panel;
   }
   function pictureControls(cfg) {
     title("更换图片");
@@ -1336,11 +1441,11 @@ function sceneInspector(
       "resource:1021",
       "sceneImage",
       cfg.SpriteTexture.Key,
-      (k) => edit(() => (cfg.SpriteTexture.Key = k)),
+      (k) => edit(() => (cfg.SpriteTexture.Key = k), undefined, "asset"),
     );
     if (writable) {
       localPicture("导入本地 PNG", (key) =>
-        edit(() => (cfg.SpriteTexture.Key = key)),
+        edit(() => (cfg.SpriteTexture.Key = key), undefined, "structure"),
       );
       if (scenePictures.has(cfg.SpriteTexture.Key)) note("新图片尚未保存");
       const art = element("div");
@@ -1364,6 +1469,7 @@ function sceneInspector(
         { IsCustomPivot: !!cfg.IsCustomPivot },
         "IsCustomPivot",
         {
+          update: "structure",
           set: (on) => {
             cfg.IsCustomPivot = on;
             if (on) cfg.SpritePivot ??= { x: 0.5, y: 0.5 };
@@ -1374,8 +1480,8 @@ function sceneInspector(
         note(
           "锚点决定图片的哪个位置对准物件。0 是左边或底边，1 是右边或顶边。",
         );
-        field("锚点水平位置", cfg.SpritePivot, "x");
-        field("锚点垂直位置", cfg.SpritePivot, "y");
+        field("锚点水平位置", cfg.SpritePivot, "x", { update: "asset" });
+        field("锚点垂直位置", cfg.SpritePivot, "y", { update: "asset" });
       }
     } else if (!npc) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
     color("图片颜色", sprite.color, cfg?.SpriteColor);
@@ -1383,6 +1489,7 @@ function sceneInspector(
       min: 0,
       max: 1,
       set: (n) => {
+        l.alpha = n;
         sprite.color.a = n;
         if (cfg?.SpriteColor) cfg.SpriteColor.a = n;
       },
@@ -1393,6 +1500,7 @@ function sceneInspector(
       ["上下翻转", "flipY", "FlipY"],
     ])
       field(name, sprite, key, {
+        update: "asset",
         integer: key === "sortingOrder",
         set: (n) => {
           sprite[key] = n;
@@ -1401,7 +1509,7 @@ function sceneInspector(
       });
   }
   function suggest(label, row, key, options) {
-    const control = field(label, row, key, { set: (v) => (row[key] = v) });
+    const control = field(label, row, key, { update: "tree" });
     if (!control || !options.length) return;
     const list = element("datalist");
     list.id = "scene-options-" + panel.querySelectorAll("datalist").length;
@@ -1412,21 +1520,27 @@ function sceneInspector(
     (c) => c.EventData || c.__type?.startsWith("MOD_Data_MultipleAreaNode,"),
   )) {
     if (Array.isArray(c.InteractivePosDatas) || c.PosData) {
-      title("互动时的玩家站立位置");
+      section("互动时的玩家站立位置", false);
       note("点击上方的站位，再拖动画布上的黄点，调整玩家站立的位置。");
       button("添加站位", () =>
-        edit(() => {
-          const spots = (c.InteractivePosDatas ??= []);
-          let x = 0.5;
-          while (spots.some((s) => s?.Pos?.x === x && !s.IsWorld && !s.Pos.y))
-            x += 0.5;
-          spots.push({ IsWorld: false, Pos: { x, y: 0, z: 0 } });
-        }),
+        edit(
+          () => {
+            const spots = (c.InteractivePosDatas ??= []);
+            let x = 0.5;
+            while (spots.some((s) => s?.Pos?.x === x && !s.IsWorld && !s.Pos.y))
+              x += 0.5;
+            spots.push({ IsWorld: false, Pos: { x, y: 0, z: 0 } });
+          },
+          undefined,
+          "structure",
+        ),
       );
     }
+    container = panel;
+    if (npc) section("人物自身事件", false);
     if (c.SelfKey)
       note("这扇门叫「" + c.SelfKey + "」。目标门决定穿过后从哪里出来。");
-    field("交互名称", c.NodeName, "InputText");
+    field("交互名称", c.NodeName, "InputText", { update: "label" });
     field("默认关门", c, "IsDefaultClose");
     if ("TargetKey" in c) {
       const rooms = (project?.rows ?? []).filter(
@@ -1461,7 +1575,7 @@ function sceneInspector(
           events(c[key]);
         }
     }
-    field("作为出生点", c, "IsBornNode");
+    field("作为出生点", c, "IsBornNode", { update: "tree" });
     if ("BindNpc" in c)
       suggest(
         "关联人物",
@@ -1508,10 +1622,11 @@ function sceneInspector(
       for (const [key, name] of Object.entries(names))
         select.add(new Option(name, key));
       select.value = tr.Type;
-      select.onchange = () => edit(() => (tr.Type = Number(select.value)));
+      select.onchange = () =>
+        edit(() => (tr.Type = Number(select.value)), undefined, "panel");
       if ([4, 8].includes(tr.Type))
         field("触发距离", tr, "Distance", { min: 0 });
-      field("持续触发", tr, "IsContinued");
+      field("持续触发", tr, "IsContinued", { update: "panel" });
       if (tr.IsContinued)
         field("触发间隔（秒）", tr, "TriggerInterval", { min: 0 });
     }
@@ -1535,6 +1650,7 @@ function sceneInspector(
       );
   for (const c of parts) events(c.EventData);
   if (sceneRef(node) && object.parent) {
+    container = panel;
     objectActions(sprite && !npc ? "装饰物" : null);
   }
   function objectActions(kind) {

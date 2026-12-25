@@ -88,7 +88,15 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !hidden.has(l.group) && (!l.side || counts[l.side] === l.count);
+    !l.internal &&
+    !(l.actor && unit(l.actor)?.IsHideCreate) &&
+    (!hidden.has(mainLayer(l).group) ||
+      selected === l ||
+      ((l.station || l.group === "互动范围") &&
+        selected?.group === "交互点" &&
+        selected.object &&
+        (l.owner ?? l.object) === selected.object)) &&
+    (!l.side || counts[l.side] === l.count);
   const settings = () => {
     selected = null;
     inspect();
@@ -118,10 +126,82 @@ function mountScene(el, room, view) {
     redraw();
   };
   history();
-  function edit(change, next, local = false, newRef) {
+  // Use the same root transform as the preview. Apply its change to already decoded sprites.
+  function basis(o) {
+    const p = (x, y) => positionInRoot({ x, y, z: 0 }, o.ancestors),
+      a = p(0, 0),
+      b = p(1, 0),
+      c = p(0, 1);
+    return new DOMMatrix([
+      b.x - a.x,
+      b.y - a.y,
+      c.x - a.x,
+      c.y - a.y,
+      a.x,
+      a.y,
+    ]);
+  }
+  function geometry(before, flip = false) {
+    const root = selected.object;
+    const delta = basis(root);
+    if (flip) delta.scaleSelf(-1, 1);
+    delta.multiplySelf(before.inverse());
+    if (!Number.isFinite(delta.a)) return loadBranch(true);
+    for (const o of objects)
+      if (o.position && o.ancestors.includes(root.transform))
+        Object.assign(
+          o.position,
+          positionInRoot({ x: 0, y: 0, z: 0 }, o.ancestors),
+        );
+    for (const l of layers) {
+      if (flip && l.actor !== selected) continue;
+      if (!(
+        l.object?.ancestors.includes(root.transform) ||
+        l.trail?.startsWith(root.trail + "/")
+      ))
+        continue;
+      const { x, y } = delta.transformPoint(l);
+      l.x = x;
+      l.y = y;
+      if (l.matrix) {
+        const m = delta.multiply(new DOMMatrix(l.matrix));
+        l.matrix = [m.a, m.b, m.c, m.d, m.e, m.f];
+        l.corners = l.corners.map(([x, y]) => {
+          const p = delta.transformPoint({ x, y });
+          return [p.x, p.y];
+        });
+      }
+    }
+    guides();
+  }
+  function guides() {
+    const prev = layers.filter((l) => l.overlay);
+    const updated = sceneOverlays(objects, scene.walkMask).filter(
+      (l) => l.group !== "辅助框",
+    );
+    if (
+      prev.length !== updated.length ||
+      updated.some((l, i) => prev[i].group !== l.group)
+    )
+      return loadBranch(true);
+    updated.forEach((l, i) => Object.assign(prev[i], l));
+    redraw();
+  }
+  function refreshPanel() {
+    const scroll = inspector.scrollTop,
+      open = [...inspector.querySelectorAll("details")].map((d) => d.open);
+    inspect();
+    inspector.querySelectorAll("details").forEach((d, i) => {
+      if (i < open.length) d.open = open[i];
+    });
+    inspector.scrollTop = scroll;
+  }
+  function edit(change, next, update = "data", newRef) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
+      const before =
+        (update === "geometry" || update === "flip") && basis(selected.object);
       if (change) change();
       const text = next ?? model.encode();
       pendingEncoding = false;
@@ -130,7 +210,7 @@ function mountScene(el, room, view) {
         return;
       }
       raw = text;
-      if (!local) parse();
+      if (next) parse();
       dirty();
       undo.push(previous);
       while (
@@ -140,7 +220,27 @@ function mountScene(el, room, view) {
         undo.shift();
       redo.length = 0;
       history();
-      if (local) {
+      if (before) return geometry(before, update === "flip");
+      if (update === "guides") return guides();
+      if (update === "panel") {
+        refreshPanel();
+        return;
+      }
+      if (update === "tree") {
+        list();
+        refreshPanel();
+        redraw();
+        return;
+      }
+      if (update === "label") {
+        const h = inspector.querySelector("h3");
+        h.textContent = labelOf(selected);
+        preview();
+        list();
+        redraw();
+        return;
+      }
+      if (update === "data") {
         if (!selected)
           q(".bar strong").textContent =
             (roomTitles[gameTypeName(room.__type)] || "场景模板") +
@@ -154,7 +254,7 @@ function mountScene(el, room, view) {
       }
       if (next) selected = null;
       pendingSelection = newRef ? { newRef } : selection();
-      loadBranch(true);
+      loadBranch(true, update === "asset");
     } catch (e) {
       raw = previous;
       parse();
@@ -186,7 +286,7 @@ function mountScene(el, room, view) {
         }
       } else {
         search.value = "";
-        edit(null, res.source, false, res.nodeRef);
+        edit(null, res.source, "structure", res.nodeRef);
         return true;
       }
     } catch (e) {
@@ -199,18 +299,23 @@ function mountScene(el, room, view) {
     inspector.scrollTop = 0;
     sceneInspector(inspector, {
       inspect,
+      labelOf,
       mode,
       selected,
       relations:
         selected && !selected.side && selected.group !== "灯光"
-          ? sceneRelations(selected, layers)
+          ? sceneRelations(selected, layers).filter(
+              (r) =>
+                !r.layer.internal &&
+                (!r.nearby ||
+                  (r.layer.group === "交互点" && !unit(r.layer)?.IsBornNode)),
+            )
           : [],
       navigate(layer) {
-        hidden.delete(layer.group);
-        for (const input of el.querySelectorAll(".foot input"))
-          if (input.dataset.group === layer.group) input.checked = true;
-        search.value = "";
-        list();
+        if (search.value) {
+          search.value = "";
+          list();
+        }
         choose(layer, true);
       },
       objects,
@@ -224,7 +329,16 @@ function mountScene(el, room, view) {
         z: 0,
       }),
     });
+    if (selected && !mode) preview();
     sheetArt.mount(inspector, inspector.scenePicture);
+  }
+  function preview() {
+    const h = inspector.querySelector("h3"),
+      img = selected?.portrait?.bitmap || selected?.bitmap;
+    if (!h) return;
+    h.querySelector("canvas")?.remove();
+    if (!img) return;
+    h.prepend(thumb(img, 60));
   }
   function battle() {
     const bar = q(".battle");
@@ -263,7 +377,7 @@ function mountScene(el, room, view) {
   const hint = "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   function fit() {
     const points = layers
-      .filter(visible)
+      .filter((l) => visible(l) && !(exploration && l.name === "mask"))
       .flatMap((l) => l.points || l.corners || [[l.x, l.y]]);
     let left = Infinity,
       right = -Infinity,
@@ -360,6 +474,21 @@ function mountScene(el, room, view) {
         ctx.restore();
       }
     for (const l of shown) {
+      if (l.actor) continue;
+      if (l.portrait?.bitmap && !unit(l)?.IsHideCreate && selected !== l)
+        continue;
+      if (l.portrait?.bitmap && !unit(l)?.IsHideCreate) {
+        ctx.strokeStyle = "#ffd46a";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i of [0, 1, 3, 2]) {
+          const [x, y] = l.portrait.corners[i];
+          ctx.lineTo(tx + x * scale, ty - y * scale);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        continue;
+      }
       if (l.component || l.points || l.side) {
         drawSceneGuide(ctx, l, scale, tx, ty, l === selected);
         continue;
@@ -403,7 +532,7 @@ function mountScene(el, room, view) {
     info.textContent = selected
       ? groupLabel(selected.group) +
         " · " +
-        selected.name +
+        labelOf(selected) +
         "　水平 " +
         selected.x.toFixed(2) +
         "　垂直 " +
@@ -415,12 +544,15 @@ function mountScene(el, room, view) {
     selected = l;
     inspect();
     inspector.scrollTop = 0;
-    for (const b of tree.querySelectorAll("button"))
-      b.setAttribute("aria-pressed", String(+b.dataset.id === l?.id));
+    for (const b of tree.querySelectorAll("[aria-pressed=true]"))
+      b.setAttribute("aria-pressed", "false");
+    for (const b of tree.querySelectorAll('[data-id="' + l?.id + '"]'))
+      b.setAttribute("aria-pressed", "true");
     if (l) {
-      const b = tree.querySelector('[data-id="' + l.id + '"]');
+      const b = [...tree.querySelectorAll('[data-id="' + l.id + '"]')].at(-1);
       if (b) {
-        b.parentElement.open = true;
+        for (let d = b.parentElement; d && d !== tree; d = d.parentElement)
+          if (d.tagName === "DETAILS") d.open = true;
         b.scrollIntoView({ block: "nearest" });
       }
       if (center) {
@@ -435,67 +567,250 @@ function mountScene(el, room, view) {
                 (l.corners[0][1] + l.corners[3][1]) / 2,
               ]
             : [l.x, l.y];
-        tx = w / 2 - mid[0] * scale;
-        ty = h / 2 + mid[1] * scale;
+        if (
+          Math.abs(tx + mid[0] * scale - w / 2) > w / 2 - 38 ||
+          Math.abs(ty - mid[1] * scale - h / 2) > h / 2 - 38
+        ) {
+          tx = w / 2 - mid[0] * scale;
+          ty = h / 2 + mid[1] * scale;
+        }
       }
     }
     redraw();
   }
   const groupLabel = (group) => (group === "交互点" ? "互动与事件" : group);
+  const exploration = gameTypeName(room.__type) === "ExploreRoomConfig";
+  const folded = view?.folded ?? new Map();
+  const mainLayer = (l) => l?.actor || l;
+  function unit(l) {
+    return l.object?.parts.find(
+      (c) =>
+        c.EventData ||
+        /^MOD_Data_(Npc|Node|Door|MultipleAreaNode),/.test(c.__type),
+    );
+  }
+  function labelOf(l) {
+    const c = unit(l);
+    if (l.group === "人物")
+      return c?.Localization_OverrideName?.InputText || l.name;
+    if (l.group === "交互点") return c?.NodeName?.InputText || l.name;
+    return l.name;
+  }
+  function organize() {
+    const people = layers.filter((l) => l.group === "人物");
+    for (const l of layers) {
+      const person = people.find(
+        (p) =>
+          p.trail &&
+          l.trail?.startsWith(p.trail + "/") &&
+          l.name.startsWith("Sprite_"),
+      );
+      if (person) {
+        l.actor = person;
+        if (l.name === "Sprite_Render") person.portrait = l;
+      }
+      if (
+        l.group === "交互点" &&
+        people.some((p) => p.object && p.object === l.object)
+      )
+        l.internal = true;
+    }
+  }
+  function groupPath(l) {
+    if (!exploration) return [groupLabel(l.group)];
+    switch (l.group) {
+      case "人物":
+        return ["人物"];
+      case "灯光":
+      case "禁行区域":
+        return ["场景环境", l.group];
+      case "交互点": {
+        const c = unit(l),
+          e = c?.EventData,
+          tags = e?.Tags?.Tags || [];
+        if (c?.IsBornNode) return ["出入口与出生点", "出生点"];
+        if (c?.__type?.startsWith("MOD_Data_Door,"))
+          return ["出入口与出生点", "门"];
+        if (
+          tags.some((t) =>
+            t.Config?.Opts?.some((o) => o.__type?.includes("EnterRoomOption")),
+          )
+        )
+          return ["出入口与出生点", "房间出口"];
+        return [
+          "互动与事件",
+          c?.__type?.includes("MultipleAreaNode")
+            ? "多人区域事件"
+            : tags.length
+              ? "玩家主动互动"
+              : e?.Triggers?.length
+                ? "自动触发事件"
+                : "其他事件",
+        ];
+      }
+      default:
+        return [
+          "场景物件",
+          l.group === "场景模板" ? "场景模板 · " + scene.scene : "当前房间",
+        ];
+    }
+  }
+  function thumb(img, size) {
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const s = (size - 4) / Math.max(img.width, img.height);
+    c.getContext("2d").drawImage(
+      img,
+      (size - s * img.width) / 2,
+      (size - s * img.height) / 2,
+      img.width * s,
+      img.height * s,
+    );
+    return c;
+  }
   function list() {
-    tree.innerHTML = "";
-    for (const group of new Set(layers.map((l) => l.group))) {
-      const items = [
-        ...new Map(
-          layers
-            .filter(
-              (l) =>
-                visible(l) &&
-                l.group === group &&
-                l.name
-                  .toLowerCase()
-                  .includes(search.value.trim().toLowerCase()),
-            )
-            .map((l) => [l.id, l]),
-        ).values(),
-      ];
-      if (!items.length) continue;
-      const d = document.createElement("details");
-      d.open = true;
-      d.innerHTML =
-        "<summary>" +
-        esc(groupLabel(group)) +
-        " · " +
-        items.length +
-        "</summary>";
-      for (const l of items) {
-        const b = document.createElement("button");
-        b.textContent =
-          l.name +
-          (l.components?.length > 1 ? " × " + l.components.length : "");
-        b.dataset.group = group;
-        b.dataset.id = l.id;
-        if (l.bitmap) {
-          const thumb = document.createElement("canvas");
-          thumb.width = thumb.height = 36;
-          const s = 34 / Math.max(l.width, l.height);
-          thumb
-            .getContext("2d")
-            .drawImage(
-              l.bitmap,
-              (36 - s * l.width) / 2,
-              (36 - s * l.height) / 2,
-              l.width * s,
-              l.height * s,
-            );
-          b.prepend(thumb);
+    const scroll = tree.scrollTop,
+      filter = search.value.trim().toLowerCase();
+    tree.replaceChildren();
+    const buckets = new Map();
+    function folder(path, parent) {
+      let key = "";
+      for (const k of path) {
+        key += "/" + k;
+        if (!buckets.has(key)) {
+          const d = document.createElement("details"),
+            head = document.createElement("summary");
+          head.textContent = k;
+          d.append(head);
+          parent.append(d);
+          const id = key;
+          d.open =
+            !!filter ||
+            (folded.get(id) ??
+              (!exploration || !["场景物件", "场景环境"].includes(k)));
+          d.ontoggle = () => {
+            if (!filter && d.isConnected) folded.set(id, d.open);
+          };
+          buckets.set(key, d);
         }
-        b.setAttribute("aria-pressed", String(selected?.id === l.id));
-        b.onclick = () => choose(l, true);
+        parent = buckets.get(key);
+      }
+      return parent;
+    }
+    function row(l, parent, link = false) {
+      const b = document.createElement("button");
+      b.dataset.id = l.id;
+      b.dataset.group = l.group;
+      b.textContent = labelOf(l) + (link ? " ↗" : "");
+      if (link) b.className = "linked";
+      b.setAttribute("aria-pressed", String(selected === l));
+      const img = l.portrait?.bitmap || l.bitmap;
+      if (img) b.prepend(thumb(img, 36));
+      if (
+        !link &&
+        exploration &&
+        select.options.length > 1 &&
+        l.object?.section === "Design"
+      ) {
+        let o = l.object;
+        while (o.parent?.parent) o = o.parent;
+        const badge = document.createElement("small");
+        badge.setAttribute("aria-hidden", "true");
+        badge.textContent =
+          o.transform?._ES3Ref ===
+            o.parent?.parts.find((c) => c.Common)?.Common?._ES3Ref &&
+          o.transform?._ES3Ref
+            ? "共用"
+            : "当前分支";
+        b.append(badge);
+      }
+      b.onclick = () => choose(l, true);
+      parent.append(b);
+    }
+    const order = [
+      "人物",
+      "互动与事件",
+      "出入口与出生点",
+      "场景物件",
+      "场景环境",
+    ];
+    const items = layers.filter(
+      (l) =>
+        !l.actor &&
+        !l.internal &&
+        (!l.side || counts[l.side] === l.count) &&
+        (!exploration || (!l.station && l.group !== "互动范围")) &&
+        (labelOf(l) + " " + l.name + " " + (l.object?.node.name || ""))
+          .toLowerCase()
+          .includes(filter),
+    );
+    if (exploration)
+      items.sort(
+        (a, b) =>
+          order.indexOf(groupPath(a)[0]) - order.indexOf(groupPath(b)[0]),
+      );
+    for (const l of items) {
+      const d = folder(groupPath(l), tree);
+      row(l, d);
+      if (exploration && l.group === "人物") {
+        const links = sceneRelations(l, layers).filter(
+          (r) => r.bound && r.layer.group === "交互点" && !r.layer.internal,
+        );
+        if (links.length) {
+          const sub = document.createElement("details");
+          sub.innerHTML = "<summary>已绑定的互动</summary>";
+          d.append(sub);
+          for (const r of links) row(r.layer, sub, true);
+        }
+      }
+    }
+    for (const [key, d] of buckets) {
+      const n = document.createElement("small");
+      n.textContent = d.querySelectorAll("button:not(.linked)").length;
+      d.firstChild.append(n);
+      if (key === "/场景环境" && !filter && scene.walkGrids?.length) {
+        const b = document.createElement("button");
+        b.textContent = "寻路设置";
+        b.onclick = () => {
+          settings();
+          if (hidden.has("寻路网格"))
+            q('.foot input[data-group="寻路网格"]')?.click();
+          inspector.scrollTop = inspector.scrollHeight;
+        };
         d.append(b);
       }
-      tree.append(d);
     }
+    if (!items.length && filter) tree.textContent = "没有匹配的内容";
+    for (const b of tree.querySelectorAll(
+      "button[aria-pressed=true]:not(.linked)",
+    ))
+      for (let d = b.parentElement; d && d !== tree; d = d.parentElement)
+        d.open = true;
+    tree.scrollTop = scroll;
+  }
+  function refreshBranches() {
+    select.hidden = select.options.length <= 1;
+    if (!exploration) return;
+    for (const opt of select.options) {
+      const root = model.scene.Design?.value,
+        child = root?.children?.find((c) =>
+          c.name?.startsWith(opt.value + "-"),
+        );
+      if (child) opt.textContent = child.name.replace(/^\d+-/, "");
+    }
+  }
+  if (exploration) {
+    el.classList.add("exploration");
+    q(".side").insertBefore(q(".settings"), tree);
+    q(".bar").insertBefore(q(".battle"), q(".add"));
+    q(".settings").textContent = "房间设置";
+    const toggle = document.createElement("details");
+    toggle.className = "switches";
+    toggle.innerHTML = "<summary>图层</summary>";
+    el.append(q(".message"));
+    toggle.append(q(".foot"));
+    q(".stage").append(toggle, q(".tools"));
+    canvas.addEventListener("pointerdown", () => (toggle.open = false));
   }
   search.oninput = list;
   canvas.onwheel = (e) => {
@@ -511,7 +826,7 @@ function mountScene(el, room, view) {
       (!selected.points ||
         selected.component?.offset ||
         selected.component?.center) &&
-      pick(e)?.id === selected.id
+      mainLayer(pick(e))?.id === selected.id
     ) {
       drag.object = selected.object;
       if (selected.station || selected.points) drag.guide = selected;
@@ -520,7 +835,8 @@ function mountScene(el, room, view) {
           drag.guide
             ? l === drag.guide ||
               (drag.guide.points && l.component === drag.guide.component)
-            : l.object === drag.object && !l.station?.IsWorld,
+            : (l.object === drag.object || l.actor?.object === drag.object) &&
+              !l.station?.IsWorld,
         )
         .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
     }
@@ -545,40 +861,54 @@ function mountScene(el, room, view) {
     redraw();
   };
   canvas.onpointercancel = () => {
-    if (drag?.object) loadBranch(true);
+    if (drag?.object) restoreDrag(drag);
     drag = null;
   };
+  function restoreDrag(last) {
+    for (const [l, x, y, m, c, p] of last.layers)
+      Object.assign(l, { x, y, matrix: m, corners: c, points: p });
+    redraw();
+  }
   canvas.onpointerup = (e) => {
     if (!drag) return;
     const click = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4;
     const last = drag;
     drag = null;
+    if (last.object) restoreDrag(last);
     if (last.object && !click) {
-      if (last.guide)
-        return edit(() =>
-          moveSceneGuide(
-            last.guide,
-            (e.clientX - last.x) / scale,
-            (last.y - e.clientY) / scale,
-          ),
+      if (last.guide) {
+        edit(
+          () =>
+            moveSceneGuide(
+              last.guide,
+              (e.clientX - last.x) / scale,
+              (last.y - e.clientY) / scale,
+            ),
+          undefined,
+          "guides",
         );
+        return refreshPanel();
+      }
       const o = last.object;
-      edit(() =>
-        moveSceneObject(
-          o,
-          o.position.x + (e.clientX - last.x) / scale,
-          o.position.y + (last.y - e.clientY) / scale,
-        ),
+      edit(
+        () =>
+          moveSceneObject(
+            o,
+            o.position.x + (e.clientX - last.x) / scale,
+            o.position.y + (last.y - e.clientY) / scale,
+          ),
+        undefined,
+        "geometry",
       );
+      refreshPanel();
       return;
     }
     if (!click) return;
-    if (last.object)
-      for (const [l, x, y, m, c, p] of last.layers)
-        Object.assign(l, { x, y, matrix: m, corners: c, points: p });
-    search.value = "";
-    list();
-    choose(pick(e));
+    if (search.value) {
+      search.value = "";
+      list();
+    }
+    choose(mainLayer(pick(e)));
   };
   function pick(e) {
     const x = (e.offsetX - tx) / scale,
@@ -664,21 +994,48 @@ function mountScene(el, room, view) {
     g.putImageData(pixels, 0, 0);
     l.bitmap = c;
   }
-  async function loadBranch(keep = false) {
+  async function fetchImages(source, v) {
+    for (const l of source)
+      if (scenePictures.has(l.image))
+        images.set(l.image, scenePictures.get(l.image));
+    const keys = [
+      ...new Set(source.map((l) => l.image).filter((k) => k && !images.has(k))),
+    ];
+    for (let i = 0; i < keys.length; i += 8) {
+      const batch = keys.slice(i, i + 8);
+      const cached = batch.filter((k) => !k.includes("/"));
+      const files = cached.length
+        ? await query("scene_images", cached).catch(() => ({}))
+        : {};
+      if (!alive(v)) return;
+      await Promise.allSettled(
+        batch.map(async (k) =>
+          decode(
+            k,
+            k.includes("/")
+              ? (await request("readFile", { path: k })).data
+              : files[k],
+            v,
+          ),
+        ),
+      );
+      if (!alive(v)) return;
+    }
+  }
+  async function loadBranch(keep = false, asset = false) {
     const v = ++version;
     if (keep) pendingSelection = selection();
-    layers = [];
-    selected = null;
-    if (!keep) search.value = "";
-    inspector.replaceChildren();
     if (!keep) {
+      layers = [];
+      selected = null;
+      search.value = "";
+      inspector.replaceChildren();
       hidden.clear();
       pendingSelection = null;
+      list();
     }
-
-    list();
-    q(".foot").innerHTML = '<span class="message" role="status"></span>';
     q(".add").disabled = true;
+    inspector.inert = keep && !asset;
     status = "正在读取布景与人物…";
     redraw();
     try {
@@ -692,21 +1049,30 @@ function mountScene(el, room, view) {
         })),
       });
       if (!alive(v)) return;
+      if (keep) await fetchImages(result.layers, v);
+      if (!alive(v)) return;
+      if (keep && selected) pendingSelection = selection();
+      const previous = selected;
+      q(".foot").replaceChildren();
+      if (!exploration)
+        q(".foot").innerHTML = '<span class="message" role="status"></span>';
       scene = result;
-      objects = sceneObjects(model.scene, Number(select.value));
+      if (!asset) objects = sceneObjects(model.scene, Number(select.value));
+      inspector.inert = false;
       q(".add").disabled = !writable;
       const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
       for (const l of layers) {
         l.object = byTrail.get(l.trail);
-        if (scenePictures.has(l.image))
-          images.set(l.image, scenePictures.get(l.image));
+        if (images.has(l.image)) paint(l);
       }
       for (const l of sceneOverlays(objects, result.walkMask)) {
         if (l.group === "辅助框") continue;
+        l.overlay = true;
         l.id = layers.length;
         layers.push(l);
       }
+      organize();
       if (!keep)
         for (const group of [
           "灯光",
@@ -730,11 +1096,11 @@ function mountScene(el, room, view) {
               l.componentIndex === pendingSelection.componentIndex,
         );
       pendingSelection = null;
-      if (next) {
-        selected = next;
-        hidden.delete(next.group);
+      selected = next;
+      if (!asset || !next || previous?.object !== next.object) {
+        if (keep && previous && next) refreshPanel();
+        else inspect();
       }
-      inspect();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))
           select.add(new Option("分支 " + id, String(id)));
@@ -759,9 +1125,10 @@ function mountScene(el, room, view) {
           list();
           redraw();
         };
-        q(".foot").insertBefore(label, q(".message"));
+        q(".foot").insertBefore(label, q(".foot .message"));
       }
       list();
+      refreshBranches();
       if (!keep) fit();
       else redraw();
       const message = result.missingScene
@@ -775,48 +1142,28 @@ function mountScene(el, room, view) {
         (result.offline ? " · 仅使用本地素材" : "") +
         (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");
       q(".message").textContent = message + note + " · 正在载入图片…";
-      const keys = [
-        ...new Set(
-          layers.map((l) => l.image).filter((k) => k && !images.has(k)),
-        ),
-      ];
-      for (let i = 0; i < keys.length; i += 8) {
-        const batch = keys.slice(i, i + 8);
-        const cached = batch.filter((k) => !k.includes("/"));
-        const files = cached.length
-          ? await query("scene_images", cached).catch(() => ({}))
-          : {};
+      if (!keep) {
+        await fetchImages(layers, v);
         if (!alive(v)) return;
-        await Promise.allSettled(
-          batch.map(async (k) =>
-            decode(
-              k,
-              k.includes("/")
-                ? (await request("readFile", { path: k })).data
-                : files[k],
-              v,
-            ),
-          ),
-        );
-        if (!alive(v)) return;
-        for (const l of layers) if (!l.bitmap && images.has(l.image)) paint(l);
-        redraw();
+        for (const l of layers) if (images.has(l.image)) paint(l);
       }
-      for (const l of layers) if (!l.bitmap && images.has(l.image)) paint(l);
       const missing = layers.filter(
         (l) =>
+          !l.portrait &&
           !l.component &&
           !l.points &&
           !l.side &&
           !l.bitmap &&
           l.group !== "交互点",
       ).length;
-      list();
+      if (!keep) list();
+      if (selected) preview();
       q(".message").textContent =
         message + note + (missing ? " · " + missing + " 个对象用方框代替" : "");
       redraw();
     } catch {
       if (alive(v)) {
+        inspector.inert = false;
         status = "无法读取场景，请重新读取文件。";
         redraw();
       }
@@ -855,6 +1202,7 @@ function mountScene(el, room, view) {
       counts,
       camera,
       hidden,
+      folded,
       branch: select.value,
       search: search.value,
       pendingSelection: selection(),

@@ -439,6 +439,8 @@ try {
       console.error(e.message);
     });
     await page.exposeFunction("rpc", async (k, p) => {
+      if (k === "agent.command" && p.action === "room_scene")
+        page.sceneReads = (page.sceneReads || 0) + 1;
       if (k === "sessions.boundToPath")
         return { result: { sessionId: "fixture" } };
       try {
@@ -483,6 +485,18 @@ try {
     return page;
   }
   {
+    async function stays(page, control, change) {
+      const node = await control.elementHandle(),
+        reads = page.sceneReads;
+      await change();
+      assert.equal(
+        await node.evaluate((n) => n.isConnected),
+        true,
+        "editing must keep the field mounted",
+      );
+      assert.ok(reads > 0, "test must observe the initial scene load");
+      assert.equal(page.sceneReads, reads, "local edit requested room_scene");
+    }
     const base = path.join(repo, "reference/old_tailor_shop", game);
     const template = path.join(mod, game, "SceneTemplate/TailorWorkroom.txt"),
       room = path.join(
@@ -500,23 +514,30 @@ try {
       f = page.frameLocator("iframe");
     const before = load(template),
       panel = f.locator(".inspector");
-    await f.getByRole("button", { name: "场景设置", exact: true }).click();
+    await f.getByRole("button", { name: "房间设置", exact: true }).click();
+    await f.locator(".add:enabled").waitFor({ timeout: 10000 });
+    await panel.locator("summary").filter({ hasText: "背景音乐" }).click();
     const music = panel.getByLabel("背景音乐", { exact: true });
     await music.waitFor();
+    await music.focus();
     const total = await music.evaluate(() => index.options("music").length);
     assert.ok(total > 120);
     assert.equal(await music.locator("option").count(), total);
     assert.match(await music.innerText(), /游戏本体 · A Peaceful Time/);
+    await panel.locator("summary").filter({ hasText: "战斗房" }).click();
+    await panel.getByLabel("默认战斗房", { exact: true }).focus();
     assert.match(
       await panel.getByLabel("默认战斗房", { exact: true }).innerText(),
       /古宅_亚弗戈蒙/,
     );
     assert.doesNotMatch(await panel.innerText(), /（只读）/);
     const search = panel.getByLabel("搜索背景音乐");
+    await stays(page, music, () => music.selectOption({ index: 1 }));
     await search.fill("游戏本体");
     assert.ok((await music.locator("option").count()) > 120);
     await search.fill("");
     assert.equal(await music.locator("option").count(), total);
+    await f.locator(".tree summary").filter({ hasText: "场景物件" }).click();
     await f
       .locator(".tree button")
       .filter({ hasText: "BasketWithThread" })
@@ -560,9 +581,28 @@ try {
     await panel.getByText(/附近的互动 · 观察针线篮/).waitFor({ timeout: 3000 });
     const lady = f
       .locator('.tree button[data-group="人物"]')
-      .filter({ hasText: "OldLady" })
+      .filter({ hasText: "老太太" })
       .first();
     await lady.click();
+    assert.equal(
+      await f
+        .locator(".tree button")
+        .filter({ hasText: /Sprite_Render|Sprite_Shadow/ })
+        .count(),
+      0,
+    );
+    const hide = panel.getByLabel("出现时隐藏");
+    await stays(page, hide, () => hide.check());
+    await stays(page, hide, () => hide.uncheck());
+    const dir = panel.getByLabel("人物朝向");
+    await stays(page, dir, async () =>
+      dir.selectOption((await dir.inputValue()) === "1" ? "0" : "1"),
+    );
+    const person = panel.getByLabel("人物", { exact: true });
+    await person.focus();
+    const originalPerson = await person.evaluate((s) => s.options[0].text);
+    await stays(page, person, () => person.selectOption({ index: 1 }));
+    await person.selectOption({ label: originalPerson });
     await panel
       .getByText(/已绑定的互动 · 与老太太说话/)
       .waitFor({ timeout: 3000 });
@@ -575,6 +615,11 @@ try {
     await f.getByRole("button", { name: "添加", exact: true }).click();
     await panel.getByRole("button", { name: "互动", exact: true }).click();
     await interaction("环顾四周");
+    await f.locator(".add").click();
+    await panel.getByRole("button", { name: "出生点", exact: true }).click();
+    await panel.getByLabel("出生点名称").fill("后门入口");
+    await panel.getByRole("button", { name: "创建出生点" }).click();
+    await panel.getByText("后门入口", { exact: true }).first().waitFor();
     for (const kind of ["区域事件", "房间出口"]) {
       await f.getByRole("button", { name: "添加", exact: true }).click();
       await panel.getByRole("button", { name: kind, exact: true }).click();
@@ -606,7 +651,7 @@ try {
     const created = savedRoom.Design.value.children.find(
       (n) => n.name === "0",
     ).children;
-    assert.equal(created.length, 5);
+    assert.equal(created.length, 6);
     for (const [i, n] of created.entries()) {
       const unit = n.components.find((c) =>
         c.__type.startsWith("MOD_Data_Node,"),
@@ -614,6 +659,11 @@ try {
       assert.equal(unit.BindNpc, i === 1 ? "OldLady" : null);
       assert.ok(savedRoom.Room.value.NodeKeys.includes(unit.Key));
       if (i === 3) {
+        assert.equal(unit.IsBornNode, true);
+        assert.deepEqual(unit.EventData.Tags.Tags, []);
+        continue;
+      }
+      if (i === 4) {
         const trigger = unit.EventData.Triggers[0];
         assert.equal(trigger.Type, 8);
         assert.equal(
@@ -623,7 +673,7 @@ try {
         continue;
       }
       assert.equal(unit.InteractiveTip._ES3Ref, n.children[0]._ES3Ref);
-      if (i === 4) {
+      if (i === 5) {
         const exit = unit.EventData.Tags.Tags[0].Config.Opts[0];
         assert.equal(exit.RoomKey, "TailorShop");
         assert.equal(exit.Target_Node.TargetNodeKey, "SpawnPoint");
@@ -674,6 +724,13 @@ try {
       .click();
     assert.equal(await ui.getByLabel("辅助框", { exact: true }).count(), 0);
     assert.equal(await ins.getByText(/辅助框|设为触发器/).count(), 0);
+    const x = ins.getByLabel("水平位置", { exact: true });
+    const original = await x.inputValue();
+    for (const v of ["1.7", original])
+      await stays(art, x, async () => {
+        await x.fill(v);
+        await x.press("Enter");
+      });
     for (const [group, name] of [
       ["禁行区域", "新边界"],
       ["灯光", "新灯"],
@@ -764,6 +821,58 @@ try {
     ])
       assert.ok(msg.includes(str));
     await art.close();
+    const tr = {
+      __type: "Transform",
+      localPosition: { x: 0, y: 0, z: 0 },
+      localScale: { x: 1, y: 1, z: 1 },
+      localRotation: { x: 0, y: 0, z: 0, w: 1 },
+    };
+    const slot = { ...tr, _ES3Ref: "62" };
+    writeFileSync(
+      room,
+      JSON.stringify({
+        Room: {
+          value: {
+            __type: "BattleRoomConfig,Assembly-CSharp",
+            RoomKey: "TailorShop",
+            ModuleKey: "OldTailorShop",
+            CameraSize: 3,
+          },
+        },
+        Design: {
+          value: {
+            name: "root",
+            components: [
+              tr,
+              {
+                __type: "BattleRoomNodeData,Assembly-CSharp",
+                HeroPosDatas: [{ Type: 1, PosNodes: [slot] }],
+              },
+            ],
+            children: [{ name: "pos", components: [slot] }],
+          },
+        },
+      }),
+    );
+    const battle = await openEditor(tool, room),
+      bf = battle.frameLocator("iframe");
+    await bf
+      .locator(".tree button")
+      .filter({ hasText: "我方 1 号位" })
+      .click({ timeout: 9000 });
+    const bx = bf.getByLabel("水平位置", { exact: true });
+    await stays(battle, bx, async () => {
+      await bx.fill("2");
+      await bx.press("Enter");
+    });
+    await bf.locator("#code").click();
+    assert.equal(
+      JSON.parse(await bf.locator("#source").inputValue()).Design.value
+        .components[1].HeroPosDatas[0].PosNodes[0].localPosition.x,
+      2,
+    );
+    await battle.close();
+    writeFileSync(room, originalRoom);
   }
   async function checkPicture(page, f, usage, key) {
     const button = f.locator(
@@ -1369,9 +1478,11 @@ try {
     await f.locator("#save").click();
     await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
     await canvas.waitFor();
+    await f.locator(".switches summary").click();
     const toggle = f.getByLabel("房间物件");
     await toggle.uncheck();
     await toggle.check();
+    await f.locator(".switches summary").click();
     await f.getByLabel("场景分支").selectOption("1");
     await f.getByText(/找不到场景模板/).waitFor();
     await f.getByLabel("场景分支").selectOption("0");
@@ -1396,6 +1507,7 @@ try {
     await frame.getByLabel("场景分支").selectOption("1");
     await frame.getByRole("button", { name: /编辑场景模板/ }).click();
     await copy.waitForFunction(() => window.opened?.endsWith("Missing.txt"));
+    await frame.locator("summary").filter({ hasText: "复制模板" }).click();
     await frame.getByLabel("副本名称").fill("Independent");
     await frame.getByText("复制并切换当前分支", { exact: true }).click();
     await frame
@@ -1433,8 +1545,12 @@ try {
       const test = await openEditor(tool, file),
         ui = test.frameLocator("iframe");
       await ui
+        .locator(".tree summary")
+        .filter({ hasText: "场景物件" })
+        .click({ timeout: 10000 });
+      await ui
         .locator(".tree button")
-        .filter({ hasText: /^篮子$/ })
+        .filter({ hasText: /^篮子/ })
         .click({ timeout: 10000 });
       const inspector = ui.locator(".inspector");
       const upload = inspector.getByLabel("本地 PNG", { exact: true });
@@ -1519,7 +1635,10 @@ try {
     await stage.waitFor({ timeout: 8000 });
     const option = (name) =>
       work.locator(".foot").getByLabel(name, { exact: true });
+    const layers = work.locator(".switches summary");
+    await layers.click();
     await option("互动范围").check();
+    await layers.click();
     await work.getByRole("button", { name: "适应窗口", exact: true }).click();
     // Click a painted detection boundary, then the event marker over the same image.
     const outline = await stage.evaluate(async (canvas) => {
@@ -1544,7 +1663,9 @@ try {
     assert.ok(outline);
     await stage.click({ position: outline });
     await work.locator(".inspector").getByLabel("水平尺寸").waitFor();
+    await layers.click();
     await option("互动与事件").check();
+    await layers.click();
     assert.equal(await option("辅助框").count(), 0);
     // The marker is above the canvas centre to leave room for the status bar.
     const size = await stage.boundingBox();
@@ -1571,9 +1692,16 @@ try {
     const savedScene = JSON.parse(load(file));
     overlap.Design.value.children[1].components[2].size.x = 2;
     assert.deepEqual(savedScene, overlap);
+    await layers.click();
     await option("互动时的玩家站立位置").check();
+    await layers.click();
     await work
       .locator(".tree button")
+      .filter({ hasText: "翻找针线篮" })
+      .first()
+      .click();
+    await panel
+      .locator("button")
       .filter({ hasText: "翻找针线篮 · 1" })
       .click({ timeout: 4000 });
     const spot = panel.getByLabel("站位水平偏移", { exact: true });
@@ -1591,6 +1719,7 @@ try {
     target.InteractivePosDatas[0].Pos.x = 0.4;
     target.EventData.Triggers[0].Type = 4;
     assert.deepEqual(JSON.parse(load(file)), overlap);
+    await layers.click();
     await option("互动范围").uncheck();
     await option("互动范围").check();
     await testPage.close();
@@ -1656,6 +1785,7 @@ try {
     assert.equal(await control("旁白").inputValue(), "天黑了");
     assert.equal(await control("写入数值").inputValue(), "3");
     assert.equal(await control("等待秒数").inputValue(), "1");
+    await ui.locator("summary").filter({ hasText: "人物自身事件" }).click();
     await ui.locator('[data-link="item"]').first().waitFor();
     await control("比较数值").fill("1.25");
     await control("比较数值").press("Enter");

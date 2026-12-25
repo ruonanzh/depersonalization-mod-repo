@@ -1421,9 +1421,21 @@ function registerEffectList(ui, p, n, family, nested = false) {
       flag("IsTarget", "检查目标", "关闭时检查使用者自身。");
     }
     if (family === "exploreCheck") {
-      flag("IsExist", "需要携带", "关闭时检查是否缺少该状态。");
-      flag("CheckAllAlly", "检查所有友方", "将检查范围扩展到友方角色。");
-      flag("CheckBuffType", "按状态类别检查", "开启后按类别筛选状态。");
+      flag(
+        "IsExist",
+        "需要携带",
+        "开启后要找到符合要求的状态，关闭后要在检查范围内找不到这种状态。",
+      );
+      flag(
+        "CheckAllAlly",
+        "检查所有友方",
+        "开启后检查全队，只要一人携带就算找到。关闭后只检查当前角色。",
+      );
+      flag(
+        "CheckBuffType",
+        "按状态类别检查",
+        "开启后按状态类型和性质查找，例如任意减益。关闭后只查指定的状态。",
+      );
     }
   } else {
     if (
@@ -1789,7 +1801,11 @@ function combatFields(id, ui) {
       }),
     );
     const p = "ItemProcessSchemes[].";
-    flag(p + "CanMakeDirectly", "直接成功", "开启后无需技能检定。");
+    flag(
+      p + "CanMakeDirectly",
+      "直接成功",
+      "开启后跳过加工检定，按成功处理。所需材料和花费仍由这份方案设置。",
+    );
     select(p + "EItemProcessType", "加工方式", "选择制作新品还是修理物品。", [
       "无",
       "制作",
@@ -1831,7 +1847,7 @@ function combatFields(id, ui) {
       list(
         path,
         n + "检定",
-        "调整已有方案的技能，保留原检定标识。",
+        "每项只选一种检定。游戏依次查看基础属性、技能、额外属性，使用第一个不为“无”的项目。",
         "",
         null,
         true,
@@ -1841,19 +1857,19 @@ function combatFields(id, ui) {
       select(
         path + "[].UseCheck.CheckSkillId",
         "检定技能",
-        "选择需要检定的技能。",
+        "想用技能决定加工结果，请先把基础属性选为“无”。",
         skills,
       );
       select(
         path + "[].UseCheck.CheckAttr",
         "基础属性",
-        "按基础属性检定。",
+        "例如选择力量，就按力量检定。选“无”才会查看技能和额外属性。",
         heroAttrs,
       );
       select(
         path + "[].UseCheck.CheckExtraId",
         "额外属性",
-        "按额外属性检定。",
+        "基础属性和技能都选“无”时，才会使用这里的数值，例如幸运。",
         extraAttrs,
       );
     }
@@ -1880,7 +1896,9 @@ function combatFields(id, ui) {
           ? "MagicDesc"
           : "Des",
     "说明",
-    "介绍用途和使用场景。",
+    id === "explore_skill"
+      ? "告诉玩家探索时可以用这项技能做什么。是否显示由下面的显示条件决定，使用后的变化在使用效果里设置。"
+      : "向玩家说明何时适合使用。修改文字不会改变下面配置的效果。",
     true,
   );
   if (battle || magic || id === "mythical_item")
@@ -1911,15 +1929,35 @@ function combatFields(id, ui) {
     ]);
     flag("IsCanCreateGet", "创建时可获得", "允许玩家创建人物时获得这项特质。");
     flag("IsCloseInherit", "禁止继承", "开启后不能继承这项特质。");
-    flag("CanRepeate", "可重复获得", "允许同一人物多次获得。");
-    num("TriggerLimit", "触发次数限制", "在同一个模组内的触发次数上限。");
-    for (const [k, n] of [
-      ["CreateEvent", "获得"],
-      ["WakeEvent", "唤醒"],
-      ["SleepyEvent", "沉睡"],
+    flag(
+      "CanRepeate",
+      "可重复获得",
+      "开启后同一人物可以再次获得这项特质。关闭后已拥有的人物不能重复获得。",
+    );
+    num(
+      "TriggerLimit",
+      "触发次数限制",
+      "限制这项特质在同一个模组中能触发几次。填 1 只触发一次，填 0 不限制次数。",
+    );
+    for (const [k, n, help] of [
+      [
+        "CreateEvent",
+        "获得",
+        "人物获得特质时执行。例如在这里添加一个伴随特质出现的状态。",
+      ],
+      [
+        "WakeEvent",
+        "唤醒",
+        "特质从沉睡变为生效时执行。在这里设置重新启用的效果。",
+      ],
+      [
+        "SleepyEvent",
+        "沉睡",
+        "特质进入沉睡时执行。例如移除只在特质生效时保留的状态。",
+      ],
     ]) {
       group(n + "时");
-      block(k, n + "时的效果", "设置特质" + n + "时的变化。").initial = {
+      block(k, n + "时的效果", help).initial = {
         Localization_Functin: { InputText: "", TarKey: "", SheetKey: "" },
         Inherent: [],
         Triggers: [],
@@ -1973,7 +2011,12 @@ function combatFields(id, ui) {
     return;
   }
   if (id === "mythical_item") {
-    ref("ItemId", "对应物品", "选择这个神话条目关联的实际物品。", "item");
+    ref(
+      "ItemId",
+      "对应物品",
+      "选择条目对应的物品。想改物品的使用效果，请打开物品页面。投影效果在这里单独设置。",
+      "item",
+    );
     add("Icon", "旧版条目图标", "保留原文件记录的图标路径。");
     add("ProjectionIcon", "旧版投影图标", "保留原文件记录的投影路径。");
     resource("IconReference", "条目图标", "选择条目显示的图片。", "mythIcon");
@@ -1983,20 +2026,33 @@ function combatFields(id, ui) {
       "选择投影显示的图片。",
       "mythIcon",
     );
-    flag("DefaultUnLock", "默认解锁", "无需额外解锁即可使用。");
+    flag(
+      "DefaultUnLock",
+      "默认解锁",
+      "开启后玩家一开始就能使用这项投影。关闭后需要通过其他方式解锁。",
+    );
     group("投影效果");
-    block("TriggerEven", "投影触发", "设置投影在何时生效。");
+    block(
+      "TriggerEven",
+      "投影触发",
+      "先选投影生效的时机，再添加要给角色的物品、状态或法术。",
+    );
     select(
       "TriggerEven.TriggerTiming",
       "触发时机",
-      "什么时候执行投影效果。",
+      "决定在哪个时刻发放下方设置的物品、状态或法术。",
       gameTriggers,
     );
     effects("TriggerEven.Opts", "投影效果", "mythAction");
     return;
   }
   if (id === "explore_skill") {
-    resource("Sprite", "技能图标", "探索时显示的技能图片。", "activeIcon");
+    resource(
+      "Sprite",
+      "技能图标",
+      "探索时用来识别技能的图片。技能没有出现时，请先检查队伍是否满足显示条件。",
+      "activeIcon",
+    );
     group("可见条件与效果");
     effects("DisplayChecks", "显示条件", "exploreCheck");
     effects("Opts", "使用效果", "exploreAction");
@@ -2010,27 +2066,34 @@ function combatFields(id, ui) {
       "选择法术列表中的图片。",
       "magicIcon",
     );
-    select("Type", "法术类型", "按主要用途分类。", [
-      "无",
-      "攻击",
-      "防御",
-      "增益",
-      "功能",
-    ]);
+    select(
+      "Type",
+      "法术类型",
+      "区分攻击、防御、增益等用途。要让法术实际造成伤害，还要设置检定与伤害。",
+      ["无", "攻击", "防御", "增益", "功能"],
+    );
     select("MagicGetType", "获得方式", "选择法术的来源。", [
       "无",
       "基础",
       "收集",
     ]);
-    select("UseLimit", "使用场合", "选择在哪些阶段可以施放。", [
-      "无",
-      "战斗",
-      "探索",
-      "任何阶段",
-    ]);
-    flag("DisableOverlay", "禁止叠加", "限制同一法术的叠加。");
+    select(
+      "UseLimit",
+      "使用场合",
+      "只想在战斗外使用时选“探索”。战斗内外都能用时选“任何阶段”。",
+      ["无", "战斗", "探索", "任何阶段"],
+    );
+    flag(
+      "DisableOverlay",
+      "禁止叠加",
+      "这项设置标记同一法术不能叠加。若想限制附加状态的层数，请到状态编辑器设置。",
+    );
     group("吟唱与消耗");
-    num("CostRound", "吟唱回合", "施放需要几个回合。");
+    num(
+      "CostRound",
+      "吟唱回合",
+      "需要吟唱多少回合才施放。若选择每个吟唱回合扣费，回合越多，消耗也越多。",
+    );
     list("Costs", "施放消耗", "每项单独选择资源和扣除时机。", "", () => ({
       DataType: 2,
       Attribute: 0,
@@ -2058,12 +2121,17 @@ function combatFields(id, ui) {
       extraAttrs,
     );
     select("Costs[].Skill", "技能", "按技能支付时使用。", skills);
-    text("Costs[].Count", "消耗量", "按原有格式填写消耗量。");
-    select("Costs[].CostType", "扣除时机", "一次扣除或每回合扣除。", [
-      "无",
-      "一次性",
-      "每个吟唱回合",
-    ]);
+    text(
+      "Costs[].Count",
+      "消耗量",
+      "每次扣除多少资源。例如消耗魔法值时填 3，每次扣 3 点。",
+    );
+    select(
+      "Costs[].CostType",
+      "扣除时机",
+      "一次性只扣一次。选“每个吟唱回合”时，每回合都要支付上面的消耗量。",
+      ["无", "一次性", "每个吟唱回合"],
+    );
     add("Costs[].ItemFilter", "物品筛选", "保留原有的物品条件。");
   } else {
     text("Comment", "备注", "供制作时查阅。");
@@ -2083,18 +2151,26 @@ function combatFields(id, ui) {
       "投掷",
       "逃跑",
     ]);
-    select("TriggerWeaponType", "触发武器", "按武器的攻击距离设置触发范围。", [
-      "无",
-      "近战",
-      "远程",
-      "两者均可",
-    ]);
+    select(
+      "TriggerWeaponType",
+      "触发武器",
+      "选择哪些武器能触发这招。例如只想让远程武器使用就选“远程”。",
+      ["无", "近战", "远程", "两者均可"],
+    );
     for (const [k, n, h] of [
-      ["IsMachiningSkill", "机制类技能", "标记为战斗机制使用的技能。"],
+      [
+        "IsMachiningSkill",
+        "机制类技能",
+        "开启后战斗选招界面会用专门样式显示这招。普通战技通常保持关闭。",
+      ],
       ["IsUseItem", "使用物品", "这项行动会使用物品。"],
       ["UseCustomIcon", "自定义图标", "开启后使用指定的战技图片。"],
       ["UseCustomSkillElementIcon", "自定义行动图标", "单独指定行动栏图标。"],
-      ["IsPassiveSkill", "被动技能", "开启后标记为被动技能。"],
+      [
+        "IsPassiveSkill",
+        "被动技能",
+        "用于区分被动招式和主动行动。实际触发时机和执行内容请在效果组中设置。",
+      ],
       ["HideInCharacterDetail", "隐藏详情", "在人物详情中隐藏。"],
       ["HideInSkillSelectList", "隐藏选择项", "在战技选择列表中隐藏。"],
       ["CanShowInUnselectSkillList", "显示未选战技", "允许在未选战技中显示。"],
@@ -2218,10 +2294,14 @@ function combatFields(id, ui) {
   flag(
     "UseWeaponSelectCount",
     "沿用武器的目标数量",
-    "开启后由武器决定可选目标数量。",
+    "开启后按武器的每回合攻击次数决定可选数量，用枪时还受剩余子弹限制。关闭后使用目标上限。",
   );
   num("MaxSelectCount", "目标上限", "一次行动最多选择多少个目标。");
-  flag("UseItemTargetType", "沿用物品目标", "使用物品原有的目标规则。");
+  flag(
+    "UseItemTargetType",
+    "沿用物品目标",
+    "开启后沿用物品能选中的对象。需要为招式单独选目标时请关闭。",
+  );
   list("TargetSelectDatas", "选择目标", "为不同情况指定可选目标。", "", () => ({
     Checks: [],
     TargetType: 2,
@@ -2248,7 +2328,12 @@ function combatFields(id, ui) {
     "除自己外的单个友方",
     "除自己外的任意单人",
   ]);
-  link(t + "TargetId", "指定人物", "选择指定人物时使用。", "person");
+  link(
+    t + "TargetId",
+    "指定人物",
+    "目标范围选“指定人物”时，只有这里选定的人物才是目标。",
+    "person",
+  );
   flag(
     t + "UseWeaponTargetType",
     "沿用武器目标",
@@ -2258,24 +2343,34 @@ function combatFields(id, ui) {
   flag(t + "CanChooseDeathRole", "允许选择死亡角色", "适用于复活等效果。");
 
   group("检定与伤害");
-  flag("NeedDice", "需要检定", "开启后按以下设置投骰。");
-  select("DiceType", "检定方式", "普通检定或双方对抗。", [
-    "无",
-    "普通",
-    "对抗",
-  ]);
+  flag(
+    "NeedDice",
+    "需要检定",
+    "开启后掷骰判断结果。关闭后跳过这项检定，招式仍受使用条件限制。",
+  );
+  select(
+    "DiceType",
+    "检定方式",
+    "普通检定看使用者的结果。对抗检定还要设置目标用什么属性或技能来应对。",
+    ["无", "普通", "对抗"],
+  );
   select(
     "DiceCheckType",
     "多目标检定",
     "为每个目标单独投骰，或共用一次结果。",
     ["无", "逐个检定", "一起检定"],
   );
-  select("ResultCheckType", "结果判定", "决定需要几次成功。", [
-    "无",
-    "任意成功",
-    "全部成功",
-  ]);
-  num("SkillValue", "技能值", "设置这项技能使用的数值。");
+  select(
+    "ResultCheckType",
+    "结果判定",
+    "选“任意成功”时有一次成功即可。选“全部成功”时每次都要通过。",
+    ["无", "任意成功", "全部成功"],
+  );
+  num(
+    "SkillValue",
+    "技能值",
+    "检定内容选“自定义”时使用这个基础值。实际检定还会受到角色理智变化等因素影响。",
+  );
   const roll = (target) => ({
     CheckType: target ? 3 : 1,
     Attr: 0,
@@ -2312,7 +2407,12 @@ function combatFields(id, ui) {
     select(p + ".Attr", "基础属性", "按基础属性检定时使用。", heroAttrs);
     select(p + ".ExtraAttr", "额外属性", "按额外属性检定时使用。", extraAttrs);
     select(p + ".Skill", "检定技能", "选择参与检定的技能。", skills);
-    select(p + ".UniteSkill", "联合技能", "联合检定时选择第二项技能。", skills);
+    select(
+      p + ".UniteSkill",
+      "联合技能",
+      "第二项技能的数值与主技能相加，结果受主技能上限限制。单项检定选“无”。",
+      skills,
+    );
     select(p + ".TargetResult", "目标结果", "指定期望的检定结果。", [
       "无",
       "大成功",
@@ -2321,24 +2421,77 @@ function combatFields(id, ui) {
       "失败",
       "困难成功",
     ]);
-    flag(p + ".IsOverrideCheck", "覆盖检定值", "使用指定的检定数值。");
-    num(p + ".OverrideCheckValue", "指定数值", "开启覆盖时使用。");
-    add(p + ".CheckValueRatio", "检定倍率", "1 表示保持原数值。", "decimal");
+    flag(
+      p + ".IsOverrideCheck",
+      "覆盖检定值",
+      "开启后用下方指定的数值代替角色本身的数值，再应用检定倍率。",
+    );
+    num(
+      p + ".OverrideCheckValue",
+      "指定数值",
+      "开启覆盖后填写大于 0 的检定值。填 0 不会替换原来的数值。",
+    );
+    add(
+      p + ".CheckValueRatio",
+      "检定倍率",
+      "例如原值是 60，填 0.5 就按 30 检定。填 1 保持原值，最终数值仍受上下限约束。",
+      "decimal",
+    );
   }
-  flag("NeedDamage", "造成伤害", "开启后使用以下伤害设置。");
+  flag(
+    "NeedDamage",
+    "造成伤害",
+    "开启后计算这次行动的伤害。只想施加状态时，可以关闭这里并在效果组里添加状态。",
+  );
   if (battle)
-    for (const [key, n] of Object.entries({
-      UseWeaponDiceConfig: "沿用武器检定",
-      IgnoreSelfDice: "忽略自身检定",
-      IgnoreTargetDice: "忽略目标检定",
-      UseWeaponDamage: "沿用武器伤害",
-      DirectDamage: "直接伤害",
-      DisableOffhandWeapon: "禁用副手武器",
-      UseWeaponAttackEffectType: "沿用武器的应对规则",
-      UseCustomAttackEffectType: "自定义应对方式",
-      UseThrowItemEffectType: "沿用投掷物的应对规则",
-    }))
-      flag(key, n, "使用此战技时" + n + "。");
+    for (const [key, n, help] of [
+      [
+        "UseWeaponDiceConfig",
+        "沿用武器检定",
+        "开启后按武器的检定技能来掷骰。想单独设置这招的检定时请关闭。",
+      ],
+      [
+        "IgnoreSelfDice",
+        "忽略自身检定",
+        "跳过出招者的掷骰。目标是否需要掷骰由下一项决定。",
+      ],
+      [
+        "IgnoreTargetDice",
+        "忽略目标检定",
+        "目标不用掷骰应对这招。出招者的检定单独设置。",
+      ],
+      [
+        "UseWeaponDamage",
+        "沿用武器伤害",
+        "开启后使用装备的武器计算伤害。想让这招使用自己的伤害数值时请关闭。",
+      ],
+      [
+        "DirectDamage",
+        "直接伤害",
+        "开启后普通伤害也会忽略护甲。关闭后按伤害类型决定是否计算护甲。",
+      ],
+      [
+        "DisableOffhandWeapon",
+        "禁用副手武器",
+        "这招只让主手武器参与。关闭后才允许使用副手武器。",
+      ],
+      [
+        "UseWeaponAttackEffectType",
+        "沿用武器的应对规则",
+        "由使用的武器决定目标能怎样应对这次攻击。",
+      ],
+      [
+        "UseCustomAttackEffectType",
+        "自定义应对方式",
+        "开启后在“目标能怎样应对”里为这招单独选择应对方式。",
+      ],
+      [
+        "UseThrowItemEffectType",
+        "沿用投掷物的应对规则",
+        "投掷时，由扔出去的物品决定目标能怎样应对。",
+      ],
+    ])
+      flag(key, n, help);
   select("DamageValueType", "伤害取值", "随机取值或取最高伤害。", [
     "无",
     "随机",
@@ -2349,8 +2502,17 @@ function combatFields(id, ui) {
     "致命一击",
     "开启后，游戏按目标的生命上限再加 1 点计算这次伤害。关闭后按常规规则计算。",
   );
-  add("DamageRatio", "伤害倍率", "1 表示原始伤害。", "decimal");
-  block("CustomDamage", "自定义伤害", "修改这项技能本身的伤害。").initial = {
+  add(
+    "DamageRatio",
+    "伤害倍率",
+    "填 1 保持原伤害，填 2 按两倍计算。护甲等因素还会影响最终扣血。",
+    "decimal",
+  );
+  block(
+    "CustomDamage",
+    "自定义伤害",
+    "在这里填写技能本身的伤害类型和数值，例如固定伤害或掷骰决定的伤害。",
+  ).initial = {
     DamageType: 0,
     AttackType: 3,
     AddAttrs: [],
@@ -2378,7 +2540,7 @@ function combatFields(id, ui) {
   add(
     "CustomDamage.Value",
     "伤害值",
-    "可填固定数字或原有骰式。",
+    "填 5 表示固定 5 点。填 1D6 表示掷一次六面骰，得到 1 到 6 点。",
     "dice",
     "",
     "string|null",
@@ -2387,7 +2549,7 @@ function combatFields(id, ui) {
   add(
     "CustomDamage.SuckBloodRatio",
     "吸血比例",
-    "开启吸血后按此比例回复。",
+    "开启吸血后，填 0.2 可按伤害的 20% 回复生命。例如造成 30 点伤害就回复 6 点，不足 1 点的部分舍去。",
     "decimal",
   );
   group("触发效果");
@@ -2415,11 +2577,28 @@ function combatFields(id, ui) {
   effects(p + "EffectChecks", "触发条件", "battleCheck");
   effects(p + "EffectOption", "执行效果", "battleAction");
   group("角色绑定");
-  flag("BindingCharacter", "绑定人物", "开启后与下方人物关联。");
-  flag("BindingHero", "绑定主角", "开启后关联主角。");
-  link("BindingCharacterId", "绑定人物", "选择关联的人物。", "person");
+  flag(
+    "BindingCharacter",
+    "绑定人物",
+    "开启后限制哪些人物可以获得这项能力。关闭后不按人物身份筛选。",
+  );
+  flag(
+    "BindingHero",
+    "绑定主角",
+    "绑定人物时，开启这项还要求角色是主角。请确认主角也符合人物限制。",
+  );
+  link(
+    "BindingCharacterId",
+    "绑定人物",
+    "单人绑定时，选择能获得这项能力的人物。其他人不会因为这项设置自动学会它。",
+    "person",
+  );
   if (battle) {
-    flag("BindingCharacters", "绑定多个人物", "允许使用下方列表关联多个人物。");
+    flag(
+      "BindingCharacters",
+      "绑定多个人物",
+      "开启后按下方列表筛选，符合其中一项即可。关闭后按单个人物筛选。",
+    );
     list("BindingDataList", "关联列表", "分别选择普通人物或伙伴。", "", () => ({
       IsPartner: false,
       CharacterId: 0,
@@ -2430,8 +2609,18 @@ function combatFields(id, ui) {
       "使用伙伴",
       "开启后读取伙伴，关闭后读取人物。",
     );
-    link("BindingDataList[].CharacterId", "人物", "选择关联人物。", "person");
-    link("BindingDataList[].PartnerId", "伙伴", "选择关联伙伴。", "partner");
+    link(
+      "BindingDataList[].CharacterId",
+      "人物",
+      "关闭“使用伙伴”后，选择允许获得这招的普通人物。",
+      "person",
+    );
+    link(
+      "BindingDataList[].PartnerId",
+      "伙伴",
+      "开启“使用伙伴”后，选择允许获得这招的伙伴。",
+      "partner",
+    );
   }
 }
 
@@ -2763,7 +2952,7 @@ function profileBook(id, explore = {}) {
     resource(
       "HeadIconReferenece",
       "调查员头像",
-      "选择显示在人物资料中的头像。",
+      "选择调查员资料里显示的头像。想改人物在场景里的样子，请调整下方的外观。",
       "portrait",
     );
     group("场景外观");
@@ -2782,7 +2971,7 @@ function profileBook(id, explore = {}) {
     add(
       "FormUGC",
       "来自创意工坊",
-      "标记模型是否来自创意工坊。切换不会复制资源。",
+      "开启后游戏用旧版头像信息作为配置名称，关闭后使用调查员编号。只想换头像时请直接改上方图片，保留这个开关原值。",
       "toggle",
     );
     add("HeadIcon", "旧版头像", "保留旧版头像路径。");
@@ -2791,7 +2980,7 @@ function profileBook(id, explore = {}) {
     add(
       "DefaultUnLock",
       "默认解锁",
-      "开启后，无需达成指定结局即可解锁。",
+      "开启后无需达成指定结局就能解锁这名伙伴。关闭后请检查下方的解锁条件。",
       "toggle",
     );
     resource(
@@ -2847,10 +3036,18 @@ function profileBook(id, explore = {}) {
   }
   if (id === "career") {
     numbers([
-      ["BaseGold", "基础金币", "这个职业的基础金币数。"],
-      ["Coin", "钱币", "配置职业携带的钱币数。"],
+      [
+        "BaseGold",
+        "基础金币",
+        "职业资料中的基础金币。要改变新角色开局携带的钱，请调整“钱币”。",
+      ],
+      ["Coin", "钱币", "新角色选择这个职业后，开始游戏时带多少钱。"],
       ["Parts", "零件", "配置职业携带的零件数。"],
-      ["Luck", "幸运", "设置职业的幸运值。"],
+      [
+        "Luck",
+        "幸运",
+        "选择该职业后获得的幸运点数。玩家可以在战斗中消耗幸运点强化攻击。",
+      ],
       ["Bullet", "弹药", "配置职业携带的弹药数。"],
     ]);
     refs(
@@ -2861,8 +3058,16 @@ function profileBook(id, explore = {}) {
     );
     group("职业技能");
     for (const [p, n, h] of [
-      ["SkillIdsAtLeast", "保底技能", "选择保底的职业技能。"],
-      ["SkillIdsAtMost", "本职技能", "选择本职业擅长的技能。"],
+      [
+        "SkillIdsAtLeast",
+        "保底技能",
+        "创建人物时，这些技能使用游戏设定的保底点数作为最低值。只想把技能列为本职技能时，请用下一组。",
+      ],
+      [
+        "SkillIdsAtMost",
+        "本职技能",
+        "把技能列为这个职业的专长。需要提高创角时的最低点数，请同时检查保底技能。",
+      ],
     ]) {
       list(p, n, h);
       choice(p + "[]", n, h, "explore", explore);
@@ -2936,7 +3141,11 @@ function profileBook(id, explore = {}) {
         "toggle",
       );
       effects(c + ".CheckData.Checks", "具体条件", "careerCheck");
-      block(e, "专注效果", "分别配置普通效果和进阶效果。");
+      block(
+        e,
+        "专注效果",
+        "角色原本擅长这项技能时会执行进阶效果，否则执行普通效果。两组不会一起执行。",
+      );
       for (const [key, label] of [
         ["Loc", "普通"],
         ["AdvanceLoc", "进阶"],
@@ -2957,13 +3166,13 @@ function profileBook(id, explore = {}) {
         refs(
           prefix + "BufffLinkList",
           n + "关联状态",
-          "选择说明中关联的状态。",
+          "供玩家在说明里查看状态。要实际施加状态，请在效果里添加。",
           "buff",
         );
         refs(
           prefix + "TermLinkList",
           n + "关联术语",
-          "选择说明中关联的术语。",
+          "供玩家查看术语解释。添加术语不会改变这项能力的效果。",
           "term",
         );
       }
@@ -2995,14 +3204,22 @@ function profileBook(id, explore = {}) {
     );
     group("持续与叠加");
     numbers([
-      ["Duration", "持续回合", "设置状态持续的回合数。"],
-      ["Priority", "触发优先级", "多个状态同时触发时使用的优先级。"],
+      [
+        "Duration",
+        "持续回合",
+        "例如填 3，持续满 3 回合后移除。填 0 不按回合数移除，仍可能被其他效果清除。",
+      ],
+      [
+        "Priority",
+        "触发优先级",
+        "多个状态同时触发时，数值大的先执行。例如要先加护甲再承受伤害，就把加护甲的状态设得更高。",
+      ],
     ]);
     add("IsDeathClear", "死亡时移除", "开启后角色死亡时清除状态。", "toggle");
     choice(
       "OverlayType",
       "重复获得时",
-      "决定角色再次得到同一状态时怎样处理。",
+      "叠加层数会在原状态上加层。独立会忽略重复获得。替换会移除旧状态再添加。共存会另加一份。",
       "stack",
       ["无", "叠加层数", "独立", "替换", "允许多个共存"],
     );
@@ -3011,12 +3228,16 @@ function profileBook(id, explore = {}) {
     add(
       "OverrideInitLayer",
       "单独设置初始层数",
-      "开启后使用下方的初始层数。",
+      "首次获得时想用不同的层数就开启。例如初始 3 层，以后每次只加 1 层。关闭后通常按叠加层数起步。",
       "toggle",
     );
     numbers([
       ["InitLayer", "初始层数", "首次获得这个状态时的层数。"],
-      ["MaxLayer", "层数上限", "最多能同时叠加多少层。"],
+      [
+        "MaxLayer",
+        "层数上限",
+        "限制同一份状态最多累积多少层。想让多份状态同时存在，请查看“重复获得时”。",
+      ],
     ]);
     group("属性与触发事件");
     attributeChanges(ui, "Arrts");
@@ -3062,18 +3283,25 @@ function profileBook(id, explore = {}) {
     effects("Events[].Checks", "触发条件", "buffCheck");
     effects("Events[].Funcs", "执行效果", "buffAction");
     group("声音与特效");
-    choice("FxPlayType", "特效播放方式", "决定什么时候播放特效。", "fx", [
-      "无",
-      "持续播放",
-      "生效时播放",
-    ]);
+    choice(
+      "FxPlayType",
+      "特效播放方式",
+      "选择在状态持续期间一直播放，或只在生效时播放一次。选“无”时不播放特效。",
+      "fx",
+      ["无", "持续播放", "生效时播放"],
+    );
     for (const [p, n] of [
       ["PlayFxInBattle", "仅战斗时播放"],
       ["PlayFxInExplore", "仅探索时播放"],
       ["IsClipLoop", "循环音效"],
     ])
       add(p, n, "开启后" + n + "。", "toggle");
-    add("DelayTime", "音效延迟", "生效后等待多久再播放声音。", "decimal");
+    add(
+      "DelayTime",
+      "音效延迟",
+      "状态生效后等多少秒再播放音效。例如填 0.5 表示等半秒，填 0 立即播放。",
+      "decimal",
+    );
     for (const [p, n] of [
       ["EffectClip", "生效音效"],
       ["EndClip", "移除音效"],
@@ -3085,7 +3313,12 @@ function profileBook(id, explore = {}) {
     add("UseFxPrefab", "特效资源", "保留已有特效与播放位置。");
   }
   if (id === "role_model") {
-    add("Speaker", "发音人", "这个人物使用的发音人名称。", "text");
+    add(
+      "Speaker",
+      "发音人",
+      "填写这个人物使用的说话人名称。需要改音色或语速时，请到说话人页面调整。",
+      "text",
+    );
     function anim(p, n, h) {
       const r = add(p, n, h, "local", "animation", "string|null");
       Object.assign(r, {
@@ -3097,8 +3330,18 @@ function profileBook(id, explore = {}) {
     anim("DefaultName", "默认动画", "从下方动画列表选择默认播放的动作。");
     anim("CurrentPlayAnimKey", "当前动画", "记录当前选用的动作。");
     add("IsAwakePlay", "创建时播放", "角色出现时自动播放动画。", "toggle");
-    add("AnimSpeed", "动画速度", "1 是原速，2 是两倍速。", "decimal");
-    add("IsRandomNoise", "随机扰动", "控制动画是否使用随机扰动。", "toggle");
+    add(
+      "AnimSpeed",
+      "动画速度",
+      "影响全部动作。填 1 原速播放，2 加快一倍，0.5 放慢一半，负数反向播放。",
+      "decimal",
+    );
+    add(
+      "IsRandomNoise",
+      "随机起始帧",
+      "开启后随机挑一帧作为起点，能让多个角色的动作错开。关闭后正向从第一帧开始，倒放从最后一帧开始。",
+      "toggle",
+    );
     add("IsShowPre", "启用预览", "保留游戏编辑工具中的预览设置。", "toggle");
     anim("PreAnimName", "预览动画", "指定游戏编辑工具预览的动作。");
     group("头像与表情");
@@ -3120,13 +3363,21 @@ function profileBook(id, explore = {}) {
       "选择这个表情的图片。",
       "portrait",
     );
-    choice("HeadIcons[].Type", "表情", "默认或指定编号的表情。", "expression", [
-      "默认",
-      ...Array.from({ length: 9 }, (_, i) => "表情 " + (i + 1)),
-    ]);
+    choice(
+      "HeadIcons[].Type",
+      "表情",
+      "对白没有指定头像关键词时，游戏按这里的表情编号选图。",
+      "expression",
+      ["默认", ...Array.from({ length: 9 }, (_, i) => "表情 " + (i + 1))],
+    );
     point("HeadIcons[].Offset", "头像偏移");
     list("HeadIcons[].MatchParames", "匹配关键词", "设置用来匹配头像的词。");
-    add("HeadIcons[].MatchParames[]", "关键词", "输入一个匹配词。", "text");
+    add(
+      "HeadIcons[].MatchParames[]",
+      "关键词",
+      "填写对白里指定的头像关键词，文字要完全一致。对白没有指定关键词时按表情选择头像。",
+      "text",
+    );
     group("动画与帧");
     list(
       "AnimationList",
@@ -3175,7 +3426,7 @@ function profileBook(id, explore = {}) {
     add(
       "AnimationList[].SpriteDatas[].ShowCount",
       "停留时长系数",
-      "数值越大，这张图片显示越久。",
+      "原速时填 1 停留 0.1 秒，填 2 停留 0.2 秒。也可以在预览中直接填写秒数。",
       "decimal",
     );
     add(
@@ -3229,13 +3480,17 @@ function profileBook(id, explore = {}) {
     list(
       "PointPosDatas",
       "动作位置",
-      "为特定动作调整位置和碰撞范围。",
+      "为一组动作单独调整挂点、阴影和碰撞框。多个动作共用这一组时，改一次都会生效。",
       "",
       null,
       true,
     );
     block("PointPosDatas[]", "位置配置", "这组位置作用于下列动作。");
-    list("PointPosDatas[].AnimKeys", "适用动作", "选择使用这组位置的动作。");
+    list(
+      "PointPosDatas[].AnimKeys",
+      "适用动作",
+      "选中的动作共用这组位置。未单独指定位置的动作沿用默认位置。",
+    );
     anim("PointPosDatas[].AnimKeys[]", "动作", "使用这组位置的动作。");
     for (const [k, n] of Object.entries({
       HeadPos: "头顶位置",
@@ -3446,9 +3701,17 @@ function shopFields({ add, ref, resource, group, list }, p = "") {
     add(p + "ShopKey", "商店名称", "剧情用这个名称找到商店。");
     flag(p + "CanSell", "允许卖出", "允许玩家把物品卖给商店。");
   }
-  num(p + "ShopMoney", "商店资金", "商店可以使用的金钱。");
+  num(
+    p + "ShopMoney",
+    "商店资金",
+    "商店开始时拥有的钱。玩家卖出物品时，商店用这笔钱付款。",
+  );
   if (!p) num(p + "Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
-  flag(p + "IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
+  flag(
+    p + "IsUseSceneRole",
+    "使用场景中的店主",
+    "开启后不单独显示店主立绘。关闭后可以选择一张图片显示在商店里。",
+  );
   ref(p + "ShopRoleId", "店主", "选择担任店主的人物。", "person");
   resource(
     p + "RoleImgReference",
@@ -3499,10 +3762,14 @@ function extraFields(id, ui) {
     num(
       "MaxReplyTokens",
       "回复长度上限",
-      "限制每次回复使用的词元数量。词元数与字数不同。",
+      "限制一次回答的长度。服务按切分后的文字片段计数，一个片段可能包含多个字。回复经常被截断时可以调高。",
     );
     num("MaxHistoryTurns", "保留对话轮数", "回答时最多参考最近多少轮对话。");
-    flag("EnableLongTermMemory", "长期记忆", "允许使用较早对话的摘要。");
+    flag(
+      "EnableLongTermMemory",
+      "长期记忆",
+      "开启后用摘要保留早期对话的要点。下方可以设置聊多少轮后生成摘要。",
+    );
     num("SummaryTriggerTurns", "生成摘要的轮数", "对话达到多少轮后生成摘要。");
     group("对话服务");
     str(
@@ -3512,47 +3779,55 @@ function extraFields(id, ui) {
     );
     str("Model", "模型名称", "填写服务支持的模型名称。");
     str("FallbackModel", "备用模型", "主模型不可用时使用的模型。");
-    str("ReasoningEffort", "推理强度", "填写对话服务支持的强度名称。");
+    str(
+      "ReasoningEffort",
+      "推理强度",
+      "控制模型在回答前花多少精力思考。可用选项取决于对话服务，不确定时保留原值。",
+    );
     flag(
       "UseCustomTemperature",
       "调整回答随机性",
       "关闭时沿用服务的默认设置。",
     );
-    dec("Temperature", "随机性", "较高的值通常让回答更多样。");
+    dec(
+      "Temperature",
+      "随机性",
+      "调低通常让回答更稳定，调高会让措辞更多样。只在启用自定义随机性时使用。",
+    );
     flag("IsTempDiscarded", "暂停使用", "启用后游戏会跳过这条配置。");
     return;
   }
   if (id === "term") {
     loc("Name", "术语名称", "游戏中需要解释的词。");
     loc("Des", "解释", "玩家查看这个词时看到的说明。", true);
-    select("TraitType", "特质分类", "这个词解释的是哪一类特质。", [
-      "无",
-      "遭遇",
-      "人格",
-      "信念",
-      "经历",
-      "机遇",
-      "疯狂",
-    ]).variant = "TraitTermData";
-    select("WeaponType", "武器分类", "选择这个词对应的武器类型。", [
-      "普通",
-      "力量",
-      "灵活",
-      "技巧",
-      "盾牌",
-      "枪械",
-    ]).variant = "WeaponTermData";
-    select("ItemAttr", "物品属性", "选择关键词解释的物品属性。", [
-      "无",
-      "唯一",
-      "剧情道具",
-      "神话物品",
-      "神秘",
-      "可投掷",
-      "不可出售",
-      "职业道具",
-      "法术伤害",
-    ]).variant = "ItemKeyWord";
+    select(
+      "TraitType",
+      "特质分类",
+      "选择这个词解释的特质类别。这里修改的是玩家看到的解释，不会给角色添加特质。",
+      ["无", "遭遇", "人格", "信念", "经历", "机遇", "疯狂"],
+    ).variant = "TraitTermData";
+    select(
+      "WeaponType",
+      "武器分类",
+      "指定解释对应的武器种类。例如解释枪械时选“枪械”，武器本身的攻击规则不变。",
+      ["普通", "力量", "灵活", "技巧", "盾牌", "枪械"],
+    ).variant = "WeaponTermData";
+    select(
+      "ItemAttr",
+      "物品属性",
+      "选择这条说明对应的物品属性。想让物品真正具备这种属性，请到物品页面修改。",
+      [
+        "无",
+        "唯一",
+        "剧情道具",
+        "神话物品",
+        "神秘",
+        "可投掷",
+        "不可出售",
+        "职业道具",
+        "法术伤害",
+      ],
+    ).variant = "ItemKeyWord";
     return;
   }
   if (id === "battle_enhance") {
@@ -3561,7 +3836,14 @@ function extraFields(id, ui) {
       ["Advance", "进阶"],
     ]) {
       if (k === "Advance") group("进阶强化");
-      loc(k + "Desc", n + "说明", "告诉玩家强化后会发生什么。", true);
+      loc(
+        k + "Desc",
+        n + "说明",
+        k === "Advance"
+          ? "告诉玩家进阶后会发生什么。进阶时只执行进阶效果，想保留基础效果也要在这里配置。"
+          : "告诉玩家未进阶时会发生什么。要改变实际效果，请改下方的基础效果。",
+        true,
+      );
       const p = k + "Opts";
       typedEntries(list, p, n + "效果", [
         [
@@ -3758,7 +4040,7 @@ function extraFields(id, ui) {
     flag(
       p + "UseRandomPool",
       "随机抽取",
-      "开启后从道具池抽取，关闭后只处理指定的那件道具。",
+      "开启后为每名目标抽一种道具，再按数量增减。关闭后只处理指定的道具。",
     );
     refs(p + "ItemPool", "道具池", "可以抽到的物品。", "item");
     ref(p + "ItemId", "道具", "不随机抽取时使用的物品。", "item");
@@ -3799,7 +4081,11 @@ function extraFields(id, ui) {
       "爆炸",
       "魔法",
     ]);
-    flag(p + "IsDirectDamage", "直接伤害", "直接造成这次伤害。");
+    flag(
+      p + "IsDirectDamage",
+      "直接伤害",
+      "开启后，普通伤害也会忽略目标的护甲。关闭后按伤害类型决定是否计算护甲。",
+    );
     select(p + "DiceType", "骰子类型", "决定骰子奖励还是惩罚。", [
       "奖励骰",
       "惩罚骰",
@@ -3899,7 +4185,7 @@ function extraFields(id, ui) {
     resource(
       path + ".AudioReference",
       "背景音乐",
-      "在已登记的音乐中选择。",
+      "选择这段剧情的背景音乐。要增加新的音乐文件，请先在资源登记页面添加。",
       "music",
     );
     str(path + ".AudioRes", "内置音乐路径", "使用原有内置音乐时保留此项。");
@@ -4043,7 +4329,11 @@ function extraFields(id, ui) {
     dice(p + "DiceStr", "时间骰式", "例如 1D3 表示随机取 1 至 3。");
     if (story) {
       Object.assign(
-        str(p + "TarKey", "目标段落", "选中这项后接着显示哪一段。"),
+        str(
+          p + "TarKey",
+          "目标段落",
+          "选玩家接下来要看到的段落。点“前往目标段落”可以直接检查对白和后续选项。",
+        ),
         {
           control: "local",
           lookup: "paragraph",
@@ -4093,7 +4383,11 @@ function extraFields(id, ui) {
   if (story) {
     loc("Localization_ModuleName", "幕间名称", "玩家看到的标题。");
     loc("StartInterludeInfo", "开场介绍", "用几句话交代这段故事的背景。", true);
-    flag("IsLock", "锁定幕间", "开启后请核对解锁条件。");
+    flag(
+      "IsLock",
+      "锁定幕间",
+      "开启后，游戏挑选幕间剧情时会跳过这一段。关闭后仍需满足职业和剧情条件。",
+    );
     str("InterludeCoverPath", "封面路径", "游戏中使用的封面图片路径。");
     audio("BGM");
     list("NoProfNameList", "禁止职业", "填写不允许进入这个幕间的职业名称。");
@@ -4166,9 +4460,18 @@ function extraFields(id, ui) {
     }));
     loc(p + "Localization_BtnDes", "按钮文字", "玩家可以选择的行动。");
     loc(p + "Localization_BtnTip", "选项提示", "向玩家说明选择的影响。", true);
-    refs(p + "Trait_Locks", "特质限制", "限制这项选择的特质。", "trait");
+    refs(
+      p + "Trait_Locks",
+      "特质限制",
+      "用来限制这项选择的特质。要在选择后给玩家新特质，请用特质奖励。",
+      "trait",
+    );
     refs(p + "Trait_Awards", "特质奖励", "选择此项可以获得的特质。", "trait");
-    flag(p + "IsCompleteBtn", "结束按钮", "标记为结束幕间的选项。");
+    flag(
+      p + "IsCompleteBtn",
+      "结束按钮",
+      "开启后，这个选项用于结束当前幕间。想继续另一段对白时，请检查选择后执行的目标段落。",
+    );
     checks(p + "Checks", "选项条件");
     actions(p + "Opts", "选择后执行");
     return;
@@ -4190,18 +4493,32 @@ function extraFields(id, ui) {
   ])
     num("Consume." + k, n, "需要消耗多少" + n + "。");
   if (!study) {
-    flag("EnableSeriousCheck", "检查重伤", "启用重伤状态检查。");
+    flag(
+      "EnableSeriousCheck",
+      "检查重伤",
+      "开启后，重伤角色无法参加这次休整。关闭后跳过这项限制，仍需满足其他条件。",
+    );
     group("条件与效果");
     checks("Checks", "休整条件");
     actions("Opts", "休整效果");
     return;
   }
   group("成长与折扣");
-  list("SkillDatas", "成长检定", "选择用于成长检定的技能。", "", () => ({
-    UseLuck: false,
-    Skill: 0,
-  }));
-  flag("SkillDatas[].UseLuck", "使用幸运", "用幸运进行成长检定。");
+  list(
+    "SkillDatas",
+    "成长检定",
+    "有多个候选时，游戏优先用角色当前数值最低的一项进行成长检定。",
+    "",
+    () => ({
+      UseLuck: false,
+      Skill: 0,
+    }),
+  );
+  flag(
+    "SkillDatas[].UseLuck",
+    "使用幸运",
+    "开启后这一项使用角色的幸运值，关闭后使用下方选择的技能。",
+  );
   select("SkillDatas[].Skill", "成长技能", "选择要检定的技能。", skills);
   list(
     "discounts",
@@ -4211,7 +4528,11 @@ function extraFields(id, ui) {
     (CareerId) => ({ CareerId, Discount: 1 }),
   );
   ref("discounts[].CareerId", "优惠职业", "选择享有优惠的职业。", "career");
-  num("discounts[].Discount", "优惠价", "填写优惠后要支付的金钱。");
+  num(
+    "discounts[].Discount",
+    "优惠价",
+    "填写优惠后实际支付的金额。例如原价 100，想少收 20 就填 80。",
+  );
   list(
     "AssociationData",
     "界面展示",
@@ -4225,7 +4546,11 @@ function extraFields(id, ui) {
     ["SkillAttr", "技能", skills],
   ])
     select("AssociationData[]." + k, n, "界面展示的" + n + "。", values);
-  flag("AssociationData[].IsGain", "显示为提升", "关闭时显示为下降。");
+  flag(
+    "AssociationData[].IsGain",
+    "显示为提升",
+    "开启后向玩家显示提升，关闭后显示下降。实际数值变化请在成功或失败效果中设置。",
+  );
   group("检定结果");
   actions("SucOpt", "成功效果");
   actions("FailOpt", "失败效果");
@@ -4342,19 +4667,19 @@ function projectFields(
     });
   const fixed = (p, n, h) => list(p, n, h, "", () => {}, true);
   function voiceParams(p) {
-    block(p, "声音设置", "不同配音服务使用不同的参数。只调整你正在用的那组。");
+    block(p, "声音设置", "只改当前配音服务对应的参数。更改设置不会重新生成已有的录音。");
     add(p + ".Type", "配音服务", "沿用原来的配音服务。");
-    num(p + ".speaker", "音色编号", "配音服务中的声音编号。");
-    num(p + ".speed", "语速", "调整念台词的快慢。");
-    num(p + ".pitch", "音调", "调整声音的高低。");
-    num(p + ".TSpeaker", "备用音色编号", "另一组配音参数使用的音色。");
+    num(p + ".speaker", "讯飞音色编号", "使用讯飞配音时，按游戏里的讯飞发音人编号选声音。腾讯有单独的编号。");
+    num(p + ".speed", "讯飞语速", "讯飞的语速从 0 到 10，默认 5。想让角色说慢些，可以先试 4。");
+    num(p + ".pitch", "讯飞音调", "讯飞的音调默认是 50。调高会让声音更尖，调低会更低沉。");
+    num(p + ".TSpeaker", "腾讯音色编号", "使用腾讯配音时填写对应的音色编号。和讯飞的编号分开设置。");
     decimal(
       p + ".TSpeed",
-      "备用语速",
-      "可填写小数，保留原值可沿用之前的语速。",
+      "腾讯语速",
+      "腾讯语速默认是 0。负数放慢，正数加快。游戏的配音面板允许从 -2 调到 6。",
     );
-    str(p + ".EmotionCategory", "情绪", "沿用服务支持的情绪名称。");
-    num(p + ".EmotionIntensity", "情绪强度", "调整情绪的明显程度。");
+    str(p + ".EmotionCategory", "腾讯情绪", "填写所选腾讯音色支持的情绪名称。默认的 neutral 表示中性语气。");
+    num(p + ".EmotionIntensity", "腾讯情绪强度", "默认是 100。游戏里可从 50 调到 200，数值越大，情绪越明显。");
   }
   function audio(p) {
     block(p, "背景音乐", "进入时播放的音乐。");
@@ -4385,15 +4710,15 @@ function projectFields(
     const p = id === "voice" ? "" : "Modules[].",
       q = p + "DubbingForm[]";
     if (p)
-      list("Modules", "模块", "每个模块单独保存一组配音记录。", "", () => ({
+      list("Modules", "模块", "这里按模块汇总台词。修改总表不会自动改写各模块单独保存的配音记录。", "", () => ({
         ModuleName: "",
         DubbingForm: [],
       }));
-    str(p + "ModuleName", "模块名称", "这些台词所属的故事。");
+    str(p + "ModuleName", "模块名称", "填写这些台词所属的模块名，便于与对应的配音记录核对。");
     list(
       p + "DubbingForm",
       "配音记录",
-      "修改记录不会生成、移动或删除音频。",
+      "修改这里只影响当前文件。不会同步改写其他配音表，也不会生成、移动或删除录音。",
       "",
       () => ({
         FileName: "",
@@ -4407,7 +4732,7 @@ function projectFields(
     local(
       q + ".Speaker",
       "说话人",
-      "选择与这句台词关联的声音名称。已有参数单独保留。",
+      "选择给这句台词配音的说话人。更换说话人不会覆盖这条记录里单独保存的声音设置。",
       "speaker",
     );
     add(
@@ -4416,7 +4741,7 @@ function projectFields(
       "需要配音的文字。修改后请核对已有录音。",
       "textarea",
     );
-    str(q + ".FileName", "录音文件名", "填写已有录音的文件名，包含扩展名。");
+    str(q + ".FileName", "录音文件名", "填已有录音的完整文件名，包含扩展名。改这里不会重命名磁盘上的文件。");
     voiceParams(q + ".SpeakerParams");
   }
   if (id === "extra_anim") {
@@ -4431,11 +4756,11 @@ function projectFields(
       ),
       { control: "local", widget: "下拉选择" },
     );
-    decimal("AnimSpeed", "播放速度", "调整整段动画的播放快慢。");
+    decimal("AnimSpeed", "播放速度", "影响全部动作。填 1 原速播放，2 加快一倍，0.5 放慢一半，负数反向播放。");
     point("AnimSize", "画面大小");
-    str("SortName", "显示层", "同一显示层的图片按显示顺序排列。");
-    num("SortOrder", "显示顺序", "调整动画在同层图片中的前后位置。");
-    flag("UseLightEffect", "受光照影响", "让场景光照影响这段动画。");
+    str("SortName", "显示层", "选择动画和哪些图片排在同一层。想调整同层图片之间的遮挡，请改显示顺序。");
+    num("SortOrder", "显示顺序", "同一层里，数值较大的图片通常挡在数值较小的图片前面。");
+    flag("UseLightEffect", "受光照影响", "用于标记动画是否受光照影响。当前版本未确认它会改变画面亮度，建议保留原值。");
     group("动作与图片");
     list(
       "AnimationList",
@@ -4468,17 +4793,17 @@ function projectFields(
       "这一帧显示哪张图片。",
       "effectFrame",
     );
-    decimal(f + ".ShowCount", "停留时长系数", "数值越大，画面停留越久。可以在时间轴上直接设置秒数。");
+    decimal(f + ".ShowCount", "停留时长系数", "原速时填 1 停留 0.1 秒，填 2 停留 0.2 秒。也可以在预览中直接填写秒数。");
     flag(f + ".IsInternal", "使用内置图片", "启用后请核对内置资源路径。");
     str(f + ".ResLoadPath", "内置资源路径", "仅在使用内置图片时修改。");
     flag(f + ".UseAtals", "使用图集", "从同一张大图中取出指定的小图。");
-    str(f + ".SpriteName", "图中名称", "填写图集中小图的名字。");
+    str(f + ".SpriteName", "图中名称", "同一张图集里有多张小图时，填这一帧对应的小图名。使用单张图片时不用填。");
   }
   if (id === "registry") {
     block(
       "ResourceMap",
       "资源目录",
-      "按类型选择资源。删除登记不会删除实际文件。",
+      "先按用途选分类，例如人物头像或物品图标，再登记文件。删除登记会影响引用，磁盘上的图片仍会保留。",
     );
     function entries(p, n) {
       list(p, n, "每项把游戏用的名字指向实际文件。", "", () => ({
@@ -4489,14 +4814,14 @@ function projectFields(
       str(
         p + "[].Key",
         "引用名称",
-        "供其他文件选择。改名后请核对使用它的地方。",
+        "其他页面通过这个名字找到文件。改名后请重新选择对应资源，否则原来的引用可能找不到它。",
       );
       str(
         p + "[].Path",
         "资源路径",
-        "从资源目录开始填写，不含扩展名，例如 Resources/Images/logo。",
+        "从当前 Mod 的 Assets 文件夹里面开始写。例如图片在 Assets/Resources/Images/logo.png，这里填 Resources/Images/logo，扩展名另填。",
       );
-      str(p + "[].Ext", "扩展名", "包括开头的点，例如 .png。");
+      str(p + "[].Ext", "扩展名", "填文件名最后一段，带上开头的点。例如 logo.png 填 .png。");
     }
     for (const [type, name] of Object.entries(legacyResourceLists)) {
       entries("ResourceMap." + type, resourceName(type));
@@ -4533,11 +4858,11 @@ function projectFields(
       "cover",
     );
     audio("IntroduceConfig.Audio");
-    num("ShowOrder", "显示顺序", "调整模组在列表中的位置。");
+    num("ShowOrder", "显示顺序", "数值小的模组排在前面。想把模组往前移，可以试着调低这个数字。");
     num("TeamLimit", "队伍人数上限", "控制队伍最多可以有多少人。");
-    flag("IsLock", "锁定模组", "标记模组为锁定状态。");
-    flag("IsGuide", "新手引导", "将此模组标记为引导内容。");
-    flag("IsTutorial", "教程", "将此模组标记为教程。");
+    flag("IsLock", "锁定模组", "开启后，普通模组选择列表会跳过这个模组。想让玩家能找到它，请关闭并检查其他解锁条件。");
+    flag("IsGuide", "新手引导", "让游戏在寻找新手引导时能选到这个模组。普通剧情一般关闭。");
+    flag("IsTutorial", "教程", "开启后按教程处理，普通模组选择列表会跳过它。制作常规剧情时请关闭。");
     flag(
       "IsTransferMapOn",
       "启用地图快速旅行功能",
@@ -4575,23 +4900,23 @@ function projectFields(
     num(
       "Stages[].Rooms[].ActiveBranchId",
       "起始分支",
-      "进入时使用房间中的哪条分支。",
+      "同一房间可以有多套布置。填房间里已有的分支编号，决定进入时看到哪一套。",
     );
     block("Map", "地图", "设置移动点数和地图。");
     num("Map.MovePower", "移动点数", "在地图上移动时可用的点数。");
-    local("Map.BigMapKey", "大地图", "选择大地图房间。", "room");
+    local("Map.BigMapKey", "大地图", "选择模组使用的大地图房间。要设置快速旅行时先显示哪张地图，请看传送地图中的“根地图”。", "room");
     block("TransferMap", "传送地图", "模组中已登记的传送地图。");
     fixed("TransferMap.List", "地图登记", "调整前请同时核对地图房间。");
     local(
       "TransferMap.List[].MapDataKey",
       "地图房间",
-      "引用已登记的传送地图。",
+      "选择这张传送地图对应的房间。要改地图里的地点和去向，请打开这个房间。",
       "room",
     );
     local(
       "TransferMap.List[].ParentMapKey",
       "上级地图",
-      "当前地图的上一级。",
+      "玩家从这张子地图返回时，回到这里选择的地图。",
       "room",
     );
     fixed(
@@ -4605,7 +4930,7 @@ function projectFields(
       "选择这个地点在地图上显示的图标。",
       "marker",
     );
-    flag("TransferMap.List[].IsRoot", "根地图", "这是地图的最上层。");
+    flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
     group("规则模组地图");
     block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
     for (const [key, title] of [
@@ -4617,14 +4942,14 @@ function projectFields(
       choice(
         p + "[].TriggerType",
         "如何计算行动数",
-        "按已用次数或可用次数判断。",
+        "累积行动数看已经用了几次，剩余行动数看还能用几次。请配合下方的触发次数设置。",
         "actionCount",
         ["未指定", "累积行动数", "剩余行动数"],
       );
       num(
         p + "[].TriggerActionCost",
         "触发所需行动数",
-        "达到这个行动数时检查触发条件。",
+        "例如上面选累积行动数，这里填 3，就在用到第 3 次行动时检查条件。",
       );
       flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
       if (key === "RuleModuleStageTriggers") {
@@ -4649,8 +4974,8 @@ function projectFields(
   }
   if (id === "test") {
     block("BornRoom", "试玩起点", "从这里进入试玩。");
-    local("BornRoom.RoomKey", "起始房间", "选择试玩时进入的房间。", "room");
-    num("BornRoom.Branch", "起始分支", "填写要测试的房间分支编号。");
+    local("BornRoom.RoomKey", "起始房间", "直接从这里开始试玩，方便跳到想测试的剧情。不会改变玩家正式开局的房间。", "room");
+    num("BornRoom.Branch", "起始分支", "填所选房间里已有的分支编号。想看同一房间的另一套布置时，只改这里即可。");
     group("试玩队伍");
     fixed("Charators", "试玩人物", "只改这次试玩中的人物副本。");
     const p = "Charators[].";
@@ -4673,20 +4998,19 @@ function projectFields(
       "选择试玩人物在场景中的外观。",
       "model",
     );
-    for (const [k, n] of Object.entries({
-      Strength: "力量",
-      Dexterity: "敏捷",
-      Intelligence: "智力",
-      WillPower: "意志",
-      Constitution: "体质",
-      HP_Extra: "额外生命",
-      MP_Extra: "额外魔力",
-      Gold: "金钱",
-      Bullets: "子弹",
-      Luck: "幸运",
-      Armor: "护甲",
-    }))
-      num(p + k, n, "设置试玩开始时的" + n + "。");
+    for (const [k, n, help] of [
+      ["Strength", "力量", "影响试玩角色空手攻击的伤害。"],
+      ["Dexterity", "敏捷", "影响试玩角色的基础闪避和战斗速度。"],
+      ["Intelligence", "智力", "影响初始魔法值。想直接增加几点魔法值，请改额外魔力。"],
+      ["WillPower", "意志", "影响试玩角色初始的精神值。"],
+      ["Constitution", "体质", "影响初始生命值。只想多给几点生命，请改额外生命。"],
+      ["HP_Extra", "额外生命", "在基础生命上再增加多少点。填 10 多 10 点，填 0 不额外增加。"],
+      ["MP_Extra", "额外魔力", "在基础魔法值上再增加多少点。填 0 不额外增加。"],
+      ["Gold", "金钱", "试玩开始时角色带多少钱，方便测试购买商品。"],
+      ["Bullets", "子弹", "试玩开始时携带的弹药。测试枪械时还要配好武器。"],
+      ["Luck", "幸运", "试玩开局的幸运点数。测试消耗幸运的行动时可以调高。"],
+      ["Armor", "护甲", "试玩角色的基础防护。测试普通伤害时可以调高，直接伤害会忽略护甲。"],
+    ]) num(p + k, n, help);
     ref(p + "BaseWeapon", "基础武器", "选择试玩时使用的基础武器。", "item");
     for (const [k, n, kind] of [
       ["ItemBagList", "背包物品", "item"],
@@ -4731,7 +5055,7 @@ function projectFields(
       "选择触发这项条件后显示的背景。",
       "scene",
     );
-    decimal("ResTrigger.CoverYOffest", "背景上下偏移", "沿竖直方向移动背景。");
+    decimal("ResTrigger.CoverYOffest", "背景上下偏移", "调整背景图在画面中的上下位置。上下留白不合适时可以小幅调整，图片大小不变。");
     resource(
       "ResTrigger.DefaultIcon",
       "地点图标",
@@ -4747,13 +5071,13 @@ function projectFields(
     );
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
-    flag("IsRoot", "根地图", "标记为最上层地图。");
-    local("ParentKey", "上级地图", "从这张地图返回哪一张地图。", "room");
-    decimal("CameraSize", "镜头大小", "调整镜头显示的范围。");
+    flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行打开哪张图还要核对模组总览里的根地图登记。");
+    local("ParentKey", "上级地图", "在子地图点返回时要回到哪张图。请和模组总览里登记的上级地图保持一致。", "room");
+    decimal("CameraSize", "镜头大小", "决定画面能看到多大一片区域。想移动取景中心请改镜头位置，想改底图大小请改背景缩放。");
     point("CameraPos", "镜头位置");
     block("Auido", "声音", "设置房间音乐。");
     audio("Auido.DefaultAudio");
-    block("ActionPowerTrigger", "行动点", "设置地图行动点。");
+    block("ActionPowerTrigger", "行动点", "设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。");
     num(
       "ActionPowerTrigger.MaxPower",
       "行动点上限",
@@ -4778,9 +5102,9 @@ function projectFields(
       "向玩家补充说明前往这里的注意事项。",
       true,
     );
-    flag(p + "IsStartNode", "初始地点", "设置地图上的起点。");
-    flag(p + "IsRoot", "根地点", "标记为根节点。");
-    local(p + "BindMapKey", "子地图", "选择下一级地图。", "room");
+    flag(p + "IsStartNode", "初始地点", "没有上次地点记录时，地图会先选中这里。已有记录时优先选上次的地点。");
+    flag(p + "IsRoot", "根地点", "建议保留原值。要设置第一次选中的地点，请改“初始地点”。要设置最上层地图，请改“根地图”。");
+    local(p + "BindMapKey", "子地图", "从这个地点展开另一张地图时，选择要打开的那张传送地图。要直接进场景，请设置目的房间。", "room");
     resource(
       p + "NodeReference",
       "地点图标",
@@ -4800,7 +5124,7 @@ function projectFields(
       "填写目的房间中的位置名称。更换房间后请一起修改这里。",
     );
     block(p + "Branch", "目的分支", "进入房间后切换分支。");
-    num(p + "Branch.Index", "分支编号", "请确认目标房间有这个分支。");
+    num(p + "Branch.Index", "分支编号", "填目的房间里已有的分支编号，决定到达后显示哪套布置。落脚点决定人物站在哪里。");
     fixed(p + "ExtraDesList", "条件提示", "保留提示对应的触发条件。");
     loc(
       p + "ExtraDesList[].Des",
@@ -4817,14 +5141,14 @@ function projectFields(
     );
     local(p + "NextMapKey", "下一张地图", "前往的地图房间。", "room");
     num(p + "Consume", "消耗行动点", "前往这里需要花费的行动点数。");
-    flag(p + "IsRepeatConsume", "重复扣点", "再次前往时仍消耗行动点。");
+    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。能否再进由“可重复进入”决定。");
     flag(p + "IsRepeatedly", "可重复进入", "允许玩家多次前往这里。");
     flag(
       p + "UseCustomPoint",
-      "指定显示位置",
-      "开启后可以修改地点在地图上的位置。",
+      "指定玩家标记位置",
+      "开启后把地图上的玩家标记移到下方指定的位置。关闭后标记跟随地点。不会改变进房后的落脚点。",
     );
-    point(p + "TarUIPos", "显示位置");
+    point(p + "TarUIPos", "玩家标记位置");
     for (const [k, n] of [
       ["DisplayChecks", "显示条件"],
       ["TriggerChecks", "进入条件"],

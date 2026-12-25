@@ -3072,6 +3072,21 @@ try {
   await score.press("Escape");
   assert.equal(await score.inputValue(), "45");
   await click("战斗与 AI");
+  const modeField = field("AI.FixedOrderAction");
+  assert.match(await modeField.innerText(), /权重.*随机/);
+  const modeSelect = modeField.locator("select");
+  const previousMode = await modeSelect.inputValue();
+  await modeSelect.evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
+    el.focus();
+  });
+  const top = await modeSelect.evaluate(() => window.scrollY);
+  assert.ok(top > 0);
+  for (const mode of ["random", "fixed", previousMode]) {
+    await keptControl(modeSelect, () => modeSelect.selectOption(mode));
+    assert.ok(await modeSelect.evaluate((el) => document.activeElement === el));
+    assert.equal(await modeSelect.evaluate(() => window.scrollY), top);
+  }
   await add("AI.CommonActions");
   await field("AI.CommonActions")
     .locator('input[type="search"]')

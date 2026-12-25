@@ -233,7 +233,7 @@ export function createItemBook(explore = {}) {
   row(
     "AutoDestruct",
     "自动销毁",
-    "开启后，物品可以按自己的使用规则自动销毁。",
+    "开启后，充能耗尽时游戏会自动拆解或销毁这件物品。想保留用完的物品时请关闭。",
     "toggle",
     "boolean",
   );
@@ -273,7 +273,7 @@ export function createItemBook(explore = {}) {
   row(
     "IsBindCharacter",
     "绑定角色",
-    "开启后，这件物品会标记为与角色绑定。",
+    "开启后这件物品不能被偷走，也不能赠送给别人。",
     "toggle",
     "boolean",
   );
@@ -283,16 +283,16 @@ export function createItemBook(explore = {}) {
     "装备与武器配置",
     "只显示文件中已有的属性。切换类别需要同时核对装备结构。",
   );
-  for (const [key, label] of [
-    ["ShowConfirmEquipPopup", "装备前确认"],
-    ["EnableOverrideDesc", "使用自定义说明"],
-    ["DoubleWeapon", "双持标记"],
-    ["NeedReloadEffect", "启用装填效果"],
+  for (const [key, label, help] of [
+    ["ShowConfirmEquipPopup", "装备前确认", "开启后，玩家装备时会先看到下方的确认文字。"],
+    ["EnableOverrideDesc", "使用自定义说明", "开启后显示下方填写的装备效果说明。改文字不会改变装备属性。"],
+    ["DoubleWeapon", "双手武器", "开启后标为需要双手使用的武器。想让角色左右手分别持有武器时请关闭。"],
+    ["NeedReloadEffect", "播放装填音效", "开启后装弹时播放声音。这里只控制声音，不会增加弹药。"],
   ])
     row(
       eq + "." + key,
       label,
-      "控制当前装备的「" + label + "」设置。",
+      help,
       "toggle",
       "boolean",
     );
@@ -302,19 +302,19 @@ export function createItemBook(explore = {}) {
   row(
     eq + ".Def.ArmorValue",
     "护甲值",
-    "装备防御配置中的护甲数值。",
+    "穿上这件装备后提供的防护。增加护甲能抵挡普通伤害，直接伤害会忽略护甲。",
     "integer",
     "number",
   );
-  for (const [key, label] of [
-    ["AttackCount", "攻击次数"],
-    ["ContinuousAttackCount", "连续攻击次数"],
-    ["RandomCount", "随机次数"],
+  for (const [key, label, help] of [
+    ["AttackCount", "每回合攻击次数", "决定武器每回合可攻击几次。想让一次攻击连续出手多次，请改连续攻击次数。"],
+    ["ContinuousAttackCount", "连续攻击次数", "一次攻击连续出手几次。例如填 3 表示一次出手连打三下。"],
+    ["RandomCount", "随机目标数量", "随机选择不同角色时，指定要选几个目标。使用枪械时还可能受剩余子弹数限制。"],
   ])
     row(
       eq + "." + key,
       label,
-      "武器的" + label + "，需结合攻击方式核对。",
+      help,
       "integer",
       "number",
     );
@@ -322,7 +322,9 @@ export function createItemBook(explore = {}) {
     row(
       eq + "." + key,
       key === "CheckSkill" ? "检定技能" : "联合检定技能",
-      "按探索技能编号选择。",
+      key === "CheckSkill"
+        ? "用哪项技能判断这次攻击能否成功。选择角色擅长的技能更容易通过检定。"
+        : "把第二项技能的数值加到主技能上，结果受主技能上限限制。只用一项技能时选“无”。",
       "enum",
       "number",
       "explore",
@@ -494,17 +496,17 @@ export function createItemBook(explore = {}) {
     },
     "用于伤害计算或展示，具体取值依赖攻击配置。",
   );
-  for (const [key, name] of Object.entries({
-    WithSuckBlood: "启用吸血",
-    UseCommonEffect: "使用通用特效",
-    IsDirectDeath: "直接死亡标记",
-    IsNotBlock: "不可格挡标记",
-    UseAttributeBasedDamage: "按属性计算伤害",
-  }))
+  for (const [key, name, help] of [
+    ["WithSuckBlood", "启用吸血", "开启后，攻击者按造成的伤害和吸血比例恢复生命。"],
+    ["UseCommonEffect", "使用通用特效", "开启后使用预设的命中特效，关闭后播放武器单独配置的效果。"],
+    ["IsDirectDeath", "致命伤害", "开启后，命中时的伤害会设为目标生命上限再加 1 点。普通武器建议关闭。"],
+    ["IsNotBlock", "不等待受击处理", "开启后，不等待目标完成受击或防御就继续下一步。这个开关不影响能否格挡。"],
+    ["UseAttributeBasedDamage", "按属性计算伤害", "当前版本未确认这项设置会生效。想调整普通武器的伤害，请修改伤害骰式。"],
+  ])
     row(
       eq + ".Damage." + key,
       name,
-      "切换当前武器伤害中的「" + name + "」设置，其他参数保留。",
+      help,
       "toggle",
       "boolean",
     );
@@ -515,21 +517,23 @@ export function createItemBook(explore = {}) {
     row(
       eq + ".Damage." + key,
       name,
-      "使用文件中的原始比例，不自动转换为百分数。",
+      key === "SuckBloodRatio"
+        ? "开启吸血后，填 0.2 可按伤害的 20% 回复生命。例如造成 30 点伤害就回复 6 点，不足 1 点的部分舍去。"
+        : "当前版本未确认游戏会读取这个比例。建议保留原值。",
       "decimal",
       "number",
     );
   row(
     eq + ".Damage.DB_Bonus",
     "伤害加值",
-    "在武器原本的伤害上额外计算的加值。",
+    "这是伤害加值的倍数。填 1 计入一次加值，填 0 不计入加值。武器本身的伤害另算。",
     "integer",
     "number",
   );
   row(
     eq + ".DifferentRondom",
-    "随机差异标记",
-    "与武器的随机次数一起核对。",
+    "随机选择不同角色",
+    "战技沿用武器的目标规则时，开启后可设置随机目标数量。关闭后不使用这里的数量。",
     "toggle",
     "boolean",
   );
@@ -584,7 +588,7 @@ export function createItemBook(explore = {}) {
       row(
         prefix + "TargetFilter." + key,
         name,
-        "选择目标时是否采用已有的筛选条件。",
+        key === "EnableMaxMinFilter" ? "开启后按已有设置挑选某项数值最高或最低的角色。" : "开启后按道具已有的距离条件筛选目标。关闭后不按这项距离条件筛选。",
         "toggle",
         "boolean",
       );

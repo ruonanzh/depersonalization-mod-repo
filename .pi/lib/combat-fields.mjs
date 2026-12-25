@@ -110,7 +110,11 @@ export function combatFields(id, ui) {
       }),
     );
     const p = "ItemProcessSchemes[].";
-    flag(p + "CanMakeDirectly", "直接成功", "开启后无需技能检定。");
+    flag(
+      p + "CanMakeDirectly",
+      "直接成功",
+      "开启后跳过加工检定，按成功处理。所需材料和花费仍由这份方案设置。",
+    );
     select(p + "EItemProcessType", "加工方式", "选择制作新品还是修理物品。", [
       "无",
       "制作",
@@ -152,7 +156,7 @@ export function combatFields(id, ui) {
       list(
         path,
         n + "检定",
-        "调整已有方案的技能，保留原检定标识。",
+        "每项只选一种检定。游戏依次查看基础属性、技能、额外属性，使用第一个不为“无”的项目。",
         "",
         null,
         true,
@@ -162,19 +166,19 @@ export function combatFields(id, ui) {
       select(
         path + "[].UseCheck.CheckSkillId",
         "检定技能",
-        "选择需要检定的技能。",
+        "想用技能决定加工结果，请先把基础属性选为“无”。",
         skills,
       );
       select(
         path + "[].UseCheck.CheckAttr",
         "基础属性",
-        "按基础属性检定。",
+        "例如选择力量，就按力量检定。选“无”才会查看技能和额外属性。",
         heroAttrs,
       );
       select(
         path + "[].UseCheck.CheckExtraId",
         "额外属性",
-        "按额外属性检定。",
+        "基础属性和技能都选“无”时，才会使用这里的数值，例如幸运。",
         extraAttrs,
       );
     }
@@ -201,7 +205,9 @@ export function combatFields(id, ui) {
           ? "MagicDesc"
           : "Des",
     "说明",
-    "介绍用途和使用场景。",
+    id === "explore_skill"
+      ? "告诉玩家探索时可以用这项技能做什么。是否显示由下面的显示条件决定，使用后的变化在使用效果里设置。"
+      : "向玩家说明何时适合使用。修改文字不会改变下面配置的效果。",
     true,
   );
   if (battle || magic || id === "mythical_item")
@@ -232,15 +238,35 @@ export function combatFields(id, ui) {
     ]);
     flag("IsCanCreateGet", "创建时可获得", "允许玩家创建人物时获得这项特质。");
     flag("IsCloseInherit", "禁止继承", "开启后不能继承这项特质。");
-    flag("CanRepeate", "可重复获得", "允许同一人物多次获得。");
-    num("TriggerLimit", "触发次数限制", "在同一个模组内的触发次数上限。");
-    for (const [k, n] of [
-      ["CreateEvent", "获得"],
-      ["WakeEvent", "唤醒"],
-      ["SleepyEvent", "沉睡"],
+    flag(
+      "CanRepeate",
+      "可重复获得",
+      "开启后同一人物可以再次获得这项特质。关闭后已拥有的人物不能重复获得。",
+    );
+    num(
+      "TriggerLimit",
+      "触发次数限制",
+      "限制这项特质在同一个模组中能触发几次。填 1 只触发一次，填 0 不限制次数。",
+    );
+    for (const [k, n, help] of [
+      [
+        "CreateEvent",
+        "获得",
+        "人物获得特质时执行。例如在这里添加一个伴随特质出现的状态。",
+      ],
+      [
+        "WakeEvent",
+        "唤醒",
+        "特质从沉睡变为生效时执行。在这里设置重新启用的效果。",
+      ],
+      [
+        "SleepyEvent",
+        "沉睡",
+        "特质进入沉睡时执行。例如移除只在特质生效时保留的状态。",
+      ],
     ]) {
       group(n + "时");
-      block(k, n + "时的效果", "设置特质" + n + "时的变化。").initial = {
+      block(k, n + "时的效果", help).initial = {
         Localization_Functin: { InputText: "", TarKey: "", SheetKey: "" },
         Inherent: [],
         Triggers: [],
@@ -294,7 +320,12 @@ export function combatFields(id, ui) {
     return;
   }
   if (id === "mythical_item") {
-    ref("ItemId", "对应物品", "选择这个神话条目关联的实际物品。", "item");
+    ref(
+      "ItemId",
+      "对应物品",
+      "选择条目对应的物品。想改物品的使用效果，请打开物品页面。投影效果在这里单独设置。",
+      "item",
+    );
     add("Icon", "旧版条目图标", "保留原文件记录的图标路径。");
     add("ProjectionIcon", "旧版投影图标", "保留原文件记录的投影路径。");
     resource("IconReference", "条目图标", "选择条目显示的图片。", "mythIcon");
@@ -304,20 +335,33 @@ export function combatFields(id, ui) {
       "选择投影显示的图片。",
       "mythIcon",
     );
-    flag("DefaultUnLock", "默认解锁", "无需额外解锁即可使用。");
+    flag(
+      "DefaultUnLock",
+      "默认解锁",
+      "开启后玩家一开始就能使用这项投影。关闭后需要通过其他方式解锁。",
+    );
     group("投影效果");
-    block("TriggerEven", "投影触发", "设置投影在何时生效。");
+    block(
+      "TriggerEven",
+      "投影触发",
+      "先选投影生效的时机，再添加要给角色的物品、状态或法术。",
+    );
     select(
       "TriggerEven.TriggerTiming",
       "触发时机",
-      "什么时候执行投影效果。",
+      "决定在哪个时刻发放下方设置的物品、状态或法术。",
       gameTriggers,
     );
     effects("TriggerEven.Opts", "投影效果", "mythAction");
     return;
   }
   if (id === "explore_skill") {
-    resource("Sprite", "技能图标", "探索时显示的技能图片。", "activeIcon");
+    resource(
+      "Sprite",
+      "技能图标",
+      "探索时用来识别技能的图片。技能没有出现时，请先检查队伍是否满足显示条件。",
+      "activeIcon",
+    );
     group("可见条件与效果");
     effects("DisplayChecks", "显示条件", "exploreCheck");
     effects("Opts", "使用效果", "exploreAction");
@@ -331,27 +375,34 @@ export function combatFields(id, ui) {
       "选择法术列表中的图片。",
       "magicIcon",
     );
-    select("Type", "法术类型", "按主要用途分类。", [
-      "无",
-      "攻击",
-      "防御",
-      "增益",
-      "功能",
-    ]);
+    select(
+      "Type",
+      "法术类型",
+      "区分攻击、防御、增益等用途。要让法术实际造成伤害，还要设置检定与伤害。",
+      ["无", "攻击", "防御", "增益", "功能"],
+    );
     select("MagicGetType", "获得方式", "选择法术的来源。", [
       "无",
       "基础",
       "收集",
     ]);
-    select("UseLimit", "使用场合", "选择在哪些阶段可以施放。", [
-      "无",
-      "战斗",
-      "探索",
-      "任何阶段",
-    ]);
-    flag("DisableOverlay", "禁止叠加", "限制同一法术的叠加。");
+    select(
+      "UseLimit",
+      "使用场合",
+      "只想在战斗外使用时选“探索”。战斗内外都能用时选“任何阶段”。",
+      ["无", "战斗", "探索", "任何阶段"],
+    );
+    flag(
+      "DisableOverlay",
+      "禁止叠加",
+      "这项设置标记同一法术不能叠加。若想限制附加状态的层数，请到状态编辑器设置。",
+    );
     group("吟唱与消耗");
-    num("CostRound", "吟唱回合", "施放需要几个回合。");
+    num(
+      "CostRound",
+      "吟唱回合",
+      "需要吟唱多少回合才施放。若选择每个吟唱回合扣费，回合越多，消耗也越多。",
+    );
     list("Costs", "施放消耗", "每项单独选择资源和扣除时机。", "", () => ({
       DataType: 2,
       Attribute: 0,
@@ -379,12 +430,17 @@ export function combatFields(id, ui) {
       extraAttrs,
     );
     select("Costs[].Skill", "技能", "按技能支付时使用。", skills);
-    text("Costs[].Count", "消耗量", "按原有格式填写消耗量。");
-    select("Costs[].CostType", "扣除时机", "一次扣除或每回合扣除。", [
-      "无",
-      "一次性",
-      "每个吟唱回合",
-    ]);
+    text(
+      "Costs[].Count",
+      "消耗量",
+      "每次扣除多少资源。例如消耗魔法值时填 3，每次扣 3 点。",
+    );
+    select(
+      "Costs[].CostType",
+      "扣除时机",
+      "一次性只扣一次。选“每个吟唱回合”时，每回合都要支付上面的消耗量。",
+      ["无", "一次性", "每个吟唱回合"],
+    );
     add("Costs[].ItemFilter", "物品筛选", "保留原有的物品条件。");
   } else {
     text("Comment", "备注", "供制作时查阅。");
@@ -404,18 +460,26 @@ export function combatFields(id, ui) {
       "投掷",
       "逃跑",
     ]);
-    select("TriggerWeaponType", "触发武器", "按武器的攻击距离设置触发范围。", [
-      "无",
-      "近战",
-      "远程",
-      "两者均可",
-    ]);
+    select(
+      "TriggerWeaponType",
+      "触发武器",
+      "选择哪些武器能触发这招。例如只想让远程武器使用就选“远程”。",
+      ["无", "近战", "远程", "两者均可"],
+    );
     for (const [k, n, h] of [
-      ["IsMachiningSkill", "机制类技能", "标记为战斗机制使用的技能。"],
+      [
+        "IsMachiningSkill",
+        "机制类技能",
+        "开启后战斗选招界面会用专门样式显示这招。普通战技通常保持关闭。",
+      ],
       ["IsUseItem", "使用物品", "这项行动会使用物品。"],
       ["UseCustomIcon", "自定义图标", "开启后使用指定的战技图片。"],
       ["UseCustomSkillElementIcon", "自定义行动图标", "单独指定行动栏图标。"],
-      ["IsPassiveSkill", "被动技能", "开启后标记为被动技能。"],
+      [
+        "IsPassiveSkill",
+        "被动技能",
+        "用于区分被动招式和主动行动。实际触发时机和执行内容请在效果组中设置。",
+      ],
       ["HideInCharacterDetail", "隐藏详情", "在人物详情中隐藏。"],
       ["HideInSkillSelectList", "隐藏选择项", "在战技选择列表中隐藏。"],
       ["CanShowInUnselectSkillList", "显示未选战技", "允许在未选战技中显示。"],
@@ -539,10 +603,14 @@ export function combatFields(id, ui) {
   flag(
     "UseWeaponSelectCount",
     "沿用武器的目标数量",
-    "开启后由武器决定可选目标数量。",
+    "开启后按武器的每回合攻击次数决定可选数量，用枪时还受剩余子弹限制。关闭后使用目标上限。",
   );
   num("MaxSelectCount", "目标上限", "一次行动最多选择多少个目标。");
-  flag("UseItemTargetType", "沿用物品目标", "使用物品原有的目标规则。");
+  flag(
+    "UseItemTargetType",
+    "沿用物品目标",
+    "开启后沿用物品能选中的对象。需要为招式单独选目标时请关闭。",
+  );
   list("TargetSelectDatas", "选择目标", "为不同情况指定可选目标。", "", () => ({
     Checks: [],
     TargetType: 2,
@@ -569,7 +637,12 @@ export function combatFields(id, ui) {
     "除自己外的单个友方",
     "除自己外的任意单人",
   ]);
-  link(t + "TargetId", "指定人物", "选择指定人物时使用。", "person");
+  link(
+    t + "TargetId",
+    "指定人物",
+    "目标范围选“指定人物”时，只有这里选定的人物才是目标。",
+    "person",
+  );
   flag(
     t + "UseWeaponTargetType",
     "沿用武器目标",
@@ -579,24 +652,34 @@ export function combatFields(id, ui) {
   flag(t + "CanChooseDeathRole", "允许选择死亡角色", "适用于复活等效果。");
 
   group("检定与伤害");
-  flag("NeedDice", "需要检定", "开启后按以下设置投骰。");
-  select("DiceType", "检定方式", "普通检定或双方对抗。", [
-    "无",
-    "普通",
-    "对抗",
-  ]);
+  flag(
+    "NeedDice",
+    "需要检定",
+    "开启后掷骰判断结果。关闭后跳过这项检定，招式仍受使用条件限制。",
+  );
+  select(
+    "DiceType",
+    "检定方式",
+    "普通检定看使用者的结果。对抗检定还要设置目标用什么属性或技能来应对。",
+    ["无", "普通", "对抗"],
+  );
   select(
     "DiceCheckType",
     "多目标检定",
     "为每个目标单独投骰，或共用一次结果。",
     ["无", "逐个检定", "一起检定"],
   );
-  select("ResultCheckType", "结果判定", "决定需要几次成功。", [
-    "无",
-    "任意成功",
-    "全部成功",
-  ]);
-  num("SkillValue", "技能值", "设置这项技能使用的数值。");
+  select(
+    "ResultCheckType",
+    "结果判定",
+    "选“任意成功”时有一次成功即可。选“全部成功”时每次都要通过。",
+    ["无", "任意成功", "全部成功"],
+  );
+  num(
+    "SkillValue",
+    "技能值",
+    "检定内容选“自定义”时使用这个基础值。实际检定还会受到角色理智变化等因素影响。",
+  );
   const roll = (target) => ({
     CheckType: target ? 3 : 1,
     Attr: 0,
@@ -633,7 +716,12 @@ export function combatFields(id, ui) {
     select(p + ".Attr", "基础属性", "按基础属性检定时使用。", heroAttrs);
     select(p + ".ExtraAttr", "额外属性", "按额外属性检定时使用。", extraAttrs);
     select(p + ".Skill", "检定技能", "选择参与检定的技能。", skills);
-    select(p + ".UniteSkill", "联合技能", "联合检定时选择第二项技能。", skills);
+    select(
+      p + ".UniteSkill",
+      "联合技能",
+      "第二项技能的数值与主技能相加，结果受主技能上限限制。单项检定选“无”。",
+      skills,
+    );
     select(p + ".TargetResult", "目标结果", "指定期望的检定结果。", [
       "无",
       "大成功",
@@ -642,24 +730,77 @@ export function combatFields(id, ui) {
       "失败",
       "困难成功",
     ]);
-    flag(p + ".IsOverrideCheck", "覆盖检定值", "使用指定的检定数值。");
-    num(p + ".OverrideCheckValue", "指定数值", "开启覆盖时使用。");
-    add(p + ".CheckValueRatio", "检定倍率", "1 表示保持原数值。", "decimal");
+    flag(
+      p + ".IsOverrideCheck",
+      "覆盖检定值",
+      "开启后用下方指定的数值代替角色本身的数值，再应用检定倍率。",
+    );
+    num(
+      p + ".OverrideCheckValue",
+      "指定数值",
+      "开启覆盖后填写大于 0 的检定值。填 0 不会替换原来的数值。",
+    );
+    add(
+      p + ".CheckValueRatio",
+      "检定倍率",
+      "例如原值是 60，填 0.5 就按 30 检定。填 1 保持原值，最终数值仍受上下限约束。",
+      "decimal",
+    );
   }
-  flag("NeedDamage", "造成伤害", "开启后使用以下伤害设置。");
+  flag(
+    "NeedDamage",
+    "造成伤害",
+    "开启后计算这次行动的伤害。只想施加状态时，可以关闭这里并在效果组里添加状态。",
+  );
   if (battle)
-    for (const [key, n] of Object.entries({
-      UseWeaponDiceConfig: "沿用武器检定",
-      IgnoreSelfDice: "忽略自身检定",
-      IgnoreTargetDice: "忽略目标检定",
-      UseWeaponDamage: "沿用武器伤害",
-      DirectDamage: "直接伤害",
-      DisableOffhandWeapon: "禁用副手武器",
-      UseWeaponAttackEffectType: "沿用武器的应对规则",
-      UseCustomAttackEffectType: "自定义应对方式",
-      UseThrowItemEffectType: "沿用投掷物的应对规则",
-    }))
-      flag(key, n, "使用此战技时" + n + "。");
+    for (const [key, n, help] of [
+      [
+        "UseWeaponDiceConfig",
+        "沿用武器检定",
+        "开启后按武器的检定技能来掷骰。想单独设置这招的检定时请关闭。",
+      ],
+      [
+        "IgnoreSelfDice",
+        "忽略自身检定",
+        "跳过出招者的掷骰。目标是否需要掷骰由下一项决定。",
+      ],
+      [
+        "IgnoreTargetDice",
+        "忽略目标检定",
+        "目标不用掷骰应对这招。出招者的检定单独设置。",
+      ],
+      [
+        "UseWeaponDamage",
+        "沿用武器伤害",
+        "开启后使用装备的武器计算伤害。想让这招使用自己的伤害数值时请关闭。",
+      ],
+      [
+        "DirectDamage",
+        "直接伤害",
+        "开启后普通伤害也会忽略护甲。关闭后按伤害类型决定是否计算护甲。",
+      ],
+      [
+        "DisableOffhandWeapon",
+        "禁用副手武器",
+        "这招只让主手武器参与。关闭后才允许使用副手武器。",
+      ],
+      [
+        "UseWeaponAttackEffectType",
+        "沿用武器的应对规则",
+        "由使用的武器决定目标能怎样应对这次攻击。",
+      ],
+      [
+        "UseCustomAttackEffectType",
+        "自定义应对方式",
+        "开启后在“目标能怎样应对”里为这招单独选择应对方式。",
+      ],
+      [
+        "UseThrowItemEffectType",
+        "沿用投掷物的应对规则",
+        "投掷时，由扔出去的物品决定目标能怎样应对。",
+      ],
+    ])
+      flag(key, n, help);
   select("DamageValueType", "伤害取值", "随机取值或取最高伤害。", [
     "无",
     "随机",
@@ -670,8 +811,17 @@ export function combatFields(id, ui) {
     "致命一击",
     "开启后，游戏按目标的生命上限再加 1 点计算这次伤害。关闭后按常规规则计算。",
   );
-  add("DamageRatio", "伤害倍率", "1 表示原始伤害。", "decimal");
-  block("CustomDamage", "自定义伤害", "修改这项技能本身的伤害。").initial = {
+  add(
+    "DamageRatio",
+    "伤害倍率",
+    "填 1 保持原伤害，填 2 按两倍计算。护甲等因素还会影响最终扣血。",
+    "decimal",
+  );
+  block(
+    "CustomDamage",
+    "自定义伤害",
+    "在这里填写技能本身的伤害类型和数值，例如固定伤害或掷骰决定的伤害。",
+  ).initial = {
     DamageType: 0,
     AttackType: 3,
     AddAttrs: [],
@@ -699,7 +849,7 @@ export function combatFields(id, ui) {
   add(
     "CustomDamage.Value",
     "伤害值",
-    "可填固定数字或原有骰式。",
+    "填 5 表示固定 5 点。填 1D6 表示掷一次六面骰，得到 1 到 6 点。",
     "dice",
     "",
     "string|null",
@@ -708,7 +858,7 @@ export function combatFields(id, ui) {
   add(
     "CustomDamage.SuckBloodRatio",
     "吸血比例",
-    "开启吸血后按此比例回复。",
+    "开启吸血后，填 0.2 可按伤害的 20% 回复生命。例如造成 30 点伤害就回复 6 点，不足 1 点的部分舍去。",
     "decimal",
   );
   group("触发效果");
@@ -736,11 +886,28 @@ export function combatFields(id, ui) {
   effects(p + "EffectChecks", "触发条件", "battleCheck");
   effects(p + "EffectOption", "执行效果", "battleAction");
   group("角色绑定");
-  flag("BindingCharacter", "绑定人物", "开启后与下方人物关联。");
-  flag("BindingHero", "绑定主角", "开启后关联主角。");
-  link("BindingCharacterId", "绑定人物", "选择关联的人物。", "person");
+  flag(
+    "BindingCharacter",
+    "绑定人物",
+    "开启后限制哪些人物可以获得这项能力。关闭后不按人物身份筛选。",
+  );
+  flag(
+    "BindingHero",
+    "绑定主角",
+    "绑定人物时，开启这项还要求角色是主角。请确认主角也符合人物限制。",
+  );
+  link(
+    "BindingCharacterId",
+    "绑定人物",
+    "单人绑定时，选择能获得这项能力的人物。其他人不会因为这项设置自动学会它。",
+    "person",
+  );
   if (battle) {
-    flag("BindingCharacters", "绑定多个人物", "允许使用下方列表关联多个人物。");
+    flag(
+      "BindingCharacters",
+      "绑定多个人物",
+      "开启后按下方列表筛选，符合其中一项即可。关闭后按单个人物筛选。",
+    );
     list("BindingDataList", "关联列表", "分别选择普通人物或伙伴。", "", () => ({
       IsPartner: false,
       CharacterId: 0,
@@ -751,7 +918,17 @@ export function combatFields(id, ui) {
       "使用伙伴",
       "开启后读取伙伴，关闭后读取人物。",
     );
-    link("BindingDataList[].CharacterId", "人物", "选择关联人物。", "person");
-    link("BindingDataList[].PartnerId", "伙伴", "选择关联伙伴。", "partner");
+    link(
+      "BindingDataList[].CharacterId",
+      "人物",
+      "关闭“使用伙伴”后，选择允许获得这招的普通人物。",
+      "person",
+    );
+    link(
+      "BindingDataList[].PartnerId",
+      "伙伴",
+      "开启“使用伙伴”后，选择允许获得这招的伙伴。",
+      "partner",
+    );
   }
 }

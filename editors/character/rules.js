@@ -1383,7 +1383,7 @@ function createCharacterBook(explore = {}, extension) {
     Bullets: ["弹药", "角色持有的弹药数量。"],
     MoonLightStone: ["月光石", "角色表标为游乐园模组专用。"],
     Components: ["零件", "角色持有的零件数量。"],
-    Luck: ["幸运", "角色的幸运数值。"],
+    Luck: ["幸运", "角色开始时有多少幸运点。玩家可以在战斗中消耗幸运点强化攻击。"],
     MinItemCount: ["随机最少件数", "至少抽取几件物品。填 0 或负数时按 1 件算。"],
     MaxItemCount: ["随机最多件数", "最多抽取几件物品。填 0 或负数时，上限就是列表里的物品数。"],
     AlarmDistance: ["警戒距离", "决定角色能在多远的地方察觉动静。数值越大，警戒范围越广。"],
@@ -1392,7 +1392,7 @@ function createCharacterBook(explore = {}, extension) {
     UseNamePool: ["随机选择姓名", "开启后，游戏会从下方的姓名列表中随机选一个名字。关闭后，角色使用上面填写的固定姓名。"],
     CanControlInBattle: [
       "战斗中可操作",
-      "控制战斗中的操作权限，不改变敌我归属。",
+      "开启后玩家可以在战斗中操作角色。想改变角色所属阵营，请检查角色类型和战斗房的设置。",
     ],
     SetMultiple: [
       "一次解锁多条",
@@ -1406,10 +1406,10 @@ function createCharacterBook(explore = {}, extension) {
     IsThrowItem: ["投掷道具", "投掷与普通使用分开处理。"],
     RandomUseItem: ["随机使用道具", "随机选取时仍保留指定道具编号。"],
     PriorityAction: ["优先行动", "与偏好权重分开记录。"],
-    UseOncePerBattle: ["每战仅一次", "限制这项行动的使用次数。"],
-    FixedOrderAction: ["按顺序行动", "非随机时，开启为固定顺序，关闭按权重。"],
+    UseOncePerBattle: ["每战仅一次", "开启后，这招在一场战斗里最多用一次。想让角色反复使用请关闭。"],
+    FixedOrderAction: ["行动模式", "按顺序时优先用列表里第一个能用的招式。按权重时优先用分数高的招式。随机时从可用招式中抽取。"],
     RandomAction: ["随机选招", "随机模式优先于固定顺序。"],
-    ReserveAfterSelect: ["选后保留", "选中后仍保留该项。"],
+    ReserveAfterSelect: ["允许重复选招", "开启后，下次可以再次选中这招。关闭后，选过的招式会暂时从可选列表中移除，等列表重新填充后才能再选。"],
   };
   const internals = {
     __type: [
@@ -1988,16 +1988,16 @@ function createCharacterBook(explore = {}, extension) {
       if (leaf === "BuffType")
         return enumeration(
           "状态筛选",
-          "仅在状态偏好下使用。",
+          "目标偏好选“指定状态”后，用这里的条件筛选目标。",
           "MOD.AI.EActionPreferBuffType，按 battle-target-preference.ts 的分支显示。",
           "buffFilter",
         );
       if (["Priority", "MinRound", "MaxRound"].includes(leaf))
         return row(
           ...{
-            Priority: ["优先权重", "优先级模式下数值大者靠前。"],
+            Priority: ["优先权重", "按优先权重选招时，数值越大，越优先使用这招。固定顺序和随机模式不按它排序。"],
             MinRound: ["最早回合", "行动从该回合起可用。"],
-            MaxRound: ["最晚回合", "0 表示不限制。"],
+            MaxRound: ["最晚回合", "超过这个回合就不再选这招。填 0 不限制最晚回合。"],
           }[leaf],
           "整数输入",
           none,

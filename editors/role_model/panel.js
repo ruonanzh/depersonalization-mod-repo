@@ -135,12 +135,12 @@ const clipRules = {
           check("clipShadow", "显示阴影", shadows) +
           check("clipBox", "显示碰撞框", collision) +
           (group !== v ? check("clipDefaults", "调整默认位置", defaults) : "") +
-          `<small>${owner === v ? "默认位置" : "当前这组位置同时用于 " + group.AnimKeys.filter(Boolean).length + " 个动作"}。拖动圆点调整位置，拖动方块改变大小。下方可填写精确坐标。</small>`
-        : "<small>沿用原图的定位。下方可以调整大小、显示顺序和光照。</small>"
+          `<small>${owner === v ? "默认位置" : "当前这组位置同时用于 " + group.AnimKeys.filter(Boolean).length + " 个动作"}。圆点用于调整头顶、脚底等位置，方块用于改变阴影或碰撞框大小。修改默认位置会影响沿用默认值的动作。</small>`
+        : "<small>叠看上一帧可以对齐相邻图片。显示顺序决定这段动画和同层图片谁在前面。</small>"
     }
     <label>当前帧秒数<input id="clipTime" aria-label="当前帧秒数" type="number" step="any" min="0" ${edit}></label>
     <button id="clipAll" ${edit}>整段使用这个时长</button>
-    <small id="clipStatus" role="status"></small></div></div>
+    <small>倍速填 1 为原速，填 2 播得快一倍。整段套用只改变当前动作的每一帧。</small><small id="clipStatus" role="status"></small></div></div>
     <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
     ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button><button id="clipAsk">AI 生成或替换</button></div><div id="clipPick" hidden></div>`}`;
     const rail = q(".cliprail"),

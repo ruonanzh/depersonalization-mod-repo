@@ -109,19 +109,19 @@ export function projectFields(
     });
   const fixed = (p, n, h) => list(p, n, h, "", () => {}, true);
   function voiceParams(p) {
-    block(p, "声音设置", "不同配音服务使用不同的参数。只调整你正在用的那组。");
+    block(p, "声音设置", "只改当前配音服务对应的参数。更改设置不会重新生成已有的录音。");
     add(p + ".Type", "配音服务", "沿用原来的配音服务。");
-    num(p + ".speaker", "音色编号", "配音服务中的声音编号。");
-    num(p + ".speed", "语速", "调整念台词的快慢。");
-    num(p + ".pitch", "音调", "调整声音的高低。");
-    num(p + ".TSpeaker", "备用音色编号", "另一组配音参数使用的音色。");
+    num(p + ".speaker", "讯飞音色编号", "使用讯飞配音时，按游戏里的讯飞发音人编号选声音。腾讯有单独的编号。");
+    num(p + ".speed", "讯飞语速", "讯飞的语速从 0 到 10，默认 5。想让角色说慢些，可以先试 4。");
+    num(p + ".pitch", "讯飞音调", "讯飞的音调默认是 50。调高会让声音更尖，调低会更低沉。");
+    num(p + ".TSpeaker", "腾讯音色编号", "使用腾讯配音时填写对应的音色编号。和讯飞的编号分开设置。");
     decimal(
       p + ".TSpeed",
-      "备用语速",
-      "可填写小数，保留原值可沿用之前的语速。",
+      "腾讯语速",
+      "腾讯语速默认是 0。负数放慢，正数加快。游戏的配音面板允许从 -2 调到 6。",
     );
-    str(p + ".EmotionCategory", "情绪", "沿用服务支持的情绪名称。");
-    num(p + ".EmotionIntensity", "情绪强度", "调整情绪的明显程度。");
+    str(p + ".EmotionCategory", "腾讯情绪", "填写所选腾讯音色支持的情绪名称。默认的 neutral 表示中性语气。");
+    num(p + ".EmotionIntensity", "腾讯情绪强度", "默认是 100。游戏里可从 50 调到 200，数值越大，情绪越明显。");
   }
   function audio(p) {
     block(p, "背景音乐", "进入时播放的音乐。");
@@ -152,15 +152,15 @@ export function projectFields(
     const p = id === "voice" ? "" : "Modules[].",
       q = p + "DubbingForm[]";
     if (p)
-      list("Modules", "模块", "每个模块单独保存一组配音记录。", "", () => ({
+      list("Modules", "模块", "这里按模块汇总台词。修改总表不会自动改写各模块单独保存的配音记录。", "", () => ({
         ModuleName: "",
         DubbingForm: [],
       }));
-    str(p + "ModuleName", "模块名称", "这些台词所属的故事。");
+    str(p + "ModuleName", "模块名称", "填写这些台词所属的模块名，便于与对应的配音记录核对。");
     list(
       p + "DubbingForm",
       "配音记录",
-      "修改记录不会生成、移动或删除音频。",
+      "修改这里只影响当前文件。不会同步改写其他配音表，也不会生成、移动或删除录音。",
       "",
       () => ({
         FileName: "",
@@ -174,7 +174,7 @@ export function projectFields(
     local(
       q + ".Speaker",
       "说话人",
-      "选择与这句台词关联的声音名称。已有参数单独保留。",
+      "选择给这句台词配音的说话人。更换说话人不会覆盖这条记录里单独保存的声音设置。",
       "speaker",
     );
     add(
@@ -183,7 +183,7 @@ export function projectFields(
       "需要配音的文字。修改后请核对已有录音。",
       "textarea",
     );
-    str(q + ".FileName", "录音文件名", "填写已有录音的文件名，包含扩展名。");
+    str(q + ".FileName", "录音文件名", "填已有录音的完整文件名，包含扩展名。改这里不会重命名磁盘上的文件。");
     voiceParams(q + ".SpeakerParams");
   }
   if (id === "extra_anim") {
@@ -198,11 +198,11 @@ export function projectFields(
       ),
       { control: "local", widget: "下拉选择" },
     );
-    decimal("AnimSpeed", "播放速度", "调整整段动画的播放快慢。");
+    decimal("AnimSpeed", "播放速度", "影响全部动作。填 1 原速播放，2 加快一倍，0.5 放慢一半，负数反向播放。");
     point("AnimSize", "画面大小");
-    str("SortName", "显示层", "同一显示层的图片按显示顺序排列。");
-    num("SortOrder", "显示顺序", "调整动画在同层图片中的前后位置。");
-    flag("UseLightEffect", "受光照影响", "让场景光照影响这段动画。");
+    str("SortName", "显示层", "选择动画和哪些图片排在同一层。想调整同层图片之间的遮挡，请改显示顺序。");
+    num("SortOrder", "显示顺序", "同一层里，数值较大的图片通常挡在数值较小的图片前面。");
+    flag("UseLightEffect", "受光照影响", "用于标记动画是否受光照影响。当前版本未确认它会改变画面亮度，建议保留原值。");
     group("动作与图片");
     list(
       "AnimationList",
@@ -235,17 +235,17 @@ export function projectFields(
       "这一帧显示哪张图片。",
       "effectFrame",
     );
-    decimal(f + ".ShowCount", "停留时长系数", "数值越大，画面停留越久。可以在时间轴上直接设置秒数。");
+    decimal(f + ".ShowCount", "停留时长系数", "原速时填 1 停留 0.1 秒，填 2 停留 0.2 秒。也可以在预览中直接填写秒数。");
     flag(f + ".IsInternal", "使用内置图片", "启用后请核对内置资源路径。");
     str(f + ".ResLoadPath", "内置资源路径", "仅在使用内置图片时修改。");
     flag(f + ".UseAtals", "使用图集", "从同一张大图中取出指定的小图。");
-    str(f + ".SpriteName", "图中名称", "填写图集中小图的名字。");
+    str(f + ".SpriteName", "图中名称", "同一张图集里有多张小图时，填这一帧对应的小图名。使用单张图片时不用填。");
   }
   if (id === "registry") {
     block(
       "ResourceMap",
       "资源目录",
-      "按类型选择资源。删除登记不会删除实际文件。",
+      "先按用途选分类，例如人物头像或物品图标，再登记文件。删除登记会影响引用，磁盘上的图片仍会保留。",
     );
     function entries(p, n) {
       list(p, n, "每项把游戏用的名字指向实际文件。", "", () => ({
@@ -256,14 +256,14 @@ export function projectFields(
       str(
         p + "[].Key",
         "引用名称",
-        "供其他文件选择。改名后请核对使用它的地方。",
+        "其他页面通过这个名字找到文件。改名后请重新选择对应资源，否则原来的引用可能找不到它。",
       );
       str(
         p + "[].Path",
         "资源路径",
-        "从资源目录开始填写，不含扩展名，例如 Resources/Images/logo。",
+        "从当前 Mod 的 Assets 文件夹里面开始写。例如图片在 Assets/Resources/Images/logo.png，这里填 Resources/Images/logo，扩展名另填。",
       );
-      str(p + "[].Ext", "扩展名", "包括开头的点，例如 .png。");
+      str(p + "[].Ext", "扩展名", "填文件名最后一段，带上开头的点。例如 logo.png 填 .png。");
     }
     for (const [type, name] of Object.entries(legacyResourceLists)) {
       entries("ResourceMap." + type, resourceName(type));
@@ -300,11 +300,11 @@ export function projectFields(
       "cover",
     );
     audio("IntroduceConfig.Audio");
-    num("ShowOrder", "显示顺序", "调整模组在列表中的位置。");
+    num("ShowOrder", "显示顺序", "数值小的模组排在前面。想把模组往前移，可以试着调低这个数字。");
     num("TeamLimit", "队伍人数上限", "控制队伍最多可以有多少人。");
-    flag("IsLock", "锁定模组", "标记模组为锁定状态。");
-    flag("IsGuide", "新手引导", "将此模组标记为引导内容。");
-    flag("IsTutorial", "教程", "将此模组标记为教程。");
+    flag("IsLock", "锁定模组", "开启后，普通模组选择列表会跳过这个模组。想让玩家能找到它，请关闭并检查其他解锁条件。");
+    flag("IsGuide", "新手引导", "让游戏在寻找新手引导时能选到这个模组。普通剧情一般关闭。");
+    flag("IsTutorial", "教程", "开启后按教程处理，普通模组选择列表会跳过它。制作常规剧情时请关闭。");
     flag(
       "IsTransferMapOn",
       "启用地图快速旅行功能",
@@ -342,23 +342,23 @@ export function projectFields(
     num(
       "Stages[].Rooms[].ActiveBranchId",
       "起始分支",
-      "进入时使用房间中的哪条分支。",
+      "同一房间可以有多套布置。填房间里已有的分支编号，决定进入时看到哪一套。",
     );
     block("Map", "地图", "设置移动点数和地图。");
     num("Map.MovePower", "移动点数", "在地图上移动时可用的点数。");
-    local("Map.BigMapKey", "大地图", "选择大地图房间。", "room");
+    local("Map.BigMapKey", "大地图", "选择模组使用的大地图房间。要设置快速旅行时先显示哪张地图，请看传送地图中的“根地图”。", "room");
     block("TransferMap", "传送地图", "模组中已登记的传送地图。");
     fixed("TransferMap.List", "地图登记", "调整前请同时核对地图房间。");
     local(
       "TransferMap.List[].MapDataKey",
       "地图房间",
-      "引用已登记的传送地图。",
+      "选择这张传送地图对应的房间。要改地图里的地点和去向，请打开这个房间。",
       "room",
     );
     local(
       "TransferMap.List[].ParentMapKey",
       "上级地图",
-      "当前地图的上一级。",
+      "玩家从这张子地图返回时，回到这里选择的地图。",
       "room",
     );
     fixed(
@@ -372,7 +372,7 @@ export function projectFields(
       "选择这个地点在地图上显示的图标。",
       "marker",
     );
-    flag("TransferMap.List[].IsRoot", "根地图", "这是地图的最上层。");
+    flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
     group("规则模组地图");
     block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
     for (const [key, title] of [
@@ -384,14 +384,14 @@ export function projectFields(
       choice(
         p + "[].TriggerType",
         "如何计算行动数",
-        "按已用次数或可用次数判断。",
+        "累积行动数看已经用了几次，剩余行动数看还能用几次。请配合下方的触发次数设置。",
         "actionCount",
         ["未指定", "累积行动数", "剩余行动数"],
       );
       num(
         p + "[].TriggerActionCost",
         "触发所需行动数",
-        "达到这个行动数时检查触发条件。",
+        "例如上面选累积行动数，这里填 3，就在用到第 3 次行动时检查条件。",
       );
       flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
       if (key === "RuleModuleStageTriggers") {
@@ -416,8 +416,8 @@ export function projectFields(
   }
   if (id === "test") {
     block("BornRoom", "试玩起点", "从这里进入试玩。");
-    local("BornRoom.RoomKey", "起始房间", "选择试玩时进入的房间。", "room");
-    num("BornRoom.Branch", "起始分支", "填写要测试的房间分支编号。");
+    local("BornRoom.RoomKey", "起始房间", "直接从这里开始试玩，方便跳到想测试的剧情。不会改变玩家正式开局的房间。", "room");
+    num("BornRoom.Branch", "起始分支", "填所选房间里已有的分支编号。想看同一房间的另一套布置时，只改这里即可。");
     group("试玩队伍");
     fixed("Charators", "试玩人物", "只改这次试玩中的人物副本。");
     const p = "Charators[].";
@@ -440,20 +440,19 @@ export function projectFields(
       "选择试玩人物在场景中的外观。",
       "model",
     );
-    for (const [k, n] of Object.entries({
-      Strength: "力量",
-      Dexterity: "敏捷",
-      Intelligence: "智力",
-      WillPower: "意志",
-      Constitution: "体质",
-      HP_Extra: "额外生命",
-      MP_Extra: "额外魔力",
-      Gold: "金钱",
-      Bullets: "子弹",
-      Luck: "幸运",
-      Armor: "护甲",
-    }))
-      num(p + k, n, "设置试玩开始时的" + n + "。");
+    for (const [k, n, help] of [
+      ["Strength", "力量", "影响试玩角色空手攻击的伤害。"],
+      ["Dexterity", "敏捷", "影响试玩角色的基础闪避和战斗速度。"],
+      ["Intelligence", "智力", "影响初始魔法值。想直接增加几点魔法值，请改额外魔力。"],
+      ["WillPower", "意志", "影响试玩角色初始的精神值。"],
+      ["Constitution", "体质", "影响初始生命值。只想多给几点生命，请改额外生命。"],
+      ["HP_Extra", "额外生命", "在基础生命上再增加多少点。填 10 多 10 点，填 0 不额外增加。"],
+      ["MP_Extra", "额外魔力", "在基础魔法值上再增加多少点。填 0 不额外增加。"],
+      ["Gold", "金钱", "试玩开始时角色带多少钱，方便测试购买商品。"],
+      ["Bullets", "子弹", "试玩开始时携带的弹药。测试枪械时还要配好武器。"],
+      ["Luck", "幸运", "试玩开局的幸运点数。测试消耗幸运的行动时可以调高。"],
+      ["Armor", "护甲", "试玩角色的基础防护。测试普通伤害时可以调高，直接伤害会忽略护甲。"],
+    ]) num(p + k, n, help);
     ref(p + "BaseWeapon", "基础武器", "选择试玩时使用的基础武器。", "item");
     for (const [k, n, kind] of [
       ["ItemBagList", "背包物品", "item"],
@@ -498,7 +497,7 @@ export function projectFields(
       "选择触发这项条件后显示的背景。",
       "scene",
     );
-    decimal("ResTrigger.CoverYOffest", "背景上下偏移", "沿竖直方向移动背景。");
+    decimal("ResTrigger.CoverYOffest", "背景上下偏移", "调整背景图在画面中的上下位置。上下留白不合适时可以小幅调整，图片大小不变。");
     resource(
       "ResTrigger.DefaultIcon",
       "地点图标",
@@ -514,13 +513,13 @@ export function projectFields(
     );
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
-    flag("IsRoot", "根地图", "标记为最上层地图。");
-    local("ParentKey", "上级地图", "从这张地图返回哪一张地图。", "room");
-    decimal("CameraSize", "镜头大小", "调整镜头显示的范围。");
+    flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行打开哪张图还要核对模组总览里的根地图登记。");
+    local("ParentKey", "上级地图", "在子地图点返回时要回到哪张图。请和模组总览里登记的上级地图保持一致。", "room");
+    decimal("CameraSize", "镜头大小", "决定画面能看到多大一片区域。想移动取景中心请改镜头位置，想改底图大小请改背景缩放。");
     point("CameraPos", "镜头位置");
     block("Auido", "声音", "设置房间音乐。");
     audio("Auido.DefaultAudio");
-    block("ActionPowerTrigger", "行动点", "设置地图行动点。");
+    block("ActionPowerTrigger", "行动点", "设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。");
     num(
       "ActionPowerTrigger.MaxPower",
       "行动点上限",
@@ -545,9 +544,9 @@ export function projectFields(
       "向玩家补充说明前往这里的注意事项。",
       true,
     );
-    flag(p + "IsStartNode", "初始地点", "设置地图上的起点。");
-    flag(p + "IsRoot", "根地点", "标记为根节点。");
-    local(p + "BindMapKey", "子地图", "选择下一级地图。", "room");
+    flag(p + "IsStartNode", "初始地点", "没有上次地点记录时，地图会先选中这里。已有记录时优先选上次的地点。");
+    flag(p + "IsRoot", "根地点", "建议保留原值。要设置第一次选中的地点，请改“初始地点”。要设置最上层地图，请改“根地图”。");
+    local(p + "BindMapKey", "子地图", "从这个地点展开另一张地图时，选择要打开的那张传送地图。要直接进场景，请设置目的房间。", "room");
     resource(
       p + "NodeReference",
       "地点图标",
@@ -567,7 +566,7 @@ export function projectFields(
       "填写目的房间中的位置名称。更换房间后请一起修改这里。",
     );
     block(p + "Branch", "目的分支", "进入房间后切换分支。");
-    num(p + "Branch.Index", "分支编号", "请确认目标房间有这个分支。");
+    num(p + "Branch.Index", "分支编号", "填目的房间里已有的分支编号，决定到达后显示哪套布置。落脚点决定人物站在哪里。");
     fixed(p + "ExtraDesList", "条件提示", "保留提示对应的触发条件。");
     loc(
       p + "ExtraDesList[].Des",
@@ -584,14 +583,14 @@ export function projectFields(
     );
     local(p + "NextMapKey", "下一张地图", "前往的地图房间。", "room");
     num(p + "Consume", "消耗行动点", "前往这里需要花费的行动点数。");
-    flag(p + "IsRepeatConsume", "重复扣点", "再次前往时仍消耗行动点。");
+    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。能否再进由“可重复进入”决定。");
     flag(p + "IsRepeatedly", "可重复进入", "允许玩家多次前往这里。");
     flag(
       p + "UseCustomPoint",
-      "指定显示位置",
-      "开启后可以修改地点在地图上的位置。",
+      "指定玩家标记位置",
+      "开启后把地图上的玩家标记移到下方指定的位置。关闭后标记跟随地点。不会改变进房后的落脚点。",
     );
-    point(p + "TarUIPos", "显示位置");
+    point(p + "TarUIPos", "玩家标记位置");
     for (const [k, n] of [
       ["DisplayChecks", "显示条件"],
       ["TriggerChecks", "进入条件"],

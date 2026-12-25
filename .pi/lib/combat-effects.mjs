@@ -565,9 +565,21 @@ export function registerEffectList(ui, p, n, family, nested = false) {
       flag("IsTarget", "检查目标", "关闭时检查使用者自身。");
     }
     if (family === "exploreCheck") {
-      flag("IsExist", "需要携带", "关闭时检查是否缺少该状态。");
-      flag("CheckAllAlly", "检查所有友方", "将检查范围扩展到友方角色。");
-      flag("CheckBuffType", "按状态类别检查", "开启后按类别筛选状态。");
+      flag(
+        "IsExist",
+        "需要携带",
+        "开启后要找到符合要求的状态，关闭后要在检查范围内找不到这种状态。",
+      );
+      flag(
+        "CheckAllAlly",
+        "检查所有友方",
+        "开启后检查全队，只要一人携带就算找到。关闭后只检查当前角色。",
+      );
+      flag(
+        "CheckBuffType",
+        "按状态类别检查",
+        "开启后按状态类型和性质查找，例如任意减益。关闭后只查指定的状态。",
+      );
     }
   } else {
     if (

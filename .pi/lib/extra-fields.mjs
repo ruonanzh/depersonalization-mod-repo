@@ -76,9 +76,17 @@ export function shopFields({ add, ref, resource, group, list }, p = "") {
     add(p + "ShopKey", "商店名称", "剧情用这个名称找到商店。");
     flag(p + "CanSell", "允许卖出", "允许玩家把物品卖给商店。");
   }
-  num(p + "ShopMoney", "商店资金", "商店可以使用的金钱。");
+  num(
+    p + "ShopMoney",
+    "商店资金",
+    "商店开始时拥有的钱。玩家卖出物品时，商店用这笔钱付款。",
+  );
   if (!p) num(p + "Id", "排序编号", "只用于商店排序，不会改变商店的引用名称。");
-  flag(p + "IsUseSceneRole", "使用场景镜头", "关闭时可以选择店主立绘。");
+  flag(
+    p + "IsUseSceneRole",
+    "使用场景中的店主",
+    "开启后不单独显示店主立绘。关闭后可以选择一张图片显示在商店里。",
+  );
   ref(p + "ShopRoleId", "店主", "选择担任店主的人物。", "person");
   resource(
     p + "RoleImgReference",
@@ -129,10 +137,14 @@ export function extraFields(id, ui) {
     num(
       "MaxReplyTokens",
       "回复长度上限",
-      "限制每次回复使用的词元数量。词元数与字数不同。",
+      "限制一次回答的长度。服务按切分后的文字片段计数，一个片段可能包含多个字。回复经常被截断时可以调高。",
     );
     num("MaxHistoryTurns", "保留对话轮数", "回答时最多参考最近多少轮对话。");
-    flag("EnableLongTermMemory", "长期记忆", "允许使用较早对话的摘要。");
+    flag(
+      "EnableLongTermMemory",
+      "长期记忆",
+      "开启后用摘要保留早期对话的要点。下方可以设置聊多少轮后生成摘要。",
+    );
     num("SummaryTriggerTurns", "生成摘要的轮数", "对话达到多少轮后生成摘要。");
     group("对话服务");
     str(
@@ -142,47 +154,55 @@ export function extraFields(id, ui) {
     );
     str("Model", "模型名称", "填写服务支持的模型名称。");
     str("FallbackModel", "备用模型", "主模型不可用时使用的模型。");
-    str("ReasoningEffort", "推理强度", "填写对话服务支持的强度名称。");
+    str(
+      "ReasoningEffort",
+      "推理强度",
+      "控制模型在回答前花多少精力思考。可用选项取决于对话服务，不确定时保留原值。",
+    );
     flag(
       "UseCustomTemperature",
       "调整回答随机性",
       "关闭时沿用服务的默认设置。",
     );
-    dec("Temperature", "随机性", "较高的值通常让回答更多样。");
+    dec(
+      "Temperature",
+      "随机性",
+      "调低通常让回答更稳定，调高会让措辞更多样。只在启用自定义随机性时使用。",
+    );
     flag("IsTempDiscarded", "暂停使用", "启用后游戏会跳过这条配置。");
     return;
   }
   if (id === "term") {
     loc("Name", "术语名称", "游戏中需要解释的词。");
     loc("Des", "解释", "玩家查看这个词时看到的说明。", true);
-    select("TraitType", "特质分类", "这个词解释的是哪一类特质。", [
-      "无",
-      "遭遇",
-      "人格",
-      "信念",
-      "经历",
-      "机遇",
-      "疯狂",
-    ]).variant = "TraitTermData";
-    select("WeaponType", "武器分类", "选择这个词对应的武器类型。", [
-      "普通",
-      "力量",
-      "灵活",
-      "技巧",
-      "盾牌",
-      "枪械",
-    ]).variant = "WeaponTermData";
-    select("ItemAttr", "物品属性", "选择关键词解释的物品属性。", [
-      "无",
-      "唯一",
-      "剧情道具",
-      "神话物品",
-      "神秘",
-      "可投掷",
-      "不可出售",
-      "职业道具",
-      "法术伤害",
-    ]).variant = "ItemKeyWord";
+    select(
+      "TraitType",
+      "特质分类",
+      "选择这个词解释的特质类别。这里修改的是玩家看到的解释，不会给角色添加特质。",
+      ["无", "遭遇", "人格", "信念", "经历", "机遇", "疯狂"],
+    ).variant = "TraitTermData";
+    select(
+      "WeaponType",
+      "武器分类",
+      "指定解释对应的武器种类。例如解释枪械时选“枪械”，武器本身的攻击规则不变。",
+      ["普通", "力量", "灵活", "技巧", "盾牌", "枪械"],
+    ).variant = "WeaponTermData";
+    select(
+      "ItemAttr",
+      "物品属性",
+      "选择这条说明对应的物品属性。想让物品真正具备这种属性，请到物品页面修改。",
+      [
+        "无",
+        "唯一",
+        "剧情道具",
+        "神话物品",
+        "神秘",
+        "可投掷",
+        "不可出售",
+        "职业道具",
+        "法术伤害",
+      ],
+    ).variant = "ItemKeyWord";
     return;
   }
   if (id === "battle_enhance") {
@@ -191,7 +211,14 @@ export function extraFields(id, ui) {
       ["Advance", "进阶"],
     ]) {
       if (k === "Advance") group("进阶强化");
-      loc(k + "Desc", n + "说明", "告诉玩家强化后会发生什么。", true);
+      loc(
+        k + "Desc",
+        n + "说明",
+        k === "Advance"
+          ? "告诉玩家进阶后会发生什么。进阶时只执行进阶效果，想保留基础效果也要在这里配置。"
+          : "告诉玩家未进阶时会发生什么。要改变实际效果，请改下方的基础效果。",
+        true,
+      );
       const p = k + "Opts";
       typedEntries(list, p, n + "效果", [
         [
@@ -388,7 +415,7 @@ export function extraFields(id, ui) {
     flag(
       p + "UseRandomPool",
       "随机抽取",
-      "开启后从道具池抽取，关闭后只处理指定的那件道具。",
+      "开启后为每名目标抽一种道具，再按数量增减。关闭后只处理指定的道具。",
     );
     refs(p + "ItemPool", "道具池", "可以抽到的物品。", "item");
     ref(p + "ItemId", "道具", "不随机抽取时使用的物品。", "item");
@@ -429,7 +456,11 @@ export function extraFields(id, ui) {
       "爆炸",
       "魔法",
     ]);
-    flag(p + "IsDirectDamage", "直接伤害", "直接造成这次伤害。");
+    flag(
+      p + "IsDirectDamage",
+      "直接伤害",
+      "开启后，普通伤害也会忽略目标的护甲。关闭后按伤害类型决定是否计算护甲。",
+    );
     select(p + "DiceType", "骰子类型", "决定骰子奖励还是惩罚。", [
       "奖励骰",
       "惩罚骰",
@@ -529,7 +560,7 @@ export function extraFields(id, ui) {
     resource(
       path + ".AudioReference",
       "背景音乐",
-      "在已登记的音乐中选择。",
+      "选择这段剧情的背景音乐。要增加新的音乐文件，请先在资源登记页面添加。",
       "music",
     );
     str(path + ".AudioRes", "内置音乐路径", "使用原有内置音乐时保留此项。");
@@ -673,7 +704,11 @@ export function extraFields(id, ui) {
     dice(p + "DiceStr", "时间骰式", "例如 1D3 表示随机取 1 至 3。");
     if (story) {
       Object.assign(
-        str(p + "TarKey", "目标段落", "选中这项后接着显示哪一段。"),
+        str(
+          p + "TarKey",
+          "目标段落",
+          "选玩家接下来要看到的段落。点“前往目标段落”可以直接检查对白和后续选项。",
+        ),
         {
           control: "local",
           lookup: "paragraph",
@@ -723,7 +758,11 @@ export function extraFields(id, ui) {
   if (story) {
     loc("Localization_ModuleName", "幕间名称", "玩家看到的标题。");
     loc("StartInterludeInfo", "开场介绍", "用几句话交代这段故事的背景。", true);
-    flag("IsLock", "锁定幕间", "开启后请核对解锁条件。");
+    flag(
+      "IsLock",
+      "锁定幕间",
+      "开启后，游戏挑选幕间剧情时会跳过这一段。关闭后仍需满足职业和剧情条件。",
+    );
     str("InterludeCoverPath", "封面路径", "游戏中使用的封面图片路径。");
     audio("BGM");
     list("NoProfNameList", "禁止职业", "填写不允许进入这个幕间的职业名称。");
@@ -796,9 +835,18 @@ export function extraFields(id, ui) {
     }));
     loc(p + "Localization_BtnDes", "按钮文字", "玩家可以选择的行动。");
     loc(p + "Localization_BtnTip", "选项提示", "向玩家说明选择的影响。", true);
-    refs(p + "Trait_Locks", "特质限制", "限制这项选择的特质。", "trait");
+    refs(
+      p + "Trait_Locks",
+      "特质限制",
+      "用来限制这项选择的特质。要在选择后给玩家新特质，请用特质奖励。",
+      "trait",
+    );
     refs(p + "Trait_Awards", "特质奖励", "选择此项可以获得的特质。", "trait");
-    flag(p + "IsCompleteBtn", "结束按钮", "标记为结束幕间的选项。");
+    flag(
+      p + "IsCompleteBtn",
+      "结束按钮",
+      "开启后，这个选项用于结束当前幕间。想继续另一段对白时，请检查选择后执行的目标段落。",
+    );
     checks(p + "Checks", "选项条件");
     actions(p + "Opts", "选择后执行");
     return;
@@ -820,18 +868,32 @@ export function extraFields(id, ui) {
   ])
     num("Consume." + k, n, "需要消耗多少" + n + "。");
   if (!study) {
-    flag("EnableSeriousCheck", "检查重伤", "启用重伤状态检查。");
+    flag(
+      "EnableSeriousCheck",
+      "检查重伤",
+      "开启后，重伤角色无法参加这次休整。关闭后跳过这项限制，仍需满足其他条件。",
+    );
     group("条件与效果");
     checks("Checks", "休整条件");
     actions("Opts", "休整效果");
     return;
   }
   group("成长与折扣");
-  list("SkillDatas", "成长检定", "选择用于成长检定的技能。", "", () => ({
-    UseLuck: false,
-    Skill: 0,
-  }));
-  flag("SkillDatas[].UseLuck", "使用幸运", "用幸运进行成长检定。");
+  list(
+    "SkillDatas",
+    "成长检定",
+    "有多个候选时，游戏优先用角色当前数值最低的一项进行成长检定。",
+    "",
+    () => ({
+      UseLuck: false,
+      Skill: 0,
+    }),
+  );
+  flag(
+    "SkillDatas[].UseLuck",
+    "使用幸运",
+    "开启后这一项使用角色的幸运值，关闭后使用下方选择的技能。",
+  );
   select("SkillDatas[].Skill", "成长技能", "选择要检定的技能。", skills);
   list(
     "discounts",
@@ -841,7 +903,11 @@ export function extraFields(id, ui) {
     (CareerId) => ({ CareerId, Discount: 1 }),
   );
   ref("discounts[].CareerId", "优惠职业", "选择享有优惠的职业。", "career");
-  num("discounts[].Discount", "优惠价", "填写优惠后要支付的金钱。");
+  num(
+    "discounts[].Discount",
+    "优惠价",
+    "填写优惠后实际支付的金额。例如原价 100，想少收 20 就填 80。",
+  );
   list(
     "AssociationData",
     "界面展示",
@@ -855,7 +921,11 @@ export function extraFields(id, ui) {
     ["SkillAttr", "技能", skills],
   ])
     select("AssociationData[]." + k, n, "界面展示的" + n + "。", values);
-  flag("AssociationData[].IsGain", "显示为提升", "关闭时显示为下降。");
+  flag(
+    "AssociationData[].IsGain",
+    "显示为提升",
+    "开启后向玩家显示提升，关闭后显示下降。实际数值变化请在成功或失败效果中设置。",
+  );
   group("检定结果");
   actions("SucOpt", "成功效果");
   actions("FailOpt", "失败效果");

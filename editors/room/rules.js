@@ -5591,6 +5591,15 @@ async function scanMod(
   return idx;
 }
 
+function independentGuide(node                                                          ) {
+  if (node.children?.length) return false;
+  const parts = (node.components ?? []).filter(c=>c.__type?.split(",")[0] !== "Transform");
+  const types = parts.map(c=>c.__type?.split(",")[0]);
+  if (parts.length === 1 && ["UnityEngine.BoxCollider2D","UnityEngine.PolygonCollider2D"].includes(types[0])) return true;
+  const light = parts[types.indexOf("UnityEngine.Rendering.Universal.Light2D")];
+  return !!light && light.m_LightType !== 4 &&
+    (parts.length === 1 || (parts.length === 2 && types.includes("CustomLight2D")));
+}
 function sceneRef(node                                                 ) {
   return node._ES3Ref ?? node.components?.find(c=>c.__type?.split(",")[0]==="Transform")?._ES3Ref;
 }

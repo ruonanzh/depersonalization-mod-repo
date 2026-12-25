@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseCompatibleEs3 } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
-import { sceneRef } from "../../tools/room-layout";
+import { independentGuide, sceneRef } from "../../tools/room-layout";
 import { roomStructure } from "../../tools/room-structure";
 
 type Data = Record<string, any>;
@@ -66,14 +66,14 @@ export async function otherRemovalRecords(parent: string, current: string, cwd: 
 }
 
 export function checkRemoval(room: Data, file: string, branch: number, target: Data, targetPath: Location,
-  other: RecordFile[], selected: SelectedNode[] = []) {
+  other: RecordFile[], selected: SelectedNode[] = [], editor = false) {
   const structure = roomStructure({room}, branch, [], !!room.SceneTemplate);
   const npc = structure.npcs.find(n => n.ref === sceneRef(target) && n.inPreviewBranch);
   const prop = structure.props.find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
-  if (targetPath.length < 4 || !(npc || prop))
+  if (targetPath.length < 4 || !(npc || prop || (editor && independentGuide(target))))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 
-  const samePositionInteractions = overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath);
+  const samePositionInteractions = npc || prop ? overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath) : [];
   const references: RemovalReference[] = [];
   const ownedIds = new Map<string,string>();
   const removalRoots = new Set([target, ...selected.map(s => s.node)]);

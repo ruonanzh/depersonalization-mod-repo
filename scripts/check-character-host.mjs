@@ -475,6 +475,121 @@ try {
     await page.addScriptTag({ content: ui });
     return page;
   }
+  {
+    const base = path.join(repo, "reference/old_tailor_shop", game);
+    const template = path.join(mod, game, "SceneTemplate/TailorWorkroom.txt"),
+      room = path.join(
+        mod,
+        game,
+        "../GameModules/OldTailorShop/Room/TailorShop.txt",
+      );
+    cpSync(path.join(base, "SceneTemplate/TailorWorkroom.txt"), template);
+    cpSync(
+      path.join(base, "../GameModules/OldTailorShop/Room/TailorShop.txt"),
+      room,
+    );
+    const tool = tools.loadEditorTools(cwd, room).find((t) => t.id === "room");
+    const page = await openEditor(tool, room),
+      f = page.frameLocator("iframe");
+    const before = load(template),
+      panel = f.locator(".inspector");
+    await f
+      .locator(".tree button")
+      .filter({ hasText: "BasketWithThread" })
+      .first()
+      .click({ timeout: 12000 });
+    await panel.getByText(/打开共用布景/).waitFor();
+    assert.equal(await panel.getByLabel("副本名称").count(), 0);
+    assert.equal(
+      await panel.getByLabel("水平位置", { exact: true }).count(),
+      0,
+    );
+    await panel.getByText(/打开共用布景/).click();
+    await page.waitForFunction(() =>
+      window.opened?.endsWith("TailorWorkroom.txt"),
+    );
+    await page.close();
+    const art = await openEditor(tool, template),
+      ui = art.frameLocator("iframe"),
+      ins = ui.locator(".inspector");
+    const add = async () => {
+      await ui.getByRole("button", { name: "添加", exact: true }).click();
+    };
+    await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    for (const [group, name] of [
+      ["禁行区域", "新边界"],
+      ["灯光", "新灯"],
+    ]) {
+      await add();
+      await ins.getByLabel("对象名称").fill(name);
+      await ins
+        .getByRole("button", { name: "添加" + group, exact: true })
+        .click();
+      await ins.getByText(name, { exact: true }).first().waitFor();
+      await ins.getByRole("button", { name: "复制" + group }).click();
+      await ins
+        .getByText(name + " 副本", { exact: true })
+        .first()
+        .waitFor();
+      await ins.getByRole("button", { name: "删除" + group }).click();
+      await ins.getByText("确认删除这个对象").click();
+      await ui
+        .locator(".tree button")
+        .filter({ hasText: new RegExp("^" + name + "$") })
+        .waitFor();
+    }
+    await add();
+    await ins.getByLabel("对象名称").fill("新装饰");
+    await ins.getByText("AI 生成新装饰物").click();
+    await ins.getByLabel("绘图要求").fill("红色线团");
+    await ins.getByText("发送到聊天").click();
+    assert.equal(await art.evaluate(() => window.sent?.length ?? 0), 0);
+    await ins
+      .getByLabel("本地 PNG", { exact: true })
+      .setInputFiles(path.join(mod, png));
+    await ins.getByText("新图片尚未保存").waitFor({ timeout: 9000 });
+    assert.equal(load(template), before);
+    await ui.locator("#save").click();
+    await ui
+      .locator("#status")
+      .filter({ hasText: "已保存" })
+      .waitFor({ timeout: 12000 });
+    const children = JSON.parse(load(template)).SceneTemplate.value.children;
+    for (const [parent, name] of [
+      ["PathFindRoot", "新边界"],
+      ["LightRoot", "新灯"],
+      ["ArtRoot", "新装饰"],
+    ]) {
+      const rows = children
+        .find((n) => n.name === parent)
+        .children.filter((n) => n.name.startsWith(name));
+      assert.deepEqual(
+        rows.map((n) => n.name),
+        [name],
+      );
+      if (parent === "ArtRoot") {
+        const parts = rows[0].components;
+        assert.equal(parts[1].sortingLayerName, "Chara");
+        assert.equal(parts[2].Config.SortName, "Chara");
+      }
+    }
+    await ui.locator(".foot").getByLabel("灯光").waitFor();
+    await add();
+    await ins.getByLabel("对象名称").fill("新摆设");
+    await ins.getByText("AI 生成新装饰物").click();
+    await ins.getByLabel("绘图要求").fill("红色线团");
+    await ins.getByText("发送到聊天").click();
+    await art.waitForFunction(() => window.sent?.length === 1);
+    const msg = await art.evaluate(() => window.sent[0]);
+    for (const str of [
+      "TailorWorkroom.txt",
+      "新摆设",
+      "红色线团",
+      "996494714501326819",
+    ])
+      assert.ok(msg.includes(str));
+    await art.close();
+  }
   async function checkPicture(page, f, usage, key) {
     const button = f.locator(
       usage === "模组封面"
@@ -1149,7 +1264,7 @@ try {
       const inspector = ui.locator(".inspector");
       const upload = inspector.getByLabel("本地 PNG", { exact: true });
       await upload.waitFor({ state: "attached", timeout: 3500 });
-      assert.equal(await upload.isVisible(),false);
+      assert.equal(await upload.isVisible(), false);
       const registry = path.join(mod, game, "../InternalConfigure.txt"),
         before = load(registry);
       const buffer = readFileSync(path.join(mod, png));

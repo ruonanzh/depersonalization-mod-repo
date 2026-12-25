@@ -1,7 +1,7 @@
 // Build every sheet editor. EditorHost restricts static resources to the manifest
 // directory. Only edit shared scripts in editors/shared, never the copies.
 import {
-  sceneRef,
+  independentGuide, sceneRef,
   positionInRoot,
   positionInParent,
   designBranches,
@@ -102,7 +102,7 @@ for (const [id, snapshot] of [
   if (id === "room")
     parts.push(
       ...[
-        sceneRef,
+        independentGuide, sceneRef,
         positionInRoot,
         positionInParent,
         designBranches,

@@ -465,3 +465,51 @@ test("station positions use translation only and range dragging respects object 
   assert.deepEqual(box.center, { x: 1, y: 1, z: 3 });
   assert.equal(o.position.x, 2);
 });
+
+test("draft additions return the new reference and standalone lights and obstacles honor deletion references", async () => {
+  const { draftScene } = await jiti.import("../.pi/lib/edit-room.ts");
+  const draft = (source, operation) =>
+    draftScene({ params: { source, branch: 0, operation } });
+  for (const type of [
+    "UnityEngine.Rendering.Universal.Light2D",
+    "UnityEngine.BoxCollider2D",
+  ]) {
+    const root = node(1);
+    if (type === "UnityEngine.BoxCollider2D") delete root.children;
+    const addition = node(5, { __type: type, _ES3Ref: "7", m_LightType: 3 });
+    const source = JSON.stringify({ SceneTemplate: { value: root } });
+    const added = await draft(source, {
+      op: "add",
+      parentRef: "1",
+      node: addition,
+    });
+    const result = JSON.parse(added.source);
+    const id = result.SceneTemplate.value.children[0]._ES3Ref;
+    assert.equal(added.nodeRef, id);
+    const remove = { op: "remove", nodeRef: id };
+    const removed = await draft(added.source, remove);
+    assert.equal(
+      JSON.parse(removed.source).SceneTemplate.value.children.length,
+      0,
+    );
+    result.SceneTemplate.value.components[0].linked = { _ES3Ref: id };
+    assert.equal((await draft(JSON.stringify(result), remove)).blocked, true);
+  }
+});
+test("only independent guides expose whole-object operations", async () => {
+  const { independentGuide } = await import("../tools/room-layout.ts");
+  const light = node(3, {
+    __type: "UnityEngine.Rendering.Universal.Light2D",
+    m_LightType: 3,
+  });
+  assert.ok(independentGuide(light));
+  light.components[1].m_LightType = 4;
+  assert.ok(!independentGuide(light));
+  const box = node(4, { __type: "UnityEngine.BoxCollider2D" });
+  assert.ok(independentGuide(box));
+  box.components.push({ __type: "MOD_Data_Node" });
+  assert.ok(!independentGuide(box));
+  box.components.pop();
+  box.children.push(node(9));
+  assert.ok(!independentGuide(box));
+});

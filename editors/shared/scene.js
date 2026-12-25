@@ -111,9 +111,14 @@ function mountScene(el, room, view) {
   q(".undo").onclick = () => restore(undo, redo);
   q(".redo").onclick = () => restore(redo, undo);
   q(".settings").onclick = settings;
-  q(".add").onclick = () => inspect("add");
+  q(".add").onclick = () => {
+    selected = null;
+    inspect("add");
+    inspector.scrollTop = 0;
+    redraw();
+  };
   history();
-  function edit(change, next, local = false) {
+  function edit(change, next, local = false, newRef) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
@@ -147,7 +152,8 @@ function mountScene(el, room, view) {
         redraw();
         return;
       }
-      pendingSelection = next ? null : selection();
+      if (next) selected = null;
+      pendingSelection = newRef ? { newRef } : selection();
       loadBranch(true);
     } catch (e) {
       raw = previous;
@@ -178,7 +184,11 @@ function mountScene(el, room, view) {
             });
           inspector.append(keep);
         }
-      } else edit(null, res.source);
+      } else {
+        search.value = "";
+        edit(null, res.source, false, res.nodeRef);
+        return true;
+      }
     } catch (e) {
       notice("没有改动。请确认名称未重复、所选对象可操作且属于当前分支。");
     } finally {
@@ -664,6 +674,7 @@ function mountScene(el, room, view) {
 
     list();
     q(".foot").innerHTML = '<span class="message" role="status"></span>';
+    q(".add").disabled = true;
     status = "正在读取布景与人物…";
     redraw();
     try {
@@ -679,6 +690,7 @@ function mountScene(el, room, view) {
       if (!alive(v)) return;
       scene = result;
       objects = sceneObjects(model.scene, Number(select.value));
+      q(".add").disabled = !writable;
       const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
       for (const l of layers) {
@@ -703,16 +715,21 @@ function mountScene(el, room, view) {
       battle();
       const next =
         pendingSelection &&
-        layers.find(
-          (l) =>
-            l.object?.trail === pendingSelection.trail &&
-            l.group === pendingSelection.group &&
-            (l.name === pendingSelection.name || (l.textureKey && l.object)) &&
-            l.polygon === pendingSelection.polygon &&
-            l.componentIndex === pendingSelection.componentIndex,
+        layers.find((l) =>
+          pendingSelection.newRef
+            ? l.object && sceneRef(l.object.node) === pendingSelection.newRef
+            : l.object?.trail === pendingSelection.trail &&
+              l.group === pendingSelection.group &&
+              (l.name === pendingSelection.name ||
+                (l.textureKey && l.object)) &&
+              l.polygon === pendingSelection.polygon &&
+              l.componentIndex === pendingSelection.componentIndex,
         );
       pendingSelection = null;
-      if (next) selected = next;
+      if (next) {
+        selected = next;
+        hidden.delete(next.group);
+      }
       inspect();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))

@@ -718,6 +718,10 @@ function sceneInspector(
         : "共用布景来自游戏资源。请先复制到当前 Mod 再修改。",
     );
     link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
+    if (l) {
+      note("只想改当前分支？请在场景设置里复制布景。");
+      return;
+    }
     const name = input("副本名称", scene.scene + "_副本");
     note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
     button("复制并切换当前分支", async () => {
@@ -748,8 +752,40 @@ function sceneInspector(
       }
     });
   }
+  function localPicture(label, apply) {
+    const picker = element("input");
+    picker.type = "file";
+    picker.accept = ".png,image/png";
+    picker.hidden = true;
+    picker.setAttribute("aria-label", "本地 PNG");
+    const pick = button(label, () => picker.click());
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file || busy) return;
+      const img = new Image();
+      pick.disabled = true;
+      try {
+        await sheetArt.readPng(file, img);
+        if (!picker.isConnected || busy) return;
+        const key = sheetArt.pngKey();
+        scenePictures.set(key, img);
+        await apply(key, img, file);
+        if (!raw.includes(key)) scenePictures.delete(key);
+      } catch (error) {
+        notice(error.message);
+      } finally {
+        pick.disabled = false;
+        picker.value = "";
+      }
+    };
+  }
   if (mode === "add") {
     title("添加到画面中心");
+    note(
+      template
+        ? "添加到这份共用布景。使用它的房间都会看到。"
+        : "添加到当前房间，保留引用的布景。",
+    );
     const name = input("对象名称", "");
     if (room?.__type?.startsWith("ExploreRoomConfig")) {
       const actor = choices("人物", "Charator", "person");
@@ -768,8 +804,7 @@ function sceneInspector(
     const parents = objects.filter(
       (o) =>
         sceneRef(o.node) &&
-        o.transform &&
-        Array.isArray(o.node.children) &&
+        o.transform?._ES3Ref &&
         (template
           ? o.node.name === "ArtRoot" || !o.parent
           : (o.section === "Art" && !scene.scene && !o.parent) ||
@@ -777,21 +812,36 @@ function sceneInspector(
     );
     const holder = element("select");
     holder.setAttribute("aria-label", "放置位置");
-    for (const p of parents) holder.add(new Option(p.node.name, p.trail));
+    const parentLabel = (p) =>
+      template
+        ? "共用布景"
+        : p.section === "Art"
+          ? "房间布景"
+          : p.node.name === "Common"
+            ? "共用分组"
+            : p.node.name;
+    for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
+    const artRoot = parents.find((o) => o.node.name === "ArtRoot");
+    if (template && artRoot) {
+      holder.value = artRoot.trail;
+      holder.remove();
+    }
+    const selectedParent = () => parents.find((o) => o.trail === holder.value);
     button("添加装饰物", () => {
-      const p = parents.find((o) => o.trail === holder.value);
-      if (!p || !picture.value) return notice("请选择图片和放置位置。");
-      const pos = positionInParent(center(), p.ancestors);
+      if (!picture.value) return notice("请选择图片。");
+      addPicture(picture.value);
+    });
+    function place(parent, label, layer, components) {
+      if (!parent) return notice("请选择放置位置。");
+      const pos = positionInParent(center(), parent.ancestors);
       if (!pos) return notice("无法换算这个位置。");
-      const size = { x: 1, y: 1 },
-        color = { r: 1, g: 1, b: 1, a: 1 };
-      operation({
+      return operation({
         op: "add",
-        parentRef: sceneRef(p.node),
+        parentRef: sceneRef(parent.node),
         node: {
-          name: name.value.trim() || picture.value,
+          name: name.value.trim() || label,
           active: true,
-          layer: 0,
+          layer,
           tag: "Untagged",
           children: [],
           components: [
@@ -801,43 +851,178 @@ function sceneInspector(
               localRotation: { x: 0, y: 0, z: 0, w: 1 },
               localScale: { x: 1, y: 1, z: 1 },
             },
-            {
-              __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
-              enabled: true,
-              size,
-              color,
-              sortingOrder: 0,
-              sortingLayerName: "Default",
-              flipX: false,
-              flipY: false,
-              sprite: null,
-            },
-            {
-              __type: newGameType(
-                "CustomSpriteRenderEditor",
-                room?.__type,
-                template?.components?.find((c) =>
-                  c.__type?.startsWith("RTESceneTemplateConfig,"),
-                )?.__type,
-              ),
-              Config: {
-                SpriteTexture: { ReferenceType: 1021, Key: picture.value },
-                StartSpriteSize: size,
-                SortName: "Default",
-                SortOrder: 0,
-                SpriteColor: color,
-                FlipX: false,
-                FlipY: false,
-                SpriteSizeX: 1,
-                SpriteSizeY: 1,
-                RenderDrawMode: 0,
-              },
-            },
+            ...components,
           ],
         },
       });
-    });
+    }
+    function addPicture(key, img, file) {
+      const size = img
+          ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
+          : { x: 1, y: 1 },
+        color = { r: 1, g: 1, b: 1, a: 1 };
+      return place(
+        selectedParent(),
+        file?.name.replace(/\.png$/i, "") || key,
+        0,
+        [
+          {
+            __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+            enabled: true,
+            size,
+            color,
+            sortingOrder: 0,
+            sortingLayerName: "Chara",
+            flipX: false,
+            flipY: false,
+            sprite: null,
+          },
+          {
+            __type: newGameType(
+              "CustomSpriteRenderEditor",
+              room?.__type,
+              template?.components?.find((c) =>
+                c.__type?.startsWith("RTESceneTemplateConfig,"),
+              )?.__type,
+            ),
+            Config: {
+              SpriteTexture: { ReferenceType: 1021, Key: key },
+              StartSpriteSize: size,
+              SortName: "Chara",
+              SortOrder: 0,
+              SpriteColor: color,
+              FlipX: false,
+              FlipY: false,
+              SpriteSizeX: 1,
+              SpriteSizeY: 1,
+              RenderDrawMode: 0,
+            },
+          },
+        ],
+      );
+    }
+    localPicture("导入 PNG 添加装饰物", addPicture);
     note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
+    const ai = element("details");
+    element("summary", "AI 生成新装饰物", ai);
+    const wish = element("textarea", "", ai);
+    wish.setAttribute("aria-label", "绘图要求");
+    wish.placeholder = "描述你想添加的物件";
+    const send = button("发送到聊天", async () => {
+      if (changed) return notice("请先保存当前修改，再发送绘图要求。");
+      const p = selectedParent();
+      if (!p || !name.value.trim() || !wish.value.trim())
+        return notice("请填写对象名称、放置位置和绘图要求。");
+      const at = center(),
+        scope = template
+          ? "共用布景"
+          : "分支 " + branch + " · " + parentLabel(p);
+      send.disabled = true;
+      try {
+        await request("sendPrompt", {
+          text:
+            "请为当前 Mod 的" +
+            $("#filename").textContent +
+            "新增一个场景装饰物「" +
+            name.value.trim() +
+            "」。放置位置：" +
+            scope +
+            "，父物件编号 " +
+            sceneRef(p.node) +
+            "，场景坐标（" +
+            Number(at.x.toFixed(4)) +
+            "，" +
+            Number(at.y.toFixed(4)) +
+            "）。绘图要求：" +
+            wish.value.trim() +
+            "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
+        });
+        notice("已发送，请在聊天中查看候选图。");
+      } catch {
+        notice("发送失败，请重试。");
+      } finally {
+        send.disabled = false;
+      }
+    });
+    ai.append(send);
+    const rootFor = (section, rootName) =>
+      objects.find(
+        (o) =>
+          o.transform?._ES3Ref &&
+          (template
+            ? o.section === "SceneTemplate" && o.node.name === rootName
+            : !o.parent && section.includes(o.section)),
+      );
+    const path = rootFor(["PathFind"], "PathFindRoot"),
+      light = rootFor(["Light", "BattleLight"], "LightRoot");
+    if (path || light) title("通行与照明");
+    if (path && scene.walkMask) {
+      const layer =
+        scene.walkMask & 64
+          ? 6
+          : 31 - Math.clz32(scene.walkMask & -scene.walkMask);
+      button("添加禁行区域", () =>
+        place(path, "禁行区域", layer, [
+          {
+            __type: "UnityEngine.BoxCollider2D,UnityEngine.Physics2DModule",
+            enabled: true,
+            isTrigger: false,
+            offset: { x: 0, y: 0 },
+            size: { x: 1, y: 1 },
+            usedByEffector: false,
+            sharedMaterial: null,
+          },
+        ]),
+      );
+    } else if (path) note("没有可用的寻路检测层，暂时无法添加禁行区域。");
+    if (light)
+      button("添加灯光", () => {
+        const color = { r: 1, g: 1, b: 1, a: 1 };
+        const layers = objects
+          .flatMap((o) => o.parts)
+          .find((c) => c.m_LightType === 3 && c.m_ApplyToSortingLayers?.length)
+          ?.m_ApplyToSortingLayers ?? [0];
+        place(light, "新灯光", 0, [
+          {
+            __type:
+              "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+            m_LightType: 3,
+            m_Color: color,
+            m_Intensity: 1,
+            m_PointLightInnerRadius: 0.5,
+            m_PointLightOuterRadius: 1,
+            m_PointLightInnerAngle: 360,
+            m_PointLightOuterAngle: 360,
+            m_FalloffIntensity: 0.5,
+            m_ApplyToSortingLayers: layers,
+          },
+          {
+            __type: newGameType(
+              "CustomLight2D",
+              light.parts.find((c) => c.__type?.startsWith("MapRoomLightRoot,"))
+                ?.__type,
+              room?.__type,
+            ),
+            Config: {
+              LightTag: "",
+              LightType: 3,
+              LightColor: color,
+              LightIntensity: 1,
+              LightOrder: 0,
+              LightSprite: { ReferenceType: 1021, Key: null },
+              RadiusInner: 0.5,
+              RadiusOuter: 1,
+              InnerSpotAngle: 360,
+              OuterSpotAngle: 360,
+              FalloffStrength: 0.5,
+            },
+          },
+        ]);
+      });
+    if (!template && scene.scene && (!light || !path)) {
+      note("共用布景中的灯光和禁行区域，请到场景模板中添加。");
+      link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
+    }
     return;
   }
   if (!l) {
@@ -1209,6 +1394,13 @@ function sceneInspector(
       }
       note("选中后拖动边线可移动范围。物件位置保持不变。");
     }
+    if (
+      ["灯光", "禁行区域"].includes(l.group) &&
+      object.parent &&
+      sceneRef(node) &&
+      independentGuide(node)
+    )
+      objectActions(l.group);
     return;
   }
   const sprite = parts.find((c) => c.__type?.includes("SpriteRenderer")),
@@ -1247,30 +1439,9 @@ function sceneInspector(
       (k) => edit(() => (cfg.SpriteTexture.Key = k)),
     );
     if (writable) {
-      const picker = element("input");
-      picker.type = "file";
-      picker.accept = ".png,image/png";
-      picker.hidden = true;
-      picker.setAttribute("aria-label", "本地 PNG");
-      const pick = button("导入本地 PNG", () => picker.click());
-      picker.onchange = async () => {
-        const file = picker.files[0];
-        if (!file || busy) return;
-        const img = new Image();
-        pick.disabled = true;
-        try {
-          await sheetArt.readPng(file, img);
-          if (!picker.isConnected || busy) return;
-          const key = sheetArt.pngKey();
-          scenePictures.set(key, img);
-          edit(() => (cfg.SpriteTexture.Key = key));
-        } catch (error) {
-          notice(error.message);
-        } finally {
-          pick.disabled = false;
-          picker.value = "";
-        }
-      };
+      localPicture("导入本地 PNG", (key) =>
+        edit(() => (cfg.SpriteTexture.Key = key)),
+      );
       if (scenePictures.has(cfg.SpriteTexture.Key)) note("新图片尚未保存");
       const art = element("div");
       art.className = "art";
@@ -1464,8 +1635,11 @@ function sceneInspector(
       );
   for (const c of parts) events(c.EventData);
   if (sceneRef(node) && object.parent) {
-    if (sprite && !npc)
-      button("复制装饰物", () =>
+    objectActions(sprite && !npc ? "装饰物" : null);
+  }
+  function objectActions(kind) {
+    if (kind)
+      button("复制" + kind, () =>
         operation({
           op: "clone",
           nodeRef: sceneRef(node),
@@ -1474,8 +1648,8 @@ function sceneInspector(
           position: { ...t.localPosition, x: t.localPosition.x + 0.3 },
         }),
       );
-    if (npc || sprite)
-      button("删除", (e) => {
+    if (npc || kind)
+      button(kind && kind !== "装饰物" ? "删除" + kind : "删除", (e) => {
         e.target.textContent = "确认删除这个对象";
         e.target.onclick = () =>
           operation({ op: "remove", nodeRef: sceneRef(node) });
@@ -1596,9 +1770,14 @@ function mountScene(el, room, view) {
   q(".undo").onclick = () => restore(undo, redo);
   q(".redo").onclick = () => restore(redo, undo);
   q(".settings").onclick = settings;
-  q(".add").onclick = () => inspect("add");
+  q(".add").onclick = () => {
+    selected = null;
+    inspect("add");
+    inspector.scrollTop = 0;
+    redraw();
+  };
   history();
-  function edit(change, next, local = false) {
+  function edit(change, next, local = false, newRef) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
@@ -1632,7 +1811,8 @@ function mountScene(el, room, view) {
         redraw();
         return;
       }
-      pendingSelection = next ? null : selection();
+      if (next) selected = null;
+      pendingSelection = newRef ? { newRef } : selection();
       loadBranch(true);
     } catch (e) {
       raw = previous;
@@ -1663,7 +1843,11 @@ function mountScene(el, room, view) {
             });
           inspector.append(keep);
         }
-      } else edit(null, res.source);
+      } else {
+        search.value = "";
+        edit(null, res.source, false, res.nodeRef);
+        return true;
+      }
     } catch (e) {
       notice("没有改动。请确认名称未重复、所选对象可操作且属于当前分支。");
     } finally {
@@ -2149,6 +2333,7 @@ function mountScene(el, room, view) {
 
     list();
     q(".foot").innerHTML = '<span class="message" role="status"></span>';
+    q(".add").disabled = true;
     status = "正在读取布景与人物…";
     redraw();
     try {
@@ -2164,6 +2349,7 @@ function mountScene(el, room, view) {
       if (!alive(v)) return;
       scene = result;
       objects = sceneObjects(model.scene, Number(select.value));
+      q(".add").disabled = !writable;
       const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
       for (const l of layers) {
@@ -2188,16 +2374,21 @@ function mountScene(el, room, view) {
       battle();
       const next =
         pendingSelection &&
-        layers.find(
-          (l) =>
-            l.object?.trail === pendingSelection.trail &&
-            l.group === pendingSelection.group &&
-            (l.name === pendingSelection.name || (l.textureKey && l.object)) &&
-            l.polygon === pendingSelection.polygon &&
-            l.componentIndex === pendingSelection.componentIndex,
+        layers.find((l) =>
+          pendingSelection.newRef
+            ? l.object && sceneRef(l.object.node) === pendingSelection.newRef
+            : l.object?.trail === pendingSelection.trail &&
+              l.group === pendingSelection.group &&
+              (l.name === pendingSelection.name ||
+                (l.textureKey && l.object)) &&
+              l.polygon === pendingSelection.polygon &&
+              l.componentIndex === pendingSelection.componentIndex,
         );
       pendingSelection = null;
-      if (next) selected = next;
+      if (next) {
+        selected = next;
+        hidden.delete(next.group);
+      }
       inspect();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))

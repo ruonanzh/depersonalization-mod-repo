@@ -192,7 +192,7 @@ function spriteHierarchy(doc: ReturnType<typeof es3Document>, sprite: Data, sour
 }
 
 async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOperation[], branchId: number,
-  sources: SourceProps, characters: Map<number, Data>, file: string, loadOther: () => ReturnType<typeof otherRemovalRecords>) {
+  sources: SourceProps, characters: Map<number, Data>, file: string, loadOther: () => ReturnType<typeof otherRemovalRecords>, editor = false) {
   let room = doc.data;
   const allocate = createIds(room);
   const changes: RoomChange[] = [];
@@ -384,7 +384,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         return locateNode(room, ref);
       });
       const { references, unregisterKey, registryEntries, samePositionInteractions } = checkRemoval(room, file, branchId,
-        node, path, npc || selected.length ? await loadOther() : [], selected);
+        node, path, npc || selected.length ? await loadOther() : [], selected, editor);
       if (references.length || samePositionInteractions.some(i => !keepRefs.has(i.ref) && !removeRefs.has(i.ref)))
         return { blockedRef: operation.nodeRef, references, samePositionInteractions };
       // Removing siblings shifts their ES3 array indices. Resolve the remaining
@@ -428,7 +428,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       changes.push({ op: operation.op, nodeRef: operation.nodeRef, before, after: nodeSnapshot(room, path) });
     } else {
       const { node: parent, path } = locateNode(room, operation.parentRef);
-      if (!Array.isArray(parent.children)) throw new Error("INVALID_NODE: The parent must have a children array.");
+      if (!Array.isArray(parent.children) && !(editor && parent.children == null)) throw new Error("INVALID_NODE: The parent must have a children array.");
       if (operation.op === "clone") safeInput(operation.position);
       else safeInput(operation.node);
       const source = operation.op === "clone" ? locateNode(room, operation.nodeRef).node : operation.node;
@@ -440,8 +440,8 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         operation.op === "clone"
           ? newNode(source, parent, operation.name, operation.position)
           : newNode(source, parent);
-      room = replace(room, [...path, "children"], [...parent.children, added]);
-      changes.push({ op: operation.op, nodeRef: added._ES3Ref, after: nodeSnapshot(room, [...path,"children",parent.children.length]) });
+      room = replace(room, path, doc.revise(parent, {children: [...(parent.children ?? []), added]}));
+      changes.push({ op: operation.op, nodeRef: added._ES3Ref, after: nodeSnapshot(room, [...path,"children",parent.children?.length ?? 0]) });
     }
   }
   return { room, changes };
@@ -464,10 +464,11 @@ export async function draftScene({cwd,modRoot,filePath,params}:{cwd:string;modRo
     characters.set(operation.roleConfigId,await characterRecord(game.ok?roomConfigRoots(game.streamingAssets,root).reverse():[root],operation.roleConfigId)??{});
   }
   const patched=await patchRoom(doc,[operation],branch,new Map(),characters,filePath,async()=>
-    otherRemovalRecords(modRoot,filePath,cwd,await projectTree(modRoot)));
+    otherRemovalRecords(modRoot,filePath,cwd,await projectTree(modRoot)),true);
   if(patched.blockedRef)return {blocked:true, references:patched.references, interactions:patched.samePositionInteractions};
   if(!patched.room)throw Error("INVALID_SCENE");
-  return {source:doc.encode(patched.room)};
+  const change=patched.changes?.[0];
+  return {source:doc.encode(patched.room),nodeRef:change && change.op!=="set" && change.op!=="remove" ? change.nodeRef : undefined};
 }
 
 export async function editRoom(cwd: string, entries: readonly unknown[], request: RoomEdit, signal?: AbortSignal) {

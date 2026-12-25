@@ -10,7 +10,7 @@ description: 绘制、重绘、预览或更换区域地图底图时使用。可�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<width>x<height>` 填目标原图的像素宽高。
 - `<目标>` 从来源页控件名读取，格式为 `map/<模块目录>/<房间键>/DefaultMapBg`。核对地图房的 `Room.value.MapBgTrigger.DefaultMapBg`。用 `node tools/list-map-fields.mjs <地图房文件>` 查画布和点位。只处理默认底图，保留条件底图。
 
@@ -22,7 +22,7 @@ description: 绘制、重绘、预览或更换区域地图底图时使用。可�
 
 已有记录沿用现图。需要选图时，从布局和画幅相近的原版地图房读取 `Room.value.MapBgTrigger.DefaultMapBg`。例如对照 `MOWUGUIYIZHE/Room/PULUOWEISIDENGCHENGOU.txt`，用 `find_game_asset({"kind":"image","keywords":["mapPanel_map_1"]})` 查底图登记（`1020`）。用 `preview_mod_room` 核对当前工程的布局。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 区域地图底图提示词示例
 
@@ -30,13 +30,13 @@ description: 绘制、重绘、预览或更换区域地图底图时使用。可�
 
 调用 `generate_2d_asset`。保留玩家原话，固定段由工具添加。
 
-核对地图方向、视角和道路密度。不要照搬其他地图的街区。 用 `find_game_asset` 查询本体，核对登记和预览。下例的 `gameReference` 仅示范已选的原版资源。换成目标对应的类型和键，或已提取的同类游戏图片路径。
+核对地图方向、视角和道路密度。不要照搬其他地图的街区。按目标画幅替换示例尺寸。
 
 ~~~json
 {
   "modDir": "your_mods/<目录名>",
   "type": "map",
-  "gameReference": "1020:mapPanel_map_1",
+  "size": "640x360",
   "prompt": "画一张雨夜港口地图，沿海岸布置道路。"
 }
 ~~~
@@ -45,19 +45,8 @@ description: 绘制、重绘、预览或更换区域地图底图时使用。可�
 {
   "modDir": "your_mods/<目录名>",
   "type": "map",
-  "gameReference": "1020:mapPanel_map_1",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "map",
-  "gameReference": "1020:mapPanel_map_1",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把这张海港地图改成雨夜，所有路口和建筑都要对得上。\n只调整夜色、湿润路面的反光和已有灯光。保持海岸线、道路中心线、交叉口、桥梁、建筑和各节点落点完全对齐，不把节点画入底图。"
+  "size": "640x360",
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

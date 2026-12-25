@@ -37,17 +37,7 @@ description: 绘制、重绘、预览或更换法术图标时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "magic",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "magic",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把这道闪电从蓝色改成紫色，雾气还是原来的颜色。\n只改变闪电和紧贴它的光晕，保留每条分叉的位置、远处雾层和卡面明暗。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

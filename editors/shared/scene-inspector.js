@@ -1009,9 +1009,6 @@ function sceneInspector(
         wish,
         "描述你想要的图片。AI 会先生成预览图，等你满意后再添加到场景。",
       );
-      const player = element("input", "", ai);
-      player.placeholder = "可选：玩家参考图的本地路径";
-      player.setAttribute("aria-label", "玩家参考图路径");
       const send = button("生成图片", async () => {
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
@@ -1037,13 +1034,8 @@ function sceneInspector(
               Number(at.x.toFixed(4)) +
               "，" +
               Number(at.y.toFixed(4)) +
-              "）。" +
-              (player.value.trim()
-                ? "图 2 使用玩家参考图：" + player.value.trim() + "。"
-                : "") +
-              "绘图要求：" +
-              wish.value.trim() +
-              "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
+              "）。\n\n我的要求：" +
+              wish.value.trim(),
           });
           notice("已发送，请在聊天中查看预览。");
         } catch {

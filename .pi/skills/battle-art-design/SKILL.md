@@ -10,8 +10,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
-- `<width>x<height>` 填目标原图的像素宽高。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<目标>` 从来源页控件名读取。敌方战技用 `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference`，我方战技用 `BattleSkill.<正整数ID>.BattleSkillIconReference`。核对 `Game/MonsterBattleSkill/<ID>.txt` 或 `Game/BattleSkill/<ID>.txt` 中对应的引用。
 
 ## 确定用途
@@ -24,7 +23,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 
 按战技名查 `find_game_asset({"kind":"skill","keywords":["跨步切割"]})`，从 `icons` 取候选引用。用 `inspect_game_data` 的 `record` 对照原版 `MonsterBattleSkill` 的 `1` 号记录和 `BattleSkill` 的 `10` 号记录，核对 `UseCustomIcon` 和两个图标引用。已知键时用 `kind=image` 查战技图标登记（`1006`）。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 战技图标提示词示例
 
@@ -44,17 +43,7 @@ description: 绘制、重绘、预览或更换战技图标时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "battle",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "battle",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把最上面的爪痕加深一点，下面两道别动。\n只加深第一道划痕的红色。三道痕迹的起止点、宽度和间距保持原样。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

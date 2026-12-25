@@ -10,8 +10,7 @@ description: 绘制、重绘、预览或更换状态图标时使用。可单独�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
-- `<width>x<height>` 填目标原图的像素宽高。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<目标>` 从来源页控件名读取。状态页只用 `buff.<正整数ID>.IconPathReference`，核对 `Game/Buff/<ID>.txt` 的 `Data.value.IconPathReference`。
 
 ## 确定用途
@@ -24,7 +23,7 @@ description: 绘制、重绘、预览或更换状态图标时使用。可单独�
 
 按状态名查 `find_game_asset({"kind":"buff","keywords":["临时属性变化"]})`，从 `icon` 取候选引用。用 `inspect_game_data({"action":"search","table":"Buff","id":"1","field":"IconPathReference"})` 核对原版记录。已知键时用 `kind=image` 查状态图标登记（`1007`）。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 状态图标提示词示例
 
@@ -44,17 +43,7 @@ description: 绘制、重绘、预览或更换状态图标时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "buff",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "buff",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把冰晶中间最亮的那一点改成浅蓝色，外圈别动。\n只调整中心亮点的色阶，保留晶体的分叉、尖角和像素边界。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

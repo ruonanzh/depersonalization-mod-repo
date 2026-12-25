@@ -50,17 +50,7 @@ description: 绘制、重绘、预览或更换 NPC、调查员、伙伴的头像
 {
   "modDir": "your_mods/<目录名>",
   "type": "npc-icon",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "npc-icon",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把左耳的银耳环换成黄铜色，脸和头发别动。\n只改变耳环的金属色和反光，保留人物五官、发丝遮挡、表情和头像裁切。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

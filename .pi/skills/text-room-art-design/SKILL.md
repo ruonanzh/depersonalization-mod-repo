@@ -10,8 +10,7 @@ description: 绘制、重绘、预览或更换文字房背景时使用。可单�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
-- `<width>x<height>` 填目标原图的像素宽高。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<目标>` 从来源页控件名读取。默认背景用 `text-room/<模块目录>/<房间键>/DefaultRoomCover`，条件背景用 `text-room/<模块目录>/<房间键>/TriggerDatas/<下标>/RoomCoverRes`。下标从零开始，保留原数组位置，跳过空项时不重排。核对 `Room.value.ResTrigger.DefaultRoomCover` 或 `Room.value.ResTrigger.TriggerDatas[下标].RoomCoverRes`。
 
 ## 确定用途
@@ -22,7 +21,7 @@ description: 绘制、重绘、预览或更换文字房背景时使用。可单�
 
 已有记录沿用现图。需要选图时，用 `inspect_game_data` 的 `samples` 定位模块，查地点、视角和氛围相近的文字房。读取 `Room.value.ResTrigger.DefaultRoomCover` 或 `Room.value.ResTrigger.TriggerDatas[下标].RoomCoverRes`。例如用 `find_game_asset({"kind":"image","keywords":["cg_syht_scene_cangchuqu"]})` 查《朔月黑塔》`Room/CANGCHUOU.txt` 的背景登记（`1013`）。`kind=room` 用于探索房间。用 `preview_mod_room` 核对当前工程的默认背景和条件背景。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 文字房背景提示词示例
 
@@ -42,17 +41,7 @@ description: 绘制、重绘、预览或更换文字房背景时使用。可单�
 {
   "modDir": "your_mods/<目录名>",
   "type": "story-bg",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "story-bg",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "天色改成傍晚，码头、船和房子都留在原位。\n只调整天空色温、水面倒影和建筑受光。保持原来的视角、地平线、船只数量和下方对白区的可读性。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

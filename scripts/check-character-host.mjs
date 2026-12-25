@@ -895,6 +895,7 @@ try {
       "996494714501326819",
     ])
       assert.ok(msg.includes(str));
+    assert.match(msg, /。\n\n我的要求：红色线团$/);
     await art.close();
     const tr = {
       __type: "Transform",
@@ -1001,7 +1002,7 @@ try {
     const example = await description.getAttribute("placeholder");
     assert.ok(example && !example.includes("顶针"), usage);
     assert.equal(await box.locator("[data-art-send]").innerText(), "生成图片");
-    assert.equal(await box.locator("[data-art-mode]").count(), 1);
+    assert.equal(await box.locator("[data-art-mode], [aria-label=玩家参考图路径]").count(), 0);
     await description.fill("清晨");
     await box.locator("[data-art-send=generate]").click();
     await page.waitForFunction(
@@ -1011,7 +1012,8 @@ try {
     );
     const text = await page.evaluate(() => window.sent.at(-1));
     assert.match(text, /使用 [a-z-]+-art-design（type=[a-z-]+）/);
-    assert.match(text, /只更新指定图片引用|只展示预览/);
+    assert.match(text, /(?:候选图|预览图)。\n\n我的要求：清晨$/);
+    assert.doesNotMatch(text, /原引用|图 2|游戏风格图|确认后|只更新/);
     assert.ok(
       text.includes("，字段 " + actual + "）") && text.includes(usage),
       text,
@@ -1275,7 +1277,7 @@ try {
       await page.waitForFunction(() => window.sent.length === 2);
       assert.match(
         await page.evaluate(() => window.sent[1]),
-        /字段 Data\.value\.CharacterIconReference\.Key）生成人物资料头像.*蓝色背景/,
+        /字段 Data\.value\.CharacterIconReference\.Key）生成人物资料头像候选图。\n\n我的要求：蓝色背景/,
       );
     }
     await input.fill("新名" + id);
@@ -1651,7 +1653,7 @@ try {
       await test.waitForFunction(() => window.sent?.length === 1);
       assert.match(
         await test.evaluate(() => window.sent[0]),
-        /icon-art-design（type=option-tip）.*components\[2\]\.EventData\.Choices\[0\]\.Button_IconTip.Key.*1016:optionPanel_chatMark/,
+        /icon-art-design（type=option-tip）.*components\[2\]\.EventData\.Choices\[0\]\.Button_IconTip.Key.*选项提示图标候选图。\n\n我的要求：线团/,
       );
       await tip.click();
       const upload = inspector.getByLabel("本地 PNG", { exact: true });
@@ -2260,7 +2262,7 @@ try {
       await page.waitForFunction(() => window.sent.length === 2);
       assert.match(
         await page.evaluate(() => window.sent[1]),
-        /临时模组名.*字段 Module\.value\.Shop\[1\]\.RoleImgReference\.Key，商店 分店）生成店主立绘.*傍晚/,
+        /临时模组名.*字段 Module\.value\.Shop\[1\]\.RoleImgReference\.Key，商店 分店）生成店主立绘候选图。\n\n我的要求：傍晚/,
       );
       assert.equal(await first.locator("output").innerText(), "");
       assert.equal(await first.locator("textarea").inputValue(), "清晨");
@@ -2374,23 +2376,7 @@ try {
       f = page.frameLocator("iframe");
     if (id === "relation_skill") {
       await checkStatic(page, f, "RelationSprite.Key", "关系技能图标");
-      const box = f.locator("[data-path='RelationSprite.Key']").first();
-      await box.locator("[data-art-toggle]").click();
-      await box.locator("[data-art-mode]").selectOption("edit");
-      await box.locator("[data-art-send]").click();
-      await page.waitForFunction(() => window.sent.length === 2);
-      assert.match(
-        await page.evaluate(() => window.sent.at(-1)),
-        /type=relation-skill.*1010:npcActionIcon_steal.*修改当前图片/,
-      );
-      await box.locator("[data-art-mode]").selectOption("player");
-      await box.getByLabel("玩家参考图路径").fill("D:/image.png");
-      await box.locator("[data-art-send]").click();
-      await page.waitForFunction(() => window.sent.length === 3);
-      assert.match(
-        await page.evaluate(() => window.sent.at(-1)),
-        /玩家参考图：D:\/image.png/,
-      );
+      assert.match(await page.evaluate(() => window.sent[0]), /type=relation-skill.*RelationSprite.Key/);
     } else {
       await f
         .getByText("预览成就图标", { exact: true })
@@ -2400,7 +2386,7 @@ try {
       await page.waitForFunction(() => window.sent?.length === 1);
       assert.match(
         await page.evaluate(() => window.sent[0]),
-        /type=achievement.*霜夜.*只展示预览，不写入模组/,
+        /type=achievement.*霜夜.*成就图标预览图。\n\n我的要求：雨夜/,
       );
     }
     assert.equal(load(file), original);
@@ -2843,7 +2829,7 @@ try {
   const sent = await items.evaluate(() => window.sent);
   assert.match(
     sent[1],
-    /item-art-design（type=item）.*906001.txt.*银顶针.*Data\.value\.IconPathReference\.Key.*生成物品图标候选图.*银色顶针，透明背景/,
+    /item-art-design（type=item）.*906001.txt.*银顶针.*Data\.value\.IconPathReference\.Key.*生成物品图标候选图。\n\n我的要求：银色顶针，透明背景/,
   );
   assert.equal(load(silver), silverRaw);
   assert.equal(await items.evaluate(() => !!window.dirty), false);
@@ -2939,7 +2925,7 @@ try {
   );
   assert.match(
     await items.evaluate(() => window.sent.at(-1)),
-    /图片测试.*一枚顶针/,
+    /图片测试.*\n\n我的要求：一枚顶针/,
   );
   if (!(await prompt.isVisible())) await press("生成或替换图片");
   const icon = at("IconPathReference.Key");
@@ -3017,7 +3003,7 @@ try {
   await page.waitForFunction(() => window.sent.length === 1);
   assert.match(
     await page.evaluate(() => window.sent[0]),
-    /character-art-design（type=npc-icon）.*人物，编号 .*CharacterIconReference.Key.*生成人物头像候选图。.*要求：戴帽子。请先展示预览，等我确认后再应用。只更新指定图片引用，保留原图和其他字段。$/,
+    /character-art-design（type=npc-icon）.*人物，编号 .*CharacterIconReference.Key.*生成人物头像候选图。\n\n我的要求：戴帽子$/,
   );
   await click("生成或替换图片");
   await click("预览人物立绘");
@@ -3026,7 +3012,7 @@ try {
   await page.waitForFunction(() => window.sent.length === 2);
   assert.match(
     await page.evaluate(() => window.sent[1]),
-    /character-art-design（type=npc）.*只展示预览，不写入模组/,
+    /character-art-design（type=npc）.*生成人物立绘预览图。\n\n我的要求：女仆全身/,
   );
   await click("预览人物立绘");
   assert.equal(load(filePath), original);

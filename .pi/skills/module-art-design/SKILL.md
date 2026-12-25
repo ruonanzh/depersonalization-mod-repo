@@ -25,7 +25,7 @@ description: 绘制、重绘、预览或更换模块封面时使用。可单独�
 
 调用 `generate_2d_asset`。保留玩家原话，固定段由工具添加。
 
-替换已有封面时，给 `size` 传入原图宽高。需要文字时明确写出内容和位置。
+需要文字时明确写出内容和位置。
 
 ~~~json
 {
@@ -39,17 +39,7 @@ description: 绘制、重绘、预览或更换模块封面时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "cover",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "cover",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把灯塔窗口的冷光调成暖黄，天空还是现在的颜色。\n仅修改窗格透出的光和相邻墙面的微弱反光。保持塔身轮廓、云层、海浪和原有标题位置。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

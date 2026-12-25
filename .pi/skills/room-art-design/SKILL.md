@@ -10,7 +10,7 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<width>x<height>` 填目标原图的像素宽高。
 - `<目标>` 从来源页控件名读取，格式为 `room/<模块目录>/<房间键>/<组件_ES3Ref>/SpriteTexture`。核对房间文件和实际引用的 `Game/SceneTemplate/<模板>.txt`。按渲染组件的 `_ES3Ref` 原字符串查 `Config.SpriteTexture`。不要转成数字或使用物件节点的编号。没有唯一匹配时停止。只处理独立静态图。跳过图集、动画和全景。仅在 `EffectSetConfig` 未启用、`Config.SpriteTexture.Key` 非空且已核实实际显示该图时提供替换控件和写回。遇到预制件覆盖或引用未确认时只展示。模板共用时先列出受影响的房间。只改本房时先核实已分开引用的模板，否则停止写入。
 
@@ -22,7 +22,7 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 
 已有记录沿用现图。需要选图时，用 `find_game_asset` 的 `kind=room` 查同视角、同用途的探索房间或物件。查看详情和可用预览时，只传 `kind="room"` 和返回的 `roomId`。按 `roomStructure` 在 `roomRecords` 中定位物件和渲染组件。检查 `Config.SpriteTexture`、`sprite._ES3Ref` 或预制件的贴图来源。取得实际键后，用 `find_game_asset({"kind":"image","keywords":["flower_shelf_1"]})` 这类查询核对贴图登记（`1021`）。不能把对象引用编号当作资源键。未核实可写字段和键时不替换。用 `preview_mod_room` 核对当前布局。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 探索房间物件贴图提示词示例
 
@@ -30,13 +30,13 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 
 调用 `generate_2d_asset`。保留玩家原话，固定段由工具添加。
 
-先看房间，再按同类物件的视角、接地面和光源选独立贴图。避开图集与特效。 用 `find_game_asset` 查询本体，核对登记和预览。下例的 `gameReference` 仅示范已选的原版资源。换成目标对应的类型和键，或已提取的同类游戏图片路径。
+按目标画幅替换示例尺寸。
 
 ~~~json
 {
   "modDir": "your_mods/<目录名>",
   "type": "room-object",
-  "gameReference": "1021:oldBlueBox",
+  "size": "40x21",
   "prompt": "旧木箱，铜锁生锈，左上方受光。"
 }
 ~~~
@@ -45,19 +45,8 @@ description: 绘制、重绘、预览或更换探索房间物件贴图时使用�
 {
   "modDir": "your_mods/<目录名>",
   "type": "room-object",
-  "gameReference": "1021:oldBlueBox",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "room-object",
-  "gameReference": "1021:oldBlueBox",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把木箱上的铜锁做旧一点，木板和箱子的位置别动。\n只在锁面增加少量暗绿锈迹，保留锁形、木纹、箱体透视、底边接地点与透明轮廓。"
+  "size": "40x21",
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

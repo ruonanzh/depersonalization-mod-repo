@@ -1,4 +1,5 @@
-import { artPrompt, recipeFor } from "./static-art.ts";
+import { fitReference } from "./mod-asset-fit.ts";
+import { artPrompt, recipeFor, type OriginalStyleReference } from "./static-art.ts";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
@@ -28,14 +29,11 @@ type AssetRequest = {
   prompt?: string;
   size?: string;
   playerReference?: string;
-  contentReference?: string;
-  editCurrent?: boolean;
   gameReference?: string;
 };
 type AssetServices = {
   extractIdle: (mod: string, modelName: string, signal?: AbortSignal) => ReturnType<typeof import("./current-idle-input.ts").currentIdleInput>;
   resolveIdleReference: (model: string, size?: string, signal?: AbortSignal) => Promise<Awaited<ReturnType<typeof import("./idle-reference.ts").prepareReference>>>;
-  resolveContent?: (mod: string, ref: OriginalStyleReference | { interlude: string }) => Promise<Buffer | undefined>;
   resolveDefaultStyle: (reference: OriginalStyleReference, signal?: AbortSignal) => Promise<string | undefined>;
   confirm: () => Promise<boolean>;
   generate: (input: AssetGenerationInput, signal?: AbortSignal) => Promise<Buffer>;
@@ -43,11 +41,6 @@ type AssetServices = {
   unfake: (command: string, input: string | Buffer, plan: AssetPlan, signal?: AbortSignal) => Promise<Buffer>;
 };
 
-type OriginalStyleReference = { type: number; key: string };
-function resourceKey(value: string) {
-  const match = /^(10\d\d):([^/\\:\r\n]+)$/.exec(value);
-  return match ? { type: Number(match[1]), key: match[2] } : undefined;
-}
 
 export { AssetGenerationError };
 
@@ -86,7 +79,7 @@ async function readReference(cwd: string, input: string, role: "player" | "game"
     if (!isAbsolute(input) && !/^~[\\/]/.test(input) &&
       (fromWorkspace === ".." || fromWorkspace.startsWith("../") || isAbsolute(fromWorkspace))) throw invalidReference(role);
     if (!(await lstat(file)).isFile()) throw invalidReference(role);
-    const { bytes } = await preparePng(file, signal);
+    const bytes = await fitReference(await preparePng(file, signal), signal);
     if (bytes.length > maxReferenceBytes) throw invalidReference(role);
     return bytes;
   } catch (error) {
@@ -155,9 +148,6 @@ export async function generateStaticAsset(
   const dir = join(parent, ".preview");
   await checkPreviewDirectory(dir);
   const recipe = recipeFor(request.type ?? "general");
-  if ((request.contentReference && (!recipe || request.playerReference)) || (request.editCurrent && !request.contentReference)) {
-    throw new AssetGenerationError("ASSET_REFERENCE_INVALID", "Select one content reference for image 2. Editing requires the current image.");
-  }
   if (request.prompt === undefined && request.type === "idleFrame" && request.modelName?.trim() &&
       [request.size, request.background, request.floating, request.grounded, request.playerReference, request.gameReference].every(v => v === undefined)) {
     const { game, first, info } = await services.extractIdle(parent, request.modelName, signal).catch(() => {
@@ -169,7 +159,7 @@ export async function generateStaticAsset(
     return { modelName: request.modelName, processing: "extracted",
       ...await deliverFrame(workspace, dir, id, picture, first, info.chromaKey, undefined, signal) };
   }
-  if ((!request.prompt?.trim() && !(recipe && request.contentReference && !request.editCurrent)) || (request.prompt?.length ?? 0) > 12_000)
+  if ((!request.prompt?.trim() && !(recipe && request.playerReference)) || (request.prompt?.length ?? 0) > 12_000)
     throw new AssetGenerationError("ASSET_PROMPT_INVALID", "Provide a nonblank image prompt of at most 12000 characters.");
   const type = request.type ?? "general";
   const { modelName, grounded, floating } = request;
@@ -185,30 +175,18 @@ export async function generateStaticAsset(
   if (request.size !== undefined && modelName) planStaticAsset(type, request.size);
   const reference = modelName ? await services.resolveIdleReference(modelName, request.size, signal) : undefined;
   signal?.throwIfAborted();
-  const content = request.contentReference ?? request.playerReference;
+  const plan = planStaticAsset(type, recipe?.size ? undefined : reference?.size ?? request.size, request.background);
   const references: Buffer[] = [];
   if (reference) {
     if (reference.bytes.length > maxReferenceBytes) throw invalidReference("game");
     references.push(Buffer.from(reference.bytes));
-  } else if (request.gameReference !== undefined) {
-    const key = resourceKey(request.gameReference);
-    references.push(key ? await readDefaultStyle(cwd, key, services, signal) : await readReference(cwd, request.gameReference, "game", signal));
-  } else if (recipe?.reference) {
-    references.push(await readDefaultStyle(cwd, recipe.reference, services, signal));
-  } else if (recipe) {
-    throw new AssetGenerationError("ASSET_REFERENCE_INVALID", "Select a readable game style reference for image 1.");
+  } else if (!recipe && request.gameReference !== undefined) {
+    references.push(await readReference(cwd, request.gameReference, "game", signal));
   }
-  if (content !== undefined) {
-    const key = content.startsWith("UI/Textures/Icon/") ? { interlude: content } : resourceKey(content);
-    const image = key ? await services.resolveContent?.(parent, key) : await readReference(cwd, content, "player", signal);
-    if (!image || image.length > maxReferenceBytes) throw invalidReference("player");
-    references.push(image);
-  }
-  const canvas = request.editCurrent ? references[1] : recipe && !recipe.size ? references[0] : undefined;
-  const dimensions = canvas && pngInfo(canvas);
-  const plan = planStaticAsset(type, reference?.size ?? request.size ??
-    (dimensions ? dimensions.width + "x" + dimensions.height : undefined), request.background);
-  const prompt = artPrompt(type, request.prompt ?? "", !!content, !!request.editCurrent);
+  if (request.playerReference !== undefined)
+    references.push(await readReference(cwd, request.playerReference, "player", signal));
+  if (recipe) references.push(await readDefaultStyle(cwd, recipe.reference, services, signal));
+  const prompt = artPrompt(type, request.prompt ?? "", !!request.playerReference);
   const command = type === "npc" || plan.factor > 1 ? await services.findUnfake() : undefined;
   if (!await services.confirm() || signal?.aborted) {
     signal?.throwIfAborted();
@@ -232,7 +210,7 @@ export async function generateStaticAsset(
   if (command) {
     let prepared: Buffer;
     try {
-      const input = type === "item" && !request.editCurrent ? frameItemForUnfake(bytes) ?? rawFile : rawFile;
+      const input = type === "item" ? frameItemForUnfake(bytes) ?? rawFile : rawFile;
       prepared = await services.unfake(command, input, plan, signal);
       if (!containsSize(pngInfo(prepared), plan.output)) throw new Error("Unexpected output dimensions.");
     } catch {

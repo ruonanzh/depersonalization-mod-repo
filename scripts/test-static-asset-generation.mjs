@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,7 +73,7 @@ test("idle reference controls the canvas and gap, with explicit ground and float
       },
       confirm: async () => true, findUnfake: async () => "unfake",
       async generate({ plan, references }) {
-        assert.deepEqual(references, [style, player]);
+        assert.deepEqual(references, [style, png(16, 16, 78)]);
         assert.deepEqual(plan.output, { width: 64, height: 64 });
         return png(960, 960, 22, [0, 0, 150, 750]);
       },
@@ -241,34 +241,34 @@ test("each preset separates the requested final canvas from the Seedream canvas"
   assert.throws(() => planStaticAsset("general", "300x5"), /ASSET_SIZE_INVALID/);
 });
 
-test("an explicit style override precedes the player subject and the request writes only previews", async t => {
+test("the player subject precedes the built-in style and the request writes only previews", async t => {
   const { root, project, preview } = await fixture(t);
-  const player = png(8, 12, 12), game = png(8, 12, 22), reduced = png(32, 24, 32);
+  const player = png(18, 22, 12), game = png(18, 22, 22), reduced = png(25, 25, 32);
   await writeFile(join(root, "player.png"), player);
   await writeFile(join(root, "game.png"), game);
   const steps = [];
   const output = await generateStaticAsset(root, entries, {
-    ...request, type: "item", background: "opaque", size: "32x24", playerReference: "player.png", gameReference: "game.png",
+    ...request, type: "item", playerReference: "player.png",
   }, {
-    async resolveDefaultStyle() { assert.fail("An explicit style image takes precedence."); },
+    async resolveDefaultStyle() { return "game.png"; },
     async findUnfake() { steps.push("unfake-ready"); return "unfake"; },
     async confirm() { steps.push("confirmed"); return true; },
     async generate({ prompt, plan, references }) {
       steps.push("sent");
-      assert.ok(prompt.startsWith(request.prompt + "\n\n取图二的主体"));
+      assert.ok(prompt.startsWith(request.prompt + "\n\n取图一的主体"));
       assert.equal(plan.background, "transparent");
-      assert.deepEqual(references, [game, player]);
+      assert.deepEqual(references, [player, game]);
       return png(plan.source.width, plan.source.height);
     },
     async unfake(_command, input, { factor, output }) {
       steps.push("scaled");
-      assert.deepEqual(pngInfo(await readFile(input)), { width: 32 * factor, height: 24 * factor });
-      assert.deepEqual(output, { width: 32, height: 24 });
+      assert.deepEqual(pngInfo(await readFile(input)), { width: 25 * factor, height: 25 * factor });
+      assert.deepEqual(output, { width: 25, height: 25 });
       return reduced;
     },
   });
   assert.deepEqual(steps, ["unfake-ready", "confirmed", "sent", "scaled"]);
-  assert.deepEqual([output.width, output.height, output.processing], [32, 24, "unfake"]);
+  assert.deepEqual([output.width, output.height, output.processing], [25, 25, "unfake"]);
   assert.match(output.rawPath, /^your_mods\/Art\/\.preview\/.+\.raw\.png$/);
   assert.match(output.previewPath, /^your_mods\/Art\/\.preview\/.+\.png$/);
   assert.deepEqual(await readFile(join(root, output.previewPath)), reduced);
@@ -303,9 +303,9 @@ test("the framing step leaves large, empty, and non-item art unchanged", async t
   const style = join(root, "style.png");
   await writeFile(style, png(25, 25));
   for (const [type, box] of [["item", [7, 8, 400, 878]], ["item", [0, 0, 0, 0]],
-    ["item", [0, 0, 975, 975]], ["magic", [100, 200, 400, 200]]]) {
+    ["item", [0, 0, 975, 975]], ["battle", [100, 200, 400, 200]]]) {
     const raw = png(975, 975, 45, box);
-    await generateStaticAsset(root, entries, { ...request, type, size: "25x25" }, {
+    await generateStaticAsset(root, entries, { ...request, type }, {
       async resolveDefaultStyle() { return style; },
       async confirm() { return true; },
       async generate() { return raw; },
@@ -319,7 +319,7 @@ test("the framing step leaves large, empty, and non-item art unchanged", async t
   }
 });
 
-test("each dedicated type sends the original as Image 1 and the player image as Image 2", async t => {
+test("each dedicated type sends the player first and the built-in style last", async t => {
   const expected = {
     item: { type: 1004, key: "icon_item_luosidao" },
     magic: { type: 1008, key: "icon_magic_kuweishu" },
@@ -336,7 +336,7 @@ test("each dedicated type sends the original as Image 1 and the player image as 
   for (const [type, defaultStyle] of Object.entries(expected)) {
     for (const playerReference of [undefined, "player.png"]) {
       let resolved = false;
-      await generateStaticAsset(root, entries, { ...request, type, size: "960x960", playerReference }, {
+      await generateStaticAsset(root, entries, { ...request, type, playerReference }, {
         async resolveDefaultStyle(reference) {
           assert.deepEqual(reference, defaultStyle);
           resolved = true;
@@ -344,13 +344,12 @@ test("each dedicated type sends the original as Image 1 and the player image as 
         },
         async confirm() { assert.equal(resolved, true); return true; },
         async generate({ plan, references }) {
-          assert.deepEqual(references, playerReference ? [original, player] : [original], type);
+          assert.deepEqual(references, playerReference ? [player, original] : [original], type);
           return png(plan.source.width, plan.source.height);
         },
-        async findUnfake() { assert.equal(type, "npc"); return "unfake"; },
+        async findUnfake() { return "unfake"; },
         async unfake(_command, _input, plan) {
-          assert.equal(type, "npc");
-          assert.equal(plan.factor, 1);
+          assert.ok(plan.factor > 1);
           return png(plan.output.width, plan.output.height);
         },
       });
@@ -358,30 +357,29 @@ test("each dedicated type sends the original as Image 1 and the player image as 
   }
 });
 
-test("portrait replacements use the requested game size and Unfake the smallest supported integer canvas", async t => {
+test("portrait generation uses its fixed size and the smallest supported integer canvas", async t => {
   const { root } = await fixture(t);
   const gameReference = join(root, "original.png");
   await writeFile(gameReference, png(694, 726));
-  for (const [size, width, height, factor] of [["694x726", 694, 726, 2], ["1600x2000", 1600, 2000, 1]]) {
-    const output = await generateStaticAsset(root, entries, { ...request, type: "npc", size, gameReference }, {
-      async resolveDefaultStyle() { assert.fail("Use the supplied reference."); },
-      async findUnfake() { return "unfake"; },
-      async confirm() { return true; },
-      async generate({ plan }) {
-        assert.deepEqual(plan.source, { width: width * factor, height: height * factor });
-        return png(plan.source.width, plan.source.height);
-      },
-      async unfake(command, input, plan) {
-        assert.equal(command, "unfake");
-        assert.equal(plan.factor, factor);
-        assert.deepEqual(pngInfo(await readFile(input)), plan.source);
-        return png(width, height);
-      },
-    });
-    assert.equal(output.processing, "unfake");
-    assert.notEqual(output.rawPath, output.previewPath);
-    assert.deepEqual(pngInfo(await readFile(join(root, output.previewPath))), { width, height });
-  }
+  const width = 336, height = 505, factor = 3;
+  const output = await generateStaticAsset(root, entries, { ...request, type: "npc" }, {
+    async resolveDefaultStyle() { return gameReference; },
+    async findUnfake() { return "unfake"; },
+    async confirm() { return true; },
+    async generate({ plan }) {
+      assert.deepEqual(plan.source, { width: width * factor, height: height * factor });
+      return png(plan.source.width, plan.source.height);
+    },
+    async unfake(command, input, plan) {
+      assert.equal(command, "unfake");
+      assert.equal(plan.factor, factor);
+      assert.deepEqual(pngInfo(await readFile(input)), plan.source);
+      return png(width, height);
+    },
+  });
+  assert.equal(output.processing, "unfake");
+  assert.notEqual(output.rawPath, output.previewPath);
+  assert.deepEqual(pngInfo(await readFile(join(root, output.previewPath))), { width, height });
 });
 
 test("a dedicated type cannot reach confirmation when its style image is unavailable", async t => {
@@ -398,10 +396,6 @@ test("a dedicated type cannot reach confirmation when its style image is unavail
       ...services, resolveDefaultStyle,
     }), /ASSET_REFERENCE_INVALID: Use a readable local game reference image/);
   }
-  await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "cover", gameReference: style }, {
-    ...services,
-    async resolveDefaultStyle() { assert.fail("An invalid explicit style must not be replaced silently."); },
-  }), /ASSET_REFERENCE_INVALID/);
 });
 
 for (const options of [{ type: "general", background: "transparent" }, { background: "opaque" }]) {
@@ -575,86 +569,52 @@ test("existing model starting frame is free and includes a companion palette", a
   await assert.rejects(generateStaticAsset(root, entries, {...options,playerReference:"player.png"},{}),/ASSET_PROMPT_INVALID/);
 });
 
-test("static art keeps the tuned two-image blocks verbatim and separates editing", async () => {
-  const { staticArt, artPrompt } = await import("../.pi/lib/static-art.ts");
-  const { createHash } = await import("node:crypto");
-  // Reference paragraph + fixed paragraph in the original SKILLs at 560cd72.
-  const original = {
-  "item": "41320a9bcb6d5f899a27bca61515046ee2125725355cfb94987b0d6d51ffb24c",
-  "buff": "bbea6df35cb8efc0e6c6fbb3546dfc80591aa7c8dd6e43b2b12597a13511f9e6",
-  "battle": "d51c35219dce0f073d35879541273cc18f95f4b0691836dc670afce1ed38d407",
-  "magic": "dca4feda4aac2efaa5ac26e9922d31d11e6bc03177fe22658ca1cef184f625a7",
-  "npc-icon": "8592f150815f00af49a34e1410d8987a8c7c33cd77f8cb8377448540aee82b3f",
-  "npc": "5886e295ec0dfd2985cfda6359bef591ceff98e2f72e06111ab1ca792a1ce151",
-  "cover": "b26ae7ea840604c273ae7338393c723248abfbe6fe0bfb5988eac980baa29d79",
-  "shop": "980efe5a75f24c100dd777b782a26a445ef4c4e7e363b64dc046d06980e26725",
-  "story-bg": "b43a02fb43cd12c9c53a4ea26aa478fdda9d9b6d09f182b8000927c7040b0620",
-  "map": "2f639b17c1b4d35e15ef0665acfa953d369a661f455f271636fc0d7791e31879",
-  "room-object": "33b22d239768ff2dcb38508a6d3d2072dbbf249f636b419345107100df1aabfa"
-};
-  for (const [type, recipe] of Object.entries(staticArt)) {
-    const prompt = artPrompt(type, "画一扇门", true, false);
-    assert.match(prompt, /^画一扇门\n\n/);
-    assert.match(prompt, /图[ 二]*[二2]/);
-    if (original[type]) assert.equal(createHash("sha256").update(prompt.slice("画一扇门\n\n".length)).digest("hex"),original[type],type);
-    const single = artPrompt(type, "夜景", false, false);
-    assert.doesNotMatch(single, /图二|图 2/);
-    assert.match(single, /图一|图 1/);
-    const edit = artPrompt(type, "灯光改成暖色", true, true);
-    assert.match(edit, /直接修改图 2.*保留.*图 1/s);
-    assert.doesNotMatch(edit, /以下为固定提示词/);
-    if(recipe.size) assert.equal(planStaticAsset(type).output.width,recipe.size.width);
+test("maps and room objects require an explicit canvas before reading images", async t => {
+  const {root} = await fixture(t);
+  for (const type of ["map","room-object"]) {
+    await assert.rejects(generateStaticAsset(root, entries, {...request,type}, {}), /ASSET_SIZE_INVALID/);
   }
 });
 
-test("current picture stays second and keeps its canvas, bad inputs stop before billing", async t => {
-  const {root,project}=await fixture(t);
-  const game=png(11,11,33), current=png(25,25,88);
-  await writeFile(join(root,"current.png"),current);
-  await writeFile(join(root,"game.png"),game);
-  const services={
-    resolveDefaultStyle:async ref=>{assert.deepEqual(ref,{type:1007,key:"buffIcon_armor"});return "game.png"},
-    findUnfake:async()=>"unfake",confirm:async()=>true,
-    generate:async({references,prompt,plan})=>{
-      assert.deepEqual(references,[game,current]);
-      assert.match(prompt,/请直接修改图 2/);
-      assert.equal(plan.output.width,25);
-      return png(plan.source.width,plan.source.height);
-    },unfake:async()=>current
-  };
-  await generateStaticAsset(root,entries,{...request,type:"buff",contentReference:"current.png",editCurrent:true},services);
-  assert.deepEqual(await readdir(project),["untouched.txt"]);
-  for(const spec of [{type:"map"},{type:"room-object"},{type:"item",editCurrent:true},{type:"item",contentReference:"current.png",playerReference:"current.png"}])
-    await assert.rejects(generateStaticAsset(root,entries,{...request,...spec},{}),/ASSET_REFERENCE_INVALID/);
-});
-
-test("game resource keys and built-in interlude art supply the actual two images", async t => {
-  const {root}=await fixture(t);
-  const game=png(24,18,34), current=png(31,26,55);
-  await writeFile(join(root,"style.png"),game);
-  for (const [type, contentReference, expected] of [
-    ["room-object","1021:lamp",{type:1021,key:"lamp"}],
-    ["interlude-cover","UI/Textures/Icon/CG_blackCar",{interlude:"UI/Textures/Icon/CG_blackCar"}],
-  ]) {
-    const services={
-      resolveDefaultStyle:async ref=>{
-        if(type==="room-object") assert.deepEqual(ref,{type:1021,key:"oldBlueBox"});
-        return "style.png";
-      },
-      resolveContent:async (dir,ref)=>{
-        assert.deepEqual(ref,expected);
-        assert.equal(dir,await realpath(join(root,modDir)));
-        return current;
-      },
-      findUnfake:async()=>"unfake",confirm:async()=>true,
-      generate:async({references,plan})=>{
-        assert.deepEqual(references,[game,current]);
-        assert.deepEqual(plan.output,{width:31,height:26});
+test("both references scale by the smallest integer with nearest pixels and unchanged alpha", async t => {
+  const {root,project} = await fixture(t);
+  for (const [width,height,factor] of [[5,8,4],[9,6,3],[11,11,2],[12,12,2],[15,25,2],[16,16,1],[25,25,1]]) {
+    const player=png(width,height,99), style=png(11,11,33);
+    await writeFile(join(root,"player.png"),player);
+    await writeFile(join(root,"game.png"),style);
+    await generateStaticAsset(root,entries,{modDir,type:"buff",playerReference:"player.png"},{
+      resolveDefaultStyle:async()=> "game.png",findUnfake:async()=>"unfake",confirm:async()=>true,
+      generate:async({references,prompt,plan})=>{
+        assert.equal(references.length,2);
+        assert.match(prompt,/取图一的主体.*图二/);
+        const [p,g]=references.map(readRgbaPng);
+        assert.deepEqual([g.width,g.height,g.rgba[0]],[22,22,33]);
+        assert.deepEqual([p.width,p.height],[width*factor,height*factor]);
+        if(factor===1)assert.deepEqual(references[0],player);
+        const orig=readRgbaPng(player);
+        for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++) {
+          const at=(Math.floor(y/factor)*width+Math.floor(x/factor))*4;
+          assert.equal(p.rgba.readUInt32LE(4*(y*p.width+x)),orig.rgba.readUInt32LE(at));
+        }
         return png(plan.source.width,plan.source.height);
-      },unfake:async()=>current
-    };
-    await generateStaticAsset(root,entries,{...request,type,contentReference,editCurrent:true,
-      gameReference:type==="room-object"?"1021:oldBlueBox":undefined},services);
+      },unfake:async()=>style
+    });
+    assert.deepEqual(await readFile(join(root,"player.png")),player);
   }
-  assert.throws(()=>planStaticAsset("map"),/ASSET_SIZE_INVALID/);
+  assert.deepEqual(await readdir(project),["untouched.txt"]);
+});
+
+test("map and room use a built-in style without inheriting its size", async t => {
+  const {root}=await fixture(t);
+  await writeFile(join(root,"style.png"),png(24,18));
+  for(const [type,key] of [["room-object","oldBlueBox"],["map","mapPanel_map_1"]]){
+    await generateStaticAsset(root,entries,{...request,type,size:"40x21"},{
+      resolveDefaultStyle:async ref=>{assert.equal(ref.key,key);return "style.png"},
+      findUnfake:async()=>"unfake",confirm:async()=>true,
+      generate:async({plan})=>{
+        assert.deepEqual(plan.output,{width:40,height:21});
+        return png(plan.source.width,plan.source.height);
+      },unfake:async()=>png(40,21)
+    });
+  }
 });

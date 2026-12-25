@@ -37,17 +37,7 @@ description: 绘制、重绘、预览或更换物品图标时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "item",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "item",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "只把钢笔笔帽上的黄铜环加宽一点，笔杆还是原来的深红色。\n沿原铜环边缘向两侧略微加宽，接续原有金属高光。保留笔尖、笔夹、磨损痕迹和钢笔倾角。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

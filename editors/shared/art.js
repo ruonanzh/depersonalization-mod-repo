@@ -281,7 +281,7 @@ const sheetArt = (() => {
           {
             size: /(?:Localization_Dialog|Segments\[\])\.SpritePath$/.test(path)
               ? "close-up"
-              : "story-bg",
+              : "interlude-bg",
             previewOnly: true,
           },
         );
@@ -894,13 +894,6 @@ const sheetArt = (() => {
     };
     return "例如：" + (examples[usage] || "保留主体轮廓，改用暖色调");
   }
-  function artReferences(mode, player, current) {
-    const original = "原引用：" + (current || "无") + "。";
-    if (mode === "edit") return original + "修改当前图片，图 2 使用当前图片。";
-    if (mode === "player")
-      return original + "图 2 使用玩家参考图：" + player + "。";
-    return original + "仅使用游戏风格图。";
-  }
   function bind(toggle, scene) {
     const address = scene
       ? "scene:" + scene._ES3Ref + (scene.field || "")
@@ -963,41 +956,7 @@ const sheetArt = (() => {
           .prepend("这里使用游戏内置图片，不能直接导入本地图片。");
     }
     if (address === "@npc") text.setAttribute("aria-label", "立绘要求");
-    const originalImage = () =>
-      scene ? scene.texture : read(doc.Data.value, refPath);
-    const reference = () => {
-      const ref = originalImage();
-      if (!ref?.Key) return typeof ref === "string" ? ref : "";
-      const rule = !scene && sheetBook.field(field);
-      const type =
-        ref.ReferenceType ||
-        (scene
-          ? scene.field
-            ? 1016
-            : 1021
-          : rule && sheetBook.target(rule, ref)?.resource);
-      return type ? type + ":" + ref.Key : ref.Key;
-    };
-    const mode = document.createElement("select");
-    mode.dataset.artMode = "";
-    mode.setAttribute("aria-label", "绘图方式");
-    mode.add(new Option("生成新图", "new"));
-    mode.add(new Option("加玩家参考图", "player"));
-    if (reference()) mode.add(new Option("修改当前图片", "edit"));
-    mode.value = state.mode || "new";
-    if (!mode.value) mode.value = "new";
-    const input = document.createElement("input");
-    input.placeholder = "粘贴玩家参考图的本地路径";
-    input.setAttribute("aria-label", "玩家参考图路径");
-    input.value = state.reference || "";
-    input.oninput = () => (state.reference = input.value);
-    text.before(mode, input);
     const hint = () => {
-      input.hidden = mode.value !== "player";
-      if (mode.value === "edit") {
-        text.placeholder = "例如：只把颜色调暖，保留其他细节";
-        return;
-      }
       text.placeholder = artExample(
         scene && !scene.field ? "物件" : spec.usage,
         doc.Data?.value ?? {},
@@ -1005,10 +964,6 @@ const sheetArt = (() => {
       );
     };
     hint();
-    mode.onchange = () => {
-      state.mode = mode.value;
-      hint();
-    };
     text.onfocus = hint;
     text.value = state.draft;
     function update(status) {
@@ -1027,11 +982,7 @@ const sheetArt = (() => {
     const b = panel.querySelector("[data-art-send]");
     b.onclick = async () => {
       if (state.pending) return;
-      if (mode.value === "player" && !input.value.trim())
-        return update("请填写玩家参考图的本地路径。");
-      if (mode.value === "edit" && !reference())
-        return update("当前图片已变，请重新选择。");
-      if (!state.draft.trim() && mode.value !== "player")
+      if (!state.draft.trim())
         return update("请先描述你想要的图片。");
       if (demo) return update("这是示例，内容未发送。");
       if (!writable) return update("当前文件只读，无法发送。");
@@ -1123,13 +1074,9 @@ const sheetArt = (() => {
         target +
         "生成" +
         usage +
-        "候选图。" +
-        artReferences(mode.value, input.value.trim(), reference()) +
-        "要求：" +
-        state.draft.trim() +
-        (spec.previewOnly
-          ? "。只展示预览，不写入模组。"
-          : "。请先展示预览，等我确认后再应用。只更新指定图片引用，保留原图和其他字段。");
+        (spec.previewOnly ? "预览图。" : "候选图。") +
+        "\n\n我的要求：" +
+        state.draft.trim();
       state.pending = true;
       update("正在发送…");
       try {

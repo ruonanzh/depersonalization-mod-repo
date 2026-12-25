@@ -55,6 +55,12 @@ async function fit(input: Prepared, {width, height}: {width:number; height:numbe
 
   const w = Math.max(1, Math.round(input.width / ratio));
   const h = Math.max(1, Math.round(input.height / ratio));
+  const rgba = nearest(source, width, height, w, h);
+  const bytes = writeRgbaPng({ width, height, rgba });
+  return { ...input, bytes, width, height, originalSize, resized, hasTransparency: transparent(rgba) };
+}
+
+function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, height: number, w = width, h = height) {
   const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
   const rgba = Buffer.alloc(width * height * 4);
   // Sample pixel centers like static-item-framing, without trimming the original margins.
@@ -66,6 +72,15 @@ async function fit(input: Prepared, {width, height}: {width:number; height:numbe
       rgba.writeUInt32BE(pixel, ((top + y) * width + left + x) * 4);
     }
   }
-  const bytes = writeRgbaPng({ width, height, rgba });
-  return { ...input, bytes, width, height, originalSize, resized, hasTransparency: transparent(rgba) };
+  return rgba;
+}
+
+// Keep the input pixel grid intact. This does not change the output canvas.
+export async function fitReference(input: Prepared, signal?: AbortSignal) {
+  const factor = Math.ceil(16 / Math.min(input.width, input.height));
+  if (factor <= 1) return input.bytes;
+  const width = input.width * factor, height = input.height * factor;
+  if (width * height * 4 + height > imageLimit * 4) throw conversionFailed();
+  const source = await decode(input, 1, signal);
+  return writeRgbaPng({ width, height, rgba: nearest(source, width, height) });
 }

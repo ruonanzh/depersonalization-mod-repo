@@ -30,13 +30,14 @@ function checkExamples(art) {
   for (const args of examples) {
     const recipe = staticArt[args.type];
     assert.ok(recipe && args.modDir, args.type);
-    assert.ok(recipe.reference || args.gameReference);
-    assert.ok(!args.editCurrent || args.contentReference);
-    assert.ok(args.contentReference || args.prompt);
+    assert.ok(recipe.reference);
+    assert.equal(!!args.size,!recipe.size);
+    assert.doesNotMatch(guide,/contentReference|editCurrent|gameReference|style_reference_path|重绘时先核实参考图|修改当前图片/);
+    if (recipe.size) assert.doesNotMatch(guide, /<width>x<height>/);
+    assert.ok(args.playerReference || args.prompt);
     assert.ok(!args.prompt?.includes("以下为固定提示词"));
-    const actual = artPrompt(args.type, args.prompt ?? "", !!args.contentReference, args.editCurrent);
-    if (!args.editCurrent) assert.ok(actual.endsWith(recipe.fixed));
-    else assert.match(actual, /修改图 2/);
+    const actual = artPrompt(args.type, args.prompt ?? "", !!args.playerReference);
+    assert.ok(actual.endsWith(args.playerReference ? recipe.fixed.replaceAll("图一","图二").replaceAll("图 1","图 2") : recipe.fixed));
   }
   return examples;
 }
@@ -48,6 +49,7 @@ test("all static art types route to a skill with a working example", () => {
       assert.ok(examples.some(a=>a.type===type),type);
   }
   const guide=read("skills/static-art.md");
+  assert.match(guide,/Image 1.*Image 0/);
   assert.match(guide,/确认后.*只更新指定引用/);
 });
 
@@ -108,7 +110,7 @@ for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-
 }
 
 test("2D tools label only optional parameters as Optional", () => {
-  for (const tool of ["generate-2d-asset", "generate-2d-animation", "apply-2d-animation"]) {
+  for (const tool of ["generate-2d-animation", "apply-2d-animation"]) {
     const schema = read("extensions/" + tool + ".ts").split("parameters: Type.Object({")[1].split("async execute")[0];
     const fields = schema.split(/\n(?=\s*\w+: Type\.)/).slice(1);
     assert.ok(fields.length > 0, tool);
@@ -149,7 +151,7 @@ test("generation guidance delegates business rules to page commands and art skil
   assert.match(schema, /Bound mod directory/);
   assert.match(schema, /WIDTHxHEIGHT/);
   assert.match(skill("mod-creator"), /通用静态图保留玩家原话.*transparent.*opaque/);
-  assert.match(skill("module-art-design"), /替换已有封面时.*原图宽高/);
+  assert.doesNotMatch(skill("module-art-design"), /传入原图宽高/);
   for (const topic of ["character", ...Object.keys(types)]) assert.match(skill(topic + "-art-design"), /generate_2d_asset/);
 });
 

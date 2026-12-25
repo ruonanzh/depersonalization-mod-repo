@@ -95,18 +95,6 @@ description: 为静态图片 Editor 生成或修改神话条目、投影、法�
 {
   "modDir": "your_mods/<目录名>",
   "type": "myth-entry",
-  "contentReference": "<玩家图片路径>"
-}
-~~~
-
-## 修改当前图片
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "myth-entry",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "只把瞳孔改成金色，海藻和竖图构图不变。"
+  "playerReference": "<玩家图片路径>"
 }
 ~~~

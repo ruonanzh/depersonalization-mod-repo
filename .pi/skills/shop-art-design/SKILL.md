@@ -10,7 +10,7 @@ description: 绘制、重绘、预览或更换商店插画时使用。可单独�
 调用 `generate_2d_asset` 前替换示例中的占位符。
 
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
-- `<player_reference_path>` 填玩家参考图路径。`<style_reference_path>` 填已核实的原版参考图路径。使用工作区相对路径或本机绝对路径。
+- `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<目标>` 从来源页控件名读取，格式为 `shop/<模块目录>/<商店键>/RoleImgReference`。旧页的 `shop.<商店键>.RoleImgReference` 须从来源页唯一确定模块和商店。核对 `Module.value.Shop[]` 中与 `ShopKey` 匹配的 `RoleImgReference`。
 
 ## 确定用途
@@ -21,7 +21,7 @@ description: 绘制、重绘、预览或更换商店插画时使用。可单独�
 
 已有记录沿用现图。需要选图时，查用途和构图相近的原版商店。按 `ShopKey` 从 `Module.value.Shop[]` 读取 `RoleImgReference`。例如对照 `MOWUGUIYIZHE/ModuleForm.txt`，用 `find_game_asset({"kind":"image","keywords":["zhahuodian_role_1"]})` 查插画登记（`1019`）。
 
-先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览，重绘时先核实参考图文件的内容和尺寸。取不到时说明缺项。
+先查原版，缺图时查随包工程。复用前核对 `ReferenceType`、`Key`、目标字段和工程内同键登记。`fileAvailable=false` 只表示未找到独立文件。关键词搜索只返回文字。展示时用可读取的图片或预览。取不到时说明缺项。
 
 ## 商店插画提示词示例
 
@@ -41,17 +41,7 @@ description: 绘制、重绘、预览或更换商店插画时使用。可单独�
 {
   "modDir": "your_mods/<目录名>",
   "type": "shop",
-  "contentReference": "<player_reference_path>"
-}
-~~~
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "shop",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "把柜台上那只怀表的表盖改成黄铜色。\n只改表盖的材质和反光，表链、柜台纹理、店主姿势与室内照明保持原样。"
+  "playerReference": "<player_reference_path>"
 }
 ~~~
 

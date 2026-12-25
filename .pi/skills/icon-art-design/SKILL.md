@@ -83,18 +83,6 @@ description: 为静态图片 Editor 生成或修改状态、技能、行动、�
 {
   "modDir": "your_mods/<目录名>",
   "type": "buff",
-  "contentReference": "<玩家图片路径>"
-}
-~~~
-
-## 修改当前图片
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "buff",
-  "contentReference": "<当前图片路径>",
-  "editCurrent": true,
-  "prompt": "只把冰晶中央提亮，保留轮廓。"
+  "playerReference": "<玩家图片路径>"
 }
 ~~~

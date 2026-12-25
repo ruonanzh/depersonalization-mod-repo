@@ -265,12 +265,24 @@ export function profileBook(id, explore = {}) {
     for (const [p, n, h] of rows) add(p, n, h, kind);
   }
   function point(p, n, z = false) {
+    const size = /大小|缩放/.test(n);
+    const directions = size
+      ? {
+          x: "调整宽度，高度不变。",
+          y: "调整高度，宽度不变。",
+          z: "控制前后方向的缩放。只改宽高时保留原值。",
+        }
+      : {
+          x: "左右移动，上下位置不变。",
+          y: "上下移动，左右位置不变。",
+          z: "调整前后位置。只在平面内移动时保留原值。",
+        };
     block(p, n, "调整" + n + "，数值以原文件的坐标为准。");
     for (const axis of z ? ["x", "y", "z"] : ["x", "y"])
       add(
         p + "." + axis,
         { x: "横向", y: "纵向", z: "深度" }[axis],
-        "修改" + n + "的一个方向。",
+        directions[axis],
         "decimal",
       );
   }

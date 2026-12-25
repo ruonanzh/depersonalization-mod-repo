@@ -426,6 +426,9 @@ dd {
 .chapter {
   container: chapter / inline-size;
 }
+.chapter [data-path][hidden] {
+  display: none !important;
+}
 /* Keep preview, title and actions together when the picker moves below them. */
 .chapter [data-path]:has(> .field + .art) {
   display: grid;

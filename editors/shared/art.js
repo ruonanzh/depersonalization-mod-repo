@@ -470,8 +470,12 @@ const sheetArt = (() => {
   }
   function updateManual(box, rules, owner, value) {
     const field = box.closest("[data-path]");
-    if (!field || field.dataset.artValue === String(value)) return;
-    field.dataset.artValue = String(value);
+    if (!field) return;
+    const rule = rules.field(field.dataset.path);
+    const key =
+      (rule ? (rules.target(rule, owner)?.kind ?? "") : "") + ":" + value;
+    if (field.dataset.artValue === key) return;
+    field.dataset.artValue = key;
     const old = field.querySelector(":scope > .art");
     if (old) {
       const img = old.querySelector(".thumbnail");
@@ -483,7 +487,13 @@ const sheetArt = (() => {
       "beforeend",
       slot(field.dataset.path, rules, owner, value),
     );
-    observe(field.querySelector(":scope > .art .thumbnail"));
+    mountFields(field);
+  }
+  function mountFields(root, scene) {
+    for (const el of root.querySelectorAll(".thumbnail[data-image]"))
+      observe(el);
+    for (const toggle of root.querySelectorAll("[data-art-toggle]"))
+      bind(toggle, scene);
   }
   function mount(main, scene) {
     observer?.disconnect();
@@ -497,10 +507,7 @@ const sheetArt = (() => {
       },
       { rootMargin: "160px" },
     );
-    for (const el of main.querySelectorAll(".thumbnail[data-image]"))
-      observe(el);
-    for (const toggle of main.querySelectorAll("[data-art-toggle]"))
-      bind(toggle, scene);
+    mountFields(main, scene);
     for (const [key, state] of states)
       if (!main.contains(state.panel)) states.delete(key);
   }
@@ -852,6 +859,7 @@ const sheetArt = (() => {
     choice,
     missing,
     updateManual,
+    mountFields,
     preload,
     local,
     readPng,

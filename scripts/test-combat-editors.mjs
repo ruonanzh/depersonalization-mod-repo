@@ -2,6 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.mjs";
 import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+test("shared effects explain multipliers and what the referenced record does", () => {
+  const event = profileBook("battle_random_event");
+  assert.match(event.field("EventEffects[].Percent").help, /上限.*向上取整/);
+  assert.match(
+    event.fields.find((r) => r.short.endsWith(".RoleAttr.Ratio")).help,
+    /1\.1.*向下取整/,
+  );
+  assert.match(profileBook("magic").field("IsCritical").help, /生命上限.*1/);
+  for (const id of ["buff", "trait", "career", "battle_skill", "magic"]) {
+    const { fields } = profileBook(id);
+    const ratios = fields.filter((r) => r.short.endsWith(".RoleAttr.Ratio"));
+    if (id === "buff") assert.ok(ratios.length);
+    for (const r of ratios) assert.match(r.help, /1\.1.*10%/);
+    for (const r of fields)
+      assert.doesNotMatch(
+        r.help,
+        /选择这条配置使用的|选择这条效果可以使用的对象/,
+      );
+  }
+});
 const make = (id, path, key) =>
   profileBook(id).newEntry(path, key, {
     owner: {},

@@ -34,7 +34,9 @@ export function diceConditions({ list, add, choice, explore }, p) {
     choice(
       p + "[]." + key,
       name,
-      "指定要匹配的" + name + "。",
+      key === "CheckResult"
+        ? "例如选“成功”时要匹配成功的检定。选“无”时只看检定项目，不限制结果。"
+        : "选择哪项" + name + "的检定可以触发这条规则。选“无”可跳过这一类。",
       "dice" + key,
       values,
     );
@@ -63,7 +65,12 @@ export function attributeChanges({ list, add, block, choice, explore }, p) {
       },
     };
   });
-  add(p + "[].IsTrackSource", "跟踪来源", "记录这次属性变化的来源。", "toggle");
+  add(
+    p + "[].IsTrackSource",
+    "跟踪来源",
+    "需要区分不同来源的加成时开启。关闭后，游戏会忽略这次变化的来源。",
+    "toggle",
+  );
   for (const [k, n, opts] of [
     ["RoleAttr", "基础属性", heroAttrs],
     ["RoleExAttr", "额外属性", extraAttrs],
@@ -86,10 +93,31 @@ export function attributeChanges({ list, add, block, choice, explore }, p) {
   ]) {
     const path = p + "[]." + k;
     block(path, n, "设置" + n + "的变化。");
-    choice(path + ".Type", n + "名称", "选择要修改的项目。", k, opts);
-    add(path + ".Value", "变化量", "例如填 -5 表示减少 5。", "text");
-    add(path + ".IsRatio", "按比例调整", "开启时用比例调整。", "toggle");
-    add(path + ".Ratio", "调整比例", "按比例调整时使用的值。", "decimal");
+    choice(
+      path + ".Type",
+      n + "名称",
+      "选择受影响角色的哪一项" + n + "要改变。选“无”时跳过这一项。",
+      k,
+      opts,
+    );
+    add(
+      path + ".Value",
+      "变化量",
+      "关闭“按比例调整”时生效。填 5 增加 5 点，填 -5 减少 5 点。",
+      "text",
+    );
+    add(
+      path + ".IsRatio",
+      "按比例调整",
+      "开启后按当前数值和下方比例计算变化量。关闭后直接使用上方的变化量。",
+      "toggle",
+    );
+    add(
+      path + ".Ratio",
+      "调整比例",
+      "填 1.1 增加约 10%，填 0.9 减少约 10%，填 1 不变。游戏会把变化量向下取整。",
+      "decimal",
+    );
   }
 }
 const actionTemplates = {
@@ -396,8 +424,8 @@ export function typedEntries(list, p, n, templates, check = false) {
     p,
     n,
     check
-      ? "选择要检查的条件再添加。已有条件可调整顺序。"
-      : "选择要添加的效果。游戏按列表顺序执行。",
+      ? "在这里决定什么时候可以触发。先选择条件类型，再点添加，填好要检查的内容。"
+      : "在这里决定触发后发生什么。游戏从上到下执行，可以用上移、下移改变顺序。",
     "",
     (key, v) => {
       const template =
@@ -443,7 +471,7 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     add(
       root + "SatisfyAny",
       "满足任意条件",
-      "开启时满足一项就走成功分支。",
+      "开启后只要一项符合就执行“满足时执行”。关闭后需要全部符合，否则执行“不满足时执行”。",
       "toggle",
     );
     registerEffectList(
@@ -562,18 +590,26 @@ export function registerEffectList(ui, p, n, family, nested = false) {
       );
     }
     if (family === "careerAction") {
-      flag("IsAddRecord", "添加角色记录", "关闭时移除对应记录。");
+      flag(
+        "IsAddRecord",
+        "添加角色记录",
+        "开启后把次数和数值累加到同名记录中。关闭后会删除整条记录。",
+      );
       add(
         root + "Key",
         "记录名称",
         "使用与其他条件匹配的名称。",
         "text",
       ).variant = "MOD.Career_RoleRecordOption";
-      num("Count", "记录次数", "写入角色记录的次数。");
+      num(
+        "Count",
+        "记录次数",
+        "每次触发要增加的次数。例如原来是 2 次，填 1 后变成 3 次。",
+      );
       add(
         root + "Value",
         "记录数值",
-        "写入角色记录的数值。",
+        "每次触发要累加的数值。它和次数分开记录，例如一次任务可以增加 10 点积分。",
         "decimal",
       ).variant = "MOD.Career_RoleRecordOption";
     }
@@ -622,7 +658,11 @@ export function registerEffectList(ui, p, n, family, nested = false) {
         "正数增加，负数减少。",
         "text",
       );
-      flag("ChangeToSpecLayer", "直接设置层数", "开启后使用指定层数。");
+      flag(
+        "ChangeToSpecLayer",
+        "直接设置层数",
+        "开启后填写最终层数，关闭后填写要增加或减少的层数。",
+      );
       num("SpecLayer", "指定层数", "把层数设为这个数值。");
       flag("AddProcessItem", "获得加工产物", "只在加工成功的事件中使用。");
       block(
@@ -650,7 +690,12 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     if (family === "mythAction") {
       refs(root + "ItemList", "物品列表", "选择获得的物品。", "item");
       refs(root + "BuffList", "状态列表", "选择获得的状态。", "buff");
-      refs(root + "MagicPool", "法术池", "选择法术来源。", "magic");
+      refs(
+        root + "MagicPool",
+        "法术池",
+        "列出角色可能学会的法术。触发时游戏从列表中抽取一个。",
+        "magic",
+      );
     }
   }
   if (["careerCheck", "exploreCheck", "exploreAction"].includes(family))
@@ -716,6 +761,27 @@ export function registerEffectList(ui, p, n, family, nested = false) {
       "CharacterId",
     ],
   }[family];
+  const uses = {
+    BuffId: "选择要处理的状态。增减状态时，再用修改方式和层数指定如何改变它。",
+    BattleSkillId: "选择这条效果涉及的我方招式。敌人的招式请在敌方战技中选。",
+    MonsterSkillId:
+      "从敌方战技中选择要用的招式。要改变伤害或目标，请打开对应的战技。",
+    MagicSkillId: "选择这条效果使用的法术。要改变法术本身，请打开对应的法术。",
+    ItemId: "选择这条效果涉及的物品。增减物品时，获得还是扣除由当前效果决定。",
+    TraitId: "选择要改变的特质。要修改特质本身的效果，请打开对应的特质。",
+    CharacterId: "选择这条效果指定的人物。同名人物可以按编号区分。",
+    ItemIds:
+      "逐项列出要获得或移除的物品。使用固定列表时，游戏会依次处理每一项。",
+    RandomItemIds:
+      "把可以抽中的物品放在这里。开启随机抽取后，游戏从这个列表中选取物品。",
+    CharacterIds: "列出可以被召唤或标记的人物。具体用途取决于当前效果。",
+  };
+  const usage = (key, label) =>
+    check
+      ? "选择要检查的" +
+        label +
+        "。这里只判断条件是否满足，实际变化由后续效果决定。"
+      : uses[key];
   for (const [k, label, target] of [
     ["BuffId", "关联状态", "buff"],
     ["BattleSkillId", "角色战技", "battle"],
@@ -726,19 +792,13 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     ["CharacterId", "角色", "person"],
   ])
     if (common.includes(k))
-      ref(
-        root + k,
-        label,
-        "选择这条配置使用的" + label + "。",
-        target,
-      ).zeroUnset = true;
+      ref(root + k, label, usage(k, label), target).zeroUnset = true;
   for (const [k, label, target] of [
     ["ItemIds", "道具列表", "item"],
     ["RandomItemIds", "随机物品池", "item"],
     ["CharacterIds", "人物列表", "person"],
   ])
-    if (common.includes(k))
-      refs(root + k, label, "选择这条效果可以使用的对象。", target);
+    if (common.includes(k)) refs(root + k, label, usage(k, label), target);
   numbers(
     [
       ["RandomCount", "抽取数量", "从物品池抽取的数量。"],
@@ -754,7 +814,9 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     add(
       root + "AddByRandomPool",
       "随机抽取",
-      "开启时从随机物品池中抽取。",
+      family === "careerAction"
+        ? "开启后按抽取数量从物品池随机选择，可能重复。关闭后使用固定道具列表。"
+        : "开启后从物品池随机选一件，关闭后使用固定道具列表。",
       "toggle",
     );
 }

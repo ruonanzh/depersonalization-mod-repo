@@ -28,6 +28,13 @@ const filePath = path.join(mod, game, "Charator/900301.txt");
 const target = path.join(mod, game, "MonsterBattleSkill/73701.txt");
 const load = (p) => readFileSync(p, "utf8");
 const shims = {};
+async function keptControl(control, change) {
+  const handle = await control.elementHandle();
+  await handle.evaluate((el) => el.focus());
+  await change();
+  assert.ok(await handle.evaluate((el) => el.isConnected), String(control));
+  await handle.dispose();
+}
 async function bundle(contents, platform) {
   const out = await build({
     absWorkingDir: pi,
@@ -1319,7 +1326,7 @@ try {
       await page.mouse.move(p.x + p.width / 2 + 24, p.y + p.height / 2 + 8, {
         steps: 4,
       });
-      await page.mouse.up();
+      await keptControl(clip.locator("svg"), () => page.mouse.up());
       await f.locator("#code").click();
       const updated = JSON.parse(await f.locator("#source").inputValue()).Data
         .value;
@@ -2035,7 +2042,11 @@ try {
       await time.press("Tab");
       assert.equal(await time.inputValue(), "0.083");
       await time.fill("0.125");
-      await time.press("Tab");
+      await keptControl(time, () => time.press("Tab"));
+      const loop = clip.locator("#clipLoop");
+      await keptControl(loop, () => loop.click());
+      await keptControl(loop, () => loop.click());
+      assert.equal(await time.inputValue(), "0.125");
       await clip.getByText("复制帧", { exact: true }).click();
       assert.equal(await clip.locator("[data-frame]").count(), 3);
       await clip.getByText("删除帧", { exact: true }).click();
@@ -2049,7 +2060,7 @@ try {
       await clip.getByText("删除帧", { exact: true }).click();
       const rate = clip.getByLabel("全部动作倍速");
       await rate.fill("2");
-      await rate.press("Tab");
+      await keptControl(rate, () => rate.press("Tab"));
       assert.equal(await time.inputValue(), "0.0625");
       await rate.fill("1");
       await rate.press("Tab");
@@ -2422,8 +2433,10 @@ try {
     const at = (p) => f.locator('[data-path="' + p + '"]').first();
     const input = at(field).locator("input,textarea").first(),
       value = id === "common_shop" ? "321" : "新" + title;
-    if (id === "battle_random_event")
+    if (id === "battle_random_event") {
+      assert.match(await at("Desc").innerText(), /玩家.*影响/);
       await f.getByText("设置事件描述", { exact: true }).click();
+    }
     await input.waitFor();
     assert.ok((await f.locator("#profile").innerText()).includes(title));
     if (id === "chat_param")
@@ -2507,9 +2520,10 @@ try {
         .locator("select")
         .selectOption("906001");
       const toggle = at("EventEffects[].UseRandomPool").locator("input");
-      await toggle.check();
-      assert.equal(await at("EventEffects[].ItemId").count(), 0);
-      await toggle.uncheck();
+      await keptControl(toggle, () => toggle.check());
+      assert.ok(await at("EventEffects[].ItemId").isHidden());
+      await keptControl(toggle, () => toggle.uncheck());
+      assert.ok(await at("EventEffects[].ItemId").isVisible());
       assert.equal(
         await at("EventEffects[].ItemId").locator("select").inputValue(),
         "906001",
@@ -2630,9 +2644,11 @@ try {
   await simpleForm(frame);
   await previewIn(at("IconPathReference.Key"));
   assert.deepEqual(await items.evaluate(() => window.previews ?? []), []);
-  await at("IconPathReference.Key")
-    .locator("select")
-    .selectOption("icon_item_yusan");
+  const iconSelect = at("IconPathReference.Key").locator("select");
+  await keptControl(price, () =>
+    keptControl(iconSelect, () => iconSelect.selectOption("icon_item_yusan")),
+  );
+  assert.ok(await iconSelect.evaluate((el) => el === document.activeElement));
   await previewIn(at("IconPathReference.Key"));
   assert.deepEqual(
     await items.evaluate(() => JSON.parse(window.previews[0].reference)),
@@ -3032,7 +3048,7 @@ try {
     await field("BaseWeapon").locator("select").inputValue(),
     String(itemEffectiveId(item)),
   );
-  await op("BaseWeapon", "恢复原值");
+  await keptControl(filter, () => op("BaseWeapon", "恢复原值"));
   assert.equal(await field("BaseWeapon").locator("select").inputValue(), "100");
   await click("资料与外观");
   await add("CharacterNamePool");
@@ -3069,9 +3085,10 @@ try {
   await actionId.locator("input[type=search]").fill("73701");
   await actionId.locator("input[type=search]").press("Escape");
   assert.equal(await actionId.locator("select").inputValue(), "skill:73701");
-  await field("AI.CommonActions[].PreferData.Type")
-    .locator("select")
-    .selectOption("5");
+  const preference = field("AI.CommonActions[].PreferData.Type").locator(
+    "select",
+  );
+  await keptControl(preference, () => preference.selectOption("5"));
   await op("AI.CommonActions[].PreferData.Type", "恢复原值");
   assert.equal(
     await field("AI.CommonActions[].PreferData.Type")

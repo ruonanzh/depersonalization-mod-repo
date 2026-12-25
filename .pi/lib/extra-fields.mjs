@@ -385,7 +385,11 @@ export function extraFields(id, ui) {
     ]);
     ref(p + "BuffId", "关联状态", "选择要改变的状态。", "buff");
     flag(p + "IgnoreCannotAdd", "跳过无法添加的目标", "不为这些角色添加状态。");
-    flag(p + "UseRandomPool", "随机抽取", "开启后从道具池中抽取。");
+    flag(
+      p + "UseRandomPool",
+      "随机抽取",
+      "开启后从道具池抽取，关闭后只处理指定的那件道具。",
+    );
     refs(p + "ItemPool", "道具池", "可以抽到的物品。", "item");
     ref(p + "ItemId", "道具", "不随机抽取时使用的物品。", "item");
     num(p + "ChangeCount", "数量", "要增减的物品数量。");
@@ -395,15 +399,31 @@ export function extraFields(id, ui) {
       "战斗结束时移除",
       "只在本次战斗中保留这件物品。",
     );
-    flag(p + "ChangeByValue", "按数值改变", "使用下方的属性变化列表。");
-    flag(p + "ChangeByPercent", "按比例改变", "按指定比例改变属性。");
+    flag(
+      p + "ChangeByValue",
+      "按数值改变",
+      "开启后可以逐项设置属性变化。想按上限计算时，请先关闭这一项。",
+    );
+    flag(
+      p + "ChangeByPercent",
+      "按比例改变",
+      "按上限计算变化量。请只选一项，游戏优先使用基础属性，其次是额外属性，最后是技能。",
+    );
     attributeChanges(ui, p + "Datas");
     select(p + "Attribute", "基础属性", "选择要改变的属性。", heroAttrs);
     select(p + "ExtraAttribute", "额外属性", "选择生命等数值。", extraAttrs);
     select(p + "Skill", "技能", "选择要改变的技能。", skills);
-    dec(p + "Percent", "变化比例", "例如 0.2 表示上限的 20%。");
+    dec(
+      p + "Percent",
+      "变化比例",
+      "填 0.2 增加上限的 20%，填 -0.2 减少上限的 20%。变化量向上取整。",
+    );
     block(p + "Damage", "伤害", "设置这次伤害的类型和数值。");
-    dice(p + "Damage.Value", "伤害值", "可填数字或骰式。");
+    dice(
+      p + "Damage.Value",
+      "伤害值",
+      "填 5 表示固定 5 点，填 1D6 表示随机掷出 1 到 6 点。",
+    );
     select(p + "Damage.DamageType", "伤害类型", "选择造成哪种伤害。", [
       "普通",
       "爆炸",
@@ -467,7 +487,7 @@ export function extraFields(id, ui) {
     select(
       p + "CompareType",
       "比较方式",
-      "将角色数值和目标值比较。",
+      "决定角色的数值要达到什么要求。例如选“不低于”时，刚好等于目标值也能通过。",
       comparison,
     );
     select(p + "CheckType", "检查对象", "选择要检查的属性或技能。", {
@@ -478,17 +498,23 @@ export function extraFields(id, ui) {
     select(p + "SkillType", "技能", "选择要检查的技能。", skills);
     select(p + "HeroAttr", "基础属性", "选择要检查的基础属性。", heroAttrs);
     select(p + "Extra", "额外属性", "选择生命等数值。", extraAttrs);
-    num(p + "CheckValue", "目标值", "这次检查用来比较的数字。");
+    num(
+      p + "CheckValue",
+      "目标值",
+      "例如要让力量至少为 50 的角色通过，请选力量和“不低于”，这里填 50。",
+    );
     select(p + "State", "生命状态", "角色当前的身体状况。", [
       "无",
       "健康",
       "重伤",
       "倒下",
     ]);
-    select(p + "Type", "状态要求", "决定角色是否必须处于该状态。", [
-      "处于",
-      "不处于",
-    ]);
+    select(
+      p + "Type",
+      "状态要求",
+      "例如上方选“重伤”，这里选“不处于”，就只有没有重伤的角色能通过。",
+      ["处于", "不处于"],
+    );
     if (story) {
       select(p + "type", "记录要求", "是否已经记下这件事。", [
         "存在",

@@ -159,7 +159,6 @@ function characterOptions(characterBook) {
           parent.FixedOrderAction = el.value === "fixed";
           parent.RandomAction = el.value === "random";
           sync();
-          render();
         });
         control =
           '<select aria-label="行动模式" data-field="' +

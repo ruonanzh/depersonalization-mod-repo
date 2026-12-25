@@ -111,7 +111,6 @@ function listPage(a, path) {
 }
 let category;
 function customProject({ v, r, path, parent, edit }) {
-  if (path === "Nodes[].TarUIPos" && !parent.UseCustomPoint) return "";
   if (path === "Nodes[].destination")
     return (
       "<p>目的房间 · " +
@@ -178,10 +177,11 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   page: listPage,
   entryLabel,
   custom: customProject,
-  follow(r, v) {
+  follow(r, current) {
     if (r.lookup !== "paragraph") return "";
     return btn("前往目标段落", () => {
       if (showInvalidRow()) return;
+      const v = current();
       const all = doc.Data.value.Config.All;
       const offset = all.findIndex((x) => x.ChooseKey === v);
       if (offset < 0 || all.some((x, i) => i !== offset && x.ChooseKey === v))
@@ -194,6 +194,7 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
     });
   },
   hidden(path, parent, key) {
+    if (path === "Nodes[].TarUIPos") return !parent.UseCustomPoint;
     if (sheetSnapshot.id === "common_shop")
       return key === "RoleImgReference" && parent.IsUseSceneRole;
     if (sheetSnapshot.id === "chat_param")
@@ -387,10 +388,8 @@ const clipRules = {
       legacy = role && a.IsUseOldMode;
     const frames = Array.isArray(a[listKey]) && !legacy ? a[listKey] : [],
       n = frames.length;
-    const speed = v.AnimSpeed ?? 1,
-      reverse = speed < 0;
-    const duration = (f) => clipRules.seconds(f?.ShowCount, speed);
-    const total = frames.reduce((sum, f) => sum + duration(f), 0);
+    const speed = () => v.AnimSpeed ?? 1;
+    const duration = (f) => clipRules.seconds(f?.ShowCount, speed());
     pos = Math.min(Math.max(0, pos), Math.max(n - 1, 0));
     const group = role ? clipRules.group(v, title) : v,
       owner = defaults ? v : group;
@@ -409,7 +408,7 @@ const clipRules = {
       })
       .join("");
     box.innerHTML = `<div class="clipbar"><strong>${role ? "角色动作" : "动态特效"}</strong>
-    <select aria-label="选择动作">${names}</select><small>${n} 帧 · ${speed ? Number(total.toFixed(4)) + " 秒" : "速度为零"}</small><label>全部动作倍速<input id="clipSpeed" type="number" step="any" value="${esc(speed)}" ${edit}></label>
+    <select aria-label="选择动作">${names}</select><small id="clipDuration"></small><label>全部动作倍速<input id="clipSpeed" type="number" step="any" value="${esc(speed())}" ${edit}></label>
     ${check("clipLoop", "循环播放", a.IsLoop)}</div>
     <div class="clipwork"><div class="clipstage"><svg viewBox="0 0 540 310" aria-label="动画画布"></svg>
     <div class="clipbar"><button id="clipPrev" aria-label="上一帧">◀</button><button id="clipPlay">播放</button><button id="clipNext" aria-label="下一帧">▶</button>
@@ -441,13 +440,13 @@ const clipRules = {
     rate.onchange = () => {
       const next = rate.valueAsNumber;
       if (!Number.isFinite(next)) {
-        rate.value = speed;
+        rate.value = speed();
         say("请填写播放倍速，已恢复原值。");
         return;
       }
-      commit(() => {
+      changeValues(() => {
         v.AnimSpeed = next;
-        delete rowsFor(v).AnimSpeed;
+        rowsFor(v).AnimSpeed?.refresh();
       });
     };
     const stage = (delta) =>
@@ -474,17 +473,35 @@ const clipRules = {
       pause();
       images.disconnect();
     };
-    function commit(fn) {
+    function changeValues(fn) {
+      commit(fn, false);
+    }
+    function commit(fn, structural = true) {
       pause();
       if (!writable || showInvalidRow()) return;
       editing = true;
       try {
         fn();
         sync();
-        render();
+        if (structural) render();
+        else {
+          timing();
+          show(pos);
+        }
       } finally {
         editing = false;
       }
+    }
+    function timing() {
+      const total = frames.reduce((sum, f) => sum + duration(f), 0);
+      q("#clipDuration").textContent =
+        n +
+        " 帧 · " +
+        (speed() ? Number(total.toFixed(4)) + " 秒" : "速度为零");
+      buttons.forEach((button, i) => {
+        button.lastElementChild.textContent =
+          (duration(frames[i]) ?? "—") + " 秒";
+      });
     }
     function show(i) {
       pos = n ? (i + n) % n : 0;
@@ -498,8 +515,8 @@ const clipRules = {
         rail.scrollLeft = b.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2;
       q("#clipIndex").textContent = n ? pos + 1 + " / " + n : "暂无帧";
       time.value = n ? (duration(frames[pos]) ?? "") : "";
-      time.disabled = q("#clipAll").disabled = !!edit || !n || !speed;
-      q("#clipPlay").disabled = !n || !speed;
+      time.disabled = q("#clipAll").disabled = !!edit || !n || !speed();
+      q("#clipPlay").disabled = !n || !speed();
       q("#clipPrev").disabled = q("#clipNext").disabled = n < 2;
       if (!legacy) {
         for (const el of q("#clipTools").children)
@@ -514,13 +531,14 @@ const clipRules = {
     }
     function tick() {
       if (!box.isConnected) return stop();
-      const next = pos + (reverse ? -1 : 1);
+      const next = pos + (speed() < 0 ? -1 : 1);
       if (!a.IsLoop && (next < 0 || next >= n)) return pause();
       show(next);
       timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
     }
     q("#clipPlay").onclick = () => {
       if (playing) return pause();
+      const reverse = speed() < 0;
       if (!a.IsLoop && pos === (reverse ? 0 : n - 1)) show(reverse ? n - 1 : 0);
       playing = true;
       q("#clipPlay").textContent = "暂停";
@@ -568,7 +586,7 @@ const clipRules = {
           defaults = e.target.checked;
           build();
         };
-      bindPoints(svg, owner, stage, pause, commit);
+      bindPoints(svg, owner, stage, pause, changeValues);
     }
     q("select").onchange = (e) => {
       action = Number(e.target.value);
@@ -577,28 +595,29 @@ const clipRules = {
       build();
     };
     loop.onchange = () =>
-      commit(() => {
+      changeValues(() => {
         a.IsLoop = loop.checked;
-        delete rowsFor(a).IsLoop;
+        rowsFor(a).IsLoop?.refresh();
       });
     time.onfocus = pause;
     function setTime(all) {
-      const count = clipRules.hold(Number(time.value), speed);
+      const count = clipRules.hold(Number(time.value), speed());
       if (count == null) {
         time.value = duration(frames[pos]);
         say("请输入大于零的秒数，已恢复原值。");
         return;
       }
-      commit(() => {
+      changeValues(() => {
         for (const f of all ? frames : [frames[pos]]) {
           f.ShowCount = count;
-          delete rowsFor(f).ShowCount;
+          rowsFor(f).ShowCount?.refresh();
         }
       });
     }
     time.onchange = () => setTime(false);
     q("#clipAll").onmousedown = (e) => e.preventDefault();
     q("#clipAll").onclick = () => setTime(true);
+    timing();
     show(pos);
     if (legacy) return;
     function move(i, j) {
@@ -825,7 +844,7 @@ const clipRules = {
       apply.onclick = async () => {
         const hold = clipRules.hold(
           panel.querySelector("input[type=number]").valueAsNumber,
-          speed,
+          speed(),
         );
         if (!hold)
           return (output.textContent =
@@ -1018,7 +1037,8 @@ const clipRules = {
       commit(() => {
         p.x = x;
         p.y = y;
-        memory.delete(p);
+        rowsFor(p).x?.refresh();
+        rowsFor(p).y?.refresh();
       });
     };
   }

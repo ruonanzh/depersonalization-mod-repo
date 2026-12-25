@@ -248,7 +248,7 @@ ${config.intro(badge)}${summary()}
       if (!path) return;
       switchTo(false);
       const field = main.querySelector(
-        '[data-path="' + CSS.escape(path) + '"]',
+        '[data-path="' + CSS.escape(path) + '"]:not([hidden], [hidden] *)',
       );
       if (!field) return notice("当前文件中没有这一项。");
       reveal(field);
@@ -339,9 +339,11 @@ ${config.intro(badge)}${summary()}
       .join("");
   }
   const shownPaths = new Set();
-  function edit(parent, k, path, owner) {
+  function edit(parent, k, path, owner, hidden = false) {
     return (
-      '<div tabindex="-1" data-path="' +
+      '<div tabindex="-1"' +
+      (hidden ? " hidden" : "") +
+      ' data-path="' +
       esc(path) +
       '">' +
       editor(parent, k, path, owner) +
@@ -355,12 +357,14 @@ ${config.intro(badge)}${summary()}
     for (const key of keys) {
       const path = prefix + key;
       if (!Object.hasOwn(parent, key) && !rules.field(path)?.optional) continue;
-      if (!visible(path) || config.hidden?.(path, parent, key)) continue;
+      if (!visible(path)) continue;
+      const hidden = config.hidden?.(path, parent, key);
+      if (hidden && parent[key] == null) continue;
       const variant = rules.field(path)?.variant;
       if (variant && ![variant].flat().includes(gameTypeName(parent.__type)))
         continue;
       const destination = rules.field(path)?.secondary ? secondary : mainFields;
-      destination.push(edit(parent, key, path, parent));
+      destination.push(edit(parent, key, path, parent, hidden));
     }
     if (secondary.length)
       mainFields.push(
@@ -391,11 +395,16 @@ ${config.intro(badge)}${summary()}
     });
     if (custom !== undefined) return custom;
     if (v == null && r.initial && !locked)
-      return btn("设置" + r.name, () => {
-        parent[k] = structuredClone(r.initial);
-        sync();
-        render();
-      });
+      return (
+        "<small>" +
+        esc(r.help) +
+        "</small> " +
+        btn("设置" + r.name, () => {
+          parent[k] = structuredClone(r.initial);
+          sync();
+          render();
+        })
+      );
     if (
       !locked &&
       r.control === "reference" &&
@@ -439,9 +448,11 @@ ${config.intro(badge)}${summary()}
         "</fieldset>"
       );
     }
-    const resolver = rules.resolvers[r.lookup],
-      kind = rules.target(r, owner)?.kind;
-    const choice = resolver?.choiceKey ? resolver.choiceKey(kind, v) : v;
+    const resolver = rules.resolvers[r.lookup];
+    const choice = () =>
+      resolver?.choiceKey
+        ? resolver.choiceKey(rules.target(r, owner)?.kind, parent[k])
+        : parent[k];
     const opts = listOptions(r.lookup, owner, path);
     const aria = ' aria-label="' + esc(r.name) + '"';
     const head =
@@ -479,19 +490,37 @@ ${config.intro(badge)}${summary()}
       const mem = (rowsFor(parent)[k] ??= { previous: v });
       // A selection may also change the action flags or the resource type.
       const original = (mem.original ??= {});
-      const restore =
-        v !== mem.previous ||
-        Object.keys(original).some((key) => parent[key] !== original[key])
-          ? btn("恢复原值", () => {
-              parent[k] = mem.previous;
-              for (const [key, value] of Object.entries(original)) {
-                if (value === undefined) delete parent[key];
-                else parent[key] = value;
-              }
-              sync();
-              render();
-            })
-          : "";
+      const changed = () =>
+        parent[k] !== mem.previous ||
+        Object.keys(original).some((key) => parent[key] !== original[key]);
+      const restore = btn("恢复原值", () => {
+        parent[k] = mem.previous;
+        for (const [key, value] of Object.entries(original)) {
+          if (value === undefined) delete parent[key];
+          else parent[key] = value;
+        }
+        update(main.querySelector('select[data-field="' + act + '"]'));
+      });
+      function details() {
+        const value = parent[k];
+        const message = check(r, value, value, owner).message;
+        return (
+          links(r, value, owner) +
+          (message ? '<small class="warn">' + esc(message) + "</small>" : "")
+        );
+      }
+      function update(el) {
+        sync();
+        const picker = el.parentElement;
+        picker.querySelector(".restore").hidden = !changed();
+        picker.querySelector(".links").innerHTML = details();
+        const value = choice() ?? "";
+        el.dispatchEvent(new CustomEvent("picked", { detail: value }));
+        el.value = value;
+        if (el.selectedIndex < 0) el.value = "";
+        sheetArt.updateManual(el, rules, owner, parent[k]);
+        updateSiblings(el, parent, path, original);
+      }
       const act = actions.push((el) => {
         const hit = rules.select(r, el.value, {
           owner,
@@ -503,18 +532,18 @@ ${config.intro(badge)}${summary()}
           if (!Object.hasOwn(original, key)) original[key] = parent[key];
         parent[k] = hit.value;
         if (hit.patch) Object.assign(parent, hit.patch);
-        sync();
-        render();
+        update(el);
       });
       function optionsFor(values) {
+        const selected = choice();
         return (
-          (values.some((o) => o[0] === choice)
+          (values.some((o) => o[0] === selected)
             ? ""
             : '<option value="" selected>' +
-              (v == null || v === ""
+              (parent[k] == null || parent[k] === ""
                 ? "尚未选择"
                 : "保留原来的选择（列表中未找到）") +
-              "</option>") + optionList(values, choice)
+              "</option>") + optionList(values, selected)
         );
       }
       if (resolver?.choices || r.control === "local") {
@@ -542,21 +571,28 @@ ${config.intro(badge)}${summary()}
         '">' +
         optionsFor(opts) +
         "</select>" +
+        '<span class="restore"' +
+        (changed() ? "" : " hidden") +
+        ">" +
         restore +
-        links(r, v, owner) +
-        (config.follow?.(r, v) ?? "") +
-        (check(r, v, v, owner).message
-          ? '<small class="warn">' +
-            esc(check(r, v, v, owner).message) +
-            "</small>"
-          : "") +
+        "</span>" +
+        '<div class="links">' +
+        details() +
+        "</div>" +
+        (config.follow?.(r, () => parent[k]) ?? "") +
         "</div>";
     } else if (r.control === "toggle") {
       const act = actions.push((el) => {
         parent[k] = el.checked;
         sync();
-        render();
+        updateSiblings(el, parent, path);
       });
+      rowsFor(parent)[k] = {
+        refresh() {
+          main.querySelector('input[data-field="' + act + '"]').checked =
+            parent[k];
+        },
+      };
       control =
         '<input type="checkbox"' +
         aria +
@@ -595,6 +631,13 @@ ${config.intro(badge)}${summary()}
         reset.title = String(mem.previous ?? "null");
       }
       visibleRows.push({ paint, ...row });
+      mem.refresh = () => {
+        const el = $("#number-" + idx).querySelector("input,textarea");
+        el.value = parent[k] ?? "";
+        mem.good = parent[k];
+        delete mem.recovered;
+        paint();
+      };
       const act = actions.push(row.change),
         textField = path.split(/[.\[]/)[0],
         hints =
@@ -637,14 +680,35 @@ ${config.intro(badge)}${summary()}
           delete mem.recovered;
           invalidRows.delete(mem);
           delete mem.bad;
+          mem.refresh();
           sync();
-          render();
         }) +
         "</div>";
     } else control = "<span>未设置</span>";
     return head + control + "</div>";
   }
 
+  function updateSiblings(el, parent, path, patched = {}) {
+    const preference = path.endsWith(".PreferData.Type");
+    if (!preference && !config.hidden && !Object.keys(patched).length) return;
+    const field = el.closest("[data-path]");
+    for (const sibling of field.parentElement.children) {
+      const other = sibling.dataset.path;
+      if (!other || sibling === field) continue;
+      const key = other.split(".").pop();
+      if (config.hidden) sibling.hidden = !!config.hidden(other, parent, key);
+      if (
+        Object.hasOwn(patched, key) ||
+        (preference && ["Ids", "BuffId", "BuffType"].includes(key))
+      ) {
+        sibling.innerHTML =
+          editor(parent, key, other, parent) +
+          sheetArt.slot(other, rules, parent, parent[key]);
+        bindSearch(sibling);
+        sheetArt.mountFields(sibling);
+      }
+    }
+  }
   function clearErrors(x) {
     if (!x || typeof x !== "object") return;
     for (const v of Object.values(rowsFor(x))) invalidRows.delete(v);
@@ -934,13 +998,24 @@ ${config.intro(badge)}${summary()}
         else openGroups.delete(i);
       };
     }
-    for (const input of main.querySelectorAll(
+    bindSearch(main);
+    sheetArt.mount(main);
+    report();
+  }
+  function bindSearch(root) {
+    for (const input of root.querySelectorAll(
       '.chapter input[type="search"]',
     )) {
       const select = input.nextElementSibling;
       let items = Array.from(select.options);
       const manual = select.parentNode.querySelector("input[data-field]");
       let original = select.value;
+      select.addEventListener("picked", (event) => {
+        original = String(event.detail ?? "");
+        if (!input.value) return;
+        input.value = "";
+        input.oninput();
+      });
       select.addEventListener("choicesupdated", () => {
         items = Array.from(select.options);
         original = select.value;
@@ -992,8 +1067,6 @@ ${config.intro(badge)}${summary()}
           input.oninput();
         };
     }
-    sheetArt.mount(main);
-    report();
   }
   function report() {
     const v = doc.Data?.value,

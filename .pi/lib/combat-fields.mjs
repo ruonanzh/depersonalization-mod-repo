@@ -665,7 +665,11 @@ export function combatFields(id, ui) {
     "随机",
     "最大值",
   ]);
-  flag("IsCritical", "暴击", "开启暴击设置。");
+  flag(
+    "IsCritical",
+    "致命一击",
+    "开启后，游戏按目标的生命上限再加 1 点计算这次伤害。关闭后按常规规则计算。",
+  );
   add("DamageRatio", "伤害倍率", "1 表示原始伤害。", "decimal");
   block("CustomDamage", "自定义伤害", "修改这项技能本身的伤害。").initial = {
     DamageType: 0,

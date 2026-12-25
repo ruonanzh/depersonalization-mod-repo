@@ -111,7 +111,6 @@ function listPage(a, path) {
 }
 let category;
 function customProject({ v, r, path, parent, edit }) {
-  if (path === "Nodes[].TarUIPos" && !parent.UseCustomPoint) return "";
   if (path === "Nodes[].destination")
     return (
       "<p>目的房间 · " +
@@ -178,10 +177,11 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   page: listPage,
   entryLabel,
   custom: customProject,
-  follow(r, v) {
+  follow(r, current) {
     if (r.lookup !== "paragraph") return "";
     return btn("前往目标段落", () => {
       if (showInvalidRow()) return;
+      const v = current();
       const all = doc.Data.value.Config.All;
       const offset = all.findIndex((x) => x.ChooseKey === v);
       if (offset < 0 || all.some((x, i) => i !== offset && x.ChooseKey === v))
@@ -194,6 +194,7 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
     });
   },
   hidden(path, parent, key) {
+    if (path === "Nodes[].TarUIPos") return !parent.UseCustomPoint;
     if (sheetSnapshot.id === "common_shop")
       return key === "RoleImgReference" && parent.IsUseSceneRole;
     if (sheetSnapshot.id === "chat_param")

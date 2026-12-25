@@ -452,7 +452,7 @@ test("station positions use translation only and range dragging respects object 
     slots: [],
   };
   const layers = sceneOverlays([o]);
-  const spots = layers.filter((l) => l.group === "互动站位");
+  const spots = layers.filter((l) => l.group === "互动时的玩家站立位置");
   assert.deepEqual(
     spots.map((l) => l.x),
     [3, 4],

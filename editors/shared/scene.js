@@ -705,7 +705,7 @@ function mountScene(el, room, view) {
           "灯光",
           "禁行区域",
           "互动范围",
-          "互动站位",
+          "互动时的玩家站立位置",
           "寻路网格",
         ])
           hidden.add(group);

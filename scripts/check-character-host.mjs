@@ -1453,7 +1453,7 @@ try {
     const savedScene = JSON.parse(load(file));
     overlap.Design.value.children[1].components[2].size.x = 2;
     assert.deepEqual(savedScene, overlap);
-    await option("互动站位").check();
+    await option("互动时的玩家站立位置").check();
     await work
       .locator(".tree button")
       .filter({ hasText: "翻找针线篮 · 1" })

@@ -168,7 +168,7 @@ export function sceneOverlays(objects, walkMask) {
         const p = station?.Pos;
         if (!p || (!p.x && !p.y && !p.z)) continue;
         add(
-          "互动站位",
+          "互动时的玩家站立位置",
           (c.NodeName?.InputText || c.SelfKey || c.Key || node.name) +
             " · " +
             (i || "主站位"),

@@ -1164,7 +1164,7 @@ function sceneInspector(
   title(l.name);
   const category = (layer) =>
     ({
-      互动站位: "互动站位",
+      互动时的玩家站立位置: "互动时的玩家站立位置",
       互动范围: "互动检测范围",
       交互点: "互动与事件",
       禁行区域: "禁行区域",
@@ -1229,8 +1229,8 @@ function sceneInspector(
     const s = l.station;
     note(
       s.IsWorld
-        ? "黄点是角色互动时的固定站位。移动物件后它会留在原地。"
-        : "黄点是角色互动时的站位。移动物件时，黄点会跟着移动。",
+        ? "黄点是玩家互动时的固定站位。移动物件后它会留在原地。"
+        : "黄点是玩家互动时的站位。移动物件时，黄点会跟着移动。",
     );
     note("拖动黄点可调整站位。三个数都为零时，游戏会跳过这个站位。");
     for (const [axis, key] of [
@@ -1485,8 +1485,8 @@ function sceneInspector(
     (c) => c.EventData || c.__type?.startsWith("MOD_Data_MultipleAreaNode,"),
   )) {
     if (Array.isArray(c.InteractivePosDatas) || c.PosData) {
-      title("互动站位");
-      note("角色会从可用站位中选择停靠点。点击上方站位可在画布中调整。");
+      title("互动时的玩家站立位置");
+      note("点击上方的站位，再拖动画布上的黄点，调整玩家站立的位置。");
       button("添加站位", () =>
         edit(() => {
           const spots = (c.InteractivePosDatas ??= []);
@@ -2337,7 +2337,7 @@ function mountScene(el, room, view) {
           "灯光",
           "禁行区域",
           "互动范围",
-          "互动站位",
+          "互动时的玩家站立位置",
           "寻路网格",
         ])
           hidden.add(group);

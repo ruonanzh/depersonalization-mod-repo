@@ -717,7 +717,7 @@ function sceneInspector(
         ? "房间里只能查看共用布景。打开后修改，所有使用它的房间都会变化。"
         : "共用布景来自游戏资源。请先复制到当前 Mod 再修改。",
     );
-    link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
+    link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     if (l) {
       note("只想改当前分支？请在场景设置里复制布景。");
       return;
@@ -1021,7 +1021,7 @@ function sceneInspector(
       });
     if (!template && scene.scene && (!light || !path)) {
       note("共用布景中的灯光和禁行区域，请到场景模板中添加。");
-      link("打开共用布景", scene.templateFile, "sceneTemplate", scene.scene);
+      link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     }
     return;
   }

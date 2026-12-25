@@ -498,13 +498,13 @@ try {
       .filter({ hasText: "BasketWithThread" })
       .first()
       .click({ timeout: 12000 });
-    await panel.getByText(/打开共用布景/).waitFor();
+    await panel.getByText(/编辑场景模板/).waitFor();
     assert.equal(await panel.getByLabel("副本名称").count(), 0);
     assert.equal(
       await panel.getByLabel("水平位置", { exact: true }).count(),
       0,
     );
-    await panel.getByText(/打开共用布景/).click();
+    await panel.getByText(/编辑场景模板/).click();
     await page.waitForFunction(() =>
       window.opened?.endsWith("TailorWorkroom.txt"),
     );
@@ -1239,7 +1239,7 @@ try {
     const copy = await openEditor(tool, file);
     const frame = copy.frameLocator("iframe");
     await frame.getByLabel("场景分支").selectOption("1");
-    await frame.getByRole("button", { name: /打开共用布景/ }).click();
+    await frame.getByRole("button", { name: /编辑场景模板/ }).click();
     await copy.waitForFunction(() => window.opened?.endsWith("Missing.txt"));
     await frame.getByLabel("副本名称").fill("Independent");
     await frame.getByText("复制并切换当前分支", { exact: true }).click();

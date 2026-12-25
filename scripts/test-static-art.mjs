@@ -53,15 +53,34 @@ test("only the fixed parts swap image numbers when a player image is present", (
   }
 });
 
-test("registered tool separates fixed artwork, explicit-size artwork and legacy inputs", async()=>{
+async function registeredTool(name) {
   const {createRequire} = await import("node:module");
   const {resolve} = await import("node:path");
   const root = resolve(import.meta.dirname, "..");
   const req = createRequire(resolve(process.env.PI_DESKTOP_DIR ?? resolve(root, "../pi-desktop"), "package.json"));
   const jiti=req("jiti").createJiti(import.meta.url,{fsCache:false,alias:{typebox:req.resolve("typebox")}});
-  const extension=await jiti.import(resolve(root, ".pi/extensions/generate-2d-asset.ts"));
-  let schema;
-  extension.default({registerTool(tool){schema=tool.parameters}});
+  const extension = await jiti.import(resolve(root, ".pi/extensions", name + ".ts"));
+  let registered;
+  extension.default({registerTool(tool) { registered = tool; }});
+  return registered;
+}
+
+test("asset management distinguishes direct image fields from a RoleModel portrait", async () => {
+  const tool = await registeredTool("manage-mod-assets");
+  const actions = tool.parameters.anyOf.map(branch => branch.properties);
+  const register = actions.find(fields => fields.action.const === "register");
+  const preview = actions.find(fields => fields.action.const === "preview");
+  assert.match(register.npcPortrait.description, /RoleModel.*Omit for CharacterIconReference/);
+  assert.match(register.action.description, /update the target reference separately/);
+  assert.match(preview.assetType.description, /Omit for generated previews/);
+  assert.doesNotMatch(tool.promptGuidelines.join(" "), /npcPortrait|register or replace directly/);
+});
+
+test("registered tool separates fixed artwork, explicit-size artwork and legacy inputs", async()=>{
+  const tool = await registeredTool("generate-2d-asset");
+  const schema = tool.parameters;
+  assert.match(tool.description, /appends the game style image automatically/);
+  assert.match(schema.anyOf.find(b => b.properties.modelName).properties.prompt.description, /idleFrame/);
   for (const branch of schema.anyOf) {
     for (const [key, field] of Object.entries(branch.properties)) {
       assert.equal(field.description.startsWith("Optional. "), !branch.required.includes(key), key);
@@ -71,6 +90,8 @@ test("registered tool separates fixed artwork, explicit-size artwork and legacy 
     const matching=schema.anyOf.filter(s=>s.properties.type.anyOf.some(x=>x.const===type));
     assert.equal(matching.length,1,type);
     const [branch]=matching;
+    assert.match(branch.properties.prompt.description, /fixed style instructions.*Required without playerReference/);
+    assert.equal(branch.properties.type.description.includes("preset canvas size"), !!recipe.size);
     const keys=["type","modDir","prompt","playerReference"];
     if(!recipe.size)keys.push("size");
     assert.deepEqual(Object.keys(branch.properties).sort(),keys.sort());

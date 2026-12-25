@@ -15,10 +15,10 @@ import { boundedText } from "../lib/tool-output.ts";
 
 const common = {
   modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
-  prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedream prompt. With idleFrame and modelName, a missing prompt extracts the existing starting frame." })),
 };
 const staticInputs = {
   ...common,
+  prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. The player's drawing request. The tool appends the fixed style instructions and game reference automatically. Required without playerReference." })),
   playerReference: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local path to an image the player supplied or requested. Refer to it as Image 1, never Image 0." })),
 };
 const fixed = generationTypes.filter(type => recipeFor(type)?.size);
@@ -27,14 +27,14 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "generate_2d_asset",
     label: "Generate 2D Asset",
-    description: "Generate an image with Seedream or extract an existing starting frame. Project assets stay unchanged.",
+    description: "Generate an image with Seedream or extract an existing starting frame. For static artwork types, the tool appends the game style image automatically. Project assets stay unchanged.",
     promptGuidelines: [
       "Use generate_2d_asset to create or redraw an image. Follow the page command when present. Otherwise use the relevant art skill.",
     ],
     parameters: Type.Union([
       Type.Object({
         ...staticInputs,
-        type: Type.Union(fixed.map(type => Type.Literal(type)), { description: "Static artwork type." }),
+        type: Type.Union(fixed.map(type => Type.Literal(type)), { description: "Static artwork type with a preset canvas size." }),
       }, { additionalProperties: false }),
       Type.Object({
         ...staticInputs,
@@ -43,6 +43,7 @@ export default function (pi: ExtensionAPI) {
       }, { additionalProperties: false }),
       Type.Object({
         ...common,
+        prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Seedream prompt. With idleFrame and modelName, a missing prompt extracts the existing starting frame." })),
         type: Type.Optional(Type.Union([Type.Literal("general"), Type.Literal("idleFrame")], {
           description: "Optional. Image type. Defaults to general.",
         })),

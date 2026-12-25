@@ -64,12 +64,13 @@ async function checkPreviewDirectory(dir: string, create = false) {
   throw new AssetGenerationError("ASSET_PREVIEW_INVALID", ".preview must be a real directory in the bound mod.");
 }
 
-function invalidReference(role: "player" | "game") {
+function invalidReference(role: "player" | "game" | "style") {
   return new AssetGenerationError("ASSET_REFERENCE_INVALID",
+    role === "style" ? "Could not load the built-in style image. Check the game directory with try_set_game_dir and verify the game files." :
     "Use a readable local " + role + " reference image that can be sent as a PNG up to 16 MiB.");
 }
 
-async function readReference(cwd: string, input: string, role: "player" | "game", signal?: AbortSignal) {
+async function readReference(cwd: string, input: string, role: "player" | "game" | "style", signal?: AbortSignal) {
   // Limit relative paths to this workspace. Absolute local paths can be used for attachments or installed art.
   if (!input.trim() || /[\x00-\x1f]|^[\\/]{2}|^[a-z][a-z\d+.-]*:\/\//i.test(input) ||
     process.platform === "win32" && /^[a-z]:(?![\\/])/i.test(input)) throw invalidReference(role);
@@ -95,11 +96,11 @@ async function readDefaultStyle(cwd: string, reference: OriginalStyleReference, 
     file = await services.resolveDefaultStyle(reference, signal);
   } catch {
     signal?.throwIfAborted();
-    throw invalidReference("game");
+    throw invalidReference("style");
   }
   signal?.throwIfAborted();
-  if (!file) throw invalidReference("game");
-  return readReference(cwd, file, "game", signal);
+  if (!file) throw invalidReference("style");
+  return readReference(cwd, file, "style", signal);
 }
 
 function containsSize(image: ImageSize, target: ImageSize) {

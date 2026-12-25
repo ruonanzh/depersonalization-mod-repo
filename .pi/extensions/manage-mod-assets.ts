@@ -16,11 +16,11 @@ const digest = (description: string) => Type.String({ pattern: "^[a-f0-9]{64}$",
 const expectedHash = digest("Optional hash from list. Supply it to reject changes to the target since inspection.");
 const sourcePath = Type.String({ minLength: 1, description: "Absolute or workspace-relative image path. Only preview accepts a public HTTP(S) image URL. For writes, use the final generated previewPath or the confirmed previewPath." });
 const assetType = Type.Optional(Type.Union(staticAssetTypes.map(value => Type.Literal(value)), {
-  description: "Fit a finished image to the target canvas without cropping or stretching. Use npc-icon for portraits, npc for full-body art, item or magic for icons, shop for shop art, cover for module covers. Use general or omit to keep the original size.",
+  description: "Fit a finished image to the target canvas without cropping or stretching. Use npc-icon for portraits, npc for full-body art, item or magic for icons, shop for shop art, cover for module covers. Use general or omit to keep the original size. Omit for generated previews.",
 }));
 const npcPortrait = Type.Optional(Type.Object({
   characterId: Type.Integer({ minimum: 0 }), modelName: Type.String({ minLength: 1 }), expectedKey: Type.String(),
-}, { description: "Set one NPC’s default portrait with type 1001. Supply characterId (number), modelName (current RoleModel name) and expectedKey (current default portrait key or empty string). Copy a game or shared model for this NPC only. Return modelName and copied with the registration." }));
+}, { description: "Only for the default portrait on an NPC’s RoleModel (type 1001). Omit for CharacterIconReference and other direct image fields. Supply characterId (number), modelName (current RoleModel name) and expectedKey (current default portrait key or empty string). Copy a game or shared model for this NPC only. Return modelName and copied with the registration." }));
 const moduleKey = Type.String({ minLength: 1, description: "Module directory name under Config/GameModules." });
 
 export default function (pi: ExtensionAPI) {
@@ -29,14 +29,14 @@ export default function (pi: ExtensionAPI) {
     label: "Manage Mod Assets",
     description: "List project images, preview an image in .preview, register a new key, replace an existing image, or set a missing module cover. Register and replace validate sourcePath, convert supported still images to PNG at original size and write to the project. Returns JSON on success.",
     promptGuidelines: [
-      "Use manage_mod_assets register or replace directly for generated art to be applied. For player-supplied finished images or review requests, use preview and wait for the player to confirm the image and scope in a later turn. Then pass that previewPath as sourcePath. Only preview works without Project_Depersonal.",
-      "Use manage_mod_assets list to check uses, sharedWith and hash before replacing an existing image. To change only some users, register a new key. For one NPC’s default portrait, use register with npcPortrait to update that NPC in the same operation. Otherwise update references separately.",
+      "Use manage_mod_assets preview to review an image without changing project assets. Only preview works without Project_Depersonal. Pass the confirmed previewPath as sourcePath.",
+      "Use manage_mod_assets list to check uses, sharedWith and hash before replacing an existing image. To change only some users, register a new key.",
     ],
     parameters: Type.Union([
       Type.Object({ modDir, action: Type.Literal("list", { description: "List project PNG registrations and usage. Filter by type or key." }), type: Type.Optional(type), key: Type.Optional(key) }),
       Type.Object({ modDir: previewModDir, action: Type.Literal("preview", { description: "Preview a local image or public HTTP(S) image URL. Return previewPath, originalSize, width, height, converted, resized and hasTransparency." }), sourcePath, assetType }),
       Type.Object({ modDir, action: Type.Literal("replace", { description: "Overwrite the existing file for all its users. Keep its key and path." }), type, key, sourcePath, expectedHash: Type.Optional(expectedHash) }),
-      Type.Object({ modDir, action: Type.Literal("register", { description: "Write a new PNG and add its resource key to the project registry." }), type, key, sourcePath, npcPortrait }),
+      Type.Object({ modDir, action: Type.Literal("register", { description: "Write a new PNG and add its resource key to the project registry. By default, update the target reference separately." }), type, key, sourcePath, npcPortrait }),
       Type.Object({ modDir, action: Type.Literal("default-cover", { description: "Apply the bundled default cover only if the module has no cover key." }), moduleKey }),
     ]),
     async execute(_id, params, signal, _update, ctx) {

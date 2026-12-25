@@ -391,10 +391,12 @@ test("a dedicated type cannot reach confirmation when its style image is unavail
     async findUnfake() { assert.fail("Resolve the style first."); },
     async unfake() { assert.fail("Resolve the style first."); },
   };
-  for (const resolveDefaultStyle of [async () => undefined, async () => style]) {
+  await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "general", gameReference: style }, services),
+    /Use a readable local game reference image/);
+  for (const resolveDefaultStyle of [async () => undefined, async () => style, async () => { throw Error("missing"); }]) {
     await assert.rejects(generateStaticAsset(root, entries, { ...request, type: "cover" }, {
       ...services, resolveDefaultStyle,
-    }), /ASSET_REFERENCE_INVALID: Use a readable local game reference image/);
+    }), /ASSET_REFERENCE_INVALID: Could not load the built-in style image.*try_set_game_dir/);
   }
 });
 

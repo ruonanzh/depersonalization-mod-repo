@@ -516,6 +516,15 @@ try {
       await ui.getByRole("button", { name: "添加", exact: true }).click();
     };
     await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    await ui.getByRole("button", { name: "场景设置", exact: true }).click();
+    assert.equal(
+      await ins.getByText("使用此模板的房间", { exact: true }).count(),
+      1,
+    );
+    assert.doesNotMatch(
+      await ui.locator("body").innerText(),
+      /共用布景|公用布景/,
+    );
     await ui
       .locator(".tree button")
       .filter({ hasText: "BasketWithThread" })
@@ -1218,7 +1227,7 @@ try {
     await toggle.uncheck();
     await toggle.check();
     await f.getByLabel("场景分支").selectOption("1");
-    await f.getByText(/找不到布景/).waitFor();
+    await f.getByText(/找不到场景模板/).waitFor();
     await f.getByLabel("场景分支").selectOption("0");
     await canvas.waitFor();
     await f.locator("#code").click();

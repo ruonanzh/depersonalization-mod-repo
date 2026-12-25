@@ -757,7 +757,7 @@ function mountScene(el, room, view) {
       if (!keep) fit();
       else redraw();
       const message = result.missingScene
-        ? "找不到布景 " + result.scene
+        ? "找不到场景模板 " + result.scene
         : result.scene
           ? result.origin + " · " + result.scene
           : model.scene.SceneTemplate

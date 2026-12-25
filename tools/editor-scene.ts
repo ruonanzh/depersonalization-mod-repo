@@ -249,7 +249,7 @@ export async function editorScene({
     const group = npc
       ? "人物"
       : l.node.startsWith("SceneTemplate/")
-        ? "共用布景"
+        ? "场景模板"
         : l.node.startsWith("Design/")
           ? "房间物件"
           : "房间布景";

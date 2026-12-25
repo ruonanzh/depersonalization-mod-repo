@@ -415,7 +415,7 @@ test("area navigation uses the event as its anchor instead of listing unrelated 
     ],
   };
   const exit = { id: 3, group: "交互点", x: 1, y: 0 };
-  const basket = { id: 4, group: "共用布景", x: 0, y: 0.5 };
+  const basket = { id: 4, group: "场景模板", x: 0, y: 0.5 };
   const layers = [event, area, exit, basket];
   assert.deepEqual(
     sceneRelations(area, layers).map((r) => r.layer.id),

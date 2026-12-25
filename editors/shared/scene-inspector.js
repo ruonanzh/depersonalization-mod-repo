@@ -420,20 +420,24 @@ function sceneInspector(
   function templateControls() {
     if (!scene.scene) return;
     note(
-      "当前布景 · " + scene.scene + "（" + (scene.origin || "未找到") + "）",
+      "当前场景模板 · " +
+        scene.scene +
+        "（" +
+        (scene.origin || "未找到") +
+        "）",
     );
     const inherited = !room.ArtBranchConfig?.find((b) => b.BranchId === branch)
       ?.BranchSceneKey;
-    if (inherited) note("这个分支沿用第一份布景。");
+    if (inherited) note("这个分支沿用第一个分支的场景模板。");
     if (scene.missingScene) return;
     note(
       scene.templateFile
-        ? "房间里只能查看共用布景。打开后修改，所有使用它的房间都会变化。"
-        : "共用布景来自游戏资源。请先复制到当前 Mod 再修改。",
+        ? "这里仅预览场景模板。修改模板会影响所有使用它的房间。"
+        : "场景模板来自游戏资源。请先复制到当前 Mod 再修改。",
     );
     link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     if (l) {
-      note("只想改当前分支？请在场景设置里复制布景。");
+      note("只想改当前分支？请在场景设置里复制场景模板。");
       return;
     }
     const name = input("副本名称", scene.scene + "_副本");
@@ -497,8 +501,8 @@ function sceneInspector(
     title("添加到画面中心");
     note(
       template
-        ? "添加到这份共用布景。使用它的房间都会看到。"
-        : "添加到当前房间，保留引用的布景。",
+        ? "添加到场景模板后，所有使用它的房间都会显示新物件。"
+        : "只添加到当前房间，不修改场景模板。",
     );
     const name = input("对象名称", "");
     if (room?.__type?.startsWith("ExploreRoomConfig")) {
@@ -528,7 +532,7 @@ function sceneInspector(
     holder.setAttribute("aria-label", "放置位置");
     const parentLabel = (p) =>
       template
-        ? "共用布景"
+        ? "场景模板"
         : p.section === "Art"
           ? "房间布景"
           : p.node.name === "Common"
@@ -734,20 +738,20 @@ function sceneInspector(
         ]);
       });
     if (!template && scene.scene && (!light || !path)) {
-      note("共用布景中的灯光和禁行区域，请到场景模板中添加。");
+      note("请打开场景模板添加灯光和禁行区域。");
       link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     }
     return;
   }
   if (!l) {
     if (template) {
-      title("共用布景");
-      note("保存后，下列房间会一起改变。");
+      title("使用此模板的房间");
       const key = data.Data?.value?.TemplateName;
       const users = (project?.rows ?? []).filter(
         (r) => r.table === "Room" && r.scenes?.some((s) => s.key === key),
       );
-      if (!users.length) note("当前 Mod 未找到引用这份布景的房间。");
+      if (users.length) note("保存模板后，以下房间会一起更新。");
+      else note("当前 Mod 中没有房间使用此场景模板。");
       for (const r of users)
         link(
           r.module +
@@ -883,7 +887,7 @@ function sceneInspector(
     })[layer.group] || "外观与位置";
   const source =
     l.templateBoundary || (!object && scene.scene)
-      ? (scene.origin || "共用布景") + " · " + scene.scene
+      ? (scene.origin || "场景模板") + " · " + scene.scene
       : template
         ? "当前 Mod · 场景模板"
         : "当前 Mod · 当前房间";
@@ -1112,7 +1116,7 @@ function sceneInspector(
   }
   function pictureControls(cfg) {
     title("更换图片");
-    if (template) note("保存后，使用这份布景的房间都会看到新图。");
+    if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
       "布景图片",
       "resource:1021",

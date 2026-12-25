@@ -877,7 +877,6 @@ function sceneInspector(
       互动范围: "互动检测范围",
       交互点: "互动与事件",
       禁行区域: "禁行区域",
-      辅助框: "辅助框",
       人物: "人物",
       灯光: "灯光",
       战斗站位: "战斗站位",
@@ -906,9 +905,7 @@ function sceneInspector(
     b.dataset.group = layer.group;
     b.onclick = () => navigate(layer);
   }
-  const helpers = relations.filter((r) => r.layer.group === "辅助框");
-  for (const r of relations)
-    if (!r.nearby && r.layer.group !== "辅助框") relationButton(r, nav);
+  for (const r of relations) if (!r.nearby) relationButton(r, nav);
   const nearby = relations.filter((r) => r.nearby);
   if (nearby.length) {
     const section = element("details");
@@ -924,32 +921,6 @@ function sceneInspector(
       section,
     );
   }
-  if (helpers.length) {
-    const details = element("details");
-    const count = helpers.reduce((n, r) => n + r.layer.components.length, 0);
-    element("summary", "高级设置 · " + count + " 个辅助框", details);
-    element(
-      "small",
-      "这些框可能只供编辑时选取物件，不能据此判断角色能否通过。",
-      details,
-    );
-    for (const r of helpers) {
-      relationButton(r, details);
-      const size = r.layer.component.size;
-      element(
-        "small",
-        r.layer.components.length +
-          " 个框" +
-          (Number.isFinite(size?.x) && Number.isFinite(size?.y)
-            ? " · 宽 " +
-              Number(size.x.toFixed(3)) +
-              "，高 " +
-              Number(size.y.toFixed(3))
-            : ""),
-        details,
-      );
-    }
-  }
   if (l.component?.enabled === false || l.enabled === false)
     note("这个范围已停用。");
   else if (l.group === "互动范围")
@@ -958,8 +929,6 @@ function sceneInspector(
     note(
       "红色区域参与行走计算，可能影响手动移动和自动寻路。保存后请停止并重新试玩，检查实际路线。",
     );
-  if (l.group === "辅助框")
-    note("保留原文件中的框。它不能单独说明角色能否通行。");
   if (!object) {
     templateControls();
     return;
@@ -1062,7 +1031,6 @@ function sceneInspector(
         };
       }
       field("启用范围", c, "enabled");
-      if (l.group === "辅助框") field("设为触发器", c, "isTrigger");
       for (const [key, label] of [
         ["x", "水平"],
         ["y", "垂直"],

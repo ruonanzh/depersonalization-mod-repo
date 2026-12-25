@@ -516,6 +516,13 @@ try {
       await ui.getByRole("button", { name: "添加", exact: true }).click();
     };
     await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    await ui
+      .locator(".tree button")
+      .filter({ hasText: "BasketWithThread" })
+      .first()
+      .click();
+    assert.equal(await ui.getByLabel("辅助框", { exact: true }).count(), 0);
+    assert.equal(await ins.getByText(/辅助框|设为触发器/).count(), 0);
     for (const [group, name] of [
       ["禁行区域", "新边界"],
       ["灯光", "新灯"],
@@ -555,6 +562,19 @@ try {
       .filter({ hasText: "已保存" })
       .waitFor({ timeout: 12000 });
     const children = JSON.parse(load(template)).SceneTemplate.value.children;
+    const basket = (nodes) =>
+      nodes
+        .find((n) => n.name === "ArtRoot")
+        .children.find((n) => n.name === "BasketWithThread");
+    assert.ok(
+      basket(children).components.some((c) =>
+        c.__type.startsWith("UnityEngine.BoxCollider,"),
+      ),
+    );
+    assert.deepEqual(
+      basket(children),
+      basket(JSON.parse(before).SceneTemplate.value.children),
+    );
     for (const [parent, name] of [
       ["PathFindRoot", "新边界"],
       ["LightRoot", "新灯"],
@@ -1370,7 +1390,7 @@ try {
     await stage.click({ position: outline });
     await work.locator(".inspector").getByLabel("水平尺寸").waitFor();
     await option("交互点").check();
-    await option("辅助框").check();
+    assert.equal(await option("辅助框").count(), 0);
     // The marker is above the canvas centre to leave room for the status bar.
     const size = await stage.boundingBox();
     await stage.click({

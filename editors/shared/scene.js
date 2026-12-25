@@ -618,10 +618,7 @@ function mountScene(el, room, view) {
       shape.closePath();
       const edge = ctx.isPointInStroke(shape, x, y);
       if (!edge && !ctx.isPointInPath(shape, x, y)) continue;
-      const rank =
-        l.group === "辅助框"
-          ? 5
-          : (edge ? 0 : 3) + (l.group === "禁行区域" ? 1 : 0);
+      const rank = (edge ? 0 : 3) + (l.group === "禁行区域" ? 1 : 0);
       if (rank > priority) continue;
       const size = l.points.reduce((sum, [px, py], i) => {
         const [u, v] = l.points[(i + 1) % l.points.length];
@@ -699,13 +696,13 @@ function mountScene(el, room, view) {
           images.set(l.image, scenePictures.get(l.image));
       }
       for (const l of sceneOverlays(objects, result.walkMask)) {
+        if (l.group === "辅助框") continue;
         l.id = layers.length;
         layers.push(l);
       }
       if (!keep)
         for (const group of [
           "灯光",
-          "辅助框",
           "禁行区域",
           "互动范围",
           "互动站位",

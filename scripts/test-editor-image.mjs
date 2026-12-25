@@ -26,10 +26,13 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false });
 const extension = await jiti.import(
   join(root, ".pi/extensions/dp-apply-fields.ts"),
 );
-let preview, readImage;
+let preview, readImage, pictureAction;
 extension.default({
   registerCommand(name, options) {
-    if (name === "dp-apply-fields") readImage = options.editorActions.get_image;
+    if (name === "dp-apply-fields") {
+      readImage = options.editorActions.get_image;
+      pictureAction = options.editorActions.preview_picture;
+    }
     if (name === "dp-apply-fields")
       preview = (req) =>
         options.editorActions.get_image
@@ -395,3 +398,53 @@ test(
     assert.deepEqual(readdirSync(modRoot), []);
   },
 );
+
+test("static PNG preview fits aspect, preserves small art and pads with transparent pixels", async () => {
+  assert.equal(pictureAction?.mode, "read");
+  const previewPicture = pictureAction.run;
+  const { readRgbaPng, writeRgbaPng } =
+    await import("../.pi/lib/mod-asset-image.ts");
+  const bytes = writeRgbaPng({
+    width: 12,
+    height: 6,
+    rgba: Buffer.alloc(12 * 6 * 4, 255),
+  });
+  const image = bytes.toString("base64");
+  for (const pixelate of [false, true]) {
+    const result = await previewPicture({
+      params: { image, width: 5, height: 5, pixelate },
+    });
+    const { width, height, rgba } = readRgbaPng(Buffer.from(result, "base64"));
+    assert.deepEqual([width, height], [5, 5]);
+    assert.equal(rgba[3], 0);
+    assert.equal(rgba[5 * 4 + 3], 255);
+    assert.equal(rgba.at(-1), 0);
+  }
+  const stripes = Buffer.alloc(8 * 8 * 4, 255);
+  for (let i = 0; i < 64; i++) stripes[i * 4] = i * 3;
+  const striped = writeRgbaPng({ width: 8, height: 8, rgba: stripes }).toString(
+    "base64",
+  );
+  assert.equal(
+    await previewPicture({
+      params: { image: striped, width: 8, height: 8, pixelate: false },
+    }),
+    striped,
+  );
+  const pixels = await previewPicture({
+    params: { image: striped, width: 8, height: 8, pixelate: true },
+  });
+  const processed = readRgbaPng(Buffer.from(pixels, "base64"));
+  assert.notDeepEqual(processed.rgba, stripes);
+  assert.equal(processed.rgba[0], processed.rgba[4]);
+  const padded = await previewPicture({
+    params: { image, width: 20, height: 20, pixelate: false },
+  });
+  const { rgba } = readRgbaPng(Buffer.from(padded, "base64"));
+  assert.equal(rgba.filter((_, i) => i % 4 === 3 && rgba[i]).length, 72);
+  await assert.rejects(
+    previewPicture({
+      params: { image, width: 1e9, height: 1e9, pixelate: true },
+    }),
+  );
+});

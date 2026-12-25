@@ -107,15 +107,56 @@ try {
     const before = load(file),
       count = await page.evaluate(() => window.sent?.length ?? 0);
     const buffer = readFileSync(path.join(mod, png));
-    assert.equal(await local.locator("img").isVisible(), false);
+    let expected = buffer;
+    const frame = type === 1018 || type === 1023;
+    assert.equal(await local.locator(".png-edit").count(), 0);
     await local
-      .locator("input")
+      .locator("input[type=file]")
       .setInputFiles({ name: "new.png", mimeType: "image/png", buffer });
-    await local.locator("img").waitFor();
+    if (frame) await local.locator("img").waitFor();
+    else {
+      const result = local.getByAltText("处理后");
+      await result.waitFor({ timeout: 6000 });
+      if (type === 1004) {
+        const width = local.getByLabel("图片宽度");
+        assert.equal(await width.inputValue(), "25");
+        assert.ok(await width.isDisabled());
+        assert.ok(await local.getByLabel(/像素化处理/).isChecked());
+        assert.equal(await result.evaluate((img) => img.naturalWidth), 25);
+        await local.getByLabel(/使用推荐尺寸/).uncheck();
+        assert.equal(await width.inputValue(), String(buffer.readUInt32BE(16)));
+        await local.getByLabel(/使用推荐尺寸/).check();
+        assert.equal(await width.inputValue(), "25");
+        await local.getByLabel(/使用推荐尺寸/).uncheck();
+        await width.fill("17");
+        assert.ok(await local.locator(".png-warning").isVisible());
+        await local.getByLabel("图片高度").fill("11");
+        assert.ok(await local.getByText("确认换图并保存").isDisabled());
+        await local.getByText("预览效果").click();
+        await local
+          .locator("button:enabled")
+          .filter({ hasText: "确认换图并保存" })
+          .waitFor();
+        expected = Buffer.from(
+          (await result.getAttribute("src")).split(",")[1],
+          "base64",
+        );
+        assert.deepEqual(
+          [expected.readUInt32BE(16), expected.readUInt32BE(20)],
+          [17, 11],
+        );
+      } else {
+        await local.getByText("恢复原图").click();
+        assert.equal(await local.getByLabel(/像素化处理/).isChecked(), false);
+      }
+    }
     assert.ok(
       await local.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     );
-    await local.locator("img").evaluate((el) => el.decode());
+    await local
+      .locator("img")
+      .first()
+      .evaluate((el) => el.decode());
     assert.equal(load(file), before);
     await local.getByText("确认换图并保存", { exact: true }).click();
     await f
@@ -145,7 +186,7 @@ try {
           key + ".png",
         ),
       ),
-      buffer,
+      expected,
     );
     return { key, old: JSON.parse(before), saved: JSON.parse(after) };
   }
@@ -799,6 +840,7 @@ try {
     await ins
       .getByLabel("本地 PNG", { exact: true })
       .setInputFiles(path.join(mod, png));
+    await ins.getByText("确认添加", { exact: true }).click();
     await ins.getByText("新图片尚未保存").waitFor({ timeout: 9000 });
     assert.equal(load(template), before);
     await ui.locator("#save").click();
@@ -953,13 +995,9 @@ try {
       path,
     );
     const n = await page.evaluate(() => window.sent?.length ?? 0);
-    const replace = n % 2 === 1;
-    await box
-      .getByLabel(replace ? "图片来源" : "生成提示词")
-      .fill(replace ? "D:/icon.png" : "清晨");
-    await box
-      .locator(replace ? "[data-art-send=replace]" : "[data-art-send=generate]")
-      .click();
+    assert.equal(await box.locator("[data-art-send=replace]").count(), 0);
+    await box.getByLabel("生成提示词").fill("清晨");
+    await box.locator("[data-art-send=generate]").click();
     await page.waitForFunction(
       (count) => window.sent?.length === count + 1,
       n,
@@ -1224,12 +1262,12 @@ try {
       await toggle.click();
       const pic = toggle.locator("..").locator("..");
       assert.equal(await pic.locator("textarea").inputValue(), "");
-      await pic.getByLabel("图片来源").fill("D:/partner.png");
-      await pic.locator("[data-art-send=replace]").click();
+      await pic.getByLabel("生成提示词").fill("蓝色背景");
+      await pic.locator("[data-art-send=generate]").click();
       await page.waitForFunction(() => window.sent.length === 2);
       assert.match(
         await page.evaluate(() => window.sent[1]),
-        /字段 Data\.value\.CharacterIconReference\.Key）的人物资料头像.*partner\.png/,
+        /字段 Data\.value\.CharacterIconReference\.Key）生成人物资料头像.*蓝色背景/,
       );
     }
     await input.fill("新名" + id);
@@ -1597,6 +1635,23 @@ try {
         mimeType: "image/png",
         buffer,
       });
+      assert.equal(await inspector.getByLabel(/使用推荐尺寸/).count(), 0);
+      assert.equal(await inspector.getByLabel(/像素化处理/).isChecked(), false);
+      await inspector.getByLabel("图片宽度").fill("54");
+      await inspector.getByText("预览效果").click();
+      await inspector.getByAltText("处理后").evaluate((img) => img.decode());
+      await inspector
+        .locator("button:enabled")
+        .filter({ hasText: "确认替换" })
+        .waitFor();
+      assert.equal(
+        await inspector
+          .getByAltText("处理后")
+          .evaluate((img) => img.naturalWidth),
+        54,
+      );
+      await inspector.getByText("恢复原图").click();
+      await inspector.getByText("确认替换", { exact: true }).click();
       await inspector.getByText("新图片尚未保存").waitFor();
       assert.equal(load(file), original);
       assert.equal(load(registry), before);
@@ -2670,7 +2725,6 @@ try {
   await prompt.fill("银色顶针，透明背景");
   await items.evaluate(() => {
     window.offline = true;
-    window.piBridge.selectImage = async () => "D:/sample.png";
   });
   await press("生成候选图");
   await frame
@@ -2684,15 +2738,13 @@ try {
     .getByText(/已发送/)
     .first()
     .waitFor();
-  await press("选择图片");
-  await press("交给 Agent 替换");
-  await items.waitForFunction(() => window.sent.length === 3);
+  assert.equal(await frame.locator("[data-art-send=replace]").count(), 0);
+  await items.waitForFunction(() => window.sent.length === 2);
   const sent = await items.evaluate(() => window.sent);
   assert.match(
     sent[1],
     /906001.txt.*银顶针.*生成物品图标候选图.*银色顶针，透明背景/,
   );
-  assert.match(sent[2], /替换.*物品图标.*D:\/sample.png/);
   assert.equal(load(silver), silverRaw);
   assert.equal(await items.evaluate(() => !!window.dirty), false);
   await price.fill("31");
@@ -2703,7 +2755,7 @@ try {
   await at("ItemName.InputText").locator("input").fill("新银顶针");
   await press("生成候选图");
   await frame.getByRole("button", { name: "保存并发送" }).waitFor();
-  assert.equal((await items.evaluate(() => window.sent)).length, 3);
+  assert.equal((await items.evaluate(() => window.sent)).length, 2);
   await frame
     .getByRole("button", { name: "取消", exact: true })
     .first()
@@ -2775,12 +2827,12 @@ try {
     .getByText(/磁盘.*修改/)
     .first()
     .waitFor();
-  assert.equal((await items.evaluate(() => window.sent)).length, 3);
+  assert.equal((await items.evaluate(() => window.sent)).length, 2);
   assert.equal(await prompt.inputValue(), "一枚顶针");
   writeFileSync(silver, silverRaw);
   await press("生成候选图");
   await press("保存并发送");
-  await items.waitForFunction(() => window.sent.length === 4);
+  await items.waitForFunction(() => window.sent.length === 3);
   assert.equal(
     JSON.parse(load(silver)).Data.value.ItemName.InputText,
     "图片测试",

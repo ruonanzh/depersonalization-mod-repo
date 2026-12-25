@@ -13,6 +13,7 @@ import {
   moveSceneObject,
 } from "../tools/scene-objects.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
+import { planStaticAsset } from "../.pi/lib/static-asset-plan.ts";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
 import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.mjs";
@@ -31,6 +32,15 @@ import { object } from "../.pi/lib/room-design.ts";
 import { defaultHead } from "../.pi/lib/role-model.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 import { skillSelectable } from "../.pi/lib/candidate-index.ts";
+const pictureSizes = {
+  portrait: planStaticAsset("npc-icon").output,
+  item: planStaticAsset("item").output,
+  magic: planStaticAsset("magic").output,
+  cover: planStaticAsset("cover").output,
+  shop: planStaticAsset("shop").output,
+  skill: { width: 25, height: 25 },
+  buff: { width: 11, height: 11 },
+};
 const lib = (name) =>
   readFileSync(
     new URL("../.pi/lib/" + name, import.meta.url),
@@ -171,10 +181,9 @@ for (const [id, snapshot] of [
       : []),
     ...shared.map((file) => [
       file,
-      readFileSync(new URL("../shared/" + file, dir), "utf8").replaceAll(
-        "{{title}}",
-        manifest.name,
-      ),
+      readFileSync(new URL("../shared/" + file, dir), "utf8")
+        .replaceAll("{{title}}", manifest.name)
+        .replace("/* picture sizes */", () => "const pictureSizes = " + JSON.stringify(pictureSizes) + ";"),
     ]),
   ]) {
     const path = new URL(file, dir);

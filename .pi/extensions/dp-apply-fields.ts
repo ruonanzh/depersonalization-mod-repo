@@ -7,6 +7,7 @@ import { indexProject } from "../lib/mod-files";
 import { draftScene } from "../lib/edit-room";
 import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
+import { previewPicture } from "../lib/mod-asset-fit";
 import { previewImage } from "../lib/editor-image";
 import { join } from "node:path";
 import { recordedGame } from "../lib/native-runtime";
@@ -38,6 +39,7 @@ export default function (pi: ExtensionAPI) {
           },
         },
         draft_scene: { mode: "read", run: draftScene },
+        preview_picture: { mode: "read", run: previewPicture },
         import_picture: { mode: "write", run: importPicture },
         import_frames: { mode: "write", run: importFrames },
         fork_scene: { mode: "write", run: forkScene },

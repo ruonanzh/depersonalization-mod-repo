@@ -924,32 +924,23 @@ function sceneInspector(
       }
     });
   }
-  function localPicture(label, apply) {
-    const picker = element("input");
-    picker.type = "file";
-    picker.accept = ".png,image/png";
-    picker.hidden = true;
-    picker.setAttribute("aria-label", "本地 PNG");
-    const pick = button(label, () => picker.click());
-    picker.onchange = async () => {
-      const file = picker.files[0];
-      if (!file || busy) return;
-      const img = new Image();
-      pick.disabled = true;
-      try {
-        await sheetArt.readPng(file, img);
-        if (!picker.isConnected || busy) return;
-        const key = sheetArt.pngKey();
-        scenePictures.set(key, img);
-        await apply(key, img, file);
-        if (!raw.includes(key)) scenePictures.delete(key);
-      } catch (error) {
-        notice(error.message);
-      } finally {
-        pick.disabled = false;
-        picker.value = "";
-      }
-    };
+  function localPicture(label, apply, confirm = "确认替换") {
+    sheetArt.pngPicker(
+      element("div"),
+      label,
+      confirm,
+      null,
+      async (img, file) => {
+        try {
+          const key = sheetArt.pngKey();
+          scenePictures.set(key, img);
+          await apply(key, img, file);
+          if (!raw.includes(key)) scenePictures.delete(key);
+        } catch (error) {
+          notice(error.message);
+        }
+      },
+    );
   }
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
   if (mode) {
@@ -1294,7 +1285,7 @@ function sceneInspector(
           ],
         );
       }
-      localPicture("导入 PNG 添加装饰物", addPicture);
+      localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
       const ai = element("details");
       element("summary", "AI 生成新装饰物", ai);
@@ -1890,7 +1881,7 @@ function sceneInspector(
       const art = element("div");
       art.className = "art";
       art.innerHTML =
-        '<button data-art-toggle aria-expanded="false">AI 生成或加工</button>';
+        '<button data-art-toggle aria-expanded="false">AI 生成图片</button>';
       panel.scenePicture = {
         name: l.name,
         _ES3Ref: target._ES3Ref,

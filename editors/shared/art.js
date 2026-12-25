@@ -1,5 +1,6 @@
 "use strict";
 const sheetArt = (() => {
+  /* picture sizes */
   const demo = typeof sheetDefinition === "undefined";
   const states = new Map();
   const cache = new WeakMap();
@@ -36,7 +37,7 @@ const sheetArt = (() => {
     return { usage, detail: (path) => "，字段 Data.value." + path, ...options };
   }
   const battleIcons = {
-    "BattleSkillIconReference.Key": picture("战技图标"),
+    "BattleSkillIconReference.Key": picture("战技图标", { size: "skill" }),
     "CustomSkillElementIconReference.Key": picture("行动图标"),
   };
   const named = (v) => v.Name?.InputText;
@@ -49,7 +50,10 @@ const sheetArt = (() => {
       id: byId,
       name: named,
       fields: {
-        "IconPathReference.Key": picture("状态图标", { fallback: true }),
+        "IconPathReference.Key": picture("状态图标", {
+          size: "buff",
+          fallback: true,
+        }),
       },
     },
     mythical_item: {
@@ -65,7 +69,12 @@ const sheetArt = (() => {
       kind: "探索主动技能",
       id: byId,
       name: named,
-      fields: { "Sprite.Key": picture("探索技能图标", { fallback: true }) },
+      fields: {
+        "Sprite.Key": picture("探索技能图标", {
+          size: "skill",
+          fallback: true,
+        }),
+      },
     },
     battle_skill: {
       kind: "我方战技",
@@ -79,7 +88,7 @@ const sheetArt = (() => {
       name: named,
       fields: {
         ...battleIcons,
-        "MonsterSkillIconReference.Key": picture("敌方图标"),
+        "MonsterSkillIconReference.Key": picture("敌方图标", { size: "skill" }),
       },
     },
     common_shop: {
@@ -87,7 +96,10 @@ const sheetArt = (() => {
       id: (v) => v.ShopKey,
       name: (v) => v.ShopKey,
       fields: {
-        "RoleImgReference.Key": picture("店主立绘", { fallback: true }),
+        "RoleImgReference.Key": picture("店主立绘", {
+          size: "shop",
+          fallback: true,
+        }),
       },
     },
     role_model: {
@@ -96,6 +108,7 @@ const sheetArt = (() => {
       name: (v) => v.Speaker || v.ModelName,
       fields: {
         "HeadIcons[].IconResference.Key": picture("表情头像", {
+          size: "portrait",
           rowKey: "Type",
         }),
       },
@@ -127,7 +140,11 @@ const sheetArt = (() => {
     character: {
       kind: "人物",
       fields: {
-        "CharacterIconReference.Key": { usage: "人物头像", fallback: true },
+        "CharacterIconReference.Key": {
+          usage: "人物头像",
+          size: "portrait",
+          fallback: true,
+        },
       },
       id: (v) => v.CharacterId,
       name: (v) => v.CharacterName?.InputText,
@@ -137,6 +154,7 @@ const sheetArt = (() => {
       fields: {
         "IconPathReference.Key": {
           usage: "物品图标",
+          size: "item",
           fallback: true,
           legacy: (v) => v.IconPath,
         },
@@ -147,9 +165,14 @@ const sheetArt = (() => {
     partner: {
       kind: "伙伴",
       fields: {
-        "HeadCoverIcon.Key": { usage: "伙伴头像", fallback: true },
+        "HeadCoverIcon.Key": {
+          usage: "伙伴头像",
+          size: "portrait",
+          fallback: true,
+        },
         "CharacterIconReference.Key": {
           usage: "人物资料头像",
+          size: "portrait",
           detail: (path) => "，字段 Data.value." + path,
         },
       },
@@ -159,7 +182,11 @@ const sheetArt = (() => {
     investigator: {
       kind: "调查员",
       fields: {
-        "HeadIconReferenece.Key": { usage: "调查员头像", fallback: true },
+        "HeadIconReferenece.Key": {
+          usage: "调查员头像",
+          size: "portrait",
+          fallback: true,
+        },
       },
       id: (v) => v.Index,
       name: (v) => v.Name,
@@ -167,7 +194,11 @@ const sheetArt = (() => {
     magic: {
       kind: "法术",
       fields: {
-        "SpritePathReference.Key": { usage: "法术图标", fallback: true },
+        "SpritePathReference.Key": {
+          usage: "法术图标",
+          size: "magic",
+          fallback: true,
+        },
       },
       id: (v) => v.Id,
       name: (v) => v.Name?.InputText,
@@ -177,6 +208,7 @@ const sheetArt = (() => {
       fields: {
         "IntroduceConfig.ModuleCoverReference.Key": {
           usage: "模组封面",
+          size: "cover",
           fallback: true,
         },
         "TransferMap.List[].NodeList[].NodeReference.Key": picture("地点图标", {
@@ -184,6 +216,7 @@ const sheetArt = (() => {
         }),
         "Shop[].RoleImgReference.Key": {
           usage: "店主立绘",
+          size: "shop",
           rowKey: "ShopKey",
           detail: (path, key) =>
             "，字段 Module.value." + path + "，商店 " + (key ?? ""),
@@ -529,7 +562,7 @@ const sheetArt = (() => {
   }
   async function readPng(file, img) {
     if (file.type && file.type !== "image/png")
-      throw Error("直接换图需要 PNG，其他格式可以交给 AI 处理。");
+      throw Error("请先把图片另存为 PNG，再选择文件。");
     if (file.size > 64 * 1024 * 1024)
       throw Error("请选择不超过 64 MB 的 PNG 图片。");
     try {
@@ -539,15 +572,181 @@ const sheetArt = (() => {
       throw Error("无法读取图片，请重新选择 PNG 文件。");
     }
   }
-  // Work on a fresh view so a cancelled or failed import cannot change the draft.
+  function pngPicker(box, label, confirm, recommended, accept) {
+    box.classList.add("png-picker");
+    box.innerHTML =
+      '<input hidden type="file" accept=".png,image/png" aria-label="本地 PNG"><button></button><div role="status"></div>';
+    const input = box.querySelector("input"),
+      pick = box.querySelector("button"),
+      status = box.lastElementChild;
+    pick.textContent = label;
+    pick.onclick = () => input.click();
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      input.value = "";
+      box.querySelector(".png-edit")?.remove();
+      status.textContent = "";
+      const source = new Image();
+      pick.disabled = true;
+      try {
+        await readPng(file, source);
+      } catch (e) {
+        status.textContent = e.message;
+        return;
+      } finally {
+        pick.disabled = false;
+      }
+      const original = {
+        width: source.naturalWidth,
+        height: source.naturalHeight,
+      };
+      const size = ({ width, height }) => width + " × " + height;
+      const edit = document.createElement("div");
+      edit.className = "png-edit";
+      edit.innerHTML =
+        '<div class="png-pair"><figure><figcaption>原图 · ' +
+        size(original) +
+        "</figcaption></figure><figure><figcaption>等待预览</figcaption></figure></div>" +
+        (recommended
+          ? '<label><input type="checkbox" checked>使用推荐尺寸 ' +
+            size(recommended) +
+            "</label>"
+          : "") +
+        '<div class="png-size"><label>宽 <input type="number" min="1" aria-label="图片宽度"></label> × <label>高 <input type="number" min="1" aria-label="图片高度"></label> 像素</div>' +
+        '<div class="png-warning"></div><small>保持比例，居中补透明边。小图不会放大。</small>' +
+        '<label><input type="checkbox" name="pixelate">像素化处理</label><small>让色块和轮廓更明显。原图已经是像素画时，可以关闭。</small><div class="png-actions"><button>恢复原图</button><button>预览效果</button><button class="primary" disabled>' +
+        confirm +
+        "</button><button>取消</button></div>";
+      box.insertBefore(edit, status);
+      const [left, right] = edit.querySelectorAll("figure");
+      source.alt = "原图";
+      left.prepend(source);
+      const use = recommended && edit.querySelector("input");
+      const [w, h] = edit.querySelectorAll("input[type=number]");
+      const pixel = edit.querySelector("[name=pixelate]");
+      const [reset, preview, apply, cancel] = edit.querySelectorAll("button");
+      const warning = edit.querySelector(".png-warning");
+      let version = 0,
+        result;
+      function setSize(target) {
+        w.value = target.width;
+        h.value = target.height;
+        w.disabled = h.disabled = !!use?.checked;
+      }
+      function changedSize() {
+        version++;
+        apply.disabled = true;
+        preview.disabled = false;
+        warning.textContent =
+          recommended &&
+          (+w.value !== recommended.width || +h.value !== recommended.height)
+            ? "当前尺寸与推荐尺寸 " + size(recommended) + " 不一致，仍可使用。"
+            : "";
+        if (result) right.lastElementChild.textContent = "上次预览";
+        status.textContent = "设置已修改，请重新预览。";
+      }
+      function show(img) {
+        result = img;
+        img.alt = "处理后";
+        right.querySelector("img")?.remove();
+        right.prepend(img);
+        right.lastElementChild.textContent =
+          "处理后 · " +
+          size({ width: img.naturalWidth, height: img.naturalHeight });
+        apply.disabled = false;
+        status.textContent =
+          confirm === "确认换图并保存" && changed
+            ? "确认后会先保存当前修改。"
+            : "";
+      }
+      async function refresh() {
+        const id = ++version;
+        const width = w.valueAsNumber,
+          height = h.valueAsNumber;
+        apply.disabled = true;
+        if (!w.checkValidity() || !h.checkValidity() || !width || !height) {
+          status.textContent = "宽度和高度请填写正整数。";
+          return;
+        }
+        preview.disabled = true;
+        status.textContent = "正在生成预览…";
+        try {
+          const img = new Image();
+          img.src =
+            !pixel.checked &&
+            width === original.width &&
+            height === original.height
+              ? source.src
+              : "data:image/png;base64," +
+                (await query("preview_picture", {
+                  width,
+                  height,
+                  pixelate: pixel.checked,
+                  image: source.src.split(",")[1],
+                }));
+          await img.decode();
+          if (id === version) show(img);
+        } catch {
+          if (id === version)
+            status.textContent =
+              "无法生成预览。请减小尺寸、关闭像素化或恢复原图。";
+        } finally {
+          if (id === version) preview.disabled = false;
+        }
+      }
+      if (use)
+        use.onchange = () => {
+          setSize(use.checked ? recommended : original);
+          changedSize();
+        };
+      w.oninput = h.oninput = pixel.onchange = changedSize;
+      reset.onclick = () => {
+        if (use) use.checked = false;
+        pixel.checked = false;
+        setSize(original);
+        changedSize();
+        refresh();
+      };
+      cancel.onclick = () => {
+        version++;
+        edit.remove();
+        status.textContent = "";
+      };
+      preview.onclick = refresh;
+      apply.onclick = async () => {
+        if (!busy && !apply.disabled) await accept(result, file, status);
+      };
+      setSize(recommended ?? original);
+      pixel.checked =
+        !!recommended &&
+        (original.width > recommended.width ||
+          original.height > recommended.height);
+      refresh();
+    };
+  }
+
   function local(panel, address, patch) {
     const ref = address.slice(0, -4);
-    const rule = sheetBook.field(address.replace(/\[\d+\]/g, "[]"));
+    const field = address.replace(/\[\d+\]/g, "[]");
+    const rule = sheetBook.field(field);
     const type =
       rule && sheetBook.target(rule, read(doc.Data.value, ref) ?? {})?.resource;
     if (!type) return;
     const box = document.createElement("div");
     box.dataset.localPng = "";
+    if (!patch) {
+      const size = pictureSizes[pictureSpec(field)?.size];
+      panel.prepend(box);
+      pngPicker(box, "选择本地 PNG", "确认换图并保存", size, savePng);
+      const hint = document.createElement("small");
+      hint.textContent =
+        sheetDefinition.id === "text_module"
+          ? "这里可以保存图片引用。游戏播放幕间时会读取内置路径，可能不会显示新图。"
+          : "只换这里的图片，不影响其他地方。";
+      box.append(hint);
+      return;
+    }
     box.className = "art-row";
     box.style.width = "100%";
     box.innerHTML =
@@ -556,10 +755,6 @@ const sheetArt = (() => {
       img = box.querySelector("img"),
       [pick, apply] = box.querySelectorAll("button"),
       status = box.lastElementChild;
-    if (sheetDefinition.id === "text_module") {
-      box.querySelector("small").textContent =
-        "这里可以保存图片引用。游戏播放幕间时会读取内置路径，可能不会显示新图。";
-    }
     panel.prepend(box);
     pick.onclick = () => input.click();
     input.onchange = async () => {
@@ -578,7 +773,8 @@ const sheetArt = (() => {
         pick.disabled = false;
       }
     };
-    apply.onclick = async () => {
+    apply.onclick = () => savePng(img, null, status);
+    async function savePng(img, _file, status) {
       if (busy || !writable || showInvalidRow()) return;
       if (changed && !(await save())) return;
       setBusy(true);
@@ -622,7 +818,7 @@ const sheetArt = (() => {
       } finally {
         setBusy(false);
       }
-    };
+    }
   }
   function bind(toggle, scene) {
     const address = scene ? "scene:" + scene._ES3Ref : toggle.dataset.artToggle;
@@ -644,7 +840,6 @@ const sheetArt = (() => {
     )
       states.set(address, {
         draft: "",
-        source: "",
         open: false,
         pending: false,
         message: "",
@@ -658,10 +853,10 @@ const sheetArt = (() => {
       "<small>" +
       (demo
         ? "这是示例，可以试填，内容不会发送。"
-        : "发送到当前 Mod 的聊天。先看预览，确认后再换图。") +
+        : "AI 生成图片 · 发送到当前 Mod 的聊天，确认预览后再应用。") +
       "</small>" +
       '<textarea aria-label="生成提示词" placeholder="描述你想要的图片，例如银色顶针，透明背景"></textarea><button data-art-send="generate">生成候选图</button>' +
-      '<input aria-label="图片来源" placeholder="选择图片或粘贴图片链接"><button data-pick>选择图片</button> <button data-art-send="replace">替换图片</button><output role="status"></output>';
+      '<output role="status"></output>';
     toggle.closest(".art").append(panel);
     state.panel = panel;
     toggle.setAttribute("aria-expanded", state.open);
@@ -671,31 +866,21 @@ const sheetArt = (() => {
       panel.hidden = !state.open;
       toggle.setAttribute("aria-expanded", state.open);
     };
-    const text = panel.querySelector("textarea"),
-      url = panel.querySelector("input");
-    if (scene)
-      panel.querySelector("[data-art-send=replace]").textContent =
-        "交给 Agent 加工替换";
+    const text = panel.querySelector("textarea");
     if (!demo && !scene && writable) {
-      if (address.endsWith(".Key")) {
-        panel.querySelector("small").textContent =
-          "需要 AI 生成或加工素材时，发送到聊天，确认预览后再应用。";
-        panel.querySelector("[data-art-send=replace]").textContent =
-          "交给 Agent 替换";
-        local(panel, address);
-      } else
+      if (address.endsWith(".Key")) local(panel, address);
+      else
         panel
           .querySelector("small")
           .prepend("这里使用游戏内置路径，不能直接导入 Mod 图片。");
     }
     text.value = state.draft;
-    url.value = state.source;
     function update(status) {
       state.message = status;
       const current = state.panel;
       if (!current) return;
       current.querySelector("output").textContent = state.message;
-      for (const b of current.querySelectorAll("button"))
+      for (const b of current.querySelectorAll("[data-art-send]"))
         b.disabled = state.pending;
     }
     update(state.message);
@@ -703,137 +888,96 @@ const sheetArt = (() => {
       state.draft = text.value;
       update("");
     };
-    url.oninput = () => {
-      state.source = url.value;
-      update("");
-    };
-    panel.querySelector("[data-pick]").onclick = async () => {
-      if (demo) {
-        const picker = document.createElement("input");
-        picker.type = "file";
-        picker.accept = "image/*";
-        picker.onchange = () => {
-          if (picker.files.length) {
-            state.source = url.value = picker.files[0].name;
-            update("");
-          }
-        };
-        picker.click();
-        return;
-      }
-      try {
-        const picked = await request("pickImage");
-        if (picked.path) {
-          state.source = url.value = picked.path;
-          update("");
-        }
-      } catch (e) {
-        if (e.code !== "CANCELLED") update("无法选择图片，请重试或粘贴链接。");
-      }
-    };
-    for (const b of panel.querySelectorAll("[data-art-send]"))
-      b.onclick = async () => {
-        const generate = b.dataset.artSend === "generate";
-        if (state.pending) return;
-        if (!(generate ? state.draft : state.source).trim())
-          return update(
-            generate ? "请先描述你想要的图片。" : "请先选择图片或粘贴链接。",
-          );
-        if (demo) return update("这是示例，内容未发送。");
-        if (!writable) return update("当前文件只读，无法发送。");
-        if (changed) {
-          let same = false;
-          try {
-            const before = sheetDefinition.open(initial);
-            if (scene) {
-              const original = sceneObjects(before.scene, scene.branch).find(
-                (o) => o.trail === scene.trail,
-              );
-              const part = original?.parts.find(
-                (c) => c._ES3Ref === scene._ES3Ref,
-              );
-              same =
-                !!part &&
-                original.node.name === scene.nameInFile &&
-                JSON.stringify(part.Config?.SpriteTexture) ===
-                  JSON.stringify(scene.texture);
-            } else {
-              const identity = (v) =>
-                JSON.stringify([
-                  record.id(v),
-                  record.name(v),
-                  read(v, refPath),
-                  rowKey(v),
-                  spec.legacy?.(v),
-                ]);
-              same =
-                identity(doc.Data.value) === identity(before.data.Data.value);
-            }
-          } catch {}
-          if (!same) {
-            const previous = panel.querySelector(".save-art");
-            previous?.remove();
-            const confirm = document.createElement("div");
-            confirm.className = "save-art";
-            confirm.innerHTML =
-              "名称、编号或图片已修改。先保存本页修改，再发送图片请求。<button>保存并发送</button><button>取消</button>";
-            panel.append(confirm);
-            confirm.lastElementChild.onclick = () => confirm.remove();
-            confirm.firstElementChild.onclick = async () => {
-              confirm.remove();
-              if (!(await save())) return;
-              if (scene) b.click();
-              else if (state.panel.isConnected)
-                state.panel
-                  .querySelector('[data-art-send="' + b.dataset.artSend + '"]')
-                  ?.click();
-            };
-            return;
-          }
-        }
-        const v = doc.Data.value,
-          kind = scene ? "场景物件" : record.kind,
-          usage = scene ? "场景图片" : spec.usage,
-          id = scene ? scene._ES3Ref : record.id(v);
-        if (id == null || id === "") return update("请先确认编号。");
-        const name = (scene ? scene.name : record.name(v)) || "未命名" + kind;
-        const target =
-          "当前 Mod 的" +
-          $("#filename").textContent +
-          "中「" +
-          name +
-          "」（" +
-          kind +
-          "，编号 " +
-          id +
-          (spec?.detail?.(address, rowKey(v)) ?? "") +
-          "）";
-        const prompt =
-          (generate
-            ? "请为" +
-              target +
-              "生成" +
-              usage +
-              "候选图。要求：" +
-              state.draft.trim()
-            : "请用我提供的图片替换" +
-              target +
-              "的" +
-              usage +
-              "。图片来源：" +
-              state.source.trim()) +
-          "。请先展示预览，等我确认后再应用，不要改动其他记录。";
-        state.pending = true;
-        update("正在发送…");
+    const b = panel.querySelector("[data-art-send]");
+    b.onclick = async () => {
+      if (state.pending) return;
+      if (!state.draft.trim()) return update("请先描述你想要的图片。");
+      if (demo) return update("这是示例，内容未发送。");
+      if (!writable) return update("当前文件只读，无法发送。");
+      if (changed) {
+        let same = false;
         try {
-          await request("sendPrompt", { text: prompt });
-          state.pending = false;
-          update("已发送，请在聊天中查看预览。");
-        } catch {
-          state.pending = false;
-          update("发送失败，内容已保留，请重试。");
+          const before = sheetDefinition.open(initial);
+          if (scene) {
+            const original = sceneObjects(before.scene, scene.branch).find(
+              (o) => o.trail === scene.trail,
+            );
+            const part = original?.parts.find(
+              (c) => c._ES3Ref === scene._ES3Ref,
+            );
+            same =
+              !!part &&
+              original.node.name === scene.nameInFile &&
+              JSON.stringify(part.Config?.SpriteTexture) ===
+                JSON.stringify(scene.texture);
+          } else {
+            const identity = (v) =>
+              JSON.stringify([
+                record.id(v),
+                record.name(v),
+                read(v, refPath),
+                rowKey(v),
+                spec.legacy?.(v),
+              ]);
+            same =
+              identity(doc.Data.value) === identity(before.data.Data.value);
+          }
+        } catch {}
+        if (!same) {
+          const previous = panel.querySelector(".save-art");
+          previous?.remove();
+          const confirm = document.createElement("div");
+          confirm.className = "save-art";
+          confirm.innerHTML =
+            "名称、编号或图片已修改。先保存本页修改，再发送图片请求。<button>保存并发送</button><button>取消</button>";
+          panel.append(confirm);
+          confirm.lastElementChild.onclick = () => confirm.remove();
+          confirm.firstElementChild.onclick = async () => {
+            confirm.remove();
+            if (!(await save())) return;
+            if (scene) b.click();
+            else if (state.panel.isConnected)
+              state.panel.querySelector("[data-art-send]")?.click();
+          };
+          return;
         }
-      };
+      }
+      const v = doc.Data.value,
+        kind = scene ? "场景物件" : record.kind,
+        usage = scene ? "场景图片" : spec.usage,
+        id = scene ? scene._ES3Ref : record.id(v);
+      if (id == null || id === "") return update("请先确认编号。");
+      const name = (scene ? scene.name : record.name(v)) || "未命名" + kind;
+      const target =
+        "当前 Mod 的" +
+        $("#filename").textContent +
+        "中「" +
+        name +
+        "」（" +
+        kind +
+        "，编号 " +
+        id +
+        (spec?.detail?.(address, rowKey(v)) ?? "") +
+        "）";
+      const prompt =
+        "请为" +
+        target +
+        "生成" +
+        usage +
+        "候选图。要求：" +
+        state.draft.trim() +
+        "。请先展示预览，等我确认后再应用，不要改动其他记录。";
+      state.pending = true;
+      update("正在发送…");
+      try {
+        await request("sendPrompt", { text: prompt });
+        state.pending = false;
+        update("已发送，请在聊天中查看预览。");
+      } catch {
+        state.pending = false;
+        update("发送失败，内容已保留，请重试。");
+      }
+    };
   }
   function missing(table, v, rules) {
     if (!demo) {
@@ -862,7 +1006,7 @@ const sheetArt = (() => {
     mountFields,
     preload,
     local,
-    readPng,
+    pngPicker,
     pngKey,
     imageData,
   };

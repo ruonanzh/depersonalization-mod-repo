@@ -514,3 +514,64 @@ dd {
     height: 64px;
   }
 }
+
+.png-picker {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.png-picker > small {
+  display: block;
+  margin-block: 6px;
+}
+.png-edit {
+  display: grid;
+  gap: 9px;
+  margin: 12px 0;
+}
+.png-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.png-pair figure {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+}
+.png-pair img {
+  display: block;
+  width: 100%;
+  height: 126px;
+  margin-bottom: 6px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: repeating-conic-gradient(#e2e8e6 0% 25%, #fff 0% 50%) 0 0 / 16px
+    16px;
+  border: 1px solid #ccd8d5;
+  border-radius: 8px;
+}
+.png-size,
+.png-actions,
+.png-edit label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.png-edit label input[type="number"] {
+  width: 82px;
+  flex: none;
+}
+.png-edit label input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.png-warning {
+  color: #b32826;
+}
+.png-warning:empty {
+  display: none;
+}

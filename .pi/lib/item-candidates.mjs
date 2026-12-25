@@ -17,14 +17,12 @@ function itemChoices(source) {
   for (const [kind, { resource }] of Object.entries(itemTargets)) {
     if (!resource) continue;
     const used = new Set();
-    data.values[kind] = data.values[kind].map(([key], i) => {
+    data.values[kind] = data.values[kind].map(([key]) => {
       const names = [...(labels.get(resource + ":" + key) ?? [])];
       const brief =
         names.slice(0, 2).join(" / ") + (names.length > 2 ? " 等" : "");
       const name =
-        brief && !used.has(brief)
-          ? brief
-          : (brief ? brief + " · " : "") + "图标 " + (i + 1);
+        brief && !used.has(brief) ? brief : (brief ? brief + " · " : "") + key;
       used.add(name);
       return [key, name];
     });

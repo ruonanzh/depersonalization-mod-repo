@@ -5,10 +5,7 @@ const sheetArt = (() => {
   const states = new Map();
   const cache = new WeakMap();
   function choice(value, title, source, i) {
-    const text = String(title || value || "")
-      .split(/[\\/]/)
-      .at(-1);
-    const name = text.replace(/_+/g, " ").trim() || "选项 " + (i + 1);
+    const name = String(title || value || "").trim() || "选项 " + (i + 1);
     return [
       source === "Mod" ? "当前 Mod" : source,
       name,

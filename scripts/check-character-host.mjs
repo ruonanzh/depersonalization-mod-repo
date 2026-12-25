@@ -147,6 +147,13 @@ try {
       registry = path.join(mod, game, "../InternalConfigure.txt");
     await clip.locator('[data-frame="0"]').click();
     await clip.getByText("更换帧图片", { exact: true }).click();
+    const frames = clip.getByLabel("可选帧图片");
+    const frameCount = await frames.evaluate(
+      (_, kind) => index.options(kind).length,
+      role ? "frame" : "effectFrame",
+    );
+    assert.ok(frameCount > 60);
+    assert.equal(await frames.locator("option").count(), frameCount);
     const result = await replaceLocal(
       page,
       f,
@@ -493,6 +500,23 @@ try {
       f = page.frameLocator("iframe");
     const before = load(template),
       panel = f.locator(".inspector");
+    await f.getByRole("button", { name: "场景设置", exact: true }).click();
+    const music = panel.getByLabel("背景音乐", { exact: true });
+    await music.waitFor();
+    const total = await music.evaluate(() => index.options("music").length);
+    assert.ok(total > 120);
+    assert.equal(await music.locator("option").count(), total);
+    assert.match(await music.innerText(), /游戏本体 · A Peaceful Time/);
+    assert.match(
+      await panel.getByLabel("默认战斗房", { exact: true }).innerText(),
+      /古宅_亚弗戈蒙/,
+    );
+    assert.doesNotMatch(await panel.innerText(), /（只读）/);
+    const search = panel.getByLabel("搜索背景音乐");
+    await search.fill("游戏本体");
+    assert.ok((await music.locator("option").count()) > 120);
+    await search.fill("");
+    assert.equal(await music.locator("option").count(), total);
     await f
       .locator(".tree button")
       .filter({ hasText: "BasketWithThread" })
@@ -555,6 +579,10 @@ try {
         .waitFor();
     }
     await add();
+    const localArt = ins
+      .getByLabel("布景图片", { exact: true })
+      .locator('option[value="basket"]');
+    assert.equal(await localArt.innerText(), "当前 Mod · basket");
     await ins.getByLabel("对象名称").fill("新装饰");
     await ins.getByText("AI 生成新装饰物").click();
     await ins.getByLabel("绘图要求").fill("红色线团");
@@ -2577,6 +2605,7 @@ try {
   const builtIn = f.locator('[data-path="BaseWeapon"]');
   assert.equal(await builtIn.locator("[data-link]").count(), 0);
   assert.match(await builtIn.locator(".origin").innerText(), /游戏本体/);
+  assert.doesNotMatch(await builtIn.locator(".origin").innerText(), /只读/);
   assert.ok(
     await page.evaluate(() =>
       window.previews.some((cmd) => {

@@ -70,8 +70,7 @@ export function createSheetRules({
           if (!map.has(key)) map.set(key, []);
           const category = ["", "道具", "武器", "装备"][itemType];
           const title =
-            (category ? category + " · " : "") +
-            (name || (typeof key === "number" ? "未命名" : definition.label));
+            (category ? category + " · " : "") + (name?.trim() || String(key));
           map.get(key).push({
             ...definition,
             key,

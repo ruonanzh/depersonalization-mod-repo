@@ -324,21 +324,7 @@ ${config.intro(badge)}${summary()}
       !(r.readOnly && (path.endsWith(".Type") || r.help.includes("待核")))
     );
   }
-  const largeMenus = new Map();
   function optionList(opts, current) {
-    if (opts.length > 500 && rules.types.frame) {
-      const key = largeMenus.size;
-      largeMenus.set(key, opts);
-      return (
-        '<option hidden disabled data-menu="' +
-        key +
-        '">输入关键词可搜索全部选项</option>' +
-        optionList(
-          opts.filter(([v], i) => i < 60 || v === current),
-          current,
-        )
-      );
-    }
     return opts
       .map(
         ([v, n, s], i) =>
@@ -852,7 +838,6 @@ ${config.intro(badge)}${summary()}
   }
 
   function form() {
-    largeMenus.clear();
     entryLabels.length = 0;
     dependentPickers = [];
     const v = doc.Data?.value;
@@ -954,9 +939,6 @@ ${config.intro(badge)}${summary()}
     )) {
       const select = input.nextElementSibling;
       let items = Array.from(select.options);
-      const large = largeMenus.get(
-        Number(select.querySelector("[data-menu]")?.dataset.menu),
-      );
       const manual = select.parentNode.querySelector("input[data-field]");
       let original = select.value;
       select.addEventListener("choicesupdated", () => {
@@ -967,36 +949,22 @@ ${config.intro(badge)}${summary()}
       const status = document.createElement("small");
       status.setAttribute("aria-live", "polite");
       select.after(status);
-      if (large)
-        status.textContent = "输入关键词可搜索全部 " + large.length + " 项。";
       input.oninput = () => {
         const q = input.value.trim().toLowerCase();
-        const matches =
-          large && q
-            ? large
-                .filter(([v, n, s]) =>
-                  (s + " " + n + " " + v).toLowerCase().includes(q),
-                )
-                .slice(0, 61)
-                .map(
-                  ([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v),
-                )
-            : items.filter(
-                (opt) =>
-                  opt.value &&
-                  (opt.textContent + " " + opt.value).toLowerCase().includes(q),
-              );
         if (q) {
+          const matches = items.filter(
+            (opt) =>
+              opt.value &&
+              (opt.textContent + " " + opt.value).toLowerCase().includes(q),
+          );
           select.replaceChildren(new Option("选择匹配项…", ""), ...matches);
           select.selectedIndex = 0;
           status.textContent =
-            large && matches.length > 60
-              ? "匹配项较多，请继续输入关键词。"
-              : matches.length === 1
-                ? matches[0].textContent + "，按回车应用"
-                : matches.length
-                  ? "找到 " + matches.length + " 项，选择后应用"
-                  : "未找到匹配项，原值保留";
+            matches.length === 1
+              ? matches[0].textContent + "，按回车应用"
+              : matches.length
+                ? "找到 " + matches.length + " 项，选择后应用"
+                : "未找到匹配项，原值保留";
         } else {
           select.replaceChildren(...items);
           select.value = manual ? manual.value : original;

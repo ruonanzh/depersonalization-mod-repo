@@ -21,6 +21,8 @@ test("icon options name the items that use them without changing their keys", ()
   assert.match(icons.get("icon_item_yusan"), /雨伞/);
   assert.match(icons.get("icon_item_xiongzhen"), /珊德拉的胸针碎片/);
   assert.equal(new Set(icons.values()).size, icons.size);
+  for (const [key, title] of data.base.values.alternateIcon)
+    assert.doesNotMatch(title, /图标 \d+$/, key);
 });
 test("both editors use identical typed validation, choices and eight field columns", () => {
   const character = createCharacterBook();

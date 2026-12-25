@@ -63,7 +63,7 @@ function projectChoices() {
         !int32(key)
       )
         continue;
-      local[kind].push([key, row.name || String(key), row.itemType]);
+      local[kind].push([key, ref.resource ? "" : row.name, row.itemType]);
     }
   }
   // A covered local combat record shadows the same ID from both snapshots.
@@ -158,8 +158,8 @@ function links(r, key, owner) {
     .map(
       (hit) =>
         '<small class="origin">' +
-        esc(hit.label + " · " + (hit.title || key)) +
-        "（只读）</small>",
+        esc(sheetArt.choice(hit.key, hit.title, hit.label)) +
+        "</small>",
     )
     .join("");
   if (

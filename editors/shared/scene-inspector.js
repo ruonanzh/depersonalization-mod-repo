@@ -277,14 +277,15 @@ function sceneInspector(
           "",
         ),
       );
-      const query = box.value.toLowerCase();
+      const query = box.value.trim().toLowerCase();
+      const options = document.createDocumentFragment();
       for (const row of rows) {
         if (row[0] === value) continue;
         const label = sheetArt.choice(...row);
         if (!query || [...row, label].join(" ").toLowerCase().includes(query))
-          select.add(new Option(label, row[0]));
-        if (select.options.length > 120) break;
+          options.append(new Option(label, row[0]));
       }
+      select.append(options);
     }
     function change(raw) {
       const result = sheetBook.validate(field, raw, value, {

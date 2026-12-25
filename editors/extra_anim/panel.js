@@ -660,7 +660,6 @@ const clipRules = {
         select.replaceChildren(
           ...rows
             .filter((row) => row.join(" ").toLowerCase().includes(term))
-            .slice(0, 60)
             .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v)),
         );
         ok.disabled = !select.value;

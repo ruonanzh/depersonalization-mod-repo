@@ -8,6 +8,34 @@ import { profileBook } from "../.pi/lib/profile-sheets.mjs";
 const wrap = (type, value) => ({ __type: type + ",Assembly-CSharp", value });
 const loc = (InputText) => ({ InputText, TarKey: "" });
 const voice = { ModuleName: "序章", DubbingForm: [{ Content: "你好" }] };
+test("scene references use the display name or the exact registered key, including Mod and DLC", () => {
+  const book = profileBook("room");
+  const catalog = book.candidates(
+    {
+      base: {
+        values: {
+          music: [["A Peaceful Time", ""]],
+          sceneBattle: [["古宅_亚弗戈蒙", ""]],
+        },
+      },
+      MDJX: { values: { music: [["梦的解析master", ""]] } },
+    },
+    {
+      sceneBattle: [
+        ["custom", "新大厅"],
+        ["room_2", ""],
+      ],
+    },
+  );
+  assert.deepEqual(
+    catalog.options("music").map((r) => r[1]),
+    ["梦的解析master", "A Peaceful Time"],
+  );
+  assert.deepEqual(
+    catalog.options("sceneBattle").map((r) => r[1]),
+    ["新大厅", "room_2", "古宅_亚弗戈蒙"],
+  );
+});
 test("module type, rule stages and new effect resources have controls", () => {
   const m = profileBook("module"),
     fx = profileBook("magic");

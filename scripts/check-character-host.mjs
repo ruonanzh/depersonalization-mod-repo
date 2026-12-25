@@ -833,9 +833,9 @@ try {
       .locator('option[value="basket"]');
     assert.equal(await localArt.innerText(), "当前 Mod · basket");
     await ins.getByLabel("对象名称").fill("新装饰");
-    await ins.getByText("AI 生成新装饰物").click();
+    await ins.getByText("AI 生成图片", { exact: true }).click();
     await ins.getByLabel("绘图要求").fill("红色线团");
-    await ins.getByText("发送到聊天").click();
+    await ins.getByText("生成图片", { exact: true }).click();
     assert.equal(await art.evaluate(() => window.sent?.length ?? 0), 0);
     await ins
       .getByLabel("本地 PNG", { exact: true })
@@ -883,9 +883,9 @@ try {
     await ui.locator(".foot").getByLabel("灯光").waitFor();
     await add();
     await ins.getByLabel("对象名称").fill("新摆设");
-    await ins.getByText("AI 生成新装饰物").click();
+    await ins.getByText("AI 生成图片", { exact: true }).click();
     await ins.getByLabel("绘图要求").fill("红色线团");
-    await ins.getByText("发送到聊天").click();
+    await ins.getByText("生成图片", { exact: true }).click();
     await art.waitForFunction(() => window.sent?.length === 1);
     const msg = await art.evaluate(() => window.sent[0]);
     for (const str of [
@@ -966,7 +966,7 @@ try {
     const art = button.locator("..").locator("..");
     assert.equal(await art.locator("[data-local-png]").count(), 1, usage);
     await art.getByLabel("生成提示词").fill("夜景");
-    await art.getByText("生成候选图", { exact: true }).click();
+    await art.getByText("生成图片", { exact: true }).click();
     await page.waitForFunction(() => window.sent?.length === 1);
     assert.match(
       await page.evaluate(() => window.sent[0]),
@@ -996,7 +996,12 @@ try {
     );
     const n = await page.evaluate(() => window.sent?.length ?? 0);
     assert.equal(await box.locator("[data-art-send=replace]").count(), 0);
-    await box.getByLabel("生成提示词").fill("清晨");
+    const description = box.getByLabel("生成提示词");
+    assert.equal(await description.inputValue(), "");
+    const example = await description.getAttribute("placeholder");
+    assert.ok(example && !example.includes("顶针"), usage);
+    assert.equal(await box.locator("[data-art-send]").innerText(), "生成图片");
+    await description.fill("清晨");
     await box.locator("[data-art-send=generate]").click();
     await page.waitForFunction(
       (count) => window.sent?.length === count + 1,
@@ -2722,18 +2727,20 @@ try {
     .click();
   const prompt = frame.getByLabel("生成提示词", { exact: true });
   await press("生成或替换图片");
+  assert.match(await prompt.getAttribute("placeholder"), /银顶针/);
+  assert.equal(await prompt.inputValue(), "");
   await prompt.fill("银色顶针，透明背景");
   await items.evaluate(() => {
     window.offline = true;
   });
-  await press("生成候选图");
+  await press("生成图片");
   await frame
     .getByText(/发送失败/)
     .first()
     .waitFor();
   assert.equal(await prompt.inputValue(), "银色顶针，透明背景");
   await items.evaluate(() => (window.offline = false));
-  await press("生成候选图");
+  await press("生成图片");
   await frame
     .getByText(/已发送/)
     .first()
@@ -2753,7 +2760,7 @@ try {
   await price.press("Tab");
   assert.equal(await price.inputValue(), "31");
   await at("ItemName.InputText").locator("input").fill("新银顶针");
-  await press("生成候选图");
+  await press("生成图片");
   await frame.getByRole("button", { name: "保存并发送" }).waitFor();
   assert.equal((await items.evaluate(() => window.sent)).length, 2);
   await frame
@@ -2820,7 +2827,7 @@ try {
   await at("ItemName.InputText").locator("input").fill("图片测试");
   if (!(await prompt.isVisible())) await press("生成或替换图片");
   await prompt.fill("一枚顶针");
-  await press("生成候选图");
+  await press("生成图片");
   writeFileSync(silver, silverRaw.replace('"Price": 0', '"Price": 2'));
   await press("保存并发送");
   await frame
@@ -2830,7 +2837,7 @@ try {
   assert.equal((await items.evaluate(() => window.sent)).length, 2);
   assert.equal(await prompt.inputValue(), "一枚顶针");
   writeFileSync(silver, silverRaw);
-  await press("生成候选图");
+  await press("生成图片");
   await press("保存并发送");
   await items.waitForFunction(() => window.sent.length === 3);
   assert.equal(
@@ -2908,8 +2915,12 @@ try {
   );
   await click("生成或替换图片");
   assert.equal(await f.locator("[data-local-png]").count(), 1);
+  assert.match(
+    await f.getByLabel("生成提示词").getAttribute("placeholder"),
+    /头像|短发|微笑/,
+  );
   await f.getByLabel("生成提示词").fill("戴帽子");
-  await click("生成候选图");
+  await click("生成图片");
   await page.waitForFunction(() => window.sent.length === 1);
   assert.match(
     await page.evaluate(() => window.sent[0]),
@@ -3223,7 +3234,7 @@ try {
   await click("资料与外观");
   await field("CharacterName.InputText").locator("input").fill("灯塔守卫");
   await click("生成或替换图片");
-  await click("生成候选图");
+  await click("生成图片");
   await click("保存并发送");
   await page.waitForFunction(() => window.sent.length === 2);
   assert.match(await page.evaluate(() => window.sent.at(-1)), /灯塔守卫/);

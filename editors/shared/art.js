@@ -820,6 +820,37 @@ const sheetArt = (() => {
       }
     }
   }
+  // Examples are hints only. Only text entered by the player is sent.
+  function artExample(usage, v, scene) {
+    const examples = {
+      物品图标: `${v.ItemName?.InputText || "旧怀表"}，居中摆放，轮廓清晰，背景透明`,
+      人物头像: `${v.CharacterName?.InputText || "短发侦探"}的头像，微微侧脸，神情警惕`,
+      伙伴头像: `${v.CharacterName?.InputText || "伙伴"}戴着圆眼镜，头发微卷，面带微笑`,
+      人物资料头像: `${v.CharacterName?.InputText || "伙伴"}的正面头像，穿深蓝色外套，眼神坚定`,
+      调查员头像: `${(typeof v.Name === "string" && v.Name) || "调查员"}戴着灰色礼帽，帽檐遮住一只眼睛`,
+      表情头像: "保留原来的发型和五官，眉头紧锁，露出惊讶的表情",
+      物件: `${scene?.name || "木箱"}，边角磨损，光从左上方照来，背景透明`,
+      状态图标: "绿色毒液滴，轮廓清晰，缩小后仍能看清",
+      战技图标: "一把向右挥出的短剑，带一道白色弧光",
+      行动图标: "两枚向前的箭头，表示快速移动",
+      敌方图标: "三道暗红色爪痕，像猛兽扑击留下的抓痕",
+      探索技能图标: "放大镜照亮地上的脚印",
+      法术图标: "紫色火焰环绕一只金色眼睛，深蓝背景",
+      条目图标: "一块刻有螺旋符文的古老石板",
+      投影图标: "雾中浮现半透明的石像，边缘泛着蓝光",
+      店主立绘: "白发店主站在木柜台后，身旁堆着旧书",
+      模组封面: "月光下的海边灯塔，远处有一艘黑船",
+      房间背景: "雨夜的旧书房，桌上亮着一盏煤油灯",
+      条件背景: "保留房间原来的摆设，熄灭灯光，窗外飘雪",
+      地图背景: "俯瞰沿海小镇，用石板路连接码头和广场",
+      地点图标: "一座红屋顶的小车站，门口挂着圆钟",
+      幕间封面: "昏黄的车站，旅人提着行李走进雾中",
+      幕间背景: "傍晚的空荡街道，远处亮起几盏路灯",
+      幕间特写: "一只手握着断裂的钥匙，指尖沾着灰尘",
+      对白特写: "一封刚拆开的信，红色蜡封裂成两半",
+    };
+    return "例如：" + (examples[usage] || "保留主体轮廓，改用暖色调");
+  }
   function bind(toggle, scene) {
     const address = scene ? "scene:" + scene._ES3Ref : toggle.dataset.artToggle;
     const field = address.replace(/\[\d+\]/g, "[]");
@@ -850,12 +881,9 @@ const sheetArt = (() => {
     const panel = document.createElement("div");
     panel.className = "art-panel";
     panel.innerHTML =
-      "<small>" +
-      (demo
-        ? "这是示例，可以试填，内容不会发送。"
-        : "AI 生成图片 · 发送到当前 Mod 的聊天，确认预览后再应用。") +
-      "</small>" +
-      '<textarea aria-label="生成提示词" placeholder="描述你想要的图片，例如银色顶针，透明背景"></textarea><button data-art-send="generate">生成候选图</button>' +
+      (scene ? "" : "<strong>AI 生成图片</strong>") +
+      "<small>描述你想要的图片。AI 会先生成预览图，等你满意后再替换。</small>" +
+      '<textarea aria-label="生成提示词"></textarea><button data-art-send="generate">生成图片</button>' +
       '<output role="status"></output>';
     toggle.closest(".art").append(panel);
     state.panel = panel;
@@ -872,8 +900,17 @@ const sheetArt = (() => {
       else
         panel
           .querySelector("small")
-          .prepend("这里使用游戏内置路径，不能直接导入 Mod 图片。");
+          .prepend("这里使用游戏内置图片，不能直接导入本地图片。");
     }
+    const hint = () => {
+      text.placeholder = artExample(
+        scene ? "物件" : spec.usage,
+        doc.Data?.value ?? {},
+        scene,
+      );
+    };
+    hint();
+    text.onfocus = hint;
     text.value = state.draft;
     function update(status) {
       state.message = status;

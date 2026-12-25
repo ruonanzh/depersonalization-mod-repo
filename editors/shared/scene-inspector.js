@@ -1001,15 +1001,15 @@ function sceneInspector(
       localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
       const ai = element("details");
-      element("summary", "AI 生成新装饰物", ai);
+      element("summary", "AI 生成图片", ai);
       const wish = element("textarea", "", ai);
       wish.setAttribute("aria-label", "绘图要求");
-      wish.placeholder = "描述你想添加的物件";
+      wish.placeholder = "例如：一个装满彩色线团的藤篮，背景透明";
       describe(
         wish,
-        "写下物件的外形、颜色和细节。点击发送后，先在聊天里查看候选图。",
+        "描述你想要的图片。AI 会先生成预览图，等你满意后再添加到场景。",
       );
-      const send = button("发送到聊天", async () => {
+      const send = button("生成图片", async () => {
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
         if (!p || !name.value.trim() || !wish.value.trim())
@@ -1038,7 +1038,7 @@ function sceneInspector(
               wish.value.trim() +
               "。请先展示候选图，等我确认后再把图片登记到当前 Mod 并添加到指定文件。不要修改其他文件中的场景或已有物件。",
           });
-          notice("已发送，请在聊天中查看候选图。");
+          notice("已发送，请在聊天中查看预览。");
         } catch {
           notice("发送失败，请重试。");
         } finally {

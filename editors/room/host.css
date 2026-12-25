@@ -283,6 +283,12 @@ main:has(.scene) {
   display: block;
   margin: 10px 0 5px;
 }
+.scene .inspector small.scene-help {
+  font-size: 12px;
+  color: #526e68;
+  line-height: 1.55;
+  margin: 4px 0 12px;
+}
 .scene .inspector textarea,
 .scene .inspector input:not([type="checkbox"]):not([hidden]),
 .scene .inspector select {

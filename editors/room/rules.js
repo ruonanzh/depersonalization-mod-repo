@@ -4434,7 +4434,11 @@ function projectFields(
     flag("IsLock", "锁定模组", "标记模组为锁定状态。");
     flag("IsGuide", "新手引导", "将此模组标记为引导内容。");
     flag("IsTutorial", "教程", "将此模组标记为教程。");
-    flag("IsTransferMapOn", "启用传送地图", "开启后请核对地图和房间。");
+    flag(
+      "IsTransferMapOn",
+      "启用地图快速旅行功能",
+      "让玩家通过地图前往其他地点。请先设置传送地点，再到各个房间选择是否允许从那里出发。",
+    );
     group("阶段与房间");
     list("Stages", "阶段", "按剧情顺序安排不同阶段。", "", () => ({
       Name: "新阶段",
@@ -4600,7 +4604,11 @@ function projectFields(
   if (id === "room") {
     add("RoomKey", "房间标识", "其他房间通过这个名字找到这里。");
     loc("Localization_RoomName", "房间名称", "玩家看到的房间名。");
-    flag("IsActiveTransferMap", "启用传送地图", "允许在这里使用传送地图。");
+    flag(
+      "IsActiveTransferMap",
+      "允许从这里快速旅行",
+      "先在模组总览开启快速旅行。勾选后，玩家默认可以从这里用地图离开。取消勾选后，通常要走门或出口。剧情可以改变这项设置。",
+    );
     block("ResTrigger", "画面", "控制文字房的默认画面。");
     resource(
       "ResTrigger.DefaultRoomCover",

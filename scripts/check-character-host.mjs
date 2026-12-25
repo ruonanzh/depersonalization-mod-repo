@@ -421,6 +421,24 @@ try {
   });
   browser = await chromium.launch({ channel: "chrome", headless: true });
   const errors = [];
+  async function checkSceneHelp(panel) {
+    const missing = await panel.evaluate((p) =>
+      Array.from(p.querySelectorAll("input:not([type=file]),textarea,select"))
+        .filter(
+          (c) =>
+            !c.closest(".art") &&
+            !document
+              .getElementById(c.getAttribute("aria-describedby"))
+              ?.textContent.trim(),
+        )
+        .map(
+          (c) =>
+            c.getAttribute("aria-label") ||
+            c.parentElement.textContent.slice(0, 20),
+        ),
+    );
+    assert.deepEqual(missing, []);
+  }
   async function openEditor(editor, filePath, failIndex = false) {
     const ui = await bundle(
       'import {createRoot} from "react-dom/client";import {EditorHost} from "./src/renderer/components/EditorHost";window.piBridge={createEditorFrame:async()=>"/editor/index.html",releaseEditorFrame:async()=>{}};createRoot(document.body).render(<EditorHost {...' +
@@ -519,6 +537,12 @@ try {
     await panel.locator("summary").filter({ hasText: "背景音乐" }).click();
     const music = panel.getByLabel("背景音乐", { exact: true });
     await music.waitFor();
+    const travel = panel.getByLabel("允许从这里快速旅行", { exact: true });
+    assert.equal(await travel.count(), 1);
+    await checkSceneHelp(panel);
+    const was = await travel.isChecked();
+    await stays(page, travel, () => travel.setChecked(!was));
+    await stays(page, travel, () => travel.setChecked(was));
     await music.focus();
     const total = await music.evaluate(() => index.options("music").length);
     assert.ok(total > 120);
@@ -591,6 +615,7 @@ try {
         .count(),
       0,
     );
+    await checkSceneHelp(panel);
     const hide = panel.getByLabel("出现时隐藏");
     await stays(page, hide, () => hide.check());
     await stays(page, hide, () => hide.uncheck());
@@ -724,6 +749,7 @@ try {
       .click();
     assert.equal(await ui.getByLabel("辅助框", { exact: true }).count(), 0);
     assert.equal(await ins.getByText(/辅助框|设为触发器/).count(), 0);
+    await checkSceneHelp(ins);
     const x = ins.getByLabel("水平位置", { exact: true });
     const original = await x.inputValue();
     for (const v of ["1.7", original])
@@ -1713,6 +1739,8 @@ try {
       .click();
     await panel.getByLabel("触发时机").selectOption("4");
     await panel.getByLabel("触发距离").waitFor();
+    await checkSceneHelp(panel);
+    assert.match(await panel.innerText(), /路线|路程/);
     await work.locator("#save").click();
     await work.locator("#status").filter({ hasText: "已保存" }).waitFor();
     const target = overlap.Design.value.children[1].components[1];
@@ -1883,6 +1911,7 @@ try {
       {
         Module: wrapProject("ModuleConfig", {
           ModuleKey: "B",
+          IsTransferMapOn: false,
           TransferMap: {
             List: [{ NodeList: [{ NodeReference: imageRef(1012) }] }],
           },
@@ -2107,6 +2136,10 @@ try {
       .locator("input,textarea")
       .first();
     if (id === "module") {
+      const travel = f.locator('[data-path="IsTransferMapOn"]');
+      await travel.waitFor();
+      assert.match(await travel.innerText(), /启用地图快速旅行功能/);
+      assert.match(await travel.innerText(), /传送地点/);
       await checkPicture(page, f, "模组封面", "B");
       await f.getByRole("button", { name: "模组商店", exact: true }).click();
       const pictures = f.locator(

@@ -371,6 +371,90 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
   ctx.restore();
 }
 
+// Shared by the scene inspector, its add forms and the template view.
+const sceneFieldHelp = {
+  场景模板:
+    "选择当前分支使用的布景。更换后，房间里的人物和互动仍在原来的位置。",
+  电脑镜头大小: "数值越大，能看到的范围越宽，人物看起来越小。",
+  手机镜头大小: "为手机设置自定义视野。调整这里不会改变电脑画面。",
+  战斗镜头大小: "数值越大，战斗时能看到的区域越大。",
+  镜头水平偏移: "正数让战斗镜头向右移，负数向左移。",
+  镜头垂直偏移: "正数让战斗镜头向上移，负数向下移。",
+  镜头晃动: "开启后，战斗镜头可以晃动。想让画面更稳定时可关闭。",
+  战斗场景类型: "选择战场的环境类别，例如教堂或野外。",
+  背景音乐: "选择进入这个房间后默认播放的音乐。",
+  音乐音量: "只调节这段音乐。0 为静音，1 为原音量。",
+  默认战斗房: "在这里发生战斗时，如果下方没有匹配的特殊情况，就使用这个战场。",
+  人物: "选择要放在这里的角色。选定后可以单独调整他在房间里的位置。",
+  显示名称: "给这个房间里的人物另取一个名字。留空时沿用人物原名。",
+  出现时隐藏:
+    "勾选后，玩家刚进入房间时看不到这个人物。适合让人物在剧情中途登场。",
+  人物朝向: "选择人物登场时面向哪边。保留原朝向会沿用模型的方向。",
+  水平位置: "左右移动对象。数值越大，位置越靠右。",
+  垂直位置: "上下移动对象。数值越大，位置越靠上。",
+  横向比例: "调整宽度。1 是原宽，2 是原宽的两倍。",
+  纵向比例: "调整高度。要保持原来的形状，请和横向比例一起调。",
+  旋转角度: "绕物件的定位点旋转。90 度是四分之一圈。",
+  布景图片: "选择要显示的图片。可以按名称搜索，也可以导入自己的图片。",
+  放置位置: "选择新图片放在哪一组。选共用分组时，所有分支都能看到它。",
+  图片颜色: "给原图染色。选白色可保留图片原来的颜色。",
+  不透明度: "0 完全透明，1 完全不透明。只改变显示效果。",
+  前后顺序: "同一图层的图片重叠时，数值大的显示在前面。",
+  左右翻转: "像照镜子一样交换图片的左右两边。",
+  上下翻转: "把图片的顶部和底部对调。",
+  自定义图片锚点: "选择图片上对准物件位置的点。比如让树根对准地面。",
+  锚点水平位置: "从图片左边算起。0 在左边，0.5 在中间，1 在右边。",
+  锚点垂直位置: "从图片底部算起。0 在底部，0.5 在中间，1 在顶部。",
+  灯光颜色: "选择照在物件上的光色，例如用暖黄色模拟烛光。",
+  亮度: "数值越大，光线越强。",
+  照亮半径: "从灯光中心到光线边缘的距离。调大可以照得更远。",
+  中心半径: "调整中心亮区的大小。亮区外的光线会逐渐变暗。",
+  选择原始框: "几个范围重合时，先选要调整的那一个。",
+  启用范围: "关闭后这个范围暂时不起作用，原来的位置和大小仍会保留。",
+  对象名称: "给新对象起个容易在左侧列表里找到的名字。",
+  出生点名称: "给玩家进入房间时出现的位置起名，例如「旅馆正门」。",
+  互动名称: "给这次互动或事件起名，方便以后在左侧查找。",
+  互动后显示的文字: "触发后给玩家看的旁白，例如「篮子里有一封信」。",
+  交互名称:
+    "用来识别这处互动或事件。要改玩家看到的按钮文字，请改「操作名称」。",
+  关联人物: "选择这次互动属于谁。留空可创建独立互动，例如调查一张桌子。",
+  操作名称: "玩家可以点击的按钮文字，例如「翻找针线篮」。",
+  操作说明: "解释点击按钮会做什么，例如「消耗一把钥匙打开箱子」。",
+  作为出生点:
+    "将这里设为玩家进入房间时的默认位置。指定了到达位置的入口会使用指定位置。",
+  前往房间: "选择走过这个出口后要进入的房间。",
+  到达位置: "填写目标房间里的位置标识。留空时优先走连接两个房间的门。",
+  默认关门: "勾选后，这扇门一开始处于关闭状态。",
+  目标门: "选择穿过这扇门后，玩家将从哪扇门出来。",
+  门按钮名称: "玩家走到门边时看到的操作文字，例如「进入书房」。",
+  门按钮说明: "提示玩家门通向哪里，或开门需要什么。",
+  触发时机: "选择什么时候检查事件条件，例如进入房间或靠近物件时。",
+  持续触发:
+    "勾选后，只要距离符合要求，事件就能重复触发。例如玩家站在火堆旁时持续受伤。",
+  "触发间隔（秒）":
+    "距离条件持续满足时，每隔多少秒触发一次。设为 0 时不额外等待。",
+  等待秒数: "暂停这么多秒，再执行下一步剧情。",
+  对象记录名: "记录保存在当前对象上。检查这条记录时要填写同一个名字。",
+  全局记录名:
+    "多个房间可以共用这条记录，例如「已经拿到钥匙」。读写时名称要一致。",
+  写入数值: "用这个数替换记录里原来的数值。",
+  计数变化: "在原数值上增加或减少。例如填 1 增加一次，填 -1 减少一次。",
+  比较数值:
+    "把记录里的数和这个数比较。例如选择「大于或等于」并填 3，就需要至少达到 3。",
+  所需物品: "选择要检查玩家是否持有的物品。",
+  获得物品: "事件触发后，把选中的物品交给角色。",
+  按钮: "玩家点击这个按钮时看到的文字。",
+  按钮提示: "帮助玩家了解这个按钮的作用。",
+  菜单标题: "玩家打开这组选项时看到的标题。",
+  人物名称: "这段剧情中显示的说话人名字。",
+  选项标题: "玩家作出选择前看到的标题。",
+  选项: "玩家可以选择的回答或行动。",
+  选项提示: "给玩家的选择提示，例如需要的物品。",
+  对白: "这个人物在剧情中说的话。",
+  旁白: "用于描述场景或发生的事情。",
+  剧情文字: "这段剧情播放时展示给玩家的文字。",
+};
+
 function sceneInspector(
   panel,
   {
@@ -418,7 +502,17 @@ function sceneInspector(
     b.onclick = fn;
     return b;
   }
-  function input(name, value, type = "text") {
+  let helpNumber = 0;
+  function describe(control, text) {
+    if (!text) return;
+    const hint = document.createElement("small");
+    hint.className = "scene-help";
+    hint.id = "scene-help-" + ++helpNumber;
+    hint.textContent = text;
+    (control.closest("label") || control).after(hint);
+    control.setAttribute("aria-describedby", hint.id);
+  }
+  function input(name, value, type = "text", help = sceneFieldHelp[name]) {
     const label = element("label", name);
     const multi =
       type === "text" &&
@@ -429,6 +523,7 @@ function sceneInspector(
     else field.rows = 5;
     field.disabled = !writable;
     field.setAttribute("aria-label", name);
+    describe(field, help);
     if (type === "checkbox") field.checked = !!value;
     else field.value = value ?? "";
     field.onkeydown = (e) => {
@@ -448,6 +543,7 @@ function sceneInspector(
       name,
       type === "number" ? Number(v.toFixed(6)) : v,
       type === "boolean" ? "checkbox" : "text",
+      options.help,
     );
     if (type === "number") e.inputMode = "decimal";
     if (type !== "boolean") {
@@ -549,6 +645,22 @@ function sceneInspector(
       numeric && set ? "按名称搜索，或输入编号后按回车" : "按名称或编号搜索";
     const select = element("select");
     select.setAttribute("aria-label", name);
+    const help =
+      kind === "sceneBattle" && name !== "默认战斗房"
+        ? "从上到下检查，第一组条件全部满足时就使用对应的战场。"
+        : name.startsWith("任意一种")
+          ? "列出的物品中只要有一种就算满足物品要求。"
+          : name.startsWith("全部需要")
+            ? "列出的物品必须全部集齐才算满足物品要求。"
+            : name.startsWith("获得物品")
+              ? sceneFieldHelp.获得物品
+              : sceneFieldHelp[name];
+    describe(select, help);
+    if (help)
+      box.setAttribute(
+        "aria-describedby",
+        select.getAttribute("aria-describedby"),
+      );
     select.disabled = !writable;
     let current = rows.find(([key]) => key === value),
       extra;
@@ -654,6 +766,14 @@ function sceneInspector(
     const label = element("label", name),
       box = element("select", "", label);
     for (const [i, text] of names.entries()) box.add(new Option(text, i));
+    describe(
+      box,
+      key === "State"
+        ? "选择怎样检查这条记录，例如是否存在，或数值是否达到要求。"
+        : key === "Type"
+          ? "选择玩家需要持有这些物品，还是需要缺少这些物品。"
+          : sceneFieldHelp[name],
+    );
     if (!names[obj[key]]) box.add(new Option("保留原设置", obj[key]));
     box.disabled = !writable;
     box.value = obj[key];
@@ -693,7 +813,10 @@ function sceneInspector(
             });
           else if (o.Result === 2)
             for (const [i] of (o.RandomList ?? []).entries())
-              field("随机数值 " + (i + 1), o.RandomList, i, { integer: true });
+              field("随机数值 " + (i + 1), o.RandomList, i, {
+                integer: true,
+                help: "游戏会从这些数值中随机选一个写入记录。",
+              });
           else if (o.Result === 3) note("记录游戏时间。");
           return;
         }
@@ -768,7 +891,10 @@ function sceneInspector(
     }
     section("复制模板", false);
     const name = input("副本名称", scene.scene + "_副本");
-    note("复制会立即创建新文件，并只让当前分支使用副本。请先保存其他修改。");
+    describe(
+      name,
+      "为新模板取名。复制后只有当前分支使用它，其他房间仍用原模板。请先保存其他修改。",
+    );
     button("复制并切换当前分支", async () => {
       if (changed) return notice("请先保存当前修改。");
       if (!name.value.trim() || busy) return;
@@ -937,7 +1063,9 @@ function sceneInspector(
         note("房间没有独立分组，互动将用于所有分支。");
       if (area) note("玩家靠近时自动触发。创建后可以调整触发距离。");
       const dest = exit ? choices("前往房间", "Room", "room") : null;
-      const target = exit ? input("到达位置（可选）", "") : null;
+      const target = exit
+        ? input("到达位置（可选）", "", "text", sceneFieldHelp.到达位置)
+        : null;
       const message = exit || spawn ? null : input("互动后显示的文字", "");
       const item =
         exit || spawn ? null : choices("获得物品（可选）", "Item", "item");
@@ -1113,6 +1241,7 @@ function sceneInspector(
         holder.value = artRoot.trail;
         holder.remove();
       }
+      if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
       const selectedParent = () =>
         parents.find((o) => o.trail === holder.value);
       button("添加装饰物", () => {
@@ -1171,6 +1300,10 @@ function sceneInspector(
       const wish = element("textarea", "", ai);
       wish.setAttribute("aria-label", "绘图要求");
       wish.placeholder = "描述你想添加的物件";
+      describe(
+        wish,
+        "写下物件的外形、颜色和细节。点击发送后，先在聊天里查看候选图。",
+      );
       const send = button("发送到聊天", async () => {
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
@@ -1301,8 +1434,12 @@ function sceneInspector(
     } else {
       title("房间设置");
       section("基本信息");
-      field("房间名称", room.Localization_RoomName, "InputText");
-      field("启用传送地图", room, "IsActiveTransferMap");
+      const name = sheetBook.field("Localization_RoomName.InputText"),
+        travel = sheetBook.field("IsActiveTransferMap");
+      field(name.name, room.Localization_RoomName, "InputText", {
+        help: name.help,
+      });
+      field(travel.name, room, "IsActiveTransferMap", { help: travel.help });
       const b = room.ArtBranchConfig?.find((b) => b.BranchId === branch);
       if (b || room.__type?.startsWith("ExploreRoomConfig"))
         choices(
@@ -1326,6 +1463,10 @@ function sceneInspector(
         );
       templateControls();
       section("镜头", false);
+      if (explore && room.CameraSize_PC != null && room.CameraSizeType !== 100)
+        note(
+          "这个房间使用预设镜头大小。只有使用自定义尺寸时，下面的探索镜头数值才会生效。",
+        );
       field("电脑镜头大小", room, "CameraSize_PC", { min: 0.001 });
       field("手机镜头大小", room, "CameraSize_Phone", { min: 0.001 });
       const battle = room.BattleConfig ?? room;
@@ -1512,7 +1653,11 @@ function sceneInspector(
       ["垂直", "y"],
       ["前后", "z"],
     ])
-      field("站位" + axis + (s.IsWorld ? "坐标" : "偏移"), s.Pos, key);
+      field("站位" + axis + (s.IsWorld ? "坐标" : "偏移"), s.Pos, key, {
+        help: s.IsWorld
+          ? "设置玩家站在场景中的" + axis + "位置。"
+          : "设置玩家相对互动点在" + axis + "方向上的距离。",
+      });
     button(s.IsWorld ? "改为跟随物件" : "固定在这里", () =>
       edit(
         () => {
@@ -1557,7 +1702,7 @@ function sceneInspector(
       update: "geometry",
       set: (y) => moveSceneObject(object, p.x, y),
     });
-    note("向右增加水平位置，向上增加垂直位置。");
+
     if (!l.side) {
       section("缩放与旋转", false);
       field("横向比例", t.localScale, "x", { update: "geometry" });
@@ -1600,9 +1745,9 @@ function sceneInspector(
       note("灯光为范围示意，实际亮度和阴影请进游戏查看。");
     } else {
       if (l.components.length > 1) {
-        note("这些框的设置相同。修改只应用到选中的一个框。");
         const picker = element("select");
         picker.setAttribute("aria-label", "选择原始框");
+        describe(picker, sceneFieldHelp.选择原始框);
         for (const [i, component] of l.components.entries())
           picker.add(
             new Option("第 " + (i + 1) + " 个框", i, false, component === c),
@@ -1619,8 +1764,13 @@ function sceneInspector(
         ["y", "垂直"],
         ["z", "前后"],
       ]) {
-        field(label + "偏移", c.offset ?? c.center, key);
-        field(label + "尺寸", c.size, key, { min: 0 });
+        field(label + "偏移", c.offset ?? c.center, key, {
+          help: "沿" + label + "方向移动范围的中心，物件留在原处。",
+        });
+        field(label + "尺寸", c.size, key, {
+          min: 0,
+          help: "数值越大，范围在" + label + "方向上覆盖得越多。",
+        });
       }
       if (c.points) {
         const set = (vertices) => {
@@ -1634,6 +1784,7 @@ function sceneInspector(
               p,
               axis,
               {
+                help: "只移动这个角，连接它的两条边会跟着改变。",
                 set: (n) => {
                   p[axis] = n;
                   set(l.vertices);
@@ -1708,6 +1859,7 @@ function sceneInspector(
     });
     const dir = element("select");
     dir.setAttribute("aria-label", "人物朝向");
+    describe(dir, sceneFieldHelp.人物朝向);
     for (const [i, text] of ["向左", "向右", "保留原朝向"].entries())
       dir.add(new Option(text, i));
     dir.value = npc.OriginDir;
@@ -1763,9 +1915,6 @@ function sceneInspector(
         },
       );
       if (cfg.IsCustomPivot) {
-        note(
-          "锚点决定图片的哪个位置对准物件。0 是左边或底边，1 是右边或顶边。",
-        );
         field("锚点水平位置", cfg.SpritePivot, "x", { update: "asset" });
         field("锚点垂直位置", cfg.SpritePivot, "y", { update: "asset" });
       }
@@ -1890,6 +2039,7 @@ function sceneInspector(
       title("区域与事件 · " + (i + 1));
       const select = element("select");
       select.setAttribute("aria-label", "触发时机");
+      describe(select, sceneFieldHelp.触发时机);
       select.disabled = !writable;
       const names = {
         0: "无",
@@ -1911,7 +2061,13 @@ function sceneInspector(
       select.onchange = () =>
         edit(() => (tr.Type = Number(select.value)), undefined, "panel");
       if ([4, 8].includes(tr.Type))
-        field("触发距离", tr, "Distance", { min: 0 });
+        field("触发距离", tr, "Distance", {
+          min: 0,
+          help:
+            tr.Type === 8
+              ? "按可走路线计算。玩家到这里的路程小于或等于这个数时触发。"
+              : "按可走路线计算。玩家到这里的路程大于这个数时触发。",
+        });
       field("持续触发", tr, "IsContinued", { update: "panel" });
       if (tr.IsContinued)
         field("触发间隔（秒）", tr, "TriggerInterval", { min: 0 });
@@ -1933,6 +2089,7 @@ function sceneInspector(
           .join(" · "),
         line.slot,
         "InputText",
+        { help: sceneFieldHelp[kinds[line.kind]] || sceneFieldHelp.剧情文字 },
       );
   for (const c of parts) events(c.EventData);
   if (sceneRef(node) && object.parent) {

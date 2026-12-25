@@ -8,6 +8,15 @@ import { profileBook } from "../.pi/lib/profile-sheets.mjs";
 const wrap = (type, value) => ({ __type: type + ",Assembly-CSharp", value });
 const loc = (InputText) => ({ InputText, TarKey: "" });
 const voice = { ModuleName: "序章", DubbingForm: [{ Content: "你好" }] };
+test("travel permissions distinguish the module feature from leaving a room", () => {
+  const mod = profileBook("module").field("IsTransferMapOn"),
+    room = profileBook("room").field("IsActiveTransferMap");
+  assert.equal(mod.name, "启用地图快速旅行功能");
+  assert.match(mod.help, /传送地点/);
+  assert.equal(room.name, "允许从这里快速旅行");
+  assert.match(room.help, /从这里|从这个房间/);
+  assert.match(room.help, /剧情/);
+});
 test("scene references use the display name or the exact registered key, including Mod and DLC", () => {
   const book = profileBook("room");
   const catalog = book.candidates(

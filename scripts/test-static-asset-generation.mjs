@@ -58,6 +58,42 @@ async function fixture(t) {
   return { root, project, preview: join(root, modDir, ".preview") };
 }
 
+test("whole scenes keep the original and an opaque 128-color game preview, including 1x canvases", async t => {
+  const {root,project}=await fixture(t);
+  const style=join(root,"room.png");
+  await writeFile(style,png(64,64));
+  for(const [type,size,scale,template] of [
+    ["room-interior","416x352",3,"KSDLDHSJNH_YPGLS"],
+    ["room-exterior","672x416",2,"TKDNT_FQJYZ"],
+    ["room-interior","960x960",1,"KSDLDHSJNH_YPGLS"],
+  ]){
+    let sent;
+    const result=await generateStaticAsset(root,entries,{...request,type,size},{
+      resolveDefaultStyle:async ref=>{assert.equal(ref.scene,template);return style},
+      confirm:async()=>true,findUnfake:async()=>"unfake",
+      generate:async input=>{
+        const {plan,references}=input;
+        assert.equal(plan.background,"opaque");
+        assert.equal(plan.factor,scale);
+        assert.equal(pngInfo(references[0]).width,64*scale);
+        assert.match(input.prompt,/正交/);
+        sent=png(plan.source.width,plan.source.height,62,[0,0,plan.source.width,plan.source.height]);
+        return sent;
+      },
+      unfake:async(cmd,input,plan)=>{
+        assert.equal(plan.maxColors,128);
+        return png(plan.output.width,plan.output.height);
+      },
+    });
+    assert.deepEqual(await readFile(join(root,result.rawPath)),sent);
+    assert.match(result.rawPath,/scene-.*\.raw\.png$/);
+    assert.notEqual(result.previewPath,result.rawPath);
+    assert.equal(result.processing,"unfake");
+    assert.equal(pngInfo(await readFile(join(root,result.previewPath))).width,result.width);
+    assert.deepEqual(await readdir(project),["untouched.txt"]);
+  }
+});
+
 test("idle reference controls the canvas and gap, with explicit ground and float overrides", async t => {
   const { root } = await fixture(t);
   const style = png(960, 960, 22);

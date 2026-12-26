@@ -1,5 +1,5 @@
 // One generation recipe per type. Editor builds embed only the small routing table.
-export type OriginalStyleReference = { type: number; key: string } | { resourcePath: string };
+export type OriginalStyleReference = { type: number; key: string } | { resourcePath: string } | { scene: string };
 type Recipe = {
   skill: string;
   size?: { width: number; height: number };
@@ -18,7 +18,15 @@ const backgroundArt = {
     styleOnly: "参考图一的画风。",
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用低饱和的像素风绘制背景。保持视角一致，让场景连续铺满画布直到最底边。对白区域延续场景的颜色、光影和纹理，减少细节和对比度。不要添加白条、纯色面板、人物、文字、边框或界面元素。",
 } as const;
+const sceneArt = {
+  skill: "room-art-design", background: "opaque",
+  player: "图二提供场景内容和布局，图一仅作为游戏风格参考。",
+  fixed: "图一是游戏画风与造型尺度参考。新画一张可玩的二维像素 RPG 探索地图。严格匹配图一的正交视角，朝正面看见墙面和家具正面，俯看地面与桌面，墙根水平、立边垂直、地面纵线竖直平行，前后同尺度。以游戏内人物高约 48 像素为比例尺，不画人物。使用清楚可数的方块像素，横竖边缘平直，斜边是规整阶梯，深色单像素轮廓，每种材质用三到五级平涂色块表现亮部与暗部。避免噪点、碎纹、毛边、手绘笔触、渐变和柔光。低饱和配色。地面中央和出入口留出连续可走的空地。每件独立摆设呈现完整轮廓，互不粘连，不画地面投影。保持场景四边完整，画面不带文字、角色、标记、界面、黑边或相框。\n小木椅的靠背顶端约到人物肩膀附近。可移动物件与墙面轮廓分开。保留门外或街道两端的通路。",
+} as const;
+
 export const staticArt = {
+  "room-interior": { ...sceneArt, reference: { scene: "KSDLDHSJNH_YPGLS" } },
+  "room-exterior": { ...sceneArt, reference: { scene: "TKDNT_FQJYZ" } },
   "item": {
     frameIcon: true,
     skill: "item-art-design", background: "transparent",

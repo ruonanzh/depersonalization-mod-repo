@@ -33,13 +33,13 @@ test("every original fixed, player and style-only block is byte identical", () =
   }
 });
 
-test("21 static types use internal styles and only maps and objects need a size", () => {
-  assert.equal(Object.keys(staticArt).length,21);
+test("23 static types use internal styles; maps, objects and scenes need a size", () => {
+  assert.equal(Object.keys(staticArt).length,23);
   assert.ok(!Object.hasOwn(staticArt, "myth-projection"));
   assert.doesNotMatch(staticArt["myth-entry"].fixed, /竖幅|纵向/);
   for(const [type,recipe] of Object.entries(staticArt)){
     assert.ok(recipe.reference,type);
-    assert.equal(!recipe.size,["map","room-object"].includes(type),type);
+    assert.equal(!recipe.size,["map","room-object","room-interior","room-exterior"].includes(type),type);
     if(type.startsWith("interlude-"))assert.deepEqual(recipe.size,{width:197,height:168});
   }
   assert.equal(staticArt["interlude-bg"].fixed,staticArt["story-bg"].fixed);
@@ -118,6 +118,79 @@ async function artworkFixture(t) {
   const ctx = {cwd,sessionManager:{getEntries:()=>entries,getSessionId:()=>cwd}};
   return {cwd,modDir,ctx,entries,fs,join};
 }
+
+test("scene split confirms before sending the raw PNG, uses returned coordinates and only registers complete layers", async t => {
+  const {cwd,modDir,ctx,entries,fs,join} = await artworkFixture(t);
+  const stub = join(cwd, "credentials.cjs");
+  await fs.writeFile(stub, 'exports.readStoredCredential = () => ({type:"api_key",key:"test"});');
+  const tool = await registeredTool("split-room-art", {"@earendil-works/pi-coding-agent":stub});
+  const {createRequire}=await import("node:module");
+  const req=createRequire(join(process.env.PI_DESKTOP_DIR??join(import.meta.dirname,"../../pi-desktop"),"package.json"));
+  const {writeRgbaPng,readRgbaPng}=await req("jiti").createJiti(import.meta.url).import("../.pi/lib/mod-asset-image.ts");
+  const png=(width,height,alpha=false)=>{
+    const rgba=Buffer.alloc(width*height*4,255);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      let i=(y*width+x)*4;
+      rgba[i]=x%256;rgba[i+1]=y%256;
+      if(alpha&&(x<width/4||x>=width*3/4))rgba[i+3]=0;
+    }
+    return writeRgbaPng({rgba,width,height});
+  };
+  const sourcePath=modDir+"/.preview/scene-12345678-1234-1234-1234-123456789abc.raw.png";
+  const root=join(cwd,modDir,"Project_Depersonal/Assets/Resources");
+  await fs.mkdir(join(cwd,modDir,".preview"));
+  await fs.mkdir(join(root,"Config"),{recursive:true});
+  const raw=png(960,960);
+  await fs.writeFile(join(cwd,sourcePath),raw);
+  await fs.writeFile(join(cwd,sourcePath.replace(".raw","")),png(320,320));
+  let allow=false, calls=0, prompts=0, partial=true;
+  ctx.hasUI=true;
+  ctx.ui={supportedAssetCreditsProviders:["ark"],confirmLocalizedResult:async()=>{prompts++;return allow?"confirmed":"cancelled"}};
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    calls++;
+    const body=JSON.parse(options.body);
+    assert.equal(body.image,"data:image/png;base64,"+raw.toString("base64"));
+    assert.equal(body.layer_decomposition,true);
+    assert.equal(body.layer_decomposition_options.max_images,2);
+    assert.equal(body.size,"auto");
+    assert.match(body.prompt,/木椅/);
+    const data=[{z_index:0,b64_json:png(640,640).toString("base64")}];
+    if(!partial)data.unshift({name:"木椅",z_index:1,bounding_box:{absolute:[20,40,180,120]},b64_json:png(320,160,true).toString("base64")});
+    return Response.json({data});
+  });
+  const call=(path=sourcePath)=>tool.execute("id",{modDir,sourcePath:path,objects:["木椅"]},undefined,undefined,ctx);
+  entries.push({type:"message",id:"1",message:{role:"user"}});
+  assert.equal((await call(sourcePath.replace(".raw",""))).details.ok,false);
+  assert.equal(prompts,0);
+  const cancelled=await call();
+  assert.equal(cancelled.details.cancelled,true,cancelled.content[0].text);
+  await call();
+  assert.equal(prompts,1);
+  assert.equal(calls,0);
+  entries.push({type:"message",id:"2",message:{role:"user"}});
+  allow=true;
+  assert.equal((await call()).details.ok,false);
+  assert.deepEqual(await fs.readdir(join(root,"Config")),[]);
+  partial=false;
+  const result=await call();
+  assert.equal(result.details.ok,true,result.content[0].text);
+  assert.equal(calls,2);
+  const registry=await fs.readFile(join(root,"Config/InternalConfigure.txt"),"utf8");
+  const folder=join(root,"Texture/ModAssets/1021");
+  const files=await fs.readdir(folder);
+  assert.equal(files.length,2);
+  const sizes=[],colors=new Set();
+  for(const name of files){
+    assert.ok(registry.includes(name.slice(0,-4)));
+    const {width,height,rgba}=readRgbaPng(await fs.readFile(join(folder,name)));
+    sizes.push([width,height]);
+    for(let i=0;i<rgba.length;i+=4)if(rgba[i+3])colors.add(rgba.readUInt32BE(i));
+  }
+  assert.deepEqual(sizes.sort((a,b)=>a[0]-b[0]),[[40,40],[320,320]]);
+  assert.ok(colors.size<=128);
+  assert.deepEqual(await fs.readdir(join(root,"Config")),["InternalConfigure.txt"]);
+  assert.deepEqual(await fs.readFile(join(cwd,sourcePath)),raw);
+});
 
 test("declining image credits suppresses retries until the next user message", async t => {
   const {cwd,modDir,ctx,entries,fs,join} = await artworkFixture(t);

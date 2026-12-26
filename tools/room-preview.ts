@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
@@ -217,6 +217,25 @@ export async function roomSprites(assets: string | undefined, layerGroups: Scene
     }
   if (assets) await fillGamePreviews(assets, jobs, missing, true);
   return sprites;
+}
+
+// Render the shipped template on its background's native grid, without editor labels or badges.
+export async function sceneStyle(assets: string, scene: string) {
+  const file = join(assets, "Game", "SceneTemplate", scene + ".txt");
+  const { layers } = roomLayers(assets, {
+    root: assets, file, template: true, branch: 0, name: scene, roomId: scene, exact: true, matches: 1,
+  });
+  const art = layers.filter(l => !/mask|frame|mapedge|遮罩/i.test(l.key));
+  const sprites = await roomSprites(assets, [art], [assets], []);
+  const drawable = placeLayers(art, sprites, []);
+  const bg = drawable.find(d => d.layer.group === "BG" && d.layer.background);
+  if (!bg) return;
+  const { width, height, center } = bg.p;
+  const x = width / 2 - center[0] * 64, y = height / 2 + center[1] * 64;
+  const images = drawable.map(({ layer, p }) =>
+    `<image width="${p.width}" height="${p.height}" transform="matrix(${p.matrix.join(" ")})" opacity="${layer.alpha}" xlink:href="data:image/png;base64,${readFileSync(p.image).toString("base64")}"/>`
+  );
+  return raster(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#191820"/><g transform="translate(${x} ${y}) scale(64 -64)">${images.join("")}</g></svg>`);
 }
 
 export async function buildRoomPreviews(

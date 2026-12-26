@@ -6,7 +6,7 @@ import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room
 import { es3Document } from "./es3-document";
 import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
-import { blankResourceRegistry } from "./editor-types";
+import { registryFile, readRegistry, optionalBytes, addRegistration, checkImagePaths, registerSceneLibrary, pictureWrites, writePictures } from "./asset-registration.ts";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { parseStartingPalette } from "./starting-palette.ts";
@@ -31,7 +31,7 @@ type Operation =
   | ({ action: "replace"; type: number; key: string; expectedHash?: string } & ImageSource)
   | ({ action: "register"; type: number; key: string; npcPortrait?: NpcPortrait } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
-const registryFile = `${configDir}/InternalConfigure.txt`;
+
 const textureTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const candidateName = (hash: string) => `asset-candidate-${hash}.png`;
@@ -44,15 +44,6 @@ type Asset = { type: number; key: string; file: string };
 type Usage = { file: string; field: string };
 const assetId = (type: number, key: string) => JSON.stringify([type, key]);
 
-function readRegistry(previous?: Buffer) {
-  const document = es3Document(previous?.toString() ?? blankResourceRegistry(), true);
-  const wrapper = object(document.data.ResourceReferenceConfigure);
-  const value = object(wrapper?.value);
-  if (!wrapper || !value) throw new Error("ASSET_REGISTRY_INVALID: Expected ResourceReferenceConfigure.value.");
-  const map = object(value.ResourceMap);
-  const useMap = !previous || !!map && Object.keys(map).length > 0;
-  return { document, wrapper, value, map: map ?? {}, useMap };
-}
 
 function pngPath(row: RegistryValue) {
   if (typeof row.Path !== "string" || !row.Path.startsWith("Resources/") ||
@@ -104,10 +95,6 @@ async function readUsages(root: string, paths: Set<string>, assets: Asset[]) {
   return usages;
 }
 
-async function optionalBytes(file: string) {
-  try { return await readFile(file); }
-  catch (error) { if (!notFound(error)) throw error; }
-}
 
 async function previewFile(parent: string, hash: string, create: boolean) {
   if (!hashPattern.test(hash)) throw new Error("ASSET_PREVIEW_INVALID: Use the previewPath returned by preview in this mod.");
@@ -167,21 +154,6 @@ async function applyDefaultCover(root: string, moduleKey: string, signal?: Abort
   return { key: defaultCover.Key, preserved: false };
 }
 
-function addRegistration(registry: ReturnType<typeof readRegistry>, type: number, key: string, more: string[] = []) {
-  const { useMap, value, map, document, wrapper } = registry;
-  const property = useMap ? String(type) : legacyResourceLists[type];
-  const raw = (useMap ? map : value)[property];
-  if (raw != null && !Array.isArray(raw)) throw new Error("ASSET_REGISTRY_INVALID: The resource list is not an array.");
-  const list = Array.isArray(raw) ? raw : [];
-  const path = `Resources/Texture/ModAssets/${type}/${key}`;
-  if (list.some(row => object(row)?.Key === key)) throw new Error("ASSET_EXISTS: The resource key is already registered.");
-  const entries = [key, ...more].map(Key => ({ Key, Path: "Resources/Texture/ModAssets/" + type + "/" + Key, Ext: ".png" }));
-  if (more.length && list.some(row => more.includes(String(object(row)?.Key)))) throw new Error("ASSET_EXISTS");
-  const updated = document.reviseArray(list, [...list, ...entries]);
-  const changes = useMap ? { ResourceMap: document.revise(map, { [property]: updated }) } : { [property]: updated };
-  const next = document.revise(wrapper, { value: document.revise(value, changes) });
-  return { file: `Assets/${path}.png`, bytes: Buffer.from(document.encode(document.revise(document.data, { ResourceReferenceConfigure: next }))) };
-}
 
 export async function manageAssets(cwd: string, entries: readonly unknown[], request: Operation & { modDir: string }, signal?: AbortSignal) {
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
@@ -335,10 +307,8 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   return { frames, durations, loop: timing.loop !== false };
 }
 
-async function checkImagePaths(modRoot: string, path: string, type: number) {
-  const dir = "Assets/Resources/Texture/ModAssets/" + type;
-  await projectTree(modRoot, undefined, p => [path, registryFile, dir].some(t => t === p || t.startsWith(p + "/")));
-}
+
+
 
 export async function importPicture({ modRoot, filePath, previous, content, params }: {
   modRoot: string; filePath: string; previous: string; content: string;
@@ -364,12 +334,12 @@ export async function importPicture({ modRoot, filePath, previous, content, para
     pngInfo(bytes);
     return bytes;
   });
-  await checkImagePaths(modRoot, path, type);
-  const writes = await pictureWrites(root,type,keys,frames);
   if (library) {
-    await applyWrites(writes);
+    await registerSceneLibrary(modRoot, keys, frames);
     return previous;
   }
+  await checkImagePaths(modRoot, path, type);
+  const writes = await pictureWrites(root,type,keys,frames);
   if ("pictures" in params && params.localized) {
     const { saveDocument } = await import("./sheet-save.ts");
     return saveDocument({modRoot,filePath,previous,content},writes);
@@ -378,18 +348,7 @@ export async function importPicture({ modRoot, filePath, previous, content, para
   return content;
 }
 
-async function writePictures(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {
-  await applyWrites([...(await pictureWrites(root,type,keys,frames)), ...writes],signal);
-}
 
-async function pictureWrites(root:string,type:number,keys:string[],frames:Buffer[]):Promise<Write[]> {
-  const file = join(root, registryFile), previous = await optionalBytes(file);
-  const registration = addRegistration(readRegistry(previous), type, keys[0], keys.slice(1));
-  const images = frames.map((bytes, i) => ({
-    file: join(root, dirname(registration.file), keys[i] + ".png"), bytes,
-  }));
-  return [...images, { file, previous, bytes: registration.bytes }];
-}
 
 export async function importFrames({ modRoot, filePath, previous, content, params }: {
   modRoot: string; filePath: string; previous: string; content: string;

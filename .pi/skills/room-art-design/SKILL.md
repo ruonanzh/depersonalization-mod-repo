@@ -1,9 +1,27 @@
 ---
 name: room-art-design
-description: 绘制、重绘、预览或更换探索房间物件贴图时使用。可单独交付图片，也可直接采用玩家的成品图。
+description: 绘制、重绘、预览或更换探索房间整景和物件贴图时使用。可单独交付图片，也可直接采用玩家的成品图。
 ---
 
-# 制作探索房间物件贴图
+# 制作探索房间整景和物件贴图
+
+## 制作整景
+
+制作整景时先建议游戏尺寸。小房间 288×320，标准房间 416×352，横向街道 672×416，大型场景 1056×608，也可自定。室外用 `room-exterior`。
+
+`generate_2d_asset`
+
+~~~json
+{"modDir":"your_mods/示例","type":"room-interior","size":"416x352","prompt":"海边诊所，一张病床和一把木椅。"}
+~~~
+
+~~~json
+{"modDir":"your_mods/示例","type":"room-exterior","size":"672x416","prompt":"海港旧货店外的石板路，左边一盏路灯，右边两个分开放的木箱。"}
+~~~
+
+用 Mod Page 并排展示原图和处理图，列出拟拆物件。等玩家后续明确同意，再用该版原图拆分入库。取消就停止。无需摆放或修改场景。
+
+`split_room_art({modDir:"your_mods/示例",sourcePath:"<rawPath>",objects:["病床","木椅"]})`
 
 ## 占位符
 

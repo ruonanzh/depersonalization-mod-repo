@@ -41,7 +41,7 @@ export default function (pi: ExtensionAPI) {
       }, { additionalProperties: false }),
       Type.Object({
         ...staticInputs,
-        type: Type.Union([Type.Literal("map"), Type.Literal("room-object")], { description: "Static artwork type." }),
+        type: Type.Union([Type.Literal("map"), Type.Literal("room-object"), Type.Literal("room-interior"), Type.Literal("room-exterior")], { description: "Static artwork type." }),
         size: Type.String({ description: "Required. Final canvas in WIDTHxHEIGHT pixels." }),
       }, { additionalProperties: false }),
       Type.Object({

@@ -188,7 +188,8 @@ export async function generateStaticAsset(
     references.push(await readReference(cwd, request.playerReference, "player", signal));
   if (recipe) references.push(await readDefaultStyle(cwd, recipe.reference, services, plan.factor, signal));
   const prompt = artPrompt(type, request.prompt ?? "", !!request.playerReference);
-  const command = type === "npc" || plan.factor > 1 ? await services.findUnfake() : undefined;
+  const scene = recipe && "scene" in recipe.reference;
+  const command = scene || type === "npc" || plan.factor > 1 ? await services.findUnfake() : undefined;
   if (!await services.confirm() || signal?.aborted) {
     signal?.throwIfAborted();
     throw new AssetGenerationError("ARK_GENERATION_NOT_CONFIRMED", "Ark image generation was not confirmed.");
@@ -200,7 +201,7 @@ export async function generateStaticAsset(
   catch { throw new AssetGenerationError("ARK_IMAGE_INVALID", "Ark did not return a valid PNG."); }
   const matches = containsSize(source, plan.source);
   const id = randomUUID();
-  const stem = join(dir, "asset-generated-" + id);
+  const stem = join(dir, (scene ? "scene-" : "asset-generated-") + id);
   const rawFile = stem + (command || !matches ? ".raw.png" : ".png");
   const rawPath = portable(workspace, rawFile);
   await checkPreviewDirectory(dir, true);
@@ -212,7 +213,7 @@ export async function generateStaticAsset(
     let prepared: Buffer;
     try {
       const input = recipe?.frameIcon ? frameIconForUnfake(bytes) ?? rawFile : rawFile;
-      const reduction = type === "myth-entry" ? { ...plan, maxColors: 64 } : plan;
+      const reduction = scene ? { ...plan, maxColors: 128 } : type === "myth-entry" ? { ...plan, maxColors: 64 } : plan;
       prepared = await services.unfake(command, input, reduction, signal);
       if (!containsSize(pngInfo(prepared), plan.output)) throw new Error("Unexpected output dimensions.");
       if (type === "item" || type === "myth-entry") prepared = outlineItemIcon(prepared);

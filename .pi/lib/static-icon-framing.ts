@@ -2,10 +2,7 @@ import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 
 const targetCoverage = 0.9;
 
-export function frameIconForUnfake(bytes: Buffer): Buffer | undefined {
-  const image = readRgbaPng(bytes);
-  if (!image) return;
-  const { width, height, rgba } = image;
+export function opaqueBounds({ width, height, rgba }: { width: number; height: number; rgba: Buffer }) {
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -17,8 +14,16 @@ export function frameIconForUnfake(bytes: Buffer): Buffer | undefined {
     }
   }
   if (right < left) return;
-  const contentWidth = right - left + 1;
-  const contentHeight = bottom - top + 1;
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+export function frameIconForUnfake(bytes: Buffer): Buffer | undefined {
+  const image = readRgbaPng(bytes);
+  if (!image) return;
+  const bounds = opaqueBounds(image);
+  if (!bounds) return;
+  const { width, height, rgba } = image;
+  const { left, top, width: contentWidth, height: contentHeight } = bounds;
   const coverage = Math.max(contentWidth / width, contentHeight / height);
   if (coverage >= targetCoverage) return;
 

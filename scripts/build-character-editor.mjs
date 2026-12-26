@@ -36,7 +36,7 @@ import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 import { skillSelectable } from "../.pi/lib/candidate-index.ts";
 import { staticArt } from "../.pi/lib/static-art.ts";
 const artRoutes = Object.fromEntries(
-  Object.entries(staticArt).map(([type, r]) => [type, r.skill]),
+  Object.entries(staticArt).filter(([,r]) => !("scene" in r.reference)).map(([type, r]) => [type, r.skill]),
 );
 const pictureSizes = Object.fromEntries(
   Object.entries(staticArt).map(([type, r]) => [type, r.size]),

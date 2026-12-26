@@ -32,6 +32,7 @@ export async function runUnfake(
   plan: {
     factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number;
     palette?: readonly (readonly [number, number, number])[];
+    outputPalette?: readonly (readonly [number, number, number])[];
     maxColors?: number;
   },
   signal?: AbortSignal,
@@ -49,14 +50,15 @@ export async function runUnfake(
       return output;
     };
     let source = inputPath;
-    if (plan.palette) {
-      const colors = plan.palette.map(rgb => "#" + Buffer.from(rgb).toString("hex"));
+    const palette = plan.palette ?? plan.outputPalette;
+    if (palette) {
+      const colors = palette.map(rgb => "#" + Buffer.from(rgb).toString("hex"));
       await writeFile(palettePath, colors.join("\n") + "\n", { signal });
-      source = await execute(["quantize", inputPath, "--palette", palettePath], "mapped.png");
+      if (plan.palette) source = await execute(["quantize", inputPath, "--palette", palettePath], "mapped.png");
     }
     const reduced = await execute(["downscale", source, "--scale", String(plan.factor),
       "--method", plan.palette ? "nearest" : "dominant", "--no-align", "--no-elastic"], "reduced.png");
-    const colors = plan.palette ? ["--palette", palettePath] : plan.maxColors ? ["-c", String(plan.maxColors)] : undefined;
+    const colors = palette ? ["--palette", palettePath] : plan.maxColors ? ["-c", String(plan.maxColors)] : undefined;
     const output = colors ? await execute(["quantize", reduced, ...colors], "final.png") : reduced;
     return await readFile(output, { signal });
   });

@@ -54,6 +54,8 @@ async function execute() {
   if (kind === "project-room") return renderProjectRoom(workerData);
   if (kind === "room-preview-texture") return resolveRoomPreviewTexture(workerData.root, workerData.reference, assets);
   if (kind === "original-texture-preview") {
+    if (workerData.reference.scene)
+      return (await import("./room-preview.ts")).sceneStyle(assets, workerData.reference.scene);
     const { type, key, resourcePath, sprite } = workerData.reference;
     if (resourcePath) {
       const { fillGamePreviews } = await import("./game-sprites.ts");

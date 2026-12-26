@@ -630,6 +630,30 @@ test("map and room use a built-in style without inheriting its size", async t =>
   }
 });
 
+test("myth entries use icon_mythological_116 and its canvas without changing projections", async t => {
+  const { root } = await fixture(t);
+  const size = { width: 95, height: 87 };
+  await writeFile(join(root, "style.png"), png(95, 87));
+  let reference;
+  const result = await generateStaticAsset(root, entries, { ...request, type: "myth-entry" }, {
+    resolveDefaultStyle: async ref => {
+      reference = ref;
+      return "style.png";
+    },
+    findUnfake: async () => "unfake",
+    confirm: async () => true,
+    generate: async ({ plan, references }) => {
+      assert.deepEqual(plan.output, size);
+      assert.deepEqual(pngInfo(references[0]), plan.source);
+      return png(plan.source.width, plan.source.height);
+    },
+    unfake: async () => png(95, 87),
+  });
+  assert.deepEqual(reference, { type: 1005, key: "icon_mythological_116" });
+  assert.deepEqual(pngInfo(await readFile(join(root, result.previewPath))), size);
+  assert.deepEqual(planStaticAsset("myth-projection").output, { width: 166, height: 54 });
+});
+
 test("only standalone transparent icons enlarge small subjects before reduction", async t => {
   const { root } = await fixture(t);
   await writeFile(join(root,"game.png"),png(25,25));

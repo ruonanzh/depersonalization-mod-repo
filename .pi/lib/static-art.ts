@@ -57,7 +57,7 @@ export const staticArt = {
   },
   "myth-entry": {
     skill: "illustration-art-design", background: "transparent",
-    size: { width: 131, height: 194 }, reference: { type: 1005, key: "icon_mythological_heihuanghou" },
+    size: { width: 95, height: 87 }, reference: { type: 1005, key: "icon_mythological_116" },
     player: "图 2 提供主体形态、颜色和装饰。按图 1 的游戏画风处理，保留玩家明确指定的特征。",
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参考图一的像素颗粒、轮廓线、明暗层次和竖幅占画比例。用一件完整的神话物件或一个明确的异象作为主体，纵向组织主要轮廓。保留最能辨认它的结构、材质和附属物，避免细节在缩小后连成一团。头尾与左右边缘留出透明间隙，主体外完全透明。不要添加卡框、名称、数值、底座、投影或界面装饰。",
   },

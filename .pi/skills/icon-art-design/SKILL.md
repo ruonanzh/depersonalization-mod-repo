@@ -5,7 +5,7 @@ description: 为静态图片 Editor 生成或修改状态、技能、行动、�
 
 # 状态、技能、行动、选项或地点图标
 
-按[静态图片候选](../static-art.md)处理。调用 `generate_2d_asset`。
+收到 Editor 图片请求时，先读[静态图片候选](../static-art.md)，按其中的流程生成图片、制作 Mod Page 对照页并等待玩家确认。
 
 ## 状态图标
 

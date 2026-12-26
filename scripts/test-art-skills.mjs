@@ -24,7 +24,7 @@ const manual = Object.keys(types).filter(name => name === "shop" || types[name] 
 import { staticArt, artPrompt } from "../.pi/lib/static-art.ts";
 function checkExamples(art) {
   const guide = skill(art);
-  assert.ok(guide.includes("generate_2d_asset") && guide.includes("../static-art.md"));
+  assert.match(guide, /Editor.*先读.*\.\.\/static-art\.md.*Mod Page 对照页.*等待玩家确认/, art);
   const examples = [...guide.matchAll(/~~~json\s*([\s\S]*?)~~~/g)].map(m => JSON.parse(m[1]));
   assert.ok(examples.length, art);
   for (const args of examples) {
@@ -49,6 +49,7 @@ test("all static art types route to a skill with a working example", () => {
       assert.ok(examples.some(a=>a.type===type),type);
   }
   const guide=read("skills/static-art.md");
+  assert.match(guide, /generate_2d_asset/);
   assert.match(guide,/Image 1.*Image 0/);
   const call = guide.match(/manage_mod_assets\(\{([^}]+)\}\)/)?.[1] ?? "";
   assert.match(call, /action:"preview".*type:\d+.*key:"[^"]+"/);

@@ -14,7 +14,7 @@ import { encodeStartingPalette } from "./starting-palette.ts";
 import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
 import { preparePng, pngInfo, readRgbaPng } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
-import { frameIconForUnfake } from "./static-icon-framing.ts";
+import { frameIconForUnfake, outlineItemIcon } from "./static-icon-framing.ts";
 
 import { planStaticAsset, type AssetPlan, type GenerationType, type ImageSize } from "./static-asset-plan.ts";
 export { generationTypes, planStaticAsset, staticAssetTypes, type AssetPlan, type ImageSize, type StaticAssetType } from "./static-asset-plan.ts";
@@ -214,6 +214,7 @@ export async function generateStaticAsset(
       const input = recipe?.frameIcon ? frameIconForUnfake(bytes) ?? rawFile : rawFile;
       prepared = await services.unfake(command, input, plan, signal);
       if (!containsSize(pngInfo(prepared), plan.output)) throw new Error("Unexpected output dimensions.");
+      if (type === "item") prepared = outlineItemIcon(prepared);
     } catch {
       signal?.throwIfAborted();
       throw new AssetGenerationError("UNFAKE_FAILED", "Unfake did not produce the requested game canvas. The raw PNG is available.", rawPath);

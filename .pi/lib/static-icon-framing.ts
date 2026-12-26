@@ -40,3 +40,53 @@ export function frameIconForUnfake(bytes: Buffer): Buffer | undefined {
   }
   return writeRgbaPng({ width, height, rgba: output });
 }
+
+// Walk only outside transparency so rings and other enclosed holes stay open.
+export function outlineItemIcon(bytes: Buffer): Buffer {
+  const image = readRgbaPng(bytes);
+  if (!image) return bytes;
+  const { width, height, rgba } = image;
+  const output = Buffer.from(rgba);
+  const exterior = new Set<number>();
+  const visit = (i: number) => {
+    if (rgba[i * 4 + 3] === 0) exterior.add(i);
+  };
+  for (let x = 0; x < width; x++) {
+    visit(x);
+    visit((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y++) {
+    visit(y * width);
+    visit(y * width + width - 1);
+  }
+
+  let changed = false;
+  for (const i of exterior) {
+    const x = i % width;
+    const neighbors = [];
+    if (x > 0) neighbors.push(i - 1);
+    if (x + 1 < width) neighbors.push(i + 1);
+    if (i >= width) neighbors.push(i - width);
+    if (i + width < width * height) neighbors.push(i + width);
+
+    // Use the darkest adjacent solid pixel. Never extend an existing dark edge.
+    let darkest = 256, source = -1;
+    for (const n of neighbors) {
+      visit(n);
+      const j = n * 4;
+      if (rgba[j + 3] !== 255) continue;
+      const light = 0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2];
+      if (light < darkest) {
+        darkest = light;
+        source = j;
+      }
+    }
+    if (source < 0 || darkest < 65) continue;
+    for (let c = 0; c < 3; c++) {
+      output[i * 4 + c] = 9 + Math.round(rgba[source + c] * 0.16);
+    }
+    output[i * 4 + 3] = 255;
+    changed = true;
+  }
+  return changed ? writeRgbaPng({ width, height, rgba: output }) : bytes;
+}

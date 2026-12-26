@@ -678,3 +678,35 @@ test("a general image scales an explicit game reference but not a matching playe
     unfake: async () => png(480,480)
   });
 });
+
+test("only generated items gain a single tinted outer pixel after reduction", async t => {
+  const { root } = await fixture(t);
+  await writeFile(join(root, "game.png"), png(25, 25));
+  const icon = readRgbaPng(png(25, 25, 0, [0, 0, 0, 0]));
+  const at = (x, y) => (y * 25 + x) * 4;
+  for (let y = 5; y <= 15; y++) {
+    for (let x = 5; x <= 15; x++) {
+      if (x === 10 && y === 10) continue;
+      icon.rgba.set(x === 5 ? [35, 25, 22, 255] : [220, 135, 70, 255], at(x, y));
+    }
+  }
+  const input = writeRgbaPng(icon);
+  async function preview(type, bytes) {
+    const result = await generateStaticAsset(root, entries, { ...request, type }, {
+      resolveDefaultStyle: async () => "game.png", findUnfake: async () => "unfake", confirm: async () => true,
+      generate: async ({ plan }) => png(plan.source.width, plan.source.height),
+      unfake: async () => bytes,
+    });
+    return readFile(join(root, result.previewPath));
+  }
+  assert.deepEqual(await preview("battle", input), input);
+  const output = await preview("item", input);
+  const { rgba } = readRgbaPng(output);
+  const [r, g, b, a] = rgba.subarray(at(16, 10), at(16, 10) + 4);
+  assert.equal(a, 255);
+  assert.ok(r > g && g > b && r < 90);
+  for (const [x, y] of [[17, 10], [4, 10], [10, 10], [5, 10], [15, 10]]) {
+    assert.equal(rgba.readUInt32BE(at(x, y)), icon.rgba.readUInt32BE(at(x, y)));
+  }
+  assert.deepEqual(await preview("item", output), output);
+});

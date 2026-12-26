@@ -1474,6 +1474,7 @@ function sceneInspector(
     const c = l.component;
     if (l.group === "灯光") {
       const cfg = l.custom;
+      if (l.backup) note("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。");
       color("灯光颜色", c.m_Color, cfg?.LightColor);
       for (const [name, key, other] of [
         ["亮度", "m_Intensity", "LightIntensity"],

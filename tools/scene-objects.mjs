@@ -1,4 +1,5 @@
 import {
+  backupLight,
   positionInRoot,
   positionInParent,
   designBranches,
@@ -156,6 +157,11 @@ export function moveSceneGuide(layer, dx, dy) {
   offset.y += p.y;
 }
 export function sceneOverlays(objects, walkMask) {
+  const backups = new Set();
+  for (const o of objects) {
+    if (o.node.name === "LightRoot" || o.parts.some(c => c.__type?.startsWith("MapRoomLightRoot,")))
+      backups.add(backupLight(o.node));
+  }
   const layers = [],
     units = new Map();
   for (const o of objects)
@@ -226,7 +232,9 @@ export function sceneOverlays(objects, walkMask) {
       if (type === "UnityEngine.Rendering.Universal.Light2D") {
         const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
         const end = point(radius, 0);
-        add("灯光", node.name, {
+        const backup = backups.has(c);
+        add("灯光", backup ? "备用全局光" : node.name, {
+          backup,
           component: c,
           custom,
           radius: Math.hypot(end[0] - position.x, end[1] - position.y),

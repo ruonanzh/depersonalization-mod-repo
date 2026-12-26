@@ -6065,6 +6065,20 @@ function independentGuide(node                                                  
 function sceneRef(node                                                 ) {
   return node._ES3Ref ?? node.components?.find(c=>c.__type?.split(",")[0]==="Transform")?._ES3Ref;
 }
+function backupLight(root          ) {
+  const ref = root.components?.find(c => c.__type?.split(",")[0] === "MapRoomLightRoot")?.DefaultLight?._ES3Ref;
+  const isLight = (c               ) => c.__type?.split(",")[0] === "UnityEngine.Rendering.Universal.Light2D";
+  if (ref && ref !== "0") {
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop() ;
+      const light = node.components?.find(c => c._ES3Ref === ref && isLight(c));
+      if (light) return light;
+      pending.push(...(node.children ?? []));
+    }
+  }
+  return root.children?.find(n => n.name === "DefaultGlobalLight")?.components?.find(isLight);
+}
 function positionInRoot(local                     , ancestors               ) {
   if (!local) return undefined;
   let { x, y, z } = local;
@@ -6237,6 +6251,11 @@ function moveSceneGuide(layer, dx, dy) {
   offset.y += p.y;
 }
 function sceneOverlays(objects, walkMask) {
+  const backups = new Set();
+  for (const o of objects) {
+    if (o.node.name === "LightRoot" || o.parts.some(c => c.__type?.startsWith("MapRoomLightRoot,")))
+      backups.add(backupLight(o.node));
+  }
   const layers = [],
     units = new Map();
   for (const o of objects)
@@ -6307,7 +6326,9 @@ function sceneOverlays(objects, walkMask) {
       if (type === "UnityEngine.Rendering.Universal.Light2D") {
         const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
         const end = point(radius, 0);
-        add("灯光", node.name, {
+        const backup = backups.has(c);
+        add("灯光", backup ? "备用全局光" : node.name, {
+          backup,
           component: c,
           custom,
           radius: Math.hypot(end[0] - position.x, end[1] - position.y),

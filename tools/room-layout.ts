@@ -32,6 +32,7 @@ export type RoomNode = Es3Ref & {
   children?: RoomNode[];
 };
 export type RoomComponent = Es3Ref & {
+  DefaultLight?: Es3Ref | null;
   __type?: string;
   localPosition?: Vector3;
   localRotation?: Vector3 & { w: number };
@@ -117,6 +118,22 @@ export function independentGuide(node: {children?: unknown[];components?: Record
   const light = parts[types.indexOf("UnityEngine.Rendering.Universal.Light2D")];
   return !!light && light.m_LightType !== 4 &&
     (parts.length === 1 || (parts.length === 2 && types.includes("CustomLight2D")));
+}
+
+// MapRoomLightRoot resolves the component reference first, then a direct child by name.
+export function backupLight(root: RoomNode) {
+  const ref = root.components?.find(c => c.__type?.split(",")[0] === "MapRoomLightRoot")?.DefaultLight?._ES3Ref;
+  const isLight = (c: RoomComponent) => c.__type?.split(",")[0] === "UnityEngine.Rendering.Universal.Light2D";
+  if (ref && ref !== "0") {
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop()!;
+      const light = node.components?.find(c => c._ES3Ref === ref && isLight(c));
+      if (light) return light;
+      pending.push(...(node.children ?? []));
+    }
+  }
+  return root.children?.find(n => n.name === "DefaultGlobalLight")?.components?.find(isLight);
 }
 
 export function sceneRef(node: { _ES3Ref?:string;components?:RoomComponent[] }) {

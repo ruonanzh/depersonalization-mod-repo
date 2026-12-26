@@ -249,6 +249,18 @@ test("fork template only for selected branch and never overwrite a file", async 
     "New",
   );
   assert.equal(readFileSync(join(dir, "Old.txt"), "utf8"), template);
+  const rootOf = (name) => JSON.parse(readFileSync(join(dir, name + ".txt"))).SceneTemplate.value;
+  const lights = rootOf("New").children.find(n => n.name === "LightRoot");
+  assert.ok(lights, "new template needs a light root");
+  const [light] = lights.children;
+  assert.deepEqual(lights.components[1].Branchs, []);
+  assert.equal(light.name, "DefaultGlobalLight");
+  assert.equal(light.active, false);
+  assert.equal(light.components[0].parent._ES3Ref, lights.transformID);
+  assert.equal(light.components[1].m_LightType, 4);
+  assert.equal(light.components[1].goID, light._ES3Ref);
+  await forkScene({...input, previous:result, content:result, params:{branch:1, name:"Again"}});
+  assert.deepEqual(rootOf("Again").children, rootOf("New").children);
   await assert.rejects(
     forkScene({
       ...input,
@@ -258,6 +270,24 @@ test("fork template only for selected branch and never overwrite a file", async 
     }),
   );
 });
+test("backup light uses the assigned component before the direct child name without changing existing scenes", () => {
+  const root = node(1, {__type:"MapRoomLightRoot,Assembly-CSharp", DefaultLight:null});
+  root.name = "LightRoot";
+  const global = id => node(id, {__type:"UnityEngine.Rendering.Universal.Light2D", _ES3Ref:String(id+2), m_LightType:4});
+  const other = global(4), named = global(7);
+  other.name = "Global";
+  named.name = "DefaultGlobalLight";
+  root.children.push(other);
+  const labels = () => sceneOverlays(sceneObjects({Light:{value:root}},0)).map(l=>l.name);
+  const original = structuredClone(root);
+  assert.deepEqual(labels(), ["Global"]);
+  assert.deepEqual(root, original);
+  root.children.push(named);
+  assert.deepEqual(labels(), ["Global", "备用全局光"]);
+  root.components[1].DefaultLight = {_ES3Ref:"6"};
+  assert.deepEqual(labels(), ["备用全局光", "DefaultGlobalLight"]);
+});
+
 test("workshop templates with only transform IDs support add, clone and delete without rewriting existing IDs", async () => {
   const { draftScene } = await jiti.import("../.pi/lib/edit-room.ts");
   const art = node(3, {

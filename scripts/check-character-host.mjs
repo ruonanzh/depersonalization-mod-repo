@@ -787,6 +787,8 @@ try {
       await ins.getByRole("button", { name: kind, exact: true }).click();
     };
     await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    await ui.locator('.tree button[data-group="灯光"]').filter({hasText:"备用全局光"}).click();
+    await ins.getByText("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。", {exact:true}).waitFor();
     await ui.getByRole("button", { name: "场景设置", exact: true }).click();
     assert.equal(
       await ins.getByText("使用此模板的房间", { exact: true }).count(),

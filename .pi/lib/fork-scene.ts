@@ -12,7 +12,36 @@ import { applyWrites } from "./copy-room";
 import { findRecord } from "../../tools/project-room-preview";
 import { shippedConfigs } from "../../tools/shipped-configs";
 import { inheritedSceneBranches } from "./mod-index.ts";
-import { branchScene } from "../../tools/room-layout";
+import { backupLight, branchScene, sceneRef, type RoomNode } from "../../tools/room-layout";
+import { draftScene } from "./edit-room";
+import { newGameType } from "./editor-types";
+
+// Use the old tailor shop's fallback settings. draftScene assigns fresh ES3 IDs and parents.
+function newLightBranch(withRoot: boolean, assembly?: string) {
+  const transform = () => ({
+    __type: "Transform",
+    localPosition: { x: 0, y: 0, z: 0 },
+    localRotation: { x: 0, y: 0, z: 0, w: 1 },
+    localScale: { x: 1, y: 1, z: 1 },
+  });
+  const light = {
+    name: "DefaultGlobalLight", active: false, layer: 0, tag: "Untagged",
+    components: [transform(), {
+      __type: "UnityEngine.Rendering.Universal.Light2D,Unity.RenderPipelines.Universal.Runtime",
+      m_LightType: 4,
+      m_Color: { r: 0.9150943, g: 0.887546241, b: 0.8330811, a: 1 },
+      m_Intensity: 1.3,
+      m_ApplyToSortingLayers: [0, -311234991, -662981373, 1679819639],
+    }],
+    children: [],
+  };
+  if (!withRoot) return light;
+  return {
+    name: "LightRoot", active: true, layer: 0, tag: "Untagged",
+    components: [transform(), { __type: newGameType("MapRoomLightRoot", assembly), Branchs: [], DefaultLight: null }],
+    children: [light],
+  };
+}
 
 export async function forkScene({
   cwd,
@@ -85,7 +114,7 @@ export async function forkScene({
       ? template.revise(c, { Data: rename(c.Data) })
       : c,
   );
-  const copy = template.encode(
+  let copy = template.encode(
     template.revise(template.data, {
       Data: template.revise(Data, { value: rename(Data.value) }),
       SceneTemplate: template.revise(SceneTemplate, {
@@ -93,6 +122,20 @@ export async function forkScene({
       }),
     }),
   );
+  const lights = tree.children?.find((n: RoomNode) => n.name === "LightRoot");
+  // An unnumbered transform cannot own a new child. Keep such copies intact.
+  const parent = lights ?? tree;
+  const parentRef = sceneRef(parent);
+  if (parentRef && parent.components?.some((c: any) => c.__type?.split(",")[0] === "Transform" && c._ES3Ref) &&
+      (!lights || !backupLight(lights))) {
+    const node = newLightBranch(!lights, components.find((c: any) => c.__type?.startsWith("RTESceneTemplateConfig,"))?.__type);
+    const draft = await draftScene({
+      cwd, modRoot, filePath,
+      params: { source: copy, branch, operation: { op: "add", parentRef, node } },
+    });
+    if (!draft.source) throw Error("INVALID_SCENE");
+    copy = draft.source;
+  }
   // Empty branches inherit the first template. Pin their previous choice when forking branch zero.
   const next = rows.map((b: any) =>
     b.BranchId === branch

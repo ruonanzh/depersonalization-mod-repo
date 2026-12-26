@@ -305,7 +305,47 @@ test("workshop templates with only transform IDs support add, clone and delete w
   );
 });
 
-import { sceneObjects, sceneOverlays } from "../tools/scene-objects.mjs";
+import { sceneObjects, sceneOverlays, reparentSceneObject } from "../tools/scene-objects.mjs";
+
+test("only the active branch is shown, with common objects kept separate", () => {
+  const root=node(1,{__type:"MapRoomDesignRoot,Assembly-CSharp",Common:{_ES3Ref:"4"},
+    BranchDatas:[{Index:0,Node:{_ES3Ref:"6"}},{Index:1,Node:{_ES3Ref:"8"}}]});
+  const common=node(3), first=node(5), second=node(7);
+  common.children.push(node(9));
+  root.children.push(common,first,second);
+  const data={Design:{value:root}};
+  for (const branch of [0,1,0]) {
+    const rows=sceneObjects(data,branch);
+    assert.deepEqual(rows.map(o=>o.node._ES3Ref),["1","3","9",branch?"7":"5"]);
+    assert.throws(()=>reparentSceneObject(rows[2],rows[3]));
+    assert.equal(common.children.length,1);
+  }
+});
+test("regrouping preserves world geometry, child identity and parent links", () => {
+  const root = sample(), parent = root.children[0], item = parent.children[0];
+  const child = node(7), target = node(9);
+  child.components[0].localPosition.x = 1;
+  item.children.push(child);
+  item.components[0].localPosition.x = 3;
+  parent.components[0].localPosition.y = 5;
+  target.components[0].localPosition.x = -1;
+  target.components[0].localScale.x = 0.5;
+  root.children.push(target);
+  const read = () => sceneObjects({ Art: {value:root} },0);
+  const [, , from, sub, to] = read();
+  assert.throws(()=>reparentSceneObject(from,sub));
+  assert.equal(parent.children[0],item);
+  reparentSceneObject(from,to);
+  assert.equal(parent.children.length,0);
+  assert.equal(target.children[0],item);
+  assert.deepEqual(item.components[0].parent,{_ES3Ref:target.transformID});
+  assert.equal(item.children[0],child);
+  const after=read();
+  for(const o of [from,sub])assert.deepEqual(after.find(a=>a.node===o.node).position,o.position);
+  const before=JSON.stringify(root);
+  assert.throws(()=>reparentSceneObject(after.at(-1),sceneObjects({Design:{value:node(15)}},0)[0]));
+  assert.equal(JSON.stringify(root),before);
+});
 const box3 = {
   __type: "UnityEngine.BoxCollider,UnityEngine.PhysicsModule",
   size: { x: 1, y: 1, z: 1 },

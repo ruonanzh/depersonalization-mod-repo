@@ -1,4 +1,4 @@
-function materialShelf(el, canvas, inspector, place) {
+function materialShelf(el, canvas, inspector, place, open) {
   const shelf = document.createElement("section");
   shelf.className = "library";
   el.append(shelf);
@@ -361,6 +361,8 @@ function materialShelf(el, canvas, inspector, place) {
       draw();
     }
   };
+  // Start with enough space for the scene hierarchy and canvas.
+  if (!open) q(".fold").click();
   q(".bring").onclick = () => file.click();
   file.onchange = () => {
     addFiles([...file.files]);
@@ -469,6 +471,7 @@ function materialShelf(el, canvas, inspector, place) {
   });
   return {
     sync,
+    get open() { return !shelf.classList.contains("folded"); },
     dispose() {
       generation++;
       ob.disconnect();

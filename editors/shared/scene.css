@@ -458,3 +458,179 @@ body:has(.exploration) main {
   color: #146858;
   font-weight: 600;
 }
+.scene .treeTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.scene .treeTools :is(button, select) {
+  padding: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+}
+.scene .treeTools select {
+  flex: 1;
+  min-width: 78px;
+}
+.scene .tree {
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+.scene .tree .nested {
+  border-left: 1px solid #d4e5de;
+  margin-left: 9px;
+  padding-left: 6px;
+}
+.scene .tree details details {
+  padding: 0;
+}
+.scene .tree details summary {
+  display: block;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.scene .tree summary::-webkit-details-marker {
+  display: none;
+}
+.treeLine {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 35px;
+}
+.treeLine:before {
+  content: "";
+  display: block;
+  flex: none;
+  width: 20px;
+  text-align: center;
+}
+summary > .treeLine:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid #31796f;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(-45deg);
+  margin: 0 7px 0 5px;
+}
+details[open] > summary > .treeLine:before {
+  transform: rotate(45deg);
+}
+.treeLine:hover {
+  background: #f3f7f4;
+  border-radius: 7px;
+}
+.scene .tree .treeLine .obj {
+  flex: 1;
+  width: auto;
+  margin: 1px 0;
+  padding: 4px;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 6px;
+  min-width: 0;
+}
+.treeLine .obj > span,
+.treeLine .folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.treeLine .obj i {
+  width: 26px;
+  height: 26px;
+  font-style: normal;
+  background: #e7f1ec;
+  color: #287365;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.treeLine .obj i::before {
+  content: attr(data-symbol);
+}
+.treeLine .obj i.warn {
+  background: #f8e7dd;
+  color: #ac5034;
+}
+.treeLine .folder {
+  font-size: 13px;
+  font-weight: 650;
+  padding: 6px 2px;
+  flex: 1;
+}
+.scene .tree .refJump,
+.scene .tree .found {
+  padding: 8px 10px;
+  background: #eaf5f3;
+  border-radius: 7px;
+  color: #186458;
+  font-size: 13px;
+  margin: 0 0 5px;
+}
+.scene .tree .found {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.scene .tree .found button {
+  width: auto;
+  padding: 2px;
+  background: none;
+  text-decoration: underline;
+}
+.scene .tree .treeLine .ancestor {
+  opacity: 0.64;
+}
+.scene .tree .treeLine [aria-pressed="true"] {
+  box-shadow: inset 3px 0 #167568;
+  background: #d9eee7;
+}
+.scene .tree .treeLine small {
+  margin-right: 4px;
+}
+.scene .tree .treeLine button canvas {
+  width: 29px;
+  height: 29px;
+  image-rendering: pixelated;
+}
+.scene .tree .treeLine .obj[aria-pressed="true"] > span {
+  white-space: normal;
+}
+
+.scene .tree .dropHere {
+  outline: 2px solid #197865;
+  background: #d1eee8;
+}
+.scene .tree .treeLine[draggable="true"] {
+  cursor: grab;
+}
+.newGroup:not([hidden]) {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.newGroup select {
+  width: 100%;
+}
+.newGroup input {
+  min-width: 0;
+  flex: 1 1 100%;
+}
+.newGroup button {
+  font-size: 12px;
+  padding: 4px;
+  white-space: nowrap;
+}
+.scene .treeTools button {
+  padding-inline: 4px;
+}

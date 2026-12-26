@@ -83,6 +83,46 @@ export function sceneObjects(data, branch) {
   }
   return objects;
 }
+// Art, shared content and each story branch are independent editing scopes.
+export function sceneGroupRoot(object) {
+  if (!object) return;
+  let root = object;
+  while (root.parent?.parent) root = root.parent;
+  if (root.section === "Art") return root.parent ?? root;
+  if (root.section === "SceneTemplate" && root.node.name === "ArtRoot") return root;
+  if (root.section === "Design" && root.parent?.parts.some(c =>
+    c.__type?.split(",")[0] === "MapRoomDesignRoot")) return root;
+}
+
+export function reparentSceneObject(item, parent) {
+  const root = sceneGroupRoot(item), tr = item.transform;
+  const at = item.parent?.node.children?.indexOf(item.node) ?? -1;
+  if (!root || root !== sceneGroupRoot(parent) || item === root || at < 0 ||
+      !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.links.length)
+    throw Error("只能在同一布景或分支内移动物件，不能放到自己的子物件里。");
+  if (item.parent === parent) return;
+
+  // Common ancestors cancel out. Only the two distinct paths affect local scale.
+  const before = item.parent.ancestors, after = parent.ancestors;
+  let i = 0;
+  while (i < before.length && before[i] === after[i]) i++;
+  const from = before.slice(i), to = after.slice(i);
+  const pos = item.position && positionInParent(item.position, after);
+  if (!pos || !tr.localScale || [...from,...to].some(t =>
+    !t?.localScale || !t.localRotation || t.localRotation.x || t.localRotation.y || t.localRotation.z))
+    throw Error("这两个分组之间存在旋转或无效缩放，无法保持物件原来的外观。");
+  const scale = { ...tr.localScale };
+  for (const axis of ["x","y","z"]) {
+    for (const t of from) scale[axis] *= t.localScale[axis];
+    for (const t of to) scale[axis] /= t.localScale[axis];
+  }
+  item.parent.node.children.splice(at,1);
+  (parent.node.children ??= []).push(item.node);
+  tr.parent = { _ES3Ref: parent.transform._ES3Ref };
+  Object.assign(tr.localPosition,pos);
+  Object.assign(tr.localScale,scale);
+}
+
 export function moveSceneObject(object, x, y) {
   if (
     !object.parent ||

@@ -42,7 +42,7 @@ body:has(.library) main {
   flex: 1;
   height: auto;
   min-height: 0;
-  grid-template-columns: clamp(165px, 18vw, 265px) minmax(0, 1fr) clamp(
+  grid-template-columns: clamp(200px, 23vw, 345px) minmax(0, 1fr) clamp(
       213px,
       23vw,
       330px

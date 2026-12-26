@@ -173,6 +173,14 @@ const sceneFieldHelp = {
   剧情文字: "这段剧情播放时展示给玩家的文字。",
 };
 
+function sceneTransform(localPosition) {
+  return {
+    __type: "Transform",
+    localPosition,
+    localRotation: { x: 0, y: 0, z: 0, w: 1 },
+    localScale: { x: 1, y: 1, z: 1 },
+  };
+}
 function sceneInspector(
   panel,
   {
@@ -664,14 +672,7 @@ function sceneInspector(
     );
   }
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
-  function transform(localPosition) {
-    return {
-      __type: "Transform",
-      localPosition,
-      localRotation: { x: 0, y: 0, z: 0, w: 1 },
-      localScale: { x: 1, y: 1, z: 1 },
-    };
-  }
+  const transform = sceneTransform;
   function pictureParts(key, size, group = "Chara", order = 0) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
     return [
@@ -972,15 +973,15 @@ function sceneInspector(
         (o) =>
           sceneRef(o.node) &&
           o.transform?._ES3Ref &&
-          (template
+          (o === object || (template
             ? o.node.name === "ArtRoot" || !o.parent
             : (o.section === "Art" && !scene.scene && !o.parent) ||
-              (o.section === "Design" && o.parent && !o.parent.parent)),
+              (o.section === "Design" && o.parent && !o.parent.parent))),
       );
       const holder = element("select");
       holder.setAttribute("aria-label", "放置位置");
       const parentLabel = (p) =>
-        template
+        p === object ? "跟随物件 · " + p.node.name : template
           ? "场景模板"
           : p.section === "Art"
             ? "房间布景"
@@ -989,7 +990,8 @@ function sceneInspector(
               : p.node.name;
       for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
       const artRoot = parents.find((o) => o.node.name === "ArtRoot");
-      if (template && artRoot) {
+      if (object && parents.includes(object)) holder.value = object.trail;
+      else if (template && artRoot) {
         holder.value = artRoot.trail;
         holder.remove();
       }
@@ -1328,7 +1330,7 @@ function sceneInspector(
       (layer.group === "交互点" && (bound || nearby)
         ? bound
           ? "已绑定的互动"
-          : "附近的互动"
+          : object && layer.object?.parent === object ? "子物件中的互动" : "附近的互动"
         : bound && layer.group === "人物"
           ? "已绑定的人物"
           : (nearby ? "附近的" : "") + category(layer)) +
@@ -1364,7 +1366,7 @@ function sceneInspector(
     ["人物", "场景模板", "房间物件", "房间布景"].includes(l.group)
   ) {
     nav.before(button("添加互动", () => inspect("互动")));
-    if (relations.some((r) => r.nearby && r.layer.group === "交互点"))
+    if (relations.some((r) => r.nearby && r.layer.object?.parent !== object && r.layer.group === "交互点"))
       note("附近的互动只按距离列出，不会跟随物件移动。");
   }
   if (l.component?.enabled === false || l.enabled === false)
@@ -1425,6 +1427,9 @@ function sceneInspector(
   const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
   const target = !npc && scenePictureTarget(object, l, objects);
   if (target) pictureControls(target.Config);
+  if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
+      parts.some(c => c.__type?.includes("SpriteRenderer")))
+    button("添加子图片", () => inspect("图片装饰"));
   if (object.slots.length > 1)
     note(
       "这个站位同时用于 " +

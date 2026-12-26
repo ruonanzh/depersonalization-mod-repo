@@ -123,6 +123,7 @@ function mountScene(el, room, view) {
     (!l.side || counts[l.side] === l.count);
   const settings = () => {
     selected = null;
+    for (const b of tree.querySelectorAll("[aria-pressed=true]")) b.setAttribute("aria-pressed", "false");
     inspect();
     redraw();
   };
@@ -276,7 +277,7 @@ function mountScene(el, room, view) {
         redraw();
         return;
       }
-      if (next) selected = null;
+      if (next || newRef) selected = null;
       pendingSelection = newRef ? { newRef } : selection();
       loadBranch(true, update === "asset");
     } catch (e) {
@@ -309,7 +310,7 @@ function mountScene(el, room, view) {
           inspector.append(keep);
         }
       } else {
-        search.value = "";
+        typeFilter.value = search.value = "";
         edit(null, res.source, "structure", res.nodeRef);
         return true;
       }
@@ -320,7 +321,7 @@ function mountScene(el, room, view) {
     }
   }
   const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
-    ? null : materialShelf(el, canvas, inspector, placeAsset);
+    ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen);
   async function placeAsset(asset, x, y) {
     if (busy || q(".add").disabled) return false;
     const rect = canvas.getBoundingClientRect();
@@ -613,6 +614,10 @@ function mountScene(el, room, view) {
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false) {
+    if (l && (typeFilter.value || search.value) && !tree.querySelector('[data-id="' + l.id + '"]')) {
+      typeFilter.value = search.value = "";
+      list();
+    }
     selected = l;
     inspect();
     inspector.scrollTop = 0;
@@ -688,44 +693,13 @@ function mountScene(el, room, view) {
         l.internal = true;
     }
   }
-  function groupPath(l) {
-    if (!exploration) return [groupLabel(l.group)];
-    switch (l.group) {
-      case "人物":
-        return ["人物"];
-      case "灯光":
-      case "禁行区域":
-        return ["场景环境", l.group];
-      case "交互点": {
-        const c = unit(l),
-          e = c?.EventData,
-          tags = e?.Tags?.Tags || [];
-        if (c?.IsBornNode) return ["出入口与出生点", "出生点"];
-        if (c?.__type?.startsWith("MOD_Data_Door,"))
-          return ["出入口与出生点", "门"];
-        if (
-          tags.some((t) =>
-            t.Config?.Opts?.some((o) => o.__type?.includes("EnterRoomOption")),
-          )
-        )
-          return ["出入口与出生点", "房间出口"];
-        return [
-          "互动与事件",
-          c?.__type?.includes("MultipleAreaNode")
-            ? "多人区域事件"
-            : tags.length
-              ? "玩家主动互动"
-              : e?.Triggers?.length
-                ? "自动触发事件"
-                : "其他事件",
-        ];
-      }
-      default:
-        return [
-          "场景物件",
-          l.group === "场景模板" ? "场景模板 · " + scene.scene : "当前房间",
-        ];
-    }
+  function typeOf(l) {
+    if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
+    if (l.group !== "交互点") return "图片";
+    const c = unit(l);
+    return c?.IsBornNode || c?.__type?.startsWith("MOD_Data_Door,") ||
+      c?.EventData?.Tags?.Tags?.some(t=>t.Config?.Opts?.some(o=>o.__type?.includes("EnterRoomOption")))
+      ? "出入口与出生点" : "互动与事件";
   }
   function thumb(img, size) {
     const c = document.createElement("canvas");
@@ -740,126 +714,349 @@ function mountScene(el, room, view) {
     );
     return c;
   }
-  function list() {
+  const treeTools = document.createElement("div");
+  treeTools.className = "treeTools";
+  treeTools.innerHTML =
+    '<select aria-label="按类型筛选"></select><button aria-label="展开所有层级">全部展开</button><button aria-label="收起所有层级">收起</button><button aria-label="新建分组" hidden>＋ 分组</button>';
+  tree.before(treeTools);
+  const [typeFilter, expand, collapse, addGroup] = treeTools.children;
+  for (const kind of [
+    "全部类型",
+    ...(exploration ? ["人物", "互动与事件", "出入口与出生点"] : []),
+    "图片",
+    "灯光",
+    "禁行区域",
+    ...(shelf ? [] : ["战斗站位"]),
+  ])
+    typeFilter.add(new Option(kind, kind === "全部类型" ? "" : kind));
+  typeFilter.onchange = () => {
+    tree.scrollTop = 0;
+    list();
+  };
+  for (const button of [expand, collapse])
+    button.onclick = () => {
+      for (const d of tree.querySelectorAll("details"))
+        d.open = button === expand;
+      tree.scrollTop = 0;
+    };
+  const groupForm = document.createElement("div");
+  groupForm.className = "newGroup";
+  groupForm.hidden = true;
+  groupForm.innerHTML =
+    '<select aria-label="分组位置"></select><input aria-label="分组名称" placeholder="分组名称" required><button type="submit">创建分组</button><button type="button">取消</button>';
+  tree.before(groupForm);
+  const [dest, groupName, create, cancel] = groupForm.children;
+  addGroup.onclick = () => {
+    groupForm.hidden = !groupForm.hidden;
+    if (!groupForm.hidden) groupName.focus();
+  };
+  cancel.onclick = () => (groupForm.hidden = true);
+  groupName.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) create.click();
+  };
+  create.onclick = async () => {
+    const name = groupName.value.trim(),
+      parent = objects.find((o) => o.trail === dest.value);
+    if (!name || !parent || busy) return;
+    search.value = typeFilter.value = "";
+    const ok = await operation({
+      op: "add",
+      parentRef: sceneRef(parent.node),
+      node: {
+        name,
+        active: true,
+        layer: 0,
+        tag: "Untagged",
+        children: [],
+        components: [sceneTransform({ x: 0, y: 0, z: 0 })],
+      },
+    });
+    if (ok) {
+      groupForm.hidden = true;
+      groupName.value = "";
+    }
+  };
+  let dragging;
+  function attach(row, o) {
+    if (!o || !writable || !o.transform?._ES3Ref) return;
+    const root = sceneGroupRoot(o);
+    if (!root || (root.section === "Art" && scene.scene)) return;
+    if (o !== root && !o.links.length) {
+      row.draggable = true;
+      row.ondragstart = (e) => {
+        if (busy) {
+          e.preventDefault();
+          return;
+        }
+        dragging = o;
+        e.dataTransfer.setData("text/plain", o.node.name);
+        e.dataTransfer.effectAllowed = "move";
+      };
+      row.ondragend = () => {
+        dragging = null;
+        tree
+          .querySelectorAll(".dropHere")
+          .forEach((r) => r.classList.remove("dropHere"));
+      };
+    }
+    if (isGroundShadow(o.node)) return;
+    const valid = () =>
+      !busy &&
+      dragging &&
+      dragging.parent !== o &&
+      sceneGroupRoot(dragging) === root &&
+      !o.ancestors.includes(dragging.transform);
+    row.ondragover = (e) => {
+      if (valid()) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        row.classList.add("dropHere");
+      }
+    };
+    row.ondragleave = () => row.classList.remove("dropHere");
+    row.ondrop = (e) => {
+      row.classList.remove("dropHere");
+      if (!valid()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const item = dragging;
+      dragging = null;
+      search.value = typeFilter.value = "";
+      edit(
+        () => reparentSceneObject(item, o),
+        undefined,
+        "structure",
+        sceneRef(item.node),
+      );
+    };
+  }
+  function list(revealRef) {
     const scroll = tree.scrollTop,
       filter = search.value.trim().toLowerCase();
     tree.replaceChildren();
-    const buckets = new Map();
-    function folder(path, parent) {
-      let key = "";
-      for (const k of path) {
-        key += "/" + k;
-        if (!buckets.has(key)) {
-          const d = document.createElement("details"),
-            head = document.createElement("summary");
-          head.textContent = k;
-          d.append(head);
-          parent.append(d);
-          const id = key;
-          d.open =
-            !!filter ||
-            (folded.get(id) ??
-              (!exploration || !["场景物件", "场景环境"].includes(k)));
-          d.ontoggle = () => {
-            if (!filter && d.isConnected) folded.set(id, d.open);
-          };
-          buckets.set(key, d);
-        }
-        parent = buckets.get(key);
-      }
-      return parent;
-    }
-    function row(l, parent, link = false) {
-      const b = document.createElement("button");
-      b.dataset.id = l.id;
-      b.dataset.group = l.group;
-      const owner = l.object?.parent?.node.name;
-      b.textContent = labelOf(l) + (owner && isGroundShadow(l.object.node) ? " · " + owner : "") + (link ? " ↗" : "");
-      if (link) b.className = "linked";
-      b.setAttribute("aria-pressed", String(selected === l));
-      const img = l.portrait?.bitmap || l.bitmap;
-      if (img) b.prepend(thumb(img, 36));
-      if (
-        !link &&
-        exploration &&
-        select.options.length > 1 &&
-        l.object?.section === "Design"
-      ) {
-        let o = l.object;
-        while (o.parent?.parent) o = o.parent;
-        const badge = document.createElement("small");
-        badge.setAttribute("aria-hidden", "true");
-        badge.textContent =
-          o.transform?._ES3Ref ===
-            o.parent?.parts.find((c) => c.Common)?.Common?._ES3Ref &&
-          o.transform?._ES3Ref
-            ? "共用"
-            : "当前分支";
-        b.append(badge);
-      }
-      b.onclick = () => choose(l, true);
-      parent.append(b);
-    }
-    const order = [
-      "人物",
-      "互动与事件",
-      "出入口与出生点",
-      "场景物件",
-      "场景环境",
-    ];
-    const items = layers.filter(
-      (l) =>
-        !l.actor &&
-        !l.internal &&
-        (!l.side || counts[l.side] === l.count) &&
-        (!exploration || (!l.station && l.group !== "互动范围")) &&
-        (labelOf(l) + " " + l.name + " " + (l.object?.node.name || ""))
-          .toLowerCase()
-          .includes(filter),
-    );
-    if (exploration)
-      items.sort(
-        (a, b) =>
-          order.indexOf(groupPath(a)[0]) - order.indexOf(groupPath(b)[0]),
-      );
-    for (const l of items) {
-      const d = folder(groupPath(l), tree);
-      row(l, d);
-      if (exploration && l.group === "人物") {
-        const links = sceneRelations(l, layers).filter(
-          (r) => r.bound && r.layer.group === "交互点" && !r.layer.internal,
+    const nodes = new Map(),
+      roots = [];
+    const make = (title, key, l = null) => ({ title, key, l, children: [] });
+    const titles = {
+      Art: "场景物件",
+      Light: "环境灯光",
+      BattleLight: "战斗灯光",
+      PathFind: "寻路与禁行区域",
+      BattleRoot: "战斗设置",
+      Design: exploration ? "房间内容" : "战斗站位",
+    };
+    const sections = {
+      ArtRoot: "场景物件",
+      PathFindRoot: "寻路与禁行区域",
+      LightRoot: "环境灯光",
+      BattleRoot: "战斗设置",
+    };
+    const previous = dest.value;
+    dest.replaceChildren();
+    for (const o of objects) {
+      if (!o.parent && o.section === "SceneTemplate") continue;
+      const parent = nodes.get(o.parent);
+      let title = o.node.name || "未命名";
+      if (!parent) title = titles[o.section] || sections[title] || title;
+      const scope = sceneGroupRoot(o);
+      if (scope === o && o.section === "Design") {
+        const common = o.parent.parts.some(
+          (c) => c.Common?._ES3Ref && c.Common._ES3Ref === o.transform?._ES3Ref,
         );
-        if (links.length) {
-          const sub = document.createElement("details");
-          sub.innerHTML = "<summary>已绑定的互动</summary>";
-          d.append(sub);
-          for (const r of links) row(r.layer, sub, true);
-        }
+        title = common
+          ? "共用内容"
+          : "分支 " +
+            select.value +
+            (title.includes("-") ? " · " + title.replace(/^\d+-/, "") : "");
       }
+      if (
+        scope === o &&
+        o.transform?._ES3Ref &&
+        !(o.section === "Art" && scene.scene)
+      )
+        dest.add(new Option(title, o.trail));
+      const item = make(title, o.trail);
+      item.o = o;
+      nodes.set(o, item);
+      // Hide the technical DesignRoot above the common and active story branches.
+      if (parent && !(exploration && scope === o && o.section === "Design"))
+        parent.children.push(item);
+      else roots.push(item);
     }
-    for (const [key, d] of buckets) {
-      const n = document.createElement("small");
-      n.textContent = d.querySelectorAll("button:not(.linked)").length;
-      d.firstChild.append(n);
-      if (key === "/场景环境" && !filter && scene.walkGrids?.length) {
-        const b = document.createElement("button");
-        b.textContent = "寻路设置";
-        b.onclick = () => {
-          settings();
-          if (hidden.has("寻路网格"))
-            q('.foot input[data-group="寻路网格"]')?.click();
-          inspector.scrollTop = inspector.scrollHeight;
+    if ([...dest.options].some((opt) => opt.value === previous))
+      dest.value = previous;
+    dest.hidden = dest.options.length < 2;
+    addGroup.hidden = !writable || !dest.options.length;
+    if (addGroup.hidden) groupForm.hidden = true;
+    const linked = make("引用的场景模板 · " + scene.scene, "linked");
+    const extra = make("其他内容", "extra");
+    for (const l of layers) {
+      if (
+        l.actor ||
+        l.internal ||
+        l.station ||
+        l.group === "互动范围" ||
+        (l.side && counts[l.side] !== l.count)
+      )
+        continue;
+      const r = nodes.get(l.object);
+      const title = labelOf(l) || "未命名";
+      if (!r) {
+        const group =
+          scene.scene &&
+          (l.group === "场景模板" ||
+            l.templateBoundary ||
+            l.node?.startsWith("SceneTemplate/"))
+            ? linked
+            : extra;
+        group.children.push(make(title, "part" + l.id, l));
+        continue;
+      }
+      if (!r.l) {
+        r.l = l;
+        r.title = title;
+      } else r.children.push(make(title, "part" + l.id, l));
+    }
+    if (linked.children.length) roots.push(linked);
+    if (extra.children.length) roots.push(extra);
+    let reveal;
+    const filterType = typeFilter.value,
+      searching = !!(filter || filterType);
+    function entry(r, depth, matchAncestor = false) {
+      const l = r.l,
+        kind = l ? typeOf(l) : "";
+      const matches =
+        !!filter &&
+        [r.title, l?.name, l?.object?.node.name, l?.textureKey, kind].some(
+          (x) =>
+            String(x ?? "")
+              .toLowerCase()
+              .includes(filter),
+        );
+      const self =
+        l &&
+        (!filterType || kind === filterType) &&
+        (!filter || matches || matchAncestor);
+      const displayed = r.children
+        .map((c) => entry(c, depth + 1, matchAncestor || matches))
+        .filter(Boolean);
+      const emptyGroup =
+        !l &&
+        r.o &&
+        r.o.parent &&
+        sceneGroupRoot(r.o) === r.o.parent &&
+        r.o.parts.length === 1 &&
+        !r.o.node.children?.length &&
+        !filterType &&
+        (!filter || matches || matchAncestor);
+      if (!self && !displayed.length && !emptyGroup) return null;
+      const total = displayed.reduce((n, v) => n + v.total, 0) + (self ? 1 : 0);
+      const row = document.createElement("div");
+      row.className = "treeLine";
+      if (revealRef && r.o && sceneRef(r.o.node) === revealRef) reveal = row;
+      attach(row, r.o);
+      const branch = displayed.length > 0;
+      let wrap = row;
+      if (branch) {
+        const d = document.createElement("details"),
+          sum = document.createElement("summary"),
+          id = select.value + ":" + (r.o?.transform?._ES3Ref || r.key);
+        d.open = searching || (folded.get(id) ?? (r !== linked && (depth < 2 || r.children.some(c => isGroundShadow(c.o?.node)))));
+        d.ontoggle = () => {
+          if (!searching && d.isConnected) folded.set(id, d.open);
         };
-        d.append(b);
+        sum.append(row);
+        d.append(sum);
+        const children = document.createElement("div");
+        children.className = "nested";
+        children.append(...displayed.map((i) => i.wrap));
+        d.append(children);
+        wrap = d;
       }
+      const el = document.createElement(l ? "button" : "span");
+      el.className = l ? "obj" : "folder";
+      el.title = [r.title, l?.object?.node.name].filter(Boolean).join(" · ");
+      if (l) {
+        el.dataset.id = l.id;
+        el.dataset.group = l.group;
+        el.setAttribute("aria-pressed", String(l === selected));
+        const img = l.portrait?.bitmap || l.bitmap;
+        if (img) el.append(thumb(img, 30));
+        else {
+          let icon = document.createElement("i");
+          icon.setAttribute("aria-hidden", "true");
+          icon.dataset.symbol =
+            {
+              灯光: "光",
+              人物: "人",
+              互动与事件: "事",
+              出入口与出生点: "门",
+              禁行区域: "禁",
+            }[kind] || "图";
+          icon.className = kind === "禁行区域" ? "warn" : "";
+          el.append(icon);
+        }
+        el.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          choose(l, true);
+        };
+        if (!self) el.classList.add("ancestor");
+      }
+      const text = document.createElement("span");
+      text.textContent = r.title;
+      el.append(text);
+      row.append(el);
+      if (branch) {
+        const badge = document.createElement("small");
+        badge.textContent = displayed.length;
+        badge.title = "直接子项数量";
+        row.append(badge);
+      }
+      return { wrap, total };
     }
-    if (!items.length && filter) tree.textContent = "没有匹配的内容";
-    for (const b of tree.querySelectorAll(
-      "button[aria-pressed=true]:not(.linked)",
-    ))
-      for (let d = b.parentElement; d && d !== tree; d = d.parentElement)
-        d.open = true;
+    const items = roots.map((r) => entry(r, 0)).filter(Boolean);
+    if (exploration && scene.templateFile) {
+      const jump = document.createElement("button");
+      jump.className = "refJump";
+      jump.textContent = "场景模板 · " + scene.scene + " ↗";
+      jump.title = "打开模板编辑美术物件";
+      jump.onclick = () => go("sceneTemplate", scene.scene, scene.templateFile);
+      tree.append(jump);
+    }
+    if (searching) {
+      const line = document.createElement("div");
+      line.className = "found";
+      line.textContent = items.reduce((n, r) => n + r.total, 0) + " 项匹配";
+      const clear = document.createElement("button");
+      clear.textContent = "清除筛选";
+      clear.onclick = () => {
+        typeFilter.value = search.value = "";
+        list();
+      };
+      line.append(clear);
+      tree.append(line);
+    }
+    tree.append(...items.map((i) => i.wrap));
+    if (!items.length) tree.append("没有匹配的内容");
+    if (scene.walkGrids?.length && !searching) {
+      const grid = document.createElement("button");
+      grid.textContent = "寻路设置";
+      grid.onclick = () => {
+        settings();
+        if (hidden.has("寻路网格"))
+          q('.foot input[data-group="寻路网格"]')?.click();
+        inspector.scrollTop = inspector.scrollHeight;
+      };
+      tree.append(grid);
+    }
     tree.scrollTop = scroll;
+    if ((reveal || selected) && !searching) {
+      const b = reveal || tree.querySelector('[data-id="' + selected.id + '"]');
+      for (let d = b?.parentElement; d && d !== tree; d = d.parentElement)
+        if (d.tagName === "DETAILS") d.open = true;
+      reveal?.scrollIntoView({block:"nearest"});
+    }
   }
   function refreshBranches() {
     select.hidden = select.options.length <= 1;
@@ -885,7 +1082,10 @@ function mountScene(el, room, view) {
     q(".stage").append(toggle, q(".tools"));
     canvas.addEventListener("pointerdown", () => (toggle.open = false));
   }
-  search.oninput = list;
+  search.oninput = () => {
+    tree.scrollTop = 0;
+    list();
+  };
   canvas.onwheel = (e) => {
     e.preventDefault();
     zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY);
@@ -1209,6 +1409,7 @@ function mountScene(el, room, view) {
               l.polygon === pendingSelection.polygon &&
               l.componentIndex === pendingSelection.componentIndex,
         );
+      const revealRef = pendingSelection?.newRef;
       pendingSelection = null;
       selected = next;
       if (!asset || !next || previous?.object !== next.object ||
@@ -1243,7 +1444,7 @@ function mountScene(el, room, view) {
         };
         q(".foot").insertBefore(label, q(".foot .message"));
       }
-      list();
+      list(revealRef);
       refreshBranches();
       if (!keep) fit();
       else redraw();
@@ -1320,6 +1521,7 @@ function mountScene(el, room, view) {
       camera,
       hidden,
       folded,
+      shelfOpen: shelf?.open,
       branch: select.value,
       search: search.value,
       pendingSelection: selection(),

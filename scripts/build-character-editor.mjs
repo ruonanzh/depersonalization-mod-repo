@@ -15,6 +15,8 @@ import {
   sceneOverlays,
   sceneRelations,
   moveSceneObject,
+  sceneGroupRoot,
+  reparentSceneObject,
 } from "../tools/scene-objects.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -125,6 +127,8 @@ for (const [id, snapshot] of [
         sceneOverlays,
         sceneRelations,
         moveSceneObject,
+        sceneGroupRoot,
+        reparentSceneObject,
       ].map(String),
     );
   const data = snapshot();

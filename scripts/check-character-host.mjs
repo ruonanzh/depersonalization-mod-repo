@@ -609,7 +609,13 @@ try {
     assert.ok((await music.locator("option").count()) > 120);
     await search.fill("");
     assert.equal(await music.locator("option").count(), total);
-    await f.locator(".tree summary").filter({ hasText: "场景物件" }).click();
+    const filter=f.getByLabel("按类型筛选",{exact:true});
+    assert.equal(await filter.count(),1);
+    await filter.selectOption("人物");
+    assert.ok(await f.locator('.tree button[data-group="人物"]').count());
+    assert.equal(await f.locator('.tree button[data-group="交互点"]').count(),0);
+    await filter.selectOption("");
+    await f.locator(".tree summary").filter({ hasText: "引用的场景模板" }).click();
     await f
       .locator(".tree button")
       .filter({ hasText: "BasketWithThread" })
@@ -798,6 +804,9 @@ try {
     assert.equal(await ui.getByLabel("辅助框", { exact: true }).count(), 0);
     assert.equal(await ins.getByText(/辅助框|设为触发器/).count(), 0);
     await checkSceneHelp(ins);
+    await ins.getByRole("button",{name:"添加子图片"}).click();
+    assert.match(await ins.getByLabel("放置位置").locator("option:checked").innerText(),/BasketWithThread/);
+    await ins.getByRole("button",{name:"返回物件"}).click();
     const x = ins.getByLabel("水平位置", { exact: true });
     const original = await x.inputValue();
     for (const v of ["1.7", original])
@@ -898,6 +907,7 @@ try {
     assert.match(msg, /放置位置：场景模板，父物件编号 996494714501326819，场景坐标/);
     assert.match(msg, /。\n\n我的要求：红色线团$/);
     const shelf = ui.locator(".library");
+    await shelf.getByRole("button",{name:"展开素材库"}).click();
     await shelf.getByText("最近使用").click({timeout: 5000});
     const disk = load(template);
     await shelf.locator("input[type=file]").setInputFiles(["Blue", "Red"].map(name=>({
@@ -982,7 +992,18 @@ try {
     await ins.locator("h3").filter({hasText:"地面阴影"}).waitFor({timeout:10000});
     assert.equal(await ins.getByText("添加地面阴影",{exact:true}).count(),0,
       "a shadow must not offer to add another shadow");
-    assert.equal(await ui.locator(".tree").getByText("地面阴影 · 药柜",{exact:true}).count(),1);
+    const cabinetRow=ui.locator(".tree button").filter({hasText:"药柜"}).first();
+    const shadowRow=ui.locator(".tree button").filter({hasText:"地面阴影"});
+    const cabinetGroup=cabinetRow.locator("xpath=ancestor::details[1]");
+    await cabinetGroup.getByText("地面阴影",{exact:true}).waitFor({timeout:4000});
+    const byName=ui.getByLabel("搜索场景中的对象");
+    await byName.fill("地面阴影");
+    assert.ok(await cabinetRow.isVisible());
+    await byName.fill("");
+    await ui.getByRole("button",{name:"收起所有层级"}).click();
+    assert.equal(await shadowRow.isVisible(),false);
+    await ui.getByRole("button",{name:"展开所有层级"}).click();
+    await shadowRow.click();
     assert.equal(load(template),savedSet);
     await ui.locator("#save").click();
     await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
@@ -996,6 +1017,22 @@ try {
     assert.equal(shadow.components[1].sortingLayerName,"BG");
     assert.equal(shadow.components[1].color.a,.4);
     assert.ok(load(path.join(mod,game,"../InternalConfigure.txt")).includes(shadow.components[2].Config.SpriteTexture.Key));
+    await ui.getByRole("button",{name:"新建分组"}).click();
+    await ui.getByLabel("分组名称").fill("药房");
+    await ui.getByRole("button",{name:"创建分组"}).click();
+    const folder=ui.locator(".tree").getByText("药房",{exact:true});
+    await folder.waitFor({timeout:6000});
+    await shelf.getByRole("button",{name:"收起",exact:true}).click();
+    await shelf.getByRole("button",{name:"展开素材库"}).waitFor();
+    await folder.evaluate(e=>e.scrollIntoView({block:"center"}));
+    await cabinetRow.dragTo(folder);
+    await folder.locator("xpath=ancestor::summary[1]/..").getByText("药柜",{exact:true}).waitFor({timeout:6000});
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    const roomArt=JSON.parse(load(template)).SceneTemplate.value.children.find(n=>n.name==="ArtRoot");
+    const pharmacy=roomArt.children.find(n=>n.name==="药房");
+    assert.equal(pharmacy.children[0].components[0].parent._ES3Ref,pharmacy.transformID);
+    assert.deepEqual(pharmacy.children[0].children,[shadow]);
     await art.close();
     const tr = {
       __type: "Transform",
@@ -1025,7 +1062,7 @@ try {
                 HeroPosDatas: [{ Type: 1, PosNodes: [slot] }],
               },
             ],
-            children: [{ name: "pos", components: [slot] }],
+            children: [{ name: "队伍", components: [tr], children:[{ name: "pos", components: [slot] }] }],
           },
         },
       }),
@@ -1036,6 +1073,7 @@ try {
       .locator(".tree button")
       .filter({ hasText: "我方 1 号位" })
       .click({ timeout: 9000 });
+    assert.ok(await bf.locator(".tree summary").filter({hasText:"队伍"}).isVisible());
     const bx = bf.getByLabel("水平位置", { exact: true });
     await stays(battle, bx, async () => {
       await bx.fill("2");
@@ -1763,10 +1801,7 @@ try {
       writeFileSync(file, original);
       const test = await openEditor(tool, file),
         ui = test.frameLocator("iframe");
-      await ui
-        .locator(".tree summary")
-        .filter({ hasText: "场景物件" })
-        .click({ timeout: 10000 });
+      await ui.getByRole("button",{name:"展开所有层级"}).click({timeout:10000});
       await ui
         .locator(".tree button")
         .filter({ hasText: /^篮子/ })

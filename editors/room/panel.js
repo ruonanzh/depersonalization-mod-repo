@@ -285,6 +285,10 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   },
 });
 
+const groundShadowKeys = [0,1,2].map(kind => "PNG_536861646f77000" + kind);
+function isGroundShadow(node) {
+  return node?.components?.some(c => groundShadowKeys.includes(c.Config?.SpriteTexture?.Key));
+}
 function drawSceneGuide(ctx, l, s, tx, ty, selected) {
   const x = tx + l.x * s,
     y = ty - l.y * s;
@@ -2022,7 +2026,7 @@ function sceneInspector(
         },
       });
   }
-  if (target && sceneRef(node) && l.anchor) {
+  if (target && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
     section("地面阴影", false);
     const shape = element("select");
     shape.setAttribute("aria-label", "阴影形状");
@@ -2031,7 +2035,7 @@ function sceneInspector(
     button("添加地面阴影", async () => {
       const kind = Number(shape.value);
       // Stable 1021 keys for three shared, locally generated pixel masks.
-      const key = "PNG_536861646f77000" + kind;
+      const key = groundShadowKeys[kind];
       if (!scenePictures.has(key) && !index.matches("sceneImage", key).some(m=>m.source==="Mod")) {
         const mask = document.createElement("canvas");
         mask.width = mask.height = 64;
@@ -3028,7 +3032,8 @@ function mountScene(el, room, view) {
       const b = document.createElement("button");
       b.dataset.id = l.id;
       b.dataset.group = l.group;
-      b.textContent = labelOf(l) + (link ? " ↗" : "");
+      const owner = l.object?.parent?.node.name;
+      b.textContent = labelOf(l) + (owner && isGroundShadow(l.object.node) ? " · " + owner : "") + (link ? " ↗" : "");
       if (link) b.className = "linked";
       b.setAttribute("aria-pressed", String(selected === l));
       const img = l.portrait?.bitmap || l.bitmap;

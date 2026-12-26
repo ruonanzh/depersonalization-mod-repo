@@ -980,6 +980,9 @@ try {
     await ins.locator("summary").filter({hasText:"地面阴影"}).click({timeout:5000});
     await ins.getByRole("button",{name:"添加地面阴影"}).click({timeout:6000});
     await ins.locator("h3").filter({hasText:"地面阴影"}).waitFor({timeout:10000});
+    assert.equal(await ins.getByText("添加地面阴影",{exact:true}).count(),0,
+      "a shadow must not offer to add another shadow");
+    assert.equal(await ui.locator(".tree").getByText("地面阴影 · 药柜",{exact:true}).count(),1);
     assert.equal(load(template),savedSet);
     await ui.locator("#save").click();
     await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});

@@ -1,3 +1,7 @@
+const groundShadowKeys = [0,1,2].map(kind => "PNG_536861646f77000" + kind);
+function isGroundShadow(node) {
+  return node?.components?.some(c => groundShadowKeys.includes(c.Config?.SpriteTexture?.Key));
+}
 function drawSceneGuide(ctx, l, s, tx, ty, selected) {
   const x = tx + l.x * s,
     y = ty - l.y * s;
@@ -1735,7 +1739,7 @@ function sceneInspector(
         },
       });
   }
-  if (target && sceneRef(node) && l.anchor) {
+  if (target && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
     section("地面阴影", false);
     const shape = element("select");
     shape.setAttribute("aria-label", "阴影形状");
@@ -1744,7 +1748,7 @@ function sceneInspector(
     button("添加地面阴影", async () => {
       const kind = Number(shape.value);
       // Stable 1021 keys for three shared, locally generated pixel masks.
-      const key = "PNG_536861646f77000" + kind;
+      const key = groundShadowKeys[kind];
       if (!scenePictures.has(key) && !index.matches("sceneImage", key).some(m=>m.source==="Mod")) {
         const mask = document.createElement("canvas");
         mask.width = mask.height = 64;

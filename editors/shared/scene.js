@@ -773,7 +773,8 @@ function mountScene(el, room, view) {
       const b = document.createElement("button");
       b.dataset.id = l.id;
       b.dataset.group = l.group;
-      b.textContent = labelOf(l) + (link ? " ↗" : "");
+      const owner = l.object?.parent?.node.name;
+      b.textContent = labelOf(l) + (owner && isGroundShadow(l.object.node) ? " · " + owner : "") + (link ? " ↗" : "");
       if (link) b.className = "linked";
       b.setAttribute("aria-pressed", String(selected === l));
       const img = l.portrait?.bitmap || l.bitmap;

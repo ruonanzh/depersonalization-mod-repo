@@ -24,6 +24,9 @@ const staticInputs = {
 const fixed = generationTypes.filter(type => recipeFor(type)?.size);
 
 export default function (pi: ExtensionAPI) {
+  // Keep only the user message that declined the charge, never the prompt or credentials.
+  const declined = new Map<string, string>();
+  pi.on("session_shutdown", (_event, ctx) => { declined.delete(ctx.sessionManager.getSessionId()); });
   pi.registerTool({
     name: "generate_2d_asset",
     label: "Generate 2D Asset",
@@ -60,8 +63,11 @@ export default function (pi: ExtensionAPI) {
     ]),
     async execute(_id, params, signal, _update, ctx) {
       let ark: Awaited<ReturnType<typeof loadArkConfig>> | undefined;
+      const entries = ctx.sessionManager.getEntries();
+      const session = ctx.sessionManager.getSessionId();
+      const turn = entries.findLast(e => e.type === "message" && e.message.role === "user")?.id ?? "";
       try {
-        const result = await serialize("ark-image-generation", () => generateStaticAsset(ctx.cwd, ctx.sessionManager.getEntries(), params, {
+        const result = await serialize("ark-image-generation", () => generateStaticAsset(ctx.cwd, entries, params, {
           extractIdle(mod, modelName, signal) {
             const game = recordedGame(ctx.cwd);
             return currentIdleInput(mod, game.ok ? game.streamingAssets : undefined, modelName, signal);
@@ -89,8 +95,9 @@ export default function (pi: ExtensionAPI) {
           findUnfake,
           unfake: runUnfake,
           async confirm() {
+            if (declined.get(session) === turn) return false;
             ark = await loadArkConfig(pi);
-            return await askAssetPermissionResult(ctx, ark, {
+            const consent = await askAssetPermissionResult(ctx, ark, {
               title: "Use Ark generation credits?",
               message: "Generate one static image with Seedream? This sends the prompt and any reference images to the selected Ark site and may incur a charge.",
               purposeByLanguage: {
@@ -99,7 +106,9 @@ export default function (pi: ExtensionAPI) {
                 "zh-TW": "為目前模組生成一張靜態圖片",
               },
               signal,
-            }, { provider: "ark", operation: "image", model: ark.models.image }) === "confirmed";
+            }, { provider: "ark", operation: "image", model: ark.models.image });
+            if (consent === "cancelled") declined.set(session, turn);
+            return consent === "confirmed";
           },
           async generate(input, requestSignal) {
             if (!ark) throw new AssetGenerationError("ARK_CONFIG_INVALID", "Read the active Ark settings.");
@@ -115,6 +124,12 @@ export default function (pi: ExtensionAPI) {
         };
       } catch (error) {
         signal?.throwIfAborted();
+        if (error instanceof AssetGenerationError && error.code === "ARK_GENERATION_NOT_CONFIRMED" && declined.get(session) === turn) {
+          return {
+            content: [{ type: "text", text: "PASS: ARK_GENERATION_DECLINED: The player cancelled image generation. No image was generated.\nNEXT: Stop. Do not retry or ask again unless the player requests a new generation." }],
+            details: { ok: false, code: "ARK_GENERATION_DECLINED" },
+          };
+        }
         const message = error instanceof Error ? error.message : "";
         if (/^(INVALID_MOD_DIR|MOD_DIRECTORY_REQUIRED|MOD_WRITE_DENIED):/.test(message)) throw error;
         const known = error instanceof AssetGenerationError || /^ARK_(CONFIG_INVALID|KEY_REQUIRED):/.test(message);

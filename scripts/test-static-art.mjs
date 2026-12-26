@@ -53,15 +53,15 @@ test("only the fixed parts swap image numbers when a player image is present", (
   }
 });
 
-async function registeredTool(name) {
+async function registeredTool(name, alias = {}) {
   const {createRequire} = await import("node:module");
   const {resolve} = await import("node:path");
   const root = resolve(import.meta.dirname, "..");
   const req = createRequire(resolve(process.env.PI_DESKTOP_DIR ?? resolve(root, "../pi-desktop"), "package.json"));
-  const jiti=req("jiti").createJiti(import.meta.url,{fsCache:false,alias:{typebox:req.resolve("typebox")}});
+  const jiti=req("jiti").createJiti(import.meta.url,{fsCache:false,moduleCache:false,alias:{typebox:req.resolve("typebox"), ...alias}});
   const extension = await jiti.import(resolve(root, ".pi/extensions", name + ".ts"));
   let registered;
-  extension.default({registerTool(tool) { registered = tool; }});
+  extension.default({on() {}, getSettings: () => ({}), registerTool(tool) { registered = tool; }});
   return registered;
 }
 
@@ -70,6 +70,8 @@ test("asset management distinguishes direct image fields from a RoleModel portra
   const actions = tool.parameters.anyOf.map(branch => branch.properties);
   const register = actions.find(fields => fields.action.const === "register");
   const preview = actions.find(fields => fields.action.const === "preview");
+  const reference = actions.find(fields => fields.action.const === "preview" && fields.key);
+  assert.ok(reference?.type && !reference.sourcePath);
   assert.match(register.npcPortrait.description, /RoleModel.*Omit for CharacterIconReference/);
   assert.match(register.action.description, /update the target reference separately/);
   assert.match(preview.assetType.description, /Omit for generated previews/);
@@ -100,4 +102,80 @@ test("registered tool separates fixed artwork, explicit-size artwork and legacy 
     assert.equal(branch.additionalProperties,false);
     assert.match(branch.properties.playerReference.description,/Image 1.*Image 0/);
   }
+});
+
+async function artworkFixture(t) {
+  const fs = await import("node:fs/promises");
+  const {join} = await import("node:path");
+  const {tmpdir} = await import("node:os");
+  const cwd = await fs.mkdtemp(join(tmpdir(), "dp-art-tool-"));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const modDir = "your_mods/Art";
+  await fs.mkdir(join(cwd, modDir), {recursive:true});
+  await fs.copyFile(new URL("../mod-repo.json", import.meta.url), join(cwd, "mod-repo.json"));
+  const entries = [{type:"custom",customType:"mod",data:{modPath:modDir}}];
+  const ctx = {cwd,sessionManager:{getEntries:()=>entries,getSessionId:()=>cwd}};
+  return {cwd,modDir,ctx,entries,fs,join};
+}
+
+test("declining image credits suppresses retries until the next user message", async t => {
+  const {cwd,modDir,ctx,entries,fs,join} = await artworkFixture(t);
+  const stub = join(cwd, "credentials.cjs");
+  await fs.writeFile(stub, 'exports.readStoredCredential = () => ({type:"api_key",key:"test"});');
+  const tool = await registeredTool("generate-2d-asset", {"@earendil-works/pi-coding-agent":stub});
+  let dialogs = 0;
+  ctx.hasUI = true;
+  ctx.ui = {supportedAssetCreditsProviders:["ark"], confirmLocalizedResult: async () => {
+    dialogs++;
+    return dialogs === 1 ? "cancelled" : "unconfirmed";
+  }};
+  const call = () => tool.execute("id", {modDir,prompt:"lamp"}, undefined, undefined, ctx);
+  entries.push({type:"message",id:"a",message:{role:"user"}});
+  const declined = await call();
+  assert.match(declined.content[0].text, /ARK_GENERATION_DECLINED.*\nNEXT: Stop/);
+  entries.push({type:"message",id:"b",message:{role:"toolResult"}});
+  assert.match((await call()).content[0].text, /ARK_GENERATION_DECLINED/);
+  assert.equal(dialogs,1);
+  entries.push({type:"message",id:"c",message:{role:"user"}});
+  assert.match((await call()).content[0].text, /ARK_GENERATION_NOT_CONFIRMED/);
+  assert.equal(dialogs,2);
+  assert.deepEqual(await fs.readdir(join(cwd,modDir)),[]);
+});
+
+test("Mod Page previews a registered image and a candidate side by side without game files", async t => {
+  const {cwd,modDir,ctx,fs,join} = await artworkFixture(t);
+  const tool = await registeredTool("manage-mod-assets");
+  const base = join(cwd,modDir,"Project_Depersonal/Assets/Resources");
+  await fs.mkdir(join(base,"Config"),{recursive:true});
+  const png = await fs.readFile(new URL("../reference/default-cover/Texture/ModuleFrontBg/ModAgentCover.png",import.meta.url));
+  await fs.writeFile(join(base,"icon.png"),png);
+  const registry = JSON.stringify({ResourceReferenceConfigure:{value:{ItemIconResUnitDaras:[
+    {Key:"local",Path:"Resources/icon",Ext:".png"}
+  ]}}});
+  const file = join(base,"Config/InternalConfigure.txt");
+  await fs.writeFile(file,registry);
+  const preview = async args => (await tool.execute("id",{modDir,action:"preview",...args},undefined,undefined,ctx)).details;
+  const current = await preview({type:1004,key:"local"});
+  assert.equal(current.ok,true,current.message);
+  assert.ok(current.previewPath.startsWith(modDir+"/.preview/"));
+  assert.deepEqual(await fs.readFile(join(cwd,current.previewPath)),png);
+  const candidate = await preview({sourcePath:current.previewPath});
+  assert.equal(candidate.previewPath,current.previewPath);
+  assert.match((await preview({type:1004,key:"missing"})).message,/CURRENT_IMAGE_UNAVAILABLE/);
+  assert.equal(await fs.readFile(file,"utf8"),registry);
+});
+
+test("Mod Page can resolve game and MDJX originals by the same keys as Editor", {
+  skip: !process.env.DP_PREVIEW_GAME_DIR,
+}, async t => {
+  const {cwd,modDir,ctx,fs,join} = await artworkFixture(t);
+  await fs.writeFile(join(cwd,".gamer-agent.local.json"),JSON.stringify({gameDir:process.env.DP_PREVIEW_GAME_DIR}));
+  const tool = await registeredTool("manage-mod-assets");
+  for (const [type,key] of [[1001,"icon_head_feilipu_diff_01"],[1004,"icon_item_xiongzhen"],[1004,"“洋菩萨”雕像"]]) {
+    const {details} = await tool.execute("id",{modDir,action:"preview",type,key},undefined,undefined,ctx);
+    assert.equal(details.ok,true,key);
+    const bytes = await fs.readFile(join(cwd,details.previewPath));
+    assert.equal(bytes.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  }
+  assert.deepEqual(await fs.readdir(join(cwd,modDir)),[".preview"]);
 });

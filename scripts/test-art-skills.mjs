@@ -50,6 +50,9 @@ test("all static art types route to a skill with a working example", () => {
   }
   const guide=read("skills/static-art.md");
   assert.match(guide,/Image 1.*Image 0/);
+  const call = guide.match(/manage_mod_assets\(\{([^}]+)\}\)/)?.[1] ?? "";
+  assert.match(call, /action:"preview".*type:\d+.*key:"[^"]+"/);
+  assert.match(guide, /previewPath.*相对路径.*当前图.*候选图/);
   assert.match(guide,/确认后.*只更新指定引用/);
 });
 

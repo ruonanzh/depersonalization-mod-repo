@@ -35,6 +35,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Union([
       Type.Object({ modDir, action: Type.Literal("list", { description: "List project PNG registrations and usage. Filter by type or key." }), type: Type.Optional(type), key: Type.Optional(key) }),
       Type.Object({ modDir: previewModDir, action: Type.Literal("preview", { description: "Preview a local image or public HTTP(S) image URL. Return previewPath, originalSize, width, height, converted, resized and hasTransparency." }), sourcePath, assetType }),
+      Type.Object({ modDir: previewModDir, action: Type.Literal("preview", { description: "Preview the current image by texture type and key from the bound mod, DLC or game. Return previewPath for the Mod Page." }), type, key }),
       Type.Object({ modDir, action: Type.Literal("replace", { description: "Overwrite the existing file for all its users. Keep its key and path." }), type, key, sourcePath, expectedHash: Type.Optional(expectedHash) }),
       Type.Object({ modDir, action: Type.Literal("register", { description: "Write a new PNG and add its resource key to the project registry. By default, update the target reference separately." }), type, key, sourcePath, npcPortrait }),
       Type.Object({ modDir, action: Type.Literal("default-cover", { description: "Apply the bundled default cover only if the module has no cover key." }), moduleKey }),

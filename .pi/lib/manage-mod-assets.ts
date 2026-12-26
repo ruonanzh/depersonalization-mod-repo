@@ -16,6 +16,7 @@ import { animationJobName, boundedFile, readJobJson, resolveIdlePath } from "./i
 import { planNpcModel, planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
 import { readState } from "./game-paths";
 import { recordedGame } from "./native-runtime";
+import { loadTexture } from "./editor-image";
 import { fitAssetPng } from "./mod-asset-fit";
 import type { StaticAssetType } from "./static-asset-generation";
 import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent, projectTree } from "./native-project";
@@ -26,6 +27,7 @@ type ImageSource = { sourcePath: string; candidate?: never } | { candidate: stri
 type Operation =
   | { action: "list"; type?: number; key?: string }
   | { action: "preview"; sourcePath: string; assetType?: StaticAssetType }
+  | { action: "preview"; type: number; key: string }
   | ({ action: "replace"; type: number; key: string; expectedHash?: string } & ImageSource)
   | ({ action: "register"; type: number; key: string; npcPortrait?: NpcPortrait } & ImageSource)
   | { action: "default-cover"; moduleKey: string };
@@ -188,10 +190,18 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
     throw new Error("INVALID_NPC_FIELDS");
   if (request.action === "preview") {
     const workspace = await realpath(cwd);
-    const input = isImageLink(request.sourcePath)
-      ? await preparePngBytes(await downloadImage(request.sourcePath, signal), signal)
-      : await preparePng(resolve(cwd, request.sourcePath), signal);
-    const { bytes, ...info } = await fitAssetPng(input, request.assetType, signal);
+    let input;
+    if ("sourcePath" in request) {
+      input = isImageLink(request.sourcePath)
+        ? await preparePngBytes(await downloadImage(request.sourcePath, signal), signal)
+        : await preparePng(resolve(cwd, request.sourcePath), signal);
+    } else {
+      const game = recordedGame(cwd);
+      const image = await loadTexture(request, game.ok ? game.streamingAssets : undefined, parent);
+      if (!image?.bytes) throw new Error("CURRENT_IMAGE_UNAVAILABLE: Check the texture type, key and game directory.");
+      input = await preparePngBytes(image.bytes, signal);
+    }
+    const { bytes, ...info } = await fitAssetPng(input, "assetType" in request ? request.assetType : undefined, signal);
     // Preserve edited previews. A repeat of the same request reuses the next free slot.
     for (let candidate = digest(bytes); ; candidate = digest(Buffer.from("preview:" + candidate))) {
       signal?.throwIfAborted();

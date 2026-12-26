@@ -164,7 +164,7 @@ async function loadAction(assets: string, action: number) {
   });
   if (file) return boundedFile(previewDirectory(), file, 8 * 1024 * 1024);
 }
-async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
+export async function loadTexture(ref: ImageKey, assets: string | undefined, modRoot: string) {
   if (
     ![
       1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1016, 1017, 1018, 1019, 1020, 1021, 1023,
@@ -182,6 +182,7 @@ async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
     reference: { type: ref.type, key: ref.key },
   });
   if (!image) {
+    if (!assets) return;
     // Some DLC icons are JPEGs. Preserve the room worker's PNG-only contract.
     const config = join(modRoot, PROJECT_NAME, configDir);
     const row = await resourceRegistration(
@@ -211,5 +212,6 @@ async function loadTexture(ref: ImageKey, assets: string, modRoot: string) {
       : image.source === "bundled"
         ? assets
         : modRoot;
+  if (!root) return;
   return { bytes: await boundedFile(root, image.previewFile, 8 * 1024 * 1024), geometry: image.geometry };
 }

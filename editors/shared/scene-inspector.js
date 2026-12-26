@@ -1016,7 +1016,7 @@ function sceneInspector(
           return notice("请填写对象名称、放置位置和绘图要求。");
         const at = center(),
           scope = template
-            ? "共用布景"
+            ? "场景模板"
             : "分支 " + branch + " · " + parentLabel(p);
         send.disabled = true;
         try {

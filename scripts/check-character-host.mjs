@@ -895,6 +895,7 @@ try {
       "996494714501326819",
     ])
       assert.ok(msg.includes(str));
+    assert.match(msg, /放置位置：场景模板，父物件编号 996494714501326819，场景坐标/);
     assert.match(msg, /。\n\n我的要求：红色线团$/);
     await art.close();
     const tr = {

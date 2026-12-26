@@ -131,6 +131,10 @@ main:has(.scene) {
 .scene .bar {
   margin: 0;
 }
+.scene .bar button[aria-pressed="true"] {
+  color: white;
+  background: #176557;
+}
 .scene .bar select,
 .scene button,
 .scene input {

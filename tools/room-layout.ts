@@ -44,6 +44,7 @@ export type RoomComponent = Es3Ref & {
   forceRenderingOff?: boolean;
   sortingLayerName?: string;
   sortingOrder?: number;
+  spriteSortPoint?: number;
   color?: { r: number; g: number; b: number; a: number };
   flipX?: boolean;
   flipY?: boolean;
@@ -101,6 +102,7 @@ export type SceneLayer = {
   flipX: boolean;
   flipY: boolean;
   pivot?: Vector2;
+  sortCenter?: boolean;
   size?: Vector2;
   drawMode: number;
   masked: boolean;
@@ -241,6 +243,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             z: o.z,
             group: r.sortingLayerName ?? "Default",
             order: r.sortingOrder ?? 0,
+            sortCenter: r.spriteSortPoint === 0 && !cfg && !r[prefabSprite],
             background: /(?:^|[_ -])(?:bg|background)(?:$|[_ -])|背景/i.test(key),
             flipX: !!r.flipX,
             flipY: !!r.flipY,
@@ -265,14 +268,14 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
   if (choice.sceneFile) collect(choice.sceneFile, true);
   else if (choice.scene) missing.push(choice.scene);
   collect(choice.file, choice.template);
-  // TagManager sorting layers in the shipped globalgamemanagers, back to front.
-  const groups = ["Default", "BG", "Chara", "Front", "SceneUI", "UI"];
-  layers.sort(
-    (a, b) =>
-      groups.indexOf(a.group) - groups.indexOf(b.group) ||
-      a.order - b.order ||
-      b.z - a.z ||
-      b.matrix[5] - a.matrix[5],
-  );
+  layers.sort((a,b) => compareSceneDepth(a,b,a.matrix[5],b.matrix[5]));
   return { layers, missing };
+}
+
+// Shipped TagManager and 2DSceneRender custom axis (0, 3, 10), back to front.
+type Depth = Pick<SceneLayer, "group" | "order" | "z">;
+export function compareSceneDepth(a: Depth, b: Depth, ay: number, by: number) {
+  const groups = ["Default", "BG", "Chara", "Front", "SceneUI", "UI"];
+  return groups.indexOf(a.group) - groups.indexOf(b.group) ||
+    a.order - b.order || 3 * (by - ay) + 10 * (b.z - a.z);
 }

@@ -266,10 +266,16 @@ export async function editorScene({
       npc,
       x: npc?.position.x ?? l.matrix[4],
       y: npc?.position.y ?? l.matrix[5],
+      depth: { group: l.group, order: l.order, z: l.z, center: l.sortCenter },
       tint: l.tint,
       alpha: l.alpha,
       ...(p && {
         matrix: p.matrix,
+        anchor: sprite?.geometry && {
+          x: sprite.geometry.pivotX, y: sprite.geometry.pivotY,
+          width: sprite.geometry.rectWidth, height: sprite.geometry.rectHeight,
+          left: sprite.geometry.offsetX, bottom: sprite.geometry.offsetY,
+        },
         corners: p.corners,
         width: p.width,
         height: p.height,

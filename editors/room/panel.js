@@ -477,6 +477,7 @@ function sceneInspector(
   panel.replaceChildren();
   panel.scenePicture = null;
   panel.useAsset = null;
+  panel.pivot = null;
 
   const data = model.scene,
     room = data.Room?.value,
@@ -946,6 +947,53 @@ function sceneInspector(
     );
   }
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
+  function transform(localPosition) {
+    return {
+      __type: "Transform",
+      localPosition,
+      localRotation: { x: 0, y: 0, z: 0, w: 1 },
+      localScale: { x: 1, y: 1, z: 1 },
+    };
+  }
+  function pictureParts(key, size, group = "Chara", order = 0) {
+    const color = { r: 1, g: 1, b: 1, a: 1 };
+    return [
+      {
+        __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
+        enabled: true,
+        size,
+        color,
+        spriteSortPoint: 1,
+        sortingOrder: order,
+        sortingLayerName: group,
+        flipX: false,
+        flipY: false,
+        sprite: null,
+      },
+      {
+        __type: newGameType(
+          "CustomSpriteRenderEditor",
+          room?.__type,
+          template?.components?.find((c) =>
+            c.__type?.startsWith("RTESceneTemplateConfig,"),
+          )?.__type,
+        ),
+        Config: {
+          SpriteTexture: { ReferenceType: 1021, Key: key },
+          StartSpriteSize: size,
+          ...(group === "Chara" && { IsCustomPivot: true, SpritePivot: {x: 0.5, y: 0} }),
+          SortName: group,
+          SortOrder: order,
+          SpriteColor: color,
+          FlipX: false,
+          FlipY: false,
+          SpriteSizeX: 1,
+          SpriteSizeY: 1,
+          RenderDrawMode: 0,
+        },
+      },
+    ];
+  }
   if (mode) {
     const rootFor = (section, rootName) =>
       objects.find(
@@ -988,14 +1036,6 @@ function sceneInspector(
       spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
       "",
     );
-    function transform(localPosition) {
-      return {
-        __type: "Transform",
-        localPosition,
-        localRotation: { x: 0, y: 0, z: 0, w: 1 },
-        localScale: { x: 1, y: 1, z: 1 },
-      };
-    }
     function place(
       parent,
       label,
@@ -1248,16 +1288,18 @@ function sceneInspector(
           const [bg] = asset.layers;
           const children = asset.layers.map((layer, order) => {
             const { key, width, height, x, y } = layer;
-            // The split uses top-left pixels. Type 1021 uses centered sprites at 64 px/unit.
+            const group = !order || /地毯|地垫|血迹|地面标记|壁画|墙上|墙面装饰|挂画|carpet|wall.mount/i.test(layer.name)
+              ? "BG" : /前景|屋檐|foreground/i.test(layer.name) ? "Front" : "Chara";
+            // Keep the image in place when its sorting point moves to the bottom.
             const point = {
               x: (x + (width - bg.width) / 2) / 64,
-              y: ((bg.height - height) / 2 - y) / 64,
+              y: (bg.height / 2 - y - (group === "Chara" ? height : height / 2)) / 64,
               z: 0,
             };
             return {
               name: layer.name, active: true, layer: 0, tag: "Untagged", children: [],
               components: [transform(point), ...pictureParts(key,
-                { x: width / 64, y: height / 64 }, order ? "Chara" : "BG", order)],
+                { x: width / 64, y: height / 64 }, group, group === "BG" && order ? 1 : 0)],
             };
           });
           return place(selectedParent(), label, 0, [], center(), children);
@@ -1274,43 +1316,6 @@ function sceneInspector(
             ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
             : { x: 1, y: 1 };
         return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size));
-      }
-      function pictureParts(key, size, group = "Chara", order = 0) {
-        const color = { r: 1, g: 1, b: 1, a: 1 };
-        return [
-            {
-              __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
-              enabled: true,
-              size,
-              color,
-              sortingOrder: order,
-              sortingLayerName: group,
-              flipX: false,
-              flipY: false,
-              sprite: null,
-            },
-            {
-              __type: newGameType(
-                "CustomSpriteRenderEditor",
-                room?.__type,
-                template?.components?.find((c) =>
-                  c.__type?.startsWith("RTESceneTemplateConfig,"),
-                )?.__type,
-              ),
-              Config: {
-                SpriteTexture: { ReferenceType: 1021, Key: key },
-                StartSpriteSize: size,
-                SortName: group,
-                SortOrder: order,
-                SpriteColor: color,
-                FlipX: false,
-                FlipY: false,
-                SpriteSizeX: 1,
-                SpriteSizeY: 1,
-                RenderDrawMode: 0,
-              },
-            },
-        ];
       }
       localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
@@ -1932,7 +1937,50 @@ function sceneInspector(
     }
   }
   if (sprite) {
+    section("前后遮挡");
+    const channel = element("select");
+    channel.setAttribute("aria-label", "显示层级");
+    describe(channel, "背景始终在人后，前景始终在人前。普通家具选人物与物件，顺序填 0，人物走动时就会自然遮挡。");
+    const ids = { BG: 1679819639, Chara: -311234991, Front: -662981373 };
+    const current = sprite.sortingLayerName ?? cfg?.SortName ?? "Default";
+    for (const [key,title] of [["BG","背景"],["Chara","人物与物件"],["Front","前景"]])
+      channel.add(new Option(title,key));
+    if (!(current in ids)) channel.add(new Option("保留原层级",current));
+    channel.value = current;
+    channel.disabled = !writable;
+    const originalId = sprite.sortingLayerID;
+    channel.onchange = () => edit(() => {
+      const group = channel.value;
+      sprite.sortingLayerName = group;
+      if (originalId != null) sprite.sortingLayerID = ids[group] ?? originalId;
+      if (cfg) cfg.SortName = group;
+      if (l.depth) l.depth.group = group;
+    });
     if (target) {
+      function pivot(next, on = true) {
+        if (l.anchor && object.parent) {
+          const a = l.anchor, old = cfg.IsCustomPivot ? cfg.SpritePivot : a;
+          const dx = (next.x - old.x) * a.width, dy = (next.y - old.y) * a.height;
+          const [xx,xy,yx,yy] = l.matrix;
+          const x = object.position.x + xx * dx - yx * dy;
+          const y = object.position.y + xy * dx - yy * dy;
+          const offset = positionInParent({x,y,z:object.position.z},object.ancestors);
+          moveSceneObject(object,x,y);
+          // Keep attached pictures and interaction points stationary too.
+          for (const child of node.children || []) {
+            const p = child.components?.find(c => c.localPosition)?.localPosition;
+            if (p && offset) { p.x -= offset.x; p.y -= offset.y; }
+          }
+        }
+        cfg.IsCustomPivot = on;
+        if (on) cfg.SpritePivot = next;
+        sprite.spriteSortPoint = 1;
+      }
+      if (l.anchor && object.parent) {
+        panel.pivot = (x,y) => edit(() => pivot({x,y}), undefined, "structure");
+        note("拖动场景里的金色圆点，调整人物从哪里开始被挡住。图片会留在原位。");
+        button("恢复到底部中心", () => panel.pivot(0.5,0));
+      }
       field(
         "自定义图片锚点",
         { IsCustomPivot: !!cfg.IsCustomPivot },
@@ -1940,14 +1988,13 @@ function sceneInspector(
         {
           update: "structure",
           set: (on) => {
-            cfg.IsCustomPivot = on;
-            if (on) cfg.SpritePivot ??= { x: 0.5, y: 0.5 };
+            pivot(on ? cfg.SpritePivot ?? {x:0.5,y:0.5} : l.anchor, on);
           },
         },
       );
       if (cfg.IsCustomPivot) {
-        field("锚点水平位置", cfg.SpritePivot, "x", { update: "asset" });
-        field("锚点垂直位置", cfg.SpritePivot, "y", { update: "asset" });
+        for (const [label,key] of [["锚点水平位置","x"],["锚点垂直位置","y"]])
+          field(label, cfg.SpritePivot, key, {update:"structure", set:n=>pivot({...cfg.SpritePivot,[key]:n})});
       }
     } else if (!npc) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
     color("图片颜色", sprite.color, cfg?.SpriteColor);
@@ -1965,14 +2012,48 @@ function sceneInspector(
       ["左右翻转", "flipX", "FlipX"],
       ["上下翻转", "flipY", "FlipY"],
     ])
-      field(name, sprite, key, {
-        update: "asset",
+      field(name, key === "sortingOrder" ? { sortingOrder: sprite.sortingOrder ?? cfg?.SortOrder ?? 0 } : sprite, key, {
+        update: key === "sortingOrder" ? "data" : "asset",
         integer: key === "sortingOrder",
         set: (n) => {
+          if (key === "sortingOrder" && l.depth) l.depth.order = n;
           sprite[key] = n;
           if (cfg) cfg[other] = n;
         },
       });
+  }
+  if (target && sceneRef(node) && l.anchor) {
+    section("地面阴影", false);
+    const shape = element("select");
+    shape.setAttribute("aria-label", "阴影形状");
+    describe(shape, "阴影会跟着物件移动。添加后选中阴影，可以调整位置、宽度、高度和不透明度。");
+    ["椭圆","矩形","圆形"].forEach((s,i)=>shape.add(new Option(s,i)));
+    button("添加地面阴影", async () => {
+      const kind = Number(shape.value);
+      // Stable 1021 keys for three shared, locally generated pixel masks.
+      const key = "PNG_536861646f77000" + kind;
+      if (!scenePictures.has(key) && !index.matches("sceneImage", key).some(m=>m.source==="Mod")) {
+        const mask = document.createElement("canvas");
+        mask.width = mask.height = 64;
+        const g = mask.getContext("2d");
+        for (let y=0; y<64; y++) for (let x=0; x<64; x++)
+          if (kind===1 || (x-31.5)**2 + (y-31.5)**2 <= 32**2) g.fillRect(x,y,1,1);
+        const img = new Image();
+        img.src = mask.toDataURL();
+        await img.decode();
+        scenePictures.set(key,img);
+      }
+      const a = l.anchor, origin = cfg.IsCustomPivot ? cfg.SpritePivot : a;
+      const width = a.width/64, height = a.height/64;
+      const tr = transform({x:(.5-origin.x)*width*(sprite.flipX?-1:1),
+        y:(sprite.flipY ? origin.y-1 : -origin.y)*height, z:0});
+      tr.localScale = {x:width,y:kind===2 ? width : Math.min(width*.4,height*.25),z:1};
+      const parts = pictureParts(key,{x:1,y:1},"BG",2);
+      parts[0].color.a = .4;
+      await operation({op:"add",parentRef:sceneRef(node),node:{
+        name:"地面阴影",active:true,layer:0,tag:"Untagged",children:[],components:[tr,...parts],
+      }});
+    });
   }
   function suggest(label, row, key, options) {
     const control = field(label, row, key, { update: "tree" });
@@ -2216,6 +2297,30 @@ function mountScene(el, room, view) {
     info = q(".info"),
     select = q("select"),
     search = q("input");
+  let probe, probeImage;
+  const probeButton = document.createElement("button");
+  if (gameTypeName(room.__type) !== "BattleRoomConfig") {
+    probeButton.textContent = "人物遮挡预览";
+    probeButton.title = "开启后在画布上点击或拖动人物，检查前后遮挡。预览不会保存。";
+    probeButton.setAttribute("aria-pressed","false");
+    q(".redo").after(probeButton);
+    probeButton.onclick = async () => {
+      probe = probe ? null : {x:(w/2-tx)/scale,y:(ty-h/2)/scale,
+        depth:{group:"Chara",order:0,z:0}};
+      probeButton.setAttribute("aria-pressed", String(!!probe));
+      redraw();
+      if (!probe || probeImage) return;
+      try {
+        const ref = JSON.stringify({source:"base",table:"RoleModel",id:"Model_Custom_000"});
+        const v = await query("get_image", ref);
+        const image = new Image();
+        image.src = "data:" + v.mime + ";base64," + v.data;
+        await image.decode();
+        probeImage = image;
+        redraw();
+      } catch { /* Offline preview keeps the silhouette. */ }
+    };
+  }
   const images = new Map(),
     hidden = new Set();
   // A frame or transparent foreground must not block selection of a character underneath.
@@ -2603,6 +2708,25 @@ function mountScene(el, room, view) {
   function redraw() {
     if (!frame) frame = requestAnimationFrame(draw);
   }
+  function sortedSprites(shown) {
+    const sprites = shown.filter(l=>l.bitmap);
+    if (probe) sprites.push(probe);
+    const y = l => l.depth.center ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
+    return sprites.sort((a,b)=>compareSceneDepth(a.depth,b.depth,y(a),y(b)));
+  }
+  function drawProbe() {
+    ctx.save();
+    ctx.translate(tx + probe.x*scale, ty - probe.y*scale);
+    ctx.scale(scale/64,scale/64);
+    ctx.imageSmoothingEnabled=false;
+    if (probeImage) ctx.drawImage(probeImage,-probeImage.width/2,-probeImage.height);
+    else {
+      ctx.fillStyle="#ffc467";
+      for (const rect of [[-7,-48,14,14],[-9,-33,18,20],[-7,-13,5,13],[2,-13,5,13]])
+        ctx.fillRect(...rect);
+    }
+    ctx.restore();
+  }
   function draw() {
     frame = 0;
     if (!el.isConnected) return;
@@ -2610,8 +2734,8 @@ function mountScene(el, room, view) {
     ctx.setTransform(r, 0, 0, r, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const shown = layers.filter(visible);
-    for (const l of shown) {
-      if (!l.bitmap) continue;
+    for (const l of sortedSprites(shown)) {
+      if (l === probe) { drawProbe(); continue; }
       ctx.save();
       ctx.translate(tx, ty);
       ctx.scale(scale, -scale);
@@ -2664,7 +2788,7 @@ function mountScene(el, room, view) {
         ctx.restore();
       }
     for (const l of shown) {
-      if (l.actor) continue;
+      if (probe || l.actor) continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate && selected !== l)
         continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate) {
@@ -2702,6 +2826,13 @@ function mountScene(el, room, view) {
       ctx.lineWidth = l.id === selected?.id ? 3 : 1.5;
       ctx.stroke();
     }
+    if (selected && inspector.pivot && !probe && writable) {
+      const p = drag?.anchor || selected;
+      ctx.beginPath();
+      ctx.arc(tx+p.x*scale,ty-p.y*scale,6,0,2*Math.PI);
+      ctx.fillStyle="#ffcc45"; ctx.fill();
+      ctx.strokeStyle="#523911";ctx.lineWidth=2;ctx.stroke();
+    }
     if (camera) {
       const room = model.scene.Room.value,
         cfg = room.CameraSize ? room : room.BattleConfig,
@@ -2719,7 +2850,7 @@ function mountScene(el, room, view) {
       ctx.restore();
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
-    info.textContent = selected
+    info.textContent = probe ? "点击或拖动，预览人物遮挡。再次点击人物遮挡预览退出。" : selected
       ? groupLabel(selected.group) +
         " · " +
         labelOf(selected) +
@@ -3010,6 +3141,15 @@ function mountScene(el, room, view) {
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, tx, ty };
+    if (probe) {
+      drag.probe = true;
+      return movePreview(e);
+    }
+    if (writable && selected && inspector.pivot &&
+        Math.hypot(e.offsetX-tx-selected.x*scale, e.offsetY-ty+selected.y*scale)<=8) {
+      drag.anchor = {x:selected.x,y:selected.y};
+      return;
+    }
     if (
       writable &&
       selected?.object?.parent &&
@@ -3025,14 +3165,21 @@ function mountScene(el, room, view) {
           drag.guide
             ? l === drag.guide ||
               (drag.guide.points && l.component === drag.guide.component)
-            : (l.object === drag.object || l.actor?.object === drag.object) &&
+            : (l.object?.ancestors.includes(drag.object.transform) || l.actor?.object === drag.object) &&
               !l.station?.IsWorld,
         )
         .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
     }
   };
+  function movePreview(e) {
+    const p = drag.anchor || probe;
+    p.x = (e.offsetX-tx)/scale;
+    p.y = (ty-e.offsetY)/scale;
+    redraw();
+  }
   canvas.onpointermove = (e) => {
     if (!drag) return;
+    if (drag.probe || drag.anchor) return movePreview(e);
     if (drag.object) {
       const dx = (e.clientX - drag.x) / scale,
         dy = (drag.y - e.clientY) / scale;
@@ -3053,6 +3200,7 @@ function mountScene(el, room, view) {
   canvas.onpointercancel = () => {
     if (drag?.object) restoreDrag(drag);
     drag = null;
+    redraw();
   };
   function restoreDrag(last) {
     for (const [l, x, y, m, c, p] of last.layers)
@@ -3064,6 +3212,15 @@ function mountScene(el, room, view) {
     const click = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4;
     const last = drag;
     drag = null;
+    if (last.probe) return;
+    if (last.anchor) {
+      redraw();
+      if (click) return;
+      const p = new DOMMatrix(selected.matrix).inverse().transformPoint(last.anchor);
+      const a = selected.anchor;
+      const clamp = n=>Math.max(0, Math.min(1,n));
+      return inspector.pivot(clamp((p.x+a.left)/a.width),clamp((selected.height-p.y+a.bottom)/a.height));
+    }
     if (last.object) restoreDrag(last);
     if (last.object && !click) {
       if (last.guide) {
@@ -3111,7 +3268,8 @@ function mountScene(el, room, view) {
         Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) * scale <= 9,
     );
     if (marker) return marker;
-    const image = layers.findLast((l) => {
+    const image = sortedSprites(layers.filter(visible)).findLast((l) => {
+      if (l === probe) return false;
       if (!visible(l) || !l.bitmap) return false;
       const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
       if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))

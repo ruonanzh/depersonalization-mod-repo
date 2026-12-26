@@ -42,6 +42,30 @@ function mountScene(el, room, view) {
     info = q(".info"),
     select = q("select"),
     search = q("input");
+  let probe, probeImage;
+  const probeButton = document.createElement("button");
+  if (gameTypeName(room.__type) !== "BattleRoomConfig") {
+    probeButton.textContent = "人物遮挡预览";
+    probeButton.title = "开启后在画布上点击或拖动人物，检查前后遮挡。预览不会保存。";
+    probeButton.setAttribute("aria-pressed","false");
+    q(".redo").after(probeButton);
+    probeButton.onclick = async () => {
+      probe = probe ? null : {x:(w/2-tx)/scale,y:(ty-h/2)/scale,
+        depth:{group:"Chara",order:0,z:0}};
+      probeButton.setAttribute("aria-pressed", String(!!probe));
+      redraw();
+      if (!probe || probeImage) return;
+      try {
+        const ref = JSON.stringify({source:"base",table:"RoleModel",id:"Model_Custom_000"});
+        const v = await query("get_image", ref);
+        const image = new Image();
+        image.src = "data:" + v.mime + ";base64," + v.data;
+        await image.decode();
+        probeImage = image;
+        redraw();
+      } catch { /* Offline preview keeps the silhouette. */ }
+    };
+  }
   const images = new Map(),
     hidden = new Set();
   // A frame or transparent foreground must not block selection of a character underneath.
@@ -429,6 +453,25 @@ function mountScene(el, room, view) {
   function redraw() {
     if (!frame) frame = requestAnimationFrame(draw);
   }
+  function sortedSprites(shown) {
+    const sprites = shown.filter(l=>l.bitmap);
+    if (probe) sprites.push(probe);
+    const y = l => l.depth.center ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
+    return sprites.sort((a,b)=>compareSceneDepth(a.depth,b.depth,y(a),y(b)));
+  }
+  function drawProbe() {
+    ctx.save();
+    ctx.translate(tx + probe.x*scale, ty - probe.y*scale);
+    ctx.scale(scale/64,scale/64);
+    ctx.imageSmoothingEnabled=false;
+    if (probeImage) ctx.drawImage(probeImage,-probeImage.width/2,-probeImage.height);
+    else {
+      ctx.fillStyle="#ffc467";
+      for (const rect of [[-7,-48,14,14],[-9,-33,18,20],[-7,-13,5,13],[2,-13,5,13]])
+        ctx.fillRect(...rect);
+    }
+    ctx.restore();
+  }
   function draw() {
     frame = 0;
     if (!el.isConnected) return;
@@ -436,8 +479,8 @@ function mountScene(el, room, view) {
     ctx.setTransform(r, 0, 0, r, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const shown = layers.filter(visible);
-    for (const l of shown) {
-      if (!l.bitmap) continue;
+    for (const l of sortedSprites(shown)) {
+      if (l === probe) { drawProbe(); continue; }
       ctx.save();
       ctx.translate(tx, ty);
       ctx.scale(scale, -scale);
@@ -490,7 +533,7 @@ function mountScene(el, room, view) {
         ctx.restore();
       }
     for (const l of shown) {
-      if (l.actor) continue;
+      if (probe || l.actor) continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate && selected !== l)
         continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate) {
@@ -528,6 +571,13 @@ function mountScene(el, room, view) {
       ctx.lineWidth = l.id === selected?.id ? 3 : 1.5;
       ctx.stroke();
     }
+    if (selected && inspector.pivot && !probe && writable) {
+      const p = drag?.anchor || selected;
+      ctx.beginPath();
+      ctx.arc(tx+p.x*scale,ty-p.y*scale,6,0,2*Math.PI);
+      ctx.fillStyle="#ffcc45"; ctx.fill();
+      ctx.strokeStyle="#523911";ctx.lineWidth=2;ctx.stroke();
+    }
     if (camera) {
       const room = model.scene.Room.value,
         cfg = room.CameraSize ? room : room.BattleConfig,
@@ -545,7 +595,7 @@ function mountScene(el, room, view) {
       ctx.restore();
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
-    info.textContent = selected
+    info.textContent = probe ? "点击或拖动，预览人物遮挡。再次点击人物遮挡预览退出。" : selected
       ? groupLabel(selected.group) +
         " · " +
         labelOf(selected) +
@@ -836,6 +886,15 @@ function mountScene(el, room, view) {
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, tx, ty };
+    if (probe) {
+      drag.probe = true;
+      return movePreview(e);
+    }
+    if (writable && selected && inspector.pivot &&
+        Math.hypot(e.offsetX-tx-selected.x*scale, e.offsetY-ty+selected.y*scale)<=8) {
+      drag.anchor = {x:selected.x,y:selected.y};
+      return;
+    }
     if (
       writable &&
       selected?.object?.parent &&
@@ -851,14 +910,21 @@ function mountScene(el, room, view) {
           drag.guide
             ? l === drag.guide ||
               (drag.guide.points && l.component === drag.guide.component)
-            : (l.object === drag.object || l.actor?.object === drag.object) &&
+            : (l.object?.ancestors.includes(drag.object.transform) || l.actor?.object === drag.object) &&
               !l.station?.IsWorld,
         )
         .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
     }
   };
+  function movePreview(e) {
+    const p = drag.anchor || probe;
+    p.x = (e.offsetX-tx)/scale;
+    p.y = (ty-e.offsetY)/scale;
+    redraw();
+  }
   canvas.onpointermove = (e) => {
     if (!drag) return;
+    if (drag.probe || drag.anchor) return movePreview(e);
     if (drag.object) {
       const dx = (e.clientX - drag.x) / scale,
         dy = (drag.y - e.clientY) / scale;
@@ -879,6 +945,7 @@ function mountScene(el, room, view) {
   canvas.onpointercancel = () => {
     if (drag?.object) restoreDrag(drag);
     drag = null;
+    redraw();
   };
   function restoreDrag(last) {
     for (const [l, x, y, m, c, p] of last.layers)
@@ -890,6 +957,15 @@ function mountScene(el, room, view) {
     const click = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4;
     const last = drag;
     drag = null;
+    if (last.probe) return;
+    if (last.anchor) {
+      redraw();
+      if (click) return;
+      const p = new DOMMatrix(selected.matrix).inverse().transformPoint(last.anchor);
+      const a = selected.anchor;
+      const clamp = n=>Math.max(0, Math.min(1,n));
+      return inspector.pivot(clamp((p.x+a.left)/a.width),clamp((selected.height-p.y+a.bottom)/a.height));
+    }
     if (last.object) restoreDrag(last);
     if (last.object && !click) {
       if (last.guide) {
@@ -937,7 +1013,8 @@ function mountScene(el, room, view) {
         Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) * scale <= 9,
     );
     if (marker) return marker;
-    const image = layers.findLast((l) => {
+    const image = sortedSprites(layers.filter(visible)).findLast((l) => {
+      if (l === probe) return false;
       if (!visible(l) || !l.bitmap) return false;
       const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
       if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))

@@ -7,7 +7,7 @@ import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
-import { roomLayers, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
+import { roomLayers, compareSceneDepth, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
 import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from "./room-edit-outlines.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
@@ -67,7 +67,9 @@ function placeLayers(layers: SceneLayer[], sprites: Map<string, Sprite>, missing
       return [];
     }
     return [{ layer, p, sprite: sprite.preview }];
-  });
+  }).sort((a,b) => compareSceneDepth(a.layer,b.layer,
+    a.layer.sortCenter ? a.p.center[1] : a.layer.matrix[5],
+    b.layer.sortCenter ? b.p.center[1] : b.layer.matrix[5]));
 }
 
 function panel(

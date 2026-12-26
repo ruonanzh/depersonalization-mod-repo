@@ -944,7 +944,38 @@ try {
     assert.equal(bg.components[1].sortingLayerName,"BG");
     assert.equal(cabinet.components[2].Config.SpriteTexture.Key,layout[1].key);
     assert.equal(cabinet.components[0].parent._ES3Ref,group.transformID);
-    assert.deepEqual(cabinet.components[0].localPosition,{x:-157.5/64,y:136/64,z:0});
+    assert.deepEqual(cabinet.components[0].localPosition,{x:-157.5/64,y:116/64,z:0});
+    assert.equal(cabinet.components[1].sortingOrder,0);
+    assert.equal(cabinet.components[1].spriteSortPoint,1);
+    assert.deepEqual(cabinet.components[2].Config.SpritePivot,{x:.5,y:0});
+    const savedSet=load(template);
+    const probe=ui.getByRole("button",{name:"人物遮挡预览",exact:true});
+    await probe.click({timeout:4000});
+    await ui.locator(".stage canvas").click({position:{x:50,y:50}});
+    assert.equal(await probe.getAttribute("aria-pressed"),"true");
+    await probe.click();
+    assert.equal(load(template),savedSet);
+    await ui.locator(".tree").getByText("药柜",{exact:true}).first().click({timeout:5000});
+    const channel=ins.getByLabel("显示层级",{exact:true});
+    await channel.selectOption("Front",{timeout:5000});
+    const orderInput=ins.getByLabel("前后顺序",{exact:true});
+    await orderInput.fill("7");await orderInput.press("Enter");
+    await ins.locator("summary").filter({hasText:"地面阴影"}).click({timeout:5000});
+    await ins.getByRole("button",{name:"添加地面阴影"}).click({timeout:6000});
+    await ins.locator("h3").filter({hasText:"地面阴影"}).waitFor({timeout:10000});
+    assert.equal(load(template),savedSet);
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    const furniture=JSON.parse(load(template)).SceneTemplate.value.children.find(n=>n.name==="ArtRoot").children.at(-1).children[1];
+    assert.equal(furniture.components[1].sortingLayerName,"Front");
+    assert.equal(furniture.components[2].Config.SortName,"Front");
+    assert.equal(furniture.components[1].sortingOrder,7);
+    assert.equal(furniture.components[2].Config.SortOrder,7);
+    const shadow=furniture.children[0];
+    assert.equal(shadow.components[0].parent._ES3Ref,furniture.transformID);
+    assert.equal(shadow.components[1].sortingLayerName,"BG");
+    assert.equal(shadow.components[1].color.a,.4);
+    assert.ok(load(path.join(mod,game,"../InternalConfigure.txt")).includes(shadow.components[2].Config.SpriteTexture.Key));
     await art.close();
     const tr = {
       __type: "Transform",
@@ -1785,6 +1816,10 @@ try {
       component.Config.SpriteTexture.Key = key;
       component.Config.IsCustomPivot = true;
       component.Config.SpritePivot.x = 0.3;
+      // The new origin moves by the pivot delta, keeping the picture in place.
+      desk.components[0].localPosition.x = (0.3 - 0.5) * buffer.readUInt32BE(16) / 64;
+      desk.components[0].localPosition.y = -0.5 * buffer.readUInt32BE(20) / 64;
+      desk.components[1].spriteSortPoint = 1;
       assert.deepEqual(saved, scene);
       assert.ok(load(registry).includes(key));
       assert.deepEqual(

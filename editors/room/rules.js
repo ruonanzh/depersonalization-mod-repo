@@ -6048,6 +6048,11 @@ async function scanMod(
   return idx;
 }
 
+function compareSceneDepth(a       , b       , ay        , by        ) {
+  const groups = ["Default", "BG", "Chara", "Front", "SceneUI", "UI"];
+  return groups.indexOf(a.group) - groups.indexOf(b.group) ||
+    a.order - b.order || 3 * (by - ay) + 10 * (b.z - a.z);
+}
 function independentGuide(node                                                          ) {
   if (node.children?.length) return false;
   const parts = (node.components ?? []).filter(c=>c.__type?.split(",")[0] !== "Transform");

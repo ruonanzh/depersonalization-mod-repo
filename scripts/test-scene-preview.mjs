@@ -85,6 +85,29 @@ test("a loaded template replaces art but keeps local design with the same ref", 
     ["desk", "wall"],
   );
 });
+test("a normal 1021 child can be stretched into a flat shadow without resizing its parent", async t => {
+  const c=fixture(t), parent=picture("table",2), child=picture("shadow",0);
+  child.components[0].localScale={x:2,y:0.25,z:1};
+  parent.children=[child];
+  writeFileSync(c.sceneFile,JSON.stringify({SceneTemplate:root(parent)}));
+  const {localRoomSprite,placement}=await import("../tools/room-preview.ts");
+  const sprite=localRoomSprite(1021,{image:"shadow.png",source:""},64,64);
+  const layers=roomLayers(c.root,c).layers;
+  const bounds=name=>placement(layers.find(l=>l.node.endsWith("/"+name)),sprite).corners;
+  assert.deepEqual(bounds("shadow"),[[1,.125],[3,.125],[1,-.125],[3,-.125]]);
+  assert.deepEqual(bounds("table")[0],[1.5,.5]);
+});
+test("scene depth uses layer, order and the game axis together",t=>{
+  const c=fixture(t);
+  const nodes=[["chair",0,0,0],["desk",1,-.1,0],["rug",-2,0,-1],["front",3,0,1]].map(([name,y,z,order])=>{
+    const n=picture(name,0);
+    Object.assign(n.components[0].localPosition,{y,z});
+    Object.assign(n.components[1],{sortingLayerName:"Chara",sortingOrder:order});
+    return n;
+  });
+  writeFileSync(c.sceneFile,JSON.stringify({SceneTemplate:root(...nodes)}));
+  assert.deepEqual(roomLayers(c.root,c).layers.filter(l=>l.group==="Chara").map(l=>l.key),["rug","desk","chair","front"]);
+});
 test("exploration opens visually and round trips unchanged", () => {
   const s = JSON.stringify(room),
     m = projectDefinition("room").open(s);

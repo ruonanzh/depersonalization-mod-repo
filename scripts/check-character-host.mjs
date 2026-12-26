@@ -925,6 +925,26 @@ try {
     const items=JSON.parse(load(template)).SceneTemplate.value.children.find(n=>n.name==="ArtRoot").children;
     for(const [id,key] of [["Blue","Blue_"],["Blue 2","Red_"]])
       assert.ok(items.find(n=>n.name===id).components[2].Config.SpriteTexture.Key.startsWith(key));
+    const keyFor = id => items.find(n=>n.name===id).components[2].Config.SpriteTexture.Key;
+    const layout = [
+      {name:"背景",key:keyFor("Blue"),width:416,height:352,x:0,y:0},
+      {name:"药柜",key:keyFor("Blue 2"),width:41,height:40,x:30,y:20},
+    ];
+    writeFileSync(path.join(mod,".scene-layouts.json"),JSON.stringify([layout]));
+    const beforeGroup=load(template);
+    await shelf.getByText("整套场景",{exact:true}).click({timeout:5000});
+    await shelf.getByText("按原图摆放",{exact:true}).click({timeout:5000});
+    await shelf.getByText(/已摆放/).waitFor({timeout:10000});
+    assert.equal(load(template),beforeGroup);
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    const updated=JSON.parse(load(template)).SceneTemplate.value.children.find(n=>n.name==="ArtRoot").children;
+    assert.deepEqual(updated.slice(0,-1),items);
+    const group=updated.at(-1), [bg,cabinet]=group.children;
+    assert.equal(bg.components[1].sortingLayerName,"BG");
+    assert.equal(cabinet.components[2].Config.SpriteTexture.Key,layout[1].key);
+    assert.equal(cabinet.components[0].parent._ES3Ref,group.transformID);
+    assert.deepEqual(cabinet.components[0].localPosition,{x:-157.5/64,y:136/64,z:0});
     await art.close();
     const tr = {
       __type: "Transform",

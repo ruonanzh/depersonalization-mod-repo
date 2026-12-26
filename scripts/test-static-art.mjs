@@ -151,14 +151,14 @@ test("scene split confirms before sending the raw PNG, uses returned coordinates
     const body=JSON.parse(options.body);
     assert.equal(body.image,"data:image/png;base64,"+raw.toString("base64"));
     assert.equal(body.layer_decomposition,true);
-    assert.equal(body.layer_decomposition_options.max_images,2);
+    assert.equal(body.layer_decomposition_options.max_images,6);
     assert.equal(body.size,"auto");
     assert.match(body.prompt,/木椅/);
     const data=[{z_index:0,b64_json:png(640,640).toString("base64")}];
-    if(!partial)data.unshift({name:"木椅",z_index:1,bounding_box:{absolute:[20,40,180,120]},b64_json:png(320,160,true).toString("base64")});
+    if(!partial)for(let i=0;i<5;i++) data.unshift({name:"木椅"+i,z_index:1+i,bounding_box:{absolute:[20,40+i*80,180,120+i*80]},b64_json:png(320,160,true).toString("base64")});
     return Response.json({data});
   });
-  const call=(path=sourcePath)=>tool.execute("id",{modDir,sourcePath:path,objects:["木椅"]},undefined,undefined,ctx);
+  const call=(path=sourcePath)=>tool.execute("id",{modDir,sourcePath:path,objects:Array.from({length:5},(_,i)=>"木椅"+i)},undefined,undefined,ctx);
   entries.push({type:"message",id:"1",message:{role:"user"}});
   assert.equal((await call(sourcePath.replace(".raw",""))).details.ok,false);
   assert.equal(prompts,0);
@@ -171,6 +171,8 @@ test("scene split confirms before sending the raw PNG, uses returned coordinates
   allow=true;
   assert.equal((await call()).details.ok,false);
   assert.deepEqual(await fs.readdir(join(root,"Config")),[]);
+  const layouts=join(cwd,modDir,".scene-layouts.json");
+  await assert.rejects(fs.readFile(layouts),{code:"ENOENT"});
   partial=false;
   const result=await call();
   assert.equal(result.details.ok,true,result.content[0].text);
@@ -178,7 +180,10 @@ test("scene split confirms before sending the raw PNG, uses returned coordinates
   const registry=await fs.readFile(join(root,"Config/InternalConfigure.txt"),"utf8");
   const folder=join(root,"Texture/ModAssets/1021");
   const files=await fs.readdir(folder);
-  assert.equal(files.length,2);
+  assert.equal(files.length,6);
+  const [layout]=JSON.parse(await fs.readFile(layouts,"utf8"));
+  assert.deepEqual(layout.map(({key})=>key),result.details.assets.map(a=>a.key));
+  assert.deepEqual(layout.map(a=>[a.x,a.y]),[[0,0],[30,20],[30,60],[30,100],[30,140],[30,180]]);
   const sizes=[],colors=new Set();
   for(const name of files){
     assert.ok(registry.includes(name.slice(0,-4)));
@@ -186,7 +191,7 @@ test("scene split confirms before sending the raw PNG, uses returned coordinates
     sizes.push([width,height]);
     for(let i=0;i<rgba.length;i+=4)if(rgba[i+3])colors.add(rgba.readUInt32BE(i));
   }
-  assert.deepEqual(sizes.sort((a,b)=>a[0]-b[0]),[[40,40],[320,320]]);
+  assert.deepEqual(sizes.sort((a,b)=>a[0]-b[0]),[...Array(5).fill([40,40]),[320,320]]);
   assert.ok(colors.size<=128);
   assert.deepEqual(await fs.readdir(join(root,"Config")),["InternalConfigure.txt"]);
   assert.deepEqual(await fs.readFile(join(cwd,sourcePath)),raw);

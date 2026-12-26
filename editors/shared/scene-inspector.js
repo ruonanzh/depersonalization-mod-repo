@@ -957,6 +957,24 @@ function sceneInspector(
         let n = 1, label = asset.name;
         while (names.has(label)) label = asset.name + " " + (++n);
         name.value = label;
+        if (asset.layers && template) {
+          const [bg] = asset.layers;
+          const children = asset.layers.map((layer, order) => {
+            const { key, width, height, x, y } = layer;
+            // The split uses top-left pixels. Type 1021 uses centered sprites at 64 px/unit.
+            const point = {
+              x: (x + (width - bg.width) / 2) / 64,
+              y: ((bg.height - height) / 2 - y) / 64,
+              z: 0,
+            };
+            return {
+              name: layer.name, active: true, layer: 0, tag: "Untagged", children: [],
+              components: [transform(point), ...pictureParts(key,
+                { x: width / 64, y: height / 64 }, order ? "Chara" : "BG", order)],
+            };
+          });
+          return place(selectedParent(), label, 0, [], center(), children);
+        }
         return addPicture(asset.key, asset.image);
       }
       button("添加装饰物", async () => {
@@ -967,20 +985,19 @@ function sceneInspector(
       function addPicture(key, img, file) {
         const size = img
             ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
-            : { x: 1, y: 1 },
-          color = { r: 1, g: 1, b: 1, a: 1 };
-        return place(
-          selectedParent(),
-          file?.name.replace(/\.png$/i, "") || key,
-          0,
-          [
+            : { x: 1, y: 1 };
+        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size));
+      }
+      function pictureParts(key, size, group = "Chara", order = 0) {
+        const color = { r: 1, g: 1, b: 1, a: 1 };
+        return [
             {
               __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
               enabled: true,
               size,
               color,
-              sortingOrder: 0,
-              sortingLayerName: "Chara",
+              sortingOrder: order,
+              sortingLayerName: group,
               flipX: false,
               flipY: false,
               sprite: null,
@@ -996,8 +1013,8 @@ function sceneInspector(
               Config: {
                 SpriteTexture: { ReferenceType: 1021, Key: key },
                 StartSpriteSize: size,
-                SortName: "Chara",
-                SortOrder: 0,
+                SortName: group,
+                SortOrder: order,
                 SpriteColor: color,
                 FlipX: false,
                 FlipY: false,
@@ -1006,8 +1023,7 @@ function sceneInspector(
                 RenderDrawMode: 0,
               },
             },
-          ],
-        );
+        ];
       }
       localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");

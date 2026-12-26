@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { boundedFile } from "./idle-animation-job.ts";
 import { join, dirname } from "node:path";
 import { applyWrites, type Write } from "./copy-room.ts";
 import { es3Document } from "./es3-document.ts";
@@ -49,9 +50,24 @@ export async function checkSceneLibrary(modRoot: string) {
   await checkImagePaths(modRoot, registryFile, 1021);
 }
 
-export async function registerSceneLibrary(modRoot: string, keys: string[], frames: Buffer[], signal?: AbortSignal) {
+// Each set starts with the background, then cropped sprites in back-to-front order.
+type SceneLayer = { key: string; name: string; width: number; height: number; x: number; y: number };
+
+export async function sceneLayouts(modRoot: string) {
+  const file = join(modRoot, ".scene-layouts.json");
+  const previous = await boundedFile(modRoot, file, 8 * 1024 * 1024);
+  const layouts: SceneLayer[][] = previous ? JSON.parse(previous.toString()) : [];
+  return { file, previous, layouts };
+}
+
+export async function registerSceneLibrary(modRoot: string, keys: string[], frames: Buffer[], signal?: AbortSignal, layers?: SceneLayer[]) {
   await checkSceneLibrary(modRoot);
-  await writePictures(join(modRoot, PROJECT_NAME), 1021, keys, frames, [], signal);
+  const writes: Write[] = [];
+  if (layers) {
+    const { file, previous, layouts } = await sceneLayouts(modRoot);
+    writes.push({file, previous, bytes: Buffer.from(JSON.stringify([...layouts, layers]))});
+  }
+  await writePictures(join(modRoot, PROJECT_NAME), 1021, keys, frames, writes, signal);
 }
 
 export async function writePictures(root: string, type: number, keys: string[], frames: Buffer[], writes: Write[], signal?: AbortSignal) {

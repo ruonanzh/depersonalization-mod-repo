@@ -6,6 +6,12 @@ function materialShelf(el, canvas, inspector, place) {
  <div class="libgrid"><div class="cards"></div><aside><button class="large" title="放大查看"></button><div class="detail"><b></b><small></small><div><button class="put">放到画布</button><button class="swap">替换选中物件</button></div></div></aside></div>
  <div class="libhelp"><span role="status"></span><span class="where"></span></div>
  <dialog><div class="pop"><strong></strong><button>关闭</button></div><div class="check"></div><p></p></dialog>`;
+  if (model.scene?.SceneTemplate?.value) {
+    const button = document.createElement("button");
+    button.dataset.src = "sets";
+    button.textContent = "整套场景";
+    shelf.querySelector("nav").append(button);
+  }
   const q = (s) => shelf.querySelector(s),
     cards = q(".cards"),
     hint = q(".libhelp span"),
@@ -31,11 +37,12 @@ function materialShelf(el, canvas, inspector, place) {
     page = 0,
     chosen,
     all = [],
+    sets = [],
     matches = [],
     generation = 0,
     loading = false,
     pending = false;
-  const labels = { Mod: "当前 Mod", base: "游戏本体", MDJX: "MDJX" };
+  const labels = { Mod: "当前 Mod", base: "游戏本体", MDJX: "MDJX", sets: "整套场景" };
   const grip = q(".splitGrip"),
     body = el.querySelector(".body");
   let wished = 204,
@@ -113,13 +120,13 @@ function materialShelf(el, canvas, inspector, place) {
     const quick = recent.map((k) => byKey.get(k)).filter(Boolean);
     const term = search.value.trim().toLowerCase();
     matches = (
-      tab === "recent" ? quick : all.filter((t) => t.source === tab)
+      tab === "sets" ? sets : tab === "recent" ? quick : all.filter((t) => t.source === tab)
     ).filter((t) => (t.key + " " + t.name).toLowerCase().includes(term));
     if (tab === "Mod") matches.reverse();
     tabbuttons.forEach((b) => {
       b.classList.toggle("on", tab === b.dataset.src);
       b.title =
-        (b.dataset.src === "recent"
+        b.dataset.src === "sets" ? "按原图摆放整套素材" : (b.dataset.src === "recent"
           ? quick.length
           : all.filter((t) => t.source === b.dataset.src).length) + " 张";
     });
@@ -145,11 +152,28 @@ function materialShelf(el, canvas, inspector, place) {
       );
     return cache.get(row.key);
   }
+  async function composite(layers, g) {
+    const surface = document.createElement("canvas");
+    surface.width = layers[0].width;
+    surface.height = layers[0].height;
+    const ctx = surface.getContext("2d");
+    for (const layer of layers) {
+      if (g !== generation) return;
+      ctx.drawImage(await load(layer), layer.x, layer.y, layer.width, layer.height);
+    }
+    const image = new Image();
+    image.src = surface.toDataURL();
+    await image.decode();
+    return image;
+  }
   function sync() {
     const target = inspector.useAsset;
+    put.textContent = tab === "sets" ? "按原图摆放" : "放到画布";
+    swap.hidden = tab === "sets";
     q(".where").textContent = target
       ? "选中物件 · " + target.label
       : "选中可换图的装饰物后，可以单独替换它的图片";
+    if (tab === "sets") q(".where").textContent = "保存前可以单独调整每个物件。";
     put.disabled =
       el.querySelector(".add").disabled || !chosen?.image || pending;
     swap.disabled =
@@ -184,7 +208,7 @@ function materialShelf(el, canvas, inspector, place) {
   function enlarge() {
     if (!chosen?.image) return;
     q("dialog strong").textContent = chosen.name + "　" + meta.textContent;
-    q("dialog p").textContent = chosen.key;
+    q("dialog p").textContent = chosen.layers?.map(l => l.name).join("、") || chosen.key;
     const img = chosen.image.cloneNode();
     img.style.width = Math.min(760, img.naturalWidth * 4) + "px";
     q(".check").replaceChildren(img);
@@ -211,7 +235,7 @@ function materialShelf(el, canvas, inspector, place) {
     cards.replaceChildren();
     if (!rows.length)
       cards.textContent =
-        tab === "recent" && !recent.length
+        tab === "sets" ? "拆分整张场景后，底图和物件会成套显示在这里。" : tab === "recent" && !recent.length
           ? "摆放或替换过的图片会显示在这里。可以先从其他分类选择，或导入 PNG。"
           : "这里还没有素材。可以批量导入 PNG，或切换来源。";
     const jobs = [];
@@ -239,7 +263,7 @@ function materialShelf(el, canvas, inspector, place) {
       cards.append(b);
       jobs.push(async () => {
         try {
-          const image = await load(row);
+          const image = row.layers ? await composite(row.layers, g) : await load(row);
           if (g !== generation) return;
           row.image = image;
           const img = row.image.cloneNode();
@@ -266,7 +290,7 @@ function materialShelf(el, canvas, inspector, place) {
     sync();
     try {
       const ok = await place(row, x, y);
-      if (ok) inspector.usedAsset(row.key);
+      if (ok && !row.layers) inspector.usedAsset(row.key);
       hint.textContent = ok
         ? "已摆放「" + row.name + "」。可以继续拖入，完成后点上方保存。"
         : "暂时无法放置，请等场景加载完成。";
@@ -296,11 +320,23 @@ function materialShelf(el, canvas, inspector, place) {
     if (e.dataTransfer.getData("application/x-scene-png") === chosen?.key)
       insert(e.clientX, e.clientY);
   };
-  function change(source) {
+  async function change(source) {
     tab = source;
     page = 0;
     search.value = "";
     hint.textContent = hint0;
+    if (source === "sets") {
+      hint.textContent = "点击按原图摆放，或拖到画布上指定中心位置。原有物件会保留。";
+      pick(null);
+      cards.replaceChildren();
+      generation++;
+      const layouts = await prefs({layouts:true});
+      if (tab !== source) return;
+      sets = (layouts || []).map((layers, i) => ({
+        key: layers[0].key, source, layers,
+        name: "场景 " + (i + 1) + " · " + (layers.length - 1) + " 件物件",
+      })).reverse();
+    }
     catalog();
   }
   tabbuttons.forEach((b) => (b.onclick = () => change(b.dataset.src)));

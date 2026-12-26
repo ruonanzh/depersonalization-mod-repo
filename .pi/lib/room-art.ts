@@ -57,7 +57,7 @@ function trim(bytes: Buffer) {
     const start = ((y + top) * image.width + left) * 4;
     image.rgba.copy(rgba, y * width * 4, start, start + width * 4);
   }
-  return writeRgbaPng({rgba,width,height});
+  return {png: writeRgbaPng({rgba,width,height}), left, top};
 }
 
 export async function splitRoomArt(cwd: string, entries: readonly unknown[], input: SceneInput,
@@ -82,17 +82,19 @@ export async function splitRoomArt(cwd: string, entries: readonly unknown[], inp
         (i>0 && l.bounding_box?.absolute?.length!==4))) throw Error("INCOMPLETE_LAYERS");
   const base = Buffer.from(layers[0].b64_json,"base64");
   const canvas = pngInfo(base);
-  const assets = [], frames = [];
+  const assets = [], frames = [], layersOnGrid = [];
   for (const [i,l] of layers.entries()) {
     signal?.throwIfAborted();
     let bytes = i ? Buffer.from(l.b64_json,"base64") : base;
-    let {width,height} = target;
+    let {width,height} = target, left = 0, top = 0;
     if (i) {
       const [x,y,right,bottom] = l.bounding_box!.absolute;
       const px = (v:number)=>Math.round(v*target.width/canvas.width);
       const py = (v:number)=>Math.round(v*target.height/canvas.height);
-      width = Math.max(1,px(right)-px(x));
-      height = Math.max(1,py(bottom)-py(y));
+      left = px(x);
+      top = py(y);
+      width = Math.max(1,px(right)-left);
+      height = Math.max(1,py(bottom)-top);
       if (!(width<=target.width && height<=target.height)) throw Error("INVALID_LAYER");
     }
     const size = i ? pngInfo(bytes) : canvas;
@@ -102,13 +104,16 @@ export async function splitRoomArt(cwd: string, entries: readonly unknown[], inp
       bytes = resize(decoded,width*factor,height*factor);
     }
     const reduced = await runUnfake(command,bytes,{factor,outputPalette:palette},signal);
-    const png = i ? trim(reduced) : reduced;
+    const cut = i ? trim(reduced) : {png: reduced, left: 0, top: 0};
+    const png = cut.png;
     const name = i ? l.name || input.objects[i-1] : "背景";
     const stem = name.replace(/[^\p{L}\p{N}_-]+/gu,"_").slice(0,32) || "PNG";
     const key = stem + "_" + randomUUID().replaceAll("-","").slice(0,16);
-    assets.push({name,key,...pngInfo(png)});
+    const asset = {name,key,...pngInfo(png)};
+    assets.push(asset);
+    layersOnGrid.push({...asset, x:left+cut.left, y:top+cut.top});
     frames.push(png);
   }
-  await registerSceneLibrary(root,assets.map(a=>a.key),frames,signal);
+  await registerSceneLibrary(root,assets.map(a=>a.key),frames,signal,layersOnGrid);
   return assets;
 }

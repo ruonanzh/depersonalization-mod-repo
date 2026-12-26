@@ -6,6 +6,7 @@ import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
 import { draftScene } from "../lib/edit-room";
+import { sceneLayouts } from "../lib/asset-registration";
 import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
 import { previewPicture } from "../lib/mod-asset-fit";
@@ -129,8 +130,9 @@ export default function (pi: ExtensionAPI) {
             params,
           }: {
             modRoot: string;
-            params: { key?: string; height?: number };
+            params: { key?: string; height?: number; layouts?: boolean };
           }) {
+            if (params.layouts) return sceneLayouts(modRoot).then(v => v.layouts);
             // Only UI preferences, outside the project. A cache miss is harmless.
             const dir = previewDirectory();
             const id = createHash("sha256").update(modRoot).digest("hex");

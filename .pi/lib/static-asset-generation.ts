@@ -38,7 +38,7 @@ type AssetServices = {
   confirm: () => Promise<boolean>;
   generate: (input: AssetGenerationInput, signal?: AbortSignal) => Promise<Buffer>;
   findUnfake: () => Promise<string>;
-  unfake: (command: string, input: string | Buffer, plan: AssetPlan, signal?: AbortSignal) => Promise<Buffer>;
+  unfake: typeof runUnfake;
 };
 
 
@@ -212,9 +212,10 @@ export async function generateStaticAsset(
     let prepared: Buffer;
     try {
       const input = recipe?.frameIcon ? frameIconForUnfake(bytes) ?? rawFile : rawFile;
-      prepared = await services.unfake(command, input, plan, signal);
+      const reduction = type === "myth-entry" ? { ...plan, maxColors: 64 } : plan;
+      prepared = await services.unfake(command, input, reduction, signal);
       if (!containsSize(pngInfo(prepared), plan.output)) throw new Error("Unexpected output dimensions.");
-      if (type === "item") prepared = outlineItemIcon(prepared);
+      if (type === "item" || type === "myth-entry") prepared = outlineItemIcon(prepared);
     } catch {
       signal?.throwIfAborted();
       throw new AssetGenerationError("UNFAKE_FAILED", "Unfake did not produce the requested game canvas. The raw PNG is available.", rawPath);

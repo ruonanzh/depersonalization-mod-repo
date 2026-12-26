@@ -14,6 +14,7 @@ const { generateStaticAsset, planStaticAsset } = await import("../.pi/lib/static
 const { requestArkImage } = await import("../.pi/lib/ark-image.ts");
 const { findUnfake, runUnfake } = await import("../.pi/lib/static-asset-unfake.ts");
 const { pngInfo, readRgbaPng, writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
+const { outlineItemIcon } = await import("../.pi/lib/static-icon-framing.ts");
 hooks.deregister();
 
 const modDir = "your_mods/Art";
@@ -706,7 +707,43 @@ test("a general image scales an explicit game reference but not a matching playe
   });
 });
 
-test("only generated items get a one-pixel inner outline after reduction", async t => {
+test("myth entries reduce to 64 colors before applying the item outline", async t => {
+  if (!(process.platform === "win32" && process.arch === "x64" || process.platform === "darwin" && process.arch === "arm64"))
+    return t.skip("This platform has no bundled Unfake executable.");
+  const { root } = await fixture(t);
+  await writeFile(join(root, "style.png"), png(95, 87));
+  let reduced;
+  const result = await generateStaticAsset(root, entries, { ...request, type: "myth-entry" }, {
+    resolveDefaultStyle: async () => "style.png", findUnfake, confirm: async () => true,
+    generate: async ({ plan: { source, factor } }) => {
+      const image = readRgbaPng(png(source.width, source.height));
+      for (let y = 0; y < source.height; y++) {
+        for (let x = 0; x < source.width / 2; x++) {
+          const i = (y * source.width + x) * 4;
+          image.rgba[i] = Math.floor(x / factor) * 5;
+          image.rgba[i + 1] = Math.floor(y / factor) * 2;
+        }
+      }
+      return writeRgbaPng(image);
+    },
+    unfake: async (command, input, plan, signal) => {
+      assert.equal(plan.maxColors, 64);
+      reduced = await runUnfake(command, input, plan, signal);
+      return reduced;
+    },
+  });
+  const { rgba } = readRgbaPng(reduced);
+  const colors = new Set();
+  for (let i = 0; i < rgba.length; i += 4)
+    if (rgba[i + 3]) colors.add(rgba.readUIntBE(i, 3));
+  assert.ok(colors.size <= 64, "palette size: " + colors.size);
+  const final = await readFile(join(root, result.previewPath));
+  assert.deepEqual(pngInfo(final), { width: 95, height: 87 });
+  assert.deepEqual(final, outlineItemIcon(reduced));
+  assert.notDeepEqual(final, reduced);
+});
+
+test("generated items get a one-pixel inner outline and battle icons stay unchanged", async t => {
   const { root } = await fixture(t);
   await writeFile(join(root, "game.png"), png(25, 25));
   const icon = readRgbaPng(png(25, 25, 0, [0, 0, 0, 0]));

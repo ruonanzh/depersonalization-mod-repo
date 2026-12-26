@@ -32,6 +32,7 @@ export async function runUnfake(
   plan: {
     factor: number; inputFormat?: StillImage["format"]; maxOutputBytes?: number;
     palette?: readonly (readonly [number, number, number])[];
+    maxColors?: number;
   },
   signal?: AbortSignal,
 ) {
@@ -55,9 +56,8 @@ export async function runUnfake(
     }
     const reduced = await execute(["downscale", source, "--scale", String(plan.factor),
       "--method", plan.palette ? "nearest" : "dominant", "--no-align", "--no-elastic"], "reduced.png");
-    const output = plan.palette
-      ? await execute(["quantize", reduced, "--palette", palettePath], "final.png")
-      : reduced;
+    const colors = plan.palette ? ["--palette", palettePath] : plan.maxColors ? ["-c", String(plan.maxColors)] : undefined;
+    const output = colors ? await execute(["quantize", reduced, ...colors], "final.png") : reduced;
     return await readFile(output, { signal });
   });
 }

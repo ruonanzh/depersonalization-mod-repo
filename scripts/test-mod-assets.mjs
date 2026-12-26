@@ -538,6 +538,24 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
   }
 });
 
+test("scene library registers a batch without placing or saving a scene",async t=>{
+ const modRoot=await mkdtemp(join(tmpdir(),"dp-library-"));
+ t.after(()=>rm(modRoot,{recursive:true,force:true}));
+ const path=base+"/Config/Game/SceneTemplate/Table.txt",filePath=join(modRoot,path);
+ await write(modRoot,path,"{}");
+ const pictures=["针线篮_1234567890abcdef","Blue_abcdef1234567890"].map(key=>({key,image:cover.toString("base64")}));
+ const input={modRoot,filePath,previous:"{}",content:"{}",params:{pictures,library:true}};
+ await assert.rejects(importPicture({...input,content:"draft"}));
+ await assert.rejects(importPicture({...input,params:{pictures}}));
+ await assert.rejects(importPicture({...input,params:{library:true,pictures:[pictures[0],{...pictures[1],key:"../bad_1234567890abcdef"}]}}));
+ assert.equal(await importPicture(input),"{}");
+ assert.equal(await readFile(filePath,"utf8"),"{}");
+ for(const {key} of pictures){
+  assert.ok((await readFile(join(modRoot,base,"Config/InternalConfigure.txt"),"utf8")).includes(key));
+  assert.deepEqual(await readFile(join(modRoot,base,"Texture/ModAssets/1021",key+".png")),cover);
+ }
+});
+
 test("scene save registers multiple local textures together and rolls back stale changes", async t=>{
  const modRoot=await mkdtemp(join(tmpdir(),"dp-scene-png-"));
  t.after(()=>rm(modRoot,{recursive:true,force:true}));

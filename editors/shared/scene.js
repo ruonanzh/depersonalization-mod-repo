@@ -295,9 +295,23 @@ function mountScene(el, room, view) {
       setBusy(false);
     }
   }
-  function inspect(mode) {
+  const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
+    ? null : materialShelf(el, canvas, inspector, placeAsset);
+  async function placeAsset(asset, x, y) {
+    if (busy || q(".add").disabled) return false;
+    const rect = canvas.getBoundingClientRect();
+    const pos = x == null ? null : {
+      x: (x - rect.left - tx) / scale, y: (ty - y + rect.top) / scale, z: 0,
+    };
+    selected = null;
+    const success = await inspect("图片装饰", pos, asset);
+    if (!success) settings();
+    return success;
+  }
+  function inspect(mode, placement, asset) {
     inspector.scrollTop = 0;
-    sceneInspector(inspector, {
+    const result = sceneInspector(inspector, {
+      asset,
       inspect,
       labelOf,
       mode,
@@ -323,7 +337,7 @@ function mountScene(el, room, view) {
       branch: Number(select.value),
       edit,
       operation,
-      center: () => ({
+      center: () => placement || ({
         x: (w / 2 - tx) / scale,
         y: (ty - h / 2) / scale,
         z: 0,
@@ -331,6 +345,8 @@ function mountScene(el, room, view) {
     });
     if (selected && !mode) preview();
     sheetArt.mount(inspector, inspector.scenePicture);
+    shelf?.sync();
+    return result;
   }
   function preview() {
     const h = inspector.querySelector("h3"),
@@ -1035,6 +1051,8 @@ function mountScene(el, room, view) {
       list();
     }
     q(".add").disabled = true;
+    if (!asset) inspector.useAsset = null;
+    shelf?.sync();
     inspector.inert = keep && !asset;
     status = "正在读取布景与人物…";
     redraw();
@@ -1097,10 +1115,12 @@ function mountScene(el, room, view) {
         );
       pendingSelection = null;
       selected = next;
-      if (!asset || !next || previous?.object !== next.object) {
+      if (!asset || !next || previous?.object !== next.object ||
+          previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();
       }
+      shelf?.sync();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))
           select.add(new Option("分支 " + id, String(id)));
@@ -1191,6 +1211,7 @@ function mountScene(el, room, view) {
   loadBranch(!!view);
   return () => {
     version++;
+    shelf?.dispose();
     resize.disconnect();
     cancelAnimationFrame(frame);
     images.clear();

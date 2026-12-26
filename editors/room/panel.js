@@ -460,6 +460,7 @@ function sceneInspector(
   panel,
   {
     mode,
+    asset,
     inspect,
     labelOf,
     selected: l,
@@ -475,6 +476,8 @@ function sceneInspector(
 ) {
   panel.replaceChildren();
   panel.scenePicture = null;
+  panel.useAsset = null;
+
   const data = model.scene,
     room = data.Room?.value,
     template = data.SceneTemplate?.value,
@@ -1207,7 +1210,7 @@ function sceneInspector(
       return;
     }
     if (mode === "图片装饰") {
-      const picture = choices("布景图片", "resource:1021", "sceneImage");
+      const picture = !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
           sceneRef(o.node) &&
@@ -1236,9 +1239,17 @@ function sceneInspector(
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
       const selectedParent = () =>
         parents.find((o) => o.trail === holder.value);
-      button("添加装饰物", () => {
-        if (!picture.value) return notice("请选择图片。");
-        addPicture(picture.value);
+      if (asset) {
+        const names = new Set(objects.map(o => o.node.name));
+        let n = 1, label = asset.name;
+        while (names.has(label)) label = asset.name + " " + (++n);
+        name.value = label;
+        return addPicture(asset.key, asset.image);
+      }
+      button("添加装饰物", async () => {
+        const key = picture.value;
+        if (!key) return notice("请选择图片。");
+        if (await addPicture(key)) panel.usedAsset?.(key);
       });
       function addPicture(key, img, file) {
         const size = img
@@ -1863,6 +1874,19 @@ function sceneInspector(
     container = panel;
   }
   function pictureControls(cfg) {
+    function replace(key) {
+      const before = raw;
+      edit(() => (cfg.SpriteTexture.Key = key), undefined, "asset");
+      if (before !== raw) {
+        panel.useAsset.key = key;
+        panel.usedAsset?.(key);
+      }
+    }
+    panel.useAsset = {
+      key: cfg.SpriteTexture.Key,
+      label: node.name,
+      replace,
+    };
     title("更换图片");
     if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
@@ -1870,7 +1894,7 @@ function sceneInspector(
       "resource:1021",
       "sceneImage",
       cfg.SpriteTexture.Key,
-      (k) => edit(() => (cfg.SpriteTexture.Key = k), undefined, "asset"),
+      replace,
     );
     if (writable) {
       localPicture("导入本地 PNG", (key) =>
@@ -2429,9 +2453,23 @@ function mountScene(el, room, view) {
       setBusy(false);
     }
   }
-  function inspect(mode) {
+  const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
+    ? null : materialShelf(el, canvas, inspector, placeAsset);
+  async function placeAsset(asset, x, y) {
+    if (busy || q(".add").disabled) return false;
+    const rect = canvas.getBoundingClientRect();
+    const pos = x == null ? null : {
+      x: (x - rect.left - tx) / scale, y: (ty - y + rect.top) / scale, z: 0,
+    };
+    selected = null;
+    const success = await inspect("图片装饰", pos, asset);
+    if (!success) settings();
+    return success;
+  }
+  function inspect(mode, placement, asset) {
     inspector.scrollTop = 0;
-    sceneInspector(inspector, {
+    const result = sceneInspector(inspector, {
+      asset,
       inspect,
       labelOf,
       mode,
@@ -2457,7 +2495,7 @@ function mountScene(el, room, view) {
       branch: Number(select.value),
       edit,
       operation,
-      center: () => ({
+      center: () => placement || ({
         x: (w / 2 - tx) / scale,
         y: (ty - h / 2) / scale,
         z: 0,
@@ -2465,6 +2503,8 @@ function mountScene(el, room, view) {
     });
     if (selected && !mode) preview();
     sheetArt.mount(inspector, inspector.scenePicture);
+    shelf?.sync();
+    return result;
   }
   function preview() {
     const h = inspector.querySelector("h3"),
@@ -3169,6 +3209,8 @@ function mountScene(el, room, view) {
       list();
     }
     q(".add").disabled = true;
+    if (!asset) inspector.useAsset = null;
+    shelf?.sync();
     inspector.inert = keep && !asset;
     status = "正在读取布景与人物…";
     redraw();
@@ -3231,10 +3273,12 @@ function mountScene(el, room, view) {
         );
       pendingSelection = null;
       selected = next;
-      if (!asset || !next || previous?.object !== next.object) {
+      if (!asset || !next || previous?.object !== next.object ||
+          previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();
       }
+      shelf?.sync();
       for (const id of result.branches) {
         if (!Array.from(select.options).some((o) => Number(o.value) === id))
           select.add(new Option("分支 " + id, String(id)));
@@ -3325,6 +3369,7 @@ function mountScene(el, room, view) {
   loadBranch(!!view);
   return () => {
     version++;
+    shelf?.dispose();
     resize.disconnect();
     cancelAnimationFrame(frame);
     images.clear();
@@ -3341,5 +3386,447 @@ function mountScene(el, room, view) {
       search: search.value,
       pendingSelection: selection(),
     };
+  };
+}
+
+function materialShelf(el, canvas, inspector, place) {
+  const shelf = document.createElement("section");
+  shelf.className = "library";
+  el.append(shelf);
+  shelf.innerHTML = `<div class="splitGrip" role="separator" tabindex="0" aria-label="调整素材库高度" aria-orientation="horizontal" title="上下拖动调整高度，双击恢复默认"><i></i></div><div class="libbar"><b>素材库</b><nav><button data-src="recent">最近使用</button><button data-src="Mod">我的素材</button><button data-src="base">游戏本体</button><button data-src="MDJX">MDJX</button></nav><input type="search" placeholder="搜名称或资源键" aria-label="搜索素材"><span class="pager"><button title="上一页">‹</button><output></output><button title="下一页">›</button></span><button class="bring">＋ 批量导入 PNG</button><input hidden multiple type="file" accept="image/png,.png"><button class="fold">收起</button></div>
+ <div class="libgrid"><div class="cards"></div><aside><button class="large" title="放大查看"></button><div class="detail"><b></b><small></small><div><button class="put">放到画布</button><button class="swap">替换选中物件</button></div></div></aside></div>
+ <div class="libhelp"><span role="status"></span><span class="where"></span></div>
+ <dialog><div class="pop"><strong></strong><button>关闭</button></div><div class="check"></div><p></p></dialog>`;
+  const q = (s) => shelf.querySelector(s),
+    cards = q(".cards"),
+    hint = q(".libhelp span"),
+    name = q(".detail b"),
+    meta = q(".detail small"),
+    swap = q(".swap"),
+    put = q(".put"),
+    file = q("[type=file]"),
+    tabbuttons = [...shelf.querySelectorAll("[data-src]")],
+    prev = q(".pager button"),
+    next = q(".pager button:last-child"),
+    search = q("[type=search]"),
+    dialog = q("dialog");
+  let recent = [],
+    sourceIndex;
+  const prefs = (params) => query("scene_library", params).catch(() => null);
+  inspector.usedAsset = (key) => {
+    recent = [key, ...recent.filter((k) => k !== key)].slice(0, 48);
+    prefs({ key });
+    if (tab === "recent") catalog();
+  };
+  let tab = "recent",
+    page = 0,
+    chosen,
+    all = [],
+    matches = [],
+    generation = 0,
+    loading = false,
+    pending = false;
+  const labels = { Mod: "当前 Mod", base: "游戏本体", MDJX: "MDJX" };
+  const grip = q(".splitGrip"),
+    body = el.querySelector(".body");
+  let wished = 204,
+    dragHeight,
+    rows = 2;
+  const pageSize = () =>
+    Math.max(2, Math.floor((cards.clientWidth + 8) / 104)) * rows;
+  function sizeShelf(save = false) {
+    if (shelf.classList.contains("folded")) return;
+    const space = body.clientHeight + cards.clientHeight;
+    const max = Math.max(98, Math.floor(space - Math.max(172, space * 0.33)));
+    const h = Math.max(98, Math.min(max, wished));
+    rows = Math.max(1, Math.round((h + 8) / 106));
+    shelf.style.setProperty("--libH", h + "px");
+    shelf.style.setProperty("--rows", rows);
+    shelf.classList.toggle("compact", h < 173);
+    grip.setAttribute("aria-valuemin", 98);
+    grip.setAttribute("aria-valuemax", max);
+    grip.setAttribute("aria-valuenow", h);
+    if (save) {
+      wished = h;
+      prefs({ height: h });
+    }
+  }
+  grip.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    grip.setPointerCapture(e.pointerId);
+    dragHeight = { y: e.clientY, h: cards.clientHeight };
+    grip.classList.add("held");
+  };
+  grip.onpointermove = (e) => {
+    if (!dragHeight) return;
+    wished = Math.round(dragHeight.h + dragHeight.y - e.clientY);
+    sizeShelf();
+  };
+  grip.onlostpointercapture = () => {
+    dragHeight = null;
+    grip.classList.remove("held");
+    sizeShelf(true);
+  };
+  grip.ondblclick = () => {
+    wished = 204;
+    sizeShelf(true);
+  };
+  grip.onkeydown = (e) => {
+    if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      wished = {
+        Home: 98,
+        End: 9999,
+        ArrowUp: cards.clientHeight + 30,
+        ArrowDown: cards.clientHeight - 30,
+      }[e.key];
+      sizeShelf(true);
+    }
+  };
+  sizeShelf();
+  const hint0 = "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
+  function catalog() {
+    if (sourceIndex !== index) {
+      sourceIndex = index;
+      all = index
+        .options("sceneImage", doc.Data.value, { ReferenceType: 1021 })
+        .map(([key, title]) => {
+          const source = index.matches("sceneImage", key)[0].source;
+          return {
+            key,
+            source,
+            name:
+              source === "Mod" ? title.replace(/_[a-f0-9]{16}$/, "") : title,
+          };
+        });
+    }
+    const byKey = new Map(all.map((t) => [t.key, t]));
+    const quick = recent.map((k) => byKey.get(k)).filter(Boolean);
+    const term = search.value.trim().toLowerCase();
+    matches = (
+      tab === "recent" ? quick : all.filter((t) => t.source === tab)
+    ).filter((t) => (t.key + " " + t.name).toLowerCase().includes(term));
+    if (tab === "Mod") matches.reverse();
+    tabbuttons.forEach((b) => {
+      b.classList.toggle("on", tab === b.dataset.src);
+      b.title =
+        (b.dataset.src === "recent"
+          ? quick.length
+          : all.filter((t) => t.source === b.dataset.src).length) + " 张";
+    });
+    draw();
+  }
+  const cache = new Map();
+  async function load(row) {
+    if (cache.size > 96) cache.delete(cache.keys().next().value);
+    if (!cache.has(row.key))
+      cache.set(
+        row.key,
+        (async () => {
+          const v = await query(
+            "get_image",
+            JSON.stringify({ type: 1021, key: row.key }),
+          );
+          if (!v?.data) throw Error("不可用");
+          const image = new Image();
+          image.src = "data:" + v.mime + ";base64," + v.data;
+          await image.decode();
+          return image;
+        })(),
+      );
+    return cache.get(row.key);
+  }
+  function sync() {
+    const target = inspector.useAsset;
+    q(".where").textContent = target
+      ? "选中物件 · " + target.label
+      : "选中可换图的装饰物后，可以单独替换它的图片";
+    put.disabled =
+      el.querySelector(".add").disabled || !chosen?.image || pending;
+    swap.disabled =
+      !writable ||
+      !target ||
+      !chosen?.image ||
+      target.key === chosen.key ||
+      pending;
+    swap.title = target
+      ? "只替换「" + target.label + "」的图片"
+      : "先在画布中选中可换图的装饰物";
+  }
+  function pick(row) {
+    chosen = row;
+    for (const b of cards.children)
+      b.classList.toggle("chosen", b.dataset.key === row?.key);
+    name.textContent = row?.name || "";
+    name.title = row?.key || "";
+    const img = row?.image;
+    q(".large").replaceChildren(...(img ? [img.cloneNode()] : []));
+    meta.textContent = row
+      ? labels[row.source] +
+        " · " +
+        (img
+          ? img.naturalWidth + " × " + img.naturalHeight
+          : row.error
+            ? "无法读取"
+            : "读取中…")
+      : "";
+    sync();
+  }
+  function enlarge() {
+    if (!chosen?.image) return;
+    q("dialog strong").textContent = chosen.name + "　" + meta.textContent;
+    q("dialog p").textContent = chosen.key;
+    const img = chosen.image.cloneNode();
+    img.style.width = Math.min(760, img.naturalWidth * 4) + "px";
+    q(".check").replaceChildren(img);
+    dialog.showModal();
+  }
+  q("dialog button").onclick = () => dialog.close();
+  q(".large").onclick = enlarge;
+  function draw() {
+    const n = pageSize(),
+      pages = Math.ceil(matches.length / n),
+      g = ++generation;
+    page = Math.max(0, Math.min(page, pages - 1));
+    prev.disabled = page === 0;
+    next.disabled = page + 1 >= pages;
+    q("output").textContent = (pages ? page + 1 : 0) + " / " + pages;
+    q("output").title = matches.length + " 张";
+    cards.style.setProperty(
+      "--cols",
+      Math.max(2, Math.floor((cards.clientWidth + 8) / 104)),
+    );
+    const rows = matches
+      .slice(page * n, page * n + n)
+      .map((row) => ({ ...row }));
+    cards.replaceChildren();
+    if (!rows.length)
+      cards.textContent =
+        tab === "recent" && !recent.length
+          ? "摆放或替换过的图片会显示在这里。可以先从其他分类选择，或导入 PNG。"
+          : "这里还没有素材。可以批量导入 PNG，或切换来源。";
+    const jobs = [];
+    for (const row of rows) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tile";
+      b.dataset.key = row.key;
+      b.title = labels[row.source] + " · " + row.key;
+      b.innerHTML = "<span>···</span><div></div>";
+      b.lastChild.textContent = row.name;
+      b.onclick = () => pick(row);
+      b.ondblclick = enlarge;
+      b.ondragstart = (e) => {
+        if (!row.image) {
+          e.preventDefault();
+          return;
+        }
+        pick(row);
+        e.dataTransfer.setData("application/x-scene-png", row.key);
+        e.dataTransfer.effectAllowed = "copy";
+        canvas.classList.add("landing");
+      };
+      b.ondragend = () => canvas.classList.remove("landing");
+      cards.append(b);
+      jobs.push(async () => {
+        try {
+          const image = await load(row);
+          if (g !== generation) return;
+          row.image = image;
+          const img = row.image.cloneNode();
+          img.draggable = false;
+          b.firstChild.replaceChildren(img);
+          b.draggable = true;
+        } catch {
+          row.error = true;
+          b.firstChild.textContent = "暂无预览";
+        }
+        if (row === chosen && g === generation) pick(row);
+      });
+    }
+    pick(rows.find((r) => r.key === chosen?.key) || rows[0]);
+    for (let j = 0; j < 3; j++)
+      (async () => {
+        while (g === generation && jobs.length) await jobs.shift()();
+      })();
+  }
+  async function insert(x, y) {
+    if (!chosen?.image || pending || busy) return;
+    const row = chosen;
+    pending = true;
+    sync();
+    try {
+      const ok = await place(row, x, y);
+      if (ok) inspector.usedAsset(row.key);
+      hint.textContent = ok
+        ? "已摆放「" + row.name + "」。可以继续拖入，完成后点上方保存。"
+        : "暂时无法放置，请等场景加载完成。";
+    } finally {
+      pending = false;
+      sync();
+    }
+  }
+  put.onclick = () => insert();
+  swap.onclick = () => {
+    if (!inspector.useAsset || !chosen?.image || busy) return;
+    const target = inspector.useAsset;
+    target.replace(chosen.key);
+    hint.textContent =
+      "已为「" + target.label + "」换图，其他物件保持不变。记得保存。";
+    sync();
+  };
+  canvas.ondragover = (e) => {
+    if (e.dataTransfer.types.includes("application/x-scene-png")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  };
+  canvas.ondrop = (e) => {
+    e.preventDefault();
+    canvas.classList.remove("landing");
+    if (e.dataTransfer.getData("application/x-scene-png") === chosen?.key)
+      insert(e.clientX, e.clientY);
+  };
+  function change(source) {
+    tab = source;
+    page = 0;
+    search.value = "";
+    hint.textContent = hint0;
+    catalog();
+  }
+  tabbuttons.forEach((b) => (b.onclick = () => change(b.dataset.src)));
+  prev.onclick = () => {
+    page--;
+    draw();
+  };
+  next.onclick = () => {
+    page++;
+    draw();
+  };
+  search.oninput = () => {
+    page = 0;
+    catalog();
+  };
+  search.onkeydown = (e) => e.stopPropagation();
+  q(".fold").onclick = () => {
+    const collapsed = shelf.classList.toggle("folded");
+    q(".fold").textContent = collapsed ? "展开素材库" : "收起";
+    if (!collapsed) {
+      sizeShelf();
+      draw();
+    }
+  };
+  q(".bring").onclick = () => file.click();
+  file.onchange = () => {
+    addFiles([...file.files]);
+    file.value = "";
+  };
+  shelf.ondragover = (e) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      shelf.classList.add("incoming");
+    }
+  };
+  shelf.ondragleave = (e) => {
+    if (!shelf.contains(e.relatedTarget)) shelf.classList.remove("incoming");
+  };
+  shelf.ondrop = (e) => {
+    e.preventDefault();
+    shelf.classList.remove("incoming");
+    if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]);
+  };
+  async function addFiles(files) {
+    if (loading || busy || !writable || !files.length) return;
+    setBusy(true);
+    loading = true;
+    q(".bring").disabled = true;
+    let errors = [],
+      added = [];
+    try {
+      for (const [i, f] of files.entries()) {
+        hint.textContent =
+          "正在导入 " + (i + 1) + " / " + files.length + " · " + f.name;
+        try {
+          if (!/\.png$/i.test(f.name)) throw Error();
+          const data = await sheetArt.imageData(f);
+          const img = new Image();
+          img.src = data;
+          await img.decode();
+          const stem =
+            f.name
+              .slice(0, -4)
+              .replace(/[^\p{L}\p{N}_-]+/gu, "_")
+              .slice(0, 64) || "PNG";
+          added.push({
+            key: stem + "_" + sheetArt.pngKey().slice(4),
+            image: data.split(",")[1],
+          });
+        } catch {
+          errors.push(f.name);
+        }
+      }
+      if (added.length) {
+        await request("apply", {
+          action: "import_picture",
+          data: initial,
+          baseRevision: revision,
+          params: { pictures: added, library: true },
+        });
+        try {
+          await refresh();
+        } catch {
+          hint.textContent = "已导入，请点击上方「刷新可选内容」。";
+          return;
+        }
+        chosen = { key: added.at(-1).key };
+        change("Mod");
+      }
+      hint.textContent =
+        "已导入 " +
+        added.length +
+        " 张到当前 Mod，尚未摆放。" +
+        (errors.length ? "未导入：" + errors.join("、") : "");
+    } catch (e) {
+      hint.textContent =
+        e.code === "CONFLICT"
+          ? "场景文件已更新，请重新读取后导入。"
+          : "导入失败，请检查 PNG 和当前 Mod 的写入权限。";
+    } finally {
+      setBusy(false);
+      loading = false;
+      q(".bring").disabled = false;
+    }
+  }
+  let oldSize = pageSize();
+  const ob = new ResizeObserver(() => {
+    if (!el.isConnected) return ob.disconnect();
+    if (!cards.clientWidth) return;
+    sizeShelf();
+    if (pageSize() !== oldSize) {
+      const first = page * oldSize;
+      oldSize = pageSize();
+      page = Math.floor(first / oldSize);
+      draw();
+    }
+  });
+  ob.observe(cards);
+  ob.observe(el);
+  hint.textContent = hint0;
+  q(".bring").disabled = !writable;
+  prefs({}).then((state) => {
+    if (!el.isConnected) return;
+    if (state && !recent.length) recent = state.recent;
+    if (state && !dragHeight) {
+      wished = state.height;
+      sizeShelf();
+    }
+    catalog();
+  });
+  return {
+    sync,
+    dispose() {
+      generation++;
+      ob.disconnect();
+    },
   };
 }

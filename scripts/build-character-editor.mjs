@@ -210,6 +210,9 @@ for (const [id, snapshot] of [
           readFileSync(
             new URL("../shared/scene." + file.split(".").at(-1), dir),
             "utf8",
+          ) + "\n" + readFileSync(
+            new URL("../shared/scene-library." + file.split(".").at(-1), dir),
+            "utf8",
           )
         : "";
     const animationPart =

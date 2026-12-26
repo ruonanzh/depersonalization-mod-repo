@@ -173,6 +173,7 @@ function sceneInspector(
   panel,
   {
     mode,
+    asset,
     inspect,
     labelOf,
     selected: l,
@@ -188,6 +189,8 @@ function sceneInspector(
 ) {
   panel.replaceChildren();
   panel.scenePicture = null;
+  panel.useAsset = null;
+
   const data = model.scene,
     room = data.Room?.value,
     template = data.SceneTemplate?.value,
@@ -920,7 +923,7 @@ function sceneInspector(
       return;
     }
     if (mode === "图片装饰") {
-      const picture = choices("布景图片", "resource:1021", "sceneImage");
+      const picture = !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
           sceneRef(o.node) &&
@@ -949,9 +952,17 @@ function sceneInspector(
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
       const selectedParent = () =>
         parents.find((o) => o.trail === holder.value);
-      button("添加装饰物", () => {
-        if (!picture.value) return notice("请选择图片。");
-        addPicture(picture.value);
+      if (asset) {
+        const names = new Set(objects.map(o => o.node.name));
+        let n = 1, label = asset.name;
+        while (names.has(label)) label = asset.name + " " + (++n);
+        name.value = label;
+        return addPicture(asset.key, asset.image);
+      }
+      button("添加装饰物", async () => {
+        const key = picture.value;
+        if (!key) return notice("请选择图片。");
+        if (await addPicture(key)) panel.usedAsset?.(key);
       });
       function addPicture(key, img, file) {
         const size = img
@@ -1576,6 +1587,19 @@ function sceneInspector(
     container = panel;
   }
   function pictureControls(cfg) {
+    function replace(key) {
+      const before = raw;
+      edit(() => (cfg.SpriteTexture.Key = key), undefined, "asset");
+      if (before !== raw) {
+        panel.useAsset.key = key;
+        panel.usedAsset?.(key);
+      }
+    }
+    panel.useAsset = {
+      key: cfg.SpriteTexture.Key,
+      label: node.name,
+      replace,
+    };
     title("更换图片");
     if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
@@ -1583,7 +1607,7 @@ function sceneInspector(
       "resource:1021",
       "sceneImage",
       cfg.SpriteTexture.Key,
-      (k) => edit(() => (cfg.SpriteTexture.Key = k), undefined, "asset"),
+      replace,
     );
     if (writable) {
       localPicture("导入本地 PNG", (key) =>

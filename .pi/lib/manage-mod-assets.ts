@@ -342,7 +342,7 @@ async function checkImagePaths(modRoot: string, path: string, type: number) {
 
 export async function importPicture({ modRoot, filePath, previous, content, params }: {
   modRoot: string; filePath: string; previous: string; content: string;
-  params: { type: number; key: string; image: string } | { pictures: {key:string; image:string}[]; localized?: boolean };
+  params: { type: number; key: string; image: string } | { pictures: {key:string; image:string}[]; localized?: boolean; library?: boolean };
 }) {
   const type = "pictures" in params ? 1021 : params.type;
   const pictures = "pictures" in params ? params.pictures : [params];
@@ -350,17 +350,26 @@ export async function importPicture({ modRoot, filePath, previous, content, para
   const path = relative(await realpath(root), await realpath(filePath)).split(sep).join("/");
   if (!path.startsWith(configDir + "/") || !path.endsWith(".txt") || path === registryFile ||
       !textureTypes.includes(type) || !Array.isArray(pictures) || !pictures.length) throw Error("INVALID_PICTURE");
+  const library = "pictures" in params && params.library === true;
+  if (library && (previous !== content ||
+      !/^(Game\/SceneTemplate|GameModules\/[^/]+\/Room)\/[^/]+\.txt$/.test(path.slice(configDir.length+1))))
+    throw Error("INVALID_PICTURE");
   const keys = pictures.map(p => p.key);
   if (new Set(keys).size !== keys.length) throw Error("INVALID_PICTURE");
   const frames = pictures.map(({key,image}) => {
-    if (typeof key !== "string" || !/^PNG_[a-f0-9]{16}$/.test(key) ||
-        !content.includes('"' + key + '"') || typeof image !== "string") throw Error("INVALID_PICTURE");
+    if (typeof key !== "string" || typeof image !== "string" ||
+        (library ? !/^[\p{L}\p{N}_-]{1,64}_[a-f0-9]{16}$/u.test(key) :
+          !/^PNG_[a-f0-9]{16}$/.test(key) || !content.includes('"' + key + '"'))) throw Error("INVALID_PICTURE");
     const bytes = Buffer.from(image, "base64");
     pngInfo(bytes);
     return bytes;
   });
   await checkImagePaths(modRoot, path, type);
   const writes = await pictureWrites(root,type,keys,frames);
+  if (library) {
+    await applyWrites(writes);
+    return previous;
+  }
   if ("pictures" in params && params.localized) {
     const { saveDocument } = await import("./sheet-save.ts");
     return saveDocument({modRoot,filePath,previous,content},writes);

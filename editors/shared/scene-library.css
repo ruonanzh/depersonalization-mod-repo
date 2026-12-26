@@ -1,0 +1,444 @@
+body:has(.library) {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: #f5f7f5;
+  min-height: 640px;
+}
+body:has(.library) > header {
+  padding: 6px 1%;
+  gap: 7px;
+  min-height: 40px;
+}
+body:has(.library) > header strong {
+  font-size: 15px;
+}
+body:has(.library) header button,
+body:has(.library) #refresh {
+  font-size: 13px;
+  padding: 5px 9px;
+}
+body:has(.library) #mod-index {
+  margin: 3px auto;
+  width: 98%;
+  padding: 0;
+}
+body:has(.library) main {
+  width: 98%;
+  margin: 3px auto 8px;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+}
+.scene:has(.library) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 9px;
+}
+.scene:has(.library) .body {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  grid-template-columns: clamp(165px, 18vw, 265px) minmax(0, 1fr) clamp(
+      213px,
+      23vw,
+      330px
+    );
+  grid-template-rows: 100%;
+}
+.scene:has(.library) .inspector {
+  grid-column: 3;
+  grid-row: 1;
+  max-height: none;
+  padding: 11px;
+}
+.scene:has(.library) .side {
+  grid-column: 1;
+  grid-row: 1;
+}
+.scene:has(.library) .stage {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.scene:has(.library) .bar,
+.scene:has(.library) .foot {
+  padding: 5px 10px;
+  gap: 6px;
+}
+.scene:has(.library) .bar button,
+.scene:has(.library) .bar select {
+  padding: 5px 9px;
+}
+.library {
+  background: #f5f8f6;
+  border-top: 1px solid #b7ccc7;
+  padding: 9px 12px 6px;
+  font-size: 13px;
+  color: #183d38;
+  position: relative;
+}
+.library .libbar,
+.library nav,
+.library .pager,
+.library .libhelp,
+.library .pop,
+.library .detail div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.library .libbar {
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.library .libbar b {
+  font-size: 16px;
+  white-space: nowrap;
+}
+.library button,
+.library input[type="search"] {
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  background: white;
+  border: 1px solid #ccdad6;
+  color: #214842;
+  white-space: nowrap;
+}
+.library input[type="search"] {
+  flex: 1;
+  min-width: 88px;
+  max-width: 330px;
+}
+.library nav {
+  background: #e3ebe8;
+  padding: 3px;
+  border-radius: 8px;
+  gap: 0;
+  margin: 0;
+}
+.library nav button,
+.library .fold {
+  background: transparent;
+  border: 0;
+  padding: 5px 10px;
+}
+.library nav button.on {
+  background: white;
+  color: #005f55;
+  box-shadow: 0 1px 4px #284a3b24;
+  font-weight: bold;
+}
+.library .bring,
+.library .put {
+  background: #116858;
+  color: white;
+  border-color: #116858;
+}
+.library .bring {
+  margin-left: auto;
+}
+.library button:hover:not(:disabled) {
+  border-color: #267f71;
+  color: #106858;
+  background: #e1f4ef;
+}
+.library button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.library .pager button {
+  font-size: 18px;
+  padding: 1px 8px;
+}
+.library output {
+  font: 12px system-ui;
+  white-space: nowrap;
+}
+.library .libgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 306px;
+  gap: 12px;
+}
+.library aside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 11px;
+  border-left: 1px solid #d3dedb;
+  background: none;
+  min-width: 0;
+  position: static;
+}
+.library .cards {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  align-items: center;
+  height: 100px;
+  overflow: hidden;
+}
+.library .tile,
+.library .large {
+  padding: 4px;
+  border: 1px solid #d8e3df;
+  flex: 1;
+  max-width: 120px;
+  min-width: 0;
+  overflow: hidden;
+}
+.library .tile {
+  cursor: grab;
+  height: 98px;
+}
+.library .tile.chosen {
+  border-color: #0e806c;
+  box-shadow: inset 0 0 0 1px #0e806c;
+  background: #e4f5ef;
+}
+.library .tile span,
+.library .large,
+.library .check {
+  display: grid;
+  place-items: center;
+  background-color: #e8eeeb;
+  background-image: conic-gradient(
+    #f8faf9 25%,
+    transparent 0 50%,
+    #f8faf9 0 75%,
+    transparent 0
+  );
+  background-size: 14px 14px;
+  border-radius: 4px;
+}
+.library .tile span {
+  height: 64px;
+}
+.library .tile div,
+.library .detail b,
+.library .libhelp span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  display: block;
+}
+.library .tile div {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.library img {
+  image-rendering: pixelated;
+  object-fit: contain;
+  pointer-events: none;
+}
+.library .tile img {
+  height: 58px;
+  width: 100%;
+}
+.library .large {
+  cursor: zoom-in;
+  flex: 0 0 79px;
+  height: 90px;
+}
+.library .large img {
+  width: 69px;
+  height: 79px;
+}
+.library .detail {
+  min-width: 0;
+  flex: 1;
+}
+.library .detail b {
+  font-size: 14px;
+}
+.library .detail small {
+  display: block;
+  font-size: 12px;
+  margin: 4px 0 8px;
+  color: #55736c;
+}
+.library .detail button {
+  font-size: 12px;
+  padding: 6px;
+}
+.library .libhelp {
+  justify-content: space-between;
+  color: #517168;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.library .where {
+  max-width: 52%;
+}
+.library.folded :is(.libgrid, .libhelp, .libbar > :not(b, .fold)) {
+  display: none;
+}
+.library.folded .libbar {
+  margin: 0;
+  justify-content: space-between;
+}
+.library dialog {
+  max-width: 86vw;
+  max-height: 85vh;
+  background: white;
+  border: none;
+  border-radius: 12px;
+  padding: 20px;
+  color: #183d38;
+}
+.library .pop {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.library .check img {
+  max-width: 76vw;
+  max-height: 60vh;
+}
+.library .check {
+  padding: 16px;
+}
+.library dialog::backdrop {
+  background: #08242488;
+}
+.landing,
+.incoming {
+  outline: 3px dashed #31c3a1;
+  outline-offset: -5px;
+}
+@media (max-width: 1030px) {
+  .library .libbar {
+    gap: 4px;
+  }
+  .library .libbar button {
+    padding: 5px;
+    font-size: 12px;
+  }
+  .library .large {
+    display: none;
+  }
+  .library .libgrid {
+    grid-template-columns: minmax(0, 1fr) 205px;
+  }
+  .library .libbar b {
+    display: none;
+  }
+  .library .libbar {
+    flex-wrap: wrap;
+  }
+  .library .pager button {
+    line-height: 1;
+  }
+}
+@media (max-width: 760px) {
+  .scene:has(.library) .body {
+    grid-template-columns: 145px minmax(0, 1fr) 189px;
+  }
+  .library .libgrid {
+    gap: 5px;
+  }
+  .library .where {
+    display: none;
+  }
+  body:has(.library) {
+    min-width: 670px;
+    min-height: 740px;
+  }
+}
+
+.scene .library {
+  padding-top: 0;
+  flex: none;
+}
+.library .splitGrip {
+  height: 16px;
+  margin: 0 -12px 3px;
+  cursor: ns-resize;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  transition: background 0.12s;
+}
+.library .splitGrip i {
+  width: 88px;
+  height: 5px;
+  background: #9bb8b0;
+  border-radius: 8px;
+}
+.library .splitGrip:hover,
+.library .splitGrip.held,
+.library .splitGrip:focus-visible {
+  background: #d5eee7;
+}
+.library .splitGrip:is(:hover, .held, :focus-visible) i {
+  background: #087765;
+}
+.library.folded .splitGrip {
+  display: none;
+}
+.library .cards {
+  height: var(--libH, 204px);
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
+  align-items: stretch;
+}
+.library .cards:empty {
+  display: block;
+}
+.library .tile {
+  height: auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-width: none;
+}
+.library .tile span {
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.library .tile img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: calc((var(--libH) + 8px) / var(--rows) - 42px);
+}
+.library:not(.compact) aside {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: var(--libH, 204px);
+  gap: 6px;
+}
+.library:not(.compact) .large {
+  display: grid;
+  place-items: center;
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.library:not(.compact) .large img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: calc(var(--libH) - 95px);
+}
+.library .detail div button {
+  flex: 1;
+}
+.library .libbar {
+  margin-bottom: 7px;
+}
+.library .cards:not(:has(button)) {
+  display: flex;
+  align-items: center;
+}

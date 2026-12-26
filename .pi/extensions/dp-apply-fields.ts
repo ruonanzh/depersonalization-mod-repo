@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
@@ -119,6 +120,42 @@ export default function (pi: ExtensionAPI) {
           async run({ modRoot }: { modRoot: string }) {
             const { rows, unreadable } = await indexProject(modRoot);
             return { rows, unreadable };
+          },
+        },
+        scene_library: {
+          mode: "read",
+          run({
+            modRoot,
+            params,
+          }: {
+            modRoot: string;
+            params: { key?: string; height?: number };
+          }) {
+            // Only UI preferences, outside the project. A cache miss is harmless.
+            const dir = previewDirectory();
+            const id = createHash("sha256").update(modRoot).digest("hex");
+            const file = join(dir, "shelf-" + id + ".json");
+            let recent: string[] = [],
+              height = 204;
+            try {
+              const saved = JSON.parse(readFileSync(file, "utf8"));
+              if (Array.isArray(saved.recent)) recent = saved.recent;
+              if (Number.isFinite(saved.height)) height = saved.height;
+            } catch {}
+            const { key, height: next } = params;
+            if (typeof key === "string" && key)
+              recent = [key, ...recent.filter((k) => k !== key)].slice(0, 48);
+            if (typeof next === "number" && Number.isFinite(next))
+              height = next;
+            if (key || next != null) {
+              mkdirSync(dir, { recursive: true });
+              const temp = join(dir, randomUUID() + ".tmp");
+              writeFileSync(temp, JSON.stringify({ recent, height }), {
+                flag: "wx",
+              });
+              renameSync(temp, file);
+            }
+            return { recent, height };
           },
         },
         get_image: {

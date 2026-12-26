@@ -897,6 +897,34 @@ try {
       assert.ok(msg.includes(str));
     assert.match(msg, /放置位置：场景模板，父物件编号 996494714501326819，场景坐标/);
     assert.match(msg, /。\n\n我的要求：红色线团$/);
+    const shelf = ui.locator(".library");
+    await shelf.getByText("最近使用").click({timeout: 5000});
+    const disk = load(template);
+    await shelf.locator("input[type=file]").setInputFiles(["Blue", "Red"].map(name=>({
+      name:name+".png", mimeType:"image/png",buffer:readFileSync(path.join(mod,png)),
+    })));
+    const tile = (name)=>shelf.locator(".tile[draggable=true]").filter({hasText:name});
+    await tile("Blue").waitFor({timeout:10000});
+    assert.equal(load(template),disk);
+    await shelf.getByText("最近使用").click();
+    assert.equal(await shelf.locator(".tile").count(),0);
+    await shelf.getByText("我的素材").click();
+    await tile("Blue").dragTo(ui.locator(".stage canvas"));
+    await ins.getByText("Blue",{exact:true}).first().waitFor({timeout:10000});
+    await shelf.locator(".put").click();
+    await ins.getByText("Blue 2",{exact:true}).first().waitFor({timeout:10000});
+    await tile("Red").click();
+    await shelf.locator(".swap").click();
+    await ins.locator('select[aria-label="布景图片"] option:checked')
+      .filter({hasText:"Red_"}).waitFor({state:"attached",timeout:10000});
+    await shelf.getByText("最近使用").click();
+    assert.deepEqual(await shelf.locator(".tile div").allTextContents(),["Red","Blue"]);
+    assert.equal(load(template),disk);
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    const items=JSON.parse(load(template)).SceneTemplate.value.children.find(n=>n.name==="ArtRoot").children;
+    for(const [id,key] of [["Blue","Blue_"],["Blue 2","Red_"]])
+      assert.ok(items.find(n=>n.name===id).components[2].Config.SpriteTexture.Key.startsWith(key));
     await art.close();
     const tr = {
       __type: "Transform",

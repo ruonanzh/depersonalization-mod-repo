@@ -18,7 +18,7 @@ import { roomIdentity, roomLayers } from "../tools/room-layout.ts";
 import { quoteEs3String } from "../.pi/lib/es3.ts";
 import { npcModelResolver } from "../tools/room-npc-model.ts";
 import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
-import { Resvg } from "../.pi/vendor/resvg-wasm/index.mjs";
+import { Resvg } from "../.pi/vendor/resvg-wasm/index.ts";
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "dp-content-test-"));

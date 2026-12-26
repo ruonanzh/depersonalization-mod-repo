@@ -1,3 +1,4 @@
+// @ts-nocheck -- generated JS from resvg-wasm, public types from its bundled declaration.
 // wasm/dist/index.js
 var wasm;
 var heap = new Array(128).fill(void 0);
@@ -578,7 +579,6 @@ var Resvg2 = class extends Resvg {
 function isCustomFontsOptions(value) {
   return Object.prototype.hasOwnProperty.call(value, "fontBuffers");
 }
-export {
-  Resvg2 as Resvg,
-  initWasm
-};
+const api: typeof import("./index.d.mts") = { Resvg: Resvg2, initWasm };
+const { Resvg: Renderer, initWasm: initialize } = api;
+export { Renderer as Resvg, initialize as initWasm };

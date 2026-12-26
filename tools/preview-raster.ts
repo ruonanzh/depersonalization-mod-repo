@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Resvg, initWasm } from "../.pi/vendor/resvg-wasm/index.mjs";
+import { Resvg, initWasm } from "../.pi/vendor/resvg-wasm/index.ts";
 import { cachePng } from "./asset-previews.ts";
 
 let wasm: Promise<void> | undefined;

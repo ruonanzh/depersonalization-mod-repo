@@ -257,7 +257,8 @@ test("the player subject precedes the built-in style and the request writes only
       steps.push("sent");
       assert.ok(prompt.startsWith(request.prompt + "\n\n取图一的主体"));
       assert.equal(plan.background, "transparent");
-      assert.deepEqual(references, [player, game]);
+      assert.deepEqual(references[0], player);
+      assert.deepEqual(pngInfo(references[1]), { width: 702, height: 858 });
       return png(plan.source.width, plan.source.height);
     },
     async unfake(_command, input, { factor, output }) {
@@ -298,12 +299,12 @@ test("item art below 90% is enlarged and centered before Unfake, with the raw PN
   assert.equal((await readdir(preview)).length, 2);
 });
 
-test("the framing step leaves large, empty, and non-item art unchanged", async t => {
+test("the framing step leaves large and empty art unchanged", async t => {
   const { root } = await fixture(t);
   const style = join(root, "style.png");
   await writeFile(style, png(25, 25));
   for (const [type, box] of [["item", [7, 8, 400, 878]], ["item", [0, 0, 0, 0]],
-    ["item", [0, 0, 975, 975]], ["battle", [100, 200, 400, 200]]]) {
+    ["item", [0, 0, 975, 975]], ["battle", [0, 0, 975, 975]]]) {
     const raw = png(975, 975, 45, box);
     await generateStaticAsset(root, entries, { ...request, type }, {
       async resolveDefaultStyle() { return style; },
@@ -344,7 +345,10 @@ test("each dedicated type sends the player first and the built-in style last", a
         },
         async confirm() { assert.equal(resolved, true); return true; },
         async generate({ plan, references }) {
-          assert.deepEqual(references, playerReference ? [player, original] : [original], type);
+          assert.equal(references.length, playerReference ? 2 : 1);
+          if (playerReference) assert.deepEqual(references[0], player);
+          const side = 25 * plan.factor;
+          assert.deepEqual(pngInfo(references.at(-1)), { width: side, height: side }, type);
           return png(plan.source.width, plan.source.height);
         },
         async findUnfake() { return "unfake"; },
@@ -578,7 +582,7 @@ test("maps and room objects require an explicit canvas before reading images", a
   }
 });
 
-test("both references scale by the smallest integer with nearest pixels and unchanged alpha", async t => {
+test("only the style follows the generation scale while player pixels retain the minimum scale", async t => {
   const {root,project} = await fixture(t);
   for (const [width,height,factor] of [[5,8,4],[9,6,3],[11,11,2],[12,12,2],[15,25,2],[16,16,1],[25,25,1]]) {
     const player=png(width,height,99), style=png(11,11,33);
@@ -590,7 +594,9 @@ test("both references scale by the smallest integer with nearest pixels and unch
         assert.equal(references.length,2);
         assert.match(prompt,/取图一的主体.*图二/);
         const [p,g]=references.map(readRgbaPng);
-        assert.deepEqual([g.width,g.height,g.rgba[0]],[22,22,33]);
+        assert.deepEqual([g.width,g.height,g.rgba[0]],[968,968,33]);
+        assert.equal(g.rgba[(6*88-1)*4+3],255);
+        assert.equal(g.rgba[6*88*4+3],0);
         assert.deepEqual([p.width,p.height],[width*factor,height*factor]);
         if(factor===1)assert.deepEqual(references[0],player);
         const orig=readRgbaPng(player);
@@ -619,4 +625,56 @@ test("map and room use a built-in style without inheriting its size", async t =>
       },unfake:async()=>png(40,21)
     });
   }
+});
+
+test("only standalone transparent icons enlarge small subjects before reduction", async t => {
+  const { root } = await fixture(t);
+  await writeFile(join(root,"game.png"),png(25,25));
+  for (const type of ["buff","battle","explore-skill","relation-skill","option-tip","location-icon","npc-icon","room-object","myth-entry","action-icon"]) {
+    const size = type === "room-object" ? "40x21" : undefined;
+    const frame = ["buff","battle","explore-skill","relation-skill","option-tip"].includes(type);
+    await generateStaticAsset(root,entries,{...request,type,size},{
+      resolveDefaultStyle: async () => "game.png", confirm: async () => true, findUnfake: async () => "unfake",
+      generate: async ({plan}) => png(plan.source.width,plan.source.height,45,[20,30,300,150]),
+      async unfake(_command,input,{output}) {
+        assert.equal(Buffer.isBuffer(input),frame,type);
+        return png(output.width,output.height);
+      }
+    });
+  }
+});
+
+test("dynamic canvases cap style enlargement at an integer without shrinking existing images", async t => {
+  const { root } = await fixture(t);
+  for (const [type,size,w,h,scale] of [
+    ["map","32x18",640,360,2], ["room-object","40x21",24,18,34],
+    ["room-object","1x1",24,18,68], ["map","1920x1080",640,360,1],
+    ["map","16x16",2048,1024,1], ["room-object","1200x900",11,11,2]
+  ]) {
+    const style = png(w,h);
+    await writeFile(join(root,"style.png"),style);
+    await assert.rejects(generateStaticAsset(root,entries,{...request,type,size},{
+      resolveDefaultStyle:async () => "style.png",confirm:async () => true,findUnfake:async () => "unfake",
+      async generate({references}) {
+        assert.deepEqual(pngInfo(references[0]),{width:w*scale,height:h*scale});
+        if (scale === 1) assert.deepEqual(references[0],style);
+        throw Error("verified");
+      }
+    }),/verified/);
+  }
+});
+
+test("a general image scales an explicit game reference but not a matching player reference", async t => {
+  const { root } = await fixture(t);
+  const bytes = png(25,25);
+  await writeFile(join(root,"same.png"),bytes);
+  await generateStaticAsset(root,entries,{...request,size:"480x480",gameReference:"same.png",playerReference:"same.png"},{
+    findUnfake: async () => "unfake", confirm: async () => true,
+    async generate({references}) {
+      assert.deepEqual(pngInfo(references[0]),{width:50,height:50});
+      assert.deepEqual(references[1],bytes);
+      return png(960,960);
+    },
+    unfake: async () => png(480,480)
+  });
 });

@@ -14,7 +14,7 @@ import { encodeStartingPalette } from "./starting-palette.ts";
 import { findUnfake, runUnfake } from "./static-asset-unfake.ts";
 import { preparePng, pngInfo, readRgbaPng } from "./mod-asset-image.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
-import { frameItemForUnfake } from "./static-item-framing.ts";
+import { frameIconForUnfake } from "./static-icon-framing.ts";
 
 import { planStaticAsset, type AssetPlan, type GenerationType, type ImageSize } from "./static-asset-plan.ts";
 export { generationTypes, planStaticAsset, staticAssetTypes, type AssetPlan, type ImageSize, type StaticAssetType } from "./static-asset-plan.ts";
@@ -70,7 +70,7 @@ function invalidReference(role: "player" | "game" | "style") {
     "Use a readable local " + role + " reference image that can be sent as a PNG up to 16 MiB.");
 }
 
-async function readReference(cwd: string, input: string, role: "player" | "game" | "style", signal?: AbortSignal) {
+async function readReference(cwd: string, input: string, role: "player" | "game" | "style", signal?: AbortSignal, scale = 1) {
   // Limit relative paths to this workspace. Absolute local paths can be used for attachments or installed art.
   if (!input.trim() || /[\x00-\x1f]|^[\\/]{2}|^[a-z][a-z\d+.-]*:\/\//i.test(input) ||
     process.platform === "win32" && /^[a-z]:(?![\\/])/i.test(input)) throw invalidReference(role);
@@ -80,7 +80,7 @@ async function readReference(cwd: string, input: string, role: "player" | "game"
     if (!isAbsolute(input) && !/^~[\\/]/.test(input) &&
       (fromWorkspace === ".." || fromWorkspace.startsWith("../") || isAbsolute(fromWorkspace))) throw invalidReference(role);
     if (!(await lstat(file)).isFile()) throw invalidReference(role);
-    const bytes = await fitReference(await preparePng(file, signal), signal);
+    const bytes = await fitReference(await preparePng(file, signal), signal, scale);
     if (bytes.length > maxReferenceBytes) throw invalidReference(role);
     return bytes;
   } catch (error) {
@@ -90,7 +90,7 @@ async function readReference(cwd: string, input: string, role: "player" | "game"
   }
 }
 
-async function readDefaultStyle(cwd: string, reference: OriginalStyleReference, services: AssetServices, signal?: AbortSignal) {
+async function readDefaultStyle(cwd: string, reference: OriginalStyleReference, services: AssetServices, scale: number, signal?: AbortSignal) {
   let file: string | undefined;
   try {
     file = await services.resolveDefaultStyle(reference, signal);
@@ -100,7 +100,7 @@ async function readDefaultStyle(cwd: string, reference: OriginalStyleReference, 
   }
   signal?.throwIfAborted();
   if (!file) throw invalidReference("style");
-  return readReference(cwd, file, "style", signal);
+  return readReference(cwd, file, "style", signal, scale);
 }
 
 function containsSize(image: ImageSize, target: ImageSize) {
@@ -182,11 +182,11 @@ export async function generateStaticAsset(
     if (reference.bytes.length > maxReferenceBytes) throw invalidReference("game");
     references.push(Buffer.from(reference.bytes));
   } else if (!recipe && request.gameReference !== undefined) {
-    references.push(await readReference(cwd, request.gameReference, "game", signal));
+    references.push(await readReference(cwd, request.gameReference, "game", signal, type === "general" ? plan.factor : 1));
   }
   if (request.playerReference !== undefined)
     references.push(await readReference(cwd, request.playerReference, "player", signal));
-  if (recipe) references.push(await readDefaultStyle(cwd, recipe.reference, services, signal));
+  if (recipe) references.push(await readDefaultStyle(cwd, recipe.reference, services, plan.factor, signal));
   const prompt = artPrompt(type, request.prompt ?? "", !!request.playerReference);
   const command = type === "npc" || plan.factor > 1 ? await services.findUnfake() : undefined;
   if (!await services.confirm() || signal?.aborted) {
@@ -211,7 +211,7 @@ export async function generateStaticAsset(
   if (command) {
     let prepared: Buffer;
     try {
-      const input = type === "item" ? frameItemForUnfake(bytes) ?? rawFile : rawFile;
+      const input = recipe?.frameIcon ? frameIconForUnfake(bytes) ?? rawFile : rawFile;
       prepared = await services.unfake(command, input, plan, signal);
       if (!containsSize(pngInfo(prepared), plan.output)) throw new Error("Unexpected output dimensions.");
     } catch {

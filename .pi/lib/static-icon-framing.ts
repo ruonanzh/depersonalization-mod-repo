@@ -2,7 +2,7 @@ import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
 
 const targetCoverage = 0.9;
 
-export function frameItemForUnfake(bytes: Buffer): Buffer | undefined {
+export function frameIconForUnfake(bytes: Buffer): Buffer | undefined {
   const image = readRgbaPng(bytes);
   if (!image) return;
   const { width, height, rgba } = image;

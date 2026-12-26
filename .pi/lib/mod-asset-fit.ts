@@ -63,7 +63,7 @@ async function fit(input: Prepared, {width, height}: {width:number; height:numbe
 function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, height: number, w = width, h = height) {
   const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
   const rgba = Buffer.alloc(width * height * 4);
-  // Sample pixel centers like static-item-framing, without trimming the original margins.
+  // Sample pixel centers like static-icon-framing, without trimming the original margins.
   for (let y = 0; y < h; y++) {
     const sy = Math.floor((y + 0.5) * source.height / h);
     for (let x = 0; x < w; x++) {
@@ -76,8 +76,11 @@ function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, heig
 }
 
 // Keep the input pixel grid intact. This does not change the output canvas.
-export async function fitReference(input: Prepared, signal?: AbortSignal) {
-  const factor = Math.ceil(16 / Math.min(input.width, input.height));
+export async function fitReference(input: Prepared, signal?: AbortSignal, requestedScale = 1) {
+  const minimum = Math.ceil(16 / Math.min(input.width, input.height));
+  // Limit enlargement only. Never shrink a supplied image to meet this budget.
+  const maximum = Math.floor(Math.sqrt(2_000_000 / (input.width * input.height)));
+  const factor = Math.max(minimum, Math.min(requestedScale, maximum));
   if (factor <= 1) return input.bytes;
   const width = input.width * factor, height = input.height * factor;
   if (width * height * 4 + height > imageLimit * 4) throw conversionFailed();

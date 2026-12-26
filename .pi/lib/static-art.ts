@@ -5,6 +5,7 @@ type Recipe = {
   size?: { width: number; height: number };
   background: "opaque" | "transparent" | "auto";
   reference: OriginalStyleReference;
+  frameIcon?: boolean;
   fixed: string;
   player: string;
   styleOnly?: string;
@@ -19,12 +20,14 @@ const backgroundArt = {
 } as const;
 export const staticArt = {
   "item": {
+    frameIcon: true,
     skill: "item-art-design", background: "transparent",
     size: { width: 25, height: 25 }, reference: { type: 1004, key: "icon_item_luosidao" },
     player: redraw,
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参考图一的像素大小。用低饱和的像素风绘制紧凑的背包图标。使用清晰的边缘和大块颜色。将单个物件放在画面中央。让物件轮廓在最终图标尺寸下保持清晰。物件以外的区域透明。去掉标志、水印、边框和投影。",
   },
   "buff": {
+    frameIcon: true,
     skill: "icon-art-design", background: "transparent",
     size: { width: 11, height: 11 }, reference: { type: 1007, key: "buffIcon_armor" },
     player: redraw,
@@ -32,6 +35,7 @@ export const staticArt = {
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制透明背景的图标。用一个简洁的象征物表现状态，让轮廓和明暗区分不同效果。主体居中，四周留空，缩到原图尺寸仍能辨认。不要添加文字、数字、边框或界面元素。",
   },
   "battle": {
+    frameIcon: true,
     skill: "icon-art-design", background: "transparent",
     size: { width: 25, height: 25 }, reference: { type: 1006, key: "icon_skill_pistolShot" },
     player: redraw,
@@ -45,6 +49,7 @@ export const staticArt = {
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参考图一中行动标记的像素大小、底色、亮暗反差和边缘处理。用一个简洁、明确的符号表示行动消耗或限制。把主要形状放在画面中央，沿用同类标记的占画比例，保留底色。用连续色块区分主体和底色，缩到行动栏的大小后仍能辨认。不要绘制战斗场景、技能名称、数字、外框或额外的界面元素。",
   },
   "explore-skill": {
+    frameIcon: true,
     skill: "icon-art-design", background: "transparent",
     size: { width: 25, height: 25 }, reference: { type: 1010, key: "icon_Explore_stealth" },
     player: "图 2 提供技能符号和形状。按图 1 的游戏画风处理，保留玩家明确指定的特征。",
@@ -133,12 +138,14 @@ export const staticArt = {
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n未指定画风时，用像素风绘制单个场景物件。保持原物件的观察角度、占画比例、四周透明边界和底部对齐位置。轮廓完整，背景透明。不要画地板、其他摆设、互动标记或棋盘格。",
   },
   "relation-skill": {
+    frameIcon: true,
     skill: "icon-art-design", background: "transparent",
     size: { width: 25, height: 25 }, reference: { type: 1010, key: "npcActionIcon_steal" },
     player: "图 2 提供手势与道具的关系。按图 1 的游戏画风处理，保留玩家明确指定的特征。",
     fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n沿用图一的人物与道具比例、像素颗粒和轮廓画法。用一个清楚的手势或人物与道具的相对位置表达互动关系。保留能区分动作的指尖、道具外形和接触位置。主体居中，轮廓完整，内部只保留少量明暗层次。主体以外完全透明。不要添加对白框、文字、数字、场景或边框。",
   },
   "option-tip": {
+    frameIcon: true,
     skill: "icon-art-design", background: "transparent",
     size: { width: 18, height: 18 }, reference: { type: 1016, key: "optionPanel_chatMark" },
     player: "图 2 提供选项符号。按图 1 的游戏画风处理，保留玩家明确指定的特征。",

@@ -272,7 +272,10 @@ test("the player subject precedes the built-in style and the request writes only
   assert.deepEqual([output.width, output.height, output.processing], [25, 25, "unfake"]);
   assert.match(output.rawPath, /^your_mods\/Art\/\.preview\/.+\.raw\.png$/);
   assert.match(output.previewPath, /^your_mods\/Art\/\.preview\/.+\.png$/);
-  assert.deepEqual(await readFile(join(root, output.previewPath)), reduced);
+  const styled = readRgbaPng(await readFile(join(root, output.previewPath)));
+  assert.deepEqual([styled.width, styled.height], [25, 25]);
+  assert.deepEqual([...styled.rgba.subarray(0, 4)], [17, 17, 17, 255]);
+  assert.equal(styled.rgba[4 * (25 + 1)], 32);
   assert.equal((await readdir(preview)).length, 2);
   assert.equal(await readFile(join(project, "untouched.txt"), "utf8"), "unchanged");
 });
@@ -679,7 +682,7 @@ test("a general image scales an explicit game reference but not a matching playe
   });
 });
 
-test("only generated items gain a single tinted outer pixel after reduction", async t => {
+test("only generated items get a one-pixel inner outline after reduction", async t => {
   const { root } = await fixture(t);
   await writeFile(join(root, "game.png"), png(25, 25));
   const icon = readRgbaPng(png(25, 25, 0, [0, 0, 0, 0]));
@@ -702,11 +705,10 @@ test("only generated items gain a single tinted outer pixel after reduction", as
   assert.deepEqual(await preview("battle", input), input);
   const output = await preview("item", input);
   const { rgba } = readRgbaPng(output);
-  const [r, g, b, a] = rgba.subarray(at(16, 10), at(16, 10) + 4);
-  assert.equal(a, 255);
-  assert.ok(r > g && g > b && r < 90);
-  for (const [x, y] of [[17, 10], [4, 10], [10, 10], [5, 10], [15, 10]]) {
-    assert.equal(rgba.readUInt32BE(at(x, y)), icon.rgba.readUInt32BE(at(x, y)));
-  }
-  assert.deepEqual(await preview("item", output), output);
+  const pixel = (x, y) => [...rgba.subarray(at(x, y), at(x, y) + 4)];
+  assert.deepEqual(pixel(15, 10), [114, 70, 36, 255]);
+  assert.deepEqual(pixel(5, 10), [18, 13, 11, 255]);
+  assert.deepEqual(pixel(10, 9), [114, 70, 36, 255]);
+  assert.deepEqual(pixel(9, 9), [220, 135, 70, 255]);
+  for (let i = 3; i < rgba.length; i += 4) assert.equal(rgba[i], icon.rgba[i]);
 });

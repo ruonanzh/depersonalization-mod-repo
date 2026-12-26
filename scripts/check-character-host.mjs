@@ -950,9 +950,26 @@ try {
     assert.deepEqual(cabinet.components[2].Config.SpritePivot,{x:.5,y:0});
     const savedSet=load(template);
     const probe=ui.getByRole("button",{name:"人物遮挡预览",exact:true});
+    await ui.locator(".tree").getByText("药柜",{exact:true}).first().click({timeout:5000});
+    await ins.getByLabel("显示层级",{exact:true}).waitFor();
     await probe.click({timeout:4000});
-    await ui.locator(".stage canvas").click({position:{x:50,y:50}});
+    const stage=ui.locator(".stage canvas");
+    const box=await stage.boundingBox();
+    const footX=box.x+box.width/2, footY=box.y+box.height/2;
+    await art.mouse.move(footX,footY);
+    await art.mouse.down();
+    await art.mouse.move(footX+50,footY,{steps:4});
+    await art.mouse.up();
+    await stage.click({position:{x:20,y:20}});
     assert.equal(await probe.getAttribute("aria-pressed"),"true");
+    assert.equal(await ins.locator("h3").filter({hasText:"药柜"}).count(),0,
+      "preview must pass ordinary canvas clicks to scene selection");
+    assert.ok(await stage.evaluate(async canvas=>{
+      await new Promise(requestAnimationFrame);
+      const r=devicePixelRatio;
+      const pixels=canvas.getContext("2d").getImageData(canvas.width/2+40*r,canvas.height/2-10*r,20*r,20*r).data;
+      return pixels.some((v,i)=>i%4===0 && v===117 && pixels[i+1]===255 && pixels[i+2]===239);
+    }),"the foot ring must stay at the drag destination after selecting another object");
     await probe.click();
     assert.equal(load(template),savedSet);
     await ui.locator(".tree").getByText("药柜",{exact:true}).first().click({timeout:5000});

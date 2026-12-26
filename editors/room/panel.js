@@ -2301,7 +2301,7 @@ function mountScene(el, room, view) {
   const probeButton = document.createElement("button");
   if (gameTypeName(room.__type) !== "BattleRoomConfig") {
     probeButton.textContent = "人物遮挡预览";
-    probeButton.title = "开启后在画布上点击或拖动人物，检查前后遮挡。预览不会保存。";
+    probeButton.title = "拖动预览人物或脚下的圆环，检查前后遮挡。预览人物不会保存。";
     probeButton.setAttribute("aria-pressed","false");
     q(".redo").after(probeButton);
     probeButton.onclick = async () => {
@@ -2788,7 +2788,7 @@ function mountScene(el, room, view) {
         ctx.restore();
       }
     for (const l of shown) {
-      if (probe || l.actor) continue;
+      if (l.actor || (probe && l !== selected)) continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate && selected !== l)
         continue;
       if (l.portrait?.bitmap && !unit(l)?.IsHideCreate) {
@@ -2826,6 +2826,12 @@ function mountScene(el, room, view) {
       ctx.lineWidth = l.id === selected?.id ? 3 : 1.5;
       ctx.stroke();
     }
+    if (probe) {
+      ctx.beginPath();
+      ctx.arc(tx+probe.x*scale,ty-probe.y*scale,7,0,2*Math.PI);
+      ctx.strokeStyle="#134044";ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle="#75ffef";ctx.lineWidth=2;ctx.stroke();
+    }
     if (selected && inspector.pivot && !probe && writable) {
       const p = drag?.anchor || selected;
       ctx.beginPath();
@@ -2850,7 +2856,7 @@ function mountScene(el, room, view) {
       ctx.restore();
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
-    info.textContent = probe ? "点击或拖动，预览人物遮挡。再次点击人物遮挡预览退出。" : selected
+    info.textContent = probe ? "拖动人物或脚下圆环查看遮挡，单击可选中场景物件。再次点击「人物遮挡预览」退出。" : selected
       ? groupLabel(selected.group) +
         " · " +
         labelOf(selected) +
@@ -3142,8 +3148,12 @@ function mountScene(el, room, view) {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, tx, ty };
     if (probe) {
-      drag.probe = true;
-      return movePreview(e);
+      const dx = e.offsetX-tx-probe.x*scale, dy = ty-probe.y*scale-e.offsetY;
+      const width = (probeImage?.width ?? 18)*scale/64;
+      const height = (probeImage?.height ?? 48)*scale/64;
+      if (Math.hypot(dx,dy)<=9 || (Math.abs(dx)<=width/2 && dy>=0 && dy<=height))
+        drag.probe = {x:probe.x,y:probe.y};
+      return;
     }
     if (writable && selected && inspector.pivot &&
         Math.hypot(e.offsetX-tx-selected.x*scale, e.offsetY-ty+selected.y*scale)<=8) {
@@ -3171,15 +3181,19 @@ function mountScene(el, room, view) {
         .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
     }
   };
-  function movePreview(e) {
-    const p = drag.anchor || probe;
-    p.x = (e.offsetX-tx)/scale;
-    p.y = (ty-e.offsetY)/scale;
-    redraw();
-  }
   canvas.onpointermove = (e) => {
     if (!drag) return;
-    if (drag.probe || drag.anchor) return movePreview(e);
+    if (drag.probe) {
+      if (!probe) return;
+      probe.x = drag.probe.x + (e.clientX-drag.x)/scale;
+      probe.y = drag.probe.y + (drag.y-e.clientY)/scale;
+      return redraw();
+    }
+    if (drag.anchor) {
+      drag.anchor.x = (e.offsetX-tx)/scale;
+      drag.anchor.y = (ty-e.offsetY)/scale;
+      return redraw();
+    }
     if (drag.object) {
       const dx = (e.clientX - drag.x) / scale,
         dy = (drag.y - e.clientY) / scale;
@@ -3198,6 +3212,7 @@ function mountScene(el, room, view) {
     redraw();
   };
   canvas.onpointercancel = () => {
+    if (drag?.probe && probe) Object.assign(probe,drag.probe);
     if (drag?.object) restoreDrag(drag);
     drag = null;
     redraw();
@@ -3212,7 +3227,10 @@ function mountScene(el, room, view) {
     const click = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4;
     const last = drag;
     drag = null;
-    if (last.probe) return;
+    if (last.probe && click && probe) {
+      Object.assign(probe,last.probe);
+      redraw();
+    }
     if (last.anchor) {
       redraw();
       if (click) return;

@@ -85,7 +85,7 @@ const sheetArt = (() => {
           fallback: true,
         }),
         "ProjectionIconReference.Key": picture("投影图标", {
-          size: "myth-projection",
+          projection: true,
         }),
       },
     },
@@ -779,7 +779,8 @@ const sheetArt = (() => {
     const box = document.createElement("div");
     box.dataset.localPng = "";
     if (!patch) {
-      const size = pictureSizes[pictureSpec(field)?.size];
+      const spec = pictureSpec(field);
+      const size = spec?.projection ? projectionSize : pictureSizes[spec?.size];
       panel.prepend(box);
       pngPicker(box, "选择本地 PNG", "确认换图并保存", size, savePng);
       const hint = document.createElement("small");
@@ -788,6 +789,7 @@ const sheetArt = (() => {
           ? "这里可以保存图片引用。游戏播放幕间时会读取内置路径，可能不会显示新图。"
           : "只换这里的图片，不影响其他地方。";
       box.append(hint);
+      if (spec?.projection) mountProjection(panel, box, show, savePng);
       return;
     }
     box.className = "art-row";
@@ -880,7 +882,7 @@ const sheetArt = (() => {
       探索技能图标: "放大镜照亮地上的脚印",
       法术图标: "紫色火焰环绕一只金色眼睛，深蓝背景",
       条目图标: "一块刻有螺旋符文的古老石板",
-      投影图标: "雾中浮现半透明的石像，边缘泛着蓝光",
+
       店主立绘: "白发店主站在木柜台后，身旁堆着旧书",
       模组封面: "月光下的海边灯塔，远处有一艘黑船",
       房间背景: "雨夜的旧书房，桌上亮着一盏煤油灯",
@@ -930,7 +932,7 @@ const sheetArt = (() => {
     if (row) state.root = doc;
     const panel = document.createElement("div");
     panel.className = "art-panel";
-    panel.innerHTML =
+    if (!spec.projection) panel.innerHTML =
       (scene ? "" : "<strong>AI 生成图片</strong>") +
       "<small>描述你想要的图片。AI 会先生成预览图，等你满意后再替换。</small>" +
       '<textarea aria-label="生成提示词"></textarea><button data-art-send="generate">生成图片</button>' +
@@ -944,6 +946,10 @@ const sheetArt = (() => {
       panel.hidden = !state.open;
       toggle.setAttribute("aria-expanded", state.open);
     };
+    if (spec.projection) {
+      local(panel, address);
+      return;
+    }
     const text = panel.querySelector("textarea");
     if (spec.previewOnly)
       panel.querySelector("small").textContent =

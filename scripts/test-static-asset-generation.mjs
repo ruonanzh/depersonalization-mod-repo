@@ -630,7 +630,7 @@ test("map and room use a built-in style without inheriting its size", async t =>
   }
 });
 
-test("myth entries use icon_mythological_116 and its canvas without changing projections", async t => {
+test("myth entries use icon_mythological_116 at 95x87 and projections skip AI", async t => {
   const { root } = await fixture(t);
   const size = { width: 95, height: 87 };
   await writeFile(join(root, "style.png"), png(95, 87));
@@ -651,7 +651,7 @@ test("myth entries use icon_mythological_116 and its canvas without changing pro
   });
   assert.deepEqual(reference, { type: 1005, key: "icon_mythological_116" });
   assert.deepEqual(pngInfo(await readFile(join(root, result.previewPath))), size);
-  assert.deepEqual(planStaticAsset("myth-projection").output, { width: 166, height: 54 });
+  assert.throws(() => planStaticAsset("myth-projection"), { code: "ASSET_TYPE_INVALID" });
 });
 
 test("only standalone transparent icons enlarge small subjects before reduction", async t => {

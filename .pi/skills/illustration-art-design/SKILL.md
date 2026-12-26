@@ -1,9 +1,9 @@
 ---
 name: illustration-art-design
-description: 为静态图片 Editor 生成或修改神话条目、投影、法术、封面、商店、成就或特写插画时使用。
+description: 为静态图片 Editor 生成或修改神话条目、法术、封面、商店、成就或特写插画时使用。
 ---
 
-# 神话条目、投影、法术、封面、商店、成就或特写插画
+# 神话条目、法术、封面、商店、成就或特写插画
 
 收到 Editor 图片请求时，先读[静态图片候选](../static-art.md)，按其中的流程生成图片、制作 Mod Page 对照页并等待玩家确认。
 
@@ -19,15 +19,7 @@ description: 为静态图片 Editor 生成或修改神话条目、投影、法�
 }
 ~~~
 
-## 神话投影图标
-
-~~~json
-{
-  "modDir": "your_mods/<目录名>",
-  "type": "myth-projection",
-  "prompt": "金色瞳孔的眼睛，海藻沿两边舒展。"
-}
-~~~
+神话投影图在神话条目 Editor 中从主图生成，也可以选择本地 PNG 替换。
 
 ## 法术插画
 

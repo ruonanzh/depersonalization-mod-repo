@@ -59,14 +59,9 @@ export const staticArt = {
     skill: "illustration-art-design", background: "transparent",
     size: { width: 95, height: 87 }, reference: { type: 1005, key: "icon_mythological_116" },
     player: "图 2 提供主体形态、颜色和装饰。按图 1 的游戏画风处理，保留玩家明确指定的特征。",
-    fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参考图一的像素颗粒、轮廓线、明暗层次和竖幅占画比例。用一件完整的神话物件或一个明确的异象作为主体，纵向组织主要轮廓。保留最能辨认它的结构、材质和附属物，避免细节在缩小后连成一团。头尾与左右边缘留出透明间隙，主体外完全透明。不要添加卡框、名称、数值、底座、投影或界面装饰。",
+    fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参考图一的像素颗粒、轮廓线、明暗层次和主体占画比例。用一件完整的神话物件或一个明确的异象作为主体，根据主体形态自然组织主要轮廓。保留最能辨认它的结构、材质和附属物，避免细节在缩小后连成一团。头尾与左右边缘留出透明间隙，主体外完全透明。不要添加卡框、名称、数值、底座、投影或界面装饰。",
   },
-  "myth-projection": {
-    skill: "illustration-art-design", background: "transparent",
-    size: { width: 166, height: 54 }, reference: { type: 1005, key: "icon_mythological_small_wumingjisishu" },
-    player: "图 2 提供神话主体、配色和横向轮廓。按图 1 的游戏画风处理，保留玩家明确指定的特征。",
-    fixed: "以下为固定提示词。若与玩家的绘图要求冲突，以玩家的要求为准。\n参照图一的横幅比例、像素颗粒和明暗层次。选出神话主体最有辨识度的局部作为视觉中心，让附属轮廓沿水平方向自然展开。保留主体原有比例和特征，避免把竖版条目图直接压扁。两端完整，留出透明边缘。缩到投影栏尺寸后，主要形状仍然清楚。不要绘制背景面板、边框、文字或数值。",
-  },
+
   "magic": {
     skill: "illustration-art-design", background: "opaque",
     size: { width: 102, height: 113 }, reference: { type: 1008, key: "icon_magic_kuweishu" },

@@ -1235,13 +1235,41 @@ try {
     const icons = {
       mythical_item: [
         ["IconReference.Key", "条目图标"],
-        ["ProjectionIconReference.Key", "投影图标"],
+
       ],
       explore_skill: [["Sprite.Key", "探索技能图标"]],
       buff: [["IconPathReference.Key", "状态图标"]],
       role_model: [["HeadIcons[1].IconResference.Key", "表情头像"]],
     };
     for (const [p, u] of icons[id] ?? []) await checkStatic(page, f, p, u);
+    if (id === "mythical_item") {
+      const toggle = f.locator('[data-art-toggle="ProjectionIconReference.Key"]');
+      await toggle.click();
+      const box = toggle.locator("..").locator("..");
+      assert.equal(await box.locator("[data-art-send],textarea").count(), 0);
+      assert.equal(await box.locator("[data-local-png]").count(), 1);
+      await box.getByText("从主图生成投影", { exact: true }).click();
+      const canvas = box.locator("canvas[aria-label=投影预览]");
+      await canvas.waitFor();
+      assert.deepEqual(await canvas.evaluate((c) => {
+        const ctx = c.getContext("2d");
+        const alpha = (x,y) => ctx.getImageData(x,y,1,1).data[3];
+        return [c.width,c.height,alpha(70,27),alpha(110,27),alpha(155,27),alpha(165,0)];
+      }), [166,54,0,124,255,0]);
+      const bounds = await canvas.boundingBox();
+      const x = bounds.x + bounds.width * 0.8, y = bounds.y + bounds.height / 2;
+      const before = await canvas.evaluate(c => c.toDataURL());
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      await page.mouse.move(x - bounds.width / 10, y);
+      await page.mouse.up();
+      assert.notEqual(await canvas.evaluate(c => c.toDataURL()), before);
+      await box.getByText("恢复位置", { exact: true }).click();
+      assert.equal(await canvas.evaluate(c => c.toDataURL()), before);
+      await box.getByText("取消生成", { exact: true }).click();
+      assert.equal(await canvas.count(), 0);
+      await toggle.click();
+    }
     if (["battle_skill", "monster_battle_skill"].includes(id)) {
       await checkStatic(page, f, "BattleSkillIconReference.Key", "战技图标");
       await checkStatic(

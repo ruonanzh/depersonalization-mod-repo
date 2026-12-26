@@ -10,8 +10,7 @@ const original = {
   "battle": "1695ef32c382dedb21211b40578dd1632f8759987a101fdba750f8fca40d6a65",
   "action-icon": "d116bb2d20aa5db85e8154ed35de3fe88166131c3f5278c44619cb405ed882f2",
   "explore-skill": "1f31bdda8caf377b3c1a65a53911cb355f0f28038c76113f3f7cc350837289dd",
-  "myth-entry": "da40473362a05028e687a92810e686dcddc1c5ae6b7883fbeaf148ea6f5dfd7e",
-  "myth-projection": "1f1570cf6b289c7bbc58458d683dd7d13ce4e32ce53b4444c65dfc513a1db102",
+  "myth-entry": "0319322da2b80b7fb96235c20415011ed4dee4e3aaf867377e2db29252927885",
   "magic": "6dec31e7fc1ccf93bfdc1e87d1ebc8d812e86c3c8778fe207a10a110d81d7f5c",
   "npc-icon": "b5150a7455639229a35cee38b0290f2aaceb2f720cb6cd5a45e6bdc7bb6b81a4",
   "npc": "00259f1688ebd3ae2227c12b04c012efe32e180021a7e3e1a68b54852522361c",
@@ -34,8 +33,10 @@ test("every original fixed, player and style-only block is byte identical", () =
   }
 });
 
-test("22 static types use internal styles and only maps and objects need a size", () => {
-  assert.equal(Object.keys(staticArt).length,22);
+test("21 static types use internal styles and only maps and objects need a size", () => {
+  assert.equal(Object.keys(staticArt).length,21);
+  assert.ok(!Object.hasOwn(staticArt, "myth-projection"));
+  assert.doesNotMatch(staticArt["myth-entry"].fixed, /竖幅|纵向/);
   for(const [type,recipe] of Object.entries(staticArt)){
     assert.ok(recipe.reference,type);
     assert.equal(!recipe.size,["map","room-object"].includes(type),type);

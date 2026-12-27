@@ -22,7 +22,8 @@ description: 查看或制作调查员职业，以及从模组总页编辑职业�
 - `Id`　职业。
 - `BaseItems`　起始物品。
 - `BaseGold`　初始资金。
-- `SkillIdsAtLeast` / `SkillIdsAtMost`　选择范围。
+- `SkillIdsAtLeast`　保底职业技能编号列表。
+- `SkillIdsAtMost`　本职技能编号列表。两组都填技能编号，不填选择数量。
 - `SkillPointAlgorithm`　技能点计算方式。沿用原文件的计算规则。
 - `FocusSkillCheckData1`　专注条件。决定何时检查专注条件。
 - `FocusSkillEffectData1`　专注效果。角色原本擅长这项技能时会执行进阶效果，否则执行普通效果。两组不会一起执行。
@@ -33,17 +34,15 @@ description: 查看或制作调查员职业，以及从模组总页编辑职业�
 
 涉及其他文件时，按改动选择[物品与装备](../item-design/SKILL.md)、[调查员形象](../investigator-design/SKILL.md)、[特质](../trait-design/SKILL.md)。
 
-改初始道具只查目标职业与有效物品编号。只在调整选择数量时看可选范围。
+改初始道具只查目标职业与有效物品编号。改职业技能时，分别核对保底技能和本职技能。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写职业
 
 在 `Game/Career/<职业ID>.txt` 新建或修改职业，按 `Data.value.Id` 定位 `Name`、`Des`、`BaseItems` 和职业规则。按实际加载的物品 ID 核对起始物品，个别物品的内容按 `item-design` 修改。
 
 **按需求找样例。** 在 `Game/Career/` 按职业名或所需字段找参考。做初始物品时找 `BaseItems` 并追物品 ID。做技能选择时，用 `SkillIdsAtLeast`、`SkillIdsAtMost` 或对应的专属技能配置比较同类职业。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作职业编辑页
 

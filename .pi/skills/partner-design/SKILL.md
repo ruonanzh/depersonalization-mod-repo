@@ -43,7 +43,7 @@ description: 查看或制作伙伴资料，以及在模组总页编辑伙伴名�
 
 改解锁时核对对应结局。改资料时不重排奖励列表。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写伙伴
 
@@ -52,8 +52,6 @@ description: 查看或制作伙伴资料，以及在模组总页编辑伙伴名�
 **按需求找样例。** 改资料时按伙伴名或 ID 找 `PartnerData`。需要默认解锁时查 `DefaultUnLock`。需要由结局解锁时查非空的 `EndingKeys`，沿模块和结局键找出实际含 `UnlockPartnerOption` 的结算路线，再核对动作里的伙伴 ID。
 
 默认解锁写 `DefaultUnLock`，关闭后已解锁的存档仍保留伙伴。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作总页伙伴区
 

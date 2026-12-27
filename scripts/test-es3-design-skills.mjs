@@ -68,6 +68,22 @@ test("ES3 skills link to existing instructions and give usable data queries and 
   }
 });
 
+test("ES3 guidance identifies active branches and usable sample sources", () => {
+  for (const [topic, terms] of Object.entries({
+    "battle-skill": ["UseCustomIcon", "MonsterSkillIconReference"],
+    battle: ["OverrideBattleScenes", "Battlefield.DefaultBattleScene"],
+    map: ["RoomCoverRes", "DefaultMapBg"],
+    "transfer-map": ["Checks", "Des"],
+    "item-process": ["BigSuccessId", "ItemAffixDatas", "产物编号"],
+    test: ["YUANHANGZHIGUO2", "BornRoom.Branch"],
+    voice: ["YUANHANGZHIGUO2", "Record.txt", "All.txt"],
+    "battle-random-event": ["BattleSceneRandomEvent"],
+  })) {
+    const body = read(topic + "-design");
+    for (const term of terms) assert.ok(body.includes(term), topic + ": " + term);
+  }
+});
+
 test("room lighting follows the active template and compares previews", () => {
   const room = read("room-design");
   assert.ok(room.includes("../scene-template-design/SKILL.md"));

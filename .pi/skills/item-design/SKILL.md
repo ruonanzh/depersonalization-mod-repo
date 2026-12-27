@@ -44,7 +44,7 @@ description: 制作或修改背包物品，或从物品页编辑物品名称、�
 
 改售价只核对价格和目标记录。改身份时再查受影响引用。改行为只查命中的配置分支。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写物品和装备
 
@@ -71,8 +71,6 @@ description: 制作或修改背包物品，或从物品页编辑物品名称、�
 ### 核对获得和使用
 
 核对物品 ID、获得和使用或交付动作，试玩检查背包图标、数量和重复使用。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 物品与装备编辑页
 

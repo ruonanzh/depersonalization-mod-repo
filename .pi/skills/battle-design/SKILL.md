@@ -23,7 +23,9 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 - `MonsterCfgIds`　敌人。
 - `ConfigSuc_Opt`　胜利后动作。
 
-查 `OverrideFight` 所在的动作。核对 `CanEscape` 和 `Battlefield`。需要确认默认战场时，查看房间的 `DefaultBattleScene`。
+直接进入战斗时，读当前动作。使用 NPC 战斗配置时，读目标 NPC 的 `OverrideFight`。用 `CanEscape` 核对能否逃跑。
+
+选择战场时，先看房间的 `Battlefield`。按顺序查 `OverrideBattleScenes`，取第一个满足条件且 `OverrideBattleScene` 非空的配置。没有命中时，用 `Battlefield.DefaultBattleScene`。只有 `Battlefield` 为空时才查房间的旧配置。
 
 ## 选用现有素材
 
@@ -39,7 +41,7 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 换敌人核对目标波次和人物引用。改胜负才核对相应去向，未改的波次保留。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写遭遇、敌人与战技
 
@@ -48,8 +50,6 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 **按需求找样例。** 在房间中筛 `EnterFightOption`，按玩家所需的单波、多波、可逃脱与胜负结果核对实际赋值。单波找 `MonsterCfgIds`，多波查非空的 `CustomWaveMonsters`。需要战后剧情时读 `ConfigSuc_Opt`、`ConfigFail_Opt` 或 `ConfigEscape_Opt` 中对应的分支。改敌人技能时再按其角色记录追到实际战技。
 
 查找原版特效时，用 `find_game_asset`，将 `kind` 设为 `effect`。核对目标字段。特效预制件使用 `ReferenceType=10001`，通用战斗表现使用 `CommonEffectId`，帧特效使用 `EffectName`。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作战斗编辑页
 

@@ -28,10 +28,10 @@ description: 制作或修改《人格解体》的对话参数时使用。编辑�
 
 ## 写入与检查
 
-只查非敏感字段和当前目标片段。不要在回复或示例中输出凭据。
+只查非敏感字段和当前目标片段。若字符串检查报错，对照未修改的原件。原件也报错时，说明检查范围，保留无关文本。不要在回复或示例中输出凭据。
 
 涉及其他文件时，按改动选择[人物与敌人](../character-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)。
 
 只回读改动字段，不连接服务，不导出凭据。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

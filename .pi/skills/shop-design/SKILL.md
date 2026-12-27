@@ -40,21 +40,19 @@ description: 查看模组内的商店、货架和入口，编辑售价、初始�
 
 ## 写入与检查
 
-按 `OpenKey` 判断实际来源。只更新命中店铺的货架行，保留零库存语义。
+按 `OpenKey` 判断实际来源。只改目标货架行。`Count` 写入初始库存。不要把零库存改为无限供应。已有存档可能保留之前的库存。
 
 涉及其他文件时，按改动选择[模块入口与结局](../module-design/SKILL.md)、[探索房](../room-design/SKILL.md)、[物品与装备](../item-design/SKILL.md)。
 
 只核对一条货架、库存和物品。入口改动才查开店事件。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写商店
 
 在 `GameModules/<模块目录>/ModuleForm.txt` 的 `Module.value.Shop[]` 新建或修改商店，按 `ShopKey` 定位店铺，再按货架条目定位售价、库存和资金。核对房间中的 `EnterShopOption.OpenKey` 与商店键一致。保留同一文件中的阶段、任务和结局。
 
 **按需求找样例。** 普通货架找 `ShopItemData` 和 `ShopMoney`，需要回收商品查 `CanSell`，需要议价或特殊价格查 `OverridePriceConfig` 及相关动作。沿示例的 `ShopKey` 找使用它的 `EnterShopOption.OpenKey`，核对入口条件。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作商店编辑页
 

@@ -31,7 +31,7 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 - `DisplayChecks`　显示条件。
 - `TriggerChecks`　进入条件。
 
-改底图时，先在生效的配置中查 `MapBgRes`。保留地点的相对位置。
+区域地图先按顺序查 `MapBgTrigger.TriggerDatas`。使用第一个条件满足且有 `RoomCoverRes` 的分支。没有命中时用 `MapBgTrigger.DefaultMapBg`。`MapBgRes` 属于另一条地图加载路径。换图后核对生效分支和地点位置。
 
 ## 选用现有素材
 
@@ -48,7 +48,7 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 移动图钉只看位置。改目标才看配对动作与落脚点。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写地图房
 
@@ -61,8 +61,6 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 移动已有的传送地图节点时，按房间键和节点键核对 `ModuleForm.txt` 中的 `TransferMap.List[].NodeList[].Pos`。如果原有登记坐标与节点的 `Transform.localPosition` 一致，移动时同步修改对应的坐标分量。如果两者不同，先核对该工程的其他节点和登记方式。保留未启用的 `TarUIPos` 和 `UseCustomPoint` 原值。
 
 **按需求找样例。** 用 `MapRoomConfig` 筛地图房。无条件点位看 `EnterRoomOpt`，按线索或记录解锁的点位查非空的 `DisplayChecks` 或 `TriggerChecks`，进入指定分场时查点位动作并到目标房核对分场。选有相同点位行为的记录。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作地图编辑页
 

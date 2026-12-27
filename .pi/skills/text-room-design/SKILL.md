@@ -38,13 +38,15 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 ## 写入与检查
 
+改背景时，先按顺序查 `ResTrigger.TriggerDatas` 的条件和 `RoomCoverRes`。没有取到图片时，再查 `DefaultRoomCover`。改后核对目标分支。
+
 只修改目标事件。脚本生成的内容先查来源，保持选项与动作对应。
 
 涉及其他文件时，按改动选择[任务与线索](../quest-design/SKILL.md)、[模块入口与结局](../module-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)。
 
 改一句话只回读该句和翻译。动选项时再核对条件、顺序和对应去向。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写文字房
 
@@ -53,8 +55,6 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 选择文字房背景时，按 [text-room-art-design](../text-room-art-design/SKILL.md) 查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
 
 **按需求找样例。** 先用 `TextRoomConfig` 筛文字房。普通按钮、对白或旁白按 `Localization_ButtonName`、`Dialogs` 查；有检定时追条件或检定动作的成功和失败分支；改文字命令时找同一条动作同时含 `Content`、`List` 和 `OptLines` 的例子。需要跨房时再追 `EnterRoomOption` 的目标房和进入分场。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ### 交互次数与房间通行
 

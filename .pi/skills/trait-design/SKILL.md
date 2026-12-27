@@ -35,7 +35,7 @@ description: 查看特质触发和状态引用，或编辑特质与状态的名�
 
 改触发只核对目标时机、条件和动作。改名称不检查全部触发树。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写特质和状态
 
@@ -44,8 +44,6 @@ description: 查看特质触发和状态引用，或编辑特质与状态的名�
 **按需求找样例。** 按玩家要的触发时机查 `CreateEvent`、`WakeEvent` 或 `SleepyEvent`，继续读动作里实际应用的状态。改持续、叠层或死亡清理时，分别查 `Duration`、`OverlayType` 或 `IsDeathClear`，并核对谁在用该状态。
 
 **查单条状态记录。** 查原版 1 号状态的持续配置时，调用 `inspect_game_data({"action":"search","table":"Buff","id":"1","field":"Duration"})`。对照 `Path` 区分 `$.Data.value.PresetData.BasicConfig.Duration` 和 `$.Data.value.Duration`。查 `Duration` 出现的所有位置时，保持 `table` 和 `id` 的值不变。把 `field` 换成 `query`。`FieldName` 中的 `"Duration"` 只表示字段名称。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作特质和状态编辑页
 

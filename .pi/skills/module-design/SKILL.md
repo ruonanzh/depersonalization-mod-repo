@@ -39,21 +39,19 @@ description: 查看模块入口、阶段和结局，或修改模块标题、简�
 
 ## 写入与检查
 
-在已有模块里只改目标区段。新房间同时检查登记位置。
+在已有模块里只改目标区段。新房间要核对阶段登记。测试起点或指定入口可以覆盖 `IsBornRoom`。验收正式开局时，从模块入口进入。
 
 涉及其他文件时，按改动选择[探索房](../room-design/SKILL.md)、[文字房](../text-room-design/SKILL.md)、[任务与线索](../quest-design/SKILL.md)、[模块商店与通用商店](../shop-design/SKILL.md)、[试玩起点](../test-design/SKILL.md)。
 
 改标题只回读标题及翻译。改入口检查目标房间。改结局才查实际触发和结局键。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写模块和结局
 
 在 `GameModules/<模块目录>/ModuleForm.txt` 新建或修改模块。`Module.value` 写作品资料、阶段和房间登记，`ModuleRecord.value.EndingConfig` 写显式结局。回读 `Room/*.txt` 中实际执行的结算动作。遇到沿用旧式结局的工程时，先核对原识别键和正文，再按现有结局保存规则调整登记及动作。保留任务和商店记录。
 
 **按需求找样例。** 首房或阶段变更按相同的 `Stages`、`Rooms`、`IsBornRoom` 和 `ActiveBranchId` 查。多结局先找有多条 `EndingConfig` 的模块，再追各房间 `ModuleClearOption` 的分支和结局键。已有工程用实际结算动作判断结局写法。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作模块与结局编辑页
 

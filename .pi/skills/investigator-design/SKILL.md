@@ -40,7 +40,7 @@ description: 制作、修改或查看建卡时可选的调查员形象，或在�
 
 换头像只查对应图片和建卡展示，保留角色默认图。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写建卡形象
 
@@ -49,8 +49,6 @@ description: 制作、修改或查看建卡时可选的调查员形象，或在�
 **按需求找样例。** 按玩家希望沿用的形象、头像键或模型键去 `Game/CharacterCreation/` 搜记录。只换头像时找模型相同、头像不同的记录对照。需要改模型时，沿 `RoleModelName` 或 `RoleModelReference.Key` 核对实际模型资源。
 
 模型先读 `RoleModelName`，为空再读 `RoleModelReference.Key`。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作总页编辑区
 

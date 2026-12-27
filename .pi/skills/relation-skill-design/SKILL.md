@@ -21,7 +21,7 @@ description: 制作或修改《人格解体》的关系技能时使用。设置�
 
 - `Id`　技能。
 - `RelationSprite`　图标。
-- `CheckSelectOperation`　选择操作。
+- `CheckSelectOperation`　替代技能配置。需要改变检定使用的技能时查这里。
 - `CanRemedy`　补救。
 
 核对规则模式下的行动消耗限制 `RuleModuleActionCostLimit`。保留其他模式的设置。
@@ -34,10 +34,10 @@ description: 制作或修改《人格解体》的关系技能时使用。设置�
 
 ## 写入与检查
 
-只修改关系技能配置。不要误改战斗技能。
+改行动力消耗时，先查互动是否有 `OverrideRuleModuleActionCostLimit`。没有覆盖时，再读 `RuleModuleActionCostLimit`。
 
 涉及其他文件时，按改动选择[人物与敌人](../character-design/SKILL.md)、[资源登记](../registry-design/SKILL.md)。
 
 改图标核对资源类型。改补救行为时对照成功和失败选择。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

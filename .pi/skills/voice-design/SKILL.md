@@ -14,13 +14,13 @@ description: 制作或修改《人格解体》的模块配音与配音总表时�
 
 ## 查同类写法
 
-未确认可用的本体样例。先用 `inspect_game_data` 查关联模块，例如 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`。模块目录只能帮助定位。字段写法以当前工程或参考工程中的同类文件为准。
+用 `inspect_game_data({"action":"samples","query":"YUANHANGZHIGUO2"})` 找 MDJX 的 `ModuleForm.txt`。从模块目录向上两级回到 `Config/`。对照 `Voice/Chinese/AISpeaker/YUANHANGZHIGUO2/Record.txt` 和 `Voice/Chinese/Config/All.txt`。
 
 总表用同语言的 `All.txt` 作对照。
 
 ## 重点字段
 
-先选语言，再选模块和台词。总表和分表分别存储。不要把 编辑器的 `Modules` 包装写回文件。
+先选语言，再选模块和台词。总表和分表分别存储。不要把编辑器的 `Modules` 包装写回文件。
 
 - `Data.value.DubbingForm[]`　模块记录。
 - `VoiceDubbingForm.value[]`　总表。
@@ -31,10 +31,10 @@ description: 制作或修改《人格解体》的模块配音与配音总表时�
 
 ## 写入与检查
 
-按语言、模块和台词定位。分表和总表单独存储，不自动双写。
+按语言、模块和台词定位。核对目标表的根键与 `FileName`。分表和总表单独存储，不自动双写。
 
 涉及其他文件时，按改动选择[说话人](../speaker-design/SKILL.md)、[文字房](../text-room-design/SKILL.md)。
 
 检查本次台词与文件名。动说话人才核对对应引用。不要重建全库。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

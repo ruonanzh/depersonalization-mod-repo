@@ -75,7 +75,7 @@ const dataTables = new Set([
   "Magic", "Trait", "Item", "Career", "Charator", "PartnerData", "CharacterCreation",
   "Buff", "BattleSkill", "MonsterBattleSkill", "BattleEnhance", "BattleRandomEvent",
   "ExploreInitiativeSkill", "InterludeStudy", "InterludeVacat", "ItemProcess",
-  "MythicalItem", "Speaker", "ExtraAnim", "TermData", "ChatParam", "CommonShop",
+  "MythicalItem", "Speaker", "ExtraAnim", "TermData", "ChatParam", "CommonShop", "Achievement", "RelationSkill",
 ]);
 
 function rows(value: unknown): Row[] {

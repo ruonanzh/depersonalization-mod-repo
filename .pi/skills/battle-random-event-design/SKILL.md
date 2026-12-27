@@ -13,7 +13,7 @@ description: 制作或修改《人格解体》的战斗随机事件时使用。�
 
 ## 查同类写法
 
-`inspect_game_data({"action":"tables","query":"BattleRandomEvent"})`。若只查到事件池，改查已有工程中的单条事件。
+先查当前工程的 `Game/BattleRandomEvent/`。本体和 MDJX 未找到单条样例。需要核对事件池时，用 `inspect_game_data({"action":"tables","query":"BattleSceneRandomEvent"})` 找 `MOD_BattleSceneRandomEventTable.txt`。这是事件池，不能当作单条事件模板。
 
 ## 重点字段
 
@@ -22,14 +22,14 @@ description: 制作或修改《人格解体》的战斗随机事件时使用。�
 - `Id`　事件。
 - `CheckList`　条件。
 - `EventEffects`　效果。
-- `DisposableInBattle`　每战限次。
+- `DisposableInBattle`　启用后，本场战斗中只能使用一次。
 
 ## 写入与检查
 
-样例缺失时查已有模组 和加载实验。不可把原版事件池当单条事件写入。
+按同类单条记录写入。没有可靠样例时，说明还缺哪些依据。
 
 涉及其他文件时，按改动选择[战斗房](../battle-room-design/SKILL.md)、[状态效果](../buff-design/SKILL.md)、[物品与装备](../item-design/SKILL.md)。
 
 核对条件、效果和关联入口。抽取概率与触发次数留给战斗验证。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

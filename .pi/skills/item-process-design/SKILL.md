@@ -19,9 +19,9 @@ description: 制作或修改《人格解体》的物品加工时使用。设置�
 
 区分加工记录、绑定条件与不同结果。按同类记录判断编号指向。
 
-- `Id`　加工记录。
-- `BigSuccessId` / `FailureId` / `BigFailureId`　不同结果。
-- `ItemAffixDatas`　附加属性。
+- `Id`　普通成功时的产物编号。使用该物品的有效编号。
+- `BigSuccessId`、`FailureId` 和 `BigFailureId` 分别指定大成功、失败和大失败的结果。
+- `ItemAffixDatas`　大成功词缀。先查 `BigSuccessId`。若它是 `0` 或 `-1`，再看是否给普通产物附加这些词缀。
 - `ItemProcessSchemes`　可用方案。每个方案有自己的材料和检定方式。
 - `BindingMagic`　绑定法术。与这张配方关联的法术。
 - `BindingClueKey`　绑定线索。沿用原来的模组线索。
@@ -29,10 +29,10 @@ description: 制作或修改《人格解体》的物品加工时使用。设置�
 
 ## 写入与检查
 
-先查物品如何使用加工记录，再调整指定结果。
+按本次结果核对产物编号。若大成功另有产物，不要把它的词缀写到普通产物上。
 
 涉及其他文件时，按改动选择[物品与装备](../item-design/SKILL.md)。
 
 只检查动过的结果分支和绑定引用。未启用的分支保留。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

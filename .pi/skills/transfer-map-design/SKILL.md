@@ -17,11 +17,11 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 ## 重点字段
 
-先弄清上下级地图、入口节点与房间开关。相对父物件的位置不能当全局坐标。
+用 `ParentKey` 和 `BindMapKey` 核对上下级地图。再看 `NextMapKey` 指向哪张地图。相对父物件的位置不能当全局坐标。
 
 - `Room.value.ParentKey`　上级地图。
 - `IsRoot`　根地图。
-- `MapLevelData`　层级。
+- `MapLevelData`　阶段说明。依次检查 `Checks`，显示第一条满足条件的 `Des`。改说明时只核对条件和文字。
 - `Design`　节点。
 - `RoomKey`　房间标识。其他房间通过这个名字找到这里。
 - `ActionPowerTrigger`　行动点。设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。
@@ -44,4 +44,4 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 只检查改过的来回路线和目标。动消耗时再核对重复扣费规则。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

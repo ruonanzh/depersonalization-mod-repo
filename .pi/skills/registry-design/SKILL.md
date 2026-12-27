@@ -13,13 +13,13 @@ description: 制作或修改《人格解体》的资源登记时使用。登记�
 
 ## 查同类写法
 
-`inspect_game_data({"action":"resources","limit":4})`。对照同类资源的登记位置。
+用 `inspect_game_data({"action":"resources","limit":4})` 查资源键。要看登记位置，读工程的 `InternalConfigure.txt`。可对照 MDJX 的同名文件。
 
 ## 重点字段
 
 按资源类型和键成对查找。先辨别当前映射与旧列表，修改一处引用不同于替换共享文件。
 
-- `ResourceReferenceConfigure.value.ResourceMap`　分类。
+- `ResourceReferenceConfigure.value.ResourceMap`　按资源类型分组。映射为空时，游戏会合并旧列表。
 - `Key` / `Path` / `Ext`　引用键、路径及扩展名。
 
 ## 选用现有素材
@@ -38,4 +38,4 @@ description: 制作或修改《人格解体》的资源登记时使用。登记�
 
 新增登记只核对类型、键和实际路径。替换共享文件时再查其他使用者。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

@@ -39,13 +39,13 @@ description: 配置 NPC 的场内形象和默认头像、复用或分离角色�
 
 ## 写入与检查
 
-先查共用人物。只改一人时检查是否需独立外观。制作图片或动画转现有美术流程。
+在 `HeadIcons` 中按表情类型 `Default` 找默认头像，不按列表位置选。先查哪些人物共用这份外观。只改一人时检查是否需独立外观。制作图片或动画转现有美术流程。
 
 涉及其他文件时，按改动选择[人物与敌人](../character-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)、[资源登记](../registry-design/SKILL.md)。
 
 换头像核对引用和受影响人物。只调位置不重写动画序列。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 只查外观时读取工程，不写文件。制作前按 [mod-creator](../mod-creator/SKILL.md) 确定当前会话绑定的工程。调查员和伙伴沿用各自的配置。
 

@@ -24,7 +24,7 @@ description: 制作或修改《人格解体》的战斗房时使用。改战场�
 - `Art` / `Light` / `Design`　本房间对象。
 - `RoomKey`　房间标识。其他房间通过这个名字找到这里。
 
-镜头偏移看 `CameraOffset`。若有 `BranchCameras`，先确认当前分支的取值。只调镜头时保留 `IsNoise` 和站位配置 `CompactFourRolePositions`。
+镜头偏移看 `CameraOffset`。若有 `BranchCameras`，先确认当前分支的取值。只调镜头时保留 `IsNoise` 和四人紧凑站位开关 `CompactFourRolePositions`。
 
 ## 选用现有素材
 
@@ -41,4 +41,4 @@ description: 制作或修改《人格解体》的战斗房时使用。改战场�
 
 换背景看目标分支和站位。只改镜头不检查敌人 AI。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

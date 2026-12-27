@@ -24,7 +24,8 @@ description: 制作或修改《人格解体》的我方与敌方战技时使用�
 
 - `Id`　表内编号。
 - `TargetSelectDatas`　目标。
-- `BattleSkillIconReference` / `MonsterSkillIconReference`　两类图标。
+- 敌方战技先读 `MonsterSkillIconReference`。
+- 我方战技启用 `UseCustomIcon` 后才读 `BattleSkillIconReference`。例如本体 `Game/BattleSkill/10.txt` 的开关关闭。只改自定义图片键不会改变显示。
 - `IsMonster`　敌方战技标记。保留文件现有的阵营设置。
 - `SkillType`　战技类型。
 - `ActionType`　行动类型。选择执行战技时使用的行动类别。
@@ -46,6 +47,6 @@ description: 制作或修改《人格解体》的我方与敌方战技时使用�
 
 涉及其他文件时，按改动选择[人物战斗配置](../character-battle-design/SKILL.md)、[状态效果](../buff-design/SKILL.md)。
 
-改一招只查对应表与持有者。不要按同编号同步另一张表。
+换图标时核对使用方、开关和图片键。改一招只查对应表与持有者。不要按同编号同步另一张表。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

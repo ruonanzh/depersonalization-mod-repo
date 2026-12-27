@@ -37,6 +37,6 @@ description: 制作或修改《人格解体》的贴图动画配置时使用。�
 
 涉及其他文件时，按改动选择[资源登记](../registry-design/SKILL.md)、[场景模板](../scene-template-design/SKILL.md)。
 
-调整顺序只核对对应帧和播放结果。不引入新的图片规则。
+改帧序时核对播放结果。改 `SortOrder` 时核对同层物件的遮挡。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

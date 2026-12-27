@@ -31,4 +31,4 @@ description: 制作或修改《人格解体》的说话人时使用。配置角�
 
 核对改动的参数及使用者。改试听文字不要求合成音频。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

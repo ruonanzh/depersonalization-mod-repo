@@ -13,14 +13,14 @@ description: 制作或修改《人格解体》的试玩起点时使用。更换�
 
 ## 查同类写法
 
-未确认可用的本体样例。先用 `inspect_game_data` 查关联模块，例如 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`。模块目录只能帮助定位。字段写法以当前工程或参考工程中的同类文件为准。
+用 `inspect_game_data({"action":"samples","query":"YUANHANGZHIGUO2"})` 找 MDJX 的 `ModuleForm.txt`。从模块目录向上两级回到 `Config/`。读 `TestConfig.txt`。
 
 ## 重点字段
 
 试玩队伍是副本，试玩起点不改变正式开局。
 
 - `Data.value.BornRoom.RoomKey`　房间。
-- `Branch`　分支。
+- `Data.value.BornRoom.Branch`　试玩分支。
 - `Charators`　试玩人物副本。
 
 ## 选用现有素材
@@ -32,10 +32,10 @@ description: 制作或修改《人格解体》的试玩起点时使用。更换�
 
 ## 写入与检查
 
-只改 `TestConfig`，不动正式开局和角色原件。
+只改 `TestConfig.txt`。核对试玩队伍的第一名人物。保留正式开局和人物原件。
 
 涉及其他文件时，按改动选择[模块入口与结局](../module-design/SKILL.md)、[探索房](../room-design/SKILL.md)、[人物与敌人](../character-design/SKILL.md)。
 
 核对起点和分支存在，确认未写正式角色和开局配置。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

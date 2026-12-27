@@ -17,6 +17,53 @@ const { checkEs3File, projectTree, validateProject, configDir } = await jiti.imp
 const { loadPinyinTable, toPinYin } = await jiti.import("../.pi/lib/pinyin.ts");
 const current = "27439983";
 
+test("ChatParam accepts quoted prose and legacy delimiters without hiding malformed strings", () => {
+  const path = configDir + "/Game/ChatParam/test.txt";
+  for (const dir of [undefined, resolve("missing/HotfixBaseline/pc")]) {
+    for (const source of ['{"Data":{"value":{"Instruction0":"请回答“好的”。"}}}', '{“Data”:{“value”:{}}}'])
+      assert.deepEqual(checkEs3File(path, source, dir).errors, []);
+    assert.match(checkEs3File(path, '{"Data":{"value":{"Instruction0":"没写完', dir).errors.join(" "), /ES3 string/);
+    assert.equal(checkEs3File(path, '{"Data":{"value":{"Instruction0":"没写完“', dir).partial, true);
+  }
+});
+
+test("required ES3 roots are checked at both entry points without requiring optional fields", async t => {
+  const parent = mkdtempSync(join(tmpdir(), "dp-es3-roots-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const files = [
+    ["Game/Achievement/1.txt", "Data"],
+    ["Game/RelationSkill/1.txt", "Data"],
+    ["TestConfig.txt", "Data"],
+    ["Voice/Chinese/AISpeaker/Record.txt", "Data"],
+    ["Voice/Chinese/AISpeaker/Example/Record.txt", "Data"],
+    ["Voice/Chinese/Config/All.txt", "VoiceDubbingForm"],
+    ["InternalConfigure.txt", "ResourceReferenceConfigure"],
+  ];
+  for (const [file] of files) {
+    const target = join(parent, "Project_Depersonal", configDir, file);
+    mkdirSync(resolve(target, ".."), { recursive: true });
+    writeFileSync(target, "{}");
+  }
+  const report = await validateProject(parent, await projectTree(parent));
+  for (const [file, key] of files) {
+    const path = configDir + "/" + file;
+    const array = key === "VoiceDubbingForm";
+    const wrap = value => JSON.stringify({ [key]: { value } });
+    for (const text of ["{}", wrap(null), wrap(array ? {} : [])])
+      assert.ok(checkEs3File(path, text).errors.some(e => e.includes(key)), path);
+    assert.deepEqual(checkEs3File(path, wrap(array ? [] : {})).errors, [], path);
+    assert.ok(report.errors.some(e => e.includes(path) && e.includes(key)), path);
+  }
+  assert.deepEqual(checkEs3File(configDir + "/Voice/Chinese/Notes/Record.txt", "{}").errors, []);
+
+  // Test-party copies do not register gameplay references in the published module.
+  const action = { __type: "GamePlayEvent.Drop.AddItemOption", Id: 910001 };
+  writeFileSync(join(parent, "Project_Depersonal", configDir, "TestConfig.txt"),
+    JSON.stringify({ Data: { value: { Charators: [{ BattleClueOption: action }] } } }));
+  const updated = await validateProject(parent, await projectTree(parent));
+  assert.equal(updated.references.length, 0);
+});
+
 test("project type migration preserves base checks and isolates legacy and unknown builds", () => {
   const issue = (tag, build = current) => slotElementIssue({ __type: tag }, { field: "Opts", base: "BaseOption" }, "test", build);
   const type = "GamePlayEvent.Drop.AddItemToEachPlayerOption";

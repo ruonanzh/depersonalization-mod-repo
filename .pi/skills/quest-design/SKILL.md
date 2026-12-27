@@ -36,15 +36,13 @@ description: 制作任务链或线索，查看任务推进路线，或在模组�
 
 改进度核对接取、推进和目标节点。只改提示时看本地化和显示。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写任务和线索
 
 在 `GameModules/<模块目录>/ModuleForm.txt` 的 `ModuleRecord.value` 新增或修改任务链、节点、引导和章节线索。按 `ChainKey`、`NodeKey` 和线索键定位。核对各 `Room/*.txt` 中的接取、推进、奖励或线索动作。改本地触发条件时，按所属房间 SKILL 处理。保留共享模块文件中的商店和结局。
 
 **按需求找样例。** 按接取、跨房推进、完成或线索判断选择参考。跨房任务先在表单找多节点任务链与 `TargetNodeKeys`，再用 `ChainKey` 追到不同房间的实际更新动作。只做线索时查 `ChaptClueConfigs` 和同一线索键的发放或判断。需要引导时再查 `GuideRooms`。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作任务与线索编辑页
 

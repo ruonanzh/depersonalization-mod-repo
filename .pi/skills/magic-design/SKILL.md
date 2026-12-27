@@ -20,6 +20,7 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 显示、施放限制、选取目标、消耗、检定和实际效果依次区分。说明文本不能替代技能行为。
 
 - `ShowCheckList`　显示条件。
+- `CheckList`　施放限制。技能可见时仍可能无法施放。
 - `TargetSelectDatas`　目标。
 - `Costs`　消耗。
 - `NeedDice`　是否检定。
@@ -46,7 +47,7 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 
 改消耗只查生效分支和对应资源。涉及检定才看成败两路。技能是否命中需实战。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 编写法术
 
@@ -59,8 +60,6 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 **查嵌套字段。** 调用 `inspect_game_data({"action":"search","table":"Magic","id":"1","field":"Duration"})` 查枯萎术中所有同名字段。按 `Path` 区分 `CustomDamage`、`DiffSuccessOptions`、`GreatSuccessOptions` 和其他配置。数组下标从 0 开始。修改前核对目标分支和所在对象。只改目标分支中的字段。
 
 **按需求找样例。** 按目标、施法代价、检定和实际效果筛记录。用 `TargetSelectDatas` 区分目标选择方式，用 `Costs`、`CostRound` 对照代价，从 `MagicEffectList` 核对实际效果类型，再追到引用的状态或技能记录。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 制作法术编辑页
 

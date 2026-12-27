@@ -27,7 +27,7 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 按 `BranchId` 查 `BranchSceneKey`。改灯先用 `preview_mod_room` 看当前分支。灯属于模板时，按场景模板技能核对共用范围和自动切换列表。改后再看同一分支。
 
-`RoleConfigId` 指向人物。先查实例的 `OverrideModelName` 和 `ModelRes`。改出口时对照 `SelfKey` 和 `TargetKey`。再查 `IsBornNode` 与 `NodeName`。改互动时核对 `OriginDir`、`Distance` 和实际站位。连续触发时再看 `IsContinued` 与 `TriggerInterval`。默认战场看 `DefaultBattleScene`。
+`RoleConfigId` 指向人物。实例优先用 `ModelRes.Key`。键为空时，查 `OverrideModelName`。两者都为空时，再查人物的默认外观。改出口时对照 `SelfKey` 和 `TargetKey`。再查 `IsBornNode` 与 `NodeName`。改互动时核对 `OriginDir`、`Distance` 和实际站位。连续触发时再看 `IsContinued` 与 `TriggerInterval`。改默认战场时，按[战斗遭遇](../battle-design/SKILL.md)核对战场覆盖条件。
 
 ## 选用现有素材
 
@@ -40,13 +40,13 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 ## 写入与检查
 
-改位置只动房间实例。改角色定义转人物，改共享灯光转场景模板。
+改位置只动房间实例。调整快速旅行时，核对模块的 `IsTransferMapOn` 和房间的 `IsActiveTransferMap`。改角色定义转人物，改共享灯光转场景模板。
 
 涉及其他文件时，按改动选择[场景模板](../scene-template-design/SKILL.md)、[人物与敌人](../character-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)、[区域地图与大地图](../map-design/SKILL.md)、[传送地图](../transfer-map-design/SKILL.md)。
 
 改位置只看目标实例和绑定互动。改门才核对目的房及出口。试走和禁行效果留给试玩。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 ## 1. 确定玩家动线
 
@@ -71,8 +71,6 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改这一间探索房。`Room.value` 内的 `ExploreRoomConfig` 定义房间配置，`Design.value` 存放房间对象及其组件。在对象的 `EventData` 中写互动、对白、条件和动作。只改本房使用的布景时，先核对 `Game/SceneTemplate/<模板>.txt` 的使用范围。新增房间时，按 `module-design` 在关联 `ModuleForm.txt` 登记，再核对首房、入口和出口。
 
 **按需求找样例。** 先用 `ExploreRoomConfig` 筛探索房。做交谈时找 `DialogOption`，做接战时找 `EnterFightOption`，做出入口时找 `EnterRoomOption`。同时读动作所在互动的触发条件及后续分支。需要整间无战斗的房间时，核对房间和要复用的互动分支里是否有接战动作。原版教程里 `JIAOSEHUDONG.txt` 有对白且无接战动作，`ZHANDOU.txt` 有接战动作。
-
-直接编辑 ES3 `.txt` 后，按 [mod-creator 的「单文件校验」](../mod-creator/SKILL.md#单文件校验)逐个检查改动。新文件可先检查候选稿。交付前对当前工程运行 `validate_mod`，核对新增记录和跨文件引用。
 
 ## 5. 验收并展示
 

@@ -17,9 +17,9 @@ description: 制作或修改《人格解体》的文字幕间时使用。调整�
 
 ## 重点字段
 
-保留已有根键和编号格式。对照同文件两个根的数据，先查清哪段生效，不盲目同步。
+常规幕间入口从 `Data.value` 读取。原版 `YUYESHANWU.txt` 同时保留两个根。改常规入口时保留 `TextModule.value`，不要同步改写。只有其他根时，先核对实际加载入口。
 
-- `TextModule.value` 或 `Data.value`　记录。
+- `Data.value`　常规入口读取的记录。
 - `ModuleKey`　标识。
 - `Config.All[]`　段落。
 - `InterludeOptions`　选项。
@@ -43,4 +43,4 @@ description: 制作或修改《人格解体》的文字幕间时使用。调整�
 
 改选项核对目标段落和前导零。改旁白只回读目标文本。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

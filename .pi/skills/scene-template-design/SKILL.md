@@ -7,7 +7,7 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 
 场景模板保存可供多个房间或分支引用的场景对象。文件通常位于 `Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/<文件名>.txt`。遇到已有的 `_txt` 后缀时保留原路径。
 
-只问用途或影响范围时，查完资料就回答。需要制作时，按 [mod-creator](../mod-creator/SKILL.md) 核对工作区和绑定的 模组。只写当前 模组，游戏本体、MDJX 和参考工程只读。
+只问用途或影响范围时，查完资料就回答。需要制作时，按 [mod-creator](../mod-creator/SKILL.md) 核对工作区和绑定的模组。只写当前模组，游戏本体、MDJX 和参考工程只读。
 
 改战斗房自身的灯光时，读[战斗房](../battle-room-design/SKILL.md)。需要登记新素材时，读[资源登记](../registry-design/SKILL.md)。
 
@@ -16,17 +16,17 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 玩家说「地图」时，先从当前文件、房间名和预览确认目标。已有明确选择就沿用。只有无法判断目标或共享范围会改变结果时，才向玩家确认。
 
 - **从房间进入。** 在 `GameModules/<模块>/Room/<房间>.txt` 读 `Room.value.ArtBranchConfig`。按 `BranchId` 找分支。该行的 `BranchSceneKey` 为空时，核对第一行的模板键。不要把分支编号当列表下标。
-- **从模板进入。** 用 `Data.value.TemplateName` 对照实际生效的模板键。查当前 模组 中哪些房间和分支使用它，包含沿用第一行的分支。文件名、`TemplateId` 和显示名称都不能单独证明引用关系。
+- **从模板进入。** 用生效的 `BranchSceneKey` 查 `Game/SceneTemplate/<键>.txt`。区分当前模组、游戏本体和 MDJX 的同名文件。再核对 `Data.value.TemplateName`。查当前模组中哪些房间和分支使用它，包含沿用第一行的分支。文件名、`TemplateId` 和显示名称都不能单独证明引用关系。
 - **按对象归属写入。** 在 `SceneTemplate.value` 下找到的对象改模板。只存在于房间 `Art`、`Light`、`PathFind` 或 `Design` 的对象，转 [room-design](../room-design/SKILL.md)。人物实例、门、互动和事件留在所属房间。没有模板引用时不要凭空创建一份。
-- **区分共用和独立修改。** 需要所有使用者一起变化时，改当前 模组 的共享模板。只改一间或一个分支且模板共用时，先创建独立副本。只引用了游戏本体或 MDJX 的模板时，也先复制到当前 模组。若只改房间内的实例，无需复制模板。
+- **区分共用和独立修改。** 需要所有使用者一起变化时，改当前模组的共享模板。只改一间或一个分支且模板共用时，先创建独立副本。只引用了游戏本体或 MDJX 的模板时，也先复制到当前模组。若只改房间内的实例，无需复制模板。
 
 ## 先找能复用的资源
 
-场景需要新素材时，先在游戏里找用途、尺寸和画风相近的资源。没有完全符合要求的，就选一个兼容且最合适的先用。优先选择本体已有的资源。不要为临时素材停下来让玩家选图，也不主动发起生成。玩家之后会在 编辑器 里指出要换的对象。
+场景需要新素材时，先在游戏里找用途、尺寸和画风相近的资源。没有完全符合要求的，就选一个兼容且最合适的先用。优先选择本体已有的资源。不要为临时素材停下来让玩家选图，也不主动发起生成。玩家之后会在编辑器里指出要换的对象。
 
 找现成的房间、物件和贴图用 `find_game_asset`。看同类配置怎样写用 `inspect_game_data`。只改已定位的灯光数值时，直接读目标组件，不必重新搜素材。完整分类见 [mod-creator](../mod-creator/SKILL.md)。
 
-### 只找当前 模组 的模板
+### 只找当前模组的模板
 
 ```js
 find_game_asset({"kind":"mod","keywords":["TailorWorkroom"]})
@@ -40,7 +40,7 @@ find_game_asset({"kind":"mod","keywords":["TailorWorkroom"]})
 find_game_asset({"kind":"room","keywords":["flower_shelf_1"]})
 ```
 
-关键词默认查绑定的 模组、游戏本体和 MDJX 快照。按来源、命中物件和分支选候选。需要打开原版房间详情时，用该次结果的 `roomId`，不要再传关键词。
+关键词默认查绑定的模组、游戏本体和 MDJX 快照。按来源、命中物件和分支选候选。需要打开原版房间详情时，用该次结果的 `roomId`，不要再传关键词。
 
 房间详情需要本机游戏。若快照里的房间在本机无法定位，先核对游戏路径和 DLC。需要按本机内容重新选房时，再查一次。
 
@@ -54,9 +54,9 @@ find_game_asset({"kind":"room","keywords":["flower_shelf_1"]})
 find_game_asset({"kind":"image","keywords":["flower_shelf_1"]})
 ```
 
-在 `assetMatches` 中核对来源、类型和完整键。本体花架贴图对应 `{"ReferenceType":1021,"Key":"flower_shelf_1"}`。确认当前 模组 没有同类型同键冲突后，在兼容字段中沿用返回的 `reference`，无需提取或重新登记本体图片。物件名、`_ES3Ref` 和 `spriteRef` 都不能直接充当图片键。
+在 `assetMatches` 中核对来源、类型和完整键。本体花架贴图对应 `{"ReferenceType":1021,"Key":"flower_shelf_1"}`。确认当前模组没有同类型同键冲突后，在兼容字段中沿用返回的 `reference`，无需提取或重新登记本体图片。物件名、`_ES3Ref` 和 `spriteRef` 都不能直接充当图片键。
 
-若只有 MDJX 提供目标资源，说明 DLC 依赖。未命中时换名称、近义词或用途查找。例如要做摆着线轴的木架，找不到专用图时可先用大小相近的花架。若没有任何可用引用，保留已有素材并说明缺口，不编造资源键。玩家后续从 编辑器 要求生成或加工时转 [room-art-design](../room-art-design/SKILL.md)。修改后用 `preview_mod_room` 查看当前 模组 的房间。
+若只有 MDJX 提供目标资源，说明 DLC 依赖。未命中时换名称、近义词或用途查找。例如要做摆着线轴的木架，找不到专用图时可先用大小相近的花架。若没有任何可用引用，保留已有素材并说明缺口，不编造资源键。玩家后续从编辑器要求生成或加工时转 [room-art-design](../room-art-design/SKILL.md)。修改后用 `preview_mod_room` 查看当前模组的房间。
 
 ## 从游戏数据找一个同类例子
 
@@ -86,7 +86,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 
 从命中的渲染组件向上找到所属物件，对照它的父级、位置、排序和锚点。挑用途相近的一件，借用字段组合。新物件使用自己的引用编号。
 
-查房间样例可用 `inspect_game_data` 的 `samples` 找模块，再读同目录下的目标房间。`samples` 只筛模块路径，要区分本体、DLC 和本地 模组。
+查房间样例可用 `inspect_game_data` 的 `samples` 找模块，再读同目录下的目标房间。`samples` 只筛模块路径，要区分本体、DLC 和本地模组。
 
 本体目录不可用时，先按 [setup-workspace](../setup-workspace/SKILL.md) 核对路径。也可对照仓库里的 [旧裁缝铺模板](../../../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/TailorWorkroom.txt)。找不到同类数据时说明缺口。只有运行时覆盖、加载顺序等问题仍无法解释时，才按 [game-inspector](../game-inspector/SKILL.md) 查相关 C# 方法。
 
@@ -94,14 +94,14 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 
 ### 模板资料和对象树
 
-- `Data.value.TemplateName` 是房间查找模板用的名称。`SceneTemName` 是显示文字，可能为空。只改显示文字时，沿用已有本地化规则，保留模板键和 `TemplateId`。
+- `Data.value.TemplateName` 保存模板内部名称。加载时还要按分支键查找文件。`SceneTemName` 是显示文字，可能为空。只改显示文字时，沿用已有本地化规则，保留模板键和 `TemplateId`。
 - `SceneTemplate.value` 是根物件。沿 `children` 找子物件，在 `components` 中按 `__type` 找组件。用父级、对象名和 `_ES3Ref` 区分同名物件。对象名仅用于辅助定位。
-- `active` 是物件自身开关。还要看父级和自动切换列表。编辑器 的试灯开关只改变预览，不写进 ES3。
+- `active` 是物件自身开关。还要看父级和自动切换列表。编辑器的试灯开关只改变预览，不写进 ES3。
 - `_ES3Ref`、`transformID`、`goID` 和 `Transform.parent` 各有指向。原样保留长整数及其原始写法。不要用普通浮点数重写整份文件。复制子树时分配新标识，更新内部引用，保留仍指向外部对象的引用。
 
 ### 家具、贴图、阴影和遮挡
 
-- `Transform.localPosition` 相对父级。移动整组时改父物件，移动其中一件时只改它自己。换父级时核对画面位置。`localScale.x` 和 `localScale.y` 分别影响宽高。
+- `Transform.localPosition` 相对父级。移动整组时改父物件，移动其中一件时只改它自己。换父级时核对画面位置。`localScale.x` 和 `localScale.y` 分别影响宽高。切换绘制模式时，编辑器可能重置缩放。切换后再核对大小。
 - 查看目标物件已有的贴图组件。使用 `CustomSpriteRenderEditor` 时检查 `Config.SpriteTexture` 的资源类型与键。场景贴图常用类型 `1021`。只换一件时登记新资源并只改该引用。生成或加工图片转 [room-art-design](../room-art-design/SKILL.md)。
 - `sortingLayerName` 决定层级。`BG` 用于背景，`Front` 用于前景。普通家具需要随人物位置改变遮挡时，先对照 `Chara`、`sortingOrder = 0` 的样例。遮挡交界看物件底部或已有的 `IsCustomPivot` 与 `SpritePivot`。不要通过挪动家具修正锚点。
 - 改层级时按现有映射同步已有的 `sortingLayerID` 和配套的 `Config.SortName`。改顺序时同步已有的 `Config.SortOrder`。材质颜色、透明度和光照分别处理。
@@ -113,7 +113,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 
 - `LightRoot` 常包含灯组和备用光。先按 `MapRoomLightRoot.DefaultLight` 的引用找备用光，找不到时再看直接子物件 `DefaultGlobalLight`。备用光可以默认停用。已有自定义全局光生效时，不要把两盏全局光都打开。
 - `PostProcessAutoAdjust.Lists` 控制一组对象。名单里的父物件重新启用时，子灯和遮罩也可能一起出现。只关一盏灯时，不要把整个父组从列表移走。
-- `m_LightType` 决定使用哪些字段。`4` 是全局光，`3` 是点光，`2` 是贴图灯，`1` 是多边形灯。点光看 `m_PointLightOuterRadius` 等内外半径和角度，贴图灯看现有贴图引用，多边形灯看 `m_ShapePath` 和边缘衰减。不要用一种灯的字段替代另一种。
+- `m_LightType` 决定使用哪些字段。`0` 是参数化灯，`4` 是全局光，`3` 是点光，`2` 是贴图灯，`1` 是多边形灯。点光看 `m_PointLightOuterRadius` 等内外半径和角度，贴图灯看现有贴图引用，多边形灯看 `m_ShapePath` 和边缘衰减。不要用一种灯的字段替代另一种。
 - `m_Color` 控制颜色，`m_Intensity` 控制亮度，`m_ApplyToSortingLayers` 决定照亮哪些层。若同物件已有 `CustomLight2D.Config`，按现有字段同步 `LightColor`、`LightIntensity` 等对应值。正式预览优先读取已有的配套亮度。只改 `m_Intensity` 时画面可能不变。没有配套组件时不要补造。
 - 新建模板沿用现有创建流程的备用全局光。已有无灯模板不自动补灯。预览用的开关、测试光和混合实验参数都不写进文件。
 
@@ -125,15 +125,15 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 
 ## 新建、复制或局部修改
 
-**新建独立场景。** 选择结构相近的模板作为起点，保留所需的根物件、变换和原生类型。给副本使用当前 模组 内可区分的模板名。已有 `RTESceneTemplateConfig.Data.TemplateName` 时同步修改。将目标分支的 `BranchSceneKey` 指向副本。首行换模板时，原先沿用首行的其他分支需要继续使用原模板。
+**新建独立场景。** 选择结构相近的模板作为起点，保留所需的根物件、变换和原生类型。给副本选择未占用的模板键。按键命名 `<键>.txt`，并把 `Data.value.TemplateName` 设为同一键。已有 `RTESceneTemplateConfig.Data.TemplateName` 时同步修改。将目标分支的 `BranchSceneKey` 指向副本。首行换模板时，原先沿用首行的其他分支需要继续使用原模板。
 
-**只改一个分支。** 场景 编辑器 的「复制并切换当前分支」可以完成分离。这是 编辑器 操作。直接处理 ES3 时也要核对复制后的名称和引用范围。其他房间仍用原模板。已有独立副本就直接修改。
+**只改一个分支。** 场景编辑器的「复制并切换当前分支」可以完成分离。这是编辑器操作。直接处理 ES3 时也要核对复制后的名称和引用范围。其他房间仍用原模板。已有独立副本就直接修改。
 
 **只修改一处。** 用完整父子路径、对象引用和组件类型定位。按目标字段局部写入。保留其他组件、未知字段、转义和原有编号。`edit_mod_room` 操作房间文件，不能假定它会写入外部模板。
 
 ### 示例　「去掉地图的灯光」
 
-以当前 模组 的旧裁缝铺为例。先核对 `TailorShop` 分支 0 指向 `TailorWorkroom`。保存修改前的画面供对照。同一路径的预览可能被下一次覆盖。
+以当前模组的旧裁缝铺为例。先核对 `TailorShop` 分支 0 指向 `TailorWorkroom`。保存修改前的画面供对照。同一路径的预览可能被下一次覆盖。
 
 ```js
 preview_mod_room({"modDir":"your_mods/OldTailorShop","moduleKey":"OldTailorShop","roomKey":"TailorShop","branchId":0})
@@ -162,7 +162,7 @@ check_es3_file({"modDir":"your_mods/OldTailorShop","file":"Game/SceneTemplate/Ta
 validate_mod({"modDir":"your_mods/OldTailorShop"})
 ```
 
-若使用了值得替换的素材，在 Mod Page 总结里列出位置、当前素材和建议，并链接到对应的场景模板 编辑器。没有建议就省略这一栏。
+若使用了值得替换的素材，在 Mod Page 总结里列出位置、当前素材和建议，并链接到对应的场景模板编辑器。没有建议就省略这一栏。
 
 例如「裁缝铺窗边的置物架暂用花架。想更贴近裁缝铺时，可以在场景模板里选中它，换成摆满线轴的木架。」
 

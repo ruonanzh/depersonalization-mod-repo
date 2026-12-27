@@ -38,7 +38,7 @@ description: 配置 NPC、怪物或首领的角色类型、战斗属性，调整
 
 换招只核对角色、表和技能编号。改 AI 才对照触发条件与可选目标，实际行动在战斗中验证。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。
 
 从人物卡或遭遇的敌人 ID 找到工程里的 `Game/Charator/<角色ID>.txt`，核对 `Data.value.CharacterId` 和角色名。同一条记录的修改会影响所有引用它的场景。只查看时不改工程。房间里的敌人安排和战斗结果按 [战斗遭遇](../battle-design/SKILL.md) 处理。
 

@@ -5,7 +5,7 @@ import { runtimeHierarchy } from "./runtime-hierarchy";
 import { readerBuild, type ReaderBuild } from "./game-build";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
-import { fieldText, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
+import { fieldText, parseCompatibleEs3, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
 import { eventActionFields, eventActionRoots } from "./native-element-types";
 import { loadEndingLocalization, type EndingLocalization } from "./ending-localization";
 import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type CharacterReference, type MonsterSkillReference, type PartnerEnding, type TableReference } from "./native-references";
@@ -170,6 +170,15 @@ function payload(es3: Es3Object, key: string): Es3Object | undefined {
   return object(object(es3[key])?.value);
 }
 
+// Project records outside the game tables and room directories.
+function projectRecordKey(path: string) {
+  if (path === resourceRegistry) return "ResourceReferenceConfigure";
+  if (path === configDir + "/TestConfig.txt") return "Data";
+  const file = path.slice(configDir.length + 1);
+  if (/^Voice\/[^/]+\/AISpeaker\/(?:[^/]+\/)?Record\.txt$/.test(file)) return "Data";
+  if (/^Voice\/[^/]+\/Config\/All\.txt$/.test(file)) return "VoiceDubbingForm";
+}
+
 // The parsed document plus a reader of the original text of any property or
 // array item. Reference fields that the game reads as an Int32 are checked on
 // that text, never on the parsed JavaScript value.
@@ -180,12 +189,24 @@ function parseFileEs3(text: string, path: string, report: FileFindings, build: R
     const result = readEs3Int32(text.slice(start, end));
     if (!result.ok) report.errors.push(int32TokenError(path + ": ResourceMap[" + key + "]", result));
   };
-  const es3 = parseEs3(text, message => { stringError = message; }, undefined, properties, build === "27439983",
-    path === resourceRegistry ? checkResourceKey : undefined);
+  const onError = (message: string) => { stringError = message; };
+  // Shipped ChatParam prose contains literal curly quotes inside ASCII strings.
+  const es3 = path.startsWith(configDir + "/Game/ChatParam/")
+    ? parseCompatibleEs3(text, onError, undefined, properties)
+    : parseEs3(text, onError, undefined, properties, build === "27439983",
+        path === resourceRegistry ? checkResourceKey : undefined);
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
   } else if (!es3) {
     unchecked(report, `Could not inspect the ES3 keys in ${path}.`);
+  } else {
+    const key = projectRecordKey(path);
+    if (key === "VoiceDubbingForm") {
+      if (!Array.isArray(object(es3[key])?.value))
+        report.errors.push(path + ": missing required ES3 load key VoiceDubbingForm or its value array.");
+    } else if (key && !payload(es3, key)) {
+      report.errors.push(path + ": missing required ES3 load key " + key + " or its value object.");
+    }
   }
   return { es3, raw: fieldText(text, properties) };
 }
@@ -821,6 +842,9 @@ export async function validateProject(
             itemIcons.push({ file: entry.path, key: icon.Key });
           }
         }
+      } else if (projectRecordKey(entry.path)) {
+        // Check the envelope without treating test-party copies as module references.
+        await readEs3(root, entry.path, report, build);
       }
       continue;
     }

@@ -31,10 +31,10 @@ description: 制作或修改《人格解体》的成就条件时使用。设置�
 
 ## 写入与检查
 
-先找同类触发条件，区分 `Achievement` 与原版 `GameAchievement` 展示表。
+先核对 `AchievementId` 和 `Config`。单文件检查通过不能证明成就已解锁。先找同类触发条件，区分 `Achievement` 与原版 `GameAchievement` 展示表。
 
 涉及其他文件时，按改动选择[模块入口与结局](../module-design/SKILL.md)、[任务与线索](../quest-design/SKILL.md)。
 
 核对编号与所改条件。只有实际触发后才报告已解锁。
 
-直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+按 [mod-creator](../mod-creator/SKILL.md#单文件校验) 用 `check_es3_file` 检查改动的文件。交付前统一运行一次 `validate_mod`。

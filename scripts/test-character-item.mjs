@@ -459,10 +459,11 @@ test("project panorama follows editor light switches, sorting layers and texture
   const tree={name:"shop",components:[tr,toggle],children:[
     {name:"floor",components:[tr,{__type:"UnityEngine.SpriteRenderer"},{Config:{SpriteTexture:ref("floor")}}]},
     {name:"LightRoot",components:[tr],children:[{name:"Global",components:[tr,global]},group]}]};
-  async function center() {
+  async function center(expectedLocal = 1) {
     write(template,{Data:{value:{TemplateName:"shop"}},SceneTemplate:{value:tree}});
     const original=readFileSync(template);
     const result=await renderProjectRoom({root,assets,moduleKey:"M",roomKey:"R",branchId:0});
+    assert.deepEqual(result.lightCounts, {room:{global:0,local:0},sceneTemplate:{global:1,local:expectedLocal}});
     assert.deepEqual(readFileSync(template),original);
     assert.deepEqual(result.missing,[]);
     const {readRgbaPng}=await import("../.pi/lib/mod-asset-image.ts");
@@ -472,13 +473,15 @@ test("project panorama follows editor light switches, sorting layers and texture
   }
   assert.deepEqual(await center(),[100,50,50]);
   toggle.Lists=[];
-  assert.deepEqual(await center(),[50,50,50]);
+  assert.deepEqual(await center(0),[50,50,50]);
   group.active=true;
   local.m_ApplyToSortingLayers=[1679819639];
   assert.deepEqual(await center(),[50,50,50]);
   local.m_ApplyToSortingLayers=[0];
   local.m_LightType=2;
   assert.deepEqual(await center(),[90,50,50]);
+  local.m_Intensity=0;
+  assert.deepEqual(await center(0),[50,50,50]);
 });
 
 test("a finished room renders its own registered sprite and refreshes the panorama after an edit", async t => {
@@ -509,6 +512,7 @@ test("a finished room renders its own registered sprite and refreshes the panora
     const r = await renderProjectRoom(params);
     assert.deepEqual(r.missing, []);
     assert.ok(r.rendered > 0);
+    assert.deepEqual(r.lightCounts, {room:{global:0,local:0},sceneTemplate:{global:0,local:0}});
     const png = readFileSync(r.image);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 860]);
     return png;

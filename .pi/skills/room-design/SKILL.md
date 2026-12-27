@@ -35,7 +35,7 @@ edit_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGU
 - `RoomKey`　房间标识。其他房间通过这个名字找到这里。
 - `IsActiveTransferMap`　允许从这里快速旅行。先在模组总览开启快速旅行。勾选后，玩家默认可以从这里用地图离开。取消勾选后，通常要走门或出口。剧情可以改变这项设置。
 
-调整探索房的灯光时，同时检查房间 `Design` 和当前分支引用的场景模板。两处都可能包含灯光。
+调整灯光前后，用 `preview_mod_room` 预览同一分支。核对 `lightCounts` 中房间（`room`）和场景模板（`sceneTemplate`）各自生效的全局光（`global`）和局部灯（`local`）。玩家要求去掉全部光斑时，两处的局部灯都要检查。修改共用模板前，先查哪些房间也使用它。若会影响其他房间，先向玩家说明并确认范围。仍有局部灯时，说明来源和保留原因。模板无法读取时，说明未核实。不要说只剩全局光。
 
 按 `BranchId` 查 `BranchSceneKey`。改灯先用 `preview_mod_room` 看当前分支。灯属于模板时，按场景模板技能核对共用范围和自动切换列表。改后再看同一分支。
 

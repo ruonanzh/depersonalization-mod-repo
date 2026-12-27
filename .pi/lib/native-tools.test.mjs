@@ -93,6 +93,37 @@ test("room preview requires the bound project and returns no image link for a mi
   assert.equal(existsSync(join(parent, ".preview")), false);
 });
 
+test("room preview reports active lights per source and distinguishes a missing template", async t => {
+  const f = fixture(t);
+  await call("set-game-dir", f, { path: f.gameDir });
+  const modDir = "your_mods/museum", parent = join(f.cwd, modDir);
+  const resources = join(parent, "Project_Depersonal/Assets/Resources");
+  const put = (file, data) => f.put(join(resources,"Config",file), JSON.stringify(data));
+  const file = "GameModules/M/Room/R.txt";
+  put("GameModules/M/ModuleForm.txt", {Module:{value:{ModuleKey:"M"}}});
+  put("InternalConfigure.txt", {ResourceReferenceConfigure:{value:{SceneTextureDatas:[
+    {Key:"floor",Path:"Resources/Texture/floor",Ext:".png"},
+  ]}}});
+  f.put(join(resources,"Texture/floor.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS14AAAAASUVORK5CYII=", "base64"));
+  const tr = {__type:"Transform",localPosition:{x:0,y:0,z:0}};
+  const lamp = type => ({__type:"UnityEngine.Rendering.Universal.Light2D,Unity",m_LightType:type,m_Intensity:1});
+  put(file,{Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"R",
+    ArtBranchConfig:[{BranchId:0,BranchSceneKey:"Gallery"}]}},
+    Design:{value:{name:"floor",components:[tr,{__type:"UnityEngine.SpriteRenderer",size:{x:1,y:1}},
+      {Config:{SpriteTexture:{Key:"floor",ReferenceType:1021}}},lamp(3)]}}});
+  const preview = await loadTool("preview-mod-room");
+  const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}]}};
+  const run = () => preview.execute("preview",{modDir,file,branchId:0},undefined,undefined,ctx);
+  const missing = await run();
+  assert.match(missing.content[0].text,/Active lights: room 0 global, 1 local\. Scene template unavailable\./);
+  assert.deepEqual(missing.structuredContent.lightCounts,{room:{global:0,local:1}});
+  put("Game/SceneTemplate/T.txt",{Data:{value:{TemplateName:"Gallery"}},
+    SceneTemplate:{value:{name:"Gallery",components:[tr,lamp(4)]}}});
+  const result = await run();
+  assert.match(result.content[0].text,/Active lights: room 0 global, 1 local\. Scene template 1 global, 0 local\./);
+  assert.deepEqual(result.structuredContent.lightCounts,{room:{global:0,local:1},sceneTemplate:{global:1,local:0}});
+});
+
 test("preview and edit return text-room background bytes with the matching source", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, { path: f.gameDir });
@@ -124,6 +155,7 @@ test("preview and edit return text-room background bytes with the matching sourc
   const byFile = input => preview.execute("preview", { modDir, branchId: 0, ...input }, undefined, undefined, ctx);
   for (const input of [{ file }, { ...params, file: "Project_Depersonal/Assets/Resources/Config/" + file }]) {
     const { structuredContent: result } = await byFile(input);
+    assert.equal(result.lightCounts, undefined);
     assert.equal(result.moduleKey, "医院");
     assert.equal(result.roomKey, "走廊");
     assert.equal(result.path, modDir + "/.preview/rooms/医院/走廊-0.png");

@@ -8,7 +8,9 @@ export const roomTargetFields = {
 };
 
 const backgroundReference = { type: Type.Integer(), key: Type.String() };
+const lightGroup = Type.Object({ global: Type.Integer(), local: Type.Integer() });
 export const typedPreviewFields = {
+  lightCounts: Type.Optional(Type.Object({ room: lightGroup, sceneTemplate: Type.Optional(lightGroup) })),
   previewKind: Type.Optional(Type.Union([Type.Literal("exploration-panorama"), Type.Literal("text-background"), Type.Literal("area-map")])),
   previewSource: Type.Optional(Type.Object({
     ...backgroundReference,

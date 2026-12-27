@@ -85,7 +85,7 @@ async function panel(
   number: number,
   terms: string[],
   panorama: boolean,
-  lighting: ReturnType<typeof roomLighting>,
+  lighting: ReturnType<typeof roomLighting> | undefined,
   edits?: PreviewEdits,
   oldLayers: SceneLayer[] = [],
 ) {
@@ -322,6 +322,7 @@ export async function buildRoomPreviews(
       source: relative(assets, choice.file),
       template: choice.sceneFile && relative(assets, choice.sceneFile),
       rendered: p?.rendered ?? 0,
+      lightCounts: layout.lighting?.lightCounts,
       matchedObjects: p?.hits ?? [],
       ...(detail ? { objects: p?.objects ?? [] } : { objectKeys: [...new Set(p?.objects.map(o => o.key))] }),
     });

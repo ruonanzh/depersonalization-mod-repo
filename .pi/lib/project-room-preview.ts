@@ -135,6 +135,7 @@ export async function previewRoom(
     missing: result.missing,
     inactiveNpcs: result.inactiveNpcs,
     rendered: result.rendered,
+    lightCounts: result.lightCounts,
     preview,
     roomStructure: result.roomStructure,
   };
@@ -150,7 +151,10 @@ export function previewMessage(result: Preview) {
     : background ? `PASS: ${background} preview saved.`
     : result.inactiveNpcs?.length ? "WARN: Room preview saved with inactive NPCs." : "PASS: Room preview saved.";
   const href = result.path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
+  const {room, sceneTemplate} = result.lightCounts ?? {};
   return boundedText([status, "![" + (background ?? "Room preview") + "](" + href + ")",
+    ...(room ? [`Active lights: room ${room.global} global, ${room.local} local. Scene template ` +
+      (sceneTemplate ? `${sceneTemplate.global} global, ${sceneTemplate.local} local.` : "unavailable.")] : []),
     ...(background && source ? [`Room type: ${kind}. Preview source: ${JSON.stringify(source.key)}.`] : []),
     ...(result.inactiveNpcs ?? []).map(
     npc => `NPC ${npc.roleKey} at ${npc.node}: active: false at ${npc.inactiveNode}`), ...result.missing].join("\n"),
@@ -173,5 +177,5 @@ export async function previewAfterSave(cwd: string, entries: readonly unknown[],
     ...(result.outlined ? ["NOTE: Green outlines show added objects or move destinations. Red outlines show removed objects or move origins. The linked panorama has no outlines."] : []),
     ...(result.unseen ?? []).map(o => `NOTE: No visible outline for ${JSON.stringify(o.name)} (${o.ref}).`),
   ].join("\n"));
-  return {message, preview, path, missing, rendered, inactiveNpcs, roomStructure, previewKind, previewSource, backgroundAlternatives, mapPreview};
+  return {message, preview, path, missing, rendered, lightCounts: result.lightCounts, inactiveNpcs, roomStructure, previewKind, previewSource, backgroundAlternatives, mapPreview};
 }

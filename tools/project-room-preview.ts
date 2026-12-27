@@ -30,6 +30,7 @@ export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPrevie
     image?: string;
     editImage?: string;
     rendered?: number;
+    lightCounts?: {room: {global: number; local: number}; sceneTemplate?: {global: number; local: number}};
     roomStructure?: Structure;
   };
 
@@ -117,8 +118,11 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
       return data ? [[relative(root, file), data]] : [];
     }),
   );
+  const counts = result.rooms[0]?.lightCounts;
+  const templateData = sceneFile ? records[relative(root, sceneFile)]?.SceneTemplate as {value?: unknown} | undefined : undefined;
   return {
     previewKind,
+    lightCounts: counts && scene && !templateData?.value ? {room: counts.room} : counts,
     image: result.image,
     editImage: result.editImage,
     unseen: result.unseen,

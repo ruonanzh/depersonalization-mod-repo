@@ -5,6 +5,8 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 # 传送地图
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 设置上下级地图、镜头、入口和目的地。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`

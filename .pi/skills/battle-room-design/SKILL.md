@@ -5,6 +5,8 @@ description: 制作或修改《人格解体》的战斗房时使用。改战场�
 
 # 战斗房
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 改战场的镜头、背景、灯光与战场布置。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`

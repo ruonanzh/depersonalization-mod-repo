@@ -1,5 +1,5 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { recordedGame } from "../lib/native-runtime";
 import { Type } from "typebox";
@@ -16,6 +16,18 @@ import {
 } from "../lib/native-project";
 
 const invalidPath = "INVALID_ES3_PATH: Use a Config-relative ES3 path and a candidate path inside the bound mod.";
+
+function deliveryLinks(parent: string, configFile: string) {
+  const name = basename(configFile);
+  const href = [PROJECT_NAME, ...configFile.split("/")].map(encodeURIComponent).join("/");
+  const label = name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const markdown = name.replace(/[\[\]]/g, "\\$&");
+  return [
+    "Include this file in the Mod Page and your final reply if you changed it. Read mod-page before delivery.",
+    `Mod Page HTML: <a href="../${href}">${label}</a>`,
+    `Reply Markdown: [${markdown}](<your_mods/${encodeURIComponent(basename(parent))}/${href}>)`,
+  ].join("\n");
+}
 
 async function readBoundFile(parent: string, path: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -54,9 +66,11 @@ export default function (pi: ExtensionAPI) {
       if (source === undefined) throw new Error(invalidPath);
       const game = recordedGame(ctx.cwd);
       const report = checkEs3File(configFile, source, game.ok ? game.managedDir : undefined);
+      const ok = !report.errors.length && !report.partial;
+      const text = es3FileReportText(report);
       return {
-        content: [{ type: "text", text: es3FileReportText(report) }],
-        details: { ok: !report.errors.length && !report.partial, ...report },
+        content: [{ type: "text", text: ok && candidate === undefined ? text + "\n" + deliveryLinks(parent, configFile) : text }],
+        details: { ok, ...report },
       };
     },
   });

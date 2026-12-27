@@ -5,6 +5,8 @@ description: 新建探索房间、更换场景、摆放可互动物件或修改�
 
 # 布置探索房间
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 定位当前分支的 NPC、门、互动和场景引用。修改现有房间时也进入这里。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`

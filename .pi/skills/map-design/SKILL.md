@@ -5,6 +5,8 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 # 区域地图
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 新增地点或调整底图、点位和目标房间。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`

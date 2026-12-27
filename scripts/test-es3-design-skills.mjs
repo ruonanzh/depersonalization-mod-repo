@@ -84,6 +84,15 @@ test("ES3 guidance identifies active branches and usable sample sources", () => 
   }
 });
 
+test("room skills start with mod-creator and delivery includes both page and file links", () => {
+  for (const name of ["room", "scene-template", "battle-room", "text-room", "map", "transfer-map"]) {
+    assert.match(read(name + "-design"), /^# .+\n\n先读 \[mod-creator\]\(\.\.\/mod-creator\/SKILL\.md\)/m, name);
+  }
+  const creator = read("mod-creator");
+  assert.match(creator, /^description: .*先读本技能.*搜索或写入文件/m);
+  assert.match(creator, /## 5\. 交付[\s\S]*相对链接[\s\S]*最终回复中链接成品小结和每个改动的 ES3 文件/);
+});
+
 test("room lighting follows the active template and compares previews", () => {
   const room = read("room-design");
   assert.ok(room.includes("../scene-template-design/SKILL.md"));

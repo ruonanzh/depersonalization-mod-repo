@@ -5,6 +5,8 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 # 文字房
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 修改文字选项、旁白、对白和条件背景。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`

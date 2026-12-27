@@ -5,6 +5,8 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 
 # 制作和修改场景模板
 
+先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
 场景模板保存可供多个房间或分支引用的场景对象。文件通常位于 `Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/<文件名>.txt`。遇到已有的 `_txt` 后缀时保留原路径。
 
 只问用途或影响范围时，查完资料就回答。需要制作时，按 [mod-creator](../mod-creator/SKILL.md) 核对工作区和绑定的模组。只写当前模组，游戏本体、MDJX 和参考工程只读。

@@ -194,7 +194,17 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   assert.equal((await run({file: "InternalConfigure.txt"})).details.ok, true);
   const saved = await run();
   assert.equal(saved.details.ok, true);
-  assert.match(saved.content[0].text, /^PASS: Single-file ES3 checks passed\.$/);
+  const target = "Project_Depersonal/Assets/Resources/Config/" + file;
+  assert.match(saved.content[0].text, /^PASS: Single-file ES3 checks passed\.\n/);
+  assert.ok(saved.content[0].text.includes('<a href="../' + target + '">Garden.txt</a>'));
+  assert.ok(saved.content[0].text.includes("[Garden.txt](<" + modDir + "/" + target + ">)"));
+  assert.doesNotMatch(rejectedKey.content[0].text, /Mod Page HTML|Reply Markdown/);
+  f.put(join(parent, ".preview/valid.txt"), clean);
+  assert.equal((await run({ candidate: ".preview/valid.txt" })).content[0].text, "PASS: Single-file ES3 checks passed.");
+  const special = file.replace("NightGarden", "雨夜 & 100%");
+  f.put(join(parent, "Project_Depersonal/Assets/Resources/Config", special), clean);
+  const links = (await run({ file: special })).content[0].text;
+  assert.ok(links.includes(encodeURIComponent("雨夜 & 100%") + "/Room/Garden.txt"));
   const rejected = await run({ candidate, file: file.replace("Garden.txt", "NewRoom.txt") });
   assert.equal(rejected.details.ok, false);
   assert.match(rejected.content[0].text, /NewRoom\.txt: Design\.value\.children\[0\]\.components\[0\]\.parent\._ES3Ref = "PA_PARENT"/);
@@ -202,6 +212,7 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   assert.equal(readFileSync(join(parent, candidate), "utf8"), broken);
   const partial = await run({ file: file.replace("Garden.txt", "Other.txt") });
   assert.equal(partial.details.partial, true);
+  assert.doesNotMatch(partial.content[0].text, /Mod Page HTML|Reply Markdown/);
   assert.match(partial.content[0].text, /^PARTIAL: Some single-file ES3 checks could not run\./m);
   await assert.rejects(run({}, []), /MOD_DIRECTORY_REQUIRED/);
   await assert.rejects(run({ file: "../candidate.txt" }), /INVALID_ES3_PATH/);

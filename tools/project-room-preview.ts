@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
@@ -54,18 +55,48 @@ function records(directory: string) {
   return existsSync(directory) ? readdirSync(directory, { withFileTypes: true }) : [];
 }
 
-// The editor transliterates some filenames. Resolve the saved keys in the ES3 records.
-export async function findRecord(directory: string, section: "Room" | "Data", field: string, key: string) {
+function recordFiles(directory: string, key: string) {
   const files = records(directory).filter((f) => f.isFile() && /[._]txt$/i.test(f.name));
   files.sort((a, b) => Number(b.name === key + ".txt") - Number(a.name === key + ".txt"));
-  for (const entry of files) {
-    const file = join(directory, entry.name);
+  return files.map(entry => join(directory, entry.name));
+}
+
+// The editor transliterates some filenames. Resolve the saved keys in the ES3 records.
+export function findRecord(directory: string, section: "Room" | "Data", field: string, key: string) {
+  return findInFiles(recordFiles(directory, key), section, field, key);
+}
+
+async function findInFiles(files: string[], section: "Room" | "Data", field: string, key: string) {
+  for (const file of files) {
     const summaryOnly = statSync(file).size > maxDetailBytes;
     const value = summaryOnly
       ? recordValue(await readLargeRoomSection(file, section), section)
       : readRecord(file, section);
     if (value?.[field] === key) return { file, value, summaryOnly };
   }
+}
+
+export type TemplateHint = { key: string; file: string; stamp: string };
+
+export async function findSceneTemplate(roots: string[], key: string, hint?: TemplateHint) {
+  const files = roots.flatMap(root => recordFiles(join(root, "Game", "SceneTemplate"), key));
+  // As in roomIndex, check file metadata rather than parsing every ES3 document.
+  // Only earlier candidates can override the match. Always reread the match itself.
+  function stamp(file: string) {
+    const hash = createHash("sha256");
+    for (const path of files) {
+      if (path === file) break;
+      const { size, mtimeMs } = statSync(path);
+      hash.update(JSON.stringify([path, size, mtimeMs]));
+    }
+    return hash.digest("hex");
+  }
+  if (hint?.key === key && files.includes(hint.file) && stamp(hint.file) === hint.stamp) {
+    const match = await findInFiles([hint.file], "Data", "TemplateName", key);
+    if (match) return { ...match, hint };
+  }
+  const match = await findInFiles(files, "Data", "TemplateName", key);
+  if (match) return { ...match, hint: { key, file: match.file, stamp: stamp(match.file) } };
 }
 
 export async function findProjectRoom(root: string, moduleKey: string, roomKey: string) {

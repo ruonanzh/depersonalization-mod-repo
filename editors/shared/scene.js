@@ -1645,11 +1645,14 @@ function mountScene(el, room, view) {
     else fit();
   });
   resize.observe(canvas);
-  select.onchange = () => {
+  // The worker processes one room at a time. Drop superseded choices before queuing work.
+  let switching = loadBranch(!!view);
+  select.onchange = async () => {
     view = null;
-    loadBranch();
+    const request = ++version;
+    await switching;
+    if (alive(request)) switching = loadBranch();
   };
-  loadBranch(!!view);
   return () => {
     version++;
     shelf?.dispose();

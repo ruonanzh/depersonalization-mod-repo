@@ -1830,8 +1830,14 @@ try {
     await toggle.uncheck();
     await toggle.check();
     await f.locator(".switches summary").click();
-    await f.getByLabel("场景分支").selectOption("1");
-    await f.getByText(/找不到场景模板/).waitFor();
+    const readsBeforeSwitch = page.sceneReads;
+    const branch = f.getByLabel("场景分支");
+    await branch.selectOption("1");
+    await branch.selectOption("0");
+    await branch.selectOption("1");
+    await f.getByText(/找不到场景模板/).waitFor({timeout:10000});
+    assert.equal(await branch.inputValue(),"1");
+    assert.ok(page.sceneReads - readsBeforeSwitch <= 2,"only the latest queued branch should load");
     await f.getByLabel("场景分支").selectOption("0");
     await canvas.waitFor();
     await f.locator("#code").click();

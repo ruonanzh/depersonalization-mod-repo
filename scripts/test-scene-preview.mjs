@@ -1,4 +1,6 @@
 import test from "node:test";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import {
   readFileSync,
@@ -68,6 +70,58 @@ function fixture(t) {
   );
   return { file, root: dir, sceneFile, branch: 1 };
 }
+test("branch switches reuse a resolved template, reread it and honor changes in higher-priority roots", async t => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const c = fixture(t);
+  const assets = join(c.root, "StreamingAssets");
+  const dlc = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  const put = (dir, name, key, label) => {
+    const folder = join(dir,"Game/SceneTemplate");
+    mkdirSync(folder,{recursive:true});
+    const file = join(folder,name+".txt");
+    writeFileSync(file,JSON.stringify({Data:{value:{TemplateName:key}},
+      SceneTemplate:root(picture(label,1))}));
+    return file;
+  };
+  fs.unlinkSync(c.sceneFile);
+  const unrelated = put(assets,"another","another","base");
+  const match = put(dlc,"transliterated","shop","first");
+  const source = structuredClone(room);
+  source.Room.value.ArtBranchConfig[1].BranchSceneKey = "shop";
+  const input = {...c, assets, source:JSON.stringify(source)};
+  const first = await editorScene(input);
+  assert.equal(first.origin,"MDJX");
+  let scanned = 0;
+  const read = fs.readFileSync;
+  const spy = t.mock.method(fs,"readFileSync",function(file,...args) {
+    if (file === unrelated) scanned++;
+    return read(file,...args);
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{spy.mock.restore();syncBuiltinESMExports()});
+  const next = async () => editorScene({...input,branch:2,templateHint:first.templateHint});
+  assert.equal((await next()).layers[0].name,"first");
+  assert.equal(scanned,0,"must not reparse unrelated game templates");
+  put(dlc,"transliterated","shop","updated");
+  assert.equal((await next()).layers[0].name,"updated");
+  const override = put(c.root,"override","shop","local");
+  assert.equal((await next()).origin,"当前 Mod");
+  fs.unlinkSync(override);
+  const game = put(assets,"priority","shop","preferred");
+  assert.equal((await next()).origin,"游戏本体");
+  fs.unlinkSync(game);
+  put(assets,"another","shop","changed game override");
+  assert.equal((await next()).origin,"游戏本体");
+  put(assets,"another","another","base");
+  fs.renameSync(match,join(dlc,"Game/SceneTemplate/moved.txt"));
+  const moved = await next();
+  assert.equal(moved.layers[0].name,"updated");
+  put(dlc,"moved","renamed","other");
+  assert.equal((await editorScene({...input,templateHint:moved.templateHint})).missingScene,true);
+  assert.equal((await editorScene({...input,templateHint:first.templateHint,source:JSON.stringify({
+    ...room,Room:{value:{...room.Room.value,ArtBranchConfig:[{BranchId:1,BranchSceneKey:"another"}]}}
+  })})).origin,"游戏本体");
+});
 test("linked light groups retain hierarchy, inactive parents and post-process switching", async t => {
   const c = fixture(t);
   const light = { __type:"UnityEngine.Rendering.Universal.Light2D,Unity", m_LightType:3,

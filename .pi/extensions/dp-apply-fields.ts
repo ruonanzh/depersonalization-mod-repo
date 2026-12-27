@@ -17,8 +17,13 @@ import { configDir, PROJECT_NAME } from "../lib/native-project";
 import { runAssetWorker } from "../lib/asset-worker";
 import { boundedFile } from "../lib/idle-animation-job";
 import { previewDirectory } from "../../tools/asset-previews";
+import type { editorScene } from "../../tools/editor-scene";
+
+type ScenePreview = Awaited<ReturnType<typeof editorScene>>;
 
 export default function (pi: ExtensionAPI) {
+  // Keep one lookup per extension instance. Never accept a template path from the page.
+  let previous: { filePath: string; hint: NonNullable<ScenePreview>["templateHint"] } | undefined;
   pi.registerCommand("dp-apply-fields", {
     ...{
       editorActions: {
@@ -78,18 +83,26 @@ export default function (pi: ExtensionAPI) {
               branch,
               source,
               drafts,
+              templateHint: previous?.filePath === filePath ? previous.hint : undefined,
             };
+            async function preview(assets?: string) {
+              const result = await runAssetWorker<ScenePreview>({
+                ...input,
+                assets,
+              });
+              if (!result) return;
+              const { templateHint, ...scene } = result;
+              previous = { filePath, hint: templateHint };
+              return scene;
+            }
             if (game.ok) {
               try {
-                return await runAssetWorker({
-                  ...input,
-                  assets: game.streamingAssets,
-                });
+                return await preview(game.streamingAssets);
               } catch {
                 /* Unavailable game assets must not hide local objects. */
               }
             }
-            return runAssetWorker(input);
+            return preview();
           },
         },
         scene_images: {

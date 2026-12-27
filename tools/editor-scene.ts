@@ -1,14 +1,14 @@
 import { inflateRawSync } from "node:zlib";
 import { sceneObjects, sceneOverlays } from "./scene-objects.mjs";
 import { readFileSync, realpathSync } from "node:fs";
-import { dirname, join, relative, sep, basename } from "node:path";
+import { dirname, relative, sep, basename, resolve } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import {
   previewCatalog,
   previewDirectory,
   cachePng,
 } from "./asset-previews.ts";
-import { findRecord } from "./project-room-preview.ts";
+import { findSceneTemplate, type TemplateHint } from "./project-room-preview.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
@@ -92,6 +92,7 @@ type Input = {
   file: string;
   branch: number;
   source?: string;
+  templateHint?: TemplateHint;
   drafts?: { key: string; width: number; height: number }[];
 };
 export async function editorScene({
@@ -100,6 +101,7 @@ export async function editorScene({
   file,
   branch,
   source,
+  templateHint,
   drafts = [],
 }: Input) {
   const read = (f: string) => parseCompatibleEs3(readFileSync(f, "utf8"));
@@ -120,31 +122,16 @@ export async function editorScene({
   const roots = assets ? roomConfigRoots(assets, root) : ["", root];
   let sceneFile: string | undefined,
     origin = "";
-  if (scene)
-    for (const dir of [root, ...roots.slice(0, -1).filter(Boolean)]) {
-      const match = await findRecord(
-        join(dir, "Game", "SceneTemplate"),
-        "Data",
-        "TemplateName",
-        scene,
-      );
-      if (match) {
-        if (
-          !match.summaryOnly &&
-          realpathSync(match.file).startsWith(realpathSync(dir) + sep)
-        )
-          sceneFile = match.file;
-        origin =
-          dir === root
-            ? "当前 Mod"
-            : dir === assets
-              ? "游戏本体"
-              : dir.split(sep).includes("MDJX")
-                ? "MDJX"
-                : "DLC";
-        break;
-      }
-    }
+  const match = scene
+    ? await findSceneTemplate([root, ...roots.slice(0, -1).filter(Boolean)], scene, templateHint)
+    : undefined;
+  if (match) {
+    const dir = resolve(match.file, "../../..");
+    if (!match.summaryOnly && realpathSync(match.file).startsWith(realpathSync(dir) + sep))
+      sceneFile = match.file;
+    origin = dir === root ? "当前 Mod" : dir === assets ? "游戏本体" :
+      dir.split(sep).includes("MDJX") ? "MDJX" : "DLC";
+  }
   // Inspect dormant groups in a private worker copy. Never activate individual
   // children or change the saved room, or the Agent's rendering rules.
   const disabledRoots = (sceneFile ? ["Design"] : ["Design", "Art"]).filter(
@@ -377,6 +364,7 @@ export async function editorScene({
   }
   return {
     scene,
+    templateHint: match?.hint,
     walkMask,
     lightImages: lightSprites.map(source => {
       const file = sprites.get(spriteIdentity(source))?.preview?.image;

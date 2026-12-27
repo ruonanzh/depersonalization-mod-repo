@@ -493,7 +493,7 @@ page.addEventListener("click", (event) => {
   if (href && !href.startsWith("#")) {
     event.preventDefault();
     const path = modPath(href);
-    if (path && /^(?:\.preview\/[^/]+\.modpage\.html|Project_Depersonal\/Assets\/Resources\/Config\/.+\.txt)$/i.test(path)) {
+    if (path && /^(?:\.preview\/[^/]+\.modpage\.html|Project_Depersonal\/Assets\/Resources\/Config\/(?:.+\.txt|Game\/SceneTemplate\/[^/]+_txt))$/i.test(path)) {
       post({ type: "editor:openFile", requestId: "r" + ++seq, path });
     }
     return;

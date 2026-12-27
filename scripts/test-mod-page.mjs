@@ -149,13 +149,19 @@ const follow = href => get("page").listeners.get("click")({
   target: { closest: () => ({ getAttribute: () => href }) }, preventDefault() {},
 });
 const config = "Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/博物馆1.txt";
-for (const [href, path] of [["summary.modpage.html", ".preview/summary.modpage.html"], ["../" + config, config]]) {
+const template = config.replace(".txt", "_txt");
+for (const [href, path] of [
+  ["summary.modpage.html", ".preview/summary.modpage.html"],
+  ["../" + config, config],
+  ["../" + encodeURI(template), template],
+]) {
   follow(href);
   assert.equal(outgoing.at(-1).type, "editor:openFile");
   assert.equal(outgoing.at(-1).path, path);
 }
 const countBefore = outgoing.length;
-for (const href of ["../../" + config, "https://example.org/test.modpage.html", "../private.txt"]) follow(href);
+for (const href of ["../../" + config, "https://example.org/test.modpage.html", "../private.txt",
+  "../../" + template, "../" + template.replace("SceneTemplate", "Item"), "../" + template + ".bak"]) follow(href);
 assert.equal(outgoing.length, countBefore);
 assert.equal(host.modPngPath("placeholder.png"), ".preview/placeholder.png");
 assert.equal(host.modPngPath("../preview.png"), "preview.png");

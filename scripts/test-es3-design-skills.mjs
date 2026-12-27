@@ -84,6 +84,16 @@ test("ES3 guidance identifies active branches and usable sample sources", () => 
   }
 });
 
+test("room lookup starts with a bound mod search before reading the target", () => {
+  for (const [name, marker] of [["room-design", "先读目标记录"], ["mod-creator", "修改已有模组时，先读当前工程"]]) {
+    const skill = read(name);
+    const lookup = skill.indexOf('find_game_asset({"kind":"mod","keywords":["博物馆"]})');
+    assert.ok(lookup >= 0 && lookup < skill.indexOf(marker), name);
+    assert.match(skill, /不要先用 Bash.*Room.*file/);
+    assert.match(skill, /已知准确路径时直接使用/);
+  }
+});
+
 test("room skills start with mod-creator and delivery includes both page and file links", () => {
   for (const name of ["room", "scene-template", "battle-room", "text-room", "map", "transfer-map"]) {
     assert.match(read(name + "-design"), /^# .+\n\n先读 \[mod-creator\]\(\.\.\/mod-creator\/SKILL\.md\)/m, name);

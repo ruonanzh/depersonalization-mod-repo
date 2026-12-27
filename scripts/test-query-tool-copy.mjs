@@ -9,7 +9,11 @@ const require = createRequire(join(product, "package.json"));
 const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias: { typebox: require.resolve("typebox") } });
 
 for (const [name, selector, summary, guidance] of [
-  ["find_game_asset", "kind", /ranked text matches/, [/registry match alone/i, /music or sound.*animation.*Spine clips/]],
+  ["find_game_asset", "kind", /^To locate a room by name in the bound mod, search with kind mod first\..*ranked text matches/, [
+    /find_game_asset.*kind mod.*room name.*Bash.*Room record.*file.*exact path/,
+    /registry match alone/i,
+    /music or sound.*animation.*Spine clips/,
+  ]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
   ["inspect_game_api", "action", /without running game code/, [/reflection.*indirect calls/, /next_offset.*exact dll/, /one assembly/, /game-inspector/, /PARTIAL/]],
   ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, [
@@ -52,6 +56,7 @@ for (const [name, selector, summary, guidance] of [
   test(name + " keeps query scope and limitations in its guidance", () => {
     assert.match(tool.description, summary);
     assert.equal(tool.promptGuidelines.length, guidance.length);
+    if (name === "find_game_asset") assert.match(tool.promptGuidelines[0], guidance[0]);
     for (const line of tool.promptGuidelines) {
       assert.ok(line.includes(name));
       assert.doesNotMatch(line, /Compare names|Read room files|Verify the raw record|Locate current symbols/);

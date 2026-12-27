@@ -23,7 +23,7 @@ test("creator prioritizes existing ES3 examples, asset discovery and record chec
   const description = creator.split("---")[1];
   assert.match(description, /制作或修改.*先读本技能.*搜索或写入文件.*制作方法.*评估玩法.*mod-installer/);
   assert.match(creator, /新建或修改游戏读取的.*Easy Save 3（ES3）/);
-  const research = creator.split("### 查资料")[1].split("查模块或房间时")[0].replace(/\s+/g, " ");
+  const research = creator.split("### 查资料")[1].split("查原版或随包工程的模块和房间示例时")[0].replace(/\s+/g, " ");
   assert.match(research, /优先查阅现有工程.*制作 SKILL.*ES3 样例/);
   assert.match(research, /先读目标记录和本次修改涉及的字段.*无需重新调查/);
   assert.match(research, /不要搜索系统临时目录.*其他会话记录.*无关工程/);

@@ -11,17 +11,17 @@ description: 新建探索房间、更换场景、摆放可互动物件或修改�
 
 - `GameModules/<模块>/Room/<房间>.txt`
 
-按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
-
-## 查同类写法
-
-已知房间文件路径时，直接用 `file` 预览或编辑房间。只知道名称时，用 `find_game_asset` 查当前模组。选择 `table` 为 `Room` 的记录，核对所属模块，把返回的 `file` 传给 `preview_mod_room` 或 `edit_mod_room`。
+**先定位房间。** 只知道房间名称时，先用 `find_game_asset`（`kind="mod"`）搜索当前模组。用玩家说的房间名搜索，不要先用 Bash 遍历目录或猜拼音文件名。选择 `table` 为 `Room` 的记录，核对所属模块。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。已知准确路径时直接使用。
 
 ```js
 find_game_asset({"kind":"mod","keywords":["博物馆"]})
 preview_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","branchId":0})
 edit_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","path":["Room","value","ArtBranchConfig"]})
 ```
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
 
 **查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。例如调用 `inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/JIAOSEHUDONG.txt`。在 `Design` 中找 `DialogOption` 和相邻的触发组件。
 

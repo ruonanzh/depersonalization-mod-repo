@@ -169,6 +169,10 @@ const sceneFieldHelp = {
   剧情文字: "这段剧情播放时展示给玩家的文字。",
 };
 
+function setSceneOpacity(sprite, cfg, alpha) {
+  sprite.color.a = alpha;
+  if (cfg?.SpriteColor) cfg.SpriteColor.a = alpha;
+}
 function sceneTransform(localPosition) {
   return {
     __type: "Transform",
@@ -772,7 +776,7 @@ function sceneInspector(
           children,
           components: [transform(pos), ...components],
         },
-      });
+      }, asset?.replaceScene);
     }
     if (interactive) {
       const design = objects.find((o) => o.section === "Design" && !o.parent);
@@ -1761,8 +1765,7 @@ function sceneInspector(
       max: 1,
       set: (n) => {
         l.alpha = n;
-        sprite.color.a = n;
-        if (cfg?.SpriteColor) cfg.SpriteColor.a = n;
+        setSceneOpacity(sprite, cfg, n);
       },
     });
     for (const [name, key, other] of [

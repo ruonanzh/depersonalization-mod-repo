@@ -702,6 +702,10 @@ const sceneFieldHelp = {
   剧情文字: "这段剧情播放时展示给玩家的文字。",
 };
 
+function setSceneOpacity(sprite, cfg, alpha) {
+  sprite.color.a = alpha;
+  if (cfg?.SpriteColor) cfg.SpriteColor.a = alpha;
+}
 function sceneTransform(localPosition) {
   return {
     __type: "Transform",
@@ -1305,7 +1309,7 @@ function sceneInspector(
           children,
           components: [transform(pos), ...components],
         },
-      });
+      }, asset?.replaceScene);
     }
     if (interactive) {
       const design = objects.find((o) => o.section === "Design" && !o.parent);
@@ -2294,8 +2298,7 @@ function sceneInspector(
       max: 1,
       set: (n) => {
         l.alpha = n;
-        sprite.color.a = n;
-        if (cfg?.SpriteColor) cfg.SpriteColor.a = n;
+        setSceneOpacity(sprite, cfg, n);
       },
     });
     for (const [name, key, other] of [
@@ -2679,7 +2682,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal &&
+    !l.internal && l.alpha !== 0 &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -2830,6 +2833,7 @@ function mountScene(el, room, view) {
     try {
       const before =
         (update === "geometry" || update === "flip") && basis(selected.object);
+      const wasTransparent = selected?.alpha === 0;
       if (change) change();
       const text = next ?? model.encode();
       pendingEncoding = false;
@@ -2870,6 +2874,7 @@ function mountScene(el, room, view) {
       }
       if (update === "data") {
         if (!selected) refreshTitle();
+        else if (wasTransparent !== (selected.alpha === 0)) list();
         redraw();
         return;
       }
@@ -2883,13 +2888,27 @@ function mountScene(el, room, view) {
       loadBranch(true);
     }
   }
-  async function operation(op) {
+  async function operation(op, replaceScene = false) {
     if (!writable || busy) return;
     setBusy(true);
     try {
+      let source = raw;
+      if (replaceScene) {
+        // Stage the old pictures and the new group in one undoable draft.
+        const draft = sheetDefinition.open(raw);
+        const art = new Set(layers.filter(l => l.depth && !l.npc && l.alpha > 0).map(l => l.trail));
+        for (const o of sceneObjects(draft.scene, Number(select.value))) {
+          if (!art.has(o.trail) || sceneGroupRoot(o)?.node.name !== "ArtRoot") continue;
+          const sprite = o.parts.find(c => c.__type?.includes("SpriteRenderer"));
+          if (!sprite?.color) continue;
+          const cfg = o.parts.find(c => c.Config?.SpriteTexture)?.Config;
+          setSceneOpacity(sprite, cfg, 0);
+        }
+        source = draft.encode();
+      }
       const res = await query("draft_scene", {
         operation: op,
-        source: raw,
+        source,
         branch: Number(select.value),
       });
       if (res.blocked) {
@@ -3539,7 +3558,7 @@ function mountScene(el, room, view) {
       )
         continue;
       const r = nodes.get(l.object);
-      const title = labelOf(l) || "未命名";
+      const title = (l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
       if (!r) {
         const group =
           scene.scene &&
@@ -4230,7 +4249,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   el.append(shelf);
   shelf.innerHTML = `<div class="splitGrip" role="separator" tabindex="0" aria-label="调整素材库高度" aria-orientation="horizontal" title="上下拖动调整高度，双击恢复默认"><i></i></div><div class="libbar"><b>素材库</b><nav><button data-src="recent">最近使用</button><button data-src="Mod">我的素材</button><button data-src="base">游戏本体</button><button data-src="MDJX">MDJX</button></nav><input type="search" placeholder="搜名称或资源键" aria-label="搜索素材"><span class="pager"><button title="上一页">‹</button><output></output><button title="下一页">›</button></span><button class="bring">＋ 批量导入 PNG</button><input hidden multiple type="file" accept="image/png,.png"><button class="fold">收起</button></div>
  <div class="libgrid"><div class="cards"></div><aside><button class="large" title="放大查看"></button><div class="detail"><b></b><small></small><div><button class="put">放到画布</button><button class="swap">替换选中物件</button></div></div></aside></div>
- <div class="libhelp"><span role="status"></span><span class="where"></span></div>
+ <div class="libhelp"><label hidden><input type="checkbox">替换原有场景</label><span role="status"></span><span class="where"></span></div>
  <dialog><div class="pop"><strong></strong><button>关闭</button></div><div class="check"></div><p></p></dialog>`;
   if (model.scene?.SceneTemplate?.value) {
     const button = document.createElement("button");
@@ -4241,6 +4260,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   const q = (s) => shelf.querySelector(s),
     cards = q(".cards"),
     hint = q(".libhelp span"),
+    replaceScene = q(".libhelp input"),
     name = q(".detail b"),
     meta = q(".detail small"),
     swap = q(".swap"),
@@ -4396,10 +4416,11 @@ function materialShelf(el, canvas, inspector, place, open) {
     const target = inspector.useAsset;
     put.textContent = tab === "sets" ? "按原图摆放" : "放到画布";
     swap.hidden = tab === "sets";
-    q(".where").textContent = target
+    q(".where").textContent = tab === "sets" ? "" : target
       ? "选中物件 · " + target.label
       : "选中可换图的装饰物后，可以单独替换它的图片";
-    if (tab === "sets") q(".where").textContent = "保存前可以单独调整每个物件。";
+    replaceScene.parentElement.hidden = tab !== "sets";
+    replaceScene.disabled = pending || !writable;
     put.disabled =
       el.querySelector(".add").disabled || !chosen?.image || pending;
     swap.disabled =
@@ -4515,7 +4536,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     pending = true;
     sync();
     try {
-      const ok = await place(row, x, y);
+      const ok = await place(row.layers && replaceScene.checked ? {...row, replaceScene:true} : row, x, y);
       if (ok && !row.layers) inspector.usedAsset(row.key);
       hint.textContent = ok
         ? "已摆放「" + row.name + "」。可以继续拖入，完成后点上方保存。"
@@ -4525,6 +4546,11 @@ function materialShelf(el, canvas, inspector, place, open) {
       sync();
     }
   }
+  replaceScene.onchange = () => {
+    hint.textContent = replaceScene.checked
+      ? "隐藏旧布景，保留灯光和禁行区域。调高旧物件的不透明度即可恢复。"
+      : "按原图摆放或拖到画布上。原有物件会保留。";
+  };
   put.onclick = () => insert();
   swap.onclick = () => {
     if (!inspector.useAsset || !chosen?.image || busy) return;
@@ -4552,7 +4578,8 @@ function materialShelf(el, canvas, inspector, place, open) {
     search.value = "";
     hint.textContent = hint0;
     if (source === "sets") {
-      hint.textContent = "点击按原图摆放，或拖到画布上指定中心位置。原有物件会保留。";
+      replaceScene.checked = false;
+      replaceScene.onchange();
       pick(null);
       cards.replaceChildren();
       generation++;

@@ -250,7 +250,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
         const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
         const color = r.color ?? { r: 1, g: 1, b: 1, a: 1 };
         if (!o || !x || !y) missing.push(node);
-        else if (color.a > 0)
+        else if (color.a > 0 || (edit?.record && color.a === 0 && !npc && !mask))
           layers.push({
             key,
             sceneSprite:reference,

@@ -122,6 +122,16 @@ test("branch switches reuse a resolved template, reread it and honor changes in 
     ...room,Room:{value:{...room.Room.value,ArtBranchConfig:[{BranchId:1,BranchSceneKey:"another"}]}}
   })})).origin,"游戏本体");
 });
+test("transparent pictures remain editable without changing normal room previews", async t => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const c = fixture(t);
+  const hidden = picture("old desk", 1);
+  hidden.components[1].color = {r:1,g:1,b:1,a:0};
+  writeFileSync(c.sceneFile, JSON.stringify({SceneTemplate:root(hidden)}));
+  assert.equal(roomLayers(c.root,c).layers.some(l=>l.alpha===0), false);
+  const view = await editorScene({...c,file:c.sceneFile,branch:0});
+  assert.equal(view.layers.find(l=>l.name==="old desk")?.alpha,0);
+});
 test("linked light groups retain hierarchy, inactive parents and post-process switching", async t => {
   const c = fixture(t);
   const light = { __type:"UnityEngine.Rendering.Universal.Light2D,Unity", m_LightType:3,

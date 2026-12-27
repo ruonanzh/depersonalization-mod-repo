@@ -133,7 +133,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal &&
+    !l.internal && l.alpha !== 0 &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -284,6 +284,7 @@ function mountScene(el, room, view) {
     try {
       const before =
         (update === "geometry" || update === "flip") && basis(selected.object);
+      const wasTransparent = selected?.alpha === 0;
       if (change) change();
       const text = next ?? model.encode();
       pendingEncoding = false;
@@ -324,6 +325,7 @@ function mountScene(el, room, view) {
       }
       if (update === "data") {
         if (!selected) refreshTitle();
+        else if (wasTransparent !== (selected.alpha === 0)) list();
         redraw();
         return;
       }
@@ -337,13 +339,27 @@ function mountScene(el, room, view) {
       loadBranch(true);
     }
   }
-  async function operation(op) {
+  async function operation(op, replaceScene = false) {
     if (!writable || busy) return;
     setBusy(true);
     try {
+      let source = raw;
+      if (replaceScene) {
+        // Stage the old pictures and the new group in one undoable draft.
+        const draft = sheetDefinition.open(raw);
+        const art = new Set(layers.filter(l => l.depth && !l.npc && l.alpha > 0).map(l => l.trail));
+        for (const o of sceneObjects(draft.scene, Number(select.value))) {
+          if (!art.has(o.trail) || sceneGroupRoot(o)?.node.name !== "ArtRoot") continue;
+          const sprite = o.parts.find(c => c.__type?.includes("SpriteRenderer"));
+          if (!sprite?.color) continue;
+          const cfg = o.parts.find(c => c.Config?.SpriteTexture)?.Config;
+          setSceneOpacity(sprite, cfg, 0);
+        }
+        source = draft.encode();
+      }
       const res = await query("draft_scene", {
         operation: op,
-        source: raw,
+        source,
         branch: Number(select.value),
       });
       if (res.blocked) {
@@ -993,7 +1009,7 @@ function mountScene(el, room, view) {
       )
         continue;
       const r = nodes.get(l.object);
-      const title = labelOf(l) || "未命名";
+      const title = (l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
       if (!r) {
         const group =
           scene.scene &&

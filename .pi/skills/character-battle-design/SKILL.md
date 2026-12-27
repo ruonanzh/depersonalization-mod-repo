@@ -5,6 +5,41 @@ description: 配置 NPC、怪物或首领的角色类型、战斗属性，调整
 
 # 角色战斗能力
 
+给已有角色装配战技、法术，调整 AI 和战斗行为。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `Game/Charator/<记录>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+`inspect_game_data({"action":"record","table":"Charator","id":"1"})`。按本次用途换用同类记录。
+
+## 重点字段
+
+区分持有列表、技能定义和 AI 选招。能使用一招不等于 AI 必然选中。
+
+- `MonsterSkillList.Ids`　角色持有的敌方战技。
+- `Magiclist.Ids`　法术。
+- `AI`　行动规则。
+- `CharacterId`　角色编号。场景靠这个编号找到角色，改动它可能让场景找不到人。
+- `CharacterSkillList`　角色战技。普通角色战技。检查行动是否仍引用被替换的招式。
+- `SkillSets`　探索技能。先选一项技能，再填熟练程度。例如选择“斗殴”，再填写 50。
+- `CharacterType`　角色类型。角色类型会影响能用哪些战技。只看这一项还不能确定角色是敌是友。
+- `CanControlInBattle`　战斗中可操作。开启后玩家可以在战斗中操作角色。想改变角色所属阵营，请检查角色类型和战斗房的设置。
+- `BattleClueOption`　战斗解锁线索。本角色关联的线索动作，实际触发时机需试玩。
+- `HP_Extra`　额外生命。例如填 10 就多 10 点生命，填 0 保持原来的生命值。
+
+## 写入与检查
+
+按人物编号定位。只调整装配时保留技能定义和其他行动条件。
+
+涉及其他文件时，按改动选择[人物与敌人](../character-design/SKILL.md)、[我方与敌方战技](../battle-skill-design/SKILL.md)、[法术](../magic-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)。
+
+换招只核对角色、表和技能编号。改 AI 才对照触发条件与可选目标，实际行动在战斗中验证。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+
 从人物卡或遭遇的敌人 ID 找到工程里的 `Game/Charator/<角色ID>.txt`，核对 `Data.value.CharacterId` 和角色名。同一条记录的修改会影响所有引用它的场景。只查看时不改工程。房间里的敌人安排和战斗结果按 [战斗遭遇](../battle-design/SKILL.md) 处理。
 
 ## 配置属性

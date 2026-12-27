@@ -5,15 +5,52 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 # 文字房编辑页
 
-制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+修改文字选项、旁白、对白和条件背景。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `GameModules/<模块>/Room/<房间>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"SHUOYUEHEIDA"})`，从《朔月黑塔》的 `ModuleForm.txt` 同级打开 `Room/CANGCHUOU.txt`，查 `TextRoomConfig`、`DefaultRoomCover`、`Localization_ButtonName` 和 `EnterRoomOption`。
+
+## 重点字段
+
+区分普通文本、脚本生成台词、按钮和执行动作。不要把展示用的行列表写回 ES3。
+
+- `Room.value.ResTrigger`　背景。
+- `Design`　事件树。
+- `Content` / `List` / `OptLines`　文本和选项的相关表示。
+- `RoomKey`　房间标识。其他房间通过这个名字找到这里。
+- `DefaultRoomCover`　房间背景。未触发其他画面时显示的背景。
+- `TriggerDatas`　条件画面。满足对应条件时，房间会切换背景。
+
+对白指定了 `TargetNpcKey` 时，从当前房间找对应的 NPC。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 文字房背景 · 1013　`find_game_asset({"kind":"image","keywords":["cg_syht_scene_cangchuqu"]})`
+- 地点图标 · 1012　`find_game_asset({"kind":"image","keywords":["avgMapPanel_nodeIcon_10"]})`
+- 背景音乐 · 1　`find_game_asset({"kind":"music","keywords":["battle_lvl3"]})`
+
+## 写入与检查
+
+只修改目标事件。脚本生成的内容先查来源，保持选项与动作对应。
+
+涉及其他文件时，按改动选择[任务与线索](../quest-design/SKILL.md)、[模块入口与结局](../module-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)。
+
+改一句话只回读该句和翻译。动选项时再核对条件、顺序和对应去向。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
 
 ## 编写文字房
 
 在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改文字房。核对 `Room.value` 的 `TextRoomConfig`，在 `Design.value` 下按实际组件写分场、按钮、条件、对白和跳转。由文本命令生成的对白和旁白同步核对 `Content`、`List` 和游戏执行的 `OptLines`。新增房间时按 `module-design` 登记。
 
 选择文字房背景时，按 [text-room-art-design](../text-room-art-design/SKILL.md) 查游戏原版。从同类文字房的 `ResTrigger.DefaultRoomCover` 追到资源键和预览，再填写目标房间的 `DefaultRoomCover`。
-
-**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"SHUOYUEHEIDA"})`，从《朔月黑塔》的 `ModuleForm.txt` 同级打开 `Room/CANGCHUOU.txt`，查 `TextRoomConfig`、`DefaultRoomCover`、`Localization_ButtonName` 和 `EnterRoomOption`。
 
 **按需求找样例。** 先用 `TextRoomConfig` 筛文字房。普通按钮、对白或旁白按 `Localization_ButtonName`、`Dialogs` 查；有检定时追条件或检定动作的成功和失败分支；改文字命令时找同一条动作同时含 `Content`、`List` 和 `OptLines` 的例子。需要跨房时再追 `EnterRoomOption` 的目标房和进入分场。
 

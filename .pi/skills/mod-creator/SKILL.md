@@ -9,6 +9,8 @@ description: 玩家询问《人格解体》模组的制作方法、评估玩法�
 
 ## 1. 确定工程
 
+开始制作前，按 [setup-workspace](../setup-workspace/SKILL.md) 核对工作区。沿用当前会话已确认的环境。
+
 已有绑定时沿用原目录。玩家只问能否制作时，可以直接查资料。制作会话尚未绑定目录时，首次写文件前，用 `create_mod_folder` 绑定目录。
 
 绑定目录无法访问时，请玩家恢复该目录。游戏原版和参考工程只读。
@@ -27,6 +29,18 @@ description: 玩家询问《人格解体》模组的制作方法、评估玩法�
 
 已确认范围内的续改沿用该方案。玩家在编辑页直接保存字段时，按该控件的保存规则处理。
 
+### 选择设计技能
+
+先读直接负责目标文件的技能。只有改动涉及其他文件时，才沿引用继续读。
+
+- **场景与地图**　[探索房](../room-design/SKILL.md)、[场景模板](../scene-template-design/SKILL.md)、[战斗房](../battle-room-design/SKILL.md)、[区域地图与大地图](../map-design/SKILL.md)、[传送地图](../transfer-map-design/SKILL.md)
+- **剧情与流程**　[模块入口与结局](../module-design/SKILL.md)、[试玩起点](../test-design/SKILL.md)、[文字房](../text-room-design/SKILL.md)、[任务与线索](../quest-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)、[模块商店与通用商店](../shop-design/SKILL.md)、[成就条件](../achievement-design/SKILL.md)、[幕间学习与休整](../interlude-design/SKILL.md)、[文字幕间](../text-module-design/SKILL.md)
+- **人物与成长**　[人物与敌人](../character-design/SKILL.md)、[人物战斗配置](../character-battle-design/SKILL.md)、[角色外观配置](../role-model-design/SKILL.md)、[伙伴](../partner-design/SKILL.md)、[调查员形象](../investigator-design/SKILL.md)、[职业](../career-design/SKILL.md)、[特质](../trait-design/SKILL.md)
+- **物品和能力**　[物品与装备](../item-design/SKILL.md)、[物品加工](../item-process-design/SKILL.md)、[神话条目](../mythical-item-design/SKILL.md)、[探索主动技能](../explore-skill-design/SKILL.md)、[法术](../magic-design/SKILL.md)、[状态效果](../buff-design/SKILL.md)、[我方与敌方战技](../battle-skill-design/SKILL.md)、[关系技能](../relation-skill-design/SKILL.md)、[战斗强化](../battle-enhance-design/SKILL.md)、[战斗随机事件](../battle-random-event-design/SKILL.md)
+- **资源、配音与文字**　[资源登记](../registry-design/SKILL.md)、[贴图动画配置](../extra-anim-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)、[模块配音与配音总表](../voice-design/SKILL.md)、[对话参数](../chat-param-design/SKILL.md)、[术语与关键词](../term-design/SKILL.md)
+
+例如，玩家要求去掉地图的灯光时，先查探索房当前分支。灯在场景模板中时，再读场景模板技能。确认哪些房间会一起变化。
+
 ### 查资料
 
 制作模组或回答制作问题时，优先查阅现有工程、制作 SKILL 和真实的 ES3 样例。
@@ -38,7 +52,9 @@ description: 玩家询问《人格解体》模组的制作方法、评估玩法�
 
 查资料时，优先使用 `codemode`。把互不依赖的查询放在一次调用中并行执行。后一步需要前一步的结果时，按顺序执行。
 
-选择已有素材时，按所属设计 SKILL 查最接近的原版素材。生成或更换图片时，有专用美术 SKILL 就按该指导处理。其他静态图先核对用途。绘图用 `generate_2d_asset` 的 `general` 类型，玩家成品图直接用 `manage_mod_assets` 预览并等待确认。
+需要素材时，先找游戏里用途相同、外观或声音接近的资源。没有完全吻合的，直接选一个类型兼容、能正常使用、最贴近需求的替代品。优先选本体中不增加依赖的资源。先把内容做出来，不为选图暂停，不主动生图。玩家之后可以在 编辑器 里指定要换的素材或提出生成要求。
+
+玩家明确要求制作图片时，再处理美术。生成或更换图片时，有专用美术 SKILL 就按该指导处理。其他静态图先核对用途。绘图用 `generate_2d_asset` 的 `general` 类型，玩家成品图直接用 `manage_mod_assets` 预览并等待确认。
 
 通用静态图保留玩家原话。替换时用 `size` 传入原图宽高。独立物件和图标用 `background: "transparent"`，完整背景用 `background: "opaque"`。有两张参考图时，图一提供游戏风格，图二提供玩家指定的主体。只有玩家参考图时，它是图一。
 
@@ -52,7 +68,7 @@ description: 玩家询问《人格解体》模组的制作方法、评估玩法�
 
 在当前工程、玩家指定的参考资料和游戏资源中查找素材。需要预览时，使用工具返回的预览文件。不要搜索系统临时目录、其他会话记录或无关工程。
 
-未找到指定资源时，尝试其他名称、近义词或资源键。仍无法确认时，向玩家说明搜索结果，提供已核实的候选或请玩家补充信息。玩家未同意替换时，保留原有资源。
+未找到指定资源时，换用近义词、用途或资源键查找。没有可用素材时，保留原有资源并说明缺口。不要用相似的物品、人物或事件替换玩家指定的玩法记录。
 
 | 要查什么 | kind |
 |---|---|
@@ -126,7 +142,7 @@ description: 玩家询问《人格解体》模组的制作方法、评估玩法�
 
 ## 4. 校验
 
-对源工程父目录运行 `validate_mod`。检查工具报告的文件、引用和 `NEXT`。
+先按所属技能检查本次改动。直接编辑的文件按下节逐个检查。完成全部改动后，对源工程父目录运行一次 `validate_mod`。检查工具报告的文件、引用和 `NEXT`。
 
 - 返回 `PASS` 时，说明通过了哪些静态检查。
 - 返回 `PARTIAL` 时，记录未检查的文件或键。用内置编辑器核对对应内容。

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+const skills = new URL("../.pi/skills/", import.meta.url);
+const read = name => readFileSync(new URL(name + "/SKILL.md", skills), "utf8").replace(/\r\n/g, "\n");
+const topics = [
+  "room",
+  "scene-template",
+  "battle-room",
+  "battle",
+  "module",
+  "item",
+  "character",
+  "character-battle",
+  "role-model",
+  "partner",
+  "investigator",
+  "career",
+  "trait",
+  "buff",
+  "item-process",
+  "mythical-item",
+  "explore-skill",
+  "magic",
+  "battle-skill",
+  "relation-skill",
+  "battle-enhance",
+  "battle-random-event",
+  "text-room",
+  "map",
+  "transfer-map",
+  "test",
+  "quest",
+  "shop",
+  "achievement",
+  "interlude",
+  "text-module",
+  "registry",
+  "speaker",
+  "voice",
+  "chat-param",
+  "term",
+  "extra-anim",
+];
+
+test("creator routes ES3 changes to the owning skill", () => {
+  const creator = read("mod-creator");
+  assert.ok(creator.includes("../setup-workspace/SKILL.md"));
+  for (const topic of topics) assert.ok(creator.includes("../" + topic + "-design/SKILL.md"), topic);
+});
+
+test("ES3 skills link to existing instructions and give usable data queries and checks", () => {
+  for (const topic of topics) {
+    const name = topic + "-design";
+    const body = read(name);
+    assert.ok(body.startsWith("---\nname: " + name + "\n"), name);
+    assert.match(body, /inspect_game_data\(\{/, name);
+    for (const tool of ["check_es3_file", "validate_mod"]) assert.ok(body.includes(tool), name);
+    for (const [, link] of body.matchAll(/\]\((\.\.\/[^)\s]+\/SKILL\.md)(?:#[^)]*)?\)/g)) {
+      assert.ok(existsSync(new URL(name + "/" + link, skills)), name + " -> " + link);
+    }
+    for (const [, tool, args] of body.matchAll(/(inspect_game_data|find_game_asset)\((\{[^\n]*?\})\)/g)) {
+      const call = JSON.parse(args);
+      if (tool === "inspect_game_data") assert.ok(call.action, name);
+      else assert.ok(call.roomId || (call.kind && call.keywords?.length), name);
+    }
+  }
+});
+
+test("room lighting follows the active template and compares previews", () => {
+  const room = read("room-design");
+  assert.ok(room.includes("../scene-template-design/SKILL.md"));
+  for (const field of ["BranchSceneKey", "preview_mod_room", "find_game_asset"]) assert.ok(room.includes(field), field);
+  const scene = read("scene-template-design");
+  for (const field of ["BranchSceneKey", "m_Intensity", "LightIntensity", "PostProcessAutoAdjust", "preview_mod_room"])
+    assert.ok(scene.includes(field), field);
+});

@@ -5,13 +5,41 @@ description: 查看或制作调查员职业，以及从模组总页编辑职业�
 
 # 职业编辑页
 
-制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+制作可选职业，设置初始物品与技能选择。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `Game/Career/<记录>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Career","id":"1"})` 读原版学者的 `BaseItems`。用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})` 核对携带的螺丝刀。
+
+## 重点字段
+
+区分起始赠送、后续解锁和技能检定。物品列表的顺序及有意重复要保留。
+
+- `Id`　职业。
+- `BaseItems`　起始物品。
+- `BaseGold`　初始资金。
+- `SkillIdsAtLeast` / `SkillIdsAtMost`　选择范围。
+- `SkillPointAlgorithm`　技能点计算方式。沿用原文件的计算规则。
+- `FocusSkillCheckData1`　专注条件。决定何时检查专注条件。
+- `FocusSkillEffectData1`　专注效果。角色原本擅长这项技能时会执行进阶效果，否则执行普通效果。两组不会一起执行。
+
+## 写入与检查
+
+写入有效物品编号，保留未涉及的技能点算法。
+
+涉及其他文件时，按改动选择[物品与装备](../item-design/SKILL.md)、[调查员形象](../investigator-design/SKILL.md)、[特质](../trait-design/SKILL.md)。
+
+改初始道具只查目标职业与有效物品编号。只在调整选择数量时看可选范围。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
 
 ## 编写职业
 
 在 `Game/Career/<职业ID>.txt` 新建或修改职业，按 `Data.value.Id` 定位 `Name`、`Des`、`BaseItems` 和职业规则。按实际加载的物品 ID 核对起始物品，个别物品的内容按 `item-design` 修改。
-
-**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Career","id":"1"})` 读原版学者的 `BaseItems`。用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})` 核对携带的螺丝刀。
 
 **按需求找样例。** 在 `Game/Career/` 按职业名或所需字段找参考。做初始物品时找 `BaseItems` 并追物品 ID。做技能选择时，用 `SkillIdsAtLeast`、`SkillIdsAtMost` 或对应的专属技能配置比较同类职业。
 

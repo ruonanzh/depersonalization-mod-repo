@@ -5,13 +5,50 @@ description: 制作或修改背包物品，或从物品页编辑物品名称、�
 
 # 选择和制作背包物品
 
-制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+新增物品、调整装备效果或修改物品文字。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `Game/Item/<记录>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})`，读原版螺丝刀的 `ItemId`、`ItemName` 和 `IconPathReference`。查其他表的写法时，同一调用可用 `ItemProcess` 和 `1001`、`MythicalItem` 和 `1`、`ExploreInitiativeSkill` 和 `1`。
+
+## 重点字段
+
+物品身份按有效编号解析。图标键不是物品编号。使用、装备、投掷、获得是不同效果入口。
+
+- `ItemId` / `UniqueKey`　有效编号来源。
+- `ItemName` / `ItemDes`　显示文本。
+- `IconPathReference.Key`　图标。
+- `GetItemOpts`　获得时效果。
+- `ItemType`　物品类别。
+- `Price`　价格。填写物品本身的价格。商店如果单独定了售价，这里的修改不会改变那个售价。
+- `ConfigData`　使用效果。逐项修改使用这件物品时的效果。其他地方可能会指定第几项生效，所以这里不能调换顺序。
+- `EquipmentConfigData`　装备与武器配置。只显示文件中已有的属性。切换类别需要同时核对装备结构。
+- `ThrowConfigData`　投掷效果。在这里修改这条效果的说明和使用条件。
+- `UseSimplifiedConfig`　使用简化配置。保留文件的版本和配置标记。编辑前先核对简化配置与完整记录的关系。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 物品图标 · 1004　`find_game_asset({"kind":"image","keywords":["icon_item_luosidao"]})`
+
+## 写入与检查
+
+使用查询结果中的有效物品编号。修改说明时保留效果、编号和其他语言。
+
+涉及其他文件时，按改动选择[物品加工](../item-process-design/SKILL.md)、[神话条目](../mythical-item-design/SKILL.md)、[模块商店与通用商店](../shop-design/SKILL.md)、[资源登记](../registry-design/SKILL.md)。
+
+改售价只核对价格和目标记录。改身份时再查受影响引用。改行为只查命中的配置分支。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
 
 ## 编写物品和装备
 
 在 `Game/Item/<记录>.txt` 新建或修改物品，按 `Data.value.ItemId` 定位字段，核对文件键与有效物品 ID。加工、独立神话条目和探索主动技能分别在 `Game/ItemProcess/`、`Game/MythicalItem/` 和 `Game/ExploreInitiativeSkill/` 写各自的记录。图标核对资源键，发放、商店货架与职业携带各自维护物品引用。
-
-**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})`，读原版螺丝刀的 `ItemId`、`ItemName` 和 `IconPathReference`。查其他表的写法时，同一调用可用 `ItemProcess` 和 `1001`、`MythicalItem` 和 `1`、`ExploreInitiativeSkill` 和 `1`。
 
 **按字段值反查物品。** 查哪些原版背包物品关联神话条目 1 时，调用 `inspect_game_data({"action":"search","table":"Item","field":"MythicalId","value":1})`。查整张 `Item` 表时，不传 `id`。`value` 传数字 `1`。字符串 `"1"` 和数字 `1` 匹配不同的值。按返回的记录编号用 `record` 核对 `ItemId`、`ItemName` 和 `MythicalId`。
 

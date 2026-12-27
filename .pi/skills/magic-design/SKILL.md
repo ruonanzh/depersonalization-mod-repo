@@ -5,7 +5,48 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 
 # 法术编辑页
 
-制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+制作法术，调整目标、检定、消耗和效果。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `Game/Magic/<记录>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Magic","id":"1"})` 读原版枯萎术，核对 `Name`、`MagicDesc`、`EffectDesc` 和 `MagicEffectList`。
+
+## 重点字段
+
+显示、施放限制、选取目标、消耗、检定和实际效果依次区分。说明文本不能替代技能行为。
+
+- `ShowCheckList`　显示条件。
+- `TargetSelectDatas`　目标。
+- `Costs`　消耗。
+- `NeedDice`　是否检定。
+- `Id`　法术编号。
+- `CostRound`　吟唱回合。需要吟唱多少回合才施放。若选择每个吟唱回合扣费，回合越多，消耗也越多。
+- `DiceConfig`　检定配置。分别设置使用者和目标的检定。
+- `NeedDamage`　造成伤害。开启后计算这次行动的伤害。只想施加状态时，可以关闭这里并在效果组里添加状态。
+- `MagicEffectList`　效果组。先选择触发时机，再添加条件和实际效果。
+
+先看 `UseSimplifiedConfig`。沿生效的配置查消耗和效果。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 法术图标 · 1008　`find_game_asset({"kind":"image","keywords":["icon_magic_kuweishu"]})`
+- 环境音效 · 2　`find_game_asset({"kind":"sound","keywords":["Wood_Boards_Walk"]})`
+
+## 写入与检查
+
+改法术定义只动 `Magic`。给人物学会法术时修改持有关系。
+
+涉及其他文件时，按改动选择[人物战斗配置](../character-battle-design/SKILL.md)、[状态效果](../buff-design/SKILL.md)。
+
+改消耗只查生效分支和对应资源。涉及检定才看成败两路。技能是否命中需实战。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
 
 ## 编写法术
 
@@ -14,8 +55,6 @@ description: 制作或查看法术配置，或从法术页编辑名称、法术�
 只修改名称、说明或图标时，保留已有的消耗、检定、目标和动作。新建法术或修改战斗效果时，沿动作引用核对状态与对象所在记录。角色或特质授予法术的记录按所属 SKILL 处理。
 
 按法术名称或图标键查找原版法术时，用 `find_game_asset({"kind":"magic","keywords":["枯萎术"]})`。取得候选 ID 后，用 `inspect_game_data` 的 `record` 核对 `Magic` 表中的完整记录。
-
-**查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Magic","id":"1"})` 读原版枯萎术，核对 `Name`、`MagicDesc`、`EffectDesc` 和 `MagicEffectList`。
 
 **查嵌套字段。** 调用 `inspect_game_data({"action":"search","table":"Magic","id":"1","field":"Duration"})` 查枯萎术中所有同名字段。按 `Path` 区分 `CustomDamage`、`DiffSuccessOptions`、`GreatSuccessOptions` 和其他配置。数组下标从 0 开始。修改前核对目标分支和所在对象。只改目标分支中的字段。
 

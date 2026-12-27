@@ -1,0 +1,47 @@
+---
+name: transfer-map-design
+description: 制作或修改《人格解体》的传送地图时使用。设置上下级地图、镜头、入口和目的地。
+---
+
+# 传送地图
+
+设置上下级地图、镜头、入口和目的地。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `GameModules/<模块>/Room/<房间>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+`inspect_game_data({"action":"samples","query":"WUDOUZHIXIN"})`。从返回的本体模块目录读取 `Room/LUNDUIDETU.txt`，用 `Room.value.__type` 确认房型。
+
+## 重点字段
+
+先弄清上下级地图、入口节点与房间开关。相对父物件的位置不能当全局坐标。
+
+- `Room.value.ParentKey`　上级地图。
+- `IsRoot`　根地图。
+- `MapLevelData`　层级。
+- `Design`　节点。
+- `RoomKey`　房间标识。其他房间通过这个名字找到这里。
+- `ActionPowerTrigger`　行动点。设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。
+- `BindMapKey`　子地图。从这个地点展开另一张地图时，选择要打开的那张传送地图。要直接进场景，请设置目的房间。
+- `NextMapKey`　下一张地图。前往的地图房间。
+- `CameraPos`　镜头位置。调整镜头位置，数值以原文件的坐标为准。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 地点图标 · 1012　`find_game_asset({"kind":"image","keywords":["avgMapPanel_nodeIcon_10"]})`
+- 背景音乐 · 1　`find_game_asset({"kind":"music","keywords":["battle_lvl3"]})`
+
+## 写入与检查
+
+保留节点相对父物件的坐标。房间启用传送地图的开关留在房间。
+
+涉及其他文件时，按改动选择[探索房](../room-design/SKILL.md)、[区域地图与大地图](../map-design/SKILL.md)、[模块入口与结局](../module-design/SKILL.md)。
+
+只检查改过的来回路线和目标。动消耗时再核对重复扣费规则。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。

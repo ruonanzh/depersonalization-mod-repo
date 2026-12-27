@@ -5,6 +5,48 @@ description: 配置 NPC 的场内形象和默认头像、复用或分离角色�
 
 # 配置角色外观
 
+调整模型引用、默认头像、说话人及动作映射。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `Game/RoleModel/<记录>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+`inspect_game_data({"action":"record","table":"RoleModel","id":"Model_Custom_000"})`。按本次用途换用同类记录。
+
+## 重点字段
+
+默认头像、动作映射和对象树分开。先查哪些人物共用外观，再决定是否拆分外观。
+
+- `Data.value.ModelName`　外观名。
+- `HeadIcons`　头像组。
+- `MoveStates`　移动状态。
+- `Speaker`　说话人。
+- `PointPosDatas`　动作位置。为一组动作单独调整挂点、阴影和碰撞框。多个动作共用这一组时，改一次都会生效。
+- `AnimationList`　动画列表。每个动作由按顺序播放的图片组成。更名后请检查引用。
+- `ShadowSize`　阴影大小。调整阴影大小，数值以原文件的坐标为准。
+
+用 `AnimType` 对照同类动作。改动作映射时保留 `ModelScale`。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 头像 · 1001　`find_game_asset({"kind":"image","keywords":["icon_head_feilipu_diff_01"]})`
+- 已有动作　`find_game_asset({"kind":"animation","keywords":["Model_NPC_744_SP_2"]})`
+- 人物动作帧 · 1018　`find_game_asset({"kind":"image","keywords":["luoli_idle"]})`
+
+## 写入与检查
+
+先查共用人物。只改一人时检查是否需独立外观。制作图片或动画转现有美术流程。
+
+涉及其他文件时，按改动选择[人物与敌人](../character-design/SKILL.md)、[说话人](../speaker-design/SKILL.md)、[资源登记](../registry-design/SKILL.md)。
+
+换头像核对引用和受影响人物。只调位置不重写动画序列。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
+
 只查外观时读取工程，不写文件。制作前按 [mod-creator](../mod-creator/SKILL.md) 确定当前会话绑定的工程。调查员和伙伴沿用各自的配置。
 
 ## 确认影响范围

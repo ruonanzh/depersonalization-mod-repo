@@ -5,7 +5,48 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 
 # 布置探索房间
 
-制作或修改模组时，会话尚未绑定目录的，先按 [setup-workspace](../setup-workspace/SKILL.md) 核实游戏环境。写工程前先读 [mod-creator](../mod-creator/SKILL.md)，按「确定工程」定位或绑定目录。查例时只读参考文件，写入时使用当前会话绑定的工程。
+定位当前分支的 NPC、门、互动和场景引用。修改现有房间时也进入这里。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
+
+- `GameModules/<模块>/Room/<房间>.txt`
+
+按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
+
+## 查同类写法
+
+**查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。例如调用 `inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/JIAOSEHUDONG.txt`。在 `Design` 中找 `DialogOption` 和相邻的触发组件。
+
+## 重点字段
+
+先定位分支和真正持有对象的文件。人物定义、房间实例和外观覆盖有三个入口。移动人物时不跟着移动附近未绑定的互动。
+
+- `Room.value.ArtBranchConfig`　找到生效分支和模板。
+- `Design`　实例与互动。
+- `Art` / `Light` / `PathFind`　房间自有对象。
+- `RoomKey`　房间标识。其他房间通过这个名字找到这里。
+- `IsActiveTransferMap`　允许从这里快速旅行。先在模组总览开启快速旅行。勾选后，玩家默认可以从这里用地图离开。取消勾选后，通常要走门或出口。剧情可以改变这项设置。
+
+按 `BranchId` 查 `BranchSceneKey`。改灯先用 `preview_mod_room` 看当前分支。灯属于模板时，按场景模板技能核对共用范围和自动切换列表。改后再看同一分支。
+
+`RoleConfigId` 指向人物。先查实例的 `OverrideModelName` 和 `ModelRes`。改出口时对照 `SelfKey` 和 `TargetKey`。再查 `IsBornNode` 与 `NodeName`。改互动时核对 `OriginDir`、`Distance` 和实际站位。连续触发时再看 `IsContinued` 与 `TriggerInterval`。默认战场看 `DefaultBattleScene`。
+
+## 选用现有素材
+
+需要素材时，先用 `find_game_asset` 查游戏本体。没有完全相符的素材时，选用途和外观或声音最接近的同类素材。核对类型、键和来源。使用 MDJX 时说明依赖。玩家后续可从编辑器要求更换或生成。按需选用下列示例。
+
+- 房间中的物件　`find_game_asset({"kind":"room","keywords":["flower_shelf_1"]})`
+- 场景贴图 · 1021　`find_game_asset({"kind":"image","keywords":["flower_shelf_1"]})`
+- 背景音乐 · 1　`find_game_asset({"kind":"music","keywords":["battle_lvl3"]})`
+- 环境音效 · 2　`find_game_asset({"kind":"sound","keywords":["Wood_Boards_Walk"]})`
+
+## 写入与检查
+
+改位置只动房间实例。改角色定义转人物，改共享灯光转场景模板。
+
+涉及其他文件时，按改动选择[场景模板](../scene-template-design/SKILL.md)、[人物与敌人](../character-design/SKILL.md)、[战斗遭遇](../battle-design/SKILL.md)、[区域地图与大地图](../map-design/SKILL.md)、[传送地图](../transfer-map-design/SKILL.md)。
+
+改位置只看目标实例和绑定互动。改门才核对目的房及出口。试走和禁行效果留给试玩。
+
+直接编辑后，对改动的文件运行 `check_es3_file`。按 [mod-creator 的单文件校验](../mod-creator/SKILL.md#单文件校验) 填写路径。全部改动完成后统一运行 `validate_mod`。
 
 ## 1. 确定玩家动线
 
@@ -28,8 +69,6 @@ description: 新建探索房间、更换场景、摆放可互动物件，或制�
 在全景里能认出目标后，再接对白、道具、条件和结局。背包物品按 [item-design](../item-design/SKILL.md) 制作。《废弃仓库》可参考交谈、战斗和离场的做法。核对首次和重复互动的结果，涉及结局时按 [mod-creator 的结局验收](../mod-creator/SKILL.md#验收结局) 检查。
 
 在 `GameModules/<模块目录>/Room/<房间文件>.txt` 新建或修改这一间探索房。`Room.value` 内的 `ExploreRoomConfig` 定义房间配置，`Design.value` 存放房间对象及其组件。在对象的 `EventData` 中写互动、对白、条件和动作。只改本房使用的布景时，先核对 `Game/SceneTemplate/<模板>.txt` 的使用范围。新增房间时，按 `module-design` 在关联 `ModuleForm.txt` 登记，再核对首房、入口和出口。
-
-**查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。例如调用 `inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/JIAOSEHUDONG.txt`。在 `Design` 中找 `DialogOption` 和相邻的触发组件。
 
 **按需求找样例。** 先用 `ExploreRoomConfig` 筛探索房。做交谈时找 `DialogOption`，做接战时找 `EnterFightOption`，做出入口时找 `EnterRoomOption`。同时读动作所在互动的触发条件及后续分支。需要整间无战斗的房间时，核对房间和要复用的互动分支里是否有接战动作。原版教程里 `JIAOSEHUDONG.txt` 有对白且无接战动作，`ZHANDOU.txt` 有接战动作。
 

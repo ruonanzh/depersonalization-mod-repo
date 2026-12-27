@@ -21,11 +21,11 @@ function deliveryLinks(parent: string, configFile: string) {
   const name = basename(configFile);
   const href = [PROJECT_NAME, ...configFile.split("/")].map(encodeURIComponent).join("/");
   const label = name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const markdown = name.replace(/[\[\]]/g, "\\$&");
   return [
     "Include this file in the Mod Page and your final reply if you changed it. Read mod-page before delivery.",
     `Mod Page HTML: <a href="../${href}">${label}</a>`,
-    `Reply Markdown: [${markdown}](<your_mods/${encodeURIComponent(basename(parent))}/${href}>)`,
+    "Show this file in your final chat reply. Replace the label with the file's Chinese display name. Keep the link unchanged.",
+    `[中文名称](<your_mods/${encodeURIComponent(basename(parent))}/${href}>)`,
   ].join("\n");
 }
 

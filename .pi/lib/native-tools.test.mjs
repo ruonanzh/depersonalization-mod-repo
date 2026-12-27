@@ -197,8 +197,9 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   const target = "Project_Depersonal/Assets/Resources/Config/" + file;
   assert.match(saved.content[0].text, /^PASS: Single-file ES3 checks passed\.\n/);
   assert.ok(saved.content[0].text.includes('<a href="../' + target + '">Garden.txt</a>'));
-  assert.ok(saved.content[0].text.includes("[Garden.txt](<" + modDir + "/" + target + ">)"));
-  assert.doesNotMatch(rejectedKey.content[0].text, /Mod Page HTML|Reply Markdown/);
+  assert.match(saved.content[0].text, /final chat reply.*Chinese display name.*Keep the link unchanged/);
+  assert.ok(saved.content[0].text.endsWith("[中文名称](<" + modDir + "/" + target + ">)"));
+  assert.doesNotMatch(rejectedKey.content[0].text, /Mod Page HTML|final chat reply/);
   f.put(join(parent, ".preview/valid.txt"), clean);
   assert.equal((await run({ candidate: ".preview/valid.txt" })).content[0].text, "PASS: Single-file ES3 checks passed.");
   const special = file.replace("NightGarden", "雨夜 & 100%");
@@ -212,7 +213,7 @@ test("check_es3_file reads one bound configuration or candidate and rejects path
   assert.equal(readFileSync(join(parent, candidate), "utf8"), broken);
   const partial = await run({ file: file.replace("Garden.txt", "Other.txt") });
   assert.equal(partial.details.partial, true);
-  assert.doesNotMatch(partial.content[0].text, /Mod Page HTML|Reply Markdown/);
+  assert.doesNotMatch(partial.content[0].text, /Mod Page HTML|final chat reply/);
   assert.match(partial.content[0].text, /^PARTIAL: Some single-file ES3 checks could not run\./m);
   await assert.rejects(run({}, []), /MOD_DIRECTORY_REQUIRED/);
   await assert.rejects(run({ file: "../candidate.txt" }), /INVALID_ES3_PATH/);

@@ -690,6 +690,14 @@ details[open] > summary > .treeLine:before {
   background: none;
   text-decoration: underline;
 }
+.scene .treeLine input[type="checkbox"] {
+  flex: none;
+  margin-right: 5px;
+  accent-color: #176557;
+}
+.scene details:has(> summary .treeLine input:not(:checked)) > .nested {
+  opacity: .55;
+}
 .scene .tree .treeLine .ancestor {
   opacity: 0.64;
 }

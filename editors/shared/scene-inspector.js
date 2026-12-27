@@ -46,26 +46,21 @@ function drawSceneGuide(ctx, l, s, tx, ty, selected) {
     ctx.restore();
     return;
   }
-  if (l.group === "灯光" && l.radius > 0) {
-    const c = l.color ?? { r: 1, g: 1, b: 1 },
-      r = l.radius * s;
-    const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-    light.addColorStop(
-      0,
-      "rgba(" +
-        [
-          c.r * 255,
-          c.g * 255,
-          c.b * 255,
-          Math.min(0.85, (l.intensity ?? 1) * 0.45),
-        ].join(",") +
-        ")",
-    );
-    light.addColorStop(1, "transparent");
-    ctx.fillStyle = light;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  if (l.light && l.light.type !== 4) {
+    const {type,basis:[a,b,c,d],shape,r,angle} = l.light;
+    ctx.save();
+    ctx.transform(a*s,-b*s,c*s,-d*s,x,y);
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    if (type === 1) {
+      for (const p of shape) ctx.lineTo(...p);
+      ctx.closePath();
+    } else if (type === 3 && r > 0) {
+      const arc = angle*Math.PI/360;
+      if (angle < 360) ctx.moveTo(0,0);
+      ctx.arc(0,0,r,Math.PI/2-arc,Math.PI/2+arc);
+      ctx.closePath();
+    }
+    ctx.restore();
     ctx.stroke();
   }
   ctx.fillStyle =
@@ -124,6 +119,7 @@ const sceneFieldHelp = {
   锚点水平位置: "从图片左边算起。0 在左边，0.5 在中间，1 在右边。",
   锚点垂直位置: "从图片底部算起。0 在底部，0.5 在中间，1 在顶部。",
   灯光颜色: "选择照在物件上的光色，例如用暖黄色模拟烛光。",
+  灯光贴图: "用图片控制光斑的形状和颜色。透明的地方不发光。",
   亮度: "数值越大，光线越强。",
   照亮半径: "从灯光中心到光线边缘的距离。调大可以照得更远。",
   中心半径: "调整中心亮区的大小。亮区外的光线会逐渐变暗。",
@@ -482,7 +478,7 @@ function sceneInspector(
       thumb.alt = "待保存的图片";
       thumb.style.cssText =
         "max-width:100%;max-height:80px;object-fit:contain;image-rendering:pixelated";
-    } else if (set) {
+    } else if (set && !l?.light?.cookie) {
       extra = element("div");
       if (value != null && value !== "")
         extra.innerHTML =
@@ -1107,10 +1103,7 @@ function sceneInspector(
     if (mode === "灯光")
       button("添加灯光", () => {
         const color = { r: 1, g: 1, b: 1, a: 1 };
-        const layers = objects
-          .flatMap((o) => o.parts)
-          .find((c) => c.m_LightType === 3 && c.m_ApplyToSortingLayers?.length)
-          ?.m_ApplyToSortingLayers ?? [0];
+        const layers = Object.values(sceneLightLayers);
         place(light, "新灯光", 0, [
           {
             __type:
@@ -1436,7 +1429,48 @@ function sceneInspector(
         object.slots.map((s) => s.side + s.count + "人").join("、") +
         "，移动后都会变化。",
     );
-  if (!l.points && object.parent && t?.localPosition) {
+  function vertexFields(vertices, set) {
+    vertices.forEach((p, i) => {
+      for (const axis of ["x", "y"])
+        field(
+          "顶点 " + (i + 1) + (axis === "x" ? " 水平" : " 垂直"),
+          p,
+          axis,
+          {
+            help: "只移动这个角，连接它的两条边会跟着改变。",
+            set: (n) => {
+              p[axis] = n;
+              set(vertices);
+            },
+          },
+        );
+      button("插入中点", () =>
+        edit(
+          () => {
+            const b = vertices[(i + 1) % vertices.length];
+            set(
+              vertices.toSpliced(i + 1, 0, {
+                ...("z" in p ? {z:(p.z+b.z)/2} : {}),
+                x: (p.x + b.x) / 2,
+                y: (p.y + b.y) / 2,
+              }),
+            );
+          },
+          undefined,
+          "structure",
+        ),
+      );
+      if (vertices.length > 3)
+        button("删除此顶点", () =>
+          edit(
+            () => set(vertices.toSpliced(i, 1)),
+            undefined,
+            "structure",
+          ),
+        );
+    });
+  }
+  if (!l.points && l.light?.type !== 4 && object.parent && t?.localPosition) {
     section("位置");
     const p = object.position;
     field("水平位置", p, "x", {
@@ -1476,19 +1510,58 @@ function sceneInspector(
       const cfg = l.custom;
       if (l.backup) note("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。");
       color("灯光颜色", c.m_Color, cfg?.LightColor);
-      for (const [name, key, other] of [
-        ["亮度", "m_Intensity", "LightIntensity"],
-        ["照亮半径", "m_PointLightOuterRadius", "RadiusOuter"],
-        ["中心半径", "m_PointLightInnerRadius", "RadiusInner"],
-      ])
+      const type = c.m_LightType;
+      if (!l.light.on && !l.light.off) note("这盏灯或它的上级已停用。");
+      else if (!l.light.off) note("关闭光影时，这盏灯会和所属分组一起关闭。");
+      function lightField(name, key, other, help, max) {
         field(name, c, key, {
-          min: 0,
+          min: 0, max, help,
           set: (n) => {
             c[key] = n;
-            if (cfg) cfg[other] = n;
+            if (cfg && other && other in cfg) cfg[other] = n;
           },
         });
-      note("灯光为范围示意，实际亮度和阴影请进游戏查看。");
+      }
+      lightField("亮度", "m_Intensity", "LightIntensity");
+      if (type === 3) {
+        lightField("照亮半径", "m_PointLightOuterRadius", "RadiusOuter");
+        lightField("中心半径", "m_PointLightInnerRadius", "RadiusInner");
+        lightField("外圈角度", "m_PointLightOuterAngle", "OuterSpotAngle", "360 度照向四周。调小后，光束会变窄。", 360);
+        lightField("内圈角度", "m_PointLightInnerAngle", "InnerSpotAngle", "光束中最亮部分的角度。调小后，两侧会逐渐变暗。", 360);
+      }
+      if (type === 1 || type === 3)
+        lightField("边缘衰减", "m_FalloffIntensity", "FalloffStrength", "数值越大，光线从中心向边缘变暗得越快。", 1);
+      if (type === 1) {
+        lightField("柔光宽度", "m_ShapeLightFalloffSize", null, "光线在多边形外逐渐变暗的距离。");
+        if (c.m_ShapePath) {
+          section("光照轮廓", false);
+          vertexFields(c.m_ShapePath, points => c.m_ShapePath = points);
+          container = panel;
+        }
+      }
+      if (type === 2 && cfg?.LightSprite?.ReferenceType === 1021) {
+        const ref = cfg.LightSprite;
+        const replace = key => edit(() => ref.Key = key, undefined, "structure");
+        panel.useAsset = {key:ref.Key, label:node.name, replace};
+        choices("灯光贴图", "resource:1021", "sceneImage", ref.Key, replace);
+        if (writable) localPicture("导入本地 PNG", replace);
+        if (!scene.lightImages?.some(s => s.key === ref.Key && s.image))
+          note("找不到灯光贴图，预览会跳过这盏灯。");
+      }
+      if (Array.isArray(c.m_ApplyToSortingLayers)) {
+        section("照亮哪些图层", false);
+        for (const [key,label] of [["Default","默认层"],["BG","背景"],["Chara","人物与物件"],["Front","前景"]]) {
+          const id = sceneLightLayers[key];
+          field("照亮"+label, {enabled:c.m_ApplyToSortingLayers.includes(id)}, "enabled", {
+            help:"勾选后，这盏灯才会照到这一层的图片。",
+            set: enabled => {
+              if (enabled) c.m_ApplyToSortingLayers.push(id);
+              else c.m_ApplyToSortingLayers = c.m_ApplyToSortingLayers.filter(v=>v!==id);
+            }
+          });
+        }
+        container = panel;
+      }
     } else {
       if (l.components.length > 1) {
         const picker = element("select");
@@ -1519,47 +1592,9 @@ function sceneInspector(
         });
       }
       if (c.points) {
-        const set = (vertices) => {
+        vertexFields(l.vertices, vertices => {
           if (c["path" + l.polygon]) c["path" + l.polygon] = vertices;
           if (!l.polygon) c.points = vertices.map((p) => ({ ...p }));
-        };
-        l.vertices.forEach((p, i) => {
-          for (const axis of ["x", "y"])
-            field(
-              "顶点 " + (i + 1) + (axis === "x" ? " 水平" : " 垂直"),
-              p,
-              axis,
-              {
-                help: "只移动这个角，连接它的两条边会跟着改变。",
-                set: (n) => {
-                  p[axis] = n;
-                  set(l.vertices);
-                },
-              },
-            );
-          button("插入中点", () =>
-            edit(
-              () => {
-                const b = l.vertices[(i + 1) % l.vertices.length];
-                set(
-                  l.vertices.toSpliced(i + 1, 0, {
-                    x: (p.x + b.x) / 2,
-                    y: (p.y + b.y) / 2,
-                  }),
-                );
-              },
-              undefined,
-              "structure",
-            ),
-          );
-          if (l.vertices.length > 3)
-            button("删除此顶点", () =>
-              edit(
-                () => set(l.vertices.toSpliced(i, 1)),
-                undefined,
-                "structure",
-              ),
-            );
         });
       }
       note("选中后拖动边线可移动范围。物件位置保持不变。");
@@ -1664,11 +1699,11 @@ function sceneInspector(
     const channel = element("select");
     channel.setAttribute("aria-label", "显示层级");
     describe(channel, "背景始终在人后，前景始终在人前。普通家具选人物与物件，顺序填 0，人物走动时就会自然遮挡。");
-    const ids = { BG: 1679819639, Chara: -311234991, Front: -662981373 };
+    const ids = sceneLightLayers;
     const current = sprite.sortingLayerName ?? cfg?.SortName ?? "Default";
     for (const [key,title] of [["BG","背景"],["Chara","人物与物件"],["Front","前景"]])
       channel.add(new Option(title,key));
-    if (!(current in ids)) channel.add(new Option("保留原层级",current));
+    if (current === "Default" || !(current in ids)) channel.add(new Option("保留原层级",current));
     channel.value = current;
     channel.disabled = !writable;
     const originalId = sprite.sortingLayerID;

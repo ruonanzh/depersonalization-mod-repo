@@ -6204,6 +6204,19 @@ function sceneObjects(data, branch) {
       target.links.push(slot.point);
     }
   }
+  // The game switches whole GameObjects, including child lights and mask sprites.
+  const toggles = new Set(objects.flatMap(o => o.parts.flatMap(c =>
+    c.__type?.split(",")[0] === "PostProcessAutoAdjust"
+      ? (c.Lists ?? []).map(ref => ref?._ES3Ref) : [])).filter(Boolean));
+  for (const o of objects) {
+    const toggle = toggles.has(o.node._ES3Ref);
+    const active = !o.parent || o.node.active !== false;
+    o.switchOn = toggle || active;
+    o.on = o.parent?.on !== false && o.switchOn;
+    o.off = o.parent?.off !== false && !toggle && active;
+    o.lightRoot = o.node.name === "LightRoot" || o.parts.some(c => c.__type?.startsWith("MapRoomLightRoot,"))
+      ? o.trail : o.parent?.lightRoot ?? o.section;
+  }
   return objects;
 }
 function scenePictureTarget(object, layer, objects) {
@@ -6327,7 +6340,35 @@ function sceneOverlays(objects, walkMask) {
         const radius = custom?.RadiusOuter ?? c.m_PointLightOuterRadius ?? 1;
         const end = point(radius, 0);
         const backup = backups.has(c);
+        const tint = custom?.LightColor ?? c.m_Color ?? {r:1,g:1,b:1};
+        const [ax,ay] = point(1,0), [bx,by] = point(0,1);
+        const lightType = c.m_LightType;
+        const switches = [];
+        if (!backup && c.enabled !== false)
+          for (let o = object; o; o = o.parent) {
+            switches.push({trail:o.trail, active:o.switchOn});
+            if (o.trail === object.lightRoot) break;
+          }
         add("灯光", backup ? "备用全局光" : node.name, {
+          light: {
+            type: lightType, root: object.lightRoot, backup, switches,
+            on: c.enabled !== false && (backup ? object.parent?.on !== false : object.on),
+            off: c.enabled !== false && (backup ? object.parent?.off !== false : object.off),
+            x: position.x, y: position.y,
+            basis: [ax-position.x,ay-position.y,bx-position.x,by-position.y],
+            color: [tint.r,tint.g,tint.b], alpha: tint.a ?? 1,
+            power: custom?.LightIntensity ?? c.m_Intensity ?? 1,
+            ids: c.m_ApplyToSortingLayers ?? [0],
+            style: c.m_BlendStyleIndex ?? 0, order: custom?.LightOrder ?? c.m_LightOrder ?? 0,
+            over: c.m_OverlapOperation ?? 0,
+            r: radius, inner: custom?.RadiusInner ?? c.m_PointLightInnerRadius ?? 0,
+            angle: custom?.OuterSpotAngle ?? c.m_PointLightOuterAngle ?? 360,
+            innerAngle: custom?.InnerSpotAngle ?? c.m_PointLightInnerAngle ?? 360,
+            fall: custom?.FalloffStrength ?? c.m_FalloffIntensity ?? 0.5,
+            edge: c.m_ShapeLightFalloffSize ?? 0,
+            shape: c.m_ShapePath?.map(p => [p.x,p.y]) ?? [],
+            cookie: lightType === 2 ? custom?.LightSprite?.Key : undefined,
+          },
           backup,
           component: c,
           custom,

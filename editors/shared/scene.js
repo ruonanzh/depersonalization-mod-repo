@@ -42,6 +42,27 @@ function mountScene(el, room, view) {
     info = q(".info"),
     select = q("select"),
     search = q("input");
+  const trial = new Map();
+  const lighting = document.createElement("select");
+  lighting.setAttribute("aria-label", "灯光预览");
+  lighting.title = "只改变预览，不修改场景。光影效果以游戏为准。";
+  for (const [value, name] of [["raw","原始素材"],["on","开启光影"],["off","关闭光影"],["compare","左关右开"],["original","左原图右开灯"]])
+    lighting.add(new Option(name, value));
+  const split = document.createElement("input");
+  split.type = "range";
+  split.setAttribute("aria-label","光影对比分界");
+  split.style.width = "110px";
+  lighting.value = view?.lighting ?? "raw";
+  split.value = view?.split ?? 50;
+  const comparing = () => ["compare","original"].includes(lighting.value);
+  split.hidden = !comparing();
+  select.after(lighting, split);
+  lighting.onchange = () => {
+    split.hidden = !comparing();
+    list();
+    redraw();
+  };
+  split.oninput = redraw;
   let probe, probeImage;
   const probeButton = document.createElement("button");
   if (gameTypeName(room.__type) !== "BattleRoomConfig") {
@@ -113,6 +134,7 @@ function mountScene(el, room, view) {
   }
   const visible = (l) =>
     !l.internal &&
+    !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
       selected === l ||
@@ -375,7 +397,8 @@ function mountScene(el, room, view) {
   }
   function preview() {
     const h = inspector.querySelector("h3"),
-      img = selected?.portrait?.bitmap || selected?.bitmap;
+      img = selected?.portrait?.bitmap || selected?.bitmap ||
+        (selected?.light?.cookie && images.get(scene.lightImages?.find(s => s.key === selected.light.cookie)?.image));
     if (!h) return;
     h.querySelector("canvas")?.remove();
     if (!img) return;
@@ -418,8 +441,9 @@ function mountScene(el, room, view) {
   const hint = "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   function fit() {
     const points = layers
-      .filter((l) => visible(l) && !(exploration && l.name === "mask"))
-      .flatMap((l) => l.points || l.corners || [[l.x, l.y]]);
+      .filter((l) => visible(l) && !(l.name === "mask" && (exploration || l.postProcess)))
+      // The full sprite can be much larger than its visible mask (museum shadow).
+      .flatMap((l) => l.points || (!l.clip && l.corners) || [[l.x, l.y]]);
     let left = Infinity,
       right = -Infinity,
       top = -Infinity,
@@ -460,7 +484,7 @@ function mountScene(el, room, view) {
     const y = l => l.depth.center ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
     return sprites.sort((a,b)=>compareSceneDepth(a.depth,b.depth,y(a),y(b)));
   }
-  function drawProbe() {
+  function drawProbe(ctx) {
     ctx.save();
     ctx.translate(tx + probe.x*scale, ty - probe.y*scale);
     ctx.scale(scale/64,scale/64);
@@ -473,15 +497,8 @@ function mountScene(el, room, view) {
     }
     ctx.restore();
   }
-  function draw() {
-    frame = 0;
-    if (!el.isConnected) return;
-    const r = devicePixelRatio || 1;
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const shown = layers.filter(visible);
-    for (const l of sortedSprites(shown)) {
-      if (l === probe) { drawProbe(); continue; }
+  function drawSprite(ctx, l) {
+      if (l === probe) return drawProbe(ctx);
       ctx.save();
       ctx.translate(tx, ty);
       ctx.scale(scale, -scale);
@@ -491,6 +508,44 @@ function mountScene(el, room, view) {
         scale * Math.hypot(...l.matrix.slice(0, 2)) < 2;
       ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
       ctx.restore();
+  }
+  function draw() {
+    frame = 0;
+    if (!el.isConnected || !canvas.width || !canvas.height) return;
+    const r = devicePixelRatio || 1;
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const shown = layers.filter(visible);
+    const sprites = sortedSprites(shown);
+    const lights = layers.filter(l=>l.light).map(l=>({...l.light,x:l.x,y:l.y}));
+    let lampStatus = "";
+    if (lighting.value === "raw" || !lights.length) {
+      for (const sprite of sprites) drawSprite(ctx,sprite);
+    } else {
+      const cookies = new Map((scene.lightImages ?? []).map(s=>[s.key,images.get(s.image)]));
+      const compare = comparing(), cut = w * split.value / 100;
+      for (const mode of compare ? ["off","on"] : [lighting.value]) {
+        ctx.save();
+        if (compare) {
+          ctx.beginPath();
+          ctx.rect(mode === "off" ? 0 : cut, 0, mode === "off" ? cut : w-cut, h);
+          ctx.clip();
+        }
+        if (mode === "off" && lighting.value === "original") {
+          for (const sprite of sprites) drawSprite(ctx,sprite);
+        } else {
+          const active = activeLights(lights,mode,trial).filter(l=>l.type!==2 || cookies.get(l.cookie));
+          lampStatus = active.length + " / " + lights.length + " 盏灯生效";
+          if (compare) lampStatus = "右侧 " + lampStatus;
+          drawLitScene(ctx,mode==="off" ? sprites.filter(l=>!l.postProcess) : sprites,
+            drawSprite,active,cookies,{w,h,tx,ty,scale});
+        }
+        ctx.restore();
+      }
+      if (compare) {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(cut-1,0,2,h);
+      }
     }
     if (!hidden.has("寻路网格"))
       for (const g of scene.walkGrids ?? []) {
@@ -610,7 +665,10 @@ function mountScene(el, room, view) {
         selected.x.toFixed(2) +
         "　垂直 " +
         selected.y.toFixed(2)
-      : status || hint;
+      : status || (lighting.value === "raw" ? hint :
+        lighting.value === "off" ? "关闭光影只影响游戏指定的灯组和图片。其他灯仍可照亮场景。" :
+        "左侧勾选框只用于试灯，不会保存。光影效果以游戏为准。");
+    if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false) {
@@ -655,7 +713,7 @@ function mountScene(el, room, view) {
     }
     redraw();
   }
-  const groupLabel = (group) => (group === "交互点" ? "互动与事件" : group);
+  const groupLabel = (group) => group === "灯光" ? "灯光范围" : group === "交互点" ? "互动与事件" : group;
   const exploration = gameTypeName(room.__type) === "ExploreRoomConfig";
   const folded = view?.folded ?? new Map();
   const mainLayer = (l) => l?.actor || l;
@@ -888,6 +946,11 @@ function mountScene(el, room, view) {
     dest.hidden = dest.options.length < 2;
     addGroup.hidden = !writable || !dest.options.length;
     if (addGroup.hidden) groupForm.hidden = true;
+    const switches = new Map();
+    if (lighting.value === "on" || comparing())
+      for (const l of layers)
+        for (const s of l.light?.switches ?? [])
+          if (s.trail !== l.light.root || !s.active) switches.set(s.trail,s.active);
     const linked = make("引用的场景模板 · " + scene.scene, "linked");
     const extra = make("其他内容", "extra");
     for (const l of layers) {
@@ -909,7 +972,17 @@ function mountScene(el, room, view) {
             l.node?.startsWith("SceneTemplate/"))
             ? linked
             : extra;
-        group.children.push(make(title, "part" + l.id, l));
+        let item = group;
+        for (const parent of l.lineage ?? []) {
+          let next = item.children.find(c => c.key === parent.trail);
+          if (!next) {
+            next = make(parent.name, parent.trail);
+            item.children.push(next);
+          }
+          item = next;
+        }
+        if (item !== group && !item.l) Object.assign(item, { title, l });
+        else item.children.push(make(title, "part" + l.id, l));
         continue;
       }
       if (!r.l) {
@@ -1004,8 +1077,23 @@ function mountScene(el, room, view) {
         if (!self) el.classList.add("ancestor");
       }
       const text = document.createElement("span");
-      text.textContent = r.title;
+      const kindName = !l?.backup && ({1:"多边形灯",2:"贴图灯",3:"点光源",4:"全局光"})[l?.light?.type];
+      text.textContent = kindName ? kindName + " · " + r.title : r.title;
       el.append(text);
+      if (kindName) el.title += " · " + kindName;
+      if (switches.has(r.key)) {
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.checked = trial.get(r.key) ?? switches.get(r.key);
+        toggle.title = "仅试灯，不保存。关闭上级后，下级也会熄灭。";
+        toggle.setAttribute("aria-label","试灯 · " + r.title);
+        toggle.onclick = e => e.stopPropagation();
+        toggle.onchange = () => {
+          trial.set(r.key,toggle.checked);
+          redraw();
+        };
+        row.append(toggle);
+      }
       row.append(el);
       if (branch) {
         const badge = document.createElement("small");
@@ -1109,6 +1197,7 @@ function mountScene(el, room, view) {
     if (
       writable &&
       selected?.object?.parent &&
+      selected.light?.type !== 4 &&
       (!selected.points ||
         selected.component?.offset ||
         selected.component?.center) &&
@@ -1235,6 +1324,7 @@ function mountScene(el, room, view) {
     const image = sortedSprites(layers.filter(visible)).findLast((l) => {
       if (l === probe) return false;
       if (!visible(l) || !l.bitmap) return false;
+      if (l.postProcess && lighting.value === "compare" && e.offsetX < w * split.value / 100) return false;
       const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
       if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))
         return false;
@@ -1294,11 +1384,25 @@ function mountScene(el, room, view) {
     const img = images.get(l.image);
     if (!img) return;
     l.bitmap = img;
-    if (l.tint.every((t) => t === 1)) return;
+    if (!l.clip && l.tint.every((t) => t === 1)) return;
     const c = document.createElement("canvas");
     c.width = img.width;
     c.height = img.height;
     const g = c.getContext("2d");
+    if (l.clip) {
+      // Project mask sprites into the image before tinting and lighting it.
+      const inverse = new DOMMatrix(l.matrix).inverse();
+      for (const mask of scene.masks ?? []) {
+        if (!images.has(mask.image)) continue;
+        g.setTransform(inverse.multiply(new DOMMatrix(mask.matrix)));
+        g.drawImage(images.get(mask.image),0,0);
+      }
+      g.resetTransform();
+      const clip = g.getImageData(0,0,c.width,c.height);
+      for (let i=3; i<clip.data.length; i+=4) clip.data[i] = clip.data[i]>51 ? 255 : 0;
+      g.putImageData(clip,0,0);
+      g.globalCompositeOperation = "source-in";
+    }
     g.drawImage(img, 0, 0);
     const pixels = g.getImageData(0, 0, c.width, c.height);
     for (let i = 0; i < pixels.data.length; i += 4)
@@ -1363,7 +1467,8 @@ function mountScene(el, room, view) {
         })),
       });
       if (!alive(v)) return;
-      if (keep) await fetchImages(result.layers, v);
+      const pictures = [...result.layers, ...(result.lightImages ?? []), ...(result.masks ?? [])];
+      if (keep) await fetchImages(pictures, v);
       if (!alive(v)) return;
       if (keep && selected) pendingSelection = selection();
       const previous = selected;
@@ -1387,6 +1492,9 @@ function mountScene(el, room, view) {
         layers.push(l);
       }
       organize();
+      lighting.hidden = !layers.some(l=>l.light);
+      split.hidden = lighting.hidden || !comparing();
+      if (!keep || !asset) trial.clear();
       if (!keep)
         for (const group of [
           "灯光",
@@ -1460,7 +1568,7 @@ function mountScene(el, room, view) {
         (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");
       q(".message").textContent = message + note + " · 正在载入图片…";
       if (!keep) {
-        await fetchImages(layers, v);
+        await fetchImages(pictures, v);
         if (!alive(v)) return;
         for (const l of layers) if (images.has(l.image)) paint(l);
       }
@@ -1521,6 +1629,8 @@ function mountScene(el, room, view) {
       camera,
       hidden,
       folded,
+      lighting: lighting.value,
+      split: split.value,
       shelfOpen: shelf?.open,
       branch: select.value,
       search: search.value,

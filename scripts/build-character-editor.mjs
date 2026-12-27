@@ -210,7 +210,8 @@ for (const [id, snapshot] of [
       id === "room" && ["panel.js", "host.css"].includes(file)
         ? "\n" +
           (file === "panel.js"
-            ? readFileSync(
+            ? readFileSync(new URL("../shared/scene-lighting.js", dir), "utf8") + "\n" +
+              readFileSync(
                 new URL("../shared/scene-inspector.js", dir),
                 "utf8",
               ) + "\n"

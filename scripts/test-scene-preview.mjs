@@ -68,6 +68,56 @@ function fixture(t) {
   );
   return { file, root: dir, sceneFile, branch: 1 };
 }
+test("linked light groups retain hierarchy, inactive parents and post-process switching", async t => {
+  const c = fixture(t);
+  const light = { __type:"UnityEngine.Rendering.Universal.Light2D,Unity", m_LightType:3,
+    m_PointLightOuterRadius:2, m_ApplyToSortingLayers:[0], m_Color:{r:1,g:0,b:0,a:.5} };
+  const child = { name:"point",components:[tr(2),light] };
+  const parent = {name:"group",_ES3Ref:"77",active:false,components:[tr(1)],children:[child]};
+  const tree = root(parent,{...parent,_ES3Ref:"88",name:"disabled"});
+  tree.value.active = false;
+  tree.value.components.push({__type:"PostProcessAutoAdjust,Assembly-CSharp",Lists:[{_ES3Ref:"77"}]});
+  writeFileSync(c.sceneFile,JSON.stringify({Data:{value:{TemplateName:"shop"}},SceneTemplate:tree}));
+  const {editorScene} = await import("../tools/editor-scene.ts");
+  const result = await editorScene(c);
+  const [a,b] = result.layers.filter(l=>l.group==="灯光");
+  assert.equal(a.light.x,3);
+  assert.equal(a.light.alpha,.5);
+  assert.deepEqual(a.light.ids,[0]);
+  assert.equal(a.light.on,true);
+  assert.equal(a.light.off,false);
+  assert.equal(b.light.on,false);
+  assert.equal(a.lineage.at(-2).name,"group");
+  const src = readFileSync(new URL("../editors/shared/scene-lighting.js",import.meta.url),"utf8");
+  const active = Function(src+";return activeLights")();
+  const trial = new Map([["SceneTemplate/1",true]]);
+  assert.deepEqual(active([a.light,b.light],"on",trial),[a.light,b.light]);
+  trial.set("SceneTemplate/1/0",false);
+  trial.set("SceneTemplate/1",false);
+  assert.deepEqual(active([a.light,b.light],"on",trial),[a.light]);
+  trial.set("SceneTemplate/1",true);
+  assert.deepEqual(active([a.light,b.light],"on",trial),[a.light]);
+  assert.equal(b.light.on,false);
+  assert.equal(a.trail,undefined);
+  assert.deepEqual(a.component,{});
+});
+
+test("preview blends only active lights and selects the backup without changing ES3", () => {
+  const src = readFileSync(new URL("../editors/shared/scene-lighting.js",import.meta.url),"utf8");
+  const {activeLights,sceneLightField} = Function(src+";return {activeLights,sceneLightField}")();
+  const base = {on:true,off:false,type:4,style:0,color:[.5,.5,.5],power:1};
+  const spare = {...base,backup:true,off:true};
+  const point = {...base,type:3,alpha:.5,order:1,x:0,y:0,r:2,inner:1,angle:360,fall:.5,basis:[1,0,0,1]};
+  const lights = [base,spare,point], before=JSON.stringify(lights);
+  assert.deepEqual(activeLights(lights,"off"),[spare]);
+  assert.deepEqual(activeLights(lights,"on"),[base,point]);
+  assert.deepEqual(activeLights([spare],"on"),[spare]);
+  const center = over => sceneLightField([base,{...point,over}],1,1,new Map(),{w:1,h:1,tx:.5,ty:.5,scale:1})[0];
+  assert.equal(center(0),.75);
+  assert.equal(center(1),.25);
+  assert.equal(JSON.stringify(lights),before);
+});
+
 test("nested rotation and scale round trip without editing the object", () => {
   const p = tr(7);
   p.localScale.x = 2;
@@ -238,6 +288,25 @@ test("only a unique active static scene texture offers replacement by component 
   component.Config.EffectSetConfig = false;
   texture.ReferenceType = 1023;
   assert.equal(target(), undefined);
+});
+test("battle art uses mask images only for clipping and resolves a draft light texture", async t => {
+  const {editorScene} = await import("../tools/editor-scene.ts");
+  const c = fixture(t), sprite = picture("painting", 2), mask = picture("mask", 2);
+  sprite.components[1].maskInteraction = 1;
+  mask.components[1].__type = "UnityEngine.SpriteMask,Unity";
+  const ref = Key => ({ReferenceType:1021, Key});
+  sprite.components.push({Config:{SpriteTexture:ref("painting")}});
+  mask.components.push({Config:{MaskSprite:ref("clip")}});
+  const lamp = {name:"light",components:[tr(),{
+    __type:"CustomLight2D,Assembly-CSharp",Config:{LightType:2,LightSprite:ref("cookie")}
+  }]};
+  const source = JSON.stringify({Room:{value:{__type:"BattleRoomConfig,Assembly-CSharp"}},
+    Art:root(sprite,mask),BattleLight:root(lamp)});
+  const result = await editorScene({...c,source,
+    drafts:["painting","clip","cookie"].map(key=>({key,width:64,height:32}))});
+  assert.deepEqual(result.lightImages,[{key:"cookie",image:"cookie"}]);
+  assert.deepEqual(result.masks.map(m=>m.image),["clip"]);
+  assert.deepEqual(result.layers.map(l=>[l.image,l.clip]),[["painting",true]]);
 });
 test("scene PNG draft uses game 64 pixels per unit and respects custom pivot", async (t) => {
   const { editorScene } = await import("../tools/editor-scene.ts");

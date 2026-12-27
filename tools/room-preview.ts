@@ -11,7 +11,8 @@ import { roomLayers, compareSceneDepth, type InactiveNpc, type RoomChoice, type 
 import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from "./room-edit-outlines.ts";
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
-export function spriteIdentity(layer: SceneLayer) {
+type SpriteSource = Pick<SceneLayer, "root" | "key" | "sceneSprite">;
+export function spriteIdentity(layer: SpriteSource) {
   return JSON.stringify([layer.root, layer.key, layer.sceneSprite]);
 }
 const escape = (s: string) =>
@@ -192,7 +193,7 @@ export function localRoomSprite(type:number, preview:Preview, w:number, h:number
   }};
 }
 
-export async function roomSprites(assets: string | undefined, layerGroups: SceneLayer[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>) {
+export async function roomSprites(assets: string | undefined, layerGroups: SpriteSource[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>) {
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
   const catalog = projectCatalog ?? previewCatalog(roots, read, types);

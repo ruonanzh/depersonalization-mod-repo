@@ -582,6 +582,14 @@ try {
       panel = f.locator(".inspector");
     await f.getByRole("button", { name: "房间设置", exact: true }).click();
     await f.locator(".add:enabled").waitFor({ timeout: 10000 });
+    const roomLight = f.getByLabel("灯光预览",{exact:true});
+    await roomLight.selectOption("on");
+    const linkedLight = f.locator('.tree details').filter({
+      has: f.locator('summary button[data-group="灯光"]').filter({hasText:"贴图灯"})
+    });
+    assert.ok(await linkedLight.last().getByText(/多边形灯/).count());
+    await roomLight.selectOption("raw");
+    assert.equal(!!(await page.evaluate(()=>window.dirty)),false);
     await panel.locator("summary").filter({ hasText: "背景音乐" }).click();
     const music = panel.getByLabel("背景音乐", { exact: true });
     await music.waitFor();
@@ -787,7 +795,14 @@ try {
       await ins.getByRole("button", { name: kind, exact: true }).click();
     };
     await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    const lighting = ui.getByLabel("灯光预览", {exact:true});
+    for (const mode of ["on","off","compare","original","raw"]) {
+      await lighting.selectOption(mode);
+      assert.equal(await ui.getByLabel("光影对比分界").isVisible(),["compare","original"].includes(mode));
+    }
+    assert.equal(!!(await art.evaluate(() => window.dirty)), false);
     await ui.locator('.tree button[data-group="灯光"]').filter({hasText:"备用全局光"}).click();
+    assert.equal(await ins.getByLabel("照亮半径").count(),0);
     await ins.getByText("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。", {exact:true}).waitFor();
     await ui.getByRole("button", { name: "场景设置", exact: true }).click();
     assert.equal(
@@ -826,6 +841,14 @@ try {
         .getByRole("button", { name: "添加" + group, exact: true })
         .click();
       await ins.getByText(name, { exact: true }).first().waitFor();
+      if (group === "灯光") {
+        await lighting.selectOption("on");
+        await ins.getByLabel("外圈角度").fill("145");
+        await ins.getByLabel("外圈角度").press("Enter");
+        await ins.getByText("照亮哪些图层", {exact:true}).click();
+        await ins.getByLabel("照亮前景").uncheck();
+        await lighting.selectOption("raw");
+      }
       await ins.getByRole("button", { name: "复制" + group }).click();
       await ins
         .getByText(name + " 副本", { exact: true })
@@ -835,7 +858,7 @@ try {
       await ins.getByText("确认删除这个对象").click();
       await ui
         .locator(".tree button")
-        .filter({ hasText: new RegExp("^" + name + "$") })
+        .filter({ hasText: new RegExp("^(点光源 · )?" + name + "$") })
         .waitFor();
     }
     await add();
@@ -885,6 +908,12 @@ try {
         rows.map((n) => n.name),
         [name],
       );
+      if (parent === "LightRoot") {
+        const [,light,custom] = rows[0].components;
+        assert.equal(light.m_PointLightOuterAngle,145);
+        assert.equal(custom.Config.OuterSpotAngle,145);
+        assert.deepEqual(light.m_ApplyToSortingLayers,[0,1679819639,-311234991]);
+      }
       if (parent === "ArtRoot") {
         const parts = rows[0].components;
         assert.equal(parts[1].sortingLayerName, "Chara");
@@ -1054,6 +1083,10 @@ try {
             CameraSize: 3,
           },
         },
+        BattleLight: {value:{name:"LightRoot",components:[tr],children:[{
+          name:"战场灯", components:[tr,{__type:"UnityEngine.Rendering.Universal.Light2D,Unity",
+            m_LightType:4,m_Color:{r:1,g:1,b:1,a:1},m_Intensity:1,m_ApplyToSortingLayers:[0]}]
+        }]}},
         Design: {
           value: {
             name: "root",
@@ -1076,6 +1109,9 @@ try {
       .filter({ hasText: "我方 1 号位" })
       .click({ timeout: 9000 });
     assert.ok(await bf.locator(".tree summary").filter({hasText:"队伍"}).isVisible());
+    await bf.getByLabel("灯光预览",{exact:true}).selectOption("on");
+    await bf.getByLabel("试灯 · 战场灯").uncheck();
+    assert.equal(!!(await battle.evaluate(()=>window.dirty)),false);
     const bx = bf.getByLabel("水平位置", { exact: true });
     await stays(battle, bx, async () => {
       await bx.fill("2");

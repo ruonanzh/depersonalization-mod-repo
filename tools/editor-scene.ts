@@ -164,9 +164,26 @@ export async function editorScene({
   const catalog = previewCatalog(
     roots,
     read,
-    [1001, 1004, 1006, 1018, 1020, 1021, 10002],
+    [1001, 1003, 1004, 1006, 1018, 1020, 1021, 10002],
   );
   const shared = sceneFile ? read(sceneFile) : undefined;
+  const objects = [...sceneObjects(data, branch), ...sceneObjects(shared ?? {}, branch)];
+  const byTrail = new Map(objects.map(o => [o.trail, o]));
+  function lineage(object: any) {
+    if (!shared || object?.section !== "SceneTemplate") return;
+    const path = [];
+    for (let o = object; o?.parent; o = o.parent)
+      path.unshift({name:o.node.name, trail:o.trail});
+    return path;
+  }
+  const cookies = new Set<string>();
+  for (const o of objects) {
+    if (o.on && !o.off && o.node.active === false) o.node.active = true;
+    for (const c of o.parts) {
+      const key = c.Config?.LightSprite?.Key;
+      if (key && c.Config.LightType === 2) cookies.add(key);
+    }
+  }
   const choice = {
     file,
     root,
@@ -194,9 +211,12 @@ export async function editorScene({
   }
   const structure = roomStructure({ [relative(root, file)]: data }, branch, []);
   const npcs = structure.npcs.filter((n) => n.active && n.position);
+  const lightSprites = [...cookies].map(key => ({
+    root, key, sceneSprite: {resourceKey:key, resourceType:1021},
+  }));
   const sprites = await roomSprites(
     assets,
-    [layout.layers],
+    [layout.layers, lightSprites],
     roots,
     layout.missing,
     catalog,
@@ -223,7 +243,9 @@ export async function editorScene({
       ...n.path.filter((v) => typeof v === "number").slice(0, -1),
     ].join("/");
   const npcIds = new Map<object, number>();
-  const layers: Record<string, any>[] = layout.layers.map((l, i) => {
+  let nextId = 0;
+  const layers: Record<string, any>[] = layout.layers.map(l => {
+    const i = l.maskSource ? -1 : nextId++;
     const npc = npcs.find(
       (n) =>
         n.source === l.source &&
@@ -233,7 +255,7 @@ export async function editorScene({
     );
     if (npc) npcIds.set(npc, i);
     const textureKey =
-      !npc && !l.masked && !l.drawMode && l.sceneSprite.resourceType === 1021
+      !npc && (!l.masked || l.clip) && !l.drawMode && l.sceneSprite.resourceType === 1021
         ? l.sceneSprite.resourceKey
         : undefined;
     const draft = textureKey && drafts.find((d) => d.key === textureKey);
@@ -245,7 +267,7 @@ export async function editorScene({
           draft.height,
         )
       : sprites.get(spriteIdentity(l));
-    const p = !l.masked && !l.drawMode ? placement(l, sprite) : undefined;
+    const p = (!l.masked || l.clip) && !l.drawMode ? placement(l, sprite) : undefined;
     const group = npc
       ? "人物"
       : l.node.startsWith("SceneTemplate/")
@@ -254,8 +276,13 @@ export async function editorScene({
           ? "房间物件"
           : "房间布景";
     const name = l.node.split("/").at(-1);
+    const object = byTrail.get(l.trail);
     return {
       id: i,
+      lineage: lineage(object),
+      maskSource: l.maskSource,
+      clip: l.clip,
+      postProcess: object?.on && !object.off,
       trail:
         sceneFile && l.node.startsWith("SceneTemplate/") ? undefined : l.trail,
       name:
@@ -294,7 +321,7 @@ export async function editorScene({
       data,
     );
     layers.push({
-      id: layers.length,
+      id: nextId++,
       trail: objectTrail(n),
       name:
         n.roleKey ||
@@ -324,7 +351,10 @@ export async function editorScene({
         continue;
       const { name, x, y, group, points } = layer;
       layers.push({
-        id: layers.length,
+        lineage: lineage(layer.object),
+        light: layer.light,
+        backup: layer.backup,
+        id: nextId++,
         name,
         x,
         y,
@@ -348,6 +378,11 @@ export async function editorScene({
   return {
     scene,
     walkMask,
+    lightImages: lightSprites.map(source => {
+      const file = sprites.get(spriteIdentity(source))?.preview?.image;
+      return {key:source.key, image:drafts.some(d => d.key === source.key)
+        ? source.key : file && imageKey(file)};
+    }),
     walkGrids: walk?.grids ?? [],
     walkSource: walk
       ? template || data.PathFindScript?.value == null
@@ -364,7 +399,8 @@ export async function editorScene({
     disabledRoots: disabledRoots.length > 0,
     branches,
     offline: !assets,
-    layers: layers.map(({ npc, ...l }) => ({
+    masks: layers.filter(l => l.maskSource && l.image),
+    layers: layers.filter(l => !l.maskSource).map(({ npc, ...l }) => ({
       ...l,
       id: npc ? (npcIds.get(npc) ?? l.id) : l.id,
     })),

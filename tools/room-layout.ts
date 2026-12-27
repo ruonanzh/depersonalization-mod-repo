@@ -54,6 +54,7 @@ export type RoomComponent = Es3Ref & {
   maskInteraction?: number;
   Config?: {
     SpriteTexture?: Parameters<typeof sceneSprite>[0];
+    MaskSprite?: Parameters<typeof sceneSprite>[0];
     EffectSetConfig?: boolean;
     IsCustomPivot?: boolean;
     SpritePivot?: Vector2;
@@ -107,6 +108,8 @@ export type SceneLayer = {
   size?: Vector2;
   drawMode: number;
   masked: boolean;
+  maskSource?: boolean;
+  clip?: boolean;
 };
 
 // Whole-object operations must not copy or remove other components with a guide.
@@ -233,9 +236,10 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const inactiveNode = inactiveParent ?? (branch !== true && n.active === false ? node : undefined);
       if (inactiveNode && !inactiveNpcs) return;
       if (inactiveNode && npc) inactiveNpcs?.push({ roleKey: npc.RoleKey || n.name, node, inactiveNode });
-      const r = parts.find((c) => c.__type?.includes("SpriteRenderer"));
+      const mask = edit?.record && parts.find(c=>c.Config?.MaskSprite)?.Config?.MaskSprite;
+      const r = parts.find((c) => c.__type?.includes(mask ? "UnityEngine.SpriteMask" : "SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
-      const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
+      const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(mask ?? cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
       const pathKey = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"))?.ResPath;
       if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !reference.unitySprite)
         reference.resourcePath = pathKey;
@@ -268,6 +272,8 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             size: cfg?.StartSpriteSize ?? r.size,
             drawMode: cfg?.RenderDrawMode ?? r.drawMode ?? 0,
             masked: !!r.maskInteraction,
+            ...(mask && {maskSource:true}),
+            ...(edit?.record && r.maskInteraction === 1 && {clip:true}),
             alpha: color.a,
             tint: [color.r, color.g, color.b],
           });
@@ -279,7 +285,9 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       for (const [i,child] of rendered.entries())
         walk(child, names, hierarchy, activeBranch, inactiveNode, editRefs, npc?trail:trail+"/"+i);
     }
-    for (const key of template ? ["SceneTemplate"] : choice.sceneFile ? ["Design"] : ["Art", "Design"])
+    const sections = template ? ["SceneTemplate"] : choice.sceneFile ? ["Design"] : ["Art", "Design"];
+    if (edit?.record && !template) sections.push("Light", "BattleLight");
+    for (const key of sections)
       walk(loadedRoomRoot(key, data?.[key]?.value), [key], [], new Map());
   }
   if (choice.sceneFile) collect(choice.sceneFile, true);

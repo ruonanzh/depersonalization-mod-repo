@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { editRoom, type RoomChange } from "../lib/edit-room";
 import { MOD_DIR_PARAMETER } from "../lib/native-project";
 import { boundedText } from "../lib/tool-output";
-import { previewFields, roomSaveResult } from "../lib/room-save-result";
+import { previewFields, roomSaveResult, roomTargetFields } from "../lib/room-save-result";
 
 const ref = Type.String({ pattern: "^-?[0-9]+$" });
 const position = Type.Object({ x: Type.Number(), y: Type.Number(), z: Type.Number() });
@@ -54,10 +54,9 @@ export default function (pi: ExtensionAPI) {
       "Read or patch a room in the bound mod. Use place_prop with a ref from roomStructure.props and a room position to place visible scenery. To copy a prop from another room, pass its roomId as sourceRoomId and its prop ref as nodeRef. Read gameplay nodes in interactions and npcs. Edits preserve ES3 Int64 IDs. Use place_npc with roleConfigId, roleKey, and a room position. It places an active NPC and returns its nodeRef. A saved batch returns the preview for that room type. Use remove with nodeRef to delete an NPC or a prop. If removal is blocked, inspect references before retrying. If interactions share the object's position, review them before removing it. Pass their node refs in keepInteractionRefs to leave those interactions in place. Pass refs from the warning in removeInteractionRefs to delete those interaction nodes with the object. External references block the entire edit.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
-      moduleKey: Type.String({ minLength: 1 }),
-      roomKey: Type.String({ minLength: 1 }),
+      ...roomTargetFields,
       branchId: Type.Optional(Type.Integer()),
-      path: Type.Optional(path),
+      path: Type.Optional({ ...path, description: "Field path inside the room record. Omit operations to read it." }),
       operations: Type.Optional(Type.Array(operation, { minItems: 1, maxItems: 32 })),
     }),
     outputSchema: Type.Object({

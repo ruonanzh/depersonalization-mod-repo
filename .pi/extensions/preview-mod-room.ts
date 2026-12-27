@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { MOD_DIR_PARAMETER } from "../lib/native-project";
 import { previewRoom, previewMessage } from "../lib/project-room-preview";
-import { typedPreviewFields } from "../lib/room-save-result";
+import { roomTargetFields, typedPreviewFields } from "../lib/room-save-result";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -12,9 +12,7 @@ export default function (pi: ExtensionAPI) {
       "Preview a room in the bound mod by type: exploration panorama, text-room background, or area-map background and point positions. Save the PNG under .preview/rooms.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
-      file: Type.Optional(Type.String({ description: "Room file relative to Config, or the file path returned by find_game_asset for the bound mod. Takes priority over both keys." })),
-      moduleKey: Type.Optional(Type.String({ description: "Required with roomKey only when file is omitted. Use Module.value.ModuleKey from ModuleForm.txt." })),
-      roomKey: Type.Optional(Type.String({ description: "Required with moduleKey only when file is omitted. Use Room.value.RoomKey from the room record." })),
+      ...roomTargetFields,
       branchId: Type.Integer(),
     }),
     outputSchema: Type.Object({

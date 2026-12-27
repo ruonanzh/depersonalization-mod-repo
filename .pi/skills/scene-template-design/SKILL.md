@@ -32,10 +32,10 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 find_game_asset({"kind":"mod","keywords":["TailorWorkroom"]})
 ```
 
-已知房间文件路径时，直接用 `file` 预览。只知道名称时，用 `find_game_asset` 查当前模组。核对所属模块，把房间记录的 `file` 传给 `preview_mod_room`。
+已知房间文件路径时，直接用 `file` 预览或编辑房间。只知道名称时，用 `find_game_asset` 查当前模组。选择 `table` 为 `Room` 的记录，核对所属模块，把返回的 `file` 传给 `preview_mod_room` 或 `edit_mod_room`。
 
 ```js
-find_game_asset({"kind":"mod","keywords":["BOWUGUAN"]})
+find_game_asset({"kind":"mod","keywords":["博物馆"]})
 preview_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","branchId":0})
 ```
 

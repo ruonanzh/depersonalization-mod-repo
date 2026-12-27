@@ -134,6 +134,27 @@ test("preview and edit return text-room background bytes with the matching sourc
   }
   await assert.rejects(byFile({ moduleKey: "M" }), /INVALID_ROOM/);
   assert.deepEqual(preview.parameters.required, ["modDir", "branchId"]);
+  const editByFile = input => edit.execute("edit", { modDir, ...input }, undefined, undefined, ctx);
+  const title = ["Room", "value", "Localization_RoomName", "InputText"];
+  const operations = [{ op: "set", path: title, value: "医院走廊" }];
+  const untouched = readFileSync(join(module, "Room/Hall.txt"));
+  const indexed = "Project_Depersonal/Assets/Resources/Config/" + file;
+  const read = await editByFile({ file, path: title });
+  assert.equal(read.structuredContent.value, "Hall");
+  for (const invalid of ["../" + file, "GameModules/M/Room/missing.txt", "", "GameModules/M/ModuleForm.txt"]) {
+    await assert.rejects(editByFile({ ...params, file: invalid, operations }), /INVALID_ROOM_FILE/);
+  }
+  await assert.rejects(editByFile({ roomKey: "Hall" }), /INVALID_ROOM/);
+  const saved = await editByFile({ ...params, file: indexed, operations });
+  assert.deepEqual(saved.structuredContent.errors, []);
+  assert.equal(saved.structuredContent.file, modDir + "/" + indexed);
+  assert.equal(saved.structuredContent.path, modDir + "/.preview/rooms/医院/走廊-0.png");
+  assert.equal((await editByFile({ file, path: title })).structuredContent.value, "医院走廊");
+  assert.deepEqual(readFileSync(join(module, "Room/Hall.txt")), untouched);
+  assert.deepEqual(edit.parameters.required, ["modDir"]);
+  for (const field of ["file", "moduleKey", "roomKey"]) {
+    assert.deepEqual(edit.parameters.properties[field], preview.parameters.properties[field]);
+  }
   const edited = await edit.execute("edit", { ...params, operations: [
     { op: "set", path: ["Room", "value", "Localization_RoomName", "InputText"], value: "Updated Hall" },
   ] }, undefined, undefined, ctx);

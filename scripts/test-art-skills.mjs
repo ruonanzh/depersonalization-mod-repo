@@ -20,7 +20,6 @@ const types = {
   item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general",
   map: "general", room: "general", trait: "general", battle: "general",
 };
-const manual = Object.keys(types).filter(name => name === "shop" || types[name] === "general");
 import { staticArt, artPrompt } from "../.pi/lib/static-art.ts";
 function checkExamples(art) {
   const guide = skill(art);
@@ -77,10 +76,11 @@ test("delivery pages link to editors and leave art controls to them", () => {
   assert.match(skill("mod-creator"), /即使只改一个文件.*更新成品小结/);
 });
 
-test("handwritten art controls distinguish the saved prompt from the pending request", () => {
-  for (const topic of manual) {
+test("static art uses Editor requests and keeps preview confirmation without legacy page controls", () => {
+  for (const topic of [...Object.keys(types), "character"]) {
     const guide = skill(`${topic}-art-design`);
-    assert.match(guide, /textarea.*pi-page-feedback\.controls.*assetPrompt\.<目标>/, topic);
+    assert.doesNotMatch(guide, /assetPrompt\.|assetSource\.|pi-page-feedback|来源页|textarea|data-role-id/, topic);
+    assert.match(guide, /Editor.*static-art\.md.*Mod Page 对照页.*等待玩家确认/, topic);
   }
 });
 

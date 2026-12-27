@@ -89,7 +89,10 @@ test("room lighting follows the active template and compares previews", () => {
   assert.ok(room.includes("../scene-template-design/SKILL.md"));
   for (const field of ["BranchSceneKey", "preview_mod_room", "find_game_asset"]) assert.ok(room.includes(field), field);
   const scene = read("scene-template-design");
+  assert.match(room, /edit_mod_room\(\{"modDir":.*"file":.*"path":\["Room","value","ArtBranchConfig"\]/);
   for (const skill of [room, scene]) {
+    assert.ok(skill.includes('find_game_asset({"kind":"mod","keywords":["博物馆"]})'));
+    assert.match(skill, /选择 `table` 为 `Room`/);
     const examples = [...skill.matchAll(/preview_mod_room\((\{.*\})\)/g)];
     assert.ok(examples.length);
     for (const [, json] of examples) {

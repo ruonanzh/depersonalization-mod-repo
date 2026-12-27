@@ -1,6 +1,12 @@
 import { Type } from "typebox";
 import type { previewAfterSave } from "./project-room-preview";
 
+export const roomTargetFields = {
+  file: Type.Optional(Type.String({ description: "Room file relative to Config, or the file path returned by find_game_asset for the bound mod. Takes priority over both keys." })),
+  moduleKey: Type.Optional(Type.String({ description: "Required with roomKey only when file is omitted. Use Module.value.ModuleKey from ModuleForm.txt." })),
+  roomKey: Type.Optional(Type.String({ description: "Required with moduleKey only when file is omitted. Use Room.value.RoomKey from the room record." })),
+};
+
 const backgroundReference = { type: Type.Integer(), key: Type.String() };
 export const typedPreviewFields = {
   previewKind: Type.Optional(Type.Union([Type.Literal("exploration-panorama"), Type.Literal("text-background"), Type.Literal("area-map")])),

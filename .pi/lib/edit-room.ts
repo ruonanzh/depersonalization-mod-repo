@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rmdir } from "node:fs/promises";
-import { join, relative } from "node:path";
-import { findProjectRoom } from "../../tools/project-room-records";
+import { basename, join, relative } from "node:path";
+import { findProjectRoom, readProjectRoomFile } from "../../tools/project-room-records";
 import { roomStructure } from "../../tools/room-structure";
 import { sceneRef, designBranches, positionInParent, positionInRoot } from "../../tools/room-layout";
 import { spriteComponents, type readRoomProps } from "../../tools/room-props";
@@ -12,11 +12,10 @@ import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
 import { newGameType } from "./editor-types";
 import { parseCompatibleEs3 } from "./es3";
-import { previewAfterSave } from "./project-room-preview";
+import { invalidFile, previewAfterSave, roomProjectTree, roomTarget, type RoomTarget } from "./project-room-preview";
 import {
   boundProjectParent,
   configDir,
-  isSafeSegment,
   projectParent,
   PROJECT_NAME,
   projectTree,
@@ -42,10 +41,8 @@ export type RoomOperation =
   | { op: "add"; parentRef: string; node: Data }
   | { op: "set"; path: Path; value: unknown };
 
-type RoomEdit = {
+type RoomEdit = RoomTarget & {
   modDir: string;
-  moduleKey: string;
-  roomKey: string;
   branchId?: number;
   path?: Path;
   operations?: RoomOperation[];
@@ -481,15 +478,18 @@ export async function draftScene({cwd,modRoot,filePath,params}:{cwd:string;modRo
 }
 
 export async function editRoom(cwd: string, entries: readonly unknown[], request: RoomEdit, signal?: AbortSignal) {
-  const { moduleKey, roomKey, branchId = 0, path, operations } = request;
-  if (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey) || !Number.isSafeInteger(branchId) || (path && operations))
+  const { branchId = 0, path, operations } = request;
+  const target = roomTarget(request);
+  if (!target || !Number.isSafeInteger(branchId) || (path && operations))
     throw new Error("INVALID_ROOM: Use valid keys and choose either a read path or edit operations.");
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
-  const entriesInProject = await projectTree(parent, signal);
+  const entriesInProject = await roomProjectTree(parent, target.file, signal);
   const root = join(parent, PROJECT_NAME, configDir);
-  const location = await findProjectRoom(root, moduleKey, roomKey);
-  if (!location) throw new Error("ROOM_NOT_FOUND: Provide the saved module and room keys.");
-  const file = relative(cwd, location.file).split("\\").join("/");
+  const location = target.file !== undefined
+    ? await readProjectRoomFile(root, target.file)
+    : await findProjectRoom(root, target.moduleKey, target.roomKey);
+  if (!location) throw new Error(target.file ? invalidFile : "ROOM_NOT_FOUND: Provide the saved module and room keys.");
+  const file = ["your_mods", basename(parent), relative(parent, location.file).replaceAll("\\", "/")].join("/");
   if (!operations?.length) {
     const { data } = es3Document(await readFile(location.file, "utf8"), true);
     let value: unknown = data;
@@ -587,7 +587,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     }
     const objects = [...byRef.values()].filter(o => o.before || o.after);
     const edits = objects.length ? {objects, original:objects.some(o => o.before) ? original : undefined} : undefined;
-    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, moduleKey, roomKey, branchId, edits}, signal);
+    const panorama = await previewAfterSave(cwd, entries, {modDir:request.modDir, ...target, branchId, edits}, signal);
     return { file, changes, roomStructure: roomStructure({ [file]: encoded }, branchId, []), errors: [], panorama };
   } finally {
     try {

@@ -89,6 +89,29 @@ test("template exposes light and scaled collision geometry while preserving unkn
   );
   assert.equal(JSON.parse(m.encode()).unknown, 42);
 });
+test("light object switch survives automatic group changes and preserves brightness", async () => {
+  const tree = sample(), parent = tree.children[0], child = parent.children[0];
+  parent.active = false;
+  child.active = true;
+  child.components[2].enabled = false; // Unsupported by the game's Light2D reader.
+  tree.components.push({__type:"PostProcessAutoAdjust", Lists:[structuredClone(parent)]});
+  const m = open({SceneTemplate:{value:tree}});
+  const {sceneObjects,sceneOverlays,setLightActive} = await import("../tools/scene-objects.mjs");
+  const lamp = () => sceneOverlays(sceneObjects(m.scene,0)).find(l=>l.light);
+  assert.equal(lamp().light.on,true);
+  assert.equal(lamp().object.parent.autoSwitch,true);
+  for (const state of [false,true]) {
+    setLightActive(lamp().object, state);
+    assert.equal(lamp().light.on,state);
+    assert.equal(lamp().light.off,false);
+    const root = JSON.parse(m.encode()).SceneTemplate.value;
+    for (const group of [root.children[0],root.components[1].Lists[0]]) {
+      assert.equal(group.active,false);
+      assert.equal(group.children[0].active,state);
+      assert.equal(group.children[0].components[2].m_Intensity,1);
+    }
+  }
+});
 test("battle position follows the transform reference and updates its serialized copies", async () => {
   const tree = sample(),
     slot = tr("6");

@@ -1,5 +1,5 @@
 import test from "node:test";
-import { activeLights, sceneLightField } from "../tools/scene-lighting.mjs";
+import { activeLights, litCount, sceneLightField } from "../tools/scene-lighting.mjs";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
@@ -175,6 +175,11 @@ test("preview blends only active lights and selects the backup without changing 
   assert.deepEqual(activeLights(lights,"off"),[spare]);
   assert.deepEqual(activeLights(lights,"on"),[base,point]);
   assert.deepEqual(activeLights([spare],"on"),[spare]);
+  assert.equal(litCount(activeLights([base,spare,{...point,power:0}],"on")),1);
+  const dark = {...base,power:0};
+  assert.deepEqual(activeLights([dark,spare],"on"),[dark]);
+  assert.equal(litCount([dark]),0);
+  assert.equal(litCount(activeLights([dark,spare],"off")),1);
   const center = over => sceneLightField([base,{...point,over}],1,1,new Map(),{w:1,h:1,tx:.5,ty:.5,scale:1})[0];
   assert.equal(center(0),.75);
   assert.equal(center(1),.25);

@@ -6205,11 +6205,15 @@ function sceneObjects(data, branch) {
     }
   }
   // The game switches whole GameObjects, including child lights and mask sprites.
-  const toggles = new Set(objects.flatMap(o => o.parts.flatMap(c =>
+  const groups = objects.flatMap(o => o.parts.flatMap(c =>
     c.__type?.split(",")[0] === "PostProcessAutoAdjust"
-      ? (c.Lists ?? []).map(ref => ref?._ES3Ref) : [])).filter(Boolean));
+      ? (c.Lists ?? []) : []));
+  const toggles = new Set(groups.map(ref => ref?._ES3Ref).filter(Boolean));
   for (const o of objects) {
     const toggle = toggles.has(o.node._ES3Ref);
+    if (toggle) o.autoSwitch = true;
+    if (o.parts.some(c => c.__type?.split(",")[0] === "UnityEngine.Rendering.Universal.Light2D"))
+      o.lightGroups = groups;
     const active = !o.parent || o.node.active !== false;
     o.switchOn = toggle || active;
     o.on = o.parent?.on !== false && o.switchOn;
@@ -6218,6 +6222,17 @@ function sceneObjects(data, branch) {
       ? o.trail : o.parent?.lightRoot ?? o.section;
   }
   return objects;
+}
+function setLightActive(object, active) {
+  object.node.active = active;
+  const ref = object.node._ES3Ref;
+  if (!ref) return;
+  // Lists may embed a full copy of the group or just its reference.
+  function sync(node) {
+    if (node?._ES3Ref === ref && "active" in node) node.active = active;
+    for (const child of node?.children ?? []) sync(child);
+  }
+  for (const group of object.lightGroups) sync(group);
 }
 function scenePictureTarget(object, layer, objects) {
   if (
@@ -6344,7 +6359,7 @@ function sceneOverlays(objects, walkMask) {
         const [ax,ay] = point(1,0), [bx,by] = point(0,1);
         const lightType = c.m_LightType;
         const switches = [];
-        if (!backup && c.enabled !== false)
+        if (!backup)
           for (let o = object; o; o = o.parent) {
             switches.push({trail:o.trail, active:o.switchOn});
             if (o.trail === object.lightRoot) break;
@@ -6352,8 +6367,8 @@ function sceneOverlays(objects, walkMask) {
         add("灯光", backup ? "备用全局光" : node.name, {
           light: {
             type: lightType, root: object.lightRoot, backup, switches,
-            on: c.enabled !== false && (backup ? object.parent?.on !== false : object.on),
-            off: c.enabled !== false && (backup ? object.parent?.off !== false : object.off),
+            on: backup ? object.parent?.on !== false : object.on,
+            off: backup ? object.parent?.off !== false : object.off,
             x: position.x, y: position.y,
             basis: [ax-position.x,ay-position.y,bx-position.x,by-position.y],
             color: [tint.r,tint.g,tint.b], alpha: tint.a ?? 1,

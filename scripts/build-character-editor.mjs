@@ -11,6 +11,7 @@ import {
 } from "../tools/room-layout.ts";
 import {
   sceneObjects,
+  setLightActive,
   scenePictureTarget,
   moveSceneGuide,
   sceneOverlays,
@@ -124,6 +125,7 @@ for (const [id, snapshot] of [
         positionInParent,
         designBranches,
         sceneObjects,
+        setLightActive,
         scenePictureTarget,
         moveSceneGuide,
         sceneOverlays,

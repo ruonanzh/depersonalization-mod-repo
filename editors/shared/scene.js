@@ -425,6 +425,7 @@ function mountScene(el, room, view) {
       },
       objects,
       scene,
+      trial,
       branch: Number(select.value),
       edit,
       operation,
@@ -581,7 +582,7 @@ function mountScene(el, room, view) {
           for (const sprite of sprites) drawSprite(ctx,sprite);
         } else {
           const active = activeLights(lights,mode,trial).filter(l=>l.type!==2 || cookies.get(l.cookie));
-          lampStatus = active.length + " / " + lights.length + " 盏灯生效";
+          lampStatus = litCount(active) + " / " + lights.length + " 盏灯生效";
           if (compare) lampStatus = "右侧 " + lampStatus;
           drawLitScene(ctx,mode==="off" ? sprites.filter(l=>!l.postProcess) : sprites,
             drawSprite,active,cookies,{w,h,tx,ty,scale});

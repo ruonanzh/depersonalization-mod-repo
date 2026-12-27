@@ -505,6 +505,10 @@ function* lightBatches(groups, lights, images, view, ratio = 1, texels) {
     start = end;
   }
 }
+function litCount(active) {
+  // Zero-power global lights still suppress the backup in the game.
+  return active.filter(l => l.power > 0).length;
+}
 
 function lightCanvas(width, height) {
   const c = document.createElement("canvas");
@@ -736,6 +740,7 @@ function sceneInspector(
     navigate,
     objects,
     scene,
+    trial,
     branch,
     edit,
     operation,
@@ -2056,6 +2061,18 @@ function sceneInspector(
     if (l.group === "灯光") {
       const cfg = l.custom;
       if (l.backup) note("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。");
+      else if (object.autoSwitch)
+        note("游戏会自动开关这个物件。要让这盏灯一直熄灭，请把亮度调为 0。");
+      else if (object.parent) {
+        field("启用灯光物件", {active: node.active !== false}, "active", {
+          help: "关闭后保留亮度，下级物件也会一起隐藏。只想关这盏灯时，可把亮度调为 0。",
+          update: "structure",
+          set(value) {
+            trial.delete(object.trail);
+            setLightActive(object, value);
+          },
+        });
+      }
       color("灯光颜色", c.m_Color, cfg?.LightColor);
       const type = c.m_LightType;
       if (!l.light.on && !l.light.off) note("这盏灯或它的上级已停用。");
@@ -2984,6 +3001,7 @@ function mountScene(el, room, view) {
       },
       objects,
       scene,
+      trial,
       branch: Number(select.value),
       edit,
       operation,
@@ -3140,7 +3158,7 @@ function mountScene(el, room, view) {
           for (const sprite of sprites) drawSprite(ctx,sprite);
         } else {
           const active = activeLights(lights,mode,trial).filter(l=>l.type!==2 || cookies.get(l.cookie));
-          lampStatus = active.length + " / " + lights.length + " 盏灯生效";
+          lampStatus = litCount(active) + " / " + lights.length + " 盏灯生效";
           if (compare) lampStatus = "右侧 " + lampStatus;
           drawLitScene(ctx,mode==="off" ? sprites.filter(l=>!l.postProcess) : sprites,
             drawSprite,active,cookies,{w,h,tx,ty,scale});

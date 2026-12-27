@@ -846,9 +846,25 @@ try {
       assert.equal(await parentLamp.isChecked(),false,"undo must retain preview-only switches");
       assert.equal(art.sceneReads,reads,"light history must not reload the scene");
     }
+    // Keep the cookie light and its child off. The fixture needs no installed textures.
+    const lampCount = n => ui.getByText(new RegExp(n + " / 5 盏灯生效")).first().waitFor({timeout:8000});
+    await lampCount(2);
+    await brightness.fill("0");
+    await brightness.press("Enter");
+    await lampCount(1);
+    await ui.getByRole("button",{name:"撤销",exact:true}).click();
+    await lampCount(2);
+    const lampSwitch = ins.getByLabel("启用灯光物件",{exact:true});
+    for (const active of [false,true]) {
+      await lampSwitch.setChecked(active);
+      await lampCount(active ? 2 : 1);
+      assert.equal(await brightness.inputValue(),oldBrightness);
+      assert.equal(await lampSwitch.isChecked(),active);
+    }
     await parentLamp.check();
     await lighting.selectOption("raw");
     await lamps.filter({hasText:"备用全局光"}).click();
+    assert.equal(await lampSwitch.count(),0);
     assert.equal(await ins.getByLabel("照亮半径").count(),0);
     await ins.getByText("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。", {exact:true}).waitFor();
     await ui.getByRole("button", { name: "场景设置", exact: true }).click();

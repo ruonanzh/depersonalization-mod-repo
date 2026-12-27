@@ -218,4 +218,8 @@ function* lightBatches(groups, lights, images, view, ratio = 1, texels) {
     start = end;
   }
 }
-export { sceneLightLayers, activeLights, sceneLightField, lightBatches };
+function litCount(active) {
+  // Zero-power global lights still suppress the backup in the game.
+  return active.filter(l => l.power > 0).length;
+}
+export { sceneLightLayers, activeLights, litCount, sceneLightField, lightBatches };

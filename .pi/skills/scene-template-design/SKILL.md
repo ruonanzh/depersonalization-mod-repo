@@ -112,7 +112,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 先区分画面里的亮色来自灯光、遮罩、后处理还是贴图。查看选中物件的祖先、灯光组件、受光层和对应贴图。
 
 - `LightRoot` 常包含灯组和备用光。先按 `MapRoomLightRoot.DefaultLight` 的引用找备用光，找不到时再看直接子物件 `DefaultGlobalLight`。备用光可以默认停用。已有自定义全局光生效时，不要把两盏全局光都打开。
-- `PostProcessAutoAdjust.Lists` 控制一组对象。名单里的父物件重新启用时，子灯和遮罩也可能一起出现。只关一盏灯时，不要把整个父组从列表移走。
+- 关灯时先检查子物件。若要一起关闭，或灯下没有其他物件，优先把灯光物件的 `active` 设为 `false`，保留原亮度。不要写 `Light2D.enabled`，游戏不读取这个字段。`PostProcessAutoAdjust.Lists` 会直接开关名单中的物件。只有父级在名单中时，子物件自身的开关会保留。若目标灯本身在名单中，或需保留子物件的显示，改把该灯亮度调为 0。不要移除整个灯组。
 - `m_LightType` 决定使用哪些字段。`0` 是参数化灯，`4` 是全局光，`3` 是点光，`2` 是贴图灯，`1` 是多边形灯。点光看 `m_PointLightOuterRadius` 等内外半径和角度，贴图灯看现有贴图引用，多边形灯看 `m_ShapePath` 和边缘衰减。不要用一种灯的字段替代另一种。
 - `m_Color` 控制颜色，`m_Intensity` 控制亮度，`m_ApplyToSortingLayers` 决定照亮哪些层。若同物件已有 `CustomLight2D.Config`，按现有字段同步 `LightColor`、`LightIntensity` 等对应值。正式预览优先读取已有的配套亮度。只改 `m_Intensity` 时画面可能不变。没有配套组件时不要补造。
 - 新建模板沿用现有创建流程的备用全局光。已有无灯模板不自动补灯。预览用的开关、测试光和混合实验参数都不写进文件。
@@ -139,7 +139,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 preview_mod_room({"modDir":"your_mods/OldTailorShop","moduleKey":"OldTailorShop","roomKey":"TailorShop","branchId":0})
 ```
 
-读取返回的 PNG。若目标是去掉额外照明并保留正常亮度，先定位造成光斑的局部灯和造成偏色的全局光。可先把目标局部灯的亮度调为 0，保留必要的环境照明。若仍有暗角，检查遮罩及其父组。不要直接删除 `LightRoot` 或整个后处理组件。
+读取返回的 PNG。若目标是去掉额外照明并保留正常亮度，先定位造成光斑的局部灯和造成偏色的全局光。旧裁缝铺的自动切换名单包含 `Direct Light` 和 `Global`。保留灯组，停用组内的局部灯物件。贴图灯下的多边形灯会一起熄灭。保留环境照明，不要把全局光亮度设为 0 来触发备用光。若仍有暗角，检查遮罩及其父组。不要直接删除 `LightRoot` 或整个后处理组件。
 
 再次预览同一分支，实际查看地板、人物和暗角。仍有暖色时，单独查看桌子贴图。原画中的灯罩或光斑只能通过改图去掉。玩家只要求关灯时保留原图，说明剩余亮色的来源。
 

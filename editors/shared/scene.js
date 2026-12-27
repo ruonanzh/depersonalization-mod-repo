@@ -154,14 +154,44 @@ function mountScene(el, room, view) {
     q(".redo").disabled = !redo.length;
     q(".add").disabled = !writable;
   }
+  function bindLayers() {
+    const byTrail = new Map(objects.map(o => [o.trail, o]));
+    for (const l of layers) l.object = byTrail.get(l.trail ?? l.object?.trail);
+  }
   function restore(from, to) {
     if (!from.length) return;
-    to.push(raw);
-    raw = from.pop();
+    const entry = from.pop();
+    to.push({ ...entry, raw });
+    const { update, trail, branch } = entry;
+    const target = trail && layers.find(l => l.object?.trail === trail && !l.actor);
+    const moves = update === "geometry" || update === "flip";
+    const before = moves && target && basis(target.object);
+    raw = entry.raw;
     parse();
+    room = doc.Data.value;
     dirty();
     history();
-    loadBranch(true);
+    // Only reuse the current canvas for edits that didn't require new assets or nodes.
+    if (branch !== select.value || update === "structure" || update === "asset" ||
+        (moves && !before) || inspector.inert) return loadBranch(true);
+
+    objects = sceneObjects(model.scene, Number(select.value));
+    bindLayers();
+    if (before) geometry(before, update === "flip", target);
+    else {
+      if (update === "data" && target?.depth) {
+        const sprite = target.object.parts.find(c => c.__type?.includes("SpriteRenderer"));
+        if (sprite) {
+          target.depth.group = sprite.sortingLayerName ?? "Default";
+          target.depth.order = sprite.sortingOrder ?? 0;
+          target.alpha = sprite.color?.a ?? 1;
+        }
+      }
+      guides();
+    }
+    refreshTitle();
+    list();
+    refreshPanel();
   }
   q(".undo").onclick = () => restore(undo, redo);
   q(".redo").onclick = () => restore(redo, undo);
@@ -188,8 +218,8 @@ function mountScene(el, room, view) {
       a.y,
     ]);
   }
-  function geometry(before, flip = false) {
-    const root = selected.object;
+  function geometry(before, flip = false, target = selected) {
+    const root = target.object;
     const delta = basis(root);
     if (flip) delta.scaleSelf(-1, 1);
     delta.multiplySelf(before.inverse());
@@ -201,7 +231,7 @@ function mountScene(el, room, view) {
           positionInRoot({ x: 0, y: 0, z: 0 }, o.ancestors),
         );
     for (const l of layers) {
-      if (flip && l.actor !== selected) continue;
+      if (flip && l.actor !== target) continue;
       if (!(
         l.object?.ancestors.includes(root.transform) ||
         l.trail?.startsWith(root.trail + "/")
@@ -243,6 +273,11 @@ function mountScene(el, room, view) {
     });
     inspector.scrollTop = scroll;
   }
+  function refreshTitle() {
+    q(".bar strong").textContent =
+      (roomTitles[gameTypeName(room.__type)] || "场景模板") +
+      " · " + (room.Localization_RoomName?.InputText || room.RoomKey || room.TemplateName || "未命名");
+  }
   function edit(change, next, update = "data", newRef) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
@@ -259,10 +294,10 @@ function mountScene(el, room, view) {
       raw = text;
       if (next) parse();
       dirty();
-      undo.push(previous);
+      undo.push({raw: previous, update, trail: selected?.object?.trail, branch: select.value});
       while (
         undo.length > 1 &&
-        (undo.length > 32 || undo.reduce((s, t) => s + t.length, 0) > 24000000)
+        (undo.length > 32 || undo.reduce((s, t) => s + t.raw.length, 0) > 24000000)
       )
         undo.shift();
       redo.length = 0;
@@ -288,14 +323,7 @@ function mountScene(el, room, view) {
         return;
       }
       if (update === "data") {
-        if (!selected)
-          q(".bar strong").textContent =
-            (roomTitles[gameTypeName(room.__type)] || "场景模板") +
-            " · " +
-            (doc.Data.value.Localization_RoomName?.InputText ||
-              room.RoomKey ||
-              room.TemplateName ||
-              "未命名");
+        if (!selected) refreshTitle();
         redraw();
         return;
       }
@@ -439,9 +467,11 @@ function mountScene(el, room, view) {
     }
   }
   const hint = "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
+  // Environment masks remain editable from the tree, without intercepting canvas clicks.
+  const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
     const points = layers
-      .filter((l) => visible(l) && !(l.name === "mask" && (exploration || l.postProcess)))
+      .filter((l) => visible(l) && !environmentMask(l) && !(exploration && l.name === "mask"))
       // The full sprite can be much larger than its visible mask (museum shadow).
       .flatMap((l) => l.points || (!l.clip && l.corners) || [[l.x, l.y]]);
     let left = Infinity,
@@ -1316,6 +1346,7 @@ function mountScene(el, room, view) {
     const marker = layers.findLast(
       (l) =>
         visible(l) &&
+        !environmentMask(l) &&
         !l.bitmap &&
         !l.points &&
         Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) * scale <= 9,
@@ -1323,7 +1354,7 @@ function mountScene(el, room, view) {
     if (marker) return marker;
     const image = sortedSprites(layers.filter(visible)).findLast((l) => {
       if (l === probe) return false;
-      if (!visible(l) || !l.bitmap) return false;
+      if (!visible(l) || !l.bitmap || environmentMask(l)) return false;
       if (l.postProcess && lighting.value === "compare" && e.offsetX < w * split.value / 100) return false;
       const p = new DOMMatrix(l.matrix).inverse().transformPoint({ x, y });
       if (!(p.x >= 0 && p.x < l.width && p.y >= 0 && p.y < l.height))
@@ -1475,16 +1506,22 @@ function mountScene(el, room, view) {
       q(".foot").replaceChildren();
       if (!exploration)
         q(".foot").innerHTML = '<span class="message" role="status"></span>';
+      if (!keep || scene.scene !== result.scene) trial.clear();
       scene = result;
-      if (!asset) objects = sceneObjects(model.scene, Number(select.value));
+      if (!asset) {
+        const nextObjects = sceneObjects(model.scene, Number(select.value));
+        // A structural edit may put a different lamp at the same tree position.
+        for (const trail of trial.keys()) {
+          const id = rows => rows.find(o => o.trail === trail)?.node._ES3Ref;
+          if (id(objects) !== id(nextObjects)) trial.delete(trail);
+        }
+        objects = nextObjects;
+      }
       inspector.inert = false;
       q(".add").disabled = !writable;
-      const byTrail = new Map(objects.map((o) => [o.trail, o]));
       layers = result.layers;
-      for (const l of layers) {
-        l.object = byTrail.get(l.trail);
-        if (images.has(l.image)) paint(l);
-      }
+      bindLayers();
+      for (const l of layers) if (images.has(l.image)) paint(l);
       for (const l of sceneOverlays(objects, result.walkMask)) {
         if (l.group === "辅助框") continue;
         l.overlay = true;
@@ -1494,7 +1531,6 @@ function mountScene(el, room, view) {
       organize();
       lighting.hidden = !layers.some(l=>l.light);
       split.hidden = lighting.hidden || !comparing();
-      if (!keep || !asset) trial.clear();
       if (!keep)
         for (const group of [
           "灯光",

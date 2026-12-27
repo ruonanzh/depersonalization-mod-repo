@@ -598,6 +598,12 @@ try {
     await checkSceneHelp(panel);
     const was = await travel.isChecked();
     await stays(page, travel, () => travel.setChecked(!was));
+    const roomReads = page.sceneReads;
+    for (const [action,value] of [["撤销",was],["重做",!was]]) {
+      await f.getByRole("button",{name:action,exact:true}).click();
+      assert.equal(await travel.isChecked(),value);
+      assert.equal(page.sceneReads,roomReads);
+    }
     await stays(page, travel, () => travel.setChecked(was));
     await music.focus();
     const total = await music.evaluate(() => index.options("music").length);
@@ -787,6 +793,28 @@ try {
     );
     await page.close();
     writeFileSync(room, originalRoom);
+    // A post-process foreground covers the basket. Only the tree should select it.
+    const trMask = {__type:"Transform",localPosition:{x:0,y:0,z:0},
+      localScale:{x:1,y:1,z:1},localRotation:{x:0,y:0,z:0,w:1}};
+    const picture = (name,ref,group) => ({name,_ES3Ref:ref,components:[trMask,
+      {__type:"UnityEngine.SpriteRenderer",sortingLayerName:group,size:{x:1,y:1}},
+      {Config:{SpriteTexture:{ReferenceType:1021,Key:"basket"}}}]});
+    const masked = path.join(path.dirname(room),"mask-test.txt");
+    writeFileSync(masked,JSON.stringify({
+      Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"mask-test",ModuleKey:"OldTailorShop"}},
+      Art:{value:{name:"root",components:[trMask,{__type:"PostProcessAutoAdjust,Assembly-CSharp",Lists:[{_ES3Ref:"42"}]}],
+        children:[picture("篮子","41","Chara"),picture("mask","42","Front")]}}
+    }));
+    const maskPage = await openEditor(tool,masked);
+    const mf = maskPage.frameLocator("iframe");
+    const cover = mf.locator(".stage canvas[data-loaded='2']");
+    await cover.waitFor({timeout:10000});
+    await cover.click();
+    assert.equal(await mf.locator('.tree button[aria-pressed="true"]').innerText(),"篮子");
+    await mf.getByLabel("展开所有层级").click();
+    await mf.locator(".tree button").filter({hasText:"mask"}).click();
+    assert.equal(await mf.locator(".inspector h3").first().innerText(),"mask");
+    await maskPage.close();
     const art = await openEditor(tool, template),
       ui = art.frameLocator("iframe"),
       ins = ui.locator(".inspector");
@@ -801,7 +829,26 @@ try {
       assert.equal(await ui.getByLabel("光影对比分界").isVisible(),["compare","original"].includes(mode));
     }
     assert.equal(!!(await art.evaluate(() => window.dirty)), false);
-    await ui.locator('.tree button[data-group="灯光"]').filter({hasText:"备用全局光"}).click();
+    await lighting.selectOption("on");
+    await ui.getByLabel("展开所有层级").click();
+    const lamps = ui.locator('.tree button[data-group="灯光"]');
+    const parentLamp = lamps.filter({hasText:"贴图灯"}).locator("..").locator("input");
+    await parentLamp.uncheck();
+    await lamps.filter({hasText:"点光源"}).click();
+    const brightness = ins.getByLabel("亮度",{exact:true});
+    const oldBrightness = await brightness.inputValue(), reads = art.sceneReads;
+    await brightness.fill("0.32");
+    await brightness.press("Enter");
+    for (const [action,value] of [["撤销",oldBrightness],["重做","0.32"],["撤销",oldBrightness]]) {
+      await ui.getByRole("button",{name:action,exact:true}).click();
+      await ui.locator(".inspector:not([inert])").waitFor();
+      assert.equal(await brightness.inputValue(),value);
+      assert.equal(await parentLamp.isChecked(),false,"undo must retain preview-only switches");
+      assert.equal(art.sceneReads,reads,"light history must not reload the scene");
+    }
+    await parentLamp.check();
+    await lighting.selectOption("raw");
+    await lamps.filter({hasText:"备用全局光"}).click();
     assert.equal(await ins.getByLabel("照亮半径").count(),0);
     await ins.getByText("关闭光影效果，或没有其他全局光生效时，用它照亮整个场景。", {exact:true}).waitFor();
     await ui.getByRole("button", { name: "场景设置", exact: true }).click();
@@ -831,6 +878,9 @@ try {
         await x.fill(v);
         await x.press("Enter");
       });
+    await lighting.selectOption("on");
+    await ui.getByLabel("展开所有层级").click();
+    await parentLamp.uncheck();
     for (const [group, name] of [
       ["禁行区域", "新边界"],
       ["灯光", "新灯"],
@@ -841,6 +891,11 @@ try {
         .getByRole("button", { name: "添加" + group, exact: true })
         .click();
       await ins.getByText(name, { exact: true }).first().waitFor();
+      if (group === "禁行区域") {
+        assert.equal(await parentLamp.isChecked(),false,"adding a boundary must retain the lamp trial");
+        await ui.getByLabel("展开所有层级").click();
+        await parentLamp.check();
+      }
       if (group === "灯光") {
         await lighting.selectOption("on");
         await ins.getByLabel("外圈角度").fill("145");
@@ -1117,6 +1172,13 @@ try {
       await bx.fill("2");
       await bx.press("Enter");
     });
+    const battleReads = battle.sceneReads;
+    for (const [action,value] of [["撤销","0"],["重做","2"]]) {
+      await bf.getByRole("button",{name:action,exact:true}).click();
+      assert.equal(await bx.inputValue(), value);
+      assert.equal(battle.sceneReads,battleReads);
+      assert.equal(await bf.getByLabel("试灯 · 战场灯").isChecked(),false);
+    }
     await bf.locator("#code").click();
     assert.equal(
       JSON.parse(await bf.locator("#source").inputValue()).Design.value

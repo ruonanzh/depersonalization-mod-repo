@@ -9,7 +9,7 @@ import {
 import { es3Document } from "./es3-document";
 import { recordedGame } from "./native-runtime";
 import { applyWrites } from "./copy-room";
-import { findRecord } from "../../tools/project-room-preview";
+import { findRecord } from "../../tools/project-room-records";
 import { shippedConfigs } from "../../tools/shipped-configs";
 import { inheritedSceneBranches } from "./mod-index.ts";
 import { backupLight, branchScene, sceneRef, type RoomNode } from "../../tools/room-layout";

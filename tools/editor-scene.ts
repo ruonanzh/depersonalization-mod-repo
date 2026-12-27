@@ -1,5 +1,5 @@
 import { inflateRawSync } from "node:zlib";
-import { sceneObjects, sceneOverlays } from "./scene-objects.mjs";
+import { previewObjects, sceneObjects, sceneOverlays } from "./scene-objects.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, relative, sep, basename, resolve } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
@@ -8,7 +8,7 @@ import {
   previewDirectory,
   cachePng,
 } from "./asset-previews.ts";
-import { findSceneTemplate, type TemplateHint } from "./project-room-preview.ts";
+import { findSceneTemplate, type TemplateHint } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
@@ -154,7 +154,7 @@ export async function editorScene({
     [1001, 1003, 1004, 1006, 1018, 1020, 1021, 10002],
   );
   const shared = sceneFile ? read(sceneFile) : undefined;
-  const objects = [...sceneObjects(data, branch), ...sceneObjects(shared ?? {}, branch)];
+  const { objects, lightSprites } = previewObjects(data, shared, branch, root);
   const byTrail = new Map(objects.map(o => [o.trail, o]));
   function lineage(object: any) {
     if (!shared || object?.section !== "SceneTemplate") return;
@@ -162,14 +162,6 @@ export async function editorScene({
     for (let o = object; o?.parent; o = o.parent)
       path.unshift({name:o.node.name, trail:o.trail});
     return path;
-  }
-  const cookies = new Set<string>();
-  for (const o of objects) {
-    if (o.on && !o.off && o.node.active === false) o.node.active = true;
-    for (const c of o.parts) {
-      const key = c.Config?.LightSprite?.Key;
-      if (key && c.Config.LightType === 2) cookies.add(key);
-    }
   }
   const choice = {
     file,
@@ -198,9 +190,6 @@ export async function editorScene({
   }
   const structure = roomStructure({ [relative(root, file)]: data }, branch, []);
   const npcs = structure.npcs.filter((n) => n.active && n.position);
-  const lightSprites = [...cookies].map(key => ({
-    root, key, sceneSprite: {resourceKey:key, resourceType:1021},
-  }));
   const sprites = await roomSprites(
     assets,
     [layout.layers, lightSprites],

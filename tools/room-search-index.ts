@@ -1,13 +1,31 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { parseCompatibleEs3, readEs3String } from "../.pi/lib/es3.ts";
-import { roomFiles } from "./find-room-content.ts";
+
 import { branchScene, roomIdentity, type RoomChoice } from "./room-layout.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
 import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
+
+export function roomFiles(roots: string[]) {
+  const sources: {file: string, template: boolean, root: string}[] = [];
+  for (const root of roots) {
+    const modules = join(root, "GameModules");
+    for (const module of existsSync(modules) ? readdirSync(modules, { withFileTypes: true }) : []) {
+      if (!module.isDirectory()) continue;
+      const rooms = join(modules, module.name, "Room");
+      if (!existsSync(rooms)) continue;
+      for (const f of readdirSync(rooms)) if (/^.+\.txt$/.test(f)) sources.push({file: join(rooms, f), template: false, root});
+    }
+    const templates = join(root, "Game", "SceneTemplate");
+    if (existsSync(templates)) for (const f of readdirSync(templates)) {
+      if (/^.+[._]txt$/.test(f)) sources.push({file: join(templates, f), template: true, root});
+    }
+  }
+  return sources;
+}
 
 type Source = ReturnType<typeof roomFiles>[number];
 type Data = Record<string, any>;

@@ -97,6 +97,23 @@ export function sceneObjects(data, branch) {
   }
   return objects;
 }
+// Operate on the preview's private records, never the editor's live document.
+export function previewObjects(data, shared, branch, root) {
+  const objects = [...sceneObjects(data, branch), ...sceneObjects(shared ?? {}, branch)];
+  const cookies = new Set();
+  for (const o of objects) {
+    if (o.on && !o.off && o.node.active === false) o.node.active = true;
+    for (const c of o.parts) {
+      const key = c.Config?.LightSprite?.Key;
+      if (key && c.Config.LightType === 2) cookies.add(key);
+    }
+  }
+  const lightSprites = [...cookies].map(key => ({
+    root, key, sceneSprite: {resourceKey:key, resourceType:1021},
+  }));
+  return {objects, lightSprites};
+}
+
 // Art, shared content and each story branch are independent editing scopes.
 export function sceneGroupRoot(object) {
   if (!object) return;

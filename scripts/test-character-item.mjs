@@ -435,6 +435,52 @@ test("room details resolve a linked template and expose ES3 records even without
   assert.equal(original(pathfinding.scripts[0]), "encoded-graph");
 });
 
+test("project panorama follows editor light switches, sorting layers and texture lights", async t => {
+  const { assets, write } = fixture(t);
+  const resources = join(dirname(assets),"your_mods/shop/Project_Depersonal/Assets/Resources");
+  const root = join(resources,"Config"), module = join(root,"GameModules/M");
+  const template = join(root,"Game/SceneTemplate/T.txt");
+  write(join(module,"ModuleForm.txt"),{Module:{value:{ModuleKey:"M"}}});
+  write(join(module,"Room/R.txt"),{Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"R",
+    ArtBranchConfig:[{BranchId:0,BranchSceneKey:"shop"}]}}});
+  const ref = Key => ({ReferenceType:1021,Key});
+  const names = ["floor","cookie"];
+  write(join(root,"InternalConfigure.txt"),{ResourceReferenceConfigure:{value:{
+    SceneTextureDatas:names.map(Key=>({Key,Path:"Resources/Texture/"+Key,Ext:".png"}))}}});
+  for(const key of names) write(join(resources,"Texture",key+".png"),
+    Buffer.from(encodePng({width:64,height:64,data:Uint8Array.from({length:64*64*4},(_,j)=>j%4===3?255:key==="floor"?100:204)})));
+  const tr = {__type:"Transform",localPosition:{x:0,y:0,z:0},localRotation:{x:0,y:0,z:0,w:1},localScale:{x:1,y:1,z:1}};
+  const lamp = (m_LightType,r,g,b) => ({__type:"UnityEngine.Rendering.Universal.Light2D,Unity",
+    m_LightType,m_Color:{r,g,b,a:1},m_Intensity:1,m_ApplyToSortingLayers:[0]});
+  const local=lamp(3,.5,0,0), global=lamp(4,.5,.5,.5);
+  const toggle={__type:"PostProcessAutoAdjust,Assembly-CSharp",Lists:[{_ES3Ref:"72"}]};
+  const group={name:"Direct Light",active:false,_ES3Ref:"72",components:[tr],children:[
+    {name:"lamp",components:[tr,local,{__type:"CustomLight2D,Assembly-CSharp",Config:{LightType:2,LightSprite:ref("cookie")}}]}]};
+  const tree={name:"shop",components:[tr,toggle],children:[
+    {name:"floor",components:[tr,{__type:"UnityEngine.SpriteRenderer"},{Config:{SpriteTexture:ref("floor")}}]},
+    {name:"LightRoot",components:[tr],children:[{name:"Global",components:[tr,global]},group]}]};
+  async function center() {
+    write(template,{Data:{value:{TemplateName:"shop"}},SceneTemplate:{value:tree}});
+    const original=readFileSync(template);
+    const result=await renderProjectRoom({root,assets,moduleKey:"M",roomKey:"R",branchId:0});
+    assert.deepEqual(readFileSync(template),original);
+    assert.deepEqual(result.missing,[]);
+    const {readRgbaPng}=await import("../.pi/lib/mod-asset-image.ts");
+    const {rgba,width,height}=readRgbaPng(readFileSync(result.image));
+    const i=(height/2*width+width/2)*4;
+    return Array.from(rgba.subarray(i,i+3));
+  }
+  assert.deepEqual(await center(),[100,50,50]);
+  toggle.Lists=[];
+  assert.deepEqual(await center(),[50,50,50]);
+  group.active=true;
+  local.m_ApplyToSortingLayers=[1679819639];
+  assert.deepEqual(await center(),[50,50,50]);
+  local.m_ApplyToSortingLayers=[0];
+  local.m_LightType=2;
+  assert.deepEqual(await center(),[90,50,50]);
+});
+
 test("a finished room renders its own registered sprite and refreshes the panorama after an edit", async t => {
   const { assets, write } = fixture(t);
   const resources = join(dirname(assets), "your_mods", "museum", "Project_Depersonal/Assets/Resources");

@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
+import { roomLighting } from "./room-lighting.mjs";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
@@ -73,7 +74,7 @@ function placeLayers(layers: SceneLayer[], sprites: Map<string, Sprite>, missing
     b.layer.sortCenter ? b.p.center[1] : b.layer.matrix[5]));
 }
 
-function panel(
+async function panel(
   choice: RoomChoice,
   layers: SceneLayer[],
   sprites: Map<string, Sprite>,
@@ -84,6 +85,7 @@ function panel(
   number: number,
   terms: string[],
   panorama: boolean,
+  lighting: ReturnType<typeof roomLighting>,
   edits?: PreviewEdits,
   oldLayers: SceneLayer[] = [],
 ) {
@@ -164,8 +166,14 @@ function panel(
   const title = escape(choice.name || choice.scene || choice.roomId);
   const heading = (detail ? "" : number + ". ") + title + "  /  Branch " + choice.branch;
   const caption = panorama ? "" : `<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
-  function scene(v: typeof view) {
-    return `<defs>${defs.join("")}</defs><rect width="${width}" height="${height}" fill="#1d2330"/><g transform="translate(${v.tx} ${v.ty}) scale(${v.scale} ${-v.scale})">${art.join("")}</g>${marks.join("")}${caption}`;
+  async function scene(v: typeof view) {
+    const draw = (start: number, end: number) =>
+      `<defs>${defs.join("")}</defs><g transform="translate(${v.tx} ${v.ty}) scale(${v.scale} ${-v.scale})">${art.slice(start,end).join("")}</g>`;
+    const content = lighting ? await lighting.render(
+      drawable.map(o => o.layer.group), { ...v, w: width, h: height }, draw,
+      source => sprites.get(spriteIdentity(source))?.preview?.image,
+    ) : draw(0, art.length);
+    return `<rect width="${width}" height="${height}" fill="#1d2330"/>${content}${marks.join("")}${caption}`;
   }
   const compareBounds = framePoints.length ? boundsOf([...points, ...framePoints]) : undefined;
   const compareView = compareBounds && viewport(compareBounds, width, height, header);
@@ -173,8 +181,8 @@ function panel(
     terms.some((t) => (o.key + " " + o.node.split("/").at(-1)).toLowerCase().includes(t)),
   );
   return {
-    svg:scene(view),
-    editSvg:compareView && outlines ? scene(compareView) + outlineSvg(outlines.frames, compareView) : undefined,
+    svg:await scene(view),
+    editSvg:compareView && outlines ? await scene(compareView) + outlineSvg(outlines.frames, compareView) : undefined,
     unseen:outlines?.unseen,
     objects,
     hits: [...new Set(hits.map((o) => o.key))],
@@ -266,7 +274,11 @@ export async function buildRoomPreviews(
         if (record) oldLayers = roomLayers(projectConfig ?? assets, {...choice,sceneFile:undefined,scene:undefined},
           models, [], {...tracked,record}).layers.filter(l => l.editRefs?.length);
       }
-      const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined, tracked),
+      const records = projectConfig ? {
+        record: read(choice.file), shared: choice.sceneFile ? read(choice.sceneFile) : undefined,
+      } : undefined;
+      const lighting = records?.record && roomLighting(records.record, records.shared, choice.branch, choice.root);
+      const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined, tracked, records),
         layers = layout.layers;
       missing.push(...layout.missing);
       if (!layers.length && !detail && !oldLayers.length) continue;
@@ -275,14 +287,14 @@ export async function buildRoomPreviews(
         .digest("hex");
       if (seen.has(signature)) continue;
       seen.add(signature);
-      layouts.push({ choice, layers, missing: layout.missing });
+      layouts.push({ choice, layers, lighting, missing: layout.missing });
       if (layouts.length === 3 || detail) break;
     }
   } finally {
     models?.close();
   }
   if (!layouts.length) return { rooms: [], missing, inactiveNpcs, unseen: edits?.objects };
-  const layerGroups = [...layouts.map(l => l.layers), oldLayers];
+  const layerGroups = [...layouts.flatMap(l => [l.layers, l.lighting?.lightSprites ?? []]), oldLayers];
   const sprites = await roomSprites(assets, layerGroups, roots, missing, projectCatalog);
   const w = detail || projectConfig ? 1200 : 460,
     h = detail || projectConfig ? 860 : 390,
@@ -294,7 +306,7 @@ export async function buildRoomPreviews(
   for (const layout of layouts) {
     const { choice, layers } = layout,
       n: number = rooms.length + 1;
-    const p = panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig, edits, oldLayers);
+    const p = await panel(choice, layers, sprites, layout.missing, w, h, detail, n, terms, !!projectConfig, layout.lighting, edits, oldLayers);
     if (p?.editSvg) editImage = await raster(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">${p.editSvg}</svg>`);
     if (p?.unseen) unseen = p.unseen;
     missing.push(...layout.missing);

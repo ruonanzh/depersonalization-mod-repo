@@ -1,4 +1,5 @@
 import test from "node:test";
+import { activeLights, sceneLightField } from "../tools/scene-lighting.mjs";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
@@ -152,8 +153,7 @@ test("linked light groups retain hierarchy, inactive parents and post-process sw
   assert.equal(a.light.off,false);
   assert.equal(b.light.on,false);
   assert.equal(a.lineage.at(-2).name,"group");
-  const src = readFileSync(new URL("../editors/shared/scene-lighting.js",import.meta.url),"utf8");
-  const active = Function(src+";return activeLights")();
+  const active = activeLights;
   const trial = new Map([["SceneTemplate/1",true]]);
   assert.deepEqual(active([a.light,b.light],"on",trial),[a.light,b.light]);
   trial.set("SceneTemplate/1/0",false);
@@ -167,8 +167,7 @@ test("linked light groups retain hierarchy, inactive parents and post-process sw
 });
 
 test("preview blends only active lights and selects the backup without changing ES3", () => {
-  const src = readFileSync(new URL("../editors/shared/scene-lighting.js",import.meta.url),"utf8");
-  const {activeLights,sceneLightField} = Function(src+";return {activeLights,sceneLightField}")();
+
   const base = {on:true,off:false,type:4,style:0,color:[.5,.5,.5],power:1};
   const spare = {...base,backup:true,off:true};
   const point = {...base,type:3,alpha:.5,order:1,x:0,y:0,r:2,inner:1,angle:360,fall:.5,basis:[1,0,0,1]};

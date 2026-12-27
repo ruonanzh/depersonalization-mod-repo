@@ -1,5 +1,6 @@
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, relative } from "node:path";
+import { roomFiles } from "./room-search-index.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
@@ -15,23 +16,6 @@ type Layer = {
   role: "background" | "object", file: string, root: string,
 };
 
-export function roomFiles(roots: string[]) {
-  const sources: {file: string, template: boolean, root: string}[] = [];
-  for (const root of roots) {
-    const modules = join(root, "GameModules");
-    for (const module of existsSync(modules) ? readdirSync(modules, { withFileTypes: true }) : []) {
-      if (!module.isDirectory()) continue;
-      const rooms = join(modules, module.name, "Room");
-      if (!existsSync(rooms)) continue;
-      for (const f of readdirSync(rooms)) if (/^.+\.txt$/.test(f)) sources.push({file: join(rooms, f), template: false, root});
-    }
-    const templates = join(root, "Game", "SceneTemplate");
-    if (existsSync(templates)) for (const f of readdirSync(templates)) {
-      if (/^.+[._]txt$/.test(f)) sources.push({file: join(templates, f), template: true, root});
-    }
-  }
-  return sources;
-}
 
 export function scanRoomSources(assets: string, terms: string[], roomId?: string) {
   const roots = shippedConfigs(assets);

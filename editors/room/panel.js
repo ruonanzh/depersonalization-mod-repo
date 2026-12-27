@@ -304,15 +304,8 @@ function activeLights(lights, mode, trial) {
       !enabled.some((b) => b.root === l.root && b.type === 4 && !b.backup),
   );
 }
-function lightCanvas(width, height) {
-  const c = document.createElement("canvas");
-  c.width = width;
-  c.height = height;
-  return c;
-}
 // URP 2D lookup curve. The middle 128 rows of the 192-row ramp are retained.
-const clamp = (x) => Math.max(0, Math.min(1, x)),
-  pictures = new WeakMap();
+const clamp = (x) => Math.max(0, Math.min(1, x));
 function falloff(f) {
   const row = clamp(f) * 128 - 0.5,
     lo = Math.floor(row),
@@ -344,16 +337,8 @@ function polygonStrength(shape, x, y, edge) {
   }
   return inside ? 1 : edge > 0 ? clamp(1 - Math.sqrt(d) / edge) : 0;
 }
-function texels(img) {
-  if (!pictures.has(img)) {
-    const g = lightCanvas(img.width, img.height).getContext("2d");
-    g.drawImage(img, 0, 0);
-    pictures.set(img, g.getImageData(0, 0, img.width, img.height).data);
-  }
-  return pictures.get(img);
-}
 // Rasterize only the affected rectangle, independent of intensity, RGB, order and target layers.
-function sceneLightField(active, W, H, images, { w, h, scale, tx, ty }) {
+function sceneLightField(active, W, H, images, { w, h, scale, tx, ty }, texels) {
   function texture(l, W, H) {
     const img = images.get(l.cookie);
     const [a, b, c, d] = l.basis,
@@ -385,7 +370,7 @@ function sceneLightField(active, W, H, images, { w, h, scale, tx, ty }) {
     let n = Math.max(0, right - left) * Math.max(0, bottom - top),
       weights = new Float32Array(n),
       rgbMap = img ? new Uint8Array(n * 3) : null,
-      src = img && texels(img),
+      src = img && (img.rgba ?? texels(img)),
       lut = falloff(l.fall);
     let pos = 0;
     for (let y = top; y < bottom; y++)
@@ -498,36 +483,61 @@ function modulate(src, dst, light, W, H, worldW, worldH) {
 }
 
 // Batch consecutive sprites with the same lights so depth and alpha order stay intact.
-function drawLitScene(ctx, sprites, drawSprite, lights, images, view) {
-  const { w, h, scale } = view,
-    ratio = ctx.getTransform().a;
+function* lightBatches(groups, lights, images, view, ratio = 1, texels) {
+  const { w, h, scale } = view;
   const density = Math.min(ratio * 0.5, 64 / scale);
   const W = Math.max(1, Math.round(w * density)),
     H = Math.max(1, Math.round(h * density));
+  const maps = new Map();
+  for (let start = 0; start < groups.length;) {
+    const group = groups[start];
+    let end = start + 1;
+    while (end < groups.length && groups[end] === group) end++;
+    const affected = lights.filter((l) =>
+      l.ids.includes(sceneLightLayers[group] ?? 0),
+    );
+    const key = affected.map((l) => lights.indexOf(l)).join(",");
+    if (!maps.has(key))
+      maps.set(key, sceneLightField(affected, W, H, images, view, texels));
+    yield { start, end, shade(pixels, width, height) {
+      modulate(pixels, pixels, maps.get(key), W, H, width, height);
+    }};
+    start = end;
+  }
+}
+
+function lightCanvas(width, height) {
+  const c = document.createElement("canvas");
+  c.width = width;
+  c.height = height;
+  return c;
+}
+const pictures = new WeakMap();
+function texels(img) {
+  if (!pictures.has(img)) {
+    const g = lightCanvas(img.width, img.height).getContext("2d");
+    g.drawImage(img, 0, 0);
+    pictures.set(img, g.getImageData(0, 0, img.width, img.height).data);
+  }
+  return pictures.get(img);
+}
+function drawLitScene(ctx, sprites, drawSprite, lights, images, view) {
+  const { w, h } = view,
+    ratio = ctx.getTransform().a;
   const width = ctx.canvas.width,
     height = ctx.canvas.height;
   const g = lightCanvas(width, height).getContext("2d", {
     willReadFrequently: true,
   });
   g.scale(ratio, ratio);
-  const maps = new Map();
-  for (let start = 0; start < sprites.length;) {
-    const group = sprites[start].depth.group;
-    let end = start + 1;
-    while (end < sprites.length && sprites[end].depth.group === group) end++;
-    const affected = lights.filter((l) =>
-      l.ids.includes(sceneLightLayers[group] ?? 0),
-    );
-    const key = affected.map((l) => lights.indexOf(l)).join(",");
-    if (!maps.has(key))
-      maps.set(key, sceneLightField(affected, W, H, images, view));
+  const groups = sprites.map(s => s.depth.group);
+  for (const { start, end, shade } of lightBatches(groups, lights, images, view, ratio, texels)) {
     g.clearRect(0, 0, w, h);
     for (let i = start; i < end; i++) drawSprite(g, sprites[i]);
     const pixels = g.getImageData(0, 0, width, height);
-    modulate(pixels.data, pixels.data, maps.get(key), W, H, width, height);
+    shade(pixels.data, width, height);
     g.putImageData(pixels, 0, 0);
     ctx.drawImage(g.canvas, 0, 0, width / ratio, height / ratio);
-    start = end;
   }
 }
 

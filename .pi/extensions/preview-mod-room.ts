@@ -12,14 +12,15 @@ export default function (pi: ExtensionAPI) {
       "Preview a room in the bound mod by type: exploration panorama, text-room background, or area-map background and point positions. Save the PNG under .preview/rooms.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
-      moduleKey: Type.String({ minLength: 1, description: "Use Module.value.ModuleKey from ModuleForm.txt, not the directory name." }),
-      roomKey: Type.String({ minLength: 1, description: "Use Room.value.RoomKey from the room record, not the filename." }),
+      file: Type.Optional(Type.String({ description: "Room file relative to Config, or the file path returned by find_game_asset for the bound mod. Takes priority over both keys." })),
+      moduleKey: Type.Optional(Type.String({ description: "Required with roomKey only when file is omitted. Use Module.value.ModuleKey from ModuleForm.txt." })),
+      roomKey: Type.Optional(Type.String({ description: "Required with moduleKey only when file is omitted. Use Room.value.RoomKey from the room record." })),
       branchId: Type.Integer(),
     }),
     outputSchema: Type.Object({
       text: Type.String(),
-      moduleKey: Type.String(),
-      roomKey: Type.String(),
+      moduleKey: Type.Optional(Type.String()),
+      roomKey: Type.Optional(Type.String()),
       branchId: Type.Integer(),
       ...typedPreviewFields,
       path: Type.Optional(Type.String()),
@@ -35,10 +36,11 @@ export default function (pi: ExtensionAPI) {
       const result = await previewRoom(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
       const message = previewMessage(result);
       const { preview, ...details } = result;
-      const { moduleKey, roomKey, branchId } = params;
+      const { branchId } = params;
+      const keys = params.file === undefined ? { moduleKey: params.moduleKey, roomKey: params.roomKey } : {};
       return {
         content: [{ type: "text" as const, text: message }, ...(preview ? [preview] : [])],
-        structuredContent: { text: message, moduleKey, roomKey, branchId, ...details, ...(preview ? { preview } : {}) },
+        structuredContent: { text: message, ...keys, branchId, ...details, ...(preview ? { preview } : {}) },
         details,
       };
     },

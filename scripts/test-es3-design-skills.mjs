@@ -89,6 +89,15 @@ test("room lighting follows the active template and compares previews", () => {
   assert.ok(room.includes("../scene-template-design/SKILL.md"));
   for (const field of ["BranchSceneKey", "preview_mod_room", "find_game_asset"]) assert.ok(room.includes(field), field);
   const scene = read("scene-template-design");
+  for (const skill of [room, scene]) {
+    const examples = [...skill.matchAll(/preview_mod_room\((\{.*\})\)/g)];
+    assert.ok(examples.length);
+    for (const [, json] of examples) {
+      const args = JSON.parse(json);
+      assert.match(args.file, /^GameModules\/[^/]+\/Room\/[^/]+\.txt$/);
+      assert.ok(!("moduleKey" in args || "roomKey" in args));
+    }
+  }
   for (const field of ["BranchSceneKey", "m_Intensity", "LightIntensity", "PostProcessAutoAdjust", "preview_mod_room"])
     assert.ok(scene.includes(field), field);
 });

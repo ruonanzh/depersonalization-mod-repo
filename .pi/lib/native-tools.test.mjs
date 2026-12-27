@@ -115,6 +115,25 @@ test("preview and edit return text-room background bytes with the matching sourc
   const params = { modDir, moduleKey: "M", roomKey: "Hall", branchId: 0 };
   const preview = await loadTool("preview-mod-room");
   const edit = await loadTool("edit-mod-room");
+  const file = "GameModules/YIYUAN/Room/ZOULANG.txt";
+  const hall = JSON.parse(readFileSync(join(module, "Room/Hall.txt"), "utf8"));
+  hall.Room.value.ModuleKey = "医院";
+  hall.Room.value.RoomKey = "走廊";
+  f.put(join(config, "GameModules/YIYUAN/ModuleForm.txt"), JSON.stringify({ Module: { value: { ModuleKey: "医院" } } }));
+  f.put(join(config, file), JSON.stringify(hall));
+  const byFile = input => preview.execute("preview", { modDir, branchId: 0, ...input }, undefined, undefined, ctx);
+  for (const input of [{ file }, { ...params, file: "Project_Depersonal/Assets/Resources/Config/" + file }]) {
+    const { structuredContent: result } = await byFile(input);
+    assert.equal(result.moduleKey, "医院");
+    assert.equal(result.roomKey, "走廊");
+    assert.equal(result.path, modDir + "/.preview/rooms/医院/走廊-0.png");
+    assert.deepEqual(Buffer.from(result.preview.data, "base64"), png);
+  }
+  for (const invalid of ["../" + file, "GameModules/M/Room/missing.txt", ""]) {
+    await assert.rejects(byFile({ ...params, file: invalid }), /INVALID_ROOM_FILE/);
+  }
+  await assert.rejects(byFile({ moduleKey: "M" }), /INVALID_ROOM/);
+  assert.deepEqual(preview.parameters.required, ["modDir", "branchId"]);
   const edited = await edit.execute("edit", { ...params, operations: [
     { op: "set", path: ["Room", "value", "Localization_RoomName", "InputText"], value: "Updated Hall" },
   ] }, undefined, undefined, ctx);

@@ -32,11 +32,11 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 find_game_asset({"kind":"mod","keywords":["TailorWorkroom"]})
 ```
 
-已知房间文件名时，用 `find_game_asset` 查当前模组。核对返回的文件路径，用房间记录的 `module` 和 `key` 预览。模块键以同目录 `ModuleForm.txt` 的 `Module.value.ModuleKey` 为准。
+已知房间文件路径时，直接用 `file` 预览。只知道名称时，用 `find_game_asset` 查当前模组。核对所属模块，把房间记录的 `file` 传给 `preview_mod_room`。
 
 ```js
 find_game_asset({"kind":"mod","keywords":["BOWUGUAN"]})
-preview_mod_room({"modDir":"your_mods/MuseumTrip","moduleKey":"远航之国2","roomKey":"博物馆","branchId":0})
+preview_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","branchId":0})
 ```
 
 按返回的表名、路径和键找到模板。再查房间分支的实际引用。名称命中不等于找全了所有使用者。
@@ -145,7 +145,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 以当前模组的旧裁缝铺为例。先核对 `TailorShop` 分支 0 指向 `TailorWorkroom`。保存修改前的画面供对照。同一路径的预览可能被下一次覆盖。
 
 ```js
-preview_mod_room({"modDir":"your_mods/OldTailorShop","moduleKey":"OldTailorShop","roomKey":"TailorShop","branchId":0})
+preview_mod_room({"modDir":"your_mods/OldTailorShop","file":"GameModules/OldTailorShop/Room/TailorShop.txt","branchId":0})
 ```
 
 读取返回的 PNG。若目标是去掉额外照明并保留正常亮度，先定位造成光斑的局部灯和造成偏色的全局光。旧裁缝铺的自动切换名单包含 `Direct Light` 和 `Global`。保留灯组，停用组内的局部灯物件。贴图灯下的多边形灯会一起熄灭。保留环境照明，不要把全局光亮度设为 0 来触发备用光。若仍有暗角，检查遮罩及其父组。不要直接删除 `LightRoot` 或整个后处理组件。

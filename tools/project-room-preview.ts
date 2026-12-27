@@ -8,21 +8,21 @@ import { resolveRoomPreviewTexture, type RoomPreviewReference } from "./room-pre
 import { roomStructure } from "./room-structure.ts";
 import { branchScene } from "./room-layout.ts";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
-import { findProjectRoom, findSceneTemplate } from "./project-room-records.ts";
+import { findProjectRoom, findSceneTemplate, readProjectRoomFile } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 
-export interface ProjectRoom {
+export type ProjectRoom = {
   assets: string;
   root: string;
-  moduleKey: string;
-  roomKey: string;
   branchId: number;
   edits?: PreviewEdits;
-}
+} & ({ file: string } | { moduleKey: string; roomKey: string });
 
 type Structure = ReturnType<typeof roomStructure>;
 export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPreviews>>, "missing"> &
   Partial<Pick<Awaited<ReturnType<typeof buildRoomPreviews>>, "inactiveNpcs" | "unseen">> & {
+    moduleKey?: string;
+    roomKey?: string;
     previewKind?: "exploration-panorama" | "text-background" | "area-map";
     previewSource?: RoomPreviewReference & { source: "project" | "bundled" | "game" };
     backgroundAlternatives?: ReturnType<typeof textRoomBackgroundAlternatives>;
@@ -44,9 +44,22 @@ function mapRoomPreview(structure: Structure) {
 }
 
 
-export async function renderProjectRoom({ assets, root, moduleKey, roomKey, branchId, edits }: ProjectRoom): Promise<RenderedRoomPreview> {
+export async function renderProjectRoom(input: ProjectRoom): Promise<RenderedRoomPreview> {
+  const { root } = input;
+  if ("file" in input) {
+    const { file } = input;
+    const room = await readProjectRoomFile(root, file);
+    if (!room) return { missing: [file] };
+    return { ...await renderRecord(input, room), moduleKey: room.moduleKey, roomKey: room.value.RoomKey };
+  }
+  const { moduleKey, roomKey } = input;
   const room = await findProjectRoom(root, moduleKey, roomKey);
   if (!room) return { missing: [moduleKey + "/" + roomKey] };
+  return renderRecord(input, room);
+}
+
+async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room: NonNullable<Awaited<ReturnType<typeof findProjectRoom>>>): Promise<RenderedRoomPreview> {
+  const roomKey = room.value.RoomKey;
   if (room.summaryOnly) return { missing: [relative(root, room.file)] };
   const roomType = room.value.__type?.split(",")[0];
   if (roomType === "TextRoomConfig" || roomType === "MapRoomConfig") {

@@ -8,6 +8,7 @@ import type { PreviewEdits } from "../../tools/room-edit-outlines";
 import {
   boundProjectParent,
   configDir,
+  es3ConfigRelativePath,
   InvalidProject,
   isSafeSegment,
   PROJECT_NAME,
@@ -41,8 +42,9 @@ async function savePreview(parent: string, moduleKey: string, filename: string, 
 
 interface RoomRequest {
   modDir: string;
-  moduleKey: string;
-  roomKey: string;
+  file?: string;
+  moduleKey?: string;
+  roomKey?: string;
   branchId: number;
   edits?: PreviewEdits;
 }
@@ -60,15 +62,24 @@ export async function previewRoom(
   request: RoomRequest,
   signal?: AbortSignal,
 ): Promise<Preview> {
-  const { moduleKey, roomKey, branchId } = request;
-  if (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey) || !Number.isSafeInteger(branchId)) {
+  const { branchId } = request;
+  const invalidFile = "INVALID_ROOM_FILE: Check the room file under Config/GameModules/<module>/Room/.";
+  let file: string | undefined;
+  if (request.file !== undefined) {
+    file = es3ConfigRelativePath(request.file);
+    const prefix = PROJECT_NAME + "/" + configDir + "/";
+    if (file?.startsWith(prefix)) file = file.slice(prefix.length);
+    if (!file || !/^GameModules\/[^/]+\/Room\/[^/]+[._]txt$/.test(file)) throw new Error(invalidFile);
+  }
+  if (!Number.isSafeInteger(branchId) || (!file && (!isSafeSegment(request.moduleKey ?? "") || !isSafeSegment(request.roomKey ?? "")))) {
     throw new Error("INVALID_ROOM: Provide valid module and room keys and an integer branch ID.");
   }
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   const game = recordedGame(cwd);
   if (game.ok === false) return { gameError: gameNotReady(game.reason), missing: [] };
   try {
-    await projectTree(parent, signal);
+    const files = await projectTree(parent, signal);
+    if (file && !files.some(e => !e.directory && e.path === configDir + "/" + file)) throw new Error(invalidFile);
   } catch (error) {
     if (error instanceof InvalidProject) return { missing: [error.message] };
     throw error;
@@ -78,14 +89,18 @@ export async function previewRoom(
       kind: "project-room",
       assets: game.streamingAssets,
       root: join(parent, PROJECT_NAME, configDir),
-      moduleKey,
-      roomKey,
+      ...(file ? { file } : { moduleKey: request.moduleKey, roomKey: request.roomKey }),
       branchId,
       edits:request.edits,
     },
     signal,
   );
+  const { moduleKey, roomKey } = file ? result : request;
+  if (typeof moduleKey !== "string" || typeof roomKey !== "string" || (file && (!isSafeSegment(moduleKey) || !isSafeSegment(roomKey)))) {
+    throw new Error(invalidFile);
+  }
   const typedPreview = {
+    ...(file ? { moduleKey, roomKey } : {}),
     previewKind: result.previewKind, previewSource: result.previewSource,
     backgroundAlternatives: result.backgroundAlternatives, mapPreview: result.mapPreview,
   };

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
 
@@ -27,13 +27,18 @@ export function findRecord(directory: string, section: "Room" | "Data", field: s
   return findInFiles(recordFiles(directory, key), section, field, key);
 }
 
+async function loadRecord(file: string, section: "Room" | "Data") {
+  const summaryOnly = statSync(file).size > maxDetailBytes;
+  const value = summaryOnly
+    ? recordValue(await readLargeRoomSection(file, section), section)
+    : readRecord(file, section);
+  if (value) return { file, value, summaryOnly };
+}
+
 async function findInFiles(files: string[], section: "Room" | "Data", field: string, key: string) {
   for (const file of files) {
-    const summaryOnly = statSync(file).size > maxDetailBytes;
-    const value = summaryOnly
-      ? recordValue(await readLargeRoomSection(file, section), section)
-      : readRecord(file, section);
-    if (value?.[field] === key) return { file, value, summaryOnly };
+    const record = await loadRecord(file, section);
+    if (record && record.value[field] === key) return record;
   }
 }
 
@@ -58,6 +63,14 @@ export async function findSceneTemplate(roots: string[], key: string, hint?: Tem
   }
   const match = await findInFiles(files, "Data", "TemplateName", key);
   if (match) return { ...match, hint: { key, file: match.file, stamp: stamp(match.file) } };
+}
+
+export async function readProjectRoomFile(root: string, file: string) {
+  const room = await loadRecord(join(root, file), "Room");
+  if (!room) return;
+  const form = join(dirname(dirname(room.file)), "ModuleForm.txt");
+  const moduleKey = existsSync(form) ? readRecord(form, "Module")?.ModuleKey : room.value.ModuleKey;
+  return { ...room, moduleKey };
 }
 
 export async function findProjectRoom(root: string, moduleKey: string, roomKey: string) {

@@ -13,11 +13,11 @@ description: 新建探索房间、更换场景、摆放可互动物件或修改�
 
 ## 查同类写法
 
-已知房间文件名时，用 `find_game_asset` 查当前模组。核对返回的文件路径，用房间记录的 `module` 和 `key` 预览。模块键以同目录 `ModuleForm.txt` 的 `Module.value.ModuleKey` 为准。
+已知房间文件路径时，直接用 `file` 预览。只知道名称时，用 `find_game_asset` 查当前模组。核对所属模块，把房间记录的 `file` 传给 `preview_mod_room`。
 
 ```js
 find_game_asset({"kind":"mod","keywords":["BOWUGUAN"]})
-preview_mod_room({"modDir":"your_mods/MuseumTrip","moduleKey":"远航之国2","roomKey":"博物馆","branchId":0})
+preview_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","branchId":0})
 ```
 
 **查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。例如调用 `inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/JIAOSEHUDONG.txt`。在 `Design` 中找 `DialogOption` 和相邻的触发组件。

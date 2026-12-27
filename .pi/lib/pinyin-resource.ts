@@ -1,5 +1,5 @@
 // The IL2CPP resource directory stores lengths before the concatenated .resources files.
-// Decode only the two dictionaries needed by GameHelper. The caller checks the map digest.
+// Decode only the two dictionaries needed by GameHelper.
 export function parsePinyinResource(bytes: Buffer): Map<string, string> | undefined {
   if (bytes.length < 8) return undefined;
   const directoryEnd = bytes.readUInt32LE(0) + 4;

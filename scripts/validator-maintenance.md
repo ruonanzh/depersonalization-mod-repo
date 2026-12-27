@@ -31,13 +31,16 @@
 
 任务推进动作、地图节点的固定目标房间和结算动作按所属剧情查。伙伴经历按 `PartnerLibraryData.Init` 的读取路径查：`MODHelper.GetRecordSign` 先把模块键交给 `GameHelper.ToPinYin` 得到目录名，再读游戏本体的 `GameModules/<目录名>/ModuleForm.txt`，本体表单没有 `ModuleRecord` 时，再查当前工程的同一路径。
 
-`ToPinYin` 只转换首字符落在 U+4E00–U+9FBB 的键：去掉首尾空白后逐字取该字的第一条拼音、去掉声调、转成大写，其余字符原样保留；其它键原样返回。工具用同一份首条拼音表算出目录名并核对。该表由 `tools/pinyin-table.ps1` 从本机游戏构建 `21475384` 安装目录的 `PinYinConverterCore.dll` 生成，写到 `~/.gamer-agent-pi/pinyin/table.txt`，不进入本仓库；本仓只保留生成脚本、加载逻辑与最小测试夹具。测试或迁移时可用环境变量 `DEPERSONAL_PINYIN_TABLE` 改指其他路径。表覆盖 U+4E00–U+9FBB 中库内有的 20538 个字，其余 386 个字库内无条目。表文件缺失、内容读不出，或记录值与已安装 DLL 的 SHA-256 或字节数不符时（DLL 读不到时同样未核对），工具不计算目录名，相关项记为未核对并返回 `PARTIAL`，同时给出生成命令。工程表单的 `Module.value.ModuleKey` 与所在目录名不一致时报错并写出 `ToPinYin` 结果；伙伴经历引用的模块目录被改名时，报出记录该键的表单、实际目录、`ToPinYin` 结果和查过的路径。`ModuleForm.txt` 没有 `ModuleRecord` 键时该来源不参与查找。`ModuleRecord` 已读到但 `ModuleRecord.value.EndingConfig` 缺该结局键时，工具报出这条记录的文件和键对；两处都没有该模块的记录时，工具报出查过的路径（表单缺少 `ModuleRecord` 键时报出该表单路径）。本体来源不可读时，工程里即使存在匹配的结局也只作为候选，相关引用记为未核对。表单不可读时，也记为未核对。诊断会说明缺少的来源。模块键中有字不在这份拼音表内时，目录名无法计算，工具返回 `PARTIAL` 并写出该字。
+搜索、复制房间和校验共用 [pinyin.ts](../.pi/lib/pinyin.ts) 和 [pinyin.csv](../reference/pinyin.csv)。表中有 20,538 个汉字的首读音，取自 Windows Steam 构建 `27670744`。首字符位于 U+4E00–U+9FBB 时，`ToPinYin` 去掉键两端的空白，按表将范围内的汉字转换成大写拼音。范围内缺少读音的 386 个字用 `U` 加四位大写十六进制码表示。其他字符保持原样。首字符不在范围内时，直接使用原键。复制房间时只转换模块目录和房间文件名，保留配置中的原键。
 
-需要重新生成拼音表时，从仓库根目录运行 [pinyin-table.ps1](../tools/pinyin-table.ps1)。将示例路径换成已核对的游戏程序集目录。
+工程表单的 `Module.value.ModuleKey` 与所在目录名不一致时报错并写出 `ToPinYin` 结果；伙伴经历引用的模块目录被改名时，报出记录该键的表单、实际目录、`ToPinYin` 结果和查过的路径。`ModuleForm.txt` 没有 `ModuleRecord` 键时该来源不参与查找。`ModuleRecord` 已读到但 `ModuleRecord.value.EndingConfig` 缺该结局键时，工具报出这条记录的文件和键对；两处都没有该模块的记录时，工具报出查过的路径（表单缺少 `ModuleRecord` 键时报出该表单路径）。本体来源不可读时，工程里即使存在匹配的结局也只作为候选，相关引用记为未核对。表单不可读时，也记为未核对。诊断会说明缺少的来源。
+
+升级游戏版本时，维护者核对游戏的转换规则，从仓库根目录重新提取首读音，检查表格差异，再运行测试。玩家无需生成本地表。
 
 ```powershell
-$managed = 'E:/SteamLibrary/steamapps/common/Depersonalization/Depersonalization-Release_Data/Managed'
-powershell -NoProfile -File tools/pinyin-table.ps1 -ManagedDir $managed
+$env:DEPERSONALIZATION_STREAMING_ASSETS = 'E:/SteamLibrary/steamapps/common/Depersonalization/Depersonalization-Release_Data/StreamingAssets'
+node scripts/build-pinyin.mjs "$env:DEPERSONALIZATION_STREAMING_ASSETS/../il2cpp_data/Resources/PinYinConverterCore.dll-resources.dat"
+node --test scripts/test-pinyin-loader.mjs
 ```
 
 ## 结局收录

@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
-import { loadSearchPinyinTable } from "../.pi/lib/pinyin.ts";
+import { pinyinTable } from "../.pi/lib/pinyin.ts";
 import { AssetRank, assetKeywords, assetResults, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 import { findAudio } from "./find-audio.ts";
 import { resolveMapping } from "./find-animation.ts";
@@ -78,7 +78,7 @@ function appearances(catalog: Catalog, kind: string) {
 
 async function search(kind: string, terms: string[]) {
   const index = candidateIndex();
-  const readings = terms.some(term => /[a-z\p{Script=Han}]/iu.test(term)) ? loadSearchPinyinTable() : undefined;
+  const readings = terms.some(term => /[a-z\p{Script=Han}]/iu.test(term)) ? pinyinTable() : undefined;
   if (kind === "music" || kind === "sound") return findAudio(undefined, kind, terms, readings);
   if (kind === "image") return findImage(undefined, terms, readings);
   if (kind === "room")

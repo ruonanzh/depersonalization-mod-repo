@@ -31,7 +31,7 @@
 
 ## 只读复跑
 
-在待验 DP 提交的仓库根目录运行。示例使用 Windows PowerShell 和 Node 24。将路径指向本机 Steam 库。先核对游戏的 `appmanifest_1477070.acf` 中的 `buildid`，并核对 `workshop/appworkshop_1477070.acf` 中条目 `3252047536` 的 manifest。换构建或工坊版本时，记录新版本，再解释诊断差异。出现 `partial=true` 时，先检查依赖诊断及匹配本机游戏构建的拼音表。生成方式见[伙伴引用与拼音表](validator-maintenance.md#伙伴引用与拼音表)。
+在待验 DP 提交的仓库根目录运行。示例使用 Windows PowerShell 和 Node 24。将路径指向本机 Steam 库。先核对游戏的 `appmanifest_1477070.acf` 中的 `buildid`，并核对 `workshop/appworkshop_1477070.acf` 中条目 `3252047536` 的 manifest。换构建或工坊版本时，记录新版本，再解释诊断差异。出现 `partial=true` 时，先查看工具列出的未核对项。拼音转换规则见[伙伴引用与拼音表](validator-maintenance.md#伙伴引用与拼音表)。
 
 ```powershell
 $dpSteam = 'E:/SteamLibrary/steamapps'

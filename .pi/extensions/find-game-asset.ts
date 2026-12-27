@@ -118,7 +118,7 @@ export default function (pi: ExtensionAPI) {
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
       const { roomRecords, roomStructure, total, resourceMatches, definitionMatches, filteredCount: _filtered,
         resourceFilteredCount: _resourceFiltered, ...result } = await runAssetWorker<Matches>(
-        { assets: game?.streamingAssets, managedDir: game?.managedDir, kind, keywords: terms, roomId, modParent },
+        { assets: game?.streamingAssets, kind, keywords: terms, roomId, modParent },
         signal,
       );
       const partial = result.unreadable.length > 0 || !!result.missing?.length;

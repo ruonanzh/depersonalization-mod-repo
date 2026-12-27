@@ -14,7 +14,7 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false });
 const { visitRecords } = await jiti.import("../.pi/lib/native-references.ts");
 const { slotElementIssue } = await jiti.import("../.pi/lib/native-element-types.ts");
 const { checkEs3File, projectTree, validateProject, configDir } = await jiti.import("../.pi/lib/native-project.ts");
-const { loadPinyinTable, toPinYin } = await jiti.import("../.pi/lib/pinyin.ts");
+const { toPinYin } = await jiti.import("../.pi/lib/pinyin.ts");
 const current = "27439983";
 
 test("ChatParam accepts quoted prose and legacy delimiters without hiding malformed strings", () => {
@@ -98,24 +98,20 @@ test("additional generated fields keep list, single and nested element checks", 
     [true, ".Data.value.Checks[0][0]"], [true, ".Data.value.ResultFuncs.1[0]"]]);
 });
 
-test("reader quoting and missing pinyin entries remain build specific", async () => {
+test("reader quoting remains build specific", () => {
   const text = '{"text":"他说“你好”"}';
   assert.equal(parseEs3(text), undefined);
   assert.equal(parseEs3(text, undefined, undefined, undefined, true).text, "他说“你好”");
   assert.equal(parseEs3('{"text":"bad"string"}', undefined, undefined, undefined, true), undefined);
-  assert.equal(toPinYin(new Map(), "丒"), undefined);
-  assert.equal((await loadPinyinTable(join(import.meta.dirname, "missing/HotfixBaseline/pc"))).ok, false);
 });
 
 const assets = process.env.DP_OFFLINE_27439983;
 test("offline 27439983 original tables, modules and previous projects", { skip: !assets }, async t => {
   const dir = join(assets, "HotfixBaseline/pc");
   assert.equal(readerBuild(dir), current);
-  const pinyin = await loadPinyinTable(dir);
-  assert.equal(pinyin.ok, true, pinyin.message);
-  assert.equal(toPinYin(pinyin.first, "丒夜"), "U4E12YE");
-  assert.equal(toPinYin(pinyin.first, "主神空间"), "ZHUSHENKONGJIAN");
-  assert.equal(toPinYin(pinyin.first, "A丒"), "A丒");
+  assert.equal(toPinYin("丒夜"), "U4E12YE");
+  assert.equal(toPinYin("主神空间"), "ZHUSHENKONGJIAN");
+  assert.equal(toPinYin("A丒"), "A丒");
   const form = configDir + "/GameModules/Other/ModuleForm.txt";
   assert.equal(checkEs3File(form, '{"Module":{"value":{}}}', dir).errors.length, 1);
   for (const folder of ["Game", "GameModules"]) {

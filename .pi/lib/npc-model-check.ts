@@ -4,7 +4,7 @@ import { shippedConfigs } from "../../tools/shipped-configs.ts";
 import { resourceRows } from "./editor-assets";
 import { candidateIndex } from "./candidate-index.ts";
 import type { CharacterReference } from "./native-references";
-import { editorTransliterates, toPinYin, type PinyinTableState } from "./pinyin";
+import { editorTransliterates, toPinYin } from "./pinyin";
 import { defaultHead, defaultPortrait, characterModel, roomModel } from "./role-model";
 import { object, parseEs3 } from "./room-design";
 
@@ -86,12 +86,10 @@ export class NpcModelIndex {
     }
   }
 
-  private async checkPortraits(keys: Set<string>, missing: Set<string>, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
+  private async checkPortraits(keys: Set<string>, missing: Set<string>, signal?: AbortSignal) {
     for (const key of keys) {
       signal?.throwIfAborted();
-      const pinyin = !this.names.has(key) && editorTransliterates(key) ? await getPinyin() : undefined;
-      const fileName = pinyin?.ok ? toPinYin(pinyin.first, key) : undefined;
-      const source = this.names.get(key) ?? (fileName ? this.names.get(fileName) : undefined);
+      const source = this.names.get(key) ?? this.names.get(toPinYin(key));
       if (!source) continue;
       let model: Row | undefined;
       if (typeof source === "string") {
@@ -112,7 +110,7 @@ export class NpcModelIndex {
   }
 
   async check(npcs: SceneNpc[], refs: CharacterReference[], records: Map<string, Sources>,
-    report: { warnings: string[]; errors: string[] }, assets: string | undefined, getPinyin: () => Promise<PinyinTableState>,
+    report: { warnings: string[]; errors: string[] }, assets: string | undefined,
     signal?: AbortSignal, missingPortraits?: Set<string>) {
     if (!npcs.length) return;
     const targets = new Map(refs.map(ref => [ref.id, ref.target]));
@@ -133,25 +131,18 @@ export class NpcModelIndex {
       const prefabs = [room.prefab, character.prefab].filter(Boolean);
       if (known(names, prefabs)) continue;
       const keys = [...new Set([...names, ...prefabs])].map(key => JSON.stringify(key)).join(", ") || "[]";
-      let uncertain = false;
-      for (const key of [...names]) {
-        if (!editorTransliterates(key)) continue;
-        const pinyin = await getPinyin();
-        const fileName = pinyin.ok && toPinYin(pinyin.first, key);
-        if (fileName) names.push(fileName);
-        else uncertain = true;
-      }
-      pending.push({ id, source, names, prefabs, keys, uncertain });
+      for (const key of [...names]) if (editorTransliterates(key)) names.push(toPinYin(key));
+      pending.push({ id, source, names, prefabs, keys });
     }
     const needModels = pending.some(item => item.names.length > 0) ||
       [...portraitKeys].some(key => !this.names.has(key));
     const needPrefabs = pending.some(item => item.prefabs.length > 0);
     if (assets && (needModels || needPrefabs)) await this.readInstalled(assets, needModels, needPrefabs, signal);
-    if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, getPinyin, signal);
-    for (const { id, source, names, prefabs, keys, uncertain } of pending) {
+    if (missingPortraits) await this.checkPortraits(portraitKeys, missingPortraits, signal);
+    for (const { id, source, names, prefabs, keys } of pending) {
       if (known(names, prefabs)) continue;
       const location = source.replace(/\.RoleConfigId$/, "");
-      if (uncertain || (names.length && (!assets || this.incompleteModels)) || (prefabs.length && (!assets || this.incompletePrefabs))) {
+      if ((names.length && (!assets || this.incompleteModels)) || (prefabs.length && (!assets || this.incompletePrefabs))) {
         report.warnings.push(`NPC_MODEL_UNVERIFIED: ${location} (RoleConfigId ${id}) could not verify ${keys} against the available model sources.`);
       } else {
         const message = `NPC_MODEL_MISSING: ${location} (RoleConfigId ${id}) has no usable room or character model. Checked ${keys}. Set a room model or reference an existing RoleModel in the character record.`;

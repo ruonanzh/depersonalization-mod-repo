@@ -324,7 +324,7 @@ test("a well-formed install path is checked against the actual game directory", 
   assert.equal((await call("set-game-dir", f, { path: f.gameDir })).details.modInstallDir, f.modInstallDir);
 });
 
-test("snapshot search can use a local pinyin table without reading the installation", async t => {
+test("snapshot search uses bundled readings even with a stale local table", async t => {
   const f = fixture(t,false);
   const old = process.env.DEPERSONAL_PINYIN_TABLE;
   t.after(() => {
@@ -339,7 +339,7 @@ test("snapshot search can use a local pinyin table without reading the installat
   const result = await search();
   assert.ok(result.structuredContent.candidates.some(hit=>hit.id===458488900 && hit.matchType==="pinyin"));
   f.put(table,"truncated");
-  assert.ok(!(await search()).structuredContent.candidates.some(hit=>hit.matchType==="pinyin"));
+  assert.ok((await search()).structuredContent.candidates.some(hit=>hit.id===458488900 && hit.matchType==="pinyin"));
 });
 
 test("snapshot default isolates installed records, including on misses and repeated switches", async t => {
@@ -788,20 +788,10 @@ test("asset filter exposes only returned counts to both text and structured call
   assert.doesNotMatch(result.content[0].text, /Narrow the keywords|next page/);
 });
 
-test("asset worker caps verified pinyin hits at 20 and falls back if the table is stale", async t => {
+test("asset worker caps pinyin hits at 20 independently of installed DLLs", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, {path: f.gameDir});
-  const { createHash } = await import("node:crypto");
   const dll = join(dirname(f.marker), "PinYinConverterCore.dll");
-  const file = join(f.cwd, "table.txt");
-  const old = process.env.DEPERSONAL_PINYIN_TABLE;
-  t.after(() => {
-    if (old === undefined) delete process.env.DEPERSONAL_PINYIN_TABLE;
-    else process.env.DEPERSONAL_PINYIN_TABLE = old;
-  });
-  f.put(dll, "test");
-  f.put(file, "sha256=" + createHash("sha256").update("test").digest("hex") + "\nbytes=4\nYI:医\nSHENG:生\n");
-  process.env.DEPERSONAL_PINYIN_TABLE = file;
   for (let id=1; id<=21; id++) f.put(join(f.assets,"Game/Item",id+".txt"),
     JSON.stringify({Data:{value:{ItemId:id,ItemName:{InputText:"Model_YiSheng_"+id}}}}));
   const lookup = word => call("find-game-asset",f,{installed:true, kind:"item",keywords:[word]});
@@ -817,7 +807,7 @@ test("asset worker caps verified pinyin hits at 20 and falls back if the table i
     await assert.rejects(call("find-game-asset",f,{kind,keywords:["医生"],page:1}),/INVALID_PAGE/);
   }
   f.put(dll,"changed");
-  checkReturnedCounts(await lookup("医生"), "0 records and 0 resources");
+  checkReturnedCounts(await lookup("医生"), "20 records and 0 resources");
   assert.equal((await lookup("Model_YiSheng_1")).structuredContent.candidates[0].score,100);
 });
 
@@ -1002,6 +992,15 @@ test("copy_room_to_mod copies the selected branch and its registered scenery int
   const byline = "青鸟“工坊” / 小满";
   await run({moduleKey:"Signed", author:byline});
   assert.equal(authorOf(read("Config/GameModules/Signed/ModuleForm.txt")), byline);
+  const chinese = {moduleKey:"远航之国2",roomKey:"博物馆"};
+  await run(chinese);
+  const base = "Config/GameModules/YUANHANGZHIGUO2/";
+  const copied = parseEs3(read(base+"Room/BOWUGUAN.txt")).Room.value;
+  assert.equal(copied.RoomKey,chinese.roomKey);
+  assert.equal(copied.ModuleKey,chinese.moduleKey);
+  assert.equal(parseEs3(read(base+"ModuleForm.txt")).Module.value.Stages[0].Rooms[0].DataKey,chinese.roomKey);
+  await assert.rejects(run({...chinese,roomKey:"博物管"}),/ROOM_EXISTS/);
+  assert.equal(parseEs3(read(base+"Room/BOWUGUAN.txt")).Room.value.RoomKey,chinese.roomKey);
   f.put(join(target,"Texture/SceneTexture/Shelf.png"),"edited");
   await assert.rejects(run({roomKey:"Side"}),/ASSET_CONFLICT/);
   assert.equal(existsSync(join(target,"Config/GameModules/Shop/Room/Side.txt")),false);

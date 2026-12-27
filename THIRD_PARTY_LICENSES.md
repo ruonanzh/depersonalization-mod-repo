@@ -6,7 +6,7 @@
 | `vendor/unfake/` | [Unfake CLI 源码、锁文件和构建说明](vendor/unfake/README.md) | 1.4.0，Windows x64 和 macOS arm64 | Unfake [MIT](vendor/unfake/LICENSE)，链接的 imagequant 4.4.1 见[许可全文](vendor/unfake/imagequant-COPYRIGHT) |
 | `.pi/vendor/resvg-wasm/` | [@resvg/resvg-wasm 源码](https://github.com/yisibl/resvg-js/tree/v2.6.2) | 2.6.2，原版 npm 包中的 `index.mjs`、`index_bg.wasm` 和 `index.d.ts`（改名为 `index.d.mts`） | [MPL-2.0](.pi/vendor/resvg-wasm/LICENSE) |
 | `tools/api-probe/ICSharpCode.Decompiler.dll` | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | 11.1.0.9782 | MIT |
-| `tools/pinyin-table.ps1` | 从游戏安装目录的 `PinYinConverterCore.dll` 提取字符首条拼音的生成脚本（该 DLL 是 `Microsoft.International.Converters.PinYinConverter` 的 .NET Core 移植，版本 1.0.2.0） | 生成自 Windows Steam 构建 `21475384`，SHA-256 `bf048b88e3735b01dabe606df07644cdbfaef42a13180eac82c2bf3276c5ef08` | DLL 内未声明许可；该包是 Microsoft Visual Studio International Pack 1.0 SR1 的移植，见 [NuGet 页面](https://www.nuget.org/packages/PinYinConverterCore/)。本仓不存生成的字符数据；脚本在各玩家的安装游戏上写本机文件 `~/.gamer-agent-pi/pinyin/table.txt`，供目录名核对，不入库、不上传。 |
+| `reference/pinyin.csv` | 从游戏拼音资源整理的汉字首读音，由 `scripts/build-pinyin.mjs` 生成 | Windows Steam 构建 `27670744` | 来源为游戏使用的 [PinYinConverterCore](https://www.nuget.org/packages/PinYinConverterCore/) 字典。仅记录汉字与首读音的对应关系，不含程序集和原始资源文件。原组件未声明许可。 |
 
 ICSharpCode.Decompiler © 2011–2026 AlphaSierraPapa
 

@@ -25,13 +25,7 @@ import {
   type SlotIssue,
 } from "./native-element-types";
 import { buildInConfigs, shippedConfigs } from "../../tools/shipped-configs.ts";
-import {
-  editorTransliterates,
-  notePinyinUnavailable,
-  toPinYin,
-  unconvertibleCharacter,
-  type PinyinTableState,
-} from "./pinyin";
+import { toPinYin } from "./pinyin";
 
 type Row = Record<string, unknown>;
 type Findings = PartialFindings & { errors: string[] };
@@ -48,9 +42,6 @@ type ModuleForms = {
 };
 type ModuleSource = { forms: ModuleForms; dir?: string };
 
-// GameHelper.CheckStrExitCN tests char[0]; ToPinYin then rewrites the key and the
-// editor names the module folder after the result. toPinYin replays that rewrite
-// with the pinyin table the game ships.
 const targetIds = { Item: "ItemId", Magic: "Id", PartnerData: "PartnerId" } as const;
 type TargetTable = keyof typeof targetIds;
 export type TableReference = { source: string; table: TargetTable; id: number; target?: string };
@@ -697,7 +688,7 @@ export class TableChecks {
     }
   }
 
-  async resolve(assets: string | undefined, report: Findings, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
+  async resolve(assets: string | undefined, report: Findings, signal?: AbortSignal) {
     for (const table of Object.keys(targetIds) as TargetTable[]) {
       const unresolved = this.references.filter(ref => {
         if (ref.table !== table) return false;
@@ -744,7 +735,7 @@ export class TableChecks {
         } else report.errors.push(this.withNotes(ref.source, diagnostic + " was not found in this project or the original Game/" + table + " records."));
       }
     }
-    await this.resolvePartnerEndings(assets, report, getPinyin, signal);
+    await this.resolvePartnerEndings(assets, report, signal);
     await this.resolveCharacters(assets, report, signal);
     await this.resolveMonsterSkills(assets, report, signal);
   }
@@ -798,7 +789,7 @@ export class TableChecks {
     return { forms, complete };
   }
 
-  private async resolvePartnerEndings(assets: string | undefined, report: Findings, getPinyin: () => Promise<PinyinTableState>, signal?: AbortSignal) {
+  private async resolvePartnerEndings(assets: string | undefined, report: Findings, signal?: AbortSignal) {
     // PartnerLibraryData.Init reads each EndingKeys entry through
     // MODHelper.GetRecordSign(moduleKey), which checks the installed game first and
     // the current project second. Each check is FileExists plus KeyExists on
@@ -807,12 +798,9 @@ export class TableChecks {
     const shippedDir = assets ? join(assets, "GameModules") : undefined;
     let complete = Boolean(shippedDir);
     const shipped: ModuleSource = { forms: { folders: new Map(), byKey: new Map() }, dir: shippedDir };
-    const pinyin = this.partnerEndings.some(ref => editorTransliterates(ref.moduleKey)) ? await getPinyin() : undefined;
-    const table = pinyin?.ok ? pinyin.first : undefined;
-    const folderFor = (key: string) => !editorTransliterates(key) ? key : table && toPinYin(table, key);
     const wanted = new Set<string>();
     for (const ref of this.partnerEndings) {
-      const folder = folderFor(ref.moduleKey);
+      const folder = toPinYin(ref.moduleKey);
       if (folder) wanted.add(folder.toLowerCase());
     }
     if (shippedDir && wanted.size) {
@@ -822,23 +810,18 @@ export class TableChecks {
     }
     const project: ModuleSource = { forms: this.localForms, dir: undefined };
     for (const ref of this.partnerEndings) {
-      // GetRecordSign builds the folder name with ToPinYin: the key itself, or the
-      // pinyin of a key that starts with a CJK ideograph. Undefined means the
-      // folder name is unknown: the game's converter has no entry for one of the
-      // characters, or the local pinyin table is missing or does not match the
-      // installed DLL. Either way the lookup stays unverified.
-      const folderName = folderFor(ref.moduleKey);
+      const folderName = toPinYin(ref.moduleKey);
       let canUseProject = complete;
       if (!assets) {
         const { base } = candidateIndex();
         const match = Object.entries(base.modules).find(([folder, m]) => m.hasRecord &&
-          (folderName ? folder.toLowerCase() === folderName.toLowerCase() : m.key === ref.moduleKey));
+          folder.toLowerCase() === folderName.toLowerCase());
         if (match?.[1].endings.includes(ref.endingKey)) {
           ref.target = base.target("GameModules/" + match[0] + "/ModuleForm.txt");
           continue;
         }
         // Only the base game's ModuleRecord can shadow a project ending.
-        canUseProject = !match && !!folderName;
+        canUseProject = !match;
       }
       const pair = JSON.stringify([ref.moduleKey, ref.endingKey]);
       const searched: string[] = [];
@@ -850,7 +833,6 @@ export class TableChecks {
       let unconfirmed: string | undefined;
       let recordedElsewhere: { folder: string; form: string } | undefined;
       for (const source of [shipped, project]) {
-        if (folderName === undefined) break;
         const form = source.forms.folders.get(folderName.toLowerCase());
         if (!form) {
           searched.push(this.moduleFormPath(source, folderName));
@@ -884,18 +866,12 @@ export class TableChecks {
         unchecked(report, ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read. The project has ending key " + JSON.stringify(ref.endingKey) + " in " + unconfirmed + ", but GetRecordSign reads the installed game first, so this ending stays unconfirmed.");
       } else if (unreadable) {
         unchecked(report, ref.source + ": could not verify module and ending " + pair + " because " + unreadable + " could not be read.");
-      } else if (folderName === undefined && !table) {
-        if (pinyin && !pinyin.ok) notePinyinUnavailable(report, pinyin, ref.source);
       } else if (!complete) {
         unchecked(report, ref.source + ": could not verify module and ending " + pair + " because the installed game's GameModules could not be read.");
       } else if (recordWithoutEnding) {
         report.errors.push(ref.source + ": no ending key " + JSON.stringify(ref.endingKey) + " in ModuleRecord.value.EndingConfig of " + recordWithoutEnding + " (module key " + JSON.stringify(ref.moduleKey) + "). PartnerLibraryData.Init keeps only this module record, so the experience is dropped.");
       } else if (recordedElsewhere) {
         report.errors.push(ref.source + ": module key " + JSON.stringify(ref.moduleKey) + " is recorded in " + recordedElsewhere.form + ", whose folder is " + JSON.stringify(recordedElsewhere.folder) + ", but GetRecordSign reads ToPinYin(moduleKey) = " + JSON.stringify(folderName) + ". " + searched.join(" or ") + " does not exist, so PartnerLibraryData.Init drops the experience.");
-      } else if (folderName === undefined) {
-        const character = table ? unconvertibleCharacter(table, ref.moduleKey) : undefined;
-        const codePoint = character ? " (U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + ")" : "";
-        unchecked(report, ref.source + ": could not verify module and ending " + pair + ". GetRecordSign builds the folder from ToPinYin(moduleKey), and the game's pinyin converter has no entry for " + JSON.stringify(character ?? ref.moduleKey) + codePoint + ", so the folder name cannot be computed.");
       } else {
         report.errors.push(ref.source + ": no module record for module key " + JSON.stringify(ref.moduleKey) + " in " + searched.join(" or ") + ". GetRecordSign reads the installed game and then the project, and neither has a ModuleRecord for this key, so the experience is dropped.");
       }

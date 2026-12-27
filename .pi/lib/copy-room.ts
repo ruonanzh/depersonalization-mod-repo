@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { toPinYin } from "./pinyin";
 import { es3Document } from "./es3-document";
 import { blankResourceRegistry, newGameType } from "./editor-types";
 import {
@@ -18,6 +19,8 @@ import { previewAfterSave } from "./project-room-preview";
 import type { buildRoomCopy } from "../../tools/copy-room";
 
 type Draft = ReturnType<typeof buildRoomCopy>;
+export const newRoomKey = /^[A-Za-z0-9_\u4e00-\u9fbb-]+$/;
+
 type Request = { roomId: string; moduleKey: string; roomKey: string; modDir: string; author?: string };
 export const defaultCover = { ReferenceType: 1009, Key: "ModAgentCover" };
 export type Write = { file: string; bytes: Buffer; previous?: Buffer };
@@ -205,8 +208,8 @@ export async function applyWrites(writes: Write[], signal?: AbortSignal) {
 export async function copyRoom(cwd: string, entries: readonly unknown[], request: Request, signal?: AbortSignal) {
   const { roomId, moduleKey, roomKey } = request;
   if (!/^[a-f0-9]{24}$/.test(roomId)) throw new Error("INVALID_ROOM_ID: Use a roomId from find_game_asset.");
-  if (![moduleKey, roomKey].every((k) => isSafeSegment(k) && /^[A-Za-z0-9_-]+$/.test(k)))
-    throw new Error("INVALID_KEY: Use letters A-Z, digits, underscores or hyphens for the new file keys.");
+  if (![moduleKey, roomKey].every((k) => newRoomKey.test(k) && isSafeSegment(k) && isSafeSegment(toPinYin(k))))
+    throw new Error("INVALID_KEY: Use Chinese characters, letters A-Z, digits, underscores or hyphens for the new keys.");
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
   const game = recordedGame(cwd);
   if (!game.ok) return { gameError: gameNotReady(game.reason) };
@@ -232,10 +235,10 @@ export async function copyRoom(cwd: string, entries: readonly unknown[], request
     }
     if (existing) await projectTree(parent, signal);
     const config = join(existing ? project : join(lock, PROJECT_NAME), configDir);
-    const base = join(config, "GameModules", moduleKey);
+    const base = join(config, "GameModules", toPinYin(moduleKey));
     const file = join(base, "ModuleForm.txt");
     const old = await readExisting(file);
-    const room = join(base, "Room", roomKey + ".txt");
+    const room = join(base, "Room", toPinYin(roomKey) + ".txt");
     if (await readExisting(room)) throw new Error("ROOM_EXISTS: Choose an unused room key.");
     const form = moduleForm(old, moduleKey, roomKey, draft.roomTag, request.author);
     const assetsToWrite = new Map<string, Write>();

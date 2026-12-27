@@ -12,13 +12,7 @@ import { int32TokenError, ModuleChecks, TableChecks, visitRecords, type Characte
 import { NpcModelIndex, roomSources, type SceneNpc } from "./npc-model-check";
 import { TextCommandChecks } from "./native-text-parser";
 import { SnapshotDependencies } from "./snapshot-dependencies.ts";
-import {
-  editorTransliterates,
-  loadPinyinTable,
-  notePinyinUnavailable,
-  toPinYin,
-  unconvertibleCharacter,
-} from "./pinyin";
+import { editorTransliterates, toPinYin } from "./pinyin";
 
 export const PROJECT_NAME = "Project_Depersonal";
 export const MOD_DIR_PARAMETER =
@@ -501,7 +495,6 @@ function checkStageRoutes(
   module: Es3Object,
   moduleKey: string,
   nodesByRoom: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  pinyin: Awaited<ReturnType<typeof loadPinyinTable>> | undefined,
   report: Report,
 ) {
   if (!targets.length && !travel.size) return;
@@ -522,7 +515,7 @@ function checkStageRoutes(
       if (!key || seenKeys.has(key)) continue;
       seenKeys.add(key);
       if (row?.ModuleKey && row.ModuleKey !== moduleKey) continue;
-      const name = editorTransliterates(key) ? (pinyin?.ok ? toPinYin(pinyin.first, key) : undefined) : key;
+      const name = toPinYin(key);
       if (!name || !nodesByRoom.has(name + ".txt")) continue;
       files.add(name + ".txt");
       const links = travel.get(name + ".txt");
@@ -727,8 +720,6 @@ export async function validateProject(
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
   // Share verification across checks, but skip the table and DLL probe for literal keys.
-  let pendingPinyin: ReturnType<typeof loadPinyinTable> | undefined;
-  const getPinyin = () => pendingPinyin ??= loadPinyinTable(gameManagedDir);
   const build = readerBuild(gameManagedDir);
   const hierarchy = build === "unverified" ? runtimeHierarchy(gameManagedDir) : undefined;
   const tables = new TableChecks();
@@ -878,21 +869,11 @@ export async function validateProject(
       // The editor names a module folder after ToPinYin(moduleKey): the pinyin of a
       // key that starts with a CJK ideograph. GetRecordSign reads the same name, so
       // a folder under another name never answers a lookup.
-      const pinyin = await getPinyin();
-      if (!pinyin.ok) {
-        notePinyinUnavailable(report, pinyin, formPath);
-      } else {
-        const expectedFolder = toPinYin(pinyin.first, moduleKey);
-        if (expectedFolder === undefined) {
-          const character = unconvertibleCharacter(pinyin.first, moduleKey);
-          unchecked(report,
-            `${formPath}: could not verify that the folder is named after ToPinYin(moduleKey) because the game's pinyin converter has no entry for ${JSON.stringify(character ?? moduleKey)}.`,
-          );
-        } else if (expectedFolder !== folder) {
-          report.errors.push(
-            `${formPath}: module key ${JSON.stringify(moduleKey)} does not match its directory name ${JSON.stringify(folder)}; ToPinYin(moduleKey) is ${JSON.stringify(expectedFolder)}.`,
-          );
-        }
+      const expectedFolder = toPinYin(moduleKey);
+      if (expectedFolder !== folder) {
+        report.errors.push(
+          `${formPath}: module key ${JSON.stringify(moduleKey)} does not match its directory name ${JSON.stringify(folder)}; ToPinYin(moduleKey) is ${JSON.stringify(expectedFolder)}.`,
+        );
       }
     } else if (moduleKey && moduleKey !== folder) {
       // A key outside the CJK range names its own folder, so no pinyin table is
@@ -936,7 +917,6 @@ export async function validateProject(
     // used on this path, so the check follows the registration and the file name
     // ModuleManager.GetRoomSavePath builds from it.
     const registrations = roomRegistrations(module);
-    const pinyin = [...registrations.keys()].some(editorTransliterates) ? await getPinyin() : undefined;
     const checkRoomTargets = (targets: readonly RoomTarget[], label: string) => {
       for (const { key, source } of targets) {
         const owners = registrations.get(key);
@@ -956,22 +936,7 @@ export async function validateProject(
           );
           continue;
         }
-        let fileName: string | undefined = key;
-        if (editorTransliterates(key) && pinyin) {
-          if (!pinyin.ok) {
-            notePinyinUnavailable(report, pinyin, source);
-            continue;
-          }
-          fileName = toPinYin(pinyin.first, key);
-          if (fileName === undefined) {
-            unchecked(report,
-              source + ": could not verify that " + label + " " + JSON.stringify(key) +
-              " has a room file, because the game's pinyin converter has no entry for " +
-              JSON.stringify(unconvertibleCharacter(pinyin.first, key) ?? key) + ".",
-            );
-            continue;
-          }
-        }
+        const fileName = toPinYin(key);
         if (!knownRoomFiles.has(fileName + ".txt")) {
           report.errors.push(
             source + ": " + label + " " + JSON.stringify(key) + " is registered, but " +
@@ -988,7 +953,7 @@ export async function validateProject(
     // branches need the room registered and loaded, so the same registration and
     // GetRoomSavePath file rules apply.
     checkRoomTargets(eventRooms.get(folder) ?? [], "event target room");
-    checkStageRoutes(travel, eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, pinyin, report);
+    checkStageRoutes(travel, eventNodes.get(folder) ?? [], module, moduleKey, nodesByRoom, report);
     // MOD_Data_Npc.RoleConfigId reaches CharaFactory only on the ordinary NPC
     // branch; see collectSceneNpcConfigs for the branches this skips.
     for (const npc of npcConfigs.get(folder) ?? []) {
@@ -1021,9 +986,9 @@ export async function validateProject(
     gaps?.push(...unverifiedEndingFiles);
   }
   await textChecks.resolve(gameAssets, (source, message) => tables.note(source, message), signal);
-  await tables.resolve(gameAssets, report, getPinyin, signal);
+  await tables.resolve(gameAssets, report, signal);
   models.addRegistry(registry, opaqueRegistry);
-  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, getPinyin, signal, missingPortraits);
+  await models.check(sceneNpcs, tables.characterReferences, tables.characterModels, report, gameAssets, signal, missingPortraits);
   report.references = [...tables.references, ...tables.partnerEndings, ...tables.characterReferences, ...tables.monsterSkillReferences];
   if (dependencies) {
     report.usesMDJX = dependencies.usesMDJX(report.references, name => models.hasModel(name), registry, opaqueRegistry);

@@ -154,9 +154,6 @@ function eventRoomText(roomKey, tags, doors = []) {
 function fixture(t, { populate = true, modName = "night_train" } = {}) {
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "depersonal-native-")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  // Runs without a stand-in game use the machine's generated table (or none), so
-  // the path set by an earlier fixture cannot leak into them.
-  delete process.env.DEPERSONAL_PINYIN_TABLE;
   const parent = join(cwd, "your_mods", modName);
   mkdirSync(parent, { recursive: true });
   if (populate) {
@@ -184,45 +181,17 @@ function installFixture(t, options) {
   write(gameDir, isMac ? "Depersonalization.app/Contents/Info.plist" : "Depersonalization-Release.exe", "");
   write(dataDir, join("Managed", "Assembly-CSharp.dll"), "");
   const managedDir = join(dataDir, "Managed");
-  writeFileSync(join(managedDir, "PinYinConverterCore.dll"), pinyinDll);
-  const pinyinTable = join(cwd, "pinyin", "table.txt");
-  writePinyinTable(pinyinTable, pinyinDll);
-  process.env.DEPERSONAL_PINYIN_TABLE = pinyinTable;
   mkdirSync(join(assets, "Game"), { recursive: true });
   write(cwd, "mod-repo.json", JSON.stringify({
     ...gameRepoConfig,
     game: { ...gameRepoConfig.game, installDirHint: { windows: gameDir, mac: gameDir } },
   }));
   write(cwd, ".gamer-agent.local.json", JSON.stringify({ gameDir }));
-  return { cwd, parent, gameDir, managedDir, pinyinTable, installRoot, targetDir };
+  return { cwd, parent, gameDir, managedDir, installRoot, targetDir };
 }
 
 const installTest = process.platform === "win32" || process.platform === "darwin" ? test : test.skip;
 
-// The pinyin table is local data generated from the installed game, so no table
-// lives in the repository. The offline tests build a tiny table from the same
-// characters the fixtures use and bind it to a stand-in PinYinConverterCore.dll.
-const pinyinDll = Buffer.from("PinYinConverterCore.dll stand-in for the offline tests\n", "utf8");
-const pinyinSyllables = [
-  ["NI", "逆"], ["ZHUAI", "转"], ["SHAO", "召"], ["HUAN", "唤"],
-  ["PIAN", "偏"], ["YIN", "音"], ["MO", "模"], ["KUAI", "块"],
-];
-function writePinyinTable(path, dll) {
-  const characters = pinyinSyllables.map(([, glyphs]) => glyphs).join("");
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, [
-    "# Fixture pinyin table for the offline tests: only the characters they use.",
-    "# One line per syllable, like the file tools/pinyin-table.ps1 writes.",
-    "version=fixture",
-    "sha256=" + createHash("sha256").update(dll).digest("hex"),
-    "bytes=" + dll.length,
-    "range=4E00-9FBB",
-    "characters=" + characters.length,
-    "missing=1",
-    ...pinyinSyllables.map(([syllable, glyphs]) => syllable + ":" + glyphs),
-    "",
-  ].join("\n"));
-}
 
 function run(name, cwd, modDir, bound, gameHelper = false) {
   const entries = [];
@@ -2825,7 +2794,7 @@ installTest("validation reads only requested module forms and stops at the last 
         key === "Custom" ? [] : [join("GameModules", "BASE", "ModuleForm.txt")]);
       assert.equal(reads.filter(path => path.includes("MonsterBattleSkill")).length, 1);
     }
-    assert.ok(!syncRead.mock.calls.some(call => call.arguments[0] === process.env.DEPERSONAL_PINYIN_TABLE));
+    assert.ok(!syncRead.mock.calls.some(call => String(call.arguments[0]).endsWith("pinyin.csv")));
   } finally {
     asyncRead.mock.restore();
     syncRead.mock.restore();
@@ -2954,16 +2923,10 @@ installTest("partner experiences come only from the module record GetRecordSign 
   assert.match(output(bundledOnly.result),
     /FAIL: .*EndingKeys\[0\]: no module record for module key "逆转召唤" in .*GameModules[\\/]NIZHUAISHAOHUAN[\\/]ModuleForm\.txt or Assets\/Resources\/Config\/GameModules\/NIZHUAISHAOHUAN\/ModuleForm\.txt/);
 
-  // A character the game's pinyin converter has no entry for leaves the folder
-  // name unknown, so the experience stays unverified instead of failing.
-  const gap = "\u4e12";
-  const unconvertible = await ending([{ ModuleKey: gap + "故事", EndingKey: "home" }]);
-  assert.equal(unconvertible.result.details.ok, false, output(unconvertible.result));
-  assert.equal(unconvertible.refs[0].target, undefined);
-  assert.deepEqual(unconvertible.result.details.errors, [], output(unconvertible.result));
-  assert.match(output(unconvertible.result), /PARTIAL: Some ES3 keys could not be checked/);
-  assert.match(output(unconvertible.result),
-    /WARN: .*EndingKeys\[0\]: could not verify module and ending .*has no entry for .* \(U\+4E12\), so the folder name cannot be computed\./);
+  // The game writes UXXXX for a missing reading.
+  const fallback = await ending([{ ModuleKey: "丒故事", EndingKey: "home" }]);
+  assert.match(output(fallback.result), /U4E12GUSHI/);
+  assert.doesNotMatch(output(fallback.result), /PARTIAL:/);
 
   // A form the game would read first cannot be skipped when its text is broken.
   shippedForm("BaseStory", "{ this is not ES3");
@@ -3116,10 +3079,9 @@ installTest("module folders follow the pinyin the game builds, not the key a for
   assert.equal(partnerRefs(restored)[0].target, join(shipped, "ModuleForm.txt"));
 });
 
-installTest("a missing or stale pinyin table leaves module folders unverified", async t => {
-  const { cwd, parent, managedDir, pinyinTable, installRoot } = installFixture(t);
+installTest("Chinese module folders resolve without an installed pinyin DLL or local table", async t => {
+  const { cwd, parent, installRoot } = installFixture(t);
   const assets = dirname(installRoot);
-  const dllPath = join(managedDir, "PinYinConverterCore.dll");
   write(parent, join(config, "Game/PartnerData/4.txt"), JSON.stringify({ Data: { value: {
     PartnerId: 4, EndingKeys: [{ ModuleKey: "逆转召唤", EndingKey: "home" }],
   } } }));
@@ -3127,43 +3089,14 @@ installTest("a missing or stale pinyin table leaves module folders unverified", 
     Module: { value: { ModuleKey: "逆转召唤" } },
     ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } },
   }));
-  // A readable shipped source keeps the game side complete, so the local pinyin
-  // table is the only input the degraded runs lack.
   write(assets, "GameModules/Station/ModuleForm.txt",
     JSON.stringify({ ModuleRecord: { value: { EndingConfig: [{ Key: "home" }] } } }));
 
   const good = await validateInstallation(cwd, parent);
   assert.equal(good.details.ok, true, output(good));
 
-  // The table is local data, so deleting it must not break the extension: the
-  // folder name stays unknown, the run is PARTIAL, and the tool prints the
-  // command that rebuilds the table from the installed game.
-  rmSync(pinyinTable);
-  const missing = await validateInstallation(cwd, parent);
-  assert.equal(missing.details.ok, false, output(missing));
-  assert.deepEqual(missing.details.errors, [], output(missing));
-  assert.match(output(missing), /PARTIAL: Some ES3 keys could not be checked/);
-  assert.match(output(missing),
-    /WARN: .*could not verify module folder names, because the pinyin table is missing\. Generate it with: powershell -NoProfile -File tools\/pinyin-table\.ps1 -ManagedDir ".*Managed" -OutFile ".*table\.txt"/);
-
-  // A table generated for another game build is stale: the fingerprint it records
-  // no longer matches the installed DLL, so the run is PARTIAL as well.
-  writePinyinTable(pinyinTable, pinyinDll);
-  writeFileSync(dllPath, Buffer.from(pinyinDll.toString("utf8").replace("stand-in", "updated stand-in"), "utf8"));
-  const stale = await validateInstallation(cwd, parent);
-  assert.equal(stale.details.ok, false, output(stale));
-  assert.deepEqual(stale.details.errors, [], output(stale));
-  assert.match(output(stale), /PARTIAL: Some ES3 keys could not be checked/);
-  assert.match(output(stale),
-    /WARN: .*could not verify module folder names, because the pinyin table records PinYinConverterCore\.dll fixture with SHA-256 [0-9a-f]{64} \(\d+ bytes\), but the installed game has SHA-256 [0-9a-f]{64} \(\d+ bytes\)\. Regenerate it with: powershell/);
-
-  // Restoring the DLL makes the same project pass again: neither degraded run
-  // changed the project files.
-  writeFileSync(dllPath, pinyinDll);
-  const restored = await validateInstallation(cwd, parent);
-  assert.equal(restored.details.ok, true, output(restored));
   assert.equal(
-    restored.details.references.filter(ref => ref.endingKey !== undefined)[0].target,
+    good.details.references.filter(ref => ref.endingKey !== undefined)[0].target,
     "Assets/Resources/Config/GameModules/NIZHUAISHAOHUAN/ModuleForm.txt",
   );
 });

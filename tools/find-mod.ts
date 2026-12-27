@@ -6,7 +6,7 @@ import {
   assetResults,
   assetResultLimit,
 } from "../.pi/lib/asset-search.ts";
-import { loadSearchPinyinTable } from "../.pi/lib/pinyin.ts";
+import { pinyinTable } from "../.pi/lib/pinyin.ts";
 import { categories, findSnapshot } from "./find-snapshot.ts";
 export async function findWithMod(
   parent: string,
@@ -14,7 +14,7 @@ export async function findWithMod(
   terms: string[],
 ) {
   const index = await indexProject(parent);
-  const keywords = assetKeywords(terms, loadSearchPinyinTable());
+  const keywords = assetKeywords(terms, pinyinTable());
   const [tables, types] = categories[kind] ?? [
     kind === "room" ? ["Room", "SceneTemplate"] : [],
     [],

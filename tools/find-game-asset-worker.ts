@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { loadSearchPinyinTable } from "../.pi/lib/pinyin.ts";
+import { pinyinTable } from "../.pi/lib/pinyin.ts";
 import { findCharacterItem } from "./find-character-item.ts";
 import { findRoomContent } from "./find-room-content.ts";
 import { renderProjectRoom } from "./project-room-preview.ts";
@@ -28,17 +28,17 @@ async function execute() {
     const { prepareReference } = await import("../.pi/lib/idle-reference.ts");
     return prepareReference(assets, workerData.model, workerData.size);
   }
-  if (kind === "room" && !roomId) return searchRooms(assets, keywords, searchTable());
+  if (kind === "room" && !roomId) return searchRooms(assets, keywords, pinyinTable());
   if (kind === "skill" || kind === "buff")
-    return (await import("./find-skill-buff.ts")).findSkillBuff(assets, kind, keywords, searchTable());
+    return (await import("./find-skill-buff.ts")).findSkillBuff(assets, kind, keywords, pinyinTable());
   if (kind === "mythicalItem")
-    return (await import("./find-mythical-item.ts")).findMythicalItem(assets, keywords, searchTable());
-  if (kind === "effect") return (await import("./find-effect.ts")).findEffect(assets, keywords, searchTable());
-  if (kind === "image") return (await import("./find-image.ts")).findImage(assets, keywords, searchTable());
-  if (kind === "magic") return (await import("./find-magic.ts")).findMagic(assets, keywords, searchTable());
+    return (await import("./find-mythical-item.ts")).findMythicalItem(assets, keywords, pinyinTable());
+  if (kind === "effect") return (await import("./find-effect.ts")).findEffect(assets, keywords, pinyinTable());
+  if (kind === "image") return (await import("./find-image.ts")).findImage(assets, keywords, pinyinTable());
+  if (kind === "magic") return (await import("./find-magic.ts")).findMagic(assets, keywords, pinyinTable());
   if (kind === "music" || kind === "sound")
-    return (await import("./find-audio.ts")).findAudio(assets, kind, keywords, searchTable());
-  if (kind === "animation") return (await import("./find-animation.ts")).findAnimation(assets, keywords, searchTable());
+    return (await import("./find-audio.ts")).findAudio(assets, kind, keywords, pinyinTable());
+  if (kind === "animation") return (await import("./find-animation.ts")).findAnimation(assets, keywords, pinyinTable());
   if (kind === "room") {
     const { choice, summaryOnly } = await resolveIndexedRoom(assets, roomId);
     if (summaryOnly)
@@ -75,11 +75,7 @@ async function execute() {
     if (kind === "room-props") return readRoomProps(match.choice, workerData.refs);
     return buildRoomCopy(assets, roomId, workerData.moduleKey, workerData.roomKey, match.choice);
   }
-  return findCharacterItem(assets, kind, keywords, searchTable());
+  return findCharacterItem(assets, kind, keywords, pinyinTable());
 }
 
-function searchTable() {
-  if (!workerData.managedDir) return;
-  return loadSearchPinyinTable(workerData.managedDir);
-}
 parentPort!.postMessage(await execute());

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { copyRoom } from "../lib/copy-room";
+import { copyRoom, newRoomKey } from "../lib/copy-room";
 import { previewFields, roomSaveResult } from "../lib/room-save-result";
 
 export default function (pi: ExtensionAPI) {
@@ -12,8 +12,8 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       roomId: Type.String({ pattern: "^[0-9a-f]{24}$" }),
       modDir: Type.String({ minLength: 1, description: "Current bound folder under your_mods." }),
-      moduleKey: Type.String({ pattern: "^[A-Za-z0-9_-]+$" }),
-      roomKey: Type.String({ pattern: "^[A-Za-z0-9_-]+$" }),
+      moduleKey: Type.String({ pattern: newRoomKey.source, description: "Use the original key. Keys starting with a Chinese character use pinyin for the path only." }),
+      roomKey: Type.String({ pattern: newRoomKey.source, description: "Use the original key. Keys starting with a Chinese character use pinyin for the path only." }),
       author: Type.Optional(Type.String()),
     }),
     outputSchema: Type.Object({

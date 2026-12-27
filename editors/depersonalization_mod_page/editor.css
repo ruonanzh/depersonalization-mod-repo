@@ -68,24 +68,6 @@ body {
   flex: 1;
 }
 
-#previous-asset {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-}
-
-#previous-asset-label {
-  overflow-wrap: anywhere;
-}
-
-#clear-previous-asset {
-  flex: none;
-}
-
 #state,
 #count {
   color: var(--chrome-fg);
@@ -127,280 +109,16 @@ button:disabled {
   cursor: default;
 }
 
-#page button[data-save-field] {
-  display: inline-grid;
-  place-items: center;
-  inline-size: 24px;
-  block-size: 24px;
-  align-self: center;
-  justify-self: start;
-  flex: 0 0 auto;
-  padding: 0;
-  font-size: 0;
-  color: var(--fg);
-  background: var(--panel);
-  border-color: var(--border);
-}
-
-#page button[data-save-field]::before {
-  content: "";
-  inline-size: 9px;
-  block-size: 5px;
-  border-left: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(-1px) rotate(-45deg);
-}
-
-#page button[data-save-field]:hover:not(:disabled),
-#page button[data-save-field]:focus-visible {
-  border-color: var(--accent);
-}
-
-#page button[data-field-dirty="true"] {
-  color: #362500;
-  background: #ffd65a;
-  border-color: #b88a22;
-}
-
-#page button[data-field-dirty="true"]::before {
-  content: "?";
-  inline-size: auto;
-  block-size: auto;
-  border: 0;
-  transform: none;
-  font: 700 15px/1 var(--app-font);
-}
-
-#page .field-save-group {
-  display: flex;
-  align-items: end;
-  gap: 6px;
-  min-inline-size: 0;
-}
-
-#page .field-save-group > label {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-}
-
-#page .field-save-group > button[data-save-field] {
-  align-self: end;
-  margin-block-end: 3px;
-}
-
-/* Generated cards can reserve a wider picker column than the side panel. */
-@media (max-width: 480px) {
-  #page :has(> .asset-prompt-group) {
-    min-inline-size: 0;
-  }
-
-  #page .grid:has(textarea[data-asset-prompt-for]) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-#page .asset-editor-panel {
-  min-inline-size: 0;
-  padding: clamp(10px, 3vw, 16px);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-
-#page .asset-editor-panel > img[data-asset-field]:not([hidden]) {
-  display: block;
-  margin: 8px auto 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-#page .asset-editor-panel > select:has(+ button[data-save-field]) {
-  display: inline-block;
-  inline-size: calc(100% - 32px);
-  margin-inline-end: 8px;
-  vertical-align: middle;
-}
-
-#page .asset-editor-panel > select + button[data-save-field] {
-  vertical-align: middle;
-}
-
-#page .asset-editor-panel > .asset-prompt-group {
-  margin-block: 12px 0;
-}
-
-#page .asset-editor-panel .asset-prompt-group > label {
-  color: inherit;
-}
-
-#page .asset-prompt-group {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-column: 1 / -1;
-  min-inline-size: 0;
-  margin-block: 8px;
-  gap: 4px;
-}
-
-#page .asset-prompt-group > label {
-  margin: 0;
-  color: var(--fg);
-  font: 600 13px/1.5 var(--app-font);
-}
-
-#page .asset-prompt-group > textarea {
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 4.5em;
-  padding: 6px 8px;
-  margin: 0;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font: 14px/1.5 var(--app-font);
-  resize: vertical;
-}
-
-#page .asset-source-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  grid-column: 1 / -1;
-  min-inline-size: 0;
-  margin-block-start: 8px;
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--border);
-}
-#page .asset-source-group > :is(label, small) {
-  flex-basis: 100%;
-  margin: 0;
-  font: 12px/1.5 var(--app-font);
-  color: inherit;
-}
-#page .asset-source-group > label { font-weight: 600; font-size: 13px; }
-#page .asset-source-group > input {
-  box-sizing: border-box;
-  flex: 1 1 100%;
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  margin: 0;
-  padding: 6px 8px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font: 14px/1.5 var(--app-font);
-}
-#page .asset-source-group > button[hidden] { display: none; }
-#page .asset-source-group > button,
-#page button[data-generate-asset] {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  inline-size: max-content;
-  max-inline-size: 100%;
-  padding: 3px 8px;
-  margin-block-start: 4px;
-  font: 600 12px/1.4 var(--app-font);
-  color: var(--fg);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-}
-
-#page .asset-source-group > button:hover:not(:disabled),
-#page .asset-source-group > button:focus-visible,
-#page button[data-generate-asset]:hover:not(:disabled),
-#page button[data-generate-asset]:focus-visible {
-  border-color: var(--accent);
-}
-
-#page .asset-editor-panel button:where([data-field-dirty="false"], [data-generate-asset], [data-replace-asset]) {
-  background: var(--bg);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-}
-
-#page [data-map-x][data-map-y][data-map-outside="true"] {
-  display: none;
-}
-
-#asset-preview {
-  background: var(--panel);
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  max-width: calc(100% - 32px);
-}
-
-#asset-preview-image {
-  display: block;
-  max-width: 100%;
-  max-height: 75vh;
-  margin: 0 auto 8px;
-  object-fit: contain;
-}
-
 #scroll {
   position: relative; /* the mark toolbar is positioned against this box, and scrolls with it */
   flex: 1 1 auto;
-  inline-size: 100%;
-  max-inline-size: none;
-  margin: 0;
   overflow: auto;
-  scrollbar-gutter: stable both-edges;
-  padding: 24px clamp(8px, 5vw, 32px) 96px;
+  padding: 24px 32px 96px;
 }
 
 .page {
   max-width: 860px;
   margin: 0 auto;
-  overflow-wrap: anywhere;
-}
-
-#page-feedback {
-  display: grid;
-  gap: 8px;
-  max-width: 860px;
-  margin: 24px auto 0;
-  padding: 16px;
-  color: var(--fg);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-#page-feedback-label {
-  font: 700 16px/1.5 var(--app-font);
-}
-
-#page-feedback-hint {
-  margin: 0;
-  color: var(--fg);
-  font: 14px/1.6 var(--app-font);
-}
-
-#page-feedback-note {
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-  resize: vertical;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font: inherit;
-}
-
-#send-feedback {
-  justify-self: end;
-}
-
-.page :is(input, select, textarea) {
-  min-inline-size: 0;
-  max-inline-size: 100%;
 }
 
 .page :is(h1, h2, h3) {
@@ -462,7 +180,6 @@ button:disabled {
 
 /* Primary actions use a darker fill and light text. */
 #save:not(:disabled),
-#send-feedback:not(:disabled),
 #promptAdd {
   background: #c25d00;
   border-color: #8a4200;
@@ -481,7 +198,7 @@ button:disabled {
 
 .page input[type="text"],
 .page input:not([type]) {
-  min-width: min(28ch, 100%);
+  min-width: 28ch;
 }
 
 #toolbar {
@@ -527,8 +244,7 @@ button:disabled {
   gap: 6px;
 }
 
-#prompt textarea {
-  resize: vertical;
+#prompt input {
   font: inherit;
   color: var(--fg);
   background: var(--field);

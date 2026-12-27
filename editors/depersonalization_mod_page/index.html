@@ -16,20 +16,8 @@
       <button id="save" type="button" data-text="save" disabled>发送给 Agent</button>
     </header>
 
-    <div id="previous-asset" hidden>
-      <span id="previous-asset-label"></span>
-      <button id="clear-previous-asset" type="button" data-text="clearAsset" aria-describedby="previous-asset-label">清除待处理请求</button>
-    </div>
-
     <main id="scroll">
       <article id="page" class="page"></article>
-
-      <section id="page-feedback" aria-labelledby="page-feedback-label">
-        <label id="page-feedback-label" for="page-feedback-note" data-text="pageFeedbackLabel">总体意见</label>
-        <p id="page-feedback-hint" data-text="pageFeedbackHint">需要改结构、结局触发、数值或对白时，用「发送给 Agent」说明。意见框里的文字只用于沟通，不会直接写进游戏。</p>
-        <textarea id="page-feedback-note" rows="4" aria-describedby="page-feedback-hint" readonly></textarea>
-        <button id="send-feedback" type="button" data-text="save" disabled>发送给 Agent</button>
-      </section>
 
       <div id="toolbar" hidden>
         <button type="button" data-kind="comment" data-text="comment">批注</button>
@@ -40,21 +28,14 @@
 
     <div id="prompt" hidden>
       <label id="promptLabel" for="promptText">批注内容</label>
-    <textarea id="promptText" rows="3" autocomplete="off"></textarea>
+      <input id="promptText" type="text" autocomplete="off" />
       <div id="promptButtons">
         <button type="button" id="promptAdd" data-text="add">添加批注</button>
         <button type="button" id="promptCancel" data-text="cancel">取消</button>
       </div>
     </div>
 
-    <dialog id="asset-preview" aria-labelledby="asset-preview-image">
-      <img id="asset-preview-image" alt="" />
-      <button id="asset-preview-close" type="button" data-text="close">关闭</button>
-    </dialog>
-
     <script src="editor-i18n.js"></script>
-    <script src="map-projection.js"></script>
-    <script src="field-controls.js"></script>
     <script src="editor.js"></script>
   </body>
 </html>

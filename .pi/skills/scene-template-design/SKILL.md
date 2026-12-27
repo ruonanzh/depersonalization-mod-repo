@@ -32,6 +32,13 @@ description: 新建、复制或修改探索房引用的场景模板时使用。�
 find_game_asset({"kind":"mod","keywords":["TailorWorkroom"]})
 ```
 
+已知房间文件名时，用 `find_game_asset` 查当前模组。核对返回的文件路径，用房间记录的 `module` 和 `key` 预览。模块键以同目录 `ModuleForm.txt` 的 `Module.value.ModuleKey` 为准。
+
+```js
+find_game_asset({"kind":"mod","keywords":["BOWUGUAN"]})
+preview_mod_room({"modDir":"your_mods/MuseumTrip","moduleKey":"远航之国2","roomKey":"博物馆","branchId":0})
+```
+
 按返回的表名、路径和键找到模板。再查房间分支的实际引用。名称命中不等于找全了所有使用者。
 
 ### 想摆一个花架，先看它在房间里的样子
@@ -108,6 +115,8 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 - 地面阴影可以是普通子物件。移动家具前先看阴影是否已经挂在下面。已有阴影随父级移动时不要再移动一次。相邻物件不一定有父子关系。
 
 ### 灯光和遮罩
+
+调整探索房的灯光时，同时检查房间 `Design` 和当前分支引用的场景模板。两处都可能包含灯光。
 
 先区分画面里的亮色来自灯光、遮罩、后处理还是贴图。查看选中物件的祖先、灯光组件、受光层和对应贴图。
 

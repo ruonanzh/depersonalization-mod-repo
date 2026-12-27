@@ -1,6 +1,6 @@
 ---
 name: investigator-design
-description: 制作、修改或查看建卡时可选的调查员形象，或在模组总页编辑形象条目名、头像和模型时使用。
+description: 制作、修改或查看建卡时可选的调查员形象、名称、头像和模型时使用。
 ---
 
 # 调查员建卡形象
@@ -50,16 +50,4 @@ description: 制作、修改或查看建卡时可选的调查员形象，或在�
 
 模型先读 `RoleModelName`，为空再读 `RoleModelReference.Key`。
 
-## 制作总页编辑区
-
-交付新增或修改的调查员形象时，在成品总页生成或更新这些形象的编辑区。
-
-沿用 [mod-page](../mod-page/SKILL.md) 的通用规则。方案页使用当前设计稿。工程已有形象记录时，在总页预填形象条目名、头像和当前模型。给控件加 `data-field-binding`，字段名用 `investigator.<Index>.name`、`investigator.<Index>.portrait` 和 `investigator.<Index>.model`。头像和模型用当前工程或原版能核对的资源键。
-
-面板为每个字段提供「检查并保存」。按记录现有格式写回，保留索引和其他字段。收到保存回执后回读记录，从总页重开确认值。两条形象共用模型时，核对另一条形象的记录。
-
-为形象挑选新素材时，先从原版 `CharacterCreation` 记录中找外形最接近的形象，核对头像和模型键。用 `node tools/list-character-art.mjs <人物记录.txt> [StreamingAssets] [--portrait <候选键>]...` 取头像和模型的当前预览，头像选项用 `portraitOptions` 的 `previewFile`。把可核实的图片放在形象卡内。可保存选择按 [mod-page 的素材控件](../mod-page/SKILL.md#素材控件) 绑定。候选可从同类原版形象记录核实。
-
 生成头像或直接用玩家图片换头像时，按 [character-art-design](../character-art-design/SKILL.md) 处理。登记新键后只更新目标头像引用。
-
-按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对总页形象区的名称、头像和模型是否对应同一索引。保存一项后重开核对。

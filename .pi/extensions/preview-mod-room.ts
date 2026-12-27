@@ -12,8 +12,8 @@ export default function (pi: ExtensionAPI) {
       "Preview a room in the bound mod by type: exploration panorama, text-room background, or area-map background and point positions. Save the PNG under .preview/rooms.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
-      moduleKey: Type.String({ minLength: 1 }),
-      roomKey: Type.String({ minLength: 1 }),
+      moduleKey: Type.String({ minLength: 1, description: "Use Module.value.ModuleKey from ModuleForm.txt, not the directory name." }),
+      roomKey: Type.String({ minLength: 1, description: "Use Room.value.RoomKey from the room record, not the filename." }),
       branchId: Type.Integer(),
     }),
     outputSchema: Type.Object({

@@ -70,12 +70,11 @@ for (const [topic, type] of Object.entries(types)) {
   });
 }
 
-test("mod-page routes handwritten art controls to the skill for each target", () => {
+test("delivery pages link to editors and leave art controls to them", () => {
   const page = skill("mod-page");
-  for (const topic of manual) assert.ok(page.includes(`../${topic}-art-design/SKILL.md`), topic);
-  for (const target of ["DefaultMapBg", "SpriteTexture", "IconPathReference", "MonsterSkillIconReference", "BattleSkillIconReference"]) {
-    assert.ok(page.includes(target), target);
-  }
+  assert.match(page, /提供打开原文件的链接.*正式编辑器/);
+  assert.doesNotMatch(page, /assetPrompt\.|data-field-binding|deliveryPage/);
+  assert.match(skill("mod-creator"), /即使只改一个文件.*更新成品小结/);
 });
 
 test("handwritten art controls distinguish the saved prompt from the pending request", () => {
@@ -95,8 +94,8 @@ test("active agent instructions have no retired asset-design route", () => {
 });
 
 test("character pages share the character art skill", () => {
-  for (const topic of ["character", "investigator", "partner", "role-model", "mod-page"]) {
-    assert.ok(skill(topic === "mod-page" ? topic : `${topic}-design`).includes("../character-art-design/SKILL.md"), topic);
+  for (const topic of ["character", "investigator", "partner", "role-model"]) {
+    assert.ok(skill(`${topic}-design`).includes("../character-art-design/SKILL.md"), topic);
   }
   assert.match(skill("character-art-design"), /^name: character-art-design\s*$/m);
 });

@@ -3,7 +3,7 @@ name: battle-design
 description: 查看房间里的战斗遭遇、角色和结果，或编辑能否逃脱与单波遭遇中的敌人时使用。
 ---
 
-# 战斗与敌人编辑页
+# 战斗与敌人
 
 在事件中安排战斗，设置敌人、逃跑和胜负去向。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
@@ -51,26 +51,4 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 查找原版特效时，用 `find_game_asset`，将 `kind` 设为 `effect`。核对目标字段。特效预制件使用 `ReferenceType=10001`，通用战斗表现使用 `CommonEffectId`，帧特效使用 `EffectName`。
 
-## 制作战斗编辑页
-
-交付新增或修改的遭遇时，为涉及的遭遇生成或更新战斗编辑页，并从成品总页链接。
-
-从成品总页或房间页进入独立战斗页。页面放在同一 `.preview` 目录，用相对链接返回总页和已有的房间页。用 `node tools/list-battle-fields.mjs <房间文件> [筛选] [--game <StreamingAssets>] [候选角色ID...]` 读取遭遇、战斗场景、敌人技能引用和胜负去向。筛选可用触发文字或动作位置。
-
-敌人卡沿角色 ID 找 `Game/Charator`，按 [character-design](../character-design/SKILL.md) 展示该位置实际使用的头像或模型。场内单位有外观覆盖时按实例核对。新选敌人外观或战斗场景时，先核对同类原版素材。
-
-敌人已有战斗能力页时，链接到该页。需要配置敌人自身的属性、技能或战斗 AI 时，按 [角色战斗能力](../character-battle-design/SKILL.md) 处理。
-
-按 [battle-art-design](../battle-art-design/SKILL.md) 核实并展示当前战技图标。敌方战技用 `MonsterBattleSkill.<正整数ID>.MonsterSkillIconReference`，我方战技用 `BattleSkill.<正整数ID>.BattleSkillIconReference`。核对 `Game/MonsterBattleSkill/<ID>.txt` 或 `Game/BattleSkill/<ID>.txt` 中对应的引用。
-
-敌人头像和模型只展示，链接到已有的人物页。只为本页负责的战技记录提供入口。按 `BattleSkillData.GetIcon` 核对实际图标。怪物战技且 `MonsterSkillIconReference` 非空时用该引用。否则，仅在 `UseCustomIcon` 为真且 `BattleSkillIconReference` 非空时用后者。按 `ActionType` 取得的公共图标只展示。保留 `UseCustomIcon` 原值。用记录的 `Id` 替换 `<正整数ID>`。当前独立图标为空或来源不明时只展示。按 [素材控件](../mod-page/SKILL.md#素材控件) 在可换图的预览下方添加「生成提示词」文本域。用目标填写 `data-asset-prompt-for`，用 `assetPrompt.<目标>` 填写 `name`。文本域不加 `data-field-binding`。
-
-用 `escapeField` 绑定「能否逃脱」下拉框。选项值用 `true`、`false`，按 `canEscape` 预选。自定义单波遭遇使用角色配置生成敌人时，给每个位置单独放一个下拉框。用 `enemies[].field` 绑定，选项值用角色 ID，只提供 `characters` 中已核对来源的角色。按当前位置预选，保留顺序和重复条目。没有返回字段的内容只展示。
-
-把字段用作控件名，再加 `data-field-binding`。当前值只在控件里显示。点「检查并保存」局部写回房间。回读时核对敌人位置、战技引用和胜利、失败、逃脱动作，再从总页重开战斗页。
-
-多波、场内角色、战斗场景、战技引用和胜败动作只展示，变更通过「发送给 Agent」。没有配置结果动作时，按实际记录说明。房间页维护触发条件和按钮。成品总页提供战斗页入口和可编辑范围。
-
-我方和敌方战技的名称、说明和效果说明用 `node tools/list-catalog-text-fields.mjs <战技文件>` 读取。用清单中的 `field` 绑定，预填 `text`，加 `data-field-binding`。用「检查并保存」同步工程和简体中文本地化。
-
-按 [mod-page 的成品编辑页检查](../mod-page/SKILL.md#检查成品编辑页)验收。核对敌人顺序、重复条目、战技引用和胜负或逃脱去向。保存后核对重开和其他房间动作。
+生成或替换战技图标时，按 [battle-art-design](../battle-art-design/SKILL.md) 处理。

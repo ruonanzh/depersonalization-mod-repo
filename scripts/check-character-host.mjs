@@ -478,7 +478,7 @@ try {
     "@/lib/api-client":
       "export async function call(k,p){let r=await window.rpc(k,p);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}",
     "@/lib/agent-client":
-      "export async function sendAgentCommand(id,command){if(command.action==='get_candidates'&&window.failIndex)throw Error('offline');if(command.action==='get_image'){(window.previews??=[]).push({reference:command.params});return {result:{data:window.fixturePng,encoding:'base64',mime:'image/png'}}}if(command.type==='apply_editor_change'){const r=await window.rpc('agent.command',command);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}throw Error('unexpected command')}",
+      "export async function sendAgentCommand(id,command){if(command.action==='get_candidates'&&window.failIndex)throw Error('offline');if(command.action==='get_image'){(window.previews??=[]).push({reference:command.params});await window.waitForImage?.(command.params);return {result:{data:window.fixturePng,encoding:'base64',mime:'image/png'}}}if(command.type==='apply_editor_change'){const r=await window.rpc('agent.command',command);if(r.failure)throw Object.assign(new Error(r.failure),{code:r.code});return r.result}throw Error('unexpected command')}",
     "@/hooks/useSendPromptToOwner":
       "export const useSendPromptToOwner=()=>async text=>{(window.sent??=[]).push(text);return {ok:!window.offline,code:'OFFLINE'}}",
   });
@@ -623,13 +623,24 @@ try {
     appearance.AnimationList[1].SpriteDatas = ["one","two"].map(Key => ({
       AnimSprite:{ReferenceType:1018,Key},ShowCount:2,
     }));
-    await playback.selectOption("repeat");
+    await playback.selectOption("inherit");
+    // Hold the second frame past the first frame's duration on a cold preview.
+    await linkPage.evaluate(() => {
+      const pending = new Promise(resolve => { window.releaseFrame = resolve; });
+      window.waitForImage = ref => JSON.parse(ref).key === "two" ? pending : undefined;
+    });
     appearance.AnimationList[0].SpriteDatas = [appearance.AnimationList[1].SpriteDatas[0]];
     writeAppearance();
     await inspect.getByText("刷新动作",{exact:true}).click();
     await inspect.getByText("预览初始动作",{exact:true}).click();
-    await inspect.locator(".npc-playback img").first().waitFor();
+    const frames = inspect.locator(".npc-playback > div");
+    await frames.first().locator("img").waitFor();
+    await linkPage.waitForTimeout(300);
+    assert.ok(await frames.first().locator("img").isVisible(), "keep the last picture while the next frame loads");
+    await linkPage.evaluate(() => window.releaseFrame());
+    await frames.last().locator("img").waitFor();
     await inspect.getByText("停止预览",{exact:true}).click();
+    await playback.selectOption("repeat");
     // Click before the asynchronous canvas refresh completes, in both directions.
     for (const [key, count] of [["idle", 1], ["挥手", 2]]) {
       const started = await initial.evaluate((select, key) => {

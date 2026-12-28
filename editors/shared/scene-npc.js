@@ -33,10 +33,8 @@ function previewNpcAction(body, role, init, clip, redraw) {
   stage.className = "npc-playback";
   body.append(stage);
   let timer;
-  const observer = new MutationObserver(redraw);
   function stop() {
     clearTimeout(timer);
-    observer.disconnect();
     stage.replaceChildren();
     trigger.textContent = "预览初始动作";
     redraw();
@@ -60,8 +58,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
           );
         stage.append(item);
         const thumb = item.querySelector(".thumbnail");
-        if (thumb) sheetArt.preload(thumb);
-        return { item, hold: frame.ShowCount ?? 1 };
+        return { item, hold: frame.ShowCount ?? 1, ready: thumb && sheetArt.preload(thumb) };
       });
     let frames = sequence(clip),
       next = sequence(after);
@@ -69,16 +66,21 @@ function previewNpcAction(body, role, init, clip, redraw) {
     const speed = init.AnimSpeed ?? 1;
     if (speed < 0) frames.reverse();
     trigger.textContent = "停止预览";
+    const status = document.createTextNode("正在加载动画…");
+    stage.append(status);
     let current;
-    function tick(i) {
-      if (!stage.isConnected) return stop();
-      if (current) current.hidden = true;
-      const { item, hold } = frames[i];
-      current = item;
-      item.hidden = false;
-      observer.disconnect();
-      observer.observe(item, { childList: true, subtree: true });
-      redraw();
+    async function tick(i) {
+      const { item, hold, ready } = frames[i];
+      // Keep the previous frame visible until the next image has decoded.
+      await ready;
+      if (!item.isConnected) return;
+      if (item.querySelector("img")) {
+        if (current) current.hidden = true;
+        else status.remove();
+        current = item;
+        item.hidden = false;
+        redraw();
+      } else if (!current) status.data = "暂无预览";
       if (!speed) return;
       timer = setTimeout(
         () => {

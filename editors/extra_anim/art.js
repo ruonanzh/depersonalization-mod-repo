@@ -527,19 +527,25 @@ const sheetArt = (() => {
   let active = 0;
   function drain() {
     while (active < 3 && queue.length) {
-      const el = queue.shift();
-      if (!el.isConnected) continue;
+      const { el, resolve } = queue.shift();
+      if (!el.isConnected) {
+        resolve();
+        continue;
+      }
       active++;
       show(el).finally(() => {
         active--;
+        resolve();
         drain();
       });
     }
   }
   function preload(el) {
     if (!el.dataset.image && !el.dataset.preview) return;
-    queue.push(el);
-    drain();
+    return new Promise((resolve) => {
+      queue.push({ el, resolve });
+      drain();
+    });
   }
   let observer;
   function observe(el) {

@@ -15,13 +15,16 @@ description: 查看或制作调查员职业，编辑职业名称、简介和起�
 
 **查例示范。** 例如调用 `inspect_game_data({"action":"record","table":"Career","id":"1"})` 读原版学者的 `BaseItems`。用 `inspect_game_data({"action":"record","table":"Item","id":"1002"})` 核对携带的螺丝刀。
 
+只改职业名称、说明或起始物品时，沿用相近职业的技能和解锁设置。例如用 `inspect_game_data({"action":"record","table":"Career","id":"8"})` 查技术员。其 `BaseItems` 包含 `10675`，用 `inspect_game_data({"action":"record","table":"Item","id":"10675"})` 核对修理工具。
+
 ## 重点字段
 
 区分起始赠送、后续解锁和技能检定。物品列表的顺序及有意重复要保留。
 
 - `Id`　职业。
 - `BaseItems`　起始物品。
-- `BaseGold`　初始资金。
+- `Coin`　新角色选择这个职业时携带的钱币。按玩家刚保存的值增减。
+- `BaseGold`　职业资料中的基础金币。只改开局钱币时保留原值。
 - `SkillIdsAtLeast`　保底职业技能编号列表。
 - `SkillIdsAtMost`　本职技能编号列表。两组都填技能编号，不填选择数量。
 - `SkillPointAlgorithm`　技能点计算方式。沿用原文件的计算规则。

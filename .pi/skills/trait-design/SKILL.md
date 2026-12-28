@@ -19,7 +19,8 @@ description: 查看特质触发和状态引用，或编辑特质与状态的名�
 
 建卡候选、唤醒和沉睡为不同阶段。关联状态说明与施加状态的动作分开。
 
-- `IsCanCreateGet`　建卡可得。
+- `IsCanCreateGet`　建卡可得。开启后，`Type=1` 对应遭遇，`Type=2` 对应人格。
+- `CreateEvent.Triggers`　用 `inspect_game_data({"action":"record","table":"Trait","id":"21"})` 查进入战斗时施加状态的写法。`TriggerType=211` 表示进入战斗。把 `Options` 中施加状态的 `BuffId` 改为目标状态编号。只触发一次时，设 `TriggerLimit=1`，并保留该例的 `NotTriggerCountAdd=false`。
 - `CreateEvent` / `WakeEvent` / `SleepyEvent`　触发阶段。
 - `BuffsLink`　状态关联。
 - `Id`　特质编号。

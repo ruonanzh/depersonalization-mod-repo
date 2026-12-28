@@ -15,11 +15,8 @@ for (const [name, selector, summary, guidance] of [
     /music or sound.*animation.*Spine clips/,
   ]],
   ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
-  ["inspect_game_api", "action", /without running game code/, [/reflection.*indirect calls/, /next_offset.*exact dll/, /one assembly/, /game-inspector/, /PARTIAL/]],
-  ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, [
-    /cross-file source searches.*current cache.*search, type and body trigger a full rebuild.*Avoid rebuilding.*inspect_game_api/,
-    /coverage.*next_offset/,
-  ]],
+  ["inspect_game_api", "action", /without running game code/, []],
+  ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, []],
 ]) {
   let tool;
   const mod = await jiti.import(join(root, ".pi/extensions", name.replaceAll("_", "-") + ".ts"));
@@ -56,7 +53,13 @@ for (const [name, selector, summary, guidance] of [
 
   test(name + " keeps query scope and limitations in its guidance", () => {
     assert.match(tool.description, summary);
-    assert.equal(tool.promptGuidelines.length, guidance.length);
+    if (!guidance.length) {
+      assert.equal(tool.promptGuidelines?.length ?? 0, 0);
+      assert.match(tool.promptSnippet, name === "inspect_game_api"
+        ? /runtime rule.*ES3 examples/
+        : /targeted API queries.*cache.*full rebuild/);
+      return;
+    }
     if (name === "find_game_asset") assert.match(tool.promptGuidelines[0], guidance[0]);
     for (const line of tool.promptGuidelines) {
       assert.ok(line.includes(name));

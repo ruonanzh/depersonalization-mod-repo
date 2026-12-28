@@ -1,6 +1,6 @@
 ---
 name: game-inspector
-description: Use when investigating game mechanics, inspecting APIs, tracing callers, reading implementations, finding patch targets, comparing behavior or counting references.
+description: Use for explicit game code questions or a runtime rule that the current project and ES3 examples cannot establish. For ordinary mod edits, follow mod-creator.
 ---
 
 # Inspect game code
@@ -11,12 +11,9 @@ Check the game's assembly configuration.
 Stay within the player's explicit scope, even after zero matches
 or incomplete results. Ask before expanding it.
 
-Prefer `inspect_game_api` for targeted inspection, including
-property accessors, relationships and decompilation.
+Prefer `inspect_game_api` for targeted inspection. If you know the type and method, use `decompile` to read that method without building a full source dump. If the user specifies one assembly, use its exact `dll` in every query.
 
-Use `inspect_game_code` for cross-file source searches or
-when a current dump is already available. A missing or stale
-dump triggers a full rebuild on the first source query.
+Use `inspect_game_code` for cross-file source searches only when targeted queries leave a relevant question open. A missing or stale dump triggers a full rebuild on the first source query. Check coverage before drawing conclusions.
 
 | Task | Tool | Action |
 | --- | --- | --- |
@@ -155,7 +152,7 @@ Code search rows include `path`, `line` and `text`. Line zero identifies a file 
 ## Stop and report
 
 - Stop when the evidence answers the question.
-- Use known IL offsets directly.
+- Use known IL offsets directly. An IL offset is not a page offset.
 - Avoid reading entire files when search context is sufficient.
 - Distinguish reference groups from individual locations.
 - Static analysis can miss reflection and dynamic dispatch.

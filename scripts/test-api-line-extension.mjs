@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,11 +14,11 @@ extension.default({ registerTool: def => { api = def; } });
 
 test("inspect_game_api explains when to continue and when IL offsets are enough", () => {
   assert.match(api.description, /without running game code/);
-  const guidance = api.promptGuidelines.join("\n");
-  assert.match(guidance, /exact next_offset/);
-  assert.match(guidance, /Start with inspect_game_api.*search.*members.*decompile.*do not require a full source dump/);
-  assert.match(guidance, /references for callers.*callees for direct calls.*derived for inheritance/);
-  assert.match(guidance, /Stop when the evidence answers the question\. Use known IL offsets directly/);
+  const guidance = readFileSync(join(root, ".pi/skills/game-inspector/SKILL.md"), "utf8").replace(/\s+/g, " ");
+  assert.match(guidance, /next_offset.*exact.*dll/);
+  assert.match(guidance, /decompile.*without building a full source dump/);
+  assert.match(guidance, /references.*callers.*callees.*calls from a method.*derived.*subclasses/);
+  assert.match(guidance, /Stop when the evidence answers the question.*Use known IL offsets directly/);
   assert.match(api.parameters.properties.limit.description, /Defaults to 2000/);
   assert.match(guidance, /An IL offset is not a page offset/);
 });

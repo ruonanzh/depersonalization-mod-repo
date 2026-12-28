@@ -84,6 +84,16 @@ test("ES3 guidance identifies active branches and usable sample sources", () => 
   }
 });
 
+test("design examples distinguish starting money, combat triggers and added NPC options", () => {
+  const career = read("career-design");
+  assert.match(career, /"Career","id":"8".*BaseItems.*"Item","id":"10675"/);
+  assert.match(career, /`Coin`.*钱币/);
+  assert.match(career, /`BaseGold`.*开局钱币.*保留/);
+  assert.match(read("trait-design"), /Type=1.*遭遇.*Type=2.*人格[\s\S]*"Trait","id":"21".*TriggerType=211.*BuffId.*TriggerLimit=1.*NotTriggerCountAdd=false/);
+  assert.match(read("buff-design"), /"Buff","id":"125".*RoleExAttr.Type=112[\s\S]*EBuffTrigger=12.*自身/);
+  assert.match(read("room-design"), /BindNpc.*TalkToOldLady.*EventData.Tags.Tags.*追加.*保留原有选项/);
+});
+
 test("room lookup starts with a bound mod search before reading the target", () => {
   for (const [name, marker] of [["room-design", "先读目标记录"], ["mod-creator", "修改已有模组时，先读当前工程"]]) {
     const skill = read(name);

@@ -5,6 +5,8 @@ description: 制作或修改《人格解体》模组时，先读本技能，再�
 
 # 制作原生模组
 
+**先用已有实例。** 续改时先读玩家刚保存的文件。需要查例时，用 `inspect_game_data` 按字段、动作或引用查原版数据。已有实例能实现需求时，沿用结构，只改相关字段，然后检查和交付。无需再查加载器、编辑器实现或游戏源码。只有玩家明确要求查代码，或还缺一条影响结果的运行规则时，才按文末「核对游戏代码」处理。
+
 **先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
 
 - 玩家只说「去掉地图的灯光」，没有指定房间时，用 `find_game_asset({"kind":"room","source":"mod"})` 列出当前模组的所有房间。
@@ -189,7 +191,7 @@ node tools/audit-module-endings.mjs "<模组目录>/Project_Depersonal/Assets/Re
 
 玩家明确要求查询代码，或现有工程、原版数据和样例无法确认某项运行时行为时，读取 [game-inspector](../game-inspector/SKILL.md)。
 
-优先用 `inspect_game_api` 核对相关类型、成员和实现。需要跨文件搜索源码时，用 `inspect_game_code`。已有证据足以回答问题时，停止查询。
+先明确哪条运行规则会改变写法。优先用 `inspect_game_api` 查相关类型或方法。已知方法时用 `decompile`。只有定点查询无法解答、确需跨文件搜索源码时，才用 `inspect_game_code`。证据足够时停止查询。
 
 热更新版的 API 查询默认覆盖 `HotfixBaseline/pc` 顶层游戏程序集。源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 默认查询 `Assembly-CSharp`。
 

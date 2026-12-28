@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,10 +25,10 @@ const validate = (tool, args) => validateToolArguments(tool, { name: tool.name, 
 const execute = (tool, args, cwd) => tool.execute("test", args, undefined, undefined, { cwd });
 
 test("inspect_game_api directs the agent to respect scope and qualify partial results", () => {
-  const guidance = api.promptGuidelines.join("\n");
-  assert.match(guidance, /one assembly.*exact name.*including searches/);
-  assert.match(guidance, /scanned assemblies from matches.*incomplete coverage/);
-  assert.match(guidance, /PARTIAL.*absent, unique, or safe to reuse/);
+  const guidance = readFileSync(join(root, ".pi/skills/game-inspector/SKILL.md"), "utf8").replace(/\s+/g, " ");
+  assert.match(guidance, /one assembly.*exact .*dll.*every query/);
+  assert.match(guidance, /reflection.*missing assemblies.*assemblies the query actually read/);
+  assert.match(guidance, /PARTIAL.*absence, uniqueness or safe name reuse/);
 });
 
 test("inspect rejects invalid parameters before either data access or argument coercion can hide them", async () => {

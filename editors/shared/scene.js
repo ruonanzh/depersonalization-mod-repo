@@ -405,6 +405,7 @@ function mountScene(el, room, view) {
       asset,
       inspect,
       labelOf,
+      redraw,
       mode,
       selected,
       relations:
@@ -553,7 +554,10 @@ function mountScene(el, room, view) {
       ctx.globalAlpha = l.alpha;
       ctx.imageSmoothingEnabled =
         scale * Math.hypot(...l.matrix.slice(0, 2)) < 2;
-      ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
+      const frame = l.previewFrame?.isConnected && l.previewFrame.querySelector("img");
+      if (frame && !frame.geometry)
+        ctx.drawImage(frame, (l.width - frame.naturalWidth) / 2, l.height - frame.naturalHeight);
+      else ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
       ctx.restore();
   }
   function draw() {
@@ -1577,6 +1581,9 @@ function mountScene(el, room, view) {
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();
+      } else if (next.group === "人物") {
+        // The selected pose or model can change even when the preview bitmap is unchanged.
+        inspector.querySelector("[data-npc-refresh]")?.click();
       }
       shelf?.sync();
       for (const id of result.branches) {

@@ -67,6 +67,7 @@ export type RoomComponent = Es3Ref & {
   Model?: Es3Ref | null;
   ModelRes?: { Key?: string | null } | null;
   OverrideModelName?: string | null;
+  InitAnim?: { SpriteAnimName?: string | null } | null;
   OriginDir?: number;
   IsHideCreate?: boolean;
   IsPartner?: boolean;

@@ -195,8 +195,10 @@ async function panel(
 }
 
 export function localRoomSprite(type:number, preview:Preview, w:number, h:number):Sprite {
-  return {preview, local:type!==1021, geometry:{
-    width:w,height:h,rectWidth:w,rectHeight:h,ppu:type===1021?64:1,
+  // ResourceLibraryData creates both character frames and scenery at 64 pixels per unit.
+  const nativeSize = type === 1018 || type === 1021;
+  return {preview, local:!nativeSize, geometry:{
+    width:w,height:h,rectWidth:w,rectHeight:h,ppu:nativeSize?64:1,
     pivotX:0.5,pivotY:type===1018?0:0.5,offsetX:0,offsetY:0
   }};
 }

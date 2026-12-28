@@ -63,3 +63,5 @@ function profileOptions(base = {}) {
     },
   };
 }
+
+Object.assign(sheetBook.types, {"footstep":{"page":"Registry","label":"脚步声","resource":2},"roleFx":{"page":"Registry","label":"人物特效","resource":10001}});

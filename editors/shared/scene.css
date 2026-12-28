@@ -180,6 +180,15 @@ main:has(.scene) {
 .scene .inspector h3 {
   margin: 0 0 12px;
 }
+.scene .npc-playback > [hidden] { display:none }
+.scene .npc-playback .thumbnail { display:block }
+.scene .npc-playback .thumbnail,
+.scene .npc-playback img {
+  height:132px;
+  width:100%;
+  object-fit:contain;
+  image-rendering:pixelated;
+}
 .scene .inspector label,
 .scene .inspector small {
   display: block;

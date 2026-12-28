@@ -5703,6 +5703,177 @@ function projectDefinition(id, rules = profileBook(id)) {
   };
 }
 
+// Shared by the appearance editor and exploration room inspector.
+const roleActions = {
+  names: {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "通用移动",
+    attack: "近战攻击",
+    shoot: "远程射击",
+    magic: "施法",
+    throw: "投掷",
+    brawl: "徒手攻击",
+    death: "倒地",
+    sit: "坐下",
+    sleep: "睡眠",
+    coma: "昏迷",
+    battle_idle: "战斗待机",
+    sp_idle: "特殊待机",
+    sp_move: "特殊移动",
+    sp_sit: "特殊坐姿",
+    sp_death: "特殊倒地",
+    throw_0: "投掷变体 1",
+    throw_1: "投掷变体 2",
+    throw_2: "投掷变体 3",
+    sp_walk: "特殊行走",
+    sp_run: "特殊奔跑",
+    vertigo: "眩晕",
+    hit: "受击",
+    anim_0: "编号动作 0",
+    anim_1: "编号动作 1",
+    anim_2: "编号动作 2",
+    anim_3: "编号动作 3",
+    anim_4: "编号动作 4",
+    anim_5: "编号动作 5",
+    anim_6: "编号动作 6",
+    anim_7: "编号动作 7",
+    anim_8: "编号动作 8",
+    anim_9: "编号动作 9",
+    anim_10: "编号动作 10",
+    anim_11: "编号动作 11",
+    anim_12: "编号动作 12",
+    anim_13: "编号动作 13",
+  },
+  name(key) {
+    return Object.hasOwn(this.names, key) ? this.names[key] : key;
+  },
+  add(role, key, clip) {
+    (role.AnimationList ??= []).push({ ...clip, Key: key });
+    const groups = role.PointPosDatas || [];
+    if (!groups.some((g) => g.AnimKeys?.includes(key)))
+      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+  },
+  assign(role, key, target) {
+    const groups = (role.PointPosDatas ??= []);
+    const old = groups.find((g) => g.AnimKeys?.includes(key));
+    let group = groups[target];
+    if (target === "separate") {
+      group = structuredClone(
+        old || {
+          HeadPos: role.HeadPos,
+          CenterPos: role.CenterPos,
+          BasePos: role.BasePos,
+          Col_Center: role.ModelBoxColiderCenter,
+          Col_Size: role.ModelBoxColiderSize,
+          Shadow_Pos: role.ShadowPos,
+          Shadow_Size: role.ShadowSize,
+          ExtendPointActive: false,
+        },
+      );
+      group.AnimKeys = [];
+      groups.push(group);
+    }
+    if (old === group) return;
+    if (old) {
+      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
+      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    }
+    if (group) (group.AnimKeys ??= []).push(key);
+  },
+  select(npc, key) {
+    if (!key) {
+      npc.InitAnim = null;
+      return;
+    }
+    const init = (npc.InitAnim ??= {
+      AnimSpeed: 1,
+      IsLoop: false,
+      IsEndToDefault: false,
+      UseDefaultAnimInBattle: false,
+    });
+    init.SpriteAnimName = key;
+  },
+  mode(init) {
+    return init.IsLoop ? "repeat" : init.IsEndToDefault ? "return" : "inherit";
+  },
+  playback(init, mode) {
+    init.IsLoop = mode === "repeat";
+    init.IsEndToDefault = mode === "return";
+  },
+};
+
+
+
+
+function keyText(value         ) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// Build 27502592: CharacterData.MigrateLegacyConfigModeData fills empty
+// fields from CharacterPreset.ApplyBasicQuickInfo. Its changed reference
+// takes precedence over the preset name, never over an explicit name.
+function characterModel(row                         ) {
+  const name = keyText(row.RoleModeName);
+  const prefab = keyText(object(row.ModelPathReference)?.Key);
+  const basic = row.HasSimplifiedConfigData === true && object(object(row.PresetData)?.BasicConfig);
+  if (!basic) return { name, prefab };
+  const ref = keyText(object(basic.RoleModelPathReference)?.Key);
+  const projected = ref || keyText(basic.RoleModelName);
+  return { name: name || projected, prefab: prefab || projected };
+}
+
+function modelKey(row                         ) {
+  const { name, prefab } = characterModel(row);
+  return name || prefab;
+}
+
+function rolePortraitField(name        ) {
+  return "roleModel." + encodeURIComponent(name) + ".portrait";
+}
+
+// Portrait saves allocate NPC_<id> first, then NPC_<id>_2, NPC_<id>_3, ...
+function isPrivateRoleModel(name         , privateKey        )          {
+  return name === privateKey || (typeof name === "string" && name.startsWith(privateKey + "_") &&
+    /^(?:[2-9]|[1-9]\d+)$/.test(name.slice(privateKey.length + 1)));
+}
+
+// Both names occur in build 27439983. Preserve the original tag on write.
+function isRoleType(tag         , type        ) {
+  return isGameType(tag, type);
+}
+
+function roleModelData(data         ) {
+  const record = object(data);
+  const row = object(record?.value);
+  if (row && isRoleType(row.__type ?? record?.__type, "RoleModelData") &&
+      typeof row.ModelName === "string" && row.ModelName) return row;
+}
+
+function defaultHead(row                          ) {
+  if (Array.isArray(row?.HeadIcons)) return object(row.HeadIcons.find(head => head?.Type === 0));
+}
+
+function defaultPortrait(row                          ) {
+  const key = object(defaultHead(row)?.IconResference)?.Key;
+  return typeof key === "string" ? key : "";
+}
+
+function visitRoomNpcs(value         , visit                                        ) {
+  if (!value || typeof value !== "object") return;
+  const row = object(value);
+  if (row && isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
+  for (const child of Object.values(value)) visitRoomNpcs(child, visit);
+}
+
+function roomModel(row                         ) {
+  const ref = object(row.Model)?._ES3Ref;
+  if (ref && String(ref) !== "0") return null;
+  const key = row.OverrideModelName || object(row.ModelRes)?.Key;
+  return typeof key === "string" ? key : "";
+}
+
 
 
 
@@ -6611,9 +6782,6 @@ function isGameType(tag         , type        )          {
 const legacyResourceLists = {"1":"BgmResUnitDatas","2":"SoundResUnitDatas","1001":"HeadIconResUnitDatas","1002":"CGResUnitDatas","1003":"CloseUpResUnitDatas","1004":"ItemIconResUnitDaras","1005":"MythologicalResUnitDatas","1006":"SkillIconResUnitDatas","1007":"BuffIconResUnitDatas","1008":"MagicIconResUnitDatas","1009":"ModuleCoverResUnitDatas","1010":"RelationSkillIconDatas","1011":"CharaSprUnitDatas","1012":"MeshMapNodeIconResUnitDatas","1013":"TextModSceneDatas","1014":"ExploreSkillDatas","1015":"LogoDatas","1016":"OptionTipDatas","1017":"GameAchievementDatas","1018":"RoleModelAnimDatas","1019":"ShopRoleTextureDatas","1020":"MapBgDatas","1021":"SceneTextureDatas","1022":"ScenePreviewDatas","1023":"ExtraAndEffectDatas","10002":"RoleModelUnitDatas"};
 function object(value         )                        {
   return value && typeof value === "object" && !Array.isArray(value) ? value              : undefined;
-}
-function defaultHead(row                          ) {
-  if (Array.isArray(row?.HeadIcons)) return object(row.HeadIcons.find(head => head?.Type === 0));
 }
 function resourceRows(registry                                     , type        ) {
   const map = object(registry?.ResourceMap);

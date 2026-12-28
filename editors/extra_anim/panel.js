@@ -351,7 +351,7 @@ const clipRules = {
   };
   sheetPanel.report = () => {
     report();
-    if (!editing && $("#clip")) build();
+    if (!editing && !(role && roleStudio.syncing) && $("#clip")) build();
   };
   function thumbnail(f) {
     const ref = f?.AnimSprite;
@@ -366,13 +366,76 @@ const clipRules = {
     }
     return "";
   }
+  function showSavedPanel(panel, button) {
+    panel.hidden = false;
+    if (changed) {
+      panel.innerHTML =
+        "<p>先保存当前修改，再继续。</p><button>保存并继续</button><button>取消</button>";
+      panel.querySelector("button").onclick = async () => {
+        if (await save()) $(button)?.click();
+      };
+      panel.lastElementChild.onclick = () => (panel.hidden = true);
+      return;
+    }
+    return panel;
+  }
+  async function sendAnimation(send, status, text) {
+    if (changed) return (status.textContent = "请先保存当前修改，再发送。");
+    send.disabled = true;
+    status.textContent = "正在发送…";
+    try {
+      await request("sendPrompt", { text });
+      status.textContent = "已发送，请在聊天中查看预览。";
+    } catch {
+      status.textContent = "发送失败，内容已保留，请重试。";
+    } finally {
+      send.disabled = false;
+    }
+  }
+  function rolePrompt(v, key, input) {
+    const target = "当前模组 Game/RoleModel/" + $("#filename").textContent +
+      " 中的「" + (v.ModelName || "未命名") + "」";
+    const task = key === undefined
+      ? "使用 animation-art-design。请为" + target + "设计起始帧。"
+      : "使用 2d-animation-design。请为" + target + "制作「" + roleActions.name(key) + "」（动作键 " + key + "）动画。";
+    return task + (input ? "\n\n我的要求：" + input : "");
+  }
+  function startFrame(v) {
+    const box = $(".role-start-tools");
+    const trigger = document.createElement("button");
+    trigger.id = "roleStartAsk";
+    trigger.textContent = "设计起始帧";
+    trigger.disabled = !writable;
+    const panel = document.createElement("div");
+    panel.id = "roleStartPrompt";
+    panel.hidden = true;
+    box.append(trigger, panel);
+    trigger.onclick = () => {
+      if (!showSavedPanel(panel, "#roleStartAsk")) return;
+      panel.innerHTML = '<textarea rows="3" aria-label="起始帧描述" placeholder="留空由 AI 设计"></textarea><button>发送到聊天</button><button>取消</button><output role="status"></output>';
+      const [send,cancel] = panel.querySelectorAll("button");
+      cancel.onclick = () => panel.hidden = true;
+      send.onclick = () => sendAnimation(send, panel.querySelector("output"),
+        rolePrompt(v, undefined, panel.querySelector("textarea").value.trim()));
+    };
+  }
   function build() {
     stop();
     const profile = $("#profile"),
       v = doc.Data.value,
       clips = v.AnimationList;
     $("#clip")?.remove();
-    if (!profile || !Array.isArray(clips) || !clips.length) return;
+    if (!profile) return;
+    if (role) {
+      roleStudio.prepare(profile, v, (i, refresh = true) => {
+        action = i;
+        defaults = false;
+        pos = 0;
+        if (refresh) build();
+      });
+      startFrame(v);
+    }
+    if (!Array.isArray(clips) || !clips.length) return;
     if (!clips[action]) {
       action = Math.max(
         0,
@@ -416,7 +479,7 @@ const clipRules = {
     <div class="clipsettings">${check("clipGhost", "叠看上一帧", onion)}
     ${
       role
-        ? check("clipPoints", "显示挂点", points) +
+        ? check("clipPoints", "显示定位点", points) +
           check("clipShadow", "显示阴影", shadows) +
           check("clipBox", "显示碰撞框", collision) +
           (group !== v ? check("clipDefaults", "调整默认位置", defaults) : "") +
@@ -427,7 +490,7 @@ const clipRules = {
     <button id="clipAll" ${edit}>整段使用这个时长</button>
     <small>倍速填 1 为原速，填 2 播得快一倍。整段套用只改变当前动作的每一帧。</small><small id="clipStatus" role="status"></small></div></div>
     <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
-    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button><button id="clipAsk">AI 生成或替换</button></div><div id="clipPick" hidden></div>`}`;
+    ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button><button id="clipAsk">${role ? "AI 生成动画" : "AI 生成或替换"}</button></div><div id="clipPick" hidden></div>`}`;
     const rail = q(".cliprail"),
       buttons = [...rail.children],
       svg = q("svg"),
@@ -457,7 +520,7 @@ const clipRules = {
         owner,
         v,
         role,
-        { points, shadows, collision, onion, light, zoom },
+        { points, shadows, collision, onion, light, zoom, positioning: role && roleStudio.positioning },
         delta,
       );
     const images = new MutationObserver(() => stage());
@@ -618,6 +681,7 @@ const clipRules = {
     q("#clipAll").onmousedown = (e) => e.preventDefault();
     q("#clipAll").onclick = () => setTime(true);
     timing();
+    if (role) roleStudio.decorate({ box, v, a, action, group, thumbnail, commit, build });
     show(pos);
     if (legacy) return;
     function move(i, j) {
@@ -713,18 +777,7 @@ const clipRules = {
     }
     function openPanel(button) {
       pause();
-      const panel = q("#clipPick");
-      panel.hidden = false;
-      if (changed) {
-        panel.innerHTML =
-          "<p>先保存当前修改，再继续。</p><button>保存并继续</button><button>取消</button>";
-        panel.querySelector("button").onclick = async () => {
-          if (await save()) $(button)?.click();
-        };
-        panel.lastElementChild.onclick = () => (panel.hidden = true);
-        return;
-      }
-      return panel;
+      return showSavedPanel(q("#clipPick"), button);
     }
     q("#clipAsk").onclick = () => {
       const panel = openPanel("#clipAsk");
@@ -743,6 +796,7 @@ const clipRules = {
         status = panel.querySelector("output");
       scope.onchange = method.onchange = () => {
         draft.hidden = method.value === "replace";
+        if (role) draft.placeholder = scope.value === "all" ? "留空由 AI 设计" : "描述这一帧的画面";
         source.parentElement.parentElement.hidden = !draft.hidden;
         source.placeholder =
           scope.value === "all"
@@ -764,11 +818,12 @@ const clipRules = {
       send.onclick = async () => {
         const replace = method.value === "replace",
           input = (replace ? source : draft).value.trim();
+        if (role && !replace && scope.value === "all")
+          return sendAnimation(send, status, rolePrompt(v, title || "未命名", input));
         if (!input)
           return (status.textContent = replace
             ? "请先选择图片或填写素材来源。"
             : "请先描述想要的画面。");
-        if (changed) return (status.textContent = "请先保存当前修改，再发送。");
         const file =
           (role ? "Game/RoleModel/" : "Game/ExtraAnim/") +
           $("#filename").textContent;
@@ -780,16 +835,7 @@ const clipRules = {
             ? `请用我提供的素材替换${target}的${range}。素材来源：${input}`
             : `请为${target}生成${range}。要求：${input}`) +
           "。请先展示预览，等我确认后再应用，保留其他动作和锚点。";
-        send.disabled = true;
-        status.textContent = "正在发送…";
-        try {
-          await request("sendPrompt", { text });
-          status.textContent = "已发送，请在聊天中查看预览。";
-        } catch {
-          status.textContent = "发送失败，内容已保留，请重试。";
-        } finally {
-          send.disabled = false;
-        }
+        await sendAnimation(send, status, text);
       };
     };
     q("#clipBatch").onclick = () => {
@@ -964,7 +1010,7 @@ const clipRules = {
         html += `<path d="M${originalX} ${originalY}L${xx} ${yy}" stroke="${tint}" stroke-width="1.5"/>`;
       html += `<g transform="translate(${xx} ${yy})"><rect data-handle="${k}" data-size="${factor}" x="-7" y="-7" width="14" height="14" rx="${factor ? 2 : 7}" fill="${tint}" stroke="#123f40" stroke-width="1.7"><title>${label}</title></rect><text class="cliptag" x="${left ? -11 : 11}" text-anchor="${left ? "end" : "start"}" y="-9">${label}</text></g>`;
     }
-    if (role && points) {
+    if (role && view.positioning && points) {
       mark("HeadPos", "头顶");
       mark("CenterPos", "中心");
       mark("BasePos", "脚底");
@@ -973,12 +1019,12 @@ const clipRules = {
         mark("BackPos", "后方");
       }
     }
-    if (role && shadows) {
+    if (role && view.positioning && shadows) {
       mark(shadow, "阴影", x(shadow), y(shadow), "#b9aafb");
       if (p(shadow))
         mark(size, "阴影大小", x(shadow) + sx, y(shadow) + sy, "#b9aafb", 0.2);
     }
-    if (role && collision && p(center) && p(bounds)) {
+    if (role && view.positioning && collision && p(center) && p(bounds)) {
       const w = half(bounds, "x"),
         h = half(bounds, "y");
       html += `<rect x="${x(center) - w}" y="${y(center) - h}" width="${w * 2}" height="${h * 2}" fill="#53e6d01a" stroke="#0dad97" stroke-dasharray="6 3" pointer-events="none"/>`;

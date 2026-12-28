@@ -297,7 +297,7 @@ try {
       );
     }
     assert.equal(await clip.locator("[data-frame]").count(), rows.length);
-    const ask = clip.getByText("AI 生成或替换", { exact: true });
+    const ask = clip.getByText(role ? "AI 生成动画" : "AI 生成或替换", { exact: true });
     assert.equal(await ask.count(), 1, "animation AI controls");
     const sent = () => page.evaluate(() => window.sent ?? []);
     let count = (await sent()).length;
@@ -309,11 +309,22 @@ try {
     await ask.click();
     const submit = panel.getByText("发送到聊天", { exact: true });
     await submit.click();
+    if (role) {
+      await panel.getByText(/已发送/).waitFor();
+      assert.equal((await sent()).at(-1), "使用 2d-animation-design。请为当前模组 Game/RoleModel/42.txt 中的「" + saved.ModelName + "」制作「待机」（动作键 idle）动画。");
+      count++;
+      await f.locator("#roleStartAsk").click();
+      const start = f.locator("#roleStartPrompt");
+      await start.getByText("发送到聊天",{exact:true}).click();
+      await start.getByText(/已发送/).waitFor();
+      assert.equal((await sent()).at(-1), "使用 animation-art-design。请为当前模组 Game/RoleModel/42.txt 中的「" + saved.ModelName + "」设计起始帧。");
+      count++;
+    }
     assert.equal((await sent()).length, count);
     const original = load(file);
     for (const frame of [true, false]) {
       for (const replace of [false, true]) {
-        if (!frame && role) await clip.getByLabel("选择动作").selectOption("1");
+        if (!frame && role) await f.locator(".role-list [data-clip='1']").click();
         await ask.click();
         await panel
           .getByLabel("操作范围")
@@ -339,6 +350,10 @@ try {
         );
         assert.ok(text.includes(role ? saved.ModelName : saved.EffectName));
         assert.ok(text.includes(role ? (frame ? "idle" : "walk") : "循环"));
+        if (!frame && role && !replace) {
+          assert.equal(text, "使用 2d-animation-design。请为当前模组 Game/RoleModel/42.txt 中的「" + saved.ModelName + "」制作「行走」（动作键 walk）动画。\n\n我的要求：蓝光");
+          continue;
+        }
         assert.ok(text.includes(!frame && role ? "第2段" : "第1段"));
         assert.ok(text.includes(frame ? "第2帧" : "整段动画"));
         assert.ok(
@@ -576,6 +591,52 @@ try {
       room,
     );
     const tool = tools.loadEditorTools(cwd, room).find((t) => t.id === "room");
+    // A changed action may still show the same sprite. The inspector must refresh anyway.
+    const outfit = path.join(mod, game, "RoleModel/Local.txt");
+    mkdirSync(path.dirname(outfit), { recursive: true });
+    const appearance = {
+      __type: "RoleModelData,Project.Scripts.Runtime",
+      ModelName: "裁缝外观", DefaultName: "idle",
+      AnimationList: [{ Key:"idle", IsLoop:true, SpriteDatas:[] }],
+    };
+    const writeAppearance = () => writeFileSync(outfit, JSON.stringify({Data:{value:appearance}}));
+    writeAppearance();
+    const linkPage = await openEditor(tool, room);
+    const linked = linkPage.frameLocator("iframe"), inspect = linked.locator(".inspector");
+    await linked.locator('.tree button[data-group="人物"]').filter({hasText:"老太太"}).first().click();
+    const look = inspect.getByLabel("人物外观", {exact:true});
+    await look.focus();
+    await look.selectOption("裁缝外观");
+    await inspect.getByText("编辑外观 ↗", {exact:true}).waitFor();
+    appearance.AnimationList.push({Key:"挥手", IsLoop:false, SpriteDatas:[]});
+    writeAppearance();
+    await inspect.getByText("刷新动作",{exact:true}).click();
+    const initial = inspect.getByLabel("初始动作", {exact:true});
+    await initial.selectOption("挥手");
+    await inspect.getByText(/此动作还没有图片/).waitFor();
+    await checkSceneHelp(inspect);
+    const playback = inspect.getByLabel("播放方式", {exact:true});
+    for (const key of ["return","inherit","repeat","return"])
+      await stays(linkPage, playback, () => playback.selectOption(key));
+    await inspect.getByLabel("战斗时沿用此动作").check();
+    // No editor reopen required when the appearance gains frames.
+    appearance.AnimationList[1].SpriteDatas = ["one","two"].map(Key => ({
+      AnimSprite:{ReferenceType:1018,Key},ShowCount:2,
+    }));
+    await playback.selectOption("repeat");
+    writeAppearance();
+    await inspect.getByText("刷新动作",{exact:true}).click();
+    await inspect.getByText("预览初始动作",{exact:true}).click();
+    await inspect.locator(".npc-playback img").first().waitFor();
+    await inspect.getByText("停止预览",{exact:true}).click();
+    await playback.selectOption("return");
+    await linked.locator("#code").click();
+    const source = await linked.locator("#source").inputValue();
+    assert.match(source, /"SpriteAnimName"\s*:\s*"挥手"/);
+    assert.match(source, /"IsEndToDefault"\s*:\s*true/);
+    assert.match(source, /"UseDefaultAnimInBattle"\s*:\s*true/);
+    assert.equal(source.match(/"AnimationList"/g)?.length, load(room).match(/"AnimationList"/g)?.length);
+    await linkPage.close();
     const page = await openEditor(tool, room),
       f = page.frameLocator("iframe");
     const before = load(template),
@@ -1515,6 +1576,8 @@ try {
       buff: [["IconPathReference.Key", "状态图标"]],
       role_model: [["HeadIcons[1].IconResference.Key", "表情头像"]],
     };
+    const roleTab = name => f.locator(".role-tabs").getByText(name, {exact:true}).click();
+    if (id === "role_model") await roleTab("头像与表情");
     for (const [p, u] of icons[id] ?? []) await checkStatic(page, f, p, u);
     if (id === "mythical_item") {
       const toggle = f.locator('[data-art-toggle="ProjectionIconReference.Key"]');
@@ -1583,6 +1646,7 @@ try {
         /字段 Data\.value\.CharacterIconReference\.Key）生成人物资料头像候选图。\n\n我的要求：蓝色背景/,
       );
     }
+    if (id === "role_model") await roleTab("基础信息");
     await input.fill("新名" + id);
     const fieldAt = (key) => f.locator('[data-path="' + key + '"]').first();
     const addRow = (key) =>
@@ -1647,7 +1711,8 @@ try {
         .fill("0.25");
     }
     if (id === "role_model") {
-      await f.getByRole("button", { name: "动画与帧", exact: true }).click();
+      await roleTab("动作制作");
+      await f.getByText("动作与帧的详细字段", {exact:true}).click();
       await addRow("AnimationList[].SpriteDatas");
       const list = fieldAt("AnimationList[].SpriteDatas");
       await list.locator('input[type="search"]').first().fill("索托斯箱子3");
@@ -1659,9 +1724,12 @@ try {
         .first()
         .scrollIntoViewIfNeeded({ timeout: 4000 });
       await clip.locator("[data-frame] img").first().waitFor({ timeout: 4000 });
-      await clip.getByLabel("选择动作").selectOption("1");
+      await f.locator(".role-list").getByText("行走",{exact:true}).click();
+      await clip.getByText("逐帧编辑",{exact:true}).click();
       assert.equal(await clip.getByLabel("当前帧秒数").inputValue(), "0.2");
-      await clip.getByLabel("选择动作").selectOption("0");
+      await f.locator(".role-list").getByText("待机",{exact:true}).click();
+      assert.equal(await clip.locator("[data-handle]").count(),0);
+      await f.getByText("调整定位点",{exact:true}).click();
       await clip.getByLabel("显示碰撞框").check();
       const basePin = await clip.locator("[data-handle=BasePos]").boundingBox();
       const shadePin = await clip
@@ -1735,7 +1803,31 @@ try {
         ReferenceType: 1018,
         Key: "索托斯箱子3",
       });
-    if (id === "role_model") await batch(page, f, file, true);
+    if (id === "role_model") {
+      await batch(page, f, file, true);
+      await f.getByText("＋ 添加动作", {exact:true}).click();
+      await f.locator(".role-add select").selectOption("");
+      await f.getByLabel("自定义动作名称").fill("挥手");
+      await f.getByText("确认添加", {exact:true}).click();
+      await f.locator('.role-list [aria-pressed=true]').filter({hasText:"挥手"}).waitFor();
+      await roleTab("动作设置");
+      const walk = f.getByLabel("行走动作");
+      await keptControl(walk, () => walk.selectOption("walk"));
+      await keptControl(walk, () => walk.selectOption("挥手"));
+      await roleTab("特殊表现");
+      await f.getByText("＋ 添加效果",{exact:true}).first().click();
+      await f.locator(".role-effect select").first().selectOption("挥手");
+      await roleTab("位置与外观");
+      await f.locator(".role-scale input").first().fill("1.25");
+      await f.locator(".role-scale input").first().press("Tab");
+      await f.locator("#save").click();
+      await page.waitForFunction(() => window.dirty === false);
+      const v = JSON.parse(load(file)).Data.value;
+      assert.deepEqual(v.MoveStates.map(m => m.Anim), ["挥手"]);
+      assert.equal(v.CreateOpts[0].SpriteAnimName, "挥手");
+      assert.deepEqual(v.ModelScale, {x:1.25,y:1,z:1});
+      assert.ok(v.PointPosDatas[0].AnimKeys.includes("挥手"));
+    }
     console.log("PASS", id, "form and save");
     if (field.includes("."))
       assert.match(

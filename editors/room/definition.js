@@ -60,3 +60,5 @@ function preview() {
     "</svg></figure>"
   );
 }
+
+Object.assign(sheetBook.types, {"model":{"page":"RoleModel","label":"人物外观"}});

@@ -99,6 +99,7 @@ const sceneFieldHelp = {
   音乐音量: "只调节这段音乐。0 为静音，1 为原音量。",
   默认战斗房: "在这里发生战斗时，如果下方没有匹配的特殊情况，就使用这个战场。",
   人物: "选择要放在这里的角色。选定后可以单独调整他在房间里的位置。",
+  人物外观: "选择这个人物在房间里的样子。单独指定外观后，更换人物也会保留它。",
   显示名称: "给这个房间里的人物另取一个名字。留空时沿用人物原名。",
   出现时隐藏:
     "勾选后，玩家刚进入房间时看不到这个人物。适合让人物在剧情中途登场。",
@@ -188,6 +189,7 @@ function sceneInspector(
     asset,
     inspect,
     labelOf,
+    redraw,
     selected: l,
     relations,
     navigate,
@@ -1636,6 +1638,9 @@ function sceneInspector(
         npc.ModelRes?.Key || npc.OverrideModelName ? "data" : "asset",
       ),
     );
+    if (explore && roomModel(npc) !== null)
+      choices("人物外观", "RoleModel", "model", npc.OverrideModelName, key =>
+        edit(() => { npc.OverrideModelName = key; }, undefined, "structure"));
     if (npc.ModelRes?.Key || npc.OverrideModelName) {
       note("单独指定的外观将覆盖人物默认外观。更换人物时会保留当前外观。");
       button("使用人物默认外观", () =>
@@ -1667,6 +1672,10 @@ function sceneInspector(
         flip = npc.OriginDir !== 2 && next !== 2;
       edit(() => (npc.OriginDir = next), undefined, flip ? "flip" : "asset");
     };
+    if (explore) {
+      section("初始动作");
+      npcActions(container, npc, edit, l, redraw);
+    }
     container = panel;
   }
   function pictureControls(cfg) {

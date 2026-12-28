@@ -20,6 +20,10 @@ type ModelConfig = {
   ShadowSize?: { x: number; y: number };
   ShadowPos?: { x: number; y: number };
 };
+export function npcFirstFrame(clips: ModelConfig["AnimationList"], key?: string) {
+  const first = (name: string) => clips?.find(a => a.Key === name)?.SpriteDatas?.[0];
+  return (key && first(key)) || first("idle");
+}
 type RendererReader = {
   serializedType: { nodes?: unknown[] };
   bytes: Uint8Array;
@@ -47,13 +51,13 @@ function strippedRenderer(reader: RendererReader) {
   };
 }
 
-function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undefined, configuredModel: boolean) {
+function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undefined, configuredModel: boolean, action?: string) {
   const read = (asset: Asset) => archive.object(asset.name, asset.info).read();
   const child = (asset: Asset, ptr: UnityPointer) => archive.locate(ptr, { fileName: asset.name });
   const root = read(prefab);
   const first = child(prefab, root.m_Component[0].component);
   if (!first || first.info.classId !== unity.ClassID.Transform) return;
-  const idle = config?.AnimationList?.find(a => a.Key === "idle")?.SpriteDatas?.[0];
+  const frame = npcFirstFrame(config?.AnimationList, action);
   const visited = new Set<string>();
   function walk(asset: Asset): Prefab | undefined {
     const id = asset.name + "#" + asset.info.pathId;
@@ -69,7 +73,7 @@ function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undef
       if (!c || c.info.classId !== unity.ClassID.SpriteRenderer) continue;
       const r = rendererFields(archive.object(c.name, c.info));
       const sprite = child(c, r.m_Sprite);
-      const reference: SceneSprite = name === "Sprite_Render" ? sceneSprite(idle?.AnimSprite, idle?.Sprite?._ES3Ref) : {};
+      const reference: SceneSprite = name === "Sprite_Render" ? sceneSprite(frame?.AnimSprite, frame?.Sprite?._ES3Ref) : {};
       if (sprite && sprite.info.classId === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
         reference.unitySprite = { file: sprite.name, pathId: String(sprite.info.pathId) };
       }
@@ -130,7 +134,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
   }
   let paths: Map<string, string>, container: Map<string, UnityPointer[]>;
-  function load(key: string, byName: boolean) {
+  function load(key: string, byName: boolean, action?: string) {
     const config = configFor(key);
     if (byName && !config) return;
     const managers = "globalgamemanagers", template = "prefabs/model_template";
@@ -146,13 +150,13 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     if (!path) return;
     for (const ptr of container.get(path) ?? []) {
       const asset = archive.locate(ptr, { fileName: managers });
-      if (asset && asset.info.classId === unity.ClassID.GameObject) return prefabTree(archive, asset, config, byName);
+      if (asset && asset.info.classId === unity.ClassID.GameObject) return prefabTree(archive, asset, config, byName, action);
     }
   }
-  function model(key: string, byName: boolean) {
-    const id = (byName ? "config:" : "prefab:") + key;
+  function model(key: string, byName: boolean, action?: string) {
+    const id = JSON.stringify([byName, key, action]);
     if (!models.has(id)) {
-      try { models.set(id, load(key, byName)); }
+      try { models.set(id, load(key, byName, action)); }
       catch { models.set(id, undefined); }
     }
     return models.get(id);
@@ -164,8 +168,9 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
       if (others.length === children.length) missing.push(node + ": " + npc.Model._ES3Ref);
       return children;
     }
+    const action = npc.InitAnim?.SpriteAnimName || undefined;
     let key = npc.OverrideModelName || npc.ModelRes?.Key;
-    let tree = npc.OverrideModelName && model(npc.OverrideModelName, true);
+    let tree = npc.OverrideModelName && model(npc.OverrideModelName, true, action);
     if (!npc.OverrideModelName && npc.ModelRes?.Key) {
       key = npc.ModelRes.Key;
       if (registrations.has("10002:" + key)) {
@@ -173,7 +178,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
         missing.push(node + ": " + key);
         return others;
       }
-      tree = model(key, false);
+      tree = model(key, false, action);
     }
     if (!tree && Number.isInteger(npc.RoleConfigId) && npc.RoleConfigId !== 0) {
       for (const root of roots.toReversed()) {
@@ -181,7 +186,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
         if (!existsSync(file)) continue;
         const char = game<Record<string, unknown>>(file);
         const fallback = char && modelKey(char);
-        if (fallback) { key = fallback; tree = model(fallback, true); }
+        if (fallback) { key = fallback; tree = model(fallback, true, action); }
         break;
       }
     }

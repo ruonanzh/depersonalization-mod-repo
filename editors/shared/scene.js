@@ -172,7 +172,7 @@ function mountScene(el, room, view) {
     dirty();
     history();
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
-    if (branch !== select.value || update === "structure" || update === "asset" ||
+    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
@@ -331,7 +331,7 @@ function mountScene(el, room, view) {
       }
       if (next || newRef) selected = null;
       pendingSelection = newRef ? { newRef } : selection();
-      loadBranch(true, update === "asset");
+      loadBranch(true, update);
     } catch (e) {
       raw = previous;
       parse();
@@ -554,7 +554,7 @@ function mountScene(el, room, view) {
       ctx.globalAlpha = l.alpha;
       ctx.imageSmoothingEnabled =
         scale * Math.hypot(...l.matrix.slice(0, 2)) < 2;
-      const frame = l.previewFrame?.isConnected && l.previewFrame.querySelector("img");
+      const frame = l === selected?.portrait && inspector.querySelector(".npc-playback > div:not([hidden]) img");
       if (frame && !frame.geometry)
         ctx.drawImage(frame, (l.width - frame.naturalWidth) / 2, l.height - frame.naturalHeight);
       else ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
@@ -1490,7 +1490,8 @@ function mountScene(el, room, view) {
       if (!alive(v)) return;
     }
   }
-  async function loadBranch(keep = false, asset = false) {
+  async function loadBranch(keep = false, update) {
+    const asset = update === "asset" || update === "pose";
     const v = ++version;
     if (keep) pendingSelection = selection();
     if (!keep) {
@@ -1577,7 +1578,10 @@ function mountScene(el, room, view) {
       const revealRef = pendingSelection?.newRef;
       pendingSelection = null;
       selected = next;
-      if (!asset || !next || previous?.object !== next.object ||
+      if (update === "pose" && next?.group === "人物" && previous?.object === next.object) {
+        // Keep the active playback controls when the new first frame arrives.
+        preview();
+      } else if (!asset || !next || previous?.object !== next.object ||
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();

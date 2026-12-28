@@ -624,11 +624,26 @@ try {
       AnimSprite:{ReferenceType:1018,Key},ShowCount:2,
     }));
     await playback.selectOption("repeat");
+    appearance.AnimationList[0].SpriteDatas = [appearance.AnimationList[1].SpriteDatas[0]];
     writeAppearance();
     await inspect.getByText("刷新动作",{exact:true}).click();
     await inspect.getByText("预览初始动作",{exact:true}).click();
     await inspect.locator(".npc-playback img").first().waitFor();
     await inspect.getByText("停止预览",{exact:true}).click();
+    // Click before the asynchronous canvas refresh completes, in both directions.
+    for (const [key, count] of [["idle", 1], ["挥手", 2]]) {
+      const started = await initial.evaluate((select, key) => {
+        const panel = select.closest(".inspector");
+        select.value = key;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        [...panel.querySelectorAll("button")].find(b => b.textContent === "预览初始动作").click();
+        return panel.querySelector(".npc-playback").childElementCount;
+      }, key);
+      assert.equal(started, count, "preview starts with the selected action");
+      await linked.locator(".add:enabled").waitFor();
+      assert.equal(await inspect.locator(".npc-playback > div").count(), count);
+      await inspect.getByText("停止预览", {exact:true}).click();
+    }
     await playback.selectOption("return");
     await linked.locator("#code").click();
     const source = await linked.locator("#source").inputValue();
@@ -1712,7 +1727,12 @@ try {
     }
     if (id === "role_model") {
       await roleTab("动作制作");
+      const frameImage = f.locator('#group-2 select[aria-label="帧图片"]').first();
+      assert.equal(await frameImage.inputValue(), "索托斯箱子3");
+      assert.equal(await frameImage.locator("option").count(), 1, "only render the current frame until editing");
       await f.getByText("动作与帧的详细字段", {exact:true}).click();
+      await frameImage.focus();
+      assert.ok(await frameImage.locator("option").count() > 120);
       await addRow("AnimationList[].SpriteDatas");
       const list = fieldAt("AnimationList[].SpriteDatas");
       await list.locator('input[type="search"]').first().fill("索托斯箱子3");

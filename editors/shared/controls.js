@@ -24,6 +24,7 @@ function createSheetPanel(rules, snapshot, config) {
       .join("")}
     </tbody></table><p>按来源分别计数。相同编号合并展示，保存时只写原字段的值。未收录的值可保留，也可以在源码中修改。</p></details>`;
   }
+  const frameChoices = new Map();
   const adding = new WeakSet();
   const removed = new WeakMap();
 
@@ -546,6 +547,9 @@ ${config.intro(badge)}${summary()}
               "</option>") + optionList(values, selected)
         );
       }
+      // All frames share a large image catalog. Expand only the picker being edited.
+      const frame = r.lookup === "frame" || r.lookup === "effectFrame";
+      if (frame) frameChoices.set(String(act), () => optionsFor(opts));
       if (resolver?.choices || r.control === "local") {
         let previousOptions = optionsFor(opts);
         dependentPickers.push(() => {
@@ -569,7 +573,7 @@ ${config.intro(badge)}${summary()}
         ' data-field="' +
         act +
         '">' +
-        optionsFor(opts) +
+        optionsFor(frame ? opts.filter(([id]) => id === v) : opts) +
         "</select>" +
         '<span class="restore"' +
         (changed() ? "" : " hidden") +
@@ -904,6 +908,7 @@ ${config.intro(badge)}${summary()}
   function form() {
     entryLabels.length = 0;
     dependentPickers = [];
+    frameChoices.clear();
     const v = doc.Data?.value;
     if (!v || typeof v !== "object") return "<p>未识别记录，请打开源码。</p>";
     const nav =
@@ -1008,6 +1013,15 @@ ${config.intro(badge)}${summary()}
     )) {
       const select = input.nextElementSibling;
       let items = Array.from(select.options);
+      const expand = frameChoices.get(select.dataset.field);
+      if (expand) {
+        const prepare = () => {
+          select.innerHTML = expand();
+          items = Array.from(select.options);
+          select.onpointerdown = select.onfocus = input.onfocus = null;
+        };
+        select.onpointerdown = select.onfocus = input.onfocus = prepare;
+      }
       const manual = select.parentNode.querySelector("input[data-field]");
       let original = select.value;
       select.addEventListener("picked", (event) => {

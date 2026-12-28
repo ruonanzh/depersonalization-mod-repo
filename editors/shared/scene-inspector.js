@@ -1674,7 +1674,7 @@ function sceneInspector(
     };
     if (explore) {
       section("初始动作");
-      npcActions(container, npc, edit, l, redraw);
+      npcActions(container, npc, edit, redraw);
     }
     container = panel;
   }

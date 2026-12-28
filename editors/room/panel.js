@@ -572,7 +572,7 @@ async function npcAppearance(npc) {
 }
 
 // Use the frame picker’s image lookup, so local PNGs and game references follow the same path.
-function previewNpcAction(body, role, init, clip, actor, redraw) {
+function previewNpcAction(body, role, init, clip, redraw) {
   const trigger = document.createElement("button");
   trigger.textContent = "预览初始动作";
   body.append(trigger);
@@ -586,10 +586,7 @@ function previewNpcAction(body, role, init, clip, actor, redraw) {
     observer.disconnect();
     stage.replaceChildren();
     trigger.textContent = "预览初始动作";
-    if (actor.portrait?.previewFrame) {
-      delete actor.portrait.previewFrame;
-      redraw();
-    }
+    redraw();
   }
   trigger.onclick = () => {
     if (stage.childElementCount) return stop();
@@ -626,12 +623,9 @@ function previewNpcAction(body, role, init, clip, actor, redraw) {
       const { item, hold } = frames[i];
       current = item;
       item.hidden = false;
-      if (actor.portrait) {
-        observer.disconnect();
-        actor.portrait.previewFrame = item;
-        observer.observe(item, { childList: true, subtree: true });
-        redraw();
-      }
+      observer.disconnect();
+      observer.observe(item, { childList: true, subtree: true });
+      redraw();
       if (!speed) return;
       timer = setTimeout(
         () => {
@@ -652,7 +646,7 @@ function previewNpcAction(body, role, init, clip, actor, redraw) {
   return stop;
 }
 
-function npcActions(container, npc, edit, actor, redraw) {
+function npcActions(container, npc, edit, redraw) {
   let stopPreview;
   const body = document.createElement("div");
   container.append(body);
@@ -690,7 +684,9 @@ function npcActions(container, npc, edit, actor, redraw) {
     } finally {
       refresh.disabled = false;
     }
-    if (!container.isConnected) return;
+    if (container.isConnected) show(info);
+  }
+  function show(info) {
     const { name, file, clips, role } = info;
     stopPreview?.();
     body.replaceChildren();
@@ -706,7 +702,11 @@ function npcActions(container, npc, edit, actor, redraw) {
       seen.add(clip.Key);
     }
     if (key && !seen.has(key)) rows.push([key, roleActions.name(key) + "（原设置）"]);
-    const pick = (next) => edit(() => roleActions.select(npc, next), undefined, "asset");
+    const pick = (next) => {
+      edit(() => roleActions.select(npc, next), undefined, "pose");
+      // The clips are already available. Don't wait for the room bitmap to change.
+      show(info);
+    };
     const choice = select("初始动作", rows, key, pick);
     append("small", "选择人物出场时播放的动作。需要新动作时，先在人物外观中添加并保存。").id =
       "npc-initial-help";
@@ -724,7 +724,7 @@ function npcActions(container, npc, edit, actor, redraw) {
     }
     append("small", "仅在本房间生效。画布显示动作的第一帧。");
     if (clip?.SpriteDatas?.length && !clip.IsUseOldMode)
-      stopPreview = previewNpcAction(body, role, init, clip, actor, redraw);
+      stopPreview = previewNpcAction(body, role, init, clip, redraw);
     const speed = document.createElement("input");
     speed.type = "number";
     speed.step = "any";
@@ -2476,7 +2476,7 @@ function sceneInspector(
     };
     if (explore) {
       section("初始动作");
-      npcActions(container, npc, edit, l, redraw);
+      npcActions(container, npc, edit, redraw);
     }
     container = panel;
   }
@@ -3012,7 +3012,7 @@ function mountScene(el, room, view) {
     dirty();
     history();
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
-    if (branch !== select.value || update === "structure" || update === "asset" ||
+    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
@@ -3171,7 +3171,7 @@ function mountScene(el, room, view) {
       }
       if (next || newRef) selected = null;
       pendingSelection = newRef ? { newRef } : selection();
-      loadBranch(true, update === "asset");
+      loadBranch(true, update);
     } catch (e) {
       raw = previous;
       parse();
@@ -3394,7 +3394,7 @@ function mountScene(el, room, view) {
       ctx.globalAlpha = l.alpha;
       ctx.imageSmoothingEnabled =
         scale * Math.hypot(...l.matrix.slice(0, 2)) < 2;
-      const frame = l.previewFrame?.isConnected && l.previewFrame.querySelector("img");
+      const frame = l === selected?.portrait && inspector.querySelector(".npc-playback > div:not([hidden]) img");
       if (frame && !frame.geometry)
         ctx.drawImage(frame, (l.width - frame.naturalWidth) / 2, l.height - frame.naturalHeight);
       else ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
@@ -4330,7 +4330,8 @@ function mountScene(el, room, view) {
       if (!alive(v)) return;
     }
   }
-  async function loadBranch(keep = false, asset = false) {
+  async function loadBranch(keep = false, update) {
+    const asset = update === "asset" || update === "pose";
     const v = ++version;
     if (keep) pendingSelection = selection();
     if (!keep) {
@@ -4417,7 +4418,10 @@ function mountScene(el, room, view) {
       const revealRef = pendingSelection?.newRef;
       pendingSelection = null;
       selected = next;
-      if (!asset || !next || previous?.object !== next.object ||
+      if (update === "pose" && next?.group === "人物" && previous?.object === next.object) {
+        // Keep the active playback controls when the new first frame arrives.
+        preview();
+      } else if (!asset || !next || previous?.object !== next.object ||
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();

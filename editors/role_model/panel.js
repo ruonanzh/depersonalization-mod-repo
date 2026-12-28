@@ -50,6 +50,46 @@ const roleStudio = (() => {
     b.disabled = write && !writable;
     return b;
   }
+  // Read the open appearance so newly added and unsaved frames are available too.
+  function frameSearch(input, select) {
+    let all = false;
+    const toggle = document.createElement("button");
+    input.before(toggle);
+    function scope(global) {
+      all = global;
+      toggle.textContent = all ? "返回当前人物" : "搜索全游戏";
+      input.placeholder = all ? "输入名称或编号搜索全游戏" : "搜索当前人物的动作或帧图片";
+    }
+    scope(false);
+    toggle.onclick = () => {
+      if (all) input.value = "";
+      scope(!all);
+      input.oninput();
+      input.focus();
+    };
+    select.addEventListener("picked", () => scope(false));
+    return (term) => {
+      if (all) {
+        if (!term) return [];
+        return sheetPanel.listOptions("frame")
+          .filter(row => row.join(" ").toLowerCase().includes(term))
+          .map(([key, name, source], i) => new Option(sheetArt.choice(key, name, source, i), key));
+      }
+      const used = new Map();
+      for (const clip of doc.Data.value.AnimationList ?? []) {
+        for (const [i, frame] of (clip?.SpriteDatas ?? []).entries()) {
+          const key = frame?.AnimSprite?.Key;
+          if (!key || used.has(key)) continue;
+          const hit = index.matches("frame", key)[0];
+          if (!hit) continue;
+          const label = roleActions.name(clip.Key) + " · 第 " + (i + 1) + " 帧";
+          if ([label, key, hit.title].join(" ").toLowerCase().includes(term))
+            used.set(key, new Option(label, key));
+        }
+      }
+      return [...used.values()];
+    };
+  }
   function picker(parent, label, rows, current, change) {
     const el = node(node(parent, "label", label), "select");
     el.setAttribute("aria-label", label);
@@ -449,6 +489,7 @@ const roleStudio = (() => {
   return {
     prepare,
     decorate,
+    frameSearch,
     get syncing() {
       return syncing;
     },
@@ -902,22 +943,21 @@ const clipRules = {
       pause();
       const picker = q("#clipPick");
       picker.hidden = false;
-      const rows = sheetPanel.listOptions(
-        role ? "frame" : "effectFrame",
-        a,
-        path,
-      );
+      const rows = !role && sheetPanel.listOptions("effectFrame", a, path);
       picker.innerHTML = `<input type="search" aria-label="搜索帧图片" placeholder="搜索已登记的图片"><select aria-label="可选帧图片"></select><button>${add ? "插入图片" : "使用这张图片"}</button><button>取消</button>`;
       const input = picker.querySelector("input"),
         select = picker.querySelector("select"),
         ok = picker.querySelector("button");
+      const search = role ? roleStudio.frameSearch(input, select) : (term) =>
+        rows.filter((row) => row.join(" ").toLowerCase().includes(term))
+          .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v));
       input.oninput = () => {
         const term = input.value.toLowerCase().trim();
-        select.replaceChildren(
-          ...rows
-            .filter((row) => row.join(" ").toLowerCase().includes(term))
-            .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v)),
-        );
+        select.replaceChildren(...search(term));
+        const key = role && !add && frames[pos]?.AnimSprite?.Key;
+        if (key && !term && Array.from(select.options).some(o => o.value === key)) select.value = key;
+        if (role && !select.length)
+          select.add(new Option(term ? "没有匹配的图片" : input.placeholder, ""));
         ok.disabled = !select.value;
       };
       input.oninput();

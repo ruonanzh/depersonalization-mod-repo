@@ -201,7 +201,20 @@ try {
       role ? "frame" : "effectFrame",
     );
     assert.ok(frameCount > 60);
-    assert.equal(await frames.locator("option").count(), frameCount);
+    if (role) {
+      // The same image is used by both idle and walk.
+      assert.equal(await frames.locator("option").count(), 1);
+      assert.equal(await frames.inputValue(), "索托斯箱子3");
+      await clip.getByLabel("搜索帧图片").fill("行走");
+      assert.equal(await frames.locator("option").textContent(), "行走 · 第 1 帧");
+      await clip.getByLabel("搜索帧图片").clear();
+      await clip.getByText("搜索全游戏", { exact: true }).click();
+      assert.equal(await frames.locator('option:not([value=""])').count(), 0);
+      await clip.getByLabel("搜索帧图片").fill("索托斯箱子3");
+      assert.equal(await frames.inputValue(), "索托斯箱子3");
+      await clip.getByText("返回当前人物", { exact: true }).click();
+      assert.equal(await frames.inputValue(), "索托斯箱子3");
+    } else assert.equal(await frames.locator("option").count(), frameCount);
     const result = await replaceLocal(
       page,
       f,
@@ -1743,9 +1756,20 @@ try {
       assert.equal(await frameImage.locator("option").count(), 1, "only render the current frame until editing");
       await f.getByText("动作与帧的详细字段", {exact:true}).click();
       await frameImage.focus();
-      assert.ok(await frameImage.locator("option").count() > 120);
+      assert.equal(await frameImage.locator("option").count(), 1, "focus keeps the current character's frames");
+      const other = await frameImage.evaluate(() => index.options("frame").find(([k]) => k !== "索托斯箱子3")[0]);
+      const picker = frameImage.locator("..");
+      const search = picker.locator('input[type="search"]');
+      await search.fill(other);
+      assert.equal(await frameImage.locator('option:not([value=""])').count(), 0);
+      await picker.getByText("搜索全游戏", {exact:true}).click();
+      await frameImage.selectOption(other);
+      assert.equal(await frameImage.inputValue(), other);
+      await picker.getByText("恢复原值", {exact:true}).click();
+      assert.equal(await frameImage.inputValue(), "索托斯箱子3");
       await addRow("AnimationList[].SpriteDatas");
       const list = fieldAt("AnimationList[].SpriteDatas");
+      assert.equal(await list.locator("select").first().locator('option:not([value=""])').count(), 1);
       await list.locator('input[type="search"]').first().fill("索托斯箱子3");
       await list.locator("select").first().selectOption("索托斯箱子3");
       await list.locator(".thumbnail img").first().waitFor();

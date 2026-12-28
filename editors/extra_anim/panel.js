@@ -729,22 +729,21 @@ const clipRules = {
       pause();
       const picker = q("#clipPick");
       picker.hidden = false;
-      const rows = sheetPanel.listOptions(
-        role ? "frame" : "effectFrame",
-        a,
-        path,
-      );
+      const rows = !role && sheetPanel.listOptions("effectFrame", a, path);
       picker.innerHTML = `<input type="search" aria-label="搜索帧图片" placeholder="搜索已登记的图片"><select aria-label="可选帧图片"></select><button>${add ? "插入图片" : "使用这张图片"}</button><button>取消</button>`;
       const input = picker.querySelector("input"),
         select = picker.querySelector("select"),
         ok = picker.querySelector("button");
+      const search = role ? roleStudio.frameSearch(input, select) : (term) =>
+        rows.filter((row) => row.join(" ").toLowerCase().includes(term))
+          .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v));
       input.oninput = () => {
         const term = input.value.toLowerCase().trim();
-        select.replaceChildren(
-          ...rows
-            .filter((row) => row.join(" ").toLowerCase().includes(term))
-            .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v)),
-        );
+        select.replaceChildren(...search(term));
+        const key = role && !add && frames[pos]?.AnimSprite?.Key;
+        if (key && !term && Array.from(select.options).some(o => o.value === key)) select.value = key;
+        if (role && !select.length)
+          select.add(new Option(term ? "没有匹配的图片" : input.placeholder, ""));
         ok.disabled = !select.value;
       };
       input.oninput();

@@ -455,7 +455,9 @@ ${config.intro(badge)}${summary()}
       resolver?.choiceKey
         ? resolver.choiceKey(rules.target(r, owner)?.kind, parent[k])
         : parent[k];
-    const opts = listOptions(r.lookup, owner, path);
+    const opts = r.lookup === "frame"
+      ? index.matches("frame", v).slice(0, 1).map(hit => [v, hit.title, hit.label])
+      : listOptions(r.lookup, owner, path);
     const aria = ' aria-label="' + esc(r.name) + '"';
     const head =
       '<div class="field"><span><strong>' +
@@ -548,9 +550,9 @@ ${config.intro(badge)}${summary()}
               "</option>") + optionList(values, selected)
         );
       }
-      // All frames share a large image catalog. Expand only the picker being edited.
-      const frame = r.lookup === "frame" || r.lookup === "effectFrame";
-      if (frame) frameChoices.set(String(act), () => optionsFor(opts));
+      // Expand the effect image catalog only for the picker being edited.
+      const effectFrame = r.lookup === "effectFrame";
+      if (effectFrame) frameChoices.set(String(act), () => optionsFor(opts));
       if (resolver?.choices || r.control === "local") {
         let previousOptions = optionsFor(opts);
         dependentPickers.push(() => {
@@ -569,12 +571,12 @@ ${config.intro(badge)}${summary()}
             esc(r.name) +
             '" placeholder="搜索名称、编号或来源">'
           : "") +
-        "<select" +
+        (r.lookup === "frame" ? "<select data-role-frames" : "<select") +
         aria +
         ' data-field="' +
         act +
         '">' +
-        optionsFor(frame ? opts.filter(([id]) => id === v) : opts) +
+        optionsFor(effectFrame ? opts.filter(([id]) => id === v) : opts) +
         "</select>" +
         '<span class="restore"' +
         (changed() ? "" : " hidden") +
@@ -802,12 +804,12 @@ ${config.intro(badge)}${summary()}
         '<input type="search" aria-label="筛选' +
         label +
         '" placeholder="搜索名称、编号或来源">' +
-        '<select aria-label="' +
-        label +
+        (rule.lookup === "frame" ? "<select data-role-frames" : "<select") +
+        ' aria-label="' + label +
         '" data-field="' +
         act +
         '"><option value="">请选择，选中后添加</option>' +
-        optionList(values) +
+        (rule.lookup === "frame" ? "" : optionList(values)) +
         "</select>" +
         btn("取消添加", () => {
           adding.delete(a);
@@ -1014,6 +1016,7 @@ ${config.intro(badge)}${summary()}
     )) {
       const select = input.nextElementSibling;
       let items = Array.from(select.options);
+      const frames = select.hasAttribute("data-role-frames") && roleStudio.frameSearch(input, select);
       const expand = frameChoices.get(select.dataset.field);
       if (expand) {
         const prepare = () => {
@@ -1027,7 +1030,7 @@ ${config.intro(badge)}${summary()}
       let original = select.value;
       select.addEventListener("picked", (event) => {
         original = String(event.detail ?? "");
-        if (!input.value) return;
+        if (!input.value && !frames) return;
         input.value = "";
         input.oninput();
       });
@@ -1042,7 +1045,7 @@ ${config.intro(badge)}${summary()}
       input.oninput = () => {
         const q = input.value.trim().toLowerCase();
         if (q) {
-          const matches = items.filter(
+          const matches = frames ? frames(q) : items.filter(
             (opt) =>
               opt.value &&
               (opt.textContent + " " + opt.value).toLowerCase().includes(q),
@@ -1056,12 +1059,23 @@ ${config.intro(badge)}${summary()}
                 ? "找到 " + matches.length + " 项，选择后应用"
                 : "未找到匹配项，原值保留";
         } else {
+          if (frames) {
+            items = frames("");
+            if (!original || !items.length)
+              items.unshift(new Option(items.length ? "请选择图片" : input.placeholder, ""));
+          }
           select.replaceChildren(...items);
           select.value = manual ? manual.value : original;
           if (select.selectedIndex < 0) select.value = "";
           status.textContent = "";
         }
       };
+      if (frames) {
+        select.onfocus = input.onfocus = () => {
+          if (!input.value) input.oninput();
+        };
+        if (!original) input.oninput();
+      }
       input.onkeydown = (event) => {
         if (event.isComposing || !["Escape", "Enter"].includes(event.key))
           return;

@@ -8,6 +8,17 @@ import {
 } from "../.pi/lib/asset-search.ts";
 import { pinyinTable } from "../.pi/lib/pinyin.ts";
 import { categories, findSnapshot } from "./find-snapshot.ts";
+
+export async function listModRooms(parent: string) {
+  const { rows, unreadable } = await indexProject(parent, "rooms");
+  const modules = new Map(rows.filter(r => r.table === "Module").map(r => [r.module, r.key]));
+  const rooms = rows.filter(r => r.table === "Room" && r.declared).map(({table, key, name, module, file}) => {
+    const folder = file.split("/").at(-3);
+    return { table, key, name: name || key, module: modules.get(folder) ?? (module || folder), file };
+  });
+  return { stage: "candidates", rooms, shown: rooms.length, unreadable };
+}
+
 export async function findWithMod(
   parent: string,
   kind: string,

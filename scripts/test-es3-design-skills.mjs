@@ -63,7 +63,7 @@ test("ES3 skills link to existing instructions and give usable data queries and 
     for (const [, tool, args] of body.matchAll(/(inspect_game_data|find_game_asset)\((\{[^\n]*?\})\)/g)) {
       const call = JSON.parse(args);
       if (tool === "inspect_game_data") assert.ok(call.action, name);
-      else assert.ok(call.roomId || (call.kind && call.keywords?.length), name);
+      else assert.ok(call.roomId || (call.kind && call.keywords?.length) || (call.kind === "room" && call.source === "mod"), name);
     }
   }
 });
@@ -89,7 +89,10 @@ test("room lookup starts with a bound mod search before reading the target", () 
     const skill = read(name);
     const lookup = skill.indexOf('find_game_asset({"kind":"mod","keywords":["博物馆"]})');
     assert.ok(lookup >= 0 && lookup < skill.indexOf(marker), name);
-    assert.match(skill, /不要先用 Bash.*Room.*file/);
+    const list = skill.indexOf('find_game_asset({"kind":"room","source":"mod"})');
+    assert.ok(list >= 0 && list < lookup, name);
+    assert.match(skill, /不要用 Bash.*并行.*重复遍历目录/);
+    assert.match(skill, /多个房间.*file/);
     assert.match(skill, /已知准确路径时直接使用/);
   }
 });

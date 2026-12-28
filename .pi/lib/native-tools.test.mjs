@@ -77,6 +77,44 @@ test("registers every A1 tool and keeps the base path parameter names", async ()
   assert.deepEqual(Object.keys(tools[1].parameters.properties), ["path"]);
 });
 
+test("list bound rooms without the game, including duplicate keys and more than 20 records", async t => {
+  const f = fixture(t, false);
+  const parent = join(f.cwd, "your_mods", "Trip");
+  const root = "Project_Depersonal/Assets/Resources/Config/GameModules/";
+  const put = (file, data) => f.put(join(parent, root + file), JSON.stringify(data));
+  const tool = await loadTool("find-game-asset");
+  const args = {kind:"room", source:"mod"};
+  const entries = [{type:"custom", customType:"mod", data:{modPath:parent}}];
+  const run = (params = args, bound = entries) => tool.execute("list", params, undefined, undefined,
+    {cwd:f.cwd, sessionManager:{getEntries:()=>bound}});
+  await assert.rejects(run(args, []), /MOD_DIRECTORY_REQUIRED/);
+  for (const invalid of [{kind:"item"}, {keywords:["大厅"]}, {roomId:"a".repeat(24)}, {installed:true}])
+    await assert.rejects(run({...args,...invalid}), /INVALID_ROOM_LIST/);
+  await assert.rejects(run({kind:"room"}), /INVALID_KEYWORDS/);
+  put("A/ModuleForm.txt", {Module:{value:{ModuleKey:"甲"}}});
+  put("A/Room/.txt", {Room:{value:{RoomKey:null}}});
+  put("../Game/SceneTemplate/T.txt", {Data:{value:{TemplateName:"T"}}});
+  f.put(join(parent, root+"../Game/Item/broken.txt"), "{");
+  assert.deepEqual((await run()).structuredContent.rooms, []);
+  const hall = {RoomKey:"大厅", Localization_RoomName:{InputText:"展厅"}};
+  put("A/Room/DATING.txt", {Room:{value:hall}});
+  const one = await run();
+  assert.equal(one.structuredContent.rooms.length, 1);
+  assert.deepEqual(one.structuredContent.rooms[0], {table:"Room",key:"大厅",name:"展厅",module:"甲",file:root+"A/Room/DATING.txt"});
+  put("B/Room/DATING_txt", {Room:{value:{...hall,ModuleKey:"乙"}}});
+  for (let n=0;n<23;n++) put("A/Room/R"+n+".txt", {Room:{value:{RoomKey:"R"+n,ModuleKey:"甲"}}});
+  const all = await run();
+  assert.equal(all.structuredContent.shown, 25);
+  assert.equal(all.structuredContent.rooms.length, 25);
+  assert.deepEqual(all.structuredContent.rooms.filter(r=>r.key==="大厅").map(r=>r.module), ["甲","乙"]);
+  assert.match(all.content[0].text,/^PASS: Returned 25 rooms in the bound mod\./);
+  assert.doesNotMatch(all.content[0].text,/roomId|snapshot|Narrow the keywords/i);
+  f.put(join(parent, root+"B/Room/broken.txt"), "{");
+  const partial = await run();
+  assert.match(partial.content[0].text,/^PARTIAL:.*broken\.txt/s);
+  assert.equal(partial.structuredContent.rooms.length,25);
+});
+
 test("room preview requires the bound project and returns no image link for a missing room", async t => {
   const f = fixture(t);
   await call("set-game-dir", f, { path: f.gameDir });

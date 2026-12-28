@@ -9,8 +9,8 @@ const require = createRequire(join(product, "package.json"));
 const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias: { typebox: require.resolve("typebox") } });
 
 for (const [name, selector, summary, guidance] of [
-  ["find_game_asset", "kind", /^To locate a room by name in the bound mod, search with kind mod first\..*ranked text matches/, [
-    /find_game_asset.*kind mod.*room name.*Bash.*Room record.*file.*exact path/,
+  ["find_game_asset", "kind", /kind room and source mod.*kind mod and keywords.*ranked text matches/, [
+    /find_game_asset.*exact path.*kind room and source mod.*room name.*Room record.*file.*Bash.*parallel/,
     /registry match alone/i,
     /music or sound.*animation.*Spine clips/,
   ]],
@@ -29,7 +29,8 @@ for (const [name, selector, summary, guidance] of [
     assert.deepEqual(tool.parameters.required, [selector]);
     for (const [key, schema] of Object.entries(tool.parameters.properties)) {
       assert.match(schema.description, /^[ -~]+$/, key);
-      const conditional = ["inspect_game_api", "inspect_game_code"].includes(name) && ["target", "member"].includes(key);
+      const conditional = (["inspect_game_api", "inspect_game_code"].includes(name) && ["target", "member"].includes(key)) ||
+        (name === "find_game_asset" && ["source", "keywords"].includes(key));
       assert.match(schema.description, key === selector || conditional ? /^(?!Optional\.)\S/ : /^Optional\. \S/, key);
     }
   });

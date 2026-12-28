@@ -50,9 +50,9 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "To locate a room by name in the bound mod, search with kind mod first. Search game and DLC assets. Default keyword searches also include matching records in the bound mod. Use kind mod to search only that mod. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Use this tool first to locate rooms in the bound mod. With no room name, use kind room and source mod to list all rooms. With a name, use kind mod and keywords. Search game and DLC assets. Default keyword searches also include matching records in the bound mod. Use kind mod to search only that mod. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
-      "Use find_game_asset with kind mod and the player's room name before searching directories with Bash. Select the Room record for the intended module and reuse its file. Skip the search if you already know the exact path.",
+      "Use find_game_asset before listing project files. If the exact path is known, use it directly. Otherwise list rooms with kind room and source mod, or search by room name with kind mod. Select the Room record for the intended module and reuse its file. Do not repeat the lookup with Bash, even in parallel.",
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",
       "Use find_game_asset music or sound to find audio references. Use animation to find model configurations and Spine clips. Check the source and matched fields before you select an asset.",
     ],
@@ -60,7 +60,8 @@ export default function (pi: ExtensionAPI) {
       installed: Type.Optional(Type.Boolean({ description: "Optional. Set true to check installed game and DLC files instead of the repository snapshot." })),
       kind: Type.Union([Type.Literal("mod"), Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
         Type.Literal("music"), Type.Literal("sound"), Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects. image covers textures and icons. music covers background music. sound covers sound effects and ambient sounds. animation covers animation records and Spine clips. skill covers combat, exploration and relationship skills. magic covers spells. mod searches the bound mod by name, key, ID or path. For a Room record in the bound mod, pass its file to preview_mod_room or edit_mod_room." }),
-      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Optional. Required for searches. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
+      source: Type.Optional(Type.Literal("mod", { description: "Use mod with kind room to list all rooms in the bound mod. Omit keywords, roomId and installed." })),
+      keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Required for keyword searches. Omit for room lists and room details. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
       roomId: Type.Optional(Type.String({ minLength: 1, description: "Optional. Room detail ID from a room search, 24 lowercase hexadecimal characters. Only valid with kind room. Mutually exclusive with keywords, including an empty array." })),
     }, { additionalProperties: false }),
     outputSchema: Type.Union([
@@ -97,16 +98,19 @@ export default function (pi: ExtensionAPI) {
       }),
     ]),
     async execute(_id, params, signal, _update, ctx) {
-      const { kind, keywords, roomId } = params;
+      const { kind, keywords, roomId, source } = params;
+      const listRooms = source === "mod";
+      if (source !== undefined && (!listRooms || kind !== "room" || keywords !== undefined || roomId !== undefined || params.installed !== undefined))
+        throw new Error("INVALID_ROOM_LIST: Use kind room and source mod without keywords, roomId or installed.");
       const terms = (keywords ?? []).map((word) => word.trim()).filter(Boolean);
       if (roomId !== undefined && (kind !== "room" || keywords !== undefined || !/^[a-f0-9]{24}$/.test(roomId)))
         throw new Error("INVALID_ROOM_ID: Pass kind room and one roomId from a search.");
       if ("page" in params) throw new Error("INVALID_PAGE: Remove page. Search by keywords only.");
-      if (!roomId && !terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
+      if (!listRooms && !roomId && !terms.length) throw new Error("INVALID_KEYWORDS: Pass at least one search term.");
       const game = kind !== "mod" && (roomId || params.installed === true) ? recordedGame(ctx.cwd) : undefined;
       const entries = ctx.sessionManager?.getEntries() ?? [];
       const bound = sessionModPath(entries);
-      if (kind === "mod" && !bound)
+      if ((listRooms || kind === "mod") && !bound)
         throw new Error("MOD_DIRECTORY_REQUIRED: Open the mod-development session bound to this project.");
       const modParent = !game && bound
         ? await boundProjectParent(ctx.cwd,await projectParent(ctx.cwd,bound),entries) : undefined;
@@ -118,14 +122,16 @@ export default function (pi: ExtensionAPI) {
       // Keep full parsed records available to Code Mode without printing entire game files into chat.
       const { roomRecords, roomStructure, total, resourceMatches, definitionMatches, filteredCount: _filtered,
         resourceFilteredCount: _resourceFiltered, ...result } = await runAssetWorker<Matches>(
-        { assets: game?.streamingAssets, kind, keywords: terms, roomId, modParent },
+        { assets: game?.streamingAssets, kind, source, keywords: terms, roomId, modParent },
         signal,
       );
       const partial = result.unreadable.length > 0 || !!result.missing?.length;
       const roomSearch = result.stage === "candidates";
       const prefix = partial ? "PARTIAL: " : "PASS: ";
       let status: string;
-      if (roomSearch) {
+      if (listRooms) {
+        status = prefix + `Returned ${result.shown} rooms in the bound mod.`;
+      } else if (roomSearch) {
         status = prefix + `Returned ${result.shown} room candidates.`;
       } else if (kind !== "room") {
         status = prefix + `Returned ${result.shown} records and ${result.resourceShown} resources.`;
@@ -142,7 +148,7 @@ export default function (pi: ExtensionAPI) {
       const steps: string[] = [];
       const emptySearch = roomSearch ? result.shown === 0
         : kind !== "room" && result.shown === 0 && result.resourceShown === 0;
-      if (emptySearch && !partial && !result.partialSources?.length && !total && !definitionMatches && !resourceMatches)
+      if (!listRooms && emptySearch && !partial && !result.partialSources?.length && !total && !definitionMatches && !resourceMatches)
         steps.push("Try another name or resource key. If you cannot identify the requested resource, suggest a verified alternative.");
       if ((kind === "music" || kind === "sound") && result.resourceShown) {
         if (result.assetMatches?.some(row => row.ambiguous))
@@ -154,7 +160,7 @@ export default function (pi: ExtensionAPI) {
       if (kind === "animation" && (result.assetMatches?.some(row => row.type === "SpineClip") ||
         result.candidates?.some(row => row.type === "SpineAnim" || row.type === "ArtSpineConfig" || row.model || row.skin)))
         steps.push("Match SpineAnimConfigName to the Spine configuration. Check the action mapping in SpineAnimationList and the clip name in the skeleton JSON. A configuration record alone does not confirm that the clip can play.");
-      if (roomSearch && result.shown && !result.snapshotBuild) {
+      if (!listRooms && roomSearch && result.shown && !result.snapshotBuild) {
         steps.push("Inspect a candidate with its roomId.");
       } else if (kind === "room" && !result.image && result.previews?.length) {
         steps.push("Open the labeled PNG previews before choosing a room or scene object.");

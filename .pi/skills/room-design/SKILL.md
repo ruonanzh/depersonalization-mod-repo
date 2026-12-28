@@ -7,14 +7,17 @@ description: 新建探索房间、更换场景、摆放可互动物件或修改�
 
 先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
 
+**先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
+
+- 玩家只说「去掉地图的灯光」，没有指定房间时，用 `find_game_asset({"kind":"room","source":"mod"})` 列出当前模组的所有房间。
+- 玩家说了房间名时，用 `find_game_asset({"kind":"mod","keywords":["博物馆"]})` 搜索。选择 `table` 为 `Room` 的记录，核对所属模块。
+- 只有一个房间时直接使用。有多个房间时，按对话确定目标。无法确定时再问玩家。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。
+
 定位当前分支的 NPC、门、互动和场景引用。修改现有房间时也进入这里。文件路径相对于 `Project_Depersonal/Assets/Resources/Config/`。
 
 - `GameModules/<模块>/Room/<房间>.txt`
 
-**先定位房间。** 只知道房间名称时，先用 `find_game_asset`（`kind="mod"`）搜索当前模组。用玩家说的房间名搜索，不要先用 Bash 遍历目录或猜拼音文件名。选择 `table` 为 `Room` 的记录，核对所属模块。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。已知准确路径时直接使用。
-
 ```js
-find_game_asset({"kind":"mod","keywords":["博物馆"]})
 preview_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","branchId":0})
 edit_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGUO2/Room/BOWUGUAN.txt","path":["Room","value","ArtBranchConfig"]})
 ```

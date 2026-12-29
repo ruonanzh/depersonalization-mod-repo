@@ -95,6 +95,10 @@ function buffLegacyCreate(id, kind) {
   });
 }
 
+function buffActionNames() {
+  return Object.entries(roleActions.names);
+}
+
 function buffSummary(type, raw, enums) {
   const compare = () => (enums.buffCheckCompareType[raw.CompareType] || "") + raw.CompareValue;
   switch (type) {
@@ -141,6 +145,19 @@ function buffSummary(type, raw, enums) {
       return "伤害变为原来的 " + (raw.DamageRatio === 1 ? raw.NewDamageRatio : raw.DamageRatio) + " 倍";
     case "MOD.Buff_DisableBuffOption":
       return (raw.IsRemove ? "恢复 " : "禁用 ") + (raw.Datas?.length || 0) + " 种状态";
+    case "MOD.Buff_PlayEffectShowOption":
+      return "演出 " + (raw.EffectShow?.EffectShows?.length || 0) + " 项";
+    case "MOD.Buff_StableRoleAnimationOption":
+      return raw.StableAnimationEffectShow?.EffectShows?.[0]?.SpriteAnimName || raw.AnimationName;
+    case "MOD.Buff_ShowHUDTextOption":
+      return raw.LocData?.InputText;
+    case "MOD.Buff_ShowDialogOption":
+      return raw.DialogData?.Localization_DesKey?.InputText;
+    case "MOD.Buff_RuntimeRuleOption":
+      return buffCatalog.enums["MOD.EquipmentRuleKind"].find(([i]) => i === raw.Rule?.Kind)?.[1];
+    case "MOD.Buff_CensureJudgmentSettlementOption":
+    case "MOD.Buff_WarApostleRoundEndOption":
+      return raw.ExecutionSkillId > 0 ? "处决战技 " + raw.ExecutionSkillId : "直接伤害 " + raw.Damage;
   }
 }
 
@@ -158,7 +175,7 @@ function buffEventRow(event, i = 0, fields = new Map()) {
       kind, path, raw, label: label || spec?.name || (kind === "cond" ? "其他条件" : "其他效果"),
       detail: layout.detail || detail || buffSummary(type, raw, enums) || spec?.hint || (!label && retained) || "",
       fields: fields.get(path),
-      spec: spec?.add && buffCatalog.structs[type]?.length ? spec : undefined,
+      spec: (spec?.add || spec?.edit) && buffCatalog.structs[type]?.length ? spec : undefined,
     };
     if (layout.checks) {
       result.addCheck = { owner: raw, key: layout.checks, only: layout.only };
@@ -434,3 +451,5 @@ function profileOptions(base = {}) {
     },
   };
 }
+
+Object.assign(sheetBook.types, {"sound":{"page":"Registry","label":"音效","resource":2},"roleFx":{"page":"Registry","label":"人物特效","resource":10001},"closeup":{"page":"Registry","label":"特写","resource":1003}});

@@ -6114,8 +6114,9 @@ function eventFields({
       locationText(n),
     );
   }
-  function chooseBuff(kind, apply, only) {
-    const items = [...buffLegacyEntries(kind), ...buffEntries.filter((x) => x.add && x.k === kind)]
+  function chooseBuff(kind, apply, only, root, trigger) {
+    const items = [...buffLegacyEntries(kind), ...buffEntries.filter((x) =>
+      x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
       .filter((x) => !only || x.id === only)
       .map((x, i) => ({ ...x, i }));
     chooseType(kind, apply, "当前状态事件", null, "全部类型", "", items);
@@ -6394,6 +6395,12 @@ function eventFields({
     }
     if (t === "GamePlayEvent.Drop.AddItemOption" || t === "GamePlayEvent.ChangeRoleValueOption")
       o.Target_Role.IsHero = true;
+    if (t === "MOD.Buff_StableRoleAnimationOption")
+      o.StableAnimationEffectShow.EffectShows = [{
+        __type: tag("MOD.PlayRoleAnimationData"), IsSelf: true, SpriteAnimName: "idle",
+        Speed: 1, BackToDefault: false, OverrideLoop: true, LoopAnimation: true,
+        DelayTime: 0, WaitForCompletion: false,
+      }];
     if (t === "TaskChainCheck") {
       o.CheckChainExit = 1;
       o.TaskChainKey = tasks[0]?.key ?? null;
@@ -6438,7 +6445,8 @@ function eventFields({
     const editing = !!source,
       draft = source ? structuredClone(source) : fresh(x.id),
       readonly = !!x.reason && !editing;
-    const noun = x.k ? (x.add ? "效果" : "步骤") : "条件",
+    const buff = !!(x.add || x.edit);
+    const noun = x.k ? (buff ? "效果" : "步骤") : "条件",
       caption = titleOverride[shortId(x.id)] || x.name;
     let itemMode = draft.NeedItems?.Ids?.length
       ? "NeedItems"
@@ -6597,7 +6605,7 @@ function eventFields({
               () => {
                 if (eventType)
                   return callNested(typ, null, (it) => (o[k] ??= []).push(it), caption + " › " + name);
-                const it = fresh(typ, [], !!x.add);
+                const it = fresh(typ, [], buff);
                 (o[k] ??= []).push(it);
                 update();
               },
@@ -6654,10 +6662,10 @@ function eventFields({
         );
       }
       function plain(p, o, k, f, name, options) {
-        let v = o[k],
+        let v = o[k] ?? (buff ? f.def : undefined),
           r = field(p, name, k),
           num = !["string", "char"].includes(f.t),
-          integer = x.add && f.t === "int";
+          integer = buff && f.t === "int";
         let a = attach(
           r,
           el(r, /内容|说明|提示文字/.test(name) && !num && !options ? "textarea" : "input"),
@@ -6672,17 +6680,19 @@ function eventFields({
           let d = el(r, "datalist");
           d.id = "s" + uid;
           a.setAttribute("list", d.id);
-          for (let s of options) d.append(new Option(s, s));
+          for (let s of options)
+            d.append(Array.isArray(s) ? new Option(s[1] || s[0], s[0]) : new Option(s, s));
         }
         a.oninput = () => {
           o[k] = integer ? Math.trunc(a.valueAsNumber || 0) : num ? a.valueAsNumber || 0 : a.value;
         };
         if (integer) a.onchange = () => (a.value = o[k]);
+        return a;
       }
       function refTable(owner, f, o) {
         if (owner === "MOD.NameToId" || owner === "MOD.NameToIdList") return tableMap[o.Type];
         const k = f.k;
-        if (x.add) {
+        if (buff) {
           const table = f.ref || buffReference(owner, k, o);
           if (table) return table;
         }
@@ -6768,11 +6778,32 @@ function eventFields({
       }
       function inputControl(p, o, k, f, loc, owner, name, container = o) {
         const t = f.t,
-          v = o[k];
-        if (x.add && t === "MOD.EffectShowBaseData") {
-          const row = el(p, "div", "pchild");
-          el(row, "span", "", "已有 " + (v?.length || 0) + " 项演出。");
-          explain(row, "这里保留原有的演出内容。");
+          v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
+        if (buff && t === "MOD.EffectShowBaseData")
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag });
+        if (buff && k === "StableAnimationEffectShow") {
+          const clip = v?.EffectShows?.[0], target = clip || o;
+          plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
+          const modes = [[true, "循环播放"], [false, "播放一次"]];
+          if (clip) modes.unshift(["default", "按人物外观设置"]);
+          const loop = select(p, "播放方式", "LoopAnimation",
+            clip && !clip.OverrideLoop ? "default" : !!target.LoopAnimation, modes, (value) => {
+              if (clip) clip.OverrideLoop = value !== "default";
+              if (value !== "default") target.LoopAnimation = value;
+            });
+          explain(loop, "循环播放会在状态持续期间重复这个动作。");
+          return;
+        }
+        if (buff && t === "string" && f.ref === "roleFx")
+          return plain(p, o, k, f, name, sheetPanel.listOptions(f.ref));
+        if (buff && (k === "AudioReference" || k === "OverHeadReferenece" || k === "CloseupReference")) {
+          const sound = k === "AudioReference", lookup = sound ? "sound" : k === "CloseupReference" ? "closeup" : "portrait";
+          const input = plain(p, { Key: v?.Key || (sound && o.AudioRes) || "" }, "Key", { t: "string" },
+            sound ? "音效" : lookup === "portrait" ? "指定头像" : "特写", sheetPanel.listOptions(lookup));
+          input.oninput = () => {
+            o[k] = { ...o[k], ReferenceType: sheetBook.types[lookup].resource, Key: input.value || null };
+            if (sound && o.AudioRes) o.AudioRes = null;
+          };
           return;
         }
         if (f.list) return listView(p, o, k, f, name, loc, owner, container);
@@ -6819,7 +6850,7 @@ function eventFields({
           a.onchange = () => {
             o[k] = a.checked;
             if (
-              x.add ||
+              buff ||
               [
                 "UseCustomWorldKey",
                 "IsRemove",
@@ -6853,7 +6884,7 @@ function eventFields({
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
             if (
-              x.add ||
+              buff ||
               [
                 "CheckType",
                 "TargetType",
@@ -6982,7 +7013,7 @@ function eventFields({
             const r = field(p, name, k);
             b(r, "＋ 设置", () => {
               memo();
-              o[k] = fresh(t, [], !!x.add);
+              o[k] = fresh(t, [], buff);
               if (f.def && typeof f.def === "object") Object.assign(o[k], f.def);
               opened.add(loc);
               cache.delete(loc);
@@ -7047,7 +7078,7 @@ function eventFields({
                   "pbtn del",
                 );
             },
-            !!polymorph[t] || Array.isArray(o) || t.startsWith("MOD.NameToId"),
+            !!polymorph[t] || Array.isArray(o) || t.startsWith("MOD.NameToId") || (buff && k === "DialogData"),
           );
           return;
         }
@@ -7056,10 +7087,14 @@ function eventFields({
           const a = Object.entries(bank[table])
             .map(([id, l]) => [Number(id), l + " · " + id])
             .filter((z) => Number.isFinite(z[0]) && z[0] !== 0);
-          const choices = [[0, "未指定"], ...a],
+          const refresh = (owner === "GamePlayEvent.Drop.AddItemOption" && k === "Id") ||
+            (buff && (k === "ExecutionSkillId" || k === "BeforeExecutionSkillId"));
+          const zero = k === "ExecutionSkillId" ? "直接伤害" :
+            buff && (k === "ControlledBuffId" || k === "CandidateBuffId") ? "当前状态" : "未指定";
+          const choices = [[0, zero], ...a],
             row = select(p, name, k, v ?? 0, choices, (q) => {
               o[k] = q;
-              if (owner === "GamePlayEvent.Drop.AddItemOption" && k === "Id") update();
+              if (refresh) update();
             });
           if (a.length > 45) {
             const sel = row.querySelector("select"),
@@ -7072,14 +7107,14 @@ function eventFields({
             input.oninput = () => {
               let term = input.value.trim().toLowerCase();
               const matches = choices.filter(
-                (z) => z[1].toLowerCase().includes(term) || z[0] === (o[k] ?? 0),
+                (z) => z[1].toLowerCase().includes(term) || z[0] === (o[k] ?? v ?? 0),
               );
               sel.replaceChildren(
-                ...matches.map((z) => new Option(z[1], z[0], false, z[0] === (o[k] ?? 0))),
+                ...matches.map((z) => new Option(z[1], z[0], false, z[0] === (o[k] ?? v ?? 0))),
               );
               sel.onchange = () => {
                 o[k] = Number(sel.value);
-                if (owner === "GamePlayEvent.Drop.AddItemOption" && k === "Id") update();
+                if (refresh) update();
               };
             };
           }
@@ -7118,12 +7153,31 @@ function eventFields({
       }
 
       function render(p, o, t, path, parent, key) {
-        const defs = fields[t] || [];
+        let defs = fields[t] || [];
+        if (x.id === "MOD.Buff_RoleAttrTransferOption") {
+          if (t === "MOD.ChangeAttrData")
+            defs = defs.filter((f) => ["RoleAttrs", "RoleExAttrs", "RoleSkills"].includes(f.k));
+          if (t.startsWith("RoleParamVariableData<"))
+            defs = defs.filter((f) => f.k === "Type" || f.k === "Value").map((f) =>
+              f.k === "Value" ? { ...f, l: "转移数量", h: "填写要从转出方交给接收方的数量。正数和负数的效果相同。" } : f);
+        }
+        if (buff && t === "GamePlayEvent.TimeLine.DialogBoxData") {
+          const labels = {
+            Localization_DesKey: "台词", Override_Localization_Name: "这句台词显示的名字",
+            Time: "停留时间（秒）", Expression: "头像表情", HeadIconStr: "表情关键词",
+            OverrideSpeaker: "指定配音人",
+          };
+          const order = Object.keys(labels);
+          defs = [
+            ...order.map((k) => ({ ...defs.find((f) => f.k === k), l: labels[k] })),
+            ...defs.filter((f) => !order.includes(f.k)),
+          ];
+        }
         let output = 0;
         const targetType =
-          x.add && parent && key.endsWith("TargetAddData") ? buffTargetType(parent, key) : undefined;
+          buff && parent && key.endsWith("TargetAddData") ? buffTargetType(parent, key) : undefined;
         let hidden;
-        if (x.add) {
+        if (buff) {
           hidden = buffModeFields(t, o, (label, field, value, choices, change) => {
             output++;
             const row = select(p, label, field, value, choices, (v) => {
@@ -7171,7 +7225,7 @@ function eventFields({
         }
         for (const f of defs) {
           const k = f.k;
-          if (x.add && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
             {
@@ -9043,7 +9097,8 @@ function mountEventCard(host, options) {
           commitEdit(() => buffInsert(slot, value), path);
         };
         if (cmd === "buffGroup") return append([]);
-        return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only);
+        return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
+          n.kind === "root", event.node.raw.EBuffTrigger);
       }
       case "jump": {
         const t = sel.raw[arg];

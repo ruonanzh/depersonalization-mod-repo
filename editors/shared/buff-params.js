@@ -158,6 +158,47 @@ function buffFieldVisible(t, k, o, targetType) {
   if (k.endsWith("TargetAddData"))
     return buffTargetFields({ TargetType: buffTargetType(o, k) }).length > 0;
   switch (t) {
+    case "MOD.EquipmentRuleData": {
+      const parameters = {
+        2: ["Amount"],
+        3: ["BuffIds", "FeedbackItemId"],
+        6: ["Key", "Amount", "Health", "FeedbackItemId"],
+        7: ["Health", "BuffId", "Layers", "FeedbackItemId"],
+        9: [],
+        20: ["Skills", "BattleSkillIds", "ReplacementSkill"],
+      };
+      return k === "Kind" || !!parameters[o.Kind]?.includes(k);
+    }
+    case "MOD.Buff_RoleAttrTransferOption":
+      return k !== "RoundCounterKey" || !!o.OncePerRound;
+    case "MOD.Buff_StableRoleAnimationOption":
+      return !["HolderBuffId", "HostageBuffId"].includes(k) || !!o.RequireValidGrabRelation;
+    case "MOD.Buff_CensureJudgmentSettlementOption":
+    case "MOD.Buff_WarApostleRoundEndOption":
+      if (k === "Damage" || k === "ExecutionEffect") return !(o.ExecutionSkillId > 0);
+      if (k === "AwaitingExecutionBuffId") return o.ExecutionSkillId > 0;
+      if (k === "BeforeExecutionSkillTrigger") return o.BeforeExecutionSkillId > 0;
+      break;
+    case "AudioClipData":
+      return ["AudioReference", "Volume", "FadeTime", "RepeatCount"].includes(k);
+    case "GamePlayEvent.TimeLine.DialogBoxData":
+      return k !== "Target_Role" && k !== "IsCloseHead";
+    case "MOD.Buff_FlashLightEffectOption":
+      if (k === "TargetValue" || k === "RewardDiceCount") return !o.TriggerRemoveEffect;
+      break;
+    case "MOD.Buff_WildMaskEffectOption":
+      if (k === "AddSkillValue") return !o.IsRemove;
+      break;
+    case "MOD.Buff_OralLiquidEffectOption":
+      if (k === "Luck") return !o.IsLoad;
+      break;
+    case "MOD.EquipFreedomData":
+      if (k === "EquipTypes" || k === "ItemId") return !!o.IsOpen;
+      break;
+    case "MOD.Buff_RedRiteActionEvidenceObserverOption":
+      if (k === "ExemptActionSkillId" || k === "ActionEndExemptionBuffId")
+        return !!o.AddShelterOnActionEnd;
+      break;
     case "BattleSkillEvent.BattleItemFilter+SelfItemFilterData":
       return (
         k === "FilterType" ||

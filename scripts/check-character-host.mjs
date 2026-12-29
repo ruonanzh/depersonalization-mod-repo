@@ -1749,6 +1749,16 @@ try {
         .locator("select")
         .first()
         .selectOption("906001");
+      await addNative("Effect", "播放演出序列");
+      const form = card.locator("#pop[open]");
+      await form.locator("summary").filter({ hasText: "演出内容" }).first().click();
+      await form.locator('[data-key="clip"] button').click();
+      const action = form.getByLabel("人物动作", { exact: true });
+      assert.ok(await action.evaluate((a) =>
+        Array.from(a.list.options).some((o) => o.value === "walk" && o.label === "行走")));
+      await action.fill("walk");
+      await form.getByLabel("开始时间（秒）").fill("0.25");
+      await form.locator('[data-act="accept"]').click();
     }
     const choose = async (key, value) =>
       fieldAt(key).locator("select").first().selectOption(value);
@@ -1894,6 +1904,9 @@ try {
     if (id === "buff") {
       assert.deepEqual(saved.Events[0].Funcs[0].ItemIds, [906001]);
       assert.equal(saved.Events[0].Checks[0].Value, 1);
+      const clip = saved.Events[0].Funcs[1].EffectShow.EffectShows[0];
+      assert.equal(clip.SpriteAnimName, "walk");
+      assert.equal(clip.DelayTime, 0.25);
     }
     if (id === "magic")
       assert.equal(saved.EffectShow.EffectShows[0].DelayTime, 0.25);

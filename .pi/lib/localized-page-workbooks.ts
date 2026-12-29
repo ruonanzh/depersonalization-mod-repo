@@ -8,6 +8,7 @@ import { configDir } from "./native-project";
 import { profileLocalizationWorkbook } from "./profile-localization-workbook";
 
 type Translation = Map<string, string>;
+export const eventTextWorkbook = `${configDir}/GameModules/Localization_EventText.xlsx`;
 
 export function profileTextKey(kind: string, id: string, property: string, text: string, originalKey: string) {
   const hash = text ? inputTextKey(text) : "";
@@ -37,12 +38,12 @@ export async function localizationDestination(root: string, paths: Set<string>, 
 export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "npc" | "partner" | "text-room" | "quest" | "module" | "career" | "item" | "trait" | "buff" | "magic" | "catalog-text" | "event-text") {
   const suffix = kind.replaceAll("-", "_");
   const code = suffix.toUpperCase();
-  const prefix = `dp_${suffix}_`;
   const additions = new Map<string, Map<string, Translation>>();
   let translations: Awaited<ReturnType<typeof loadLocalizationIndex>> | undefined;
 
   async function add(workbook: string, field: string, before: string, after: string, originalKey: unknown, explicitKey?: string) {
     if (!after) return "";
+    const prefix = workbook === eventTextWorkbook ? "dp_event_text_" : `dp_${suffix}_`;
     const key = explicitKey ?? prefix + createHash("sha256").update(JSON.stringify([field, after])).digest("hex").slice(0, 32);
     translations ??= await loadLocalizationIndex(root, configDir, paths);
     const oldKey = typeof originalKey === "string" && originalKey || inputTextKey(before);

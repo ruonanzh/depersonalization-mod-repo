@@ -1,5 +1,7 @@
 import { es3ReadMode, parseEs3, quoteEs3String } from "./es3.ts";
 import { int32 } from "./character-battle-fields.ts";
+import { buffEventTextSlots } from "./buff-event-text.ts";
+
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 export function sheetTextChanges(kind, before, after, rules) {
@@ -38,13 +40,19 @@ export function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (rules) {
+  const buff = kind === "buff";
+  if (rules || buff) {
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
+        if (buff && x.__type)
+          buffEventTextSlots(x, path, (p, v) => {
+            if (v) slots.set(p, v);
+          });
         if (
+          rules &&
           Object.hasOwn(x, "InputText") &&
           rules.field(path + ".InputText")?.control
         ) {
@@ -57,18 +65,29 @@ export function sheetTextChanges(kind, before, after, rules) {
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
           );
       }
-      walk(root, "");
+      if (buff) walk(root?.Events, "Data.value.Events");
+      else walk(root, "");
       return slots;
     }
     const old = collect(before),
       byKey = new Map(
         [...old.values()].filter((s) => s.TarKey).map((s) => [s.TarKey, s]),
       );
+    // Match moved, unkeyed lines once each. Several effects can say the same thing.
+    const unbound = new Map();
+    if (buff)
+      for (const { TarKey, InputText } of old.values())
+        if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
+      if (!x.TarKey && unbound.get(x.InputText)) {
+        unbound.set(x.InputText, unbound.get(x.InputText) - 1);
+        continue;
+      }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
-      slot(path, prev, x);
+      // An inserted event can take the former position of a translated event.
+      slot(path, buff && !x.TarKey && prev?.TarKey ? undefined : prev, x);
     }
-    return changes;
+    if (!buff) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [

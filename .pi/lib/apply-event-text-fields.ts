@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
-import { localizedPageWorkbooks } from "./localized-page-workbooks";
+import { eventTextWorkbook, localizedPageWorkbooks } from "./localized-page-workbooks";
+import { buffEventTextSlots } from "./buff-event-text";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { generatedDialogues, rewriteGeneratedDialogue, type GeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
@@ -14,7 +15,6 @@ type Generated = GeneratedDialogue & { option: Row };
 type EventTextField = { field: string; location: string; text: string; slot: Row; sourceLine?: number; generated?: Generated };
 type TextSource = { kind: "module" } | { kind: "room" } | { kind: "game"; table: keyof typeof gameRoots };
 
-const workbook = `${configDir}/GameModules/Localization_EventText.xlsx`;
 const modules = /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/u;
 const game = /^Game\/(Item|Magic|Buff|BattleSkill|MonsterBattleSkill)\/([^/]+)\.txt$/u;
 const locationPattern = /^[A-Za-z_][A-Za-z_0-9]*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|-?\d+)|\[\d+\])*$/u;
@@ -219,21 +219,8 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
         slots(row, path, "ShopSelects[].Localization_Description");
         slots(row, path, "ShopSelects[].Localization_OptionTip");
         break;
-      case "MOD.Buff_ShowConfirmPopup":
-        slots(row, path, "ContentLoc");
-        if (row.ShowConfirmButtons === true) for (const key of ["ConfirmLoc", "CancelLoc"]) slots(row, path, key);
-        break;
-      case "MOD.Buff_ShowHUDTextOption":
-        slots(row, path, "LocData");
-        break;
-      case "MOD.PlayHudData": {
-        const hud = object(row.HudOption);
-        if (hud && !type(hud)) slots(hud, `${path}.HudOption`, hud.UseRandomPool === true ? "RandomPool[]" : "LocData");
-        break;
-      }
-      case "BattleSkillEvent.ShowHUDTextOption":
-        slots(row, path, row.UseRandomPool === true ? "RandomPool[]" : "LocData");
-        break;
+      default:
+        buffEventTextSlots(row, path, add);
     }
   });
   return fields;
@@ -290,7 +277,7 @@ export async function planEventTextFields(parent: string, paths: Set<string>, ch
       }
       const span = document.ranges.get(field.slot);
       if (!span) throw new Error(`TEXT_ROOM_FIELD_NOT_FOUND: ${change.field}.`);
-      const key = await localization.add(workbook, change.field, field.text, change.newValue, field.slot.TarKey);
+      const key = await localization.add(eventTextWorkbook, change.field, field.text, change.newValue, field.slot.TarKey);
       const next = document.revise(field.slot, { InputText: change.newValue, TarKey: key });
       patches.push({ start: span[0], end: span[1], value: document.encode(next) });
     }

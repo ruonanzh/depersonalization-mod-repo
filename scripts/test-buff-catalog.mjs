@@ -24,6 +24,19 @@ test("Buff fields use their owning type, including nested lists", () => {
   assert.ok(!types.find((x) => x.id === "MOD.Buff_HitTypeCheck").add);
 });
 
+test("Existing special effects expose the fields the game reads", () => {
+  const { types, structs } = read("buff-catalog.json");
+  const fields = (key) => structs["MOD.Buff_" + key];
+  assert.ok(types.find((x) => x.id === "MOD.Buff_HitTypeCheck").edit);
+  assert.deepEqual(fields("ExchangeOption").map((f) => f.k), ["ItemId"]);
+  const cleanup = fields("HostageRemoveBreakFreeSkillOption")[0];
+  assert.equal(cleanup.ref, "Buff");
+  assert.equal(cleanup.def, 1016); // 1015.txt omits the default.
+  const skills = fields("TheKingInYellowSkillOption");
+  assert.deepEqual(skills.map((f) => f.ref), ["BattleSkill", "BattleSkill"]);
+  assert.ok(!skills.some((f) => f.k === "FailTargetOpt")); // Already in the event tree.
+});
+
 test("Every selectable Buff parameter has a control in the combined catalogs", () => {
   const base = read("event-catalog.json"), buff = read("buff-catalog.json");
   // These three lists come from the Buff sheet when the editor is built.
@@ -36,7 +49,7 @@ test("Every selectable Buff parameter has a control in the combined catalogs", (
       known.add(key);
   }
   for (const item of buff.types) {
-    if (item.add) assert.ok(buff.structs[item.id], item.id);
+    if (item.add || item.edit) assert.ok(buff.structs[item.id], item.id);
   }
   for (const [id, fields] of Object.entries(buff.structs)) {
     for (const { k, t } of fields)

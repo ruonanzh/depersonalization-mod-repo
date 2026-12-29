@@ -5,6 +5,7 @@ import { localizationFolders } from "./ending-localization";
 import { applyWrites, type Write } from "./copy-room";
 import { configDir, PROJECT_NAME, projectTree } from "./native-project";
 import {
+  eventTextWorkbook,
   localizedPageWorkbooks,
   profileTextKey,
 } from "./localized-page-workbooks";
@@ -58,9 +59,10 @@ export async function saveDocument(
       /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(text)
     )
       throw Error("INVALID_TRANSLATION_TEXT");
+    const event = bookKind === "buff" && field.startsWith("Data.value.Events[");
     const key = await books.add(
-      workbook,
-      fieldName(field),
+      event ? eventTextWorkbook : workbook,
+      event ? "eventtext/" + path.slice(configDir.length + 1) + "/" + field : fieldName(field),
       old?.InputText ?? "",
       text,
       originalKey,

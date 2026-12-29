@@ -943,7 +943,8 @@ function mountEventCard(host, options) {
           commitEdit(() => buffInsert(slot, value), path);
         };
         if (cmd === "buffGroup") return append([]);
-        return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only);
+        return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
+          n.kind === "root", event.node.raw.EBuffTrigger);
       }
       case "jump": {
         const t = sel.raw[arg];

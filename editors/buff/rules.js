@@ -285,6 +285,8 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+
+
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
@@ -323,13 +325,19 @@ function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  if (rules) {
+  const buff = kind === "buff";
+  if (rules || buff) {
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
+        if (buff && x.__type)
+          buffEventTextSlots(x, path, (p, v) => {
+            if (v) slots.set(p, v);
+          });
         if (
+          rules &&
           Object.hasOwn(x, "InputText") &&
           rules.field(path + ".InputText")?.control
         ) {
@@ -342,18 +350,29 @@ function sheetTextChanges(kind, before, after, rules) {
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
           );
       }
-      walk(root, "");
+      if (buff) walk(root?.Events, "Data.value.Events");
+      else walk(root, "");
       return slots;
     }
     const old = collect(before),
       byKey = new Map(
         [...old.values()].filter((s) => s.TarKey).map((s) => [s.TarKey, s]),
       );
+    // Match moved, unkeyed lines once each. Several effects can say the same thing.
+    const unbound = new Map();
+    if (buff)
+      for (const { TarKey, InputText } of old.values())
+        if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
+      if (!x.TarKey && unbound.get(x.InputText)) {
+        unbound.set(x.InputText, unbound.get(x.InputText) - 1);
+        continue;
+      }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
-      slot(path, prev, x);
+      // An inserted event can take the former position of a translated event.
+      slot(path, buff && !x.TarKey && prev?.TarKey ? undefined : prev, x);
     }
-    return changes;
+    if (!buff) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -616,6 +635,45 @@ function openSheet(source, identify, checkChanges, project) {
       return encode(data);
     },
   };
+}
+
+// The Editor and event text command use the same native text slots.
+function buffEventTextSlots(
+  row                         ,
+  path        ,
+  add                                        ,
+) {
+  const type = typeof row.__type === "string" && row.__type.split(",")[0];
+  switch (type) {
+    case "MOD.Buff_ShowDialogOption": {
+      const data = row.DialogData                                       ;
+      for (const key of ["Localization_DesKey", "Override_Localization_Name"])
+        add(path + ".DialogData." + key, data?.[key]);
+      break;
+    }
+    case "MOD.Buff_ShowConfirmPopup":
+      add(path + ".ContentLoc", row.ContentLoc);
+      if (row.ShowConfirmButtons === true) {
+        add(path + ".ConfirmLoc", row.ConfirmLoc);
+        add(path + ".CancelLoc", row.CancelLoc);
+      }
+      break;
+    case "MOD.Buff_ShowHUDTextOption":
+      add(path + ".LocData", row.LocData);
+      break;
+    case "MOD.PlayHudData":
+    case "BattleSkillEvent.ShowHUDTextOption": {
+      const clip = type === "MOD.PlayHudData";
+      const hud = (clip ? row.HudOption : row)                                       ;
+      // A typed child is visited separately.
+      if (!hud || (clip && hud.__type)) break;
+      if (clip) path += ".HudOption";
+      if (hud.UseRandomPool !== true) add(path + ".LocData", hud.LocData);
+      else if (Array.isArray(hud.RandomPool))
+        hud.RandomPool.forEach((v, i) => add(path + ".RandomPool[" + i + "]", v));
+      break;
+    }
+  }
 }
 
 
@@ -3846,6 +3904,107 @@ function profileDefinition(id, rules = profileBook(id)) {
     },
   };
 }
+
+// Shared by the appearance editor and exploration room inspector.
+const roleActions = {
+  names: {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "通用移动",
+    attack: "近战攻击",
+    shoot: "远程射击",
+    magic: "施法",
+    throw: "投掷",
+    brawl: "徒手攻击",
+    death: "倒地",
+    sit: "坐下",
+    sleep: "睡眠",
+    coma: "昏迷",
+    battle_idle: "战斗待机",
+    sp_idle: "特殊待机",
+    sp_move: "特殊移动",
+    sp_sit: "特殊坐姿",
+    sp_death: "特殊倒地",
+    throw_0: "投掷变体 1",
+    throw_1: "投掷变体 2",
+    throw_2: "投掷变体 3",
+    sp_walk: "特殊行走",
+    sp_run: "特殊奔跑",
+    vertigo: "眩晕",
+    hit: "受击",
+    anim_0: "编号动作 0",
+    anim_1: "编号动作 1",
+    anim_2: "编号动作 2",
+    anim_3: "编号动作 3",
+    anim_4: "编号动作 4",
+    anim_5: "编号动作 5",
+    anim_6: "编号动作 6",
+    anim_7: "编号动作 7",
+    anim_8: "编号动作 8",
+    anim_9: "编号动作 9",
+    anim_10: "编号动作 10",
+    anim_11: "编号动作 11",
+    anim_12: "编号动作 12",
+    anim_13: "编号动作 13",
+  },
+  name(key) {
+    return Object.hasOwn(this.names, key) ? this.names[key] : key;
+  },
+  add(role, key, clip) {
+    (role.AnimationList ??= []).push({ ...clip, Key: key });
+    const groups = role.PointPosDatas || [];
+    if (!groups.some((g) => g.AnimKeys?.includes(key)))
+      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+  },
+  assign(role, key, target) {
+    const groups = (role.PointPosDatas ??= []);
+    const old = groups.find((g) => g.AnimKeys?.includes(key));
+    let group = groups[target];
+    if (target === "separate") {
+      group = structuredClone(
+        old || {
+          HeadPos: role.HeadPos,
+          CenterPos: role.CenterPos,
+          BasePos: role.BasePos,
+          Col_Center: role.ModelBoxColiderCenter,
+          Col_Size: role.ModelBoxColiderSize,
+          Shadow_Pos: role.ShadowPos,
+          Shadow_Size: role.ShadowSize,
+          ExtendPointActive: false,
+        },
+      );
+      group.AnimKeys = [];
+      groups.push(group);
+    }
+    if (old === group) return;
+    if (old) {
+      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
+      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    }
+    if (group) (group.AnimKeys ??= []).push(key);
+  },
+  select(npc, key) {
+    if (!key) {
+      npc.InitAnim = null;
+      return;
+    }
+    const init = (npc.InitAnim ??= {
+      AnimSpeed: 1,
+      IsLoop: false,
+      IsEndToDefault: false,
+      UseDefaultAnimInBattle: false,
+    });
+    init.SpriteAnimName = key;
+  },
+  mode(init) {
+    return init.IsLoop ? "repeat" : init.IsEndToDefault ? "return" : "inherit";
+  },
+  playback(init, mode) {
+    init.IsLoop = mode === "repeat";
+    init.IsEndToDefault = mode === "return";
+  },
+};
 
 
 

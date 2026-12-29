@@ -60,6 +60,35 @@ const { buffFieldVisible, buffReference, buffModeFields } = runInNewContext(
   { buffTargetFields },
 );
 
+test("Direct effects omit unused IDs, and new grab effects keep the game's defaults", () => {
+  const bank = { Item: {} };
+  const fields = eventFields({ bank, model: eventModel([], bank, []) });
+  const create = (name) => fields.fresh("MOD.Buff_" + name);
+  for (const name of ["ForgetBuff", "ComaBuff", "RandomSelectSkillAndTargetOption", "ForceDodgeOption"]) {
+    const effect = create(name);
+    assert.equal(effect?.__type?.split(",")[0], "MOD.Buff_" + name);
+    assert.ok(!("Id" in effect));
+  }
+  assert.equal(create("ClearGrabRelationOption").RestoreRolePosition, true);
+  assert.equal(create("GrabRelationCheck").RequireBidirectionalRelation, true);
+  assert.equal(create("OpposeResultLogOption").OpposeTarget, 29);
+});
+
+test("Special effects hide inactive fields without clearing their saved values", () => {
+  const cases = [
+    ["MOD.Buff_FlashLightEffectOption", "TriggerRemoveEffect", "RewardDiceCount"],
+    ["MOD.Buff_WildMaskEffectOption", "IsRemove", "AddSkillValue"],
+    ["MOD.Buff_OralLiquidEffectOption", "IsLoad", "Luck"],
+  ];
+  for (const [type, key, field] of cases) {
+    const row = { [key]: true, [field]: 7 };
+    assert.ok(!buffFieldVisible(type, field, row), field);
+    row[key] = false;
+    assert.ok(buffFieldVisible(type, field, row));
+    assert.equal(row[field], 7);
+  }
+});
+
 test("New Buff checks include both dice, with no quick options selected", () => {
   const bank = { Item: {} };
   const fields = eventFields({ bank, model: eventModel([], bank, []) });

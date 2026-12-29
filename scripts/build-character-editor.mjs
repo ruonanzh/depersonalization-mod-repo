@@ -52,6 +52,11 @@ const lib = (name) =>
     "utf8",
   ).replaceAll("\r\n", "\n");
 const studioTypes = {
+  buff: {
+    sound: { page: "Registry", label: "音效", resource: 2 },
+    roleFx: { page: "Registry", label: "人物特效", resource: 10001 },
+    closeup: { page: "Registry", label: "特写", resource: 1003 },
+  },
   room: { model: { page: "RoleModel", label: "人物外观" } },
   role_model: {
     footstep: { page: "Registry", label: "脚步声", resource: 2 },
@@ -108,6 +113,7 @@ for (const [id, snapshot] of [
     "es3.ts",
     "character-battle-fields.ts",
     "sheet-document.mjs",
+    ...(id === "buff" ? ["buff-event-text.ts"] : []),
     "sheet-fields.mjs",
     ...(profile
       ? [
@@ -125,7 +131,7 @@ for (const [id, snapshot] of [
             : []),
         ]
       : [id + "-document.mjs", id + "-fields.mjs"]),
-    ...(["role_model", "room"].includes(id) ? ["role-actions.mjs"] : []),
+    ...(["role_model", "room", "buff"].includes(id) ? ["role-actions.mjs"] : []),
     ...(id === "room" ? ["role-model.ts"] : []),
     "sheet-image.ts",
     "mod-index.ts",
@@ -284,6 +290,7 @@ for (const [id, snapshot] of [
               "Object.assign(eventCatalog.enums, buffCatalog.enums);",
               'for (const [key,src] of [["MOD.BaseBuffOption+EBuffOptionTargetType","buffActionTargetType"],["EBuffTriggerType","trigger"],["ERoleTag","buffRoleTag"]]) eventCatalog.enums[key]=Object.entries(sheetBook.enums[src]).map(([i,n])=>[+i,n]);',
               sharedSource("buff-params.js"),
+              sharedSource("buff-shows.js"),
             ]
           : []),
         "const eventStyle = " + JSON.stringify(sharedSource("events.css")) + ";",

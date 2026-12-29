@@ -19,6 +19,13 @@ const roomTriggerNames = {
   31: "阶段切换时",
 };
 
+function eventStepsField(row) {
+  return row.ConfigFuncs == null && row.Funcs ? "Funcs" : "ConfigFuncs";
+}
+function legacyDiceResults(row) {
+  return row.ConfigResultFuncs == null && row.ResultFuncs != null;
+}
+
 // Paths always address the original document. Reading a collapsed branch never writes defaults.
 function roomEventRows(component, path) {
   const rows = [];
@@ -53,7 +60,7 @@ function roomEventRows(component, path) {
       title: roomTriggerNames[r.Type] || "触发事件 " + (i + 1),
       r,
       check: r.ConfigChecks == null && r.Checks ? "Checks" : "ConfigChecks",
-      steps: r.ConfigFuncs == null && r.Funcs ? "Funcs" : "ConfigFuncs",
+      steps: eventStepsField(r),
     });
   }
   for (const [steps, title] of [
@@ -518,7 +525,7 @@ function eventModel(rows, bank, tasks) {
             v,
           );
           chk(b, v, "Checks");
-          list(b, v, "ConfigFuncs");
+          list(b, v, eventStepsField(v));
         });
         return;
       }
@@ -530,24 +537,30 @@ function eventModel(rows, bank, tasks) {
             .filter(Boolean)
             .join("，"),
         );
-        let sub = o.ConfigResultFuncs || {};
-        for (let [k, title] of [
-          ["SuccessOpts", "成功"],
-          ["FailOpts", "失败"],
-          ["GreatSuccessOpts", "大成功"],
-          ["GreatFailOpts", "大失败"],
+        // GameHelper.DictToReusltData reads only the first four EDiceResult values.
+        const legacy = legacyDiceResults(o);
+        const field = legacy ? "ResultFuncs" : "ConfigResultFuncs";
+        const sub = o[field] || {};
+        for (const [k, title, id] of [
+          ["SuccessOpts", "成功", "2"],
+          ["FailOpts", "失败", "4"],
+          ["GreatSuccessOpts", "大成功", "1"],
+          ["GreatFailOpts", "大失败", "3"],
           ["DiffSucOpts", "困难成功"],
-        ])
+        ]) {
+          const key = legacy ? id : k;
+          if (!key) continue;
           if (
             !o.DisableResultFuncs &&
-            (sub[k]?.length ||
+            (sub[key]?.length ||
               ["SuccessOpts", "FailOpts"].includes(k) ||
               (!o.IgnoreGreatResult && k !== "DiffSucOpts") ||
               (o.EnableDiffSuc && k === "DiffSucOpts"))
           ) {
-            let b = make(r, n, path + ".ConfigResultFuncs." + k, "branch", title, "", "检定结果");
-            seq(b, b.path, sub[k]);
+            let b = make(r, n, path + "." + field + "." + key, "branch", title, "", "检定结果");
+            seq(b, b.path, sub[key]);
           }
+        }
         return;
       }
       case "CheckOption": {
@@ -2087,7 +2100,7 @@ function eventFields({
           );
         }
         for (const f of defs) {
-          const k = f.k;
+          const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
@@ -2175,7 +2188,7 @@ function eventFields({
                   "AgainPseudorandomResultList",
                 ].includes(k)) ||
               (o.AgainSamePseudorandomResult && k === "AgainPseudorandomResultList") ||
-              (o.DisableResultFuncs && k === "ConfigResultFuncs")
+              (k === "ConfigResultFuncs" && (o.DisableResultFuncs || legacyDiceResults(o)))
             )
               continue;
           }
@@ -3154,6 +3167,13 @@ function mountStorySlot(host, { row, path, title, steps, single, check, edit, fo
   return host;
 }
 
+// A native condition in a sheet can open just the shared parameter dialog.
+function openEventParameters(spec, value, apply) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  mountEventCard(host, { rows: [], params: { spec, value, apply } });
+}
+
 function mountEventCard(host, options) {
   const { name, component, renderTrigger, renderIcon, focusPath, jump, back } = options;
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
@@ -3540,6 +3560,16 @@ function mountEventCard(host, options) {
       role: options.role,
       assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type,
     });
+    if (options.params) {
+      const { spec, value, apply } = options.params;
+      base.remove();
+      dialog.onclose = () => host.remove();
+      fields.editParams(spec, value, next => {
+        dialog.close();
+        if (writable) apply(next);
+      });
+      return;
+    }
     for (const n of nodes)
       if (n.fields)
         for (const el of n.fields) {

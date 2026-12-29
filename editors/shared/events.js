@@ -135,6 +135,13 @@ function mountStorySlot(host, { row, path, title, steps, single, check, edit, fo
   return host;
 }
 
+// A native condition in a sheet can open just the shared parameter dialog.
+function openEventParameters(spec, value, apply) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  mountEventCard(host, { rows: [], params: { spec, value, apply } });
+}
+
 function mountEventCard(host, options) {
   const { name, component, renderTrigger, renderIcon, focusPath, jump, back } = options;
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
@@ -521,6 +528,16 @@ function mountEventCard(host, options) {
       role: options.role,
       assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type,
     });
+    if (options.params) {
+      const { spec, value, apply } = options.params;
+      base.remove();
+      dialog.onclose = () => host.remove();
+      fields.editParams(spec, value, next => {
+        dialog.close();
+        if (writable) apply(next);
+      });
+      return;
+    }
     for (const n of nodes)
       if (n.fields)
         for (const el of n.fields) {

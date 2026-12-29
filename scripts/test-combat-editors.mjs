@@ -27,6 +27,57 @@ const make = (id, path, key) =>
     owner: {},
     character: { __type: "X,Project.Scripts.Runtime" },
   });
+test("native attribute changes use the same lists and extra dice in careers, traits and statuses", () => {
+  for (const [id, path] of [
+    ["career", "FocusSkillEffectData1.BaseOpts[].SuccessOpts[].Datas"],
+    ["trait", "CreateEvent.Inherent[].Datas"],
+    ["trait", "CreateEvent.Triggers[].Options[].SuccessOpts[].FailOpts[].Datas"],
+    ["buff", "Arrts"],
+  ]) {
+    const b = profileBook(id);
+    for (const key of ["RoleAttr", "RoleExAttr", "RoleSkill", "RoleSystemAttr"]) {
+      const list = path + "[]." + key + "s";
+      assert.equal(b.field(list)?.control, "list", list);
+      assert.equal(make(id, list)?.Type, 0);
+      assert.equal(b.field(list + "[].Value").control, "text");
+    }
+    assert.equal(make(id, path + "[].ExDiceDatas").HeroAttribute.Value, 0);
+    const data = { RoleAttr: { Type: 0 }, RoleAttrs: [{ Type: 6, Value: "-15" }] };
+    assert.deepEqual(b.childKeys(path + "[]", data), ["RoleAttrs"]);
+    data.RoleAttr.Type = 1;
+    assert.ok(b.childKeys(path + "[]", data).includes("RoleAttr"));
+  }
+});
+test("trait branches preserve their own targets and nested results", () => {
+  const b = profileBook("trait");
+  const path = "CreateEvent.Inherent";
+  const branch = make("trait", path, "MOD.TraitEvent.CheckOption");
+  assert.deepEqual(branch.SuccessOpts, []);
+  assert.deepEqual(branch.FailOpts, []);
+  assert.equal(branch.AnyReach, false);
+  assert.equal(make("trait", path + "[].SuccessOpts", "MOD.TraitEvent.ChangeRoleValueDataOption").TargetType, 1);
+  assert.equal(make("career", "FocusSkillEffectData1.BaseOpts", "MOD.Career_RoleAttrChange").TargetType, 0);
+  assert.equal(b.field(path + "[].FailOpts[].SuccessOpts[].TargetType").control, "enum");
+  assert.equal(b.field(path + "[].FailOpts[].AnyReach").control, "toggle");
+  const p = path + "[].FailOpts[]";
+  delete branch.CheckSkill;
+  assert.ok(b.childKeys(p, branch).includes("CheckSkill"));
+  assert.equal(b.field(p + ".CheckSkill").variant, "MOD.TraitEvent.CheckOption");
+  assert.equal(b.field(p + ".IsRemove").variant, "MOD.TraitEvent.ChangeRoleValueDataOption");
+  assert.equal(Object.hasOwn(branch, "CheckSkill"), false);
+});
+
+test("trait 537 counts active kinds on the owner and cannot target allies", () => {
+  const b = profileBook("trait"), path = "CreateEvent.Inherent[]";
+  const special = { __type: "MOD.TraitEvent.ChangeRoleValueDataOption,Assembly-CSharp",
+    TargetType: 1, UseCrazyTraitCount: true, LimitMinimum: true, MinimumValue: 1,
+    Datas: [{ RoleSystemAttrs: [{ Type: 8, Value: "-3" }] }] };
+  assert.ok(!b.childKeys(path, special).includes("TargetType"));
+  assert.match(b.field(path + ".UseCrazyTraitCount").help, /自身.*系统属性/);
+  assert.ok(b.childKeys(path, { ...special, UseCrazyTraitCount: false }).includes("TargetType"));
+  assert.equal(special.TargetType, 1);
+});
+
 test("only offer types accepted by each condition and action list", () => {
   for (const [id, path, kind] of [
     ["buff", "Events[].Checks", "MOD.Buff_SelfBuffCheck"],

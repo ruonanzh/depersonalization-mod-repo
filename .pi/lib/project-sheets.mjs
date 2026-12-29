@@ -47,6 +47,7 @@ function roomView(root, v) {
     view = sheetView(v, Object.keys(v)),
     nodes = [];
   const transforms = new Map(), events = roomEventReader();
+  const transferNodes = [];
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
       visit(row, p);
@@ -88,6 +89,12 @@ function roomView(root, v) {
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
       if (transforms.has(row)) node.Position = transforms.get(row);
+      if (gameTypeName(row.__type) === "MOD_Data_TransferMapNode")
+        transferNodes.push({
+          NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
+          EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
+          Pos: node.Position, NodeReference: row.NodeReference,
+        });
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
         node.EnterRoomOpt = {
@@ -122,6 +129,12 @@ function roomView(root, v) {
     }),
   );
   view.Nodes = nodes;
+  // MOD_Data_Room saves this projection in ModuleForm. It isn't another form.
+  if (type === "TransferMapConfig")
+    Object.defineProperty(view, "transferMap", { value: {
+      MapDataKey: v.RoomKey, Name: v.Localization_RoomName,
+      ParentMapKey: v.ParentKey, IsRoot: v.IsRoot, NodeList: transferNodes,
+    } });
   view.EventLines = events.remaining(fields);
   view.Lines = [...fields.values()]
     .filter(

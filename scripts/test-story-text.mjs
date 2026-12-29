@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.mjs";
 import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
 
 const hooks = registerHooks({
@@ -43,6 +44,72 @@ async function save(t, file, previous, content) {
     rows: async name => (await readEndingWorkbook(join(books, "Localization_" + name + ".xlsx"))).slice(1),
   };
 }
+
+test("transfer room edits update only the matching map, node and changed fields in the module", async t => {
+  const modRoot = await mkdtemp(join(tmpdir(), "transfer-map-"));
+  t.after(() => rm(modRoot, { recursive: true, force: true }));
+  const dir = join(modRoot, "Project_Depersonal/Assets/Resources/Config/GameModules/Test");
+  await mkdir(join(dir, "Room"), { recursive: true });
+  const moduleFile = join(dir, "ModuleForm.txt"), filePath = join(dir, "Room/MAP.txt");
+  const destination = { RoomKey: "旧房间", Target_Node: { TargetNodeKey: "路口" } };
+  const hint = { Checks: [{ __type: "RecordCheck,Assembly-CSharp", State: 1 }], Des: text("旧提示") };
+  const registry = form();
+  const registered = { NodeKey: "镇医院3", Name: text("原登记名"), Pos: { x: 2, y: 3, z: 0 },
+    EnterRoomOpt: { ...destination, RoleDir: 3 }, ExtraDesList: [hint, { Checks: [], Des: text("单独登记") }] };
+  registry.Module.value.TransferMap = { List: [
+    { MapDataKey: "别的地图", NodeList: [registered] },
+    { MapDataKey: "适用性地图", IsRoot: false, ParentMapKey: "旧地图", NodeList: [{ NodeKey: "其他" }, registered] },
+  ] };
+  const room = { Room: { value: { __type: "TransferMapConfig,Assembly-CSharp", RoomKey: "适用性地图",
+    IsRoot: false, ParentKey: "旧地图" } },
+    Design: { value: { components: [
+      { __type: "Transform", localPosition: { x: 2, y: 2, z: 0 } },
+      { __type: "MOD_Data_TransferMapNode,Assembly-CSharp", Key: "镇医院3", NodeName: text("镇医院"),
+        EnterRoomOpt: { ...destination, RoleDir: 0 }, ExtraDesList: [structuredClone(hint), { Checks: [], Des: text("其他") }] },
+    ] } } };
+  const [transform, node] = room.Design.value.components;
+  node.ExtraDesList[0].Checks[0].PlayerRecordKey = null;
+  const previous = JSON.stringify(room);
+  await writeFile(moduleFile, JSON.stringify(registry));
+  await writeFile(filePath, previous);
+  node.ExtraDesList[0].Checks[0].State = 0;
+  node.EnterRoomOpt.RoomKey = "新房间";
+  transform.localPosition.x = 8;
+  const saved = await saveDocument({ modRoot, filePath, previous, content: JSON.stringify(room) });
+  const maps = () => readFile(moduleFile, "utf8").then(s => JSON.parse(s).Module.value.TransferMap.List);
+  const [other, current] = await maps();
+  assert.equal(current.NodeList[1].ExtraDesList[0].Checks[0].State, 0);
+  assert.equal(current.NodeList[1].ExtraDesList[1].Des.InputText, "单独登记");
+  assert.deepEqual(current.NodeList[1].Pos, { x: 8, y: 3, z: 0 });
+  assert.deepEqual(current.NodeList[1].EnterRoomOpt, { ...destination, RoomKey: "新房间", RoleDir: 3 });
+  assert.equal(current.NodeList[1].Name.InputText, "原登记名");
+  assert.equal(other.NodeList[0].ExtraDesList[0].Checks[0].State, 1);
+  assert.deepEqual(current.NodeList[0], { NodeKey: "其他" });
+  node.ExtraDesList[0].Des.InputText = "医院已开门";
+  const translated = await saveDocument({ modRoot, filePath, previous: saved, content: JSON.stringify(room) });
+  const updated = JSON.parse(translated).Design.value.components[1].ExtraDesList[0].Des;
+  assert.ok(updated.TarKey);
+  assert.deepEqual((await maps())[1].NodeList[1].ExtraDesList[0].Des, updated);
+  const liveRoom = JSON.parse(translated);
+  const checks = liveRoom.Design.value.components[1].ExtraDesList[0].Checks;
+  checks.push({ __type: "TaskChainCheck,Assembly-CSharp", NodeKey: "到达" });
+  const added = await saveDocument({ modRoot, filePath, previous: translated, content: JSON.stringify(liveRoom) });
+  const expected = [{ __type: "RecordCheck,Assembly-CSharp", State: 0 }];
+  assert.deepEqual((await maps())[1].NodeList[1].ExtraDesList[0].Checks, [...expected, checks[1]]);
+  checks.pop();
+  liveRoom.Room.value.IsRoot = true;
+  liveRoom.Room.value.ParentKey = "";
+  liveRoom.Design.value.components.push({ __type: "MOD_Data_TransferMapNode,Assembly-CSharp", Key: "未登记" });
+  await saveDocument({ modRoot, filePath, previous: added, content: JSON.stringify(liveRoom) });
+  const [, root] = await maps();
+  assert.deepEqual(root.NodeList[1].ExtraDesList[0].Checks, expected);
+  assert.equal(root.IsRoot, true);
+  assert.equal(root.ParentMapKey, "");
+  assert.equal(root.NodeList.length, 2);
+  const rules = projectDefinition("room");
+  assert.equal(rules.open(previous).encode(), previous);
+  assert.match(profileBook("room").field("Nodes").help, /同步.*模组总览/);
+});
 
 test("Both native enemy skill types expose their HUD lines", () => {
   for (const name of ["MOD.MonsterBattleSkillTableData", "MOD.BattleSkillTableData"]) {

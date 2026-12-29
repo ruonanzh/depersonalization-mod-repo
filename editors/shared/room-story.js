@@ -54,8 +54,6 @@ function roomExtraRows(c, path) {
   }
   if (Array.isArray(c.AlertChecks))
     row("", c, "触发警戒的条件", undefined, "AlertChecks");
-  for (const [i, item] of (c.InsertOpt?.CheckOptions ?? []).entries())
-    row(".InsertOpt.CheckOptions[" + i + "]", item, "拦截通行的分支 " + (i + 1), "Options", "Checks");
   const fight = c.OverrideFight;
   if (fight) {
     for (const [steps, name] of [

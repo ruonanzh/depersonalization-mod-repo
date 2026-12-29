@@ -1276,7 +1276,7 @@ function eventFields({
           );
         }
         for (const f of defs) {
-          const k = f.k;
+          const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
@@ -1364,7 +1364,7 @@ function eventFields({
                   "AgainPseudorandomResultList",
                 ].includes(k)) ||
               (o.AgainSamePseudorandomResult && k === "AgainPseudorandomResultList") ||
-              (o.DisableResultFuncs && k === "ConfigResultFuncs")
+              (k === "ConfigResultFuncs" && (o.DisableResultFuncs || legacyDiceResults(o)))
             )
               continue;
           }

@@ -1,4 +1,5 @@
 import { newGameType } from "./editor-types.ts";
+import { emptyCheckSelection } from "./check-select.ts";
 
 // Each family is a distinct ES3 base class. Never copy an action between families.
 const targetData = {
@@ -157,9 +158,8 @@ export function attributeChanges(
   ]) {
     const key = p + "[]." + k;
     block(key, n, "设置" + n + "的变化。");
-    if (buff)
-      list(key + "s", n + "列表", "每行调整一项" + n + "。", "", variable);
-    for (const path of buff ? [key, key + "s[]"] : [key]) {
+    list(key + "s", n + "列表", "每行调整一项" + n + "。", "", variable);
+    for (const path of [key, key + "s[]"]) {
       choice(
         path + ".Type",
         n + "名称",
@@ -187,7 +187,7 @@ export function attributeChanges(
       ).optional = buff;
     }
   }
-  if (buff) {
+  {
     const at = p + "[].ExDiceData";
     block(at, "额外骰", "分别设置技能和属性的额外骰。");
     list(at + "s", "额外骰列表", "分别设置技能和属性的额外骰。", "", diceRow);
@@ -218,6 +218,15 @@ export function attributeChanges(
   }
   return group;
 }
+// These native checks share the three selectors, but belong to distinct lists.
+const filterDefaults = {
+  FilterType: 1,
+  RoleFilter: { RoleFilter: [] },
+  SelfItemFilter: { ItemFilter: [] },
+  SelfTraitFilter: { TraitFilter: [] },
+  CompareType: 4,
+  CompareValue: 1,
+};
 const actionTemplates = {
   buffCheck: [
     ["MOD.Buff_BattleRoundCheck", "比较战斗回合", { CompareType: 2, Value: 1 }],
@@ -351,6 +360,7 @@ const actionTemplates = {
         Id: null,
       },
     ],
+    ["MOD.Career_FilterCheck", "筛选并比较数量", { ...filterDefaults, Id: null }],
   ],
   careerAction: [
     [
@@ -399,6 +409,11 @@ const actionTemplates = {
   ],
   traitAction: [
     ["MOD.TraitEvent.ActiveBuffOption", "激活状态", { BuffId: 0 }],
+    [
+      "MOD.TraitEvent.CheckOption",
+      "按条件分支",
+      { Checks: [], AnyReach: false, CheckSkill: 0, SuccessOpts: [], FailOpts: [] },
+    ],
     [
       "MOD.TraitEvent.ChangeRoleValueDataOption",
       "调整人物属性",
@@ -456,6 +471,22 @@ const actionTemplates = {
       },
     ],
     ["Initiative_ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
+    [
+      "CheckSelectInitiativeOption",
+      "选择技能检定",
+      {
+        Data: emptyCheckSelection(),
+        TargetChecks: [],
+        EnableSelectRole: false,
+        IsCanBack: true,
+        IsOnlyHero: true,
+        ResultData: {
+          IgnoreGreatResult: false,
+          GreatSuccessOpts: [], DiffSuccessOpts: [], SuccessOpts: [],
+          FailOpts: [], GreatFailOpts: [],
+        },
+      },
+    ],
   ],
   battleCheck: [
     [
@@ -464,6 +495,7 @@ const actionTemplates = {
       { Id: 0, IsExit: true, IsTarget: false },
     ],
     ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
+    ["BattleSkillEvent.FilterCheck", "筛选并比较数量", filterDefaults],
   ],
   battleAction: [
     [
@@ -555,6 +587,18 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     check = family.endsWith("Check"),
     root = p + "[].";
   const entry = typedEntries(list, p, n, templates, check);
+  if (family === "traitAction") {
+    typedEntries(list, root + "Checks", "分支条件", [
+      ["MOD.TraitEvent.Trait_FilterCheck", "筛选并比较数量", filterDefaults],
+    ], true).variant = "MOD.TraitEvent.CheckOption";
+    add(root + "AnyReach", "满足任意条件", "开启后满足一项就能通过。关闭时要满足全部条件。", "toggle");
+    const skill = choice(root + "CheckSkill", "追加技能检定", "满足条件后，还要通过这项检定。选择“无”可直接通过。",
+      "traitCheckSkill", { 0: "无", ...explore });
+    skill.optional = true;
+    skill.variant = "MOD.TraitEvent.CheckOption";
+    typedEntries(list, root + "SuccessOpts", "满足时执行", templates);
+    typedEntries(list, root + "FailOpts", "不满足时执行", templates);
+  }
   if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
   if (family === "buffCheck" || family === "careerCheck")
     add(
@@ -568,7 +612,11 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     ["buffAction", "careerAction", "traitAction"].includes(family)
   ) {
     attributeChanges(ui, root + "Datas");
-    add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
+    const remove = add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
+    if (family === "traitAction") {
+      remove.optional = true;
+      remove.variant = "MOD.TraitEvent.ChangeRoleValueDataOption";
+    }
   }
   if (!nested && (family === "careerAction" || family === "buffAction")) {
     const career = family === "careerAction";
@@ -728,7 +776,7 @@ export function registerEffectList(ui, p, n, family, nested = false) {
       ).variant = "MOD.Career_RoleRecordOption";
     }
     if (family === "careerAction")
-      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。", [
+      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。选择所有友方或所有敌方时，按受到魅惑前的阵营判断。", [
         "自身",
         "所有友方",
         "所有敌方",
@@ -842,6 +890,10 @@ export function registerEffectList(ui, p, n, family, nested = false) {
       );
     }
     if (family === "traitAction") {
+      add(root + "UseCrazyTraitCount", "按疯狂特质的种类计数",
+        "开启时只影响自身的系统属性。每有一种生效的疯狂特质，就计算一次下面的变化。");
+      flag("LimitMinimum", "设定下限", "开启时，变化后的数值不会低于指定的下限。");
+      num("MinimumValue", "最低值", "设定下限后，即使变化量很大，也会保留这个数值。");
       opt("TargetType", "影响对象", "选择特质影响的角色。", [
         "无",
         "自身",

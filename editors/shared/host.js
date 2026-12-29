@@ -195,6 +195,7 @@ async function save() {
   if (busy || !writable || !revision || showInvalidRow() || !changed) return;
   let checked,
     localized = false,
+    transferChanged = false,
     manual = false;
   try {
     checked = sheetDefinition.open(raw, mode === "code");
@@ -214,6 +215,8 @@ async function save() {
           checked.data.Data.value,
         );
       localized = edits.some((edit) => !edit.manual);
+      const map = checked.data.Data.value.transferMap;
+      transferChanged = !!map && JSON.stringify(previous.Data.value.transferMap) !== JSON.stringify(map);
       manual = edits.some((edit) => edit.manual);
     }
   } catch (e) {
@@ -222,17 +225,18 @@ async function save() {
   }
   setBusy(true);
   try {
-    if (localized && !canApply) {
-      notice("无法同步中文翻译，草稿已保留。");
+    const linked = localized || transferChanged;
+    if (linked && !canApply) {
+      notice(transferChanged ? "无法同步传送地图，草稿已保留。" : "无法同步中文翻译，草稿已保留。");
       return false;
     }
     const pictures = sheetPanel.pendingPictures?.();
     const saved = await request(
-      localized || pictures?.length ? "apply" : "save",
+      linked || pictures?.length ? "apply" : "save",
       {
         ...(pictures?.length
-          ? { action: "import_picture", params: { pictures, localized } }
-          : localized
+          ? { action: "import_picture", params: { pictures, localized: linked } }
+          : linked
             ? { action: "save_document" }
             : {}),
         data: raw,

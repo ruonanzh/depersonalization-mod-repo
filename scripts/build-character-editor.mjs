@@ -64,7 +64,34 @@ const studioTypes = {
   },
 };
 const combatEditors = ["trait", "explore_skill", "magic", "battle_skill", "monster_battle_skill", "relation_skill"];
-const eventEditors = ["room", "buff", "module", "role_model", "item", ...combatEditors];
+const filterEditors = ["career", "trait", "battle_skill", "monster_battle_skill", "magic"];
+for (const id of filterEditors)
+  studioTypes[id] = id === "trait"
+    ? { person: { page: "Charator", label: "人物" } }
+    : { trait: { page: "Trait", label: "特质" } };
+const eventEditors = ["room", "buff", "module", "role_model", "item", "career", ...combatEditors];
+// Only ship the filter fields and their referenced enums outside the Buff editor.
+function eventCatalogFor(id, read) {
+  const catalog = JSON.parse(read("event-catalog.json"));
+  if (!filterEditors.includes(id)) return catalog;
+  const buff = JSON.parse(read("buff-catalog.json"));
+  const output = id === "career" ? { types: [], structs: {}, enums: {} } : catalog;
+  for (const [name, fields] of Object.entries(buff.structs)) {
+    if (name !== "MOD.Buff_FilterCheck" && !/^BattleSkillEvent\.Battle(RoleFallback|Role|Item|Trait)Filter/.test(name))
+      continue;
+    output.structs[name] = fields;
+    for (const field of fields) {
+      const choices = buff.enums[field.t] || catalog.enums[field.t];
+      if (choices) output.enums[field.t] = choices;
+      if (name === "MOD.Buff_FilterCheck" && field.k === "SelfItemFilter")
+        field.h = "从这个角色拥有的物品里选出符合条件的物品。";
+      if (name === "MOD.Buff_FilterCheck" && field.k === "SelfTraitFilter")
+        field.h = "从这个角色拥有的特质里选出符合条件的特质。";
+    }
+  }
+  output.enums.ERoleTag = Object.entries(profileBook("buff").enums.buffRoleTag).map(([i, name]) => [+i, name]);
+  return output;
+}
 for (const [id, snapshot] of [
   ["character", characterSnapshot],
   ["item", itemSnapshot],
@@ -76,7 +103,7 @@ for (const [id, snapshot] of [
       Object.assign(types, studioTypes[id]);
       function candidates(index) {
         const result = sheetCandidates(types, index);
-        if (eventEditors.includes(id)) result.eventNames = storyCandidates(types, index);
+        if (id !== "career" && eventEditors.includes(id)) result.eventNames = storyCandidates(types, index);
         if (id === "room")
           result.values.sceneBattle = index.modules.ZHANDOUCHANGJING.rooms.map(
             (r) => [r.key, r.name],
@@ -116,6 +143,7 @@ for (const [id, snapshot] of [
     ...(profile
       ? [
           ...(id === "partner" ? ["character-fields.mjs"] : []),
+          "check-select.ts",
           "combat-effects.mjs",
           "combat-fields.mjs",
           "profile-sheets.mjs",
@@ -218,6 +246,8 @@ for (const [id, snapshot] of [
                 ? readFileSync(new URL("../character/panel.js", dir), "utf8")
                 : id === "buff"
                   ? "const sheetPanel=createBuffPanel(createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:buffInlineFields})));"
+                : filterEditors.includes(id)
+                  ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:effectFilterControl}));"
                 : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
           ],
         ]
@@ -284,7 +314,8 @@ for (const [id, snapshot] of [
       const sharedSource = name => readFileSync(new URL("../shared/" + name, dir), "utf8").replaceAll("\r\n", "\n");
       eventPart = [
         "",
-        "const eventCatalog = " + JSON.stringify(JSON.parse(sharedSource("event-catalog.json"))) + ";",
+        "const eventCatalog = " + JSON.stringify(eventCatalogFor(id, sharedSource)) + ";",
+        ...(filterEditors.includes(id) ? [sharedSource("buff-params.js"), sharedSource("effect-filters.js")] : []),
         ...(id === "buff"
           ? [
               "const buffCatalog = " + JSON.stringify(JSON.parse(sharedSource("buff-catalog.json"))) + ";",

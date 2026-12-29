@@ -946,7 +946,7 @@ export function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
-  if (id === "buff" || id === "module") {
+  if (id === "buff" || id === "module" || fields.some(r => r.short.endsWith(".RoleAttrs"))) {
     // ES3 can omit a field at its default value. Showing it must not write it.
     const optional = new Map();
     for (const row of fields) {
@@ -962,8 +962,9 @@ export function profileBook(id, explore = {}) {
       // OnConfigReady appends populated singular values to the native lists.
       // Empty legacy slots on a list record are not additional changes.
       const keys = Object.keys(value).filter((key) => {
-        if (id !== "buff") return true;
-        if (value.BuffLayerChangeMode === 2 &&
+        if (id === "trait" && value.UseCrazyTraitCount && key === "TargetType")
+          return false;
+        if (id === "buff" && value.BuffLayerChangeMode === 2 &&
             ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
           return false;
         if (!Array.isArray(value[key + "s"])) return true;
@@ -980,19 +981,13 @@ export function profileBook(id, explore = {}) {
       return keys;
     };
   }
-  // Each interlude branch has the same action schema as its parent list.
-  const recursive = [
+  // Branch results reuse their parent's action schema.
+  const recursive = id === "trait" ? /\[\d*\]\.(?:SuccessOpts|FailOpts)(?=\[)/g : [
     "text_module",
     "interlude_vacat",
     "interlude_study",
-  ].includes(id);
-  const actionPath = (path) =>
-    recursive
-      ? path.replace(
-          /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g,
-          "",
-        )
-      : path;
+  ].includes(id) && /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g;
+  const actionPath = (path) => recursive ? path.replace(recursive, "") : path;
   if (recursive) {
     const lookup = rules.field;
     rules.field = (path) => lookup(actionPath(path));

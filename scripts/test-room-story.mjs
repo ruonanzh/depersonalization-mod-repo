@@ -73,9 +73,7 @@ test("NPC alerts, fight outcomes, door branches and battle nodes only expose the
   assert.equal(win.r, npc.OverrideFight);
   assert.equal(win.root, path + ".OverrideFight");
   const branch = { Checks: [], Options: [step("先敲门")] };
-  const door = roomExtraRows({ InsertOpt: { CheckOptions: [branch] } }, path)[0];
-  assert.equal(door.r, branch);
-  assert.equal(door.root + "." + door.steps, path + ".InsertOpt.CheckOptions[0].Options");
+  assert.equal(roomExtraRows({ InsertOpt: { CheckOptions: [branch] } }, path).length, 0);
   const c = { __type: "MOD_Data_Node,Assembly-CSharp", EventData: { Triggers: [{ ConfigFuncs: [] }] } };
   assert.equal(roomEventSource("BattleRoomConfig,Assembly-CSharp", "交互点", [c]), c);
   assert.equal(roomEventSource(undefined, "交互点", [c]), undefined);

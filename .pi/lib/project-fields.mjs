@@ -551,8 +551,8 @@ export function projectFields(
     resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
-    flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行打开哪张图还要核对模组总览里的根地图登记。");
-    local("ParentKey", "上级地图", "在子地图点返回时要回到哪张图。请和模组总览里登记的上级地图保持一致。", "room");
+    flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行会打开模组总览里第一张设为根地图的地图。");
+    local("ParentKey", "上级地图", "在子地图点返回时要回到哪张图。保存后会同步到模组总览里已登记的地图。", "room");
     decimal("CameraSize", "镜头大小", "决定画面能看到多大一片区域。想移动取景中心请改镜头位置，想改底图大小请改背景缩放。");
     point("CameraPos", "镜头位置");
     block("Auido", "声音", "设置房间音乐。");
@@ -574,7 +574,7 @@ export function projectFields(
       "按文字查找对白、旁白和按钮。由脚本生成的台词请在源码中查看。",
     );
     loc("Lines[].slot", "文字", "修改玩家看到的文字，不改变执行顺序。", true);
-    fixed("Nodes", "地图地点", "在这里编辑各地点的位置、消耗和去向。");
+    fixed("Nodes", "地图地点", "在这里编辑各地点的位置、消耗和去向。保存传送地图时，已登记地点的位置、名称、图标、去向和条件提示会同步到模组总览。");
     const p = "Nodes[].";
     add(p + "Key", "地点标识", "供事件引用。");
     loc(p + "NodeName", "地点名称", "地图上显示的名字。");

@@ -63,3 +63,5 @@ function profileOptions(base = {}) {
     },
   };
 }
+
+Object.assign(sheetBook.types, {"trait":{"page":"Trait","label":"特质"}});

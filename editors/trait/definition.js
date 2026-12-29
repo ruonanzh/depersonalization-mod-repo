@@ -63,3 +63,5 @@ function profileOptions(base = {}) {
     },
   };
 }
+
+Object.assign(sheetBook.types, {"person":{"page":"Charator","label":"人物"}});

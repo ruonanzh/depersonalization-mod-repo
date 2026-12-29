@@ -32,6 +32,14 @@ test("task references skip the obsolete copy of an item's successful result", ()
 const ctx = { character: { __type: "MOD.Example,Project.Scripts.Runtime" } };
 const action = "BattleSkillEvent.ConvertToGameOption";
 const check = "BattleSkillEvent.ConvertToGameBranchCheck";
+test("rule settlement is a native trigger, including monster skill 117", () => {
+  for (const id of ["battle_skill", "monster_battle_skill"]) {
+    const book = profileBook(id);
+    const catalog = book.candidates({ base: { values: {} }, MDJX: { values: {} } });
+    assert.equal(catalog.options("EffectList[].Trigger", {}).find(([n]) => n === 16)?.[1], "战斗规则结算时");
+    assert.equal(book.newEntry("EffectList", "16", { character: {}, catalog })?.Trigger, 16);
+  }
+});
 
 test("empty monster skill checks can be configured without altering the source on open", () => {
   const book = profileBook("monster_battle_skill");

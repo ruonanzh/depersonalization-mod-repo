@@ -168,6 +168,25 @@ test("new shop rows bind the effective current mod item id", () => {
   );
 });
 
+test("ending an interlude adds an executable step without losing earlier steps", () => {
+  const b = profileBook("text_module");
+  const choice = "Config.All[].InterludeOptions[]";
+  const value = { ModuleKey: "雨夜", Config: { All: [{ ChooseKey: "01",
+    InterludeOptions: [{ IsCompleteBtn: false, Opts: [
+      { __type: "InterludeEvent.SaveRecordOption,Assembly-CSharp", RecordKey: "已读" },
+    ] }] }] } };
+  const doc = projectDefinition("text_module").open(source("MOD.InterludeData", value));
+  const character = doc.data.Data.value;
+  const steps = character.Config.All[0].InterludeOptions[0].Opts;
+  steps.push(b.newEntry(choice + ".Opts", "InterludeEvent.InterludeCompleteOption", { character }));
+  const result = JSON.parse(doc.encode()).Data.value.Config.All[0].InterludeOptions[0];
+  assert.equal(result.Opts[0].RecordKey, "已读");
+  assert.equal(result.Opts[1].__type, "InterludeEvent.InterludeCompleteOption,Project.Scripts.Runtime");
+  assert.equal(result.IsCompleteBtn, false);
+  assert.match(b.field(choice + ".Opts").help, /结束幕间/);
+  assert.ok(!b.field(choice + ".IsCompleteBtn") || b.field(choice + ".IsCompleteBtn").readOnly);
+});
+
 test("deep interlude branches share templates, validation and translation slots", () => {
   const path =
     "Config.All[].Segments[].Complete_Opt[].OptionFailList[].OptionSucList[].FailOpt";

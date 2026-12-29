@@ -285,6 +285,157 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+const storyEventRoots = {
+  module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
+  role_model: ["CreateOpts", "DeathOpts"],
+  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData"],
+  explore_skill: ["Opts"],
+  trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
+  battle_skill: ["EffectList"],
+  monster_battle_skill: ["EffectList"],
+  magic: ["MagicEffectList", "EffectShow"],
+};
+
+// Skip dormant price branches and the old item results cache.
+function hiddenStoryFields(row          , path        ) {
+  if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
+    return ["PriceSucOpt", "PriceFailOpt"];
+  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+    return ["ResultFuncs"];
+  if (row.IgnoreGreatResult !== true &&
+      /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
+    return ["GreatSuccessOpts", "GreatFailOpts"];
+}
+
+// Room dialogue has its own native text reader. The event command and the
+// editors use this same list for nested options and choices.
+function storyTextReader(add                                        , room = false) {
+  // Each registered leaf has a native reader. Array paths also cover records
+  // that ES3 stores without an explicit child type under a declared list.
+  function slots(row         , path        , name        ) {
+    const [head, ...rest] = name.split(".");
+    const isList = head.endsWith("[]");
+    const key = isList ? head.slice(0, -2) : head;
+    const value = (row                        )?.[key];
+    const current = `${path}.${key}`;
+    function child(value         , at        ) {
+      if (rest.length) slots(value, at, rest.join("."));
+      else add(at, value);
+    }
+    if (isList) {
+      if (Array.isArray(value)) value.forEach((entry, index) => child(entry, `${current}[${index}]`));
+    } else child(value, current);
+  }
+
+  function showContent(row          , path        , standalone = false) {
+    slots(row, path, "OverrideTitle");
+    if (!room || !standalone) {
+      for (const key of ["Localization_ShowDesList[]", "Options[].Localization_Description", "Options[].Localization_OptionTip"])
+        slots(row, path, key);
+    }
+  }
+
+  function story(row          , path        ) {
+    if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
+      slots(row, path, "TriggerLoc");
+    const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    switch (className) {
+      case "MOD_Data_Door":
+        for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
+        slots(row, path, "Dialogs[].Data.Override_Localization_Name");
+        if (!room) slots(row, path, "Dialogs[].Data.Localization_DesKey");
+        break;
+      case "GamePlayEvent.ShowNarratorOption":
+        if (!room) slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.TimeLine.ShowBlackScreenOption":
+        slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.ClearAvgShowContent":
+      case "GamePlayEvent.ModuleGamePlay.ClearAvgShowContent":
+      case "GamePlayEvent.Event.CheckSelectOption":
+        slots(row, path, "Title");
+        break;
+      case "GamePlayEvent.SwitchAvgCoverOption":
+      case "GamePlayEvent.ExploreOpenAVGOption":
+        slots(row, path, "CoverTitle");
+        break;
+      case "GamePlayEvent.ShowHintPanelOption":
+        slots(row, path, "LocalizationKey_Des");
+        break;
+      case "GamePlayEvent.ShowMsgInfoOption":
+        for (const key of ["LocalizationKey_ShowDes", "LocalizationKey_ConfirmDes", "LocalizationKey_CancelDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.ShowFullScreenEventInfoOption":
+        slots(row, path, "Localization_Name");
+        slots(row, path, Array.isArray(row.Texts) && row.Texts.length ? "Texts[].Localization_Desc" : "DesKeyList[]");
+        break;
+      case "GamePlayEvent.ShowContentOption": {
+        slots(row, path, "Data.Localization_Name");
+        const contents = (row.Data                        )?.Contents;
+        if (Array.isArray(contents)) contents.forEach((value, index) => {
+          const content = value                   ;
+          if (content && !content.__type) showContent(content, `${path}.Data.Contents[${index}]`);
+        });
+        break;
+      }
+      case "GamePlayEvent.ShowContent":
+        showContent(row, path, true);
+        break;
+      case "GamePlayEvent.TimeLine.ShowStoryTimePanelOption":
+        slots(row, path, "MutiDescList[].Infos[].Localization_Desc");
+        break;
+      case "TextStoryData":
+        slots(row, path, "Texts[].Localization_Desc");
+        break;
+      case "GamePlayEvent.ShowSelectPanelOption":
+        if (!room) {
+          const options = row.NOptions == null ? "Options" : "NOptions";
+          slots(row, path, `${options}[].Localization_Description`);
+          slots(row, path, `${options}[].Localization_OptionTip`);
+        }
+        slots(row, path, "Skills[].Localization_TipDes");
+        break;
+      case "GamePlayEvent.ShowEventSelectOption":
+        if (!room) {
+          for (const key of ["Localization_Name", "Opts[].Localization_Description", "Opts[].Localization_OptionTip"]) slots(row, path, key);
+        }
+        break;
+      case "GamePlayEvent.ShopSpeakOption":
+        slots(row, path, "Content.Localization_Desc");
+        break;
+      case "GamePlayEvent.ShopSelectOption":
+        slots(row, path, "ShopSelects[].Localization_Description");
+        slots(row, path, "ShopSelects[].Localization_OptionTip");
+        break;
+    }
+  }
+  return { slots, story };
+}
+
+// The room pass already visits each node. Keep only lines outside the
+// existing text-room bindings, so each slot is written to one workbook.
+function roomEventReader() {
+  const extra = new Map                  ();
+  const reader = storyTextReader((path, value) => {
+    const slot = value                        ;
+    if (slot && Object.hasOwn(slot, "InputText")) extra.set(path.slice(1), slot);
+  });
+  return {
+    story(row          , path        ) {
+      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+    },
+    remaining(fields                                           ) {
+      for (const field of fields.values()) extra.delete(field.location);
+      return Array.from(extra, ([location, slot]) => ({ location, slot }));
+    },
+  };
+}
+
+
+
 
 
 
@@ -583,7 +734,10 @@ function openSheet(source, identify, checkChanges, project) {
   remember(data, []);
   const view = project ? { Data: { value: project(data) } } : data;
   const baseline = structuredClone(view);
-  function encode(v) {
+  function encodeKey(field, key) {
+    return field === "ResultFuncs" && /^\d+$/.test(key) ? key : quoteEs3String(key);
+  }
+  function encode(v, field) {
     if (v === null || typeof v !== "object")
       return typeof v === "string" ? quoteEs3String(v) : JSON.stringify(v);
     const old = originals.get(v),
@@ -593,7 +747,7 @@ function openSheet(source, identify, checkChanges, project) {
         ? "[" + v.map((x) => encode(x)).join(", ") + "]"
         : "{" +
             Object.entries(v)
-              .map(([k, x]) => quoteEs3String(k) + ": " + encode(x))
+              .map(([k, x]) => encodeKey(field, k) + ": " + encode(x, k))
               .join(", ") +
             "}";
     const fields = properties.get(v);
@@ -609,7 +763,7 @@ function openSheet(source, identify, checkChanges, project) {
             /^\{\s*\d+\s*:/.test(
               source.slice(spans.get(v)[0], spans.get(v)[1]),
             );
-          additions.push((numeric ? k : quoteEs3String(k)) + ": " + encode(x));
+          additions.push((numeric ? k : encodeKey(old.path.at(-1), k)) + ": " + encode(x, k));
         }
         continue;
       }
@@ -617,7 +771,7 @@ function openSheet(source, identify, checkChanges, project) {
       const token = source.slice(start, end);
       if (Object.is(x, old.values[k]) && (x === null || typeof x !== "object"))
         continue;
-      const next = encode(x);
+      const next = encode(x, k);
       if (next === token) continue;
       if (!array && duplicates.has(JSON.stringify([...old.path, k])))
         throw Error("重复字段 " + k + "，请改用源码。");
@@ -903,6 +1057,76 @@ function createSheetRules({
   };
 }
 
+function emptyCheckSelection() {
+  return { BestChecks: [], GenerallyChecks: [], BadChecks: [], PassSelects: [] };
+}
+
+// CheckSelectOperationData.GetAllSelect and MOD.ExtraDiceValueData.GetValue.
+function checkSelectFields(ui, path, name, help, process = false) {
+  const { add, block, choice, list, refs, explore, heroAttrs, extraAttrs, typedEntries } = ui;
+  const root = block(path, name, help);
+  root.initial = emptyCheckSelection();
+  const select = (p, n, h, values) => choice(p, n, h, p, values);
+  const skills = { 0: "无", ...explore };
+  for (const [key, label] of [
+    ["BestChecks", "最佳"],
+    ["GenerallyChecks", "普通"],
+    ["BadChecks", "不利"],
+  ]) {
+    const band = path + "." + key;
+    list(
+      band,
+      label + "检定",
+      "每项是一种可选做法。按这组的难度计算检定加值，也可单独调整。",
+      "",
+      () => ({
+        UseCheck: {
+          CheckAttr: 0,
+          CheckSkillId: 0,
+          CheckExtraId: 0,
+          ExtraDiceValue: { IsCover: false, Value: 0, OverrideValue: 0, DiceCount: 0 },
+        },
+      }),
+    );
+    const use = band + "[].UseCheck";
+    block(use, "检定内容", "每项只选一种。游戏依次查看基础属性、技能、额外属性，使用第一个不为“无”的选项。");
+    select(use + ".CheckAttr", "基础属性", "例如选择力量，就按力量检定。按技能检定时选“无”。", heroAttrs);
+    select(use + ".CheckSkillId", "检定技能", "基础属性选“无”时，使用这里的技能。", skills);
+    select(use + ".CheckExtraId", "额外属性", "基础属性和技能都选“无”时，才使用这里的属性，例如幸运。", extraAttrs);
+    const dice = use + ".ExtraDiceValue";
+    block(dice, "难度调整", "想用这组的默认难度时，关闭固定加值，把其余数值填为 0。");
+    add(dice + ".IsCover", "固定加值", "开启后始终使用指定加值，填 0 也会生效。", "toggle");
+    add(dice + ".Value", "检定加值", "关闭固定加值时使用。填 0 沿用这组的默认加值，其他数值会替代默认加值。", "integer");
+    add(dice + ".OverrideValue", "指定加值", "开启固定加值时使用。正数更容易成功，负数更难。", "integer");
+    add(dice + ".DiceCount", "奖惩骰调整", "正数减少惩罚骰，负数增加惩罚骰。填 0 时不调整。", "integer");
+  }
+
+  const pass = path + ".PassSelects";
+  const type = process ? "ItemProcessItemAttrSelectPassSelectData" : "ItemAttrSelectPassSelectData";
+  const row = typedEntries(list, pass, "直接通过", [
+    [type, "消耗物品或资源", {
+      IsConsumeItem: false, Items: { Type: 0, Ids: [] },
+      IsConsumeAttr: false, Attrs: [],
+    }],
+  ]);
+  row.help = "玩家可以选择其中一项，付出该项列出的全部物品和资源，直接通过检定。";
+  const p = pass + "[].";
+  add(p + "IsConsumeItem", "消耗物品", "关闭后也要清空物品清单，否则游戏仍会扣除这些物品。", "toggle").variant = type;
+  block(p + "Items", "物品清单", "玩家需要拥有清单上的每件物品。").variant = type;
+  refs(p + "Items.Ids", "所需物品", "每项消耗一件。", "item");
+  add(p + "IsConsumeAttr", "消耗资源", "关闭后也要清空资源清单，否则游戏仍会扣除这些资源。", "toggle").variant = type;
+  list(p + "Attrs", "资源清单", "列出直接通过需要支付的资源。", "", () => ({
+    AttrType: process ? 117 : 106, IsRandomVaule: false, ChangeValue: 1, ConfigStr: null,
+  })).variant = type;
+  const a = p + "Attrs[].";
+  select(a + "AttrType", "消耗资源", "选择要扣除的资源，例如金币或零件。", extraAttrs);
+  add(a + "IsRandomVaule", "随机数量", "开启后用掷骰结果决定消耗数量。", "toggle");
+  add(a + "ChangeValue", "固定数量", "关闭随机数量时，每次扣除这么多。", "integer");
+  add(a + "ConfigStr", "掷骰方式", "开启随机数量时使用。例如 1d6 表示掷一次六面骰。", "dice", "", "string|null");
+  return root;
+}
+
+
 
 
 // Each family is a distinct ES3 base class. Never copy an action between families.
@@ -1062,9 +1286,8 @@ function attributeChanges(
   ]) {
     const key = p + "[]." + k;
     block(key, n, "设置" + n + "的变化。");
-    if (buff)
-      list(key + "s", n + "列表", "每行调整一项" + n + "。", "", variable);
-    for (const path of buff ? [key, key + "s[]"] : [key]) {
+    list(key + "s", n + "列表", "每行调整一项" + n + "。", "", variable);
+    for (const path of [key, key + "s[]"]) {
       choice(
         path + ".Type",
         n + "名称",
@@ -1092,7 +1315,7 @@ function attributeChanges(
       ).optional = buff;
     }
   }
-  if (buff) {
+  {
     const at = p + "[].ExDiceData";
     block(at, "额外骰", "分别设置技能和属性的额外骰。");
     list(at + "s", "额外骰列表", "分别设置技能和属性的额外骰。", "", diceRow);
@@ -1123,6 +1346,15 @@ function attributeChanges(
   }
   return group;
 }
+// These native checks share the three selectors, but belong to distinct lists.
+const filterDefaults = {
+  FilterType: 1,
+  RoleFilter: { RoleFilter: [] },
+  SelfItemFilter: { ItemFilter: [] },
+  SelfTraitFilter: { TraitFilter: [] },
+  CompareType: 4,
+  CompareValue: 1,
+};
 const actionTemplates = {
   buffCheck: [
     ["MOD.Buff_BattleRoundCheck", "比较战斗回合", { CompareType: 2, Value: 1 }],
@@ -1256,6 +1488,7 @@ const actionTemplates = {
         Id: null,
       },
     ],
+    ["MOD.Career_FilterCheck", "筛选并比较数量", { ...filterDefaults, Id: null }],
   ],
   careerAction: [
     [
@@ -1304,6 +1537,11 @@ const actionTemplates = {
   ],
   traitAction: [
     ["MOD.TraitEvent.ActiveBuffOption", "激活状态", { BuffId: 0 }],
+    [
+      "MOD.TraitEvent.CheckOption",
+      "按条件分支",
+      { Checks: [], AnyReach: false, CheckSkill: 0, SuccessOpts: [], FailOpts: [] },
+    ],
     [
       "MOD.TraitEvent.ChangeRoleValueDataOption",
       "调整人物属性",
@@ -1361,6 +1599,22 @@ const actionTemplates = {
       },
     ],
     ["Initiative_ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
+    [
+      "CheckSelectInitiativeOption",
+      "选择技能检定",
+      {
+        Data: emptyCheckSelection(),
+        TargetChecks: [],
+        EnableSelectRole: false,
+        IsCanBack: true,
+        IsOnlyHero: true,
+        ResultData: {
+          IgnoreGreatResult: false,
+          GreatSuccessOpts: [], DiffSuccessOpts: [], SuccessOpts: [],
+          FailOpts: [], GreatFailOpts: [],
+        },
+      },
+    ],
   ],
   battleCheck: [
     [
@@ -1369,6 +1623,7 @@ const actionTemplates = {
       { Id: 0, IsExit: true, IsTarget: false },
     ],
     ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
+    ["BattleSkillEvent.FilterCheck", "筛选并比较数量", filterDefaults],
   ],
   battleAction: [
     [
@@ -1460,6 +1715,18 @@ function registerEffectList(ui, p, n, family, nested = false) {
     check = family.endsWith("Check"),
     root = p + "[].";
   const entry = typedEntries(list, p, n, templates, check);
+  if (family === "traitAction") {
+    typedEntries(list, root + "Checks", "分支条件", [
+      ["MOD.TraitEvent.Trait_FilterCheck", "筛选并比较数量", filterDefaults],
+    ], true).variant = "MOD.TraitEvent.CheckOption";
+    add(root + "AnyReach", "满足任意条件", "开启后满足一项就能通过。关闭时要满足全部条件。", "toggle");
+    const skill = choice(root + "CheckSkill", "追加技能检定", "满足条件后，还要通过这项检定。选择“无”可直接通过。",
+      "traitCheckSkill", { 0: "无", ...explore });
+    skill.optional = true;
+    skill.variant = "MOD.TraitEvent.CheckOption";
+    typedEntries(list, root + "SuccessOpts", "满足时执行", templates);
+    typedEntries(list, root + "FailOpts", "不满足时执行", templates);
+  }
   if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
   if (family === "buffCheck" || family === "careerCheck")
     add(
@@ -1473,7 +1740,11 @@ function registerEffectList(ui, p, n, family, nested = false) {
     ["buffAction", "careerAction", "traitAction"].includes(family)
   ) {
     attributeChanges(ui, root + "Datas");
-    add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
+    const remove = add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
+    if (family === "traitAction") {
+      remove.optional = true;
+      remove.variant = "MOD.TraitEvent.ChangeRoleValueDataOption";
+    }
   }
   if (!nested && (family === "careerAction" || family === "buffAction")) {
     const career = family === "careerAction";
@@ -1633,7 +1904,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
       ).variant = "MOD.Career_RoleRecordOption";
     }
     if (family === "careerAction")
-      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。", [
+      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。选择所有友方或所有敌方时，按受到魅惑前的阵营判断。", [
         "自身",
         "所有友方",
         "所有敌方",
@@ -1747,6 +2018,10 @@ function registerEffectList(ui, p, n, family, nested = false) {
       );
     }
     if (family === "traitAction") {
+      add(root + "UseCrazyTraitCount", "按疯狂特质的种类计数",
+        "开启时只影响自身的系统属性。每有一种生效的疯狂特质，就计算一次下面的变化。");
+      flag("LimitMinimum", "设定下限", "开启时，变化后的数值不会低于指定的下限。");
+      num("MinimumValue", "最低值", "设定下限后，即使变化量很大，也会保留这个数值。");
       opt("TargetType", "影响对象", "选择特质影响的角色。", [
         "无",
         "自身",
@@ -1908,6 +2183,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
 }
 
 
+
 const gameTriggers = {
   0: "无",
   200: "增加经历",
@@ -1941,6 +2217,7 @@ const skillTriggers = [
   "法术吟唱",
   "困难成功",
   "技能触发前",
+  "战斗规则结算时",
 ];
 function combatFields(id, ui) {
   const {
@@ -2005,12 +2282,7 @@ function combatFields(id, ui) {
       "",
       () => ({
         CanMakeDirectly: true,
-        CheckSelectOperationData: {
-          BestChecks: [],
-          GenerallyChecks: [],
-          BadChecks: [],
-          PassSelects: [],
-        },
+        CheckSelectOperationData: emptyCheckSelection(),
         ExtraAttrCosts: [],
         ItemCosta: [],
         OriginCount: 0,
@@ -2054,43 +2326,13 @@ function combatFields(id, ui) {
       extraAttrs,
     );
     num(p + "ExtraAttrCosts[].Count", "消耗数量", "每次加工扣除的数量。");
-    const checks = p + "CheckSelectOperationData";
-    block(checks, "加工检定", "关闭直接成功后使用这些检定。");
-    for (const [key, n] of [
-      ["BestChecks", "最佳"],
-      ["GenerallyChecks", "普通"],
-      ["BadChecks", "不利"],
-    ]) {
-      const path = checks + "." + key;
-      list(
-        path,
-        n + "检定",
-        "每项只选一种检定。游戏依次查看基础属性、技能、额外属性，使用第一个不为“无”的项目。",
-        "",
-        null,
-        true,
-      );
-      block(path + "[]", "检定项", "每项使用原来的检定组合。");
-      block(path + "[].UseCheck", "检定内容", "选择检定的属性或技能。");
-      select(
-        path + "[].UseCheck.CheckSkillId",
-        "检定技能",
-        "想用技能决定加工结果，请先把基础属性选为“无”。",
-        skills,
-      );
-      select(
-        path + "[].UseCheck.CheckAttr",
-        "基础属性",
-        "例如选择力量，就按力量检定。选“无”才会查看技能和额外属性。",
-        heroAttrs,
-      );
-      select(
-        path + "[].UseCheck.CheckExtraId",
-        "额外属性",
-        "基础属性和技能都选“无”时，才会使用这里的数值，例如幸运。",
-        extraAttrs,
-      );
-    }
+    checkSelectFields(
+      { ...ui, heroAttrs, extraAttrs, typedEntries },
+      p + "CheckSelectOperationData",
+      "加工检定",
+      "关闭直接成功后使用这些检定。",
+      true,
+    );
     group("配方开放条件");
     ref("BindingMagic", "绑定法术", "与这张配方关联的法术。", "magic").unset =
       -1;
@@ -2274,6 +2516,16 @@ function combatFields(id, ui) {
     group("可见条件与效果");
     effects("DisplayChecks", "显示条件", "exploreCheck");
     effects("Opts", "使用效果", "exploreAction");
+    const check = "CheckSelectInitiativeOption";
+    checkSelectFields(
+      { ...ui, heroAttrs, extraAttrs, typedEntries },
+      "Opts[].Data",
+      "检定选择",
+      "让玩家选择一种方式进行检定。原有结果分支和目标条件会保留。",
+    ).variant = check;
+    flag("Opts[].IsOnlyHero", "仅玩家检定", "开启后只能由玩家本人检定。").variant = check;
+    flag("Opts[].EnableSelectRole", "选择检定人物", "关闭“仅玩家检定”后，可让玩家选择由谁进行检定。").variant = check;
+    flag("Opts[].IsCanBack", "允许返回", "开启后可以在选择人物时直接返回。").variant = check;
     return;
   }
   flag("CannotBeCancelled", "禁止取消", "开启后不能中途取消这次行动。");
@@ -3782,7 +4034,7 @@ function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
-  if (id === "buff" || id === "module") {
+  if (id === "buff" || id === "module" || fields.some(r => r.short.endsWith(".RoleAttrs"))) {
     // ES3 can omit a field at its default value. Showing it must not write it.
     const optional = new Map();
     for (const row of fields) {
@@ -3798,8 +4050,9 @@ function profileBook(id, explore = {}) {
       // OnConfigReady appends populated singular values to the native lists.
       // Empty legacy slots on a list record are not additional changes.
       const keys = Object.keys(value).filter((key) => {
-        if (id !== "buff") return true;
-        if (value.BuffLayerChangeMode === 2 &&
+        if (id === "trait" && value.UseCrazyTraitCount && key === "TargetType")
+          return false;
+        if (id === "buff" && value.BuffLayerChangeMode === 2 &&
             ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
           return false;
         if (!Array.isArray(value[key + "s"])) return true;
@@ -3816,19 +4069,13 @@ function profileBook(id, explore = {}) {
       return keys;
     };
   }
-  // Each interlude branch has the same action schema as its parent list.
-  const recursive = [
+  // Branch results reuse their parent's action schema.
+  const recursive = id === "trait" ? /\[\d*\]\.(?:SuccessOpts|FailOpts)(?=\[)/g : [
     "text_module",
     "interlude_vacat",
     "interlude_study",
-  ].includes(id);
-  const actionPath = (path) =>
-    recursive
-      ? path.replace(
-          /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g,
-          "",
-        )
-      : path;
+  ].includes(id) && /\[\d*\]\.(?:SucOpt|FailOpt|OptionSucList|OptionFailList|Localization_Dialog\.Complete_Opt)(?=\[)/g;
+  const actionPath = (path) => recursive ? path.replace(recursive, "") : path;
   if (recursive) {
     const lookup = rules.field;
     rules.field = (path) => lookup(actionPath(path));
@@ -3902,6 +4149,107 @@ function profileDefinition(id, rules = profileBook(id)) {
     },
   };
 }
+
+// Shared by the appearance editor and exploration room inspector.
+const roleActions = {
+  names: {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "通用移动",
+    attack: "近战攻击",
+    shoot: "远程射击",
+    magic: "施法",
+    throw: "投掷",
+    brawl: "徒手攻击",
+    death: "倒地",
+    sit: "坐下",
+    sleep: "睡眠",
+    coma: "昏迷",
+    battle_idle: "战斗待机",
+    sp_idle: "特殊待机",
+    sp_move: "特殊移动",
+    sp_sit: "特殊坐姿",
+    sp_death: "特殊倒地",
+    throw_0: "投掷变体 1",
+    throw_1: "投掷变体 2",
+    throw_2: "投掷变体 3",
+    sp_walk: "特殊行走",
+    sp_run: "特殊奔跑",
+    vertigo: "眩晕",
+    hit: "受击",
+    anim_0: "编号动作 0",
+    anim_1: "编号动作 1",
+    anim_2: "编号动作 2",
+    anim_3: "编号动作 3",
+    anim_4: "编号动作 4",
+    anim_5: "编号动作 5",
+    anim_6: "编号动作 6",
+    anim_7: "编号动作 7",
+    anim_8: "编号动作 8",
+    anim_9: "编号动作 9",
+    anim_10: "编号动作 10",
+    anim_11: "编号动作 11",
+    anim_12: "编号动作 12",
+    anim_13: "编号动作 13",
+  },
+  name(key) {
+    return Object.hasOwn(this.names, key) ? this.names[key] : key;
+  },
+  add(role, key, clip) {
+    (role.AnimationList ??= []).push({ ...clip, Key: key });
+    const groups = role.PointPosDatas || [];
+    if (!groups.some((g) => g.AnimKeys?.includes(key)))
+      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+  },
+  assign(role, key, target) {
+    const groups = (role.PointPosDatas ??= []);
+    const old = groups.find((g) => g.AnimKeys?.includes(key));
+    let group = groups[target];
+    if (target === "separate") {
+      group = structuredClone(
+        old || {
+          HeadPos: role.HeadPos,
+          CenterPos: role.CenterPos,
+          BasePos: role.BasePos,
+          Col_Center: role.ModelBoxColiderCenter,
+          Col_Size: role.ModelBoxColiderSize,
+          Shadow_Pos: role.ShadowPos,
+          Shadow_Size: role.ShadowSize,
+          ExtendPointActive: false,
+        },
+      );
+      group.AnimKeys = [];
+      groups.push(group);
+    }
+    if (old === group) return;
+    if (old) {
+      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
+      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    }
+    if (group) (group.AnimKeys ??= []).push(key);
+  },
+  select(npc, key) {
+    if (!key) {
+      npc.InitAnim = null;
+      return;
+    }
+    const init = (npc.InitAnim ??= {
+      AnimSpeed: 1,
+      IsLoop: false,
+      IsEndToDefault: false,
+      UseDefaultAnimInBattle: false,
+    });
+    init.SpriteAnimName = key;
+  },
+  mode(init) {
+    return init.IsLoop ? "repeat" : init.IsEndToDefault ? "return" : "inherit";
+  },
+  playback(init, mode) {
+    init.IsLoop = mode === "repeat";
+    init.IsEndToDefault = mode === "return";
+  },
+};
 
 
 

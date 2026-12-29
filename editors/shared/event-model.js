@@ -15,6 +15,13 @@ const roomTriggerNames = {
   31: "阶段切换时",
 };
 
+function eventStepsField(row) {
+  return row.ConfigFuncs == null && row.Funcs ? "Funcs" : "ConfigFuncs";
+}
+function legacyDiceResults(row) {
+  return row.ConfigResultFuncs == null && row.ResultFuncs != null;
+}
+
 // Paths always address the original document. Reading a collapsed branch never writes defaults.
 function roomEventRows(component, path) {
   const rows = [];
@@ -49,7 +56,7 @@ function roomEventRows(component, path) {
       title: roomTriggerNames[r.Type] || "触发事件 " + (i + 1),
       r,
       check: r.ConfigChecks == null && r.Checks ? "Checks" : "ConfigChecks",
-      steps: r.ConfigFuncs == null && r.Funcs ? "Funcs" : "ConfigFuncs",
+      steps: eventStepsField(r),
     });
   }
   for (const [steps, title] of [
@@ -514,7 +521,7 @@ function eventModel(rows, bank, tasks) {
             v,
           );
           chk(b, v, "Checks");
-          list(b, v, "ConfigFuncs");
+          list(b, v, eventStepsField(v));
         });
         return;
       }
@@ -526,24 +533,30 @@ function eventModel(rows, bank, tasks) {
             .filter(Boolean)
             .join("，"),
         );
-        let sub = o.ConfigResultFuncs || {};
-        for (let [k, title] of [
-          ["SuccessOpts", "成功"],
-          ["FailOpts", "失败"],
-          ["GreatSuccessOpts", "大成功"],
-          ["GreatFailOpts", "大失败"],
+        // GameHelper.DictToReusltData reads only the first four EDiceResult values.
+        const legacy = legacyDiceResults(o);
+        const field = legacy ? "ResultFuncs" : "ConfigResultFuncs";
+        const sub = o[field] || {};
+        for (const [k, title, id] of [
+          ["SuccessOpts", "成功", "2"],
+          ["FailOpts", "失败", "4"],
+          ["GreatSuccessOpts", "大成功", "1"],
+          ["GreatFailOpts", "大失败", "3"],
           ["DiffSucOpts", "困难成功"],
-        ])
+        ]) {
+          const key = legacy ? id : k;
+          if (!key) continue;
           if (
             !o.DisableResultFuncs &&
-            (sub[k]?.length ||
+            (sub[key]?.length ||
               ["SuccessOpts", "FailOpts"].includes(k) ||
               (!o.IgnoreGreatResult && k !== "DiffSucOpts") ||
               (o.EnableDiffSuc && k === "DiffSucOpts"))
           ) {
-            let b = make(r, n, path + ".ConfigResultFuncs." + k, "branch", title, "", "检定结果");
-            seq(b, b.path, sub[k]);
+            let b = make(r, n, path + "." + field + "." + key, "branch", title, "", "检定结果");
+            seq(b, b.path, sub[key]);
           }
+        }
         return;
       }
       case "CheckOption": {

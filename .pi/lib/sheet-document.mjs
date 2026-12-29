@@ -298,7 +298,10 @@ export function openSheet(source, identify, checkChanges, project) {
   remember(data, []);
   const view = project ? { Data: { value: project(data) } } : data;
   const baseline = structuredClone(view);
-  function encode(v) {
+  function encodeKey(field, key) {
+    return field === "ResultFuncs" && /^\d+$/.test(key) ? key : quoteEs3String(key);
+  }
+  function encode(v, field) {
     if (v === null || typeof v !== "object")
       return typeof v === "string" ? quoteEs3String(v) : JSON.stringify(v);
     const old = originals.get(v),
@@ -308,7 +311,7 @@ export function openSheet(source, identify, checkChanges, project) {
         ? "[" + v.map((x) => encode(x)).join(", ") + "]"
         : "{" +
             Object.entries(v)
-              .map(([k, x]) => quoteEs3String(k) + ": " + encode(x))
+              .map(([k, x]) => encodeKey(field, k) + ": " + encode(x, k))
               .join(", ") +
             "}";
     const fields = properties.get(v);
@@ -324,7 +327,7 @@ export function openSheet(source, identify, checkChanges, project) {
             /^\{\s*\d+\s*:/.test(
               source.slice(spans.get(v)[0], spans.get(v)[1]),
             );
-          additions.push((numeric ? k : quoteEs3String(k)) + ": " + encode(x));
+          additions.push((numeric ? k : encodeKey(old.path.at(-1), k)) + ": " + encode(x, k));
         }
         continue;
       }
@@ -332,7 +335,7 @@ export function openSheet(source, identify, checkChanges, project) {
       const token = source.slice(start, end);
       if (Object.is(x, old.values[k]) && (x === null || typeof x !== "object"))
         continue;
-      const next = encode(x);
+      const next = encode(x, k);
       if (next === token) continue;
       if (!array && duplicates.has(JSON.stringify([...old.path, k])))
         throw Error("重复字段 " + k + "，请改用源码。");

@@ -1,4 +1,5 @@
 import { heroAttrs, extraAttrs, typedEntries } from "./combat-effects.mjs";
+import { checkSelectFields, emptyCheckSelection } from "./check-select.ts";
 const gameTriggers = {
   0: "无",
   200: "增加经历",
@@ -32,6 +33,7 @@ const skillTriggers = [
   "法术吟唱",
   "困难成功",
   "技能触发前",
+  "战斗规则结算时",
 ];
 export function combatFields(id, ui) {
   const {
@@ -96,12 +98,7 @@ export function combatFields(id, ui) {
       "",
       () => ({
         CanMakeDirectly: true,
-        CheckSelectOperationData: {
-          BestChecks: [],
-          GenerallyChecks: [],
-          BadChecks: [],
-          PassSelects: [],
-        },
+        CheckSelectOperationData: emptyCheckSelection(),
         ExtraAttrCosts: [],
         ItemCosta: [],
         OriginCount: 0,
@@ -145,43 +142,13 @@ export function combatFields(id, ui) {
       extraAttrs,
     );
     num(p + "ExtraAttrCosts[].Count", "消耗数量", "每次加工扣除的数量。");
-    const checks = p + "CheckSelectOperationData";
-    block(checks, "加工检定", "关闭直接成功后使用这些检定。");
-    for (const [key, n] of [
-      ["BestChecks", "最佳"],
-      ["GenerallyChecks", "普通"],
-      ["BadChecks", "不利"],
-    ]) {
-      const path = checks + "." + key;
-      list(
-        path,
-        n + "检定",
-        "每项只选一种检定。游戏依次查看基础属性、技能、额外属性，使用第一个不为“无”的项目。",
-        "",
-        null,
-        true,
-      );
-      block(path + "[]", "检定项", "每项使用原来的检定组合。");
-      block(path + "[].UseCheck", "检定内容", "选择检定的属性或技能。");
-      select(
-        path + "[].UseCheck.CheckSkillId",
-        "检定技能",
-        "想用技能决定加工结果，请先把基础属性选为“无”。",
-        skills,
-      );
-      select(
-        path + "[].UseCheck.CheckAttr",
-        "基础属性",
-        "例如选择力量，就按力量检定。选“无”才会查看技能和额外属性。",
-        heroAttrs,
-      );
-      select(
-        path + "[].UseCheck.CheckExtraId",
-        "额外属性",
-        "基础属性和技能都选“无”时，才会使用这里的数值，例如幸运。",
-        extraAttrs,
-      );
-    }
+    checkSelectFields(
+      { ...ui, heroAttrs, extraAttrs, typedEntries },
+      p + "CheckSelectOperationData",
+      "加工检定",
+      "关闭直接成功后使用这些检定。",
+      true,
+    );
     group("配方开放条件");
     ref("BindingMagic", "绑定法术", "与这张配方关联的法术。", "magic").unset =
       -1;
@@ -365,6 +332,16 @@ export function combatFields(id, ui) {
     group("可见条件与效果");
     effects("DisplayChecks", "显示条件", "exploreCheck");
     effects("Opts", "使用效果", "exploreAction");
+    const check = "CheckSelectInitiativeOption";
+    checkSelectFields(
+      { ...ui, heroAttrs, extraAttrs, typedEntries },
+      "Opts[].Data",
+      "检定选择",
+      "让玩家选择一种方式进行检定。原有结果分支和目标条件会保留。",
+    ).variant = check;
+    flag("Opts[].IsOnlyHero", "仅玩家检定", "开启后只能由玩家本人检定。").variant = check;
+    flag("Opts[].EnableSelectRole", "选择检定人物", "关闭“仅玩家检定”后，可让玩家选择由谁进行检定。").variant = check;
+    flag("Opts[].IsCanBack", "允许返回", "开启后可以在选择人物时直接返回。").variant = check;
     return;
   }
   flag("CannotBeCancelled", "禁止取消", "开启后不能中途取消这次行动。");

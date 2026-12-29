@@ -4,6 +4,7 @@ import {
   heroAttrs,
   extraAttrs,
 } from "./combat-effects.mjs";
+import { checkSelectFields } from "./check-select.ts";
 function extraSpec(table, title, type, key = "Id") {
   return {
     table,
@@ -141,13 +142,23 @@ export function extraFields(id, ui) {
       "玩家选择这项互动时看到的图标。",
       "relationIcon",
     );
-    group("行动力");
+    group("行动力与检定");
     const limit = "RuleModuleActionCostLimit";
     const cost = block(limit, "行动消耗", "规则模组中，使用这项关系技能时可消耗行动力。如果人物单独设置了消耗，以人物的设置为准。");
     cost.optional = true;
     cost.initial = { ActionCost: 0, LimitCount: 0, NoCostChecks: [] };
     num(limit + ".ActionCost", "消耗的行动力", "每次使用扣除多少行动力。填 0 时不扣除。");
-    num(limit + ".LimitCount", "次数限制", "大于 0 时限制可用次数。");
+    num(limit + ".LimitCount", "扣除次数上限", "例如填 2，最多扣两次行动力，之后仍可使用。填 0 时不限制扣除次数。");
+    const selection = checkSelectFields(
+      { ...ui, heroAttrs, extraAttrs, typedEntries },
+      "CheckSelectOperation",
+      "互动检定",
+      "选择玩家进行这项互动时可以尝试的做法。人物单独设置了检定时，以人物的设置为准。",
+    );
+    selection.optional = true;
+    // Only Steal, Medical, Appease, Bribe and Please call CheckSelectData.Run.
+    selection.childrenFor = ({ Id }) =>
+      [1, 2, 3, 7, 8].includes(Id) ? Object.keys(selection.initial) : [];
     return;
   }
   if (id === "achievement") return;
@@ -710,7 +721,7 @@ export function extraFields(id, ui) {
         ],
       ],
     ];
-    typedEntries(
+    const steps = typedEntries(
       list,
       path,
       label,
@@ -720,6 +731,8 @@ export function extraFields(id, ui) {
         { ...d, _baseKey: null },
       ]),
     );
+    if (story && path.endsWith("InterludeOptions[].Opts"))
+      steps.help = "玩家选择后，游戏从上到下执行这些步骤。要在这里结束剧情，请在最后添加“结束幕间”。";
     if (nested) return;
     attributeChanges(ui, p + "ChangeList");
     select(p + "Mode", "时间变化", "增加或减少剩余时间。", [
@@ -870,11 +883,6 @@ export function extraFields(id, ui) {
       "trait",
     );
     refs(p + "Trait_Awards", "特质奖励", "选择此项可以获得的特质。", "trait");
-    flag(
-      p + "IsCompleteBtn",
-      "结束按钮",
-      "开启后，这个选项用于结束当前幕间。想继续另一段对白时，请检查选择后执行的目标段落。",
-    );
     checks(p + "Checks", "选项条件");
     actions(p + "Opts", "选择后执行");
     return;

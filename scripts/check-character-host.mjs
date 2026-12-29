@@ -533,8 +533,10 @@ try {
       console.error(e.message);
     });
     await page.exposeFunction("rpc", async (k, p) => {
-      if (k === "agent.command" && p.action === "room_scene")
+      if (k === "agent.command" && p.action === "room_scene") {
         page.sceneReads = (page.sceneReads || 0) + 1;
+        await page.holdScene;
+      }
       if (k === "sessions.boundToPath")
         return { result: { sessionId: "fixture" } };
       try {
@@ -669,13 +671,43 @@ try {
       await inspect.getByText("停止预览", {exact:true}).click();
     }
     await playback.selectOption("return");
+    // While one pose is loading, switch again and start editing the room.
+    const held = Promise.withResolvers();
+    linkPage.holdScene = held.promise;
+    const beforePoses = linkPage.sceneReads;
+    for (const key of ["idle", "挥手", "idle", "挥手"])
+      await initial.selectOption(key);
+    await linked.locator(".settings").click();
+    const travelField = inspect.getByLabel("允许从这里快速旅行", { exact: true });
+    await travelField.focus();
+    held.resolve();
+    await linked.locator(".add:enabled").waitFor({ timeout: 10000 });
+    assert.deepEqual({
+      focused: await inspect.evaluate(el => el.contains(document.activeElement)),
+      roomSettings: await travelField.isVisible(),
+      coalesced: linkPage.sceneReads - beforePoses <= 2,
+    }, { focused: true, roomSettings: true, coalesced: true });
     await linked.locator("#code").click();
     const source = await linked.locator("#source").inputValue();
     assert.match(source, /"SpriteAnimName"\s*:\s*"挥手"/);
     assert.match(source, /"IsEndToDefault"\s*:\s*true/);
     assert.match(source, /"UseDefaultAnimInBattle"\s*:\s*true/);
     assert.equal(source.match(/"AnimationList"/g)?.length, load(room).match(/"AnimationList"/g)?.length);
+    // Saving remounts the canvas before the old request can finish.
+    await linked.locator("#form").click();
+    await linked.locator('.tree button[data-group="人物"]').filter({hasText:"老太太"}).first().click();
+    const saving = Promise.withResolvers();
+    linkPage.holdScene = saving.promise;
+    await initial.selectOption("idle");
+    await linked.locator(".settings").click();
+    const oldCanvas = await linked.locator(".stage canvas").elementHandle();
+    await linked.locator("#save").click();
+    await oldCanvas.waitForElementState("hidden");
+    saving.resolve();
+    await linked.locator(".add:enabled").waitFor({ timeout: 10000 });
+    assert.ok(await travelField.isVisible(), "save must preserve the current room settings");
     await linkPage.close();
+    cpSync(path.join(base, "../GameModules/OldTailorShop/Room/TailorShop.txt"), room);
     const page = await openEditor(tool, room),
       f = page.frameLocator("iframe");
     const before = load(template),

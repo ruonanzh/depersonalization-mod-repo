@@ -2986,7 +2986,8 @@ function mountScene(el, room, view) {
         (l.owner ?? l.object) === selected.object)) &&
     (!l.side || counts[l.side] === l.count);
   const settings = () => {
-    selected = null;
+    // A pending refresh or save must not reopen the previous object.
+    selected = pendingSelection = null;
     for (const b of tree.querySelectorAll("[aria-pressed=true]")) b.setAttribute("aria-pressed", "false");
     inspect();
     redraw();
@@ -3172,6 +3173,7 @@ function mountScene(el, room, view) {
         return;
       }
       if (next || newRef) selected = null;
+      if (update === "pose") return switchScene("pose");
       pendingSelection = newRef ? { newRef } : selection();
       loadBranch(true, update);
     } catch (e) {
@@ -4420,9 +4422,9 @@ function mountScene(el, room, view) {
       const revealRef = pendingSelection?.newRef;
       pendingSelection = null;
       selected = next;
-      if (update === "pose" && next?.group === "人物" && previous?.object === next.object) {
-        // Keep the active playback controls when the new first frame arrives.
-        preview();
+      if (update === "pose" && previous?.object === next?.object) {
+        // Keep the current controls, including focus and active playback.
+        if (next) preview();
       } else if (!asset || !next || previous?.object !== next.object ||
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
@@ -4517,11 +4519,14 @@ function mountScene(el, room, view) {
   resize.observe(canvas);
   // The worker processes one room at a time. Drop superseded choices before queuing work.
   let switching = loadBranch(!!view);
-  select.onchange = async () => {
-    view = null;
+  async function switchScene(update) {
     const request = ++version;
     await switching;
-    if (alive(request)) switching = loadBranch();
+    if (alive(request)) switching = loadBranch(update === "pose", update);
+  }
+  select.onchange = () => {
+    view = null;
+    switchScene();
   };
   return () => {
     version++;

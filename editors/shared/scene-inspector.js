@@ -130,13 +130,10 @@ const sceneFieldHelp = {
   出生点名称: "给玩家进入房间时出现的位置起名，例如「旅馆正门」。",
   互动名称: "给这次互动或事件起名，方便以后在左侧查找。",
   互动后显示的文字: "触发后给玩家看的旁白，例如「篮子里有一封信」。",
-  交互名称:
-    "用来识别这处互动或事件。要改玩家看到的按钮文字，请改「操作名称」。",
-  关联人物: "选择这次互动属于谁。留空可创建独立互动，例如调查一张桌子。",
-  操作名称: "玩家可以点击的按钮文字，例如「翻找针线篮」。",
-  操作说明: "解释点击按钮会做什么，例如「消耗一把钥匙打开箱子」。",
-  作为出生点:
-    "将这里设为玩家进入房间时的默认位置。指定了到达位置的入口会使用指定位置。",
+  互动提示名称: "多个操作可以共用这个提示。只有一个操作时，通常显示操作名称。留空时沿用游戏提示。",
+  关联人物: "例如把柜台的互动关联到店主。游戏会检查店主是否在场。调查箱子时可以留空。台词由谁说，在对白里设置。",
+  作为默认入场位置:
+    "玩家进入这个分支时，如果没有指定到达位置，也没有对应的门，就从这里出现。它不决定游戏从哪个房间开始。",
   前往房间: "选择走过这个出口后要进入的房间。",
   到达位置: "填写目标房间里的位置标识。留空时优先走连接两个房间的门。",
   默认关门: "勾选后，这扇门一开始处于关闭状态。",
@@ -148,26 +145,7 @@ const sceneFieldHelp = {
     "勾选后，只要距离符合要求，事件就能重复触发。例如玩家站在火堆旁时持续受伤。",
   "触发间隔（秒）":
     "距离条件持续满足时，每隔多少秒触发一次。设为 0 时不额外等待。",
-  等待秒数: "暂停这么多秒，再执行下一步剧情。",
-  对象记录名: "记录保存在当前对象上。检查这条记录时要填写同一个名字。",
-  全局记录名:
-    "多个房间可以共用这条记录，例如「已经拿到钥匙」。读写时名称要一致。",
-  写入数值: "用这个数替换记录里原来的数值。",
-  计数变化: "在原数值上增加或减少。例如填 1 增加一次，填 -1 减少一次。",
-  比较数值:
-    "把记录里的数和这个数比较。例如选择「大于或等于」并填 3，就需要至少达到 3。",
-  所需物品: "选择要检查玩家是否持有的物品。",
   获得物品: "事件触发后，把选中的物品交给角色。",
-  按钮: "玩家点击这个按钮时看到的文字。",
-  按钮提示: "帮助玩家了解这个按钮的作用。",
-  菜单标题: "玩家打开这组选项时看到的标题。",
-  人物名称: "这段剧情中显示的说话人名字。",
-  选项标题: "玩家作出选择前看到的标题。",
-  选项: "玩家可以选择的回答或行动。",
-  选项提示: "给玩家的选择提示，例如需要的物品。",
-  对白: "这个人物在剧情中说的话。",
-  旁白: "用于描述场景或发生的事情。",
-  剧情文字: "这段剧情播放时展示给玩家的文字。",
 };
 
 function setSceneOpacity(sprite, cfg, alpha) {
@@ -191,6 +169,11 @@ function sceneInspector(
     labelOf,
     redraw,
     selected: l,
+    nodeType,
+    usesOf,
+    jump,
+    focusPath,
+    back,
     relations,
     navigate,
     objects,
@@ -212,10 +195,12 @@ function sceneInspector(
     template = data.SceneTemplate?.value,
     object = l?.object;
   let container = panel;
-  function section(name, open = true) {
-    container = element("details", "", panel);
+  function section(name, open = true, parent = panel, hint) {
+    container = element("details", "", parent);
     container.open = open;
-    element("summary", name, container);
+    const summary = element("summary", name, container);
+    if (hint) element("span", hint, summary).className = "scene-hint";
+    return container;
   }
   function element(tag, text, parent = container) {
     const e = document.createElement(tag);
@@ -264,10 +249,8 @@ function sceneInspector(
     };
     return field;
   }
-  const displayedText = new Set();
   function field(name, o, key, options = {}) {
     if (!o || !(key in o)) return;
-    if (key === "InputText") displayedText.add(o);
     let v = o[key];
 
     const type = typeof v;
@@ -381,13 +364,9 @@ function sceneInspector(
     const help =
       kind === "sceneBattle" && name !== "默认战斗房"
         ? "从上到下检查，第一组条件全部满足时就使用对应的战场。"
-        : name.startsWith("任意一种")
-          ? "列出的物品中只要有一种就算满足物品要求。"
-          : name.startsWith("全部需要")
-            ? "列出的物品必须全部集齐才算满足物品要求。"
-            : name.startsWith("获得物品")
-              ? sceneFieldHelp.获得物品
-              : sceneFieldHelp[name];
+        : kind === "music" && name !== "背景音乐"
+          ? "满足下方条件时，房间会切换到这段音乐。"
+          : name.startsWith("获得物品") ? sceneFieldHelp.获得物品 : sceneFieldHelp[name];
     describe(select, help);
     if (help)
       box.setAttribute(
@@ -517,86 +496,23 @@ function sceneInspector(
         key === "State" ? "panel" : "data",
       );
   }
-  function events(o) {
-    if (!o || typeof o !== "object") return;
-    const item = (text, row, key) =>
-      choices(text, "Item", "item", row[key], (v) =>
-        edit(() => (row[key] = v)),
+  function roomConditions(row, path, name) {
+    const host = element("div");
+    host.className = "room-conditions";
+    mountRoomConditions(host, { row, path, name, edit, objects });
+  }
+  function audioFields(audio, number) {
+    if (audio?.AudioReference)
+      choices(
+        number ? "满足条件时的音乐 " + number : "背景音乐",
+        "resource:1",
+        "music",
+        audio.AudioReference.Key,
+        (k) => edit(() => (audio.AudioReference.Key = k)),
       );
-    switch (o.__type?.split(",")[0]) {
-      case "GamePlayEvent.DelayOption":
-        field("等待秒数", o, "Duration", { min: 0 });
-        return;
-      case "GamePlayEvent.Record.SaveRecordOption":
-      case "RecordCheck": {
-        const write = o.__type.startsWith("GamePlayEvent.");
-        const scope = write ? o.RecordType : o.Type;
-        title(write ? "更新记录" : "检查记录");
-        const key =
-          scope === 0
-            ? "ElementKey"
-            : o.UseCustomWorldKey
-              ? "CustomWorldKey"
-              : "WorldKey";
-        field(scope === 0 ? "对象记录名" : "全局记录名", o, key);
-        if (write) {
-          if (o.Result === 1 || o.Result === 4)
-            field(o.Result === 1 ? "写入数值" : "计数变化", o, "Value", {
-              integer: true,
-            });
-          else if (o.Result === 2)
-            for (const [i] of (o.RandomList ?? []).entries())
-              field("随机数值 " + (i + 1), o.RandomList, i, {
-                integer: true,
-                help: "游戏会从这些数值中随机选一个写入记录。",
-              });
-          else if (o.Result === 3) note("记录游戏时间。");
-          return;
-        }
-        enumeration("条件", o, "State", [
-          "存在",
-          "不存在",
-          "等于",
-          "不等于",
-          "大于",
-          "大于或等于",
-          "小于",
-          "小于或等于",
-        ]);
-        if (o.State >= 2) field("比较数值", o, "Value");
-        return;
-      }
-      case "N_ItemCheck":
-        if (o.Type === 0 || o.Type === 1) {
-          title("检查物品");
-          enumeration("条件", o, "Type", ["拥有", "没有"]);
-          const any = o.OneOfItems?.Ids,
-            all = o.NeedItems?.Ids;
-          if (any?.length || all?.length) {
-            const ids = any?.length ? any : all;
-            for (const [i] of ids.entries())
-              item(
-                (any?.length ? "任意一种" : "全部需要") + " · 物品 " + (i + 1),
-                ids,
-                i,
-              );
-          } else if (o.Id?.Id != null) item("所需物品", o.Id, "Id");
-        }
-        return;
-      case "GamePlayEvent.Drop.AddItemOption":
-        if (!o.Ids?.length && typeof o.Id === "number")
-          item("获得物品", o, "Id");
-        for (const [i, id] of (o.Ids ?? []).entries())
-          if (typeof id === "number") item("获得物品 " + (i + 1), o.Ids, i);
-        return;
-      case "GamePlayEvent.Transfer.EnterRoomOption":
-        choices("前往房间", "Room", "room", o.RoomKey, (k) =>
-          edit(() => (o.RoomKey = k)),
-        );
-        field("到达位置", o.Target_Node, "TargetNodeKey");
-        return;
-    }
-    for (const v of Object.values(o)) events(v);
+    field(number ? "音乐音量 " + number : "音乐音量", audio, "Volume", {
+      min: 0, max: 1, help: sceneFieldHelp.音乐音量,
+    });
   }
   function templateControls() {
     if (!scene.scene) return;
@@ -1236,16 +1152,13 @@ function sceneInspector(
       if (battle.CameraSize)
         note("虚线按 16∶9 示意镜头范围。实际镜头还会跟随战斗中的角色。");
       const audio = room.Auido?.DefaultAudio;
-      if (audio) section("背景音乐", false);
-      if (audio?.AudioReference)
-        choices(
-          "背景音乐",
-          "resource:1",
-          "music",
-          audio.AudioReference.Key,
-          (k) => edit(() => (audio.AudioReference.Key = k)),
-        );
-      field("音乐音量", audio, "Volume", { min: 0, max: 1 });
+      const musicRules = explore ? room.Auido?.AudioTriggers ?? [] : [];
+      if (audio || musicRules.length) section("背景音乐", false);
+      audioFields(audio);
+      for (const [i, row] of musicRules.entries()) {
+        audioFields(row.Audio, i + 1);
+        roomConditions(row, "Room.value.Auido.AudioTriggers[" + i + "]", "切换背景音乐");
+      }
       const fieldSet = room.Battlefield ?? room;
       if (
         "DefaultBattleScene" in fieldSet &&
@@ -1269,7 +1182,8 @@ function sceneInspector(
             row.OverrideBattleScene,
             (k) => edit(() => (row.OverrideBattleScene = k)),
           );
-          events(row.ConfigChecks ?? row.Checks);
+          const path = fieldSet === room ? "Room.value" : "Room.value.Battlefield";
+          roomConditions(row, path + ".OverrideBattleScenes[" + i + "]", "切换战斗房");
         }
       }
     }
@@ -1303,11 +1217,10 @@ function sceneInspector(
     return;
   }
   title(labelOf(l));
-  const category = (layer) =>
+  const category = (layer) => layer.group === "交互点" ? nodeType(layer) :
     ({
       互动时的玩家站立位置: "互动时的玩家站立位置",
       互动范围: "互动检测范围",
-      交互点: "互动与事件",
       禁行区域: "禁行区域",
       人物: "人物",
       灯光: "灯光",
@@ -1342,7 +1255,6 @@ function sceneInspector(
     b.dataset.group = layer.group;
     b.onclick = () => navigate(layer);
   }
-  let ranges;
   for (const r of relations)
     if (
       (!r.nearby || r.layer.group === "交互点") &&
@@ -1350,16 +1262,7 @@ function sceneInspector(
       (!r.bound || ["人物", "交互点"].includes(r.layer.group)) &&
       (!r.nearby || l.group !== "交互点")
     ) {
-      if (
-        l.group === "人物" &&
-        (r.layer.station || r.layer.group === "互动范围")
-      ) {
-        if (!ranges) {
-          ranges = element("details", "", nav);
-          element("summary", "互动范围和站立位置", ranges);
-        }
-        relationButton(r, ranges);
-      } else relationButton(r, nav);
+      if (!r.layer.station && r.layer.group !== "互动范围") relationButton(r, nav);
     }
   if (
     explore &&
@@ -1382,8 +1285,8 @@ function sceneInspector(
     return;
   }
   const { node, transform: t, parts } = object;
-  if (l.station) {
-    const s = l.station;
+  function stationFields(guide) {
+    const s = guide.station;
     note(
       s.IsWorld
         ? "黄点是玩家互动时的固定站位。移动物件后它会留在原地。"
@@ -1396,6 +1299,7 @@ function sceneInspector(
       ["前后", "z"],
     ])
       field("站位" + axis + (s.IsWorld ? "坐标" : "偏移"), s.Pos, key, {
+        update: "guides",
         help: s.IsWorld
           ? "设置玩家站在场景中的" + axis + "位置。"
           : "设置玩家相对互动点在" + axis + "方向上的距离。",
@@ -1415,16 +1319,33 @@ function sceneInspector(
     button("删除站位", () =>
       edit(
         () => {
-          if (l.number) l.component.InteractivePosDatas.splice(l.number - 1, 1);
+          if (guide.number) guide.component.InteractivePosDatas.splice(guide.number - 1, 1);
           else Object.assign(s.Pos, { x: 0, y: 0, z: 0 });
         },
         undefined,
         "structure",
       ),
     );
-    return;
   }
+  if (l.station) return stationFields(l);
   const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
+  const component = explore && ["交互点", "人物"].includes(l.group) &&
+    (npc || parts.find(c => c.EventData || /^MOD_Data_(Door|Node|MultipleAreaNode)(,|$)/.test(c.__type)));
+  if (component) {
+    const c = component, key = npc ? c.RoleKey : c.Key;
+    const type = npc ? "人物" : nodeType(l);
+    const info = section(key ? "标识 · " + key : "物件信息", false, panel, type);
+    note("物件树名称　" + node.name);
+    if (key)
+      note(npc ? "剧情和其他互动可以用这个标识找到该人物。" : "剧情可以用这个标识找到这里。它与玩家看到的按钮文字分别设置。");
+    else note("这个位置没有单独的剧情标识。");
+    if (npc && c.Key) note("剧情引用标识　" + c.Key);
+    if (c.IsBornNode || (!npc && !c.BindNpc && c.__type?.split(",")[0] === "MOD_Data_Node" && "IsBornNode" in c)) {
+      section("玩家入场位置", !!c.IsBornNode, c.IsBornNode ? panel : info, c.IsBornNode ? "已设为默认" : "未设置");
+      field("作为默认入场位置", c, "IsBornNode", { update: "tree" });
+    }
+    container = panel;
+  }
   const target = !npc && scenePictureTarget(object, l, objects);
   if (target) pictureControls(target.Config);
   if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
@@ -1478,7 +1399,14 @@ function sceneInspector(
     });
   }
   if (!l.points && l.light?.type !== 4 && object.parent && t?.localPosition) {
-    section("位置");
+    if (explore && !l.side) {
+      section("位置、缩放与旋转", !component, panel,
+        [object.position.x, object.position.y].map(v => Number(v.toFixed(2))).join("，")).className = "group-transform";
+      const label = container.querySelector(".scene-hint");
+      container.onchange = () => {
+        label.textContent = [object.position.x, object.position.y].map(v => Number(v.toFixed(2))).join("，");
+      };
+    } else section("位置");
     const p = object.position;
     field("水平位置", p, "x", {
       update: "geometry",
@@ -1490,7 +1418,7 @@ function sceneInspector(
     });
 
     if (!l.side) {
-      section("缩放与旋转", false);
+      if (!explore) section("缩放与旋转", false);
       field("横向比例", t.localScale, "x", { update: "geometry" });
       field("纵向比例", t.localScale, "y", { update: "geometry" });
       const rot = t.localRotation;
@@ -1511,6 +1439,27 @@ function sceneInspector(
   }
   container = panel;
   if (l.side) return;
+  if (component) {
+    const refs = usesOf(l);
+    if (refs.length) {
+      section("引用这里的事件", true, panel, refs.length + " 处");
+      if (!npc && nodeType(l) === "定位点") {
+        const actor = refs.find(r => r.destination).actor;
+        note("剧情让" + (actor || "人物") + "走到这里。移动这个点会改变剧情中的目的地，不会改变人物的出场位置。");
+        if (actor && objects.some(o => o.parts.some(c => c.RoleKey === actor)))
+          button("查看人物 · " + actor + " ↗", () => jump(actor, "npc"), true);
+      }
+      for (const ref of refs) {
+        const b = button("", () => jump(ref), true);
+        b.className = "node-ref";
+        element("span", [ref.branch == null ? "共用内容" : "分支 " + ref.branch, ref.name,
+          ref.title !== ref.name && ref.title].filter(Boolean).join(" · "), b);
+        element("strong", ref.text, b);
+        element("span", "查看步骤 ↗", b);
+      }
+      container = panel;
+    }
+  }
   if (l.component) {
     const c = l.component;
     if (l.group === "灯光") {
@@ -1581,43 +1530,7 @@ function sceneInspector(
         }
         container = panel;
       }
-    } else {
-      if (l.components.length > 1) {
-        const picker = element("select");
-        picker.setAttribute("aria-label", "选择原始框");
-        describe(picker, sceneFieldHelp.选择原始框);
-        for (const [i, component] of l.components.entries())
-          picker.add(
-            new Option("第 " + (i + 1) + " 个框", i, false, component === c),
-          );
-        picker.onchange = () => {
-          l.component = l.components[Number(picker.value)];
-          l.componentIndex = parts.indexOf(l.component);
-          navigate(l);
-        };
-      }
-      field("启用范围", c, "enabled");
-      for (const [key, label] of [
-        ["x", "水平"],
-        ["y", "垂直"],
-        ["z", "前后"],
-      ]) {
-        field(label + "偏移", c.offset ?? c.center, key, {
-          help: "沿" + label + "方向移动范围的中心，物件留在原处。",
-        });
-        field(label + "尺寸", c.size, key, {
-          min: 0,
-          help: "数值越大，范围在" + label + "方向上覆盖得越多。",
-        });
-      }
-      if (c.points) {
-        vertexFields(l.vertices, vertices => {
-          if (c["path" + l.polygon]) c["path" + l.polygon] = vertices;
-          if (!l.polygon) c.points = vertices.map((p) => ({ ...p }));
-        });
-      }
-      note("选中后拖动边线可移动范围。物件位置保持不变。");
-    }
+    } else rangeFields(l);
     if (
       ["灯光", "禁行区域"].includes(l.group) &&
       object.parent &&
@@ -1627,10 +1540,56 @@ function sceneInspector(
       objectActions(l.group);
     return;
   }
+  function rangeFields(guide) {
+      const c = guide.component;
+      if (guide.components.length > 1) {
+        const picker = element("select");
+        picker.setAttribute("aria-label", "选择原始框");
+        describe(picker, sceneFieldHelp.选择原始框);
+        for (const [i, component] of guide.components.entries())
+          picker.add(
+            new Option("第 " + (i + 1) + " 个框", i, false, component === c),
+          );
+        picker.onchange = () => {
+          guide.component = guide.components[Number(picker.value)];
+          guide.componentIndex = guide.object.parts.indexOf(guide.component);
+          if (guide === l) return navigate(l);
+          fields.replaceChildren();
+          const prev = container;
+          container = fields;
+          rangeFields(guide);
+          container = prev;
+        };
+      }
+      const fields = container;
+      field("启用范围", c, "enabled", { update: "guides" });
+      for (const [key, label] of [
+        ["x", "水平"],
+        ["y", "垂直"],
+        ["z", "前后"],
+      ]) {
+        field(label + "偏移", c.offset ?? c.center, key, {
+          update: "guides",
+          help: "沿" + label + "方向移动范围的中心，物件留在原处。",
+        });
+        field(label + "尺寸", c.size, key, {
+          update: "guides",
+          min: 0,
+          help: "数值越大，范围在" + label + "方向上覆盖得越多。",
+        });
+      }
+      if (c.points) {
+        vertexFields(guide.vertices, vertices => {
+          if (c["path" + guide.polygon]) c["path" + guide.polygon] = vertices;
+          if (!guide.polygon) c.points = vertices.map((p) => ({ ...p }));
+        });
+      }
+      note("选中后拖动边线可移动范围。物件位置保持不变。");
+  }
   const sprite = parts.find((c) => c.__type?.includes("SpriteRenderer")),
     cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
   if (npc) {
-    section("人物与外观");
+    section("人物与外观", !explore);
     choices("人物", "Charator", "person", npc.RoleConfigId, (id) =>
       edit(
         () => (npc.RoleConfigId = id),
@@ -1673,7 +1632,7 @@ function sceneInspector(
       edit(() => (npc.OriginDir = next), undefined, flip ? "flip" : "asset");
     };
     if (explore) {
-      section("初始动作");
+      section("初始动作", false);
       npcActions(container, npc, edit, redraw);
     }
     container = panel;
@@ -1840,18 +1799,40 @@ function sceneInspector(
   }
   function suggest(label, row, key, options) {
     const control = field(label, row, key, { update: "tree" });
-    if (!control || !options.length) return;
+    if (!control || !options.length) return control;
     const list = element("datalist");
     list.id = "scene-options-" + panel.querySelectorAll("datalist").length;
     control.setAttribute("list", list.id);
     for (const [key, text] of options) list.append(new Option(text, key));
+    return control;
   }
-  for (const c of parts.filter(
-    (c) => c.EventData || c.__type?.startsWith("MOD_Data_MultipleAreaNode,"),
-  )) {
+  function interactionFields(c, group, {options, area, leave}) {
+    const guides = relations.filter(r => !r.bound && (r.layer.owner ?? r.layer.object) === object).map(r => r.layer);
+    const boxes = guides.filter(g => g.group === "互动范围");
+    for (const [i, guide] of boxes.entries()) {
+      section((options.length ? "互动检测范围" : area ? "区域事件的检测范围" : "离开时检测的区域") +
+        (boxes.length > 1 ? " " + (i + 1) : ""), false, group, "蓝框").className = "inline-range";
+      if (options.length) note("玩家靠近时，游戏会检查玩家周围能否碰到蓝框。框越大，越容易从远处发现这里。能否操作还取决于互动条件。蓝框不会挡路。");
+      if (area) note("角色进入这个蓝框时，游戏会检查区域事件的条件。");
+      if (leave) note("玩家从蓝框内走到外面时，游戏才检查离开事件的条件。靠近和远离事件使用各自设置的距离。");
+      container = element("div");
+      rangeFields(guide);
+    }
+    if (!options.length) return;
+    container = group;
+    if (npc && !boxes.length) note("人物用自身模型检测靠近的玩家。这里没有单独设置蓝框。");
     if (Array.isArray(c.InteractivePosDatas) || c.PosData) {
-      section("互动时的玩家站立位置", false);
-      note("点击上方的站位，再拖动画布上的黄点，调整玩家站立的位置。");
+      const spots = guides.filter(g => g.station && g.component === c);
+      const positions = section("互动时的玩家站立位置", false, group, spots.length ? "黄点 · " + spots.length : "无需走到指定点");
+      positions.className = "station-wrap";
+      note(spots.length
+        ? "开始互动时，游戏优先选择玩家所在一侧的站位。可在画布上拖动黄点，也可以展开站位调整位置。"
+        : "玩家可以直接互动。要让玩家先站到柜台前或人物旁，再添加站位。");
+      for (const [i, guide] of spots.entries()) {
+        section("站位 " + (i + 1), false, positions).className = "inline-position";
+        stationFields(guide);
+      }
+      container = positions;
       button("添加站位", () =>
         edit(
           () => {
@@ -1866,13 +1847,24 @@ function sceneInspector(
         ),
       );
     }
-    container = panel;
-    if (npc) section("人物自身事件", false);
-    if (c.SelfKey)
-      note("这扇门叫「" + c.SelfKey + "」。目标门决定穿过后从哪里出来。");
-    field("交互名称", c.NodeName, "InputText", { update: "label" });
-    field("默认关门", c, "IsDefaultClose");
+    if (!c.NodeName && !("BindNpc" in c)) return;
+    section(npc ? "互动提示名称" : "互动提示与关联人物", false, group, c.BindNpc || "可选").className = "caption-pane";
+    const name = field("互动提示名称", c.NodeName, "InputText", { update: "label" });
+    if (name) name.placeholder = "使用默认提示";
+    if ("BindNpc" in c) {
+      const actor = suggest("关联人物", c, "BindNpc", objects.flatMap(o =>
+        o.parts.filter(p => p.__type?.startsWith("MOD_Data_Npc,") && (p.RoleKey || p.Key))
+          .map(p => [p.RoleKey || p.Key, p.NodeName?.InputText || o.node.name])));
+      if (actor) actor.placeholder = "独立互动，不关联人物";
+    }
+  }
+  if (component) {
+    const c = component;
     if ("TargetKey" in c) {
+      section("门与出口");
+      if (c.SelfKey)
+        note("这扇门叫「" + c.SelfKey + "」。目标门决定穿过后从哪里出来。");
+      field("默认关门", c, "IsDefaultClose");
       const rooms = (project?.rows ?? []).filter(
         (r) =>
           r.table === "Room" &&
@@ -1894,67 +1886,43 @@ function sceneInspector(
         link("打开目标房间 · " + target.key, target.file, "room", target.key);
       field("门按钮名称", c.Localization_ButtonName, "InputText");
       field("门按钮说明", c.Localization_ButtonDes, "InputText");
-      for (const [key, name] of [
-        ["ConfigChecks", "开门条件"],
-        ["ConfigFailOpts", "开门失败时"],
-        ["ConfigBeforeOpts", "穿过门前"],
-        ["ConfigAfterOpts", "穿过门后"],
-      ])
-        if (c[key]?.length) {
-          title(name);
-          events(c[key]);
-        }
     }
-    field("作为出生点", c, "IsBornNode", { update: "tree" });
-    if ("BindNpc" in c)
-      suggest(
-        "关联人物",
-        c,
-        "BindNpc",
-        objects.flatMap((o) =>
-          o.parts
-            .filter(
-              (p) =>
-                p.__type?.startsWith("MOD_Data_Npc,") && (p.RoleKey || p.Key),
-            )
-            .map((p) => [
-              p.RoleKey || p.Key,
-              p.NodeName?.InputText || o.node.name,
-            ]),
-        ),
-      );
-    if (c.__type?.startsWith("MOD_Data_MultipleAreaNode,")) {
-      title("多人区域事件");
-      events(c.Checks);
-      events(c.Check);
-      events(c.Opts);
+    const actions = sceneNodeActions(c);
+    const { options, calls, automatic: triggers } = actions;
+    const hint = [options.length && options.length + " 个选项", triggers && triggers + " 个自动事件", calls && calls + " 个剧情调用"].filter(Boolean).join(" · ");
+    const group = section(options.length ? "互动与事件" : triggers ? "自动事件" : calls ? "剧情调用" : "事件", !!hint || !!focusPath, panel, hint);
+    group.className = "group-events";
+    if (calls && !options.length) note("由其他剧情调用。玩家靠近时不会出现互动按钮。");
+    if (options.length > 1) note("以下互动设置供 " + options.length + " 个选项共用。");
+    if (options.length || actions.area || actions.leave)
+      interactionFields(c, group, actions);
+    const slot = element("div", "", group);
+    const mounted = mountRoomEvents(slot, {
+      component: c, object, objects, room, branch, name: l.name,
+      path: sceneComponentPath(object.trail, parts.indexOf(c)),
+      edit, focusPath, jump, back, renderTrigger, renderIcon,
+    });
+    if (!hint && !mounted) group.remove();
+    if (nav.querySelector("button")) {
+      section("相关物件", false);
+      container.append(nav);
     }
-    for (const [i, tr] of (c.EventData?.Triggers ?? []).entries()) {
-      if (!tr) continue;
-      title("区域与事件 · " + (i + 1));
+    container = panel;
+  }
+  function renderTrigger(target, tr) {
+      const prev = container;
+      container = target;
       const select = element("select");
       select.setAttribute("aria-label", "触发时机");
       describe(select, sceneFieldHelp.触发时机);
       select.disabled = !writable;
-      const names = {
-        0: "无",
-        1: "节点创建时",
-        4: "远离时",
-        8: "靠近时",
-        10: "事件记录改变时",
-        11: "离开检测范围时",
-        12: "节点激活时",
-        13: "进入房间时",
-        14: "分支激活时",
-        15: "使用物品时",
-        20: "离开房间时",
-      };
+      const names = roomTriggerNames;
       if (!(tr.Type in names)) select.add(new Option("保留原设置", tr.Type));
       for (const [key, name] of Object.entries(names))
         select.add(new Option(name, key));
       select.value = tr.Type;
       select.onchange = () =>
-        edit(() => (tr.Type = Number(select.value)), undefined, "panel");
+        edit(() => (tr.Type = Number(select.value)), undefined, "tree");
       if ([4, 8].includes(tr.Type))
         field("触发距离", tr, "Distance", {
           min: 0,
@@ -1966,51 +1934,22 @@ function sceneInspector(
       field("持续触发", tr, "IsContinued", { update: "panel" });
       if (tr.IsContinued)
         field("触发间隔（秒）", tr, "TriggerInterval", { min: 0 });
-    }
-    for (const tag of c.EventData?.Tags?.Tags ?? []) {
-      field("操作名称", tag.Config?.Localization_ButtonName, "InputText");
-      field("操作说明", tag.Config?.Localization_ButtonDes, "InputText");
-    }
+      container = prev;
   }
-  const location =
-    object.trail
-      .replace(/^Design/, "Design.value")
-      .replace(/\/(\d+)/g, ".children[$1]") + ".components[";
-  for (const line of doc.Data.value.Lines ?? [])
-    if (line.location.startsWith(location) && !displayedText.has(line.slot))
-      field(
-        [kinds[line.kind] || "剧情文字", line.speakerName]
-          .filter(Boolean)
-          .join(" · "),
-        line.slot,
-        "InputText",
-        { help: sceneFieldHelp[kinds[line.kind]] || sceneFieldHelp.剧情文字 },
-      );
-  for (const c of parts) {
-    events(c.EventData);
-    if (!writable || !c.EventData) continue;
-    visitSheetRows(
-      c.EventData,
-      location + node.components.indexOf(c) + "].EventData",
-      (row, path) => {
-        if (!row.Button_IconTip || !sceneRef(node)) return;
-        const art = element("div");
-        art.className = "art";
-        const toggle = element(
-          "button",
-          "选项提示图标 · " + (row.Button_IconTip.Key || "生成图片"),
-          art,
-        );
-        toggle.dataset.artToggle = "";
-        toggle.pictureTarget = {
-          name: l.name,
-          _ES3Ref: sceneRef(node),
-          branch,
-          field: path + ".Button_IconTip.Key",
-          texture: row.Button_IconTip,
-        };
-      },
-    );
+  function renderIcon(parent, row, path) {
+    if (!writable || !row.Button_IconTip || !sceneRef(node)) return;
+    const art = element("div", "", parent);
+    art.className = "art";
+    const toggle = element("button", "选项提示图标 · " + (row.Button_IconTip.Key || "生成图片"), art);
+    toggle.dataset.artToggle = "";
+    toggle.pictureTarget = {
+      name: l.name, _ES3Ref: sceneRef(node), branch,
+      field: path + ".Button_IconTip.Key", texture: row.Button_IconTip,
+    };
+    // The scene mounts its initial image fields. Card-only redraws need the same binding.
+    queueMicrotask(() => {
+      if (art.isConnected && !toggle.onclick) sheetArt.mountFields(art);
+    });
   }
   if (sceneRef(node) && object.parent) {
     container = panel;

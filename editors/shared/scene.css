@@ -567,6 +567,64 @@ details[open] > summary > .treeLine:before {
 .treeLine .obj i::before {
   content: attr(data-symbol);
 }
+.scene .treeLine .obj[data-role] i {
+  width: auto;
+  min-width: 26px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.scene .treeLine .obj[data-role="定位点"] i {
+  color: #51548b;
+  background: #eeecfa;
+}
+.scene .eventBadge,
+.scene .scene-hint {
+  color: #216c61;
+  background: #e9f4f0;
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-weight: 500;
+}
+.scene .treeLine .eventBadge {
+  white-space: nowrap;
+}
+.scene .treeLine .eventBadge.auto {
+  background: #f8edda;
+  color: #805218;
+}
+.scene .scene-hint {
+  margin-left: 8px;
+  overflow-wrap: anywhere;
+}
+.scene .inspector .node-ref {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  color: #15645a;
+  padding: 10px;
+  background: #f1f8f5;
+  overflow-wrap: anywhere;
+}
+.scene .inspector .node-ref span:first-child {
+  grid-column: 1 / -1;
+  color: #4a6863;
+  font-size: 13px;
+}
+.scene .inspector .group-events > details {
+  padding: 4px 10px;
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.scene .inspector .inline-range > summary {
+  color: #1d6389;
+}
+.scene .inspector .station-wrap > summary {
+  color: #85581a;
+}
 .treeLine .obj i.warn {
   background: #f8e7dd;
   color: #ac5034;

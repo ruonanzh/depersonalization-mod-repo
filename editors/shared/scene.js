@@ -20,6 +20,102 @@ sheetPanel.pendingPictures = () =>
     dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }
+function sceneNodeActions(c) {
+  const options = [], triggers = c?.EventData?.Triggers ?? [];
+  let area = c?.__type?.split(",")[0] === "MOD_Data_MultipleAreaNode";
+  let automatic = triggers.length + Number(area), calls = 0;
+  for (const tag of c?.EventData?.Tags?.Tags ?? []) {
+    const cfg = tag?.Config;
+    if (!cfg) continue;
+    const kind = cfg.__type?.split(",")[0].split(".").at(-1);
+    // OnlyTriggerConfig.GetOption always returns null. MultipleAreaTagConfig
+    // also uses collision, but can supply an option for eligible players.
+    if (["OnlyTriggerConfig", "MultipleAreaTagConfig", "NetworkTagConfig"].includes(kind))
+      area = true;
+    if (kind === "OnlyTriggerConfig") automatic++;
+    else if (cfg.IsCloseEnter) calls++;
+    else options.push(tag);
+  }
+  return { options, automatic, calls, area, leave: triggers.some(t => t?.Type === 11) };
+}
+function sceneGuideUsed(l) {
+  if (!l.station && l.group !== "互动范围") return l.group !== "辅助框";
+  const c = (l.owner ?? l.object)?.parts.find(p => p.EventData || p.__type?.startsWith("MOD_Data_MultipleAreaNode,"));
+  const { options, area, leave } = sceneNodeActions(c);
+  return !!options.length || (!l.station && (area || leave));
+}
+function sceneNodeType(node, c, refs) {
+  if (c?.IsBornNode) return "出生点";
+  if (c?.__type?.split(",")[0] === "MOD_Data_Door") return "门";
+  const { options, automatic, calls } = sceneNodeActions(c);
+  if (options.length) return "互动";
+  if (automatic) return "事件";
+  if (calls || c?.Opts?.length) return "剧情";
+  const children = (node?.children ?? []).filter(o =>
+    o.name !== "交互提示" || o.children?.length || o.components?.some(p => p.__type?.split(",")[0] !== "Transform"));
+  const has = (o, type) => o.components?.some(p => type.test(p.__type?.split(",")[0]));
+  if (children.length) {
+    if (children.every(o => has(o, /\.Light2D$/))) return "灯组";
+    if (children.every(o => has(o, /SpriteRenderer$|CustomSpriteRenderEditor$/))) return "物件";
+    return "分组";
+  }
+  return refs.some(r => r.destination) ? "定位点" : "节点";
+}
+function sceneComponentPath(trail, index) {
+  return trail.replace(/^Design/, "Design.value").replace(/\/(\d+)/g, ".children[$1]") + ".components[" + index + "]";
+}
+// Events in another branch can target common objects. Keep the actual branch ID
+// and the step path, since object names and child order are not branch IDs.
+function sceneEventUses(root) {
+  const result = new Map();
+  function scan(o, path, source, action, at) {
+    if (!o || typeof o !== "object") return;
+    if (o.Localization_ButtonName?.InputText)
+      source = { ...source, title: o.Localization_ButtonName.InputText };
+    if (o.__type?.startsWith("GamePlayEvent.")) {
+      action = o;
+      at = path;
+    }
+    if (action && o.TargetNodeKey && !o.IsHero && !o.IsUseTriggerElement && !o.TargetNpcKey) {
+      const kind = action.__type.split(",")[0].split(".").pop();
+      const destination = kind === "RoleMoveRoleNearby" && action.Target_TarRole === o;
+      const who = action.Target_SelfRole, actor = who?.IsHero ? "主角" : who?.TargetNpcKey;
+      const text = destination ? (actor || "人物") + "走到这里"
+        : kind === "ActiveTagRunOption" ? "调用这里的剧情"
+        : kind === "CameraFollowToNodeOption" ? "镜头移向这里"
+        : kind === "ActiveNodeOption" ? (action.IsActive ? "显示这个物件" : "隐藏这个物件")
+        : "引用这个物件";
+      const rows = result.get(o.TargetNodeKey) ?? [];
+      if (!rows.some(r => r.path === at))
+        rows.push({ ...source, path: at, actor, destination, text });
+      result.set(o.TargetNodeKey, rows);
+    }
+    for (const [key, v] of Object.entries(o)) {
+      if (o.NOptions && key === "Options") continue;
+      if (v && typeof v === "object")
+        scan(v, path + (Array.isArray(o) ? "[" + key + "]" : "." + key), source, action, at);
+    }
+  }
+  function walk(node, trail, scopes, branch) {
+    const parts = node.components ?? [];
+    const id = parts.find(c => c.__type?.split(",")[0] === "Transform")?._ES3Ref;
+    branch = scopes.get(id)?.index ?? branch;
+    for (const [i, c] of parts.entries()) {
+      if (c.__type?.split(",")[0] === "MapRoomDesignRoot")
+        scopes = designBranches(c, -1, scopes);
+      if (!c.EventData && !/^MOD_Data_(Door|MultipleAreaNode)(,|$)/.test(c.__type)) continue;
+      const source = { trail, branch, name: c.NodeName?.InputText || node.name || c.Key };
+      const path = sceneComponentPath(trail, i);
+      for (const key of ["EventData", "ConfigChecks", "ConfigFailOpts", "ConfigBeforeOpts", "ConfigAfterOpts", "Checks", "Check", "Opts"])
+        scan(c[key], path + "." + key, source);
+    }
+    for (const [i, child] of (node.children ?? []).entries())
+      if (child) walk(child, trail + "/" + i, scopes, branch);
+  }
+  if (root) walk(root, "Design", new Map());
+  return result;
+}
+
 function mountScene(el, room, view) {
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
@@ -133,16 +229,24 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal && l.alpha !== 0 &&
+    !l.internal && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
       selected === l ||
       ((l.station || l.group === "互动范围") &&
-        selected?.group === "交互点" &&
+        ["交互点", "人物"].includes(selected?.group) &&
         selected.object &&
         (l.owner ?? l.object) === selected.object)) &&
     (!l.side || counts[l.side] === l.count);
+  let gridReturn;
+  function closePathView() {
+    const saved = gridReturn;
+    gridReturn = null;
+    if (selected || !saved) return;
+    if (layers.includes(saved.layer)) choose(saved.layer);
+    inspector.scrollTop = saved.scroll;
+  }
   const settings = () => {
     // A pending refresh or save must not reopen the previous object.
     selected = pendingSelection = null;
@@ -178,6 +282,7 @@ function mountScene(el, room, view) {
 
     objects = sceneObjects(model.scene, Number(select.value));
     bindLayers();
+    indexEvents();
     if (before) geometry(before, update === "flip", target);
     else {
       if (update === "data" && target?.depth) {
@@ -268,7 +373,8 @@ function mountScene(el, room, view) {
   function refreshPanel() {
     const scroll = inspector.scrollTop,
       open = [...inspector.querySelectorAll("details")].map((d) => d.open);
-    inspect();
+    const path = inspector.querySelector("[data-event-path]")?.dataset.eventPath;
+    inspect(undefined, undefined, undefined, path && { focusPath: path });
     inspector.querySelectorAll("details").forEach((d, i) => {
       if (i < open.length) d.open = open[i];
     });
@@ -310,9 +416,10 @@ function mountScene(el, room, view) {
         refreshPanel();
         return;
       }
-      if (update === "tree") {
+      if (update === "tree" || update === "events") {
+        indexEvents();
         list();
-        refreshPanel();
+        if (update === "tree") refreshPanel();
         redraw();
         return;
       }
@@ -401,7 +508,28 @@ function mountScene(el, room, view) {
     if (!success) settings();
     return success;
   }
-  function inspect(mode, placement, asset) {
+  async function jump(target, kind) {
+    const origin = { trail: selected?.object?.trail, branch: Number(select.value) };
+    if (target?.branch != null && target.branch !== origin.branch) {
+      select.value = String(target.branch);
+      if (!select.value) {
+        select.value = String(origin.branch);
+        return notice("找不到目标事件所在的分支。");
+      }
+      view = null;
+      await switchScene();
+      if (!el.isConnected || Number(select.value) !== target.branch) return;
+    }
+    const next = layers.find(l => {
+      if (l.internal || !["交互点", "人物"].includes(l.group)) return false;
+      if (target?.trail) return l.object?.trail === target.trail;
+      const c = unit(l);
+      return (kind !== "npc" || l.group === "人物") && (c?.RoleKey === target || c?.Key === target);
+    });
+    if (!next) return notice("在当前分支找不到这个对象。");
+    choose(next, true, target?.path && { focusPath: target.path, back: () => jump(origin) });
+  }
+  function inspect(mode, placement, asset, event) {
     inspector.scrollTop = 0;
     const result = sceneInspector(inspector, {
       asset,
@@ -410,13 +538,17 @@ function mountScene(el, room, view) {
       redraw,
       mode,
       selected,
+      nodeType,
+      usesOf,
+      jump,
+      ...event,
       relations:
         selected && !selected.side && selected.group !== "灯光"
           ? sceneRelations(selected, layers).filter(
               (r) =>
-                !r.layer.internal &&
+                !r.layer.internal && (!exploration || sceneGuideUsed(r.layer)) &&
                 (!r.nearby ||
-                  (r.layer.group === "交互点" && !unit(r.layer)?.IsBornNode)),
+                  (r.layer.group === "交互点" && sceneNodeActions(unit(r.layer)).options.length)),
             )
           : [],
       navigate(layer) {
@@ -711,7 +843,7 @@ function mountScene(el, room, view) {
     }
     q("output").textContent = Math.round((scale / base) * 100) + "%";
     info.textContent = probe ? "拖动人物或脚下圆环查看遮挡，单击可选中场景物件。再次点击「人物遮挡预览」退出。" : selected
-      ? groupLabel(selected.group) +
+      ? (selected.group === "交互点" ? nodeType(selected) : groupLabel(selected.group)) +
         " · " +
         labelOf(selected) +
         "　水平 " +
@@ -724,13 +856,13 @@ function mountScene(el, room, view) {
     if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
-  function choose(l, center = false) {
+  function choose(l, center = false, event) {
     if (l && (typeFilter.value || search.value) && !tree.querySelector('[data-id="' + l.id + '"]')) {
       typeFilter.value = search.value = "";
       list();
     }
     selected = l;
-    inspect();
+    inspect(undefined, undefined, undefined, event);
     inspector.scrollTop = 0;
     for (const b of tree.querySelectorAll("[aria-pressed=true]"))
       b.setAttribute("aria-pressed", "false");
@@ -784,6 +916,21 @@ function mountScene(el, room, view) {
     if (l.group === "交互点") return c?.NodeName?.InputText || l.name;
     return l.name;
   }
+  let uses = new Map();
+  function indexEvents() {
+    if (exploration) uses = sceneEventUses(model.scene.Design?.value);
+  }
+  function usesOf(l) {
+    const rows = uses.get(unit(l)?.Key);
+    if (!rows) return [];
+    const scope = sceneGroupRoot(l.object);
+    if (scope?.parent?.parts.some(c => c.Common?._ES3Ref === scope.transform?._ES3Ref && c.Common?._ES3Ref))
+      return rows;
+    return rows.filter(r => r.branch == null || r.branch === Number(select.value));
+  }
+  function nodeType(l) {
+    return sceneNodeType(l.object?.node, unit(l), usesOf(l));
+  }
   function organize() {
     const people = layers.filter((l) => l.group === "人物");
     for (const l of layers) {
@@ -808,6 +955,9 @@ function mountScene(el, room, view) {
     if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
     if (l.group !== "交互点") return "图片";
     const c = unit(l);
+    const kind = nodeType(l);
+    if (["定位点", "分组", "灯组"].includes(kind)) return kind;
+    if (kind === "物件" || kind === "节点") return "场景物件";
     return c?.IsBornNode || c?.__type?.startsWith("MOD_Data_Door,") ||
       c?.EventData?.Tags?.Tags?.some(t=>t.Config?.Opts?.some(o=>o.__type?.includes("EnterRoomOption")))
       ? "出入口与出生点" : "互动与事件";
@@ -833,7 +983,7 @@ function mountScene(el, room, view) {
   const [typeFilter, expand, collapse, addGroup] = treeTools.children;
   for (const kind of [
     "全部类型",
-    ...(exploration ? ["人物", "互动与事件", "出入口与出生点"] : []),
+    ...(exploration ? ["人物", "互动与事件", "出入口与出生点", "定位点", "分组", "灯组", "场景物件"] : []),
     "图片",
     "灯光",
     "禁行区域",
@@ -1043,8 +1193,14 @@ function mountScene(el, room, view) {
         r.title = title;
       } else r.children.push(make(title, "part" + l.id, l));
     }
-    if (linked.children.length) roots.push(linked);
     if (extra.children.length) roots.push(extra);
+    if (exploration) {
+      const own = make("当前房间 · " + (room.Localization_RoomName?.InputText || room.RoomKey || "未命名"), "own");
+      own.children = roots.splice(0);
+      roots.push(own);
+      linked.title = "场景模板 · " + scene.scene;
+    }
+    if (linked.children.length) roots.push(linked);
     let reveal;
     const filterType = typeFilter.value,
       searching = !!(filter || filterType);
@@ -1053,7 +1209,7 @@ function mountScene(el, room, view) {
         kind = l ? typeOf(l) : "";
       const matches =
         !!filter &&
-        [r.title, l?.name, l?.object?.node.name, l?.textureKey, kind].some(
+        [r.title, l?.name, l?.object?.node.name, l?.textureKey, kind, l?.group === "交互点" && nodeType(l)].some(
           (x) =>
             String(x ?? "")
               .toLowerCase()
@@ -1087,7 +1243,7 @@ function mountScene(el, room, view) {
         const d = document.createElement("details"),
           sum = document.createElement("summary"),
           id = select.value + ":" + (r.o?.transform?._ES3Ref || r.key);
-        d.open = searching || (folded.get(id) ?? (r !== linked && (depth < 2 || r.children.some(c => isGroundShadow(c.o?.node)))));
+        d.open = searching || (folded.get(id) ?? (r !== linked && (depth < (exploration ? 3 : 2) || r.children.some(c => isGroundShadow(c.o?.node)))));
         d.ontoggle = () => {
           if (!searching && d.isConnected) folded.set(id, d.open);
         };
@@ -1119,6 +1275,12 @@ function mountScene(el, room, view) {
               出入口与出生点: "门",
               禁行区域: "禁",
             }[kind] || "图";
+          if (l.group === "交互点") {
+            const role = nodeType(l);
+            icon.dataset.symbol = ["互动", "事件"].includes(role) ? "节点" : role;
+            el.dataset.role = role;
+            el.title = role + " · " + el.title;
+          }
           icon.className = kind === "禁行区域" ? "warn" : "";
           el.append(icon);
         }
@@ -1148,6 +1310,17 @@ function mountScene(el, room, view) {
         row.append(toggle);
       }
       row.append(el);
+      if (l?.object && ["人物", "交互点"].includes(l.group)) {
+        const { options, automatic: triggers } = sceneNodeActions(unit(l));
+        if (options.length || triggers) {
+          const badge = document.createElement("span");
+          badge.className = "eventBadge" + (triggers ? " auto" : "");
+          badge.textContent = options.length && triggers ? "互动 · 事件" : triggers ? "自动事件" :
+            options.some(t => t.Config.__type?.includes("StorageConfig")) ? "储藏箱" : "互动";
+          badge.title = [options.length && options.length + " 条互动", triggers && triggers + " 条自动事件"].filter(Boolean).join("，");
+          row.append(badge);
+        }
+      }
       if (branch) {
         const badge = document.createElement("small");
         badge.textContent = displayed.length;
@@ -1182,11 +1355,19 @@ function mountScene(el, room, view) {
     if (!items.length) tree.append("没有匹配的内容");
     if (scene.walkGrids?.length && !searching) {
       const grid = document.createElement("button");
-      grid.textContent = "寻路设置";
+      grid.textContent = gridReturn ? "收起寻路设置" : "寻路设置";
+      grid.setAttribute("aria-pressed", String(!!gridReturn));
       grid.onclick = () => {
+        const toggle = q('.foot input[data-group="寻路网格"]');
+        if (gridReturn) {
+          if (toggle?.checked) toggle.click();
+          else { closePathView(); list(); }
+          return;
+        }
+        gridReturn = { layer: selected, scroll: inspector.scrollTop };
         settings();
-        if (hidden.has("寻路网格"))
-          q('.foot input[data-group="寻路网格"]')?.click();
+        if (toggle && !toggle.checked) toggle.click();
+        else list();
         inspector.scrollTop = inspector.scrollHeight;
       };
       tree.append(grid);
@@ -1497,6 +1678,7 @@ function mountScene(el, room, view) {
     const v = ++version;
     if (keep) pendingSelection = selection();
     if (!keep) {
+      gridReturn = null;
       layers = [];
       selected = null;
       search.value = "";
@@ -1540,6 +1722,7 @@ function mountScene(el, room, view) {
           if (id(objects) !== id(nextObjects)) trial.delete(trail);
         }
         objects = nextObjects;
+        indexEvents();
       }
       inspector.inert = false;
       q(".add").disabled = !writable;
@@ -1610,6 +1793,7 @@ function mountScene(el, room, view) {
         label.firstChild.dataset.group = group;
         label.dataset.group = group;
         label.firstChild.onchange = (e) => {
+          if (group === "寻路网格" && !e.target.checked) closePathView();
           if (e.target.checked) hidden.delete(group);
           else hidden.add(group);
           if (selected?.group === group && !e.target.checked) settings();
@@ -1680,7 +1864,7 @@ function mountScene(el, room, view) {
   async function switchScene(update) {
     const request = ++version;
     await switching;
-    if (alive(request)) switching = loadBranch(update === "pose", update);
+    if (alive(request)) return switching = loadBranch(update === "pose", update);
   }
   select.onchange = () => {
     view = null;

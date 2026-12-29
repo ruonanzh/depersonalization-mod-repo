@@ -619,9 +619,12 @@ try {
     const linkPage = await openEditor(tool, room);
     const linked = linkPage.frameLocator("iframe"), inspect = linked.locator(".inspector");
     await linked.locator('.tree button[data-group="人物"]').filter({hasText:"老太太"}).first().click();
+    await inspect.locator("summary").filter({ hasText: "人物与外观" }).click();
     const look = inspect.getByLabel("人物外观", {exact:true});
     await look.focus();
     await look.selectOption("裁缝外观");
+    await linked.locator(".add:enabled").waitFor();
+    await inspect.locator("summary").filter({ hasText: "初始动作" }).click();
     await inspect.getByText("编辑外观 ↗", {exact:true}).waitFor();
     appearance.AnimationList.push({Key:"挥手", IsLoop:false, SpriteDatas:[]});
     writeAppearance();
@@ -696,6 +699,7 @@ try {
     // Saving remounts the canvas before the old request can finish.
     await linked.locator("#form").click();
     await linked.locator('.tree button[data-group="人物"]').filter({hasText:"老太太"}).first().click();
+    await inspect.locator("summary").filter({ hasText: "初始动作" }).click();
     const saving = Promise.withResolvers();
     linkPage.holdScene = saving.promise;
     await initial.selectOption("idle");
@@ -761,7 +765,8 @@ try {
     assert.ok(await f.locator('.tree button[data-group="人物"]').count());
     assert.equal(await f.locator('.tree button[data-group="交互点"]').count(),0);
     await filter.selectOption("");
-    await f.locator(".tree summary").filter({ hasText: "引用的场景模板" }).click();
+    await f.locator(".tree summary").filter({ hasText: /当前房间 ·/ }).waitFor();
+    await f.locator(".tree summary").filter({ hasText: /场景模板 ·/ }).click();
     await f
       .locator(".tree button")
       .filter({ hasText: "BasketWithThread" })
@@ -780,11 +785,9 @@ try {
       await panel
         .getByRole("button", { name: "创建互动", exact: true })
         .click();
-      await panel
-        .getByLabel("交互名称", { exact: true })
-        .waitFor({ timeout: 6000 });
+      await panel.locator(".caption-pane > summary").click({ timeout: 6000 });
       assert.equal(
-        await panel.getByLabel("交互名称", { exact: true }).inputValue(),
+        await panel.getByLabel("互动提示名称", { exact: true }).inputValue(),
         name,
       );
     };
@@ -808,6 +811,7 @@ try {
       .filter({ hasText: "老太太" })
       .first();
     await lady.click();
+    await panel.locator("summary").filter({ hasText: "人物与外观" }).click();
     assert.equal(
       await f
         .locator(".tree button")
@@ -828,15 +832,16 @@ try {
     const originalPerson = await person.evaluate((s) => s.options[0].text);
     await stays(page, person, () => person.selectOption({ index: 1 }));
     await person.selectOption({ label: originalPerson });
-    await panel
-      .getByText(/已绑定的互动 · 与老太太说话/)
-      .waitFor({ timeout: 3000 });
+    await panel.locator("summary").filter({ hasText: "相关物件" }).click();
+    await panel.getByText(/已绑定的互动 · 与老太太说话/).waitFor({ timeout: 3000 });
     await panel.getByText("添加互动", { exact: true }).click();
     await interaction("询问来历");
     assert.equal(await panel.getByLabel("关联人物").inputValue(), "OldLady");
     await lady.click();
+    await panel.locator("summary").filter({ hasText: "相关物件" }).click();
     await panel.getByText(/已绑定的互动 · 询问来历/).click();
-    await panel.getByLabel("交互名称", { exact: true }).waitFor();
+    await panel.locator(".caption-pane > summary").click();
+    await panel.getByLabel("互动提示名称", { exact: true }).waitFor();
     await f.getByRole("button", { name: "添加", exact: true }).click();
     await panel.getByRole("button", { name: "互动", exact: true }).click();
     await interaction("环顾四周");
@@ -860,8 +865,9 @@ try {
       await panel
         .getByRole("button", { name: "创建" + kind, exact: true })
         .click();
+      if (kind === "房间出口") await panel.locator(".caption-pane > summary").click();
       await panel
-        .getByLabel(kind === "区域事件" ? "触发距离" : "交互名称", {
+        .getByLabel(kind === "区域事件" ? "触发距离" : "互动提示名称", {
           exact: true,
         })
         .waitFor({ timeout: 6000 });
@@ -1728,8 +1734,12 @@ try {
         .click();
       await addRow("Events");
       await fieldAt("Events").locator("select").first().selectOption("11");
+      const card = f.locator(".buff-flow").first();
+      const openFields = (name) => card.getByText(name, { exact: true }).click();
+      await openFields("事件设置");
       await addRow("Events[].Checks");
       await addRow("Events[].Funcs");
+      await openFields("编辑效果");
       await addRow("Events[].Funcs[].ItemIds");
       await fieldAt("Events[].Funcs[].ItemIds")
         .locator("select")
@@ -1960,6 +1970,20 @@ try {
           __type: "ExploreRoomConfig,Assembly-CSharp",
           RoomKey: "Scene",
           ModuleKey: "A",
+          Auido: {
+            DefaultAudio: { AudioReference: { ReferenceType: 1, Key: "investigate_lvl2_loop" }, Volume: 1 },
+            AudioTriggers: [{
+              ConfigChecks: [{ __type: "RoomBranchCheck,Assembly-CSharp", RoomKey: "Scene", BranchIndex: 1, IsExit: true }],
+              Audio: { AudioReference: { ReferenceType: 1, Key: "Down to the Fields" }, Volume: 1, FadeTime: 1 },
+            }],
+          },
+          Battlefield: {
+            DefaultBattleScene: "古宅",
+            OverrideBattleScenes: [{
+              ConfigChecks: [{ __type: "RoomBranchCheck,Assembly-CSharp", RoomKey: "Scene", BranchIndex: 0, IsExit: true }],
+              OverrideBattleScene: "教堂",
+            }],
+          },
           ArtBranchConfig: [
             { BranchId: 0 },
             { BranchId: 1, BranchSceneKey: "Missing" },
@@ -1993,6 +2017,16 @@ try {
       f = page.frameLocator("iframe");
     const canvas = f.locator("canvas[data-loaded='1']");
     await canvas.waitFor({ timeout: 8000 });
+    const settings = f.locator(".inspector");
+    await settings.locator("summary").filter({ hasText: "背景音乐" }).click();
+    await settings.locator("summary").filter({ hasText: "战斗房" }).click();
+    assert.match(await settings.getByLabel("满足条件时的音乐 1", { exact: true }).innerText(), /Down to the Fields/);
+    const rules = settings.locator(".room-conditions");
+    await rules.nth(0).getByText(/分支 1/).first().waitFor();
+    await rules.nth(1).getByText(/分支 0/).first().waitFor();
+    await settings.getByLabel("音乐音量 1", { exact: true }).fill("0.4");
+    await settings.getByLabel("音乐音量 1", { exact: true }).press("Enter");
+    await checkSceneHelp(settings);
     await f.getByRole("button", { name: "放大", exact: true }).click();
     await f.getByText("125%", { exact: true }).waitFor();
     await f.getByText("适应窗口", { exact: true }).click();
@@ -2007,6 +2041,10 @@ try {
     assert.equal(await page.evaluate(() => window.dirty), true);
     await horizontal.press("Control+s");
     await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
+    const roomSettings = JSON.parse(load(file)).Room.value;
+    assert.equal(roomSettings.Auido.DefaultAudio.Volume, 1);
+    assert.equal(roomSettings.Auido.AudioTriggers[0].Audio.Volume, 0.4);
+    assert.deepEqual(roomSettings.Battlefield, JSON.parse(source).Room.value.Battlefield);
     assert.equal(
       JSON.parse(load(file)).Design.value.children[0].components[0]
         .localPosition.x,
@@ -2038,6 +2076,10 @@ try {
     await f.getByRole("button", { name: "篮子", exact: true }).click();
     await f.getByLabel("水平位置", { exact: true }).fill("0");
     await f.getByLabel("水平位置", { exact: true }).press("Enter");
+    await f.locator(".settings").click();
+    await settings.locator("summary").filter({ hasText: "背景音乐" }).click();
+    await settings.getByLabel("音乐音量 1", { exact: true }).fill("1");
+    await settings.getByLabel("音乐音量 1", { exact: true }).press("Enter");
     await f.locator("#save").click();
     await f.locator("#status").filter({ hasText: "已保存" }).waitFor();
     await canvas.waitFor();
@@ -2101,16 +2143,6 @@ try {
       const component = desk.components[2];
       component.__type = "CustomSpriteRenderEditor,Assembly-CSharp";
       component._ES3Ref = "9007199254740997";
-      component.EventData = {
-        Choices: [
-          {
-            Button_IconTip: {
-              ReferenceType: 1016,
-              Key: "optionPanel_chatMark",
-            },
-          },
-        ],
-      };
       component.Config.IsCustomPivot = false;
       component.Config.SpritePivot = { x: 0.5, y: 0 };
       const other = structuredClone(desk);
@@ -2119,15 +2151,23 @@ try {
       other.components[2]._ES3Ref = "22";
       other.components[0].localPosition.x = 2;
       scene.Design.value.children.push(other);
+      scene.Design.value.children.push({
+        name: "翻找", _ES3Ref: "14",
+        components: [transform, {
+          __type: "MOD_Data_Node,Assembly-CSharp",
+          EventData: { Tags: { Tags: [{ Tag: 14, Config: {
+            __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+            IsCloseEnter: false, TagChecks: [], Opts: [],
+            Button_IconTip: { ReferenceType: 1016, Key: "optionPanel_chatMark" },
+          } }] } },
+        }],
+      });
       const original = JSON.stringify(scene);
       writeFileSync(file, original);
       const test = await openEditor(tool, file),
         ui = test.frameLocator("iframe");
       await ui.getByRole("button",{name:"展开所有层级"}).click({timeout:10000});
-      await ui
-        .locator(".tree button")
-        .filter({ hasText: /^篮子/ })
-        .click({ timeout: 10000 });
+      await ui.locator('.tree button[data-group="交互点"]').filter({ hasText: "翻找" }).click({ timeout: 10000 });
       const inspector = ui.locator(".inspector");
       const tip = inspector.getByText("选项提示图标 · optionPanel_chatMark", {
         exact: true,
@@ -2138,9 +2178,10 @@ try {
       await test.waitForFunction(() => window.sent?.length === 1);
       assert.match(
         await test.evaluate(() => window.sent[0]),
-        /icon-art-design（type=option-tip）.*components\[2\]\.EventData\.Choices\[0\]\.Button_IconTip.Key.*选项提示图标候选图。\n\n我的要求：线团/,
+        /icon-art-design（type=option-tip）.*components\[1\]\.EventData\.Tags\.Tags\[0\]\.Config\.Button_IconTip.Key.*选项提示图标候选图。\n\n我的要求：线团/,
       );
       await tip.click();
+      await ui.locator(".tree button").filter({ hasText: /^篮子/ }).click();
       const upload = inspector.getByLabel("本地 PNG", { exact: true });
       await upload.waitFor({ state: "attached", timeout: 3500 });
       assert.equal(await upload.isVisible(), false);
@@ -2227,7 +2268,11 @@ try {
             { IsWorld: false, Pos: { x: 0.25, y: 0, z: 0 } },
           ],
           EventData: {
-            Triggers: [{ Type: 8, Distance: 2, IsContinued: false }],
+            Tags: { Tags: [{ Tag: 14, Config: {
+              __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+              IsCloseEnter: false, TagChecks: [], Opts: [],
+            } }] },
+            Triggers: [{ Type: 8, Distance: 2, IsContinued: false, ConfigChecks: [], ConfigFuncs: [] }],
           },
         },
         box,
@@ -2282,16 +2327,13 @@ try {
       position: { x: size.width / 2, y: size.height / 2 - 10 },
     });
     const panel = work.locator(".inspector");
-    await panel.getByLabel("交互名称", { exact: true }).waitFor();
+    await panel.locator(".caption-pane > summary").click();
     assert.equal(
-      await panel.getByLabel("交互名称", { exact: true }).inputValue(),
+      await panel.getByLabel("互动提示名称", { exact: true }).inputValue(),
       "翻找针线篮",
     );
     assert.doesNotMatch(await panel.innerText(), /阻挡通行|只触发事件/);
-    await panel
-      .getByRole("button", { name: /互动检测范围/ })
-      .first()
-      .click();
+    await panel.locator(".inline-range > summary").click();
     await panel.getByLabel("水平尺寸").waitFor();
     await panel.getByLabel("水平尺寸").fill("2");
     await panel.getByLabel("水平尺寸").press("Enter");
@@ -2309,17 +2351,13 @@ try {
       .filter({ hasText: "翻找针线篮" })
       .first()
       .click();
-    await panel
-      .locator("button")
-      .filter({ hasText: "翻找针线篮 · 1" })
-      .click({ timeout: 4000 });
+    await panel.locator(".station-wrap > summary").click();
+    await panel.locator(".inline-position > summary").click();
+    assert.equal(await panel.locator("h3").first().innerText(), "翻找针线篮");
     const spot = panel.getByLabel("站位水平偏移", { exact: true });
     await spot.fill("0.4");
     await spot.press("Enter");
-    await panel
-      .getByRole("button", { name: /互动与事件/ })
-      .first()
-      .click();
+    await panel.getByLabel("当前互动", { exact: true }).selectOption("1");
     await panel.getByLabel("触发时机").selectOption("4");
     await panel.getByLabel("触发距离").waitFor();
     await checkSceneHelp(panel);
@@ -2345,17 +2383,20 @@ try {
       Localization_OverrideName: { InputText: "向导" },
       NodeName: { InputText: "打招呼" },
       EventData: {
-        Steps: [
-          {
-            __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp",
-            Localization_Des: { InputText: "天黑了" },
-          },
-          {
+        Tags: { Tags: [{ Tag: 14, Config: {
+          __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+          IsCloseEnter: false,
+          TagChecks: [{
             __type: "RecordCheck,Assembly-CSharp",
             Type: 1,
             State: 3,
             WorldKey: "夜晚",
             Value: 1,
+          }],
+          Opts: [
+          {
+            __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp",
+            Localization_Des: { InputText: "天黑了" },
           },
           {
             __type: "GamePlayEvent.Record.SaveRecordOption,Assembly-CSharp",
@@ -2371,7 +2412,8 @@ try {
           },
           { __type: "GamePlayEvent.DelayOption,Assembly-CSharp", Duration: 1 },
           { __type: "Untouched,Assembly-CSharp", Opaque: "unchanged" },
-        ],
+          ],
+        } }] },
       },
     };
     example.Design.value.children = [
@@ -2386,32 +2428,64 @@ try {
       .filter({ hasText: "向导" })
       .first()
       .click();
-    const control = (name) => ui.getByLabel(name, { exact: true });
     assert.equal(
       await ui
         .locator(".inspector input")
         .evaluateAll((nodes) => nodes.filter((n) => n.value === "向导").length),
       1,
     );
-    assert.equal(await control("旁白").inputValue(), "天黑了");
-    assert.equal(await control("写入数值").inputValue(), "3");
-    assert.equal(await control("等待秒数").inputValue(), "1");
-    await ui.locator("summary").filter({ hasText: "人物自身事件" }).click();
-    await ui.locator('[data-link="item"]').first().waitFor();
-    await control("比较数值").fill("1.25");
-    await control("比较数值").press("Enter");
+    const event = ui.locator(".group-events");
+    await event.getByText("天黑了", { exact: true }).waitFor();
+    const params = title => event.locator(".nodebar").filter({ hasText: title }).locator('[data-act^="params:"]').click();
+    const input = key => event.locator('#pop .prow[data-key="' + key + '"] input');
+    const cancel = () => event.locator('#pop [data-act="close"]').first().click();
+    await params("写入记录");
+    assert.equal(await input("Value").inputValue(), "3");
+    await cancel();
+    await params("等待");
+    assert.equal(await input("Duration").inputValue(), "1");
+    await cancel();
+    await params("获得");
+    await event.locator('#pop [data-link="item"]').first().waitFor();
+    await cancel();
+    await event.locator('[data-act^="checkedit:"]').click();
+    await input("Value").fill("1.25");
+    await event.locator('#pop [data-act="accept"]').click();
+    // Add dialogue inside a check. Keep the failure branch and other steps intact.
+    await event.locator('[data-act="zoom"]').click();
+    await event.locator('.roomflow > .plusrow [data-act^="append:"]').click();
+    await event.locator("#typeQuery").fill("条件判断");
+    await event.locator('[data-act="make:check"]').click();
+    await event.getByRole("button", { name: "不满足", exact: true }).click();
+    await event.locator('.walk [data-act^="words:"]').click();
+    await event.locator("#lineText").fill("请等天亮再出发。");
+    await event.locator("#lineTime").fill("1.5");
+    await event.locator('#pop [data-act="accept"]').click();
+    const spoken = event.locator(".spoken");
+    assert.equal(await spoken.innerText(), "请等天亮再出发。");
+    await event.locator('[data-act="collapse"]').click();
+    assert.equal(await spoken.count(), 0);
+    await event.locator('[data-act="unfold"]').click();
+    await spoken.click();
+    assert.equal(await event.locator("#lineTime").inputValue(), "1.5");
+    await cancel();
+    await event.locator('[data-act="zoom"]').click();
+    await ui.locator(".inspector summary").filter({ hasText: "人物与外观" }).click();
     await ui.getByText("使用人物默认外观", { exact: true }).click();
-    await control("旁白").waitFor();
+    await event.getByText("天黑了", { exact: true }).waitFor();
     await ui.locator("#code").click();
     const result = JSON.parse(await ui.locator("#source").inputValue()).Design
       .value.children[0].components[1];
     assert.equal(result.ModelRes.Key, null);
     assert.equal(result.OverrideModelName, null);
-    assert.equal(result.EventData.Steps[1].Value, 1.25);
-    assert.deepEqual(
-      result.EventData.Steps.at(-1),
-      actor.EventData.Steps.at(-1),
-    );
+    const savedConfig = result.EventData.Tags.Tags[0].Config;
+    assert.equal(savedConfig.TagChecks[0].Value, 1.25);
+    assert.deepEqual(savedConfig.Opts.slice(0,-1),actor.EventData.Tags.Tags[0].Config.Opts);
+    const check = savedConfig.Opts.at(-1);
+    assert.deepEqual(check.ConfigSuccessOpts, []);
+    const line = check.ConfigFailOpts[0].Dialogs[0].Data;
+    assert.equal(line.Localization_DesKey.InputText, "请等天亮再出发。");
+    assert.equal(line.Time, 1.5);
     await story.close();
     rmSync(file);
   }

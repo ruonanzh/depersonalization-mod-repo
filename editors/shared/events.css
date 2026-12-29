@@ -818,25 +818,23 @@ dialog::backdrop {
   font-size: 11px;
 }
 
-:host(.buff-flow) .direct:not(.config):not(:has(.slotbox)) {
-  margin-top: -33px;
-  margin-bottom: 4px;
-  position: relative;
-  float: right;
-  margin-right: 35px;
+:host(.buff-flow) .nodebar .direct {
+  padding: 0;
 }
-:host(.buff-flow) .direct.config {
-  margin-bottom: 5px;
+:host(.buff-flow) .story > .gatehead {
+  color: #496863;
+  padding: 6px 12px 0;
+  font-size: 13px;
 }
-:host(.buff-flow) .path > .direct:not(:has(.slotbox)) {
-  margin: 0;
-  float: right;
+:host(.buff-flow) .story > .opctl {
+  margin: 4px 8px;
 }
-:host(.buff-flow) .direct:has(.slotbox) {
-  clear: both;
-}
-:host(.buff-flow) .path > .seq {
-  clear: both;
+:host(.buff-flow) .alternatives {
+  display: grid;
+  gap: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid #ad8bce;
+  margin: 6px 10px 0;
 }
 :host(.buff-flow) .direct .slotbox {
   background: #fff;

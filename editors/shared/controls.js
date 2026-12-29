@@ -395,6 +395,7 @@ ${config.intro(badge)}${summary()}
       edit,
     });
     if (custom !== undefined) return custom;
+    if (r.childrenFor && !r.childrenFor(parent).length) return "";
     if (v == null && r.initial && !locked)
       return (
         "<small>" +
@@ -424,9 +425,8 @@ ${config.intro(badge)}${summary()}
     if (v && typeof v === "object") {
       if (Object.hasOwn(v, "InputText"))
         return edit(v, "InputText", path + ".InputText", v);
-      const children = Object.keys(v).filter((key) =>
-        visible(path + "." + key),
-      );
+      const keys = rules.childKeys?.(path, v, parent) ?? Object.keys(v);
+      const children = keys.filter((key) => visible(path + "." + key));
       if (children.length === 1) {
         const child = rules.field(path + "." + children[0]);
         if (
@@ -445,7 +445,7 @@ ${config.intro(badge)}${summary()}
         "</small>" +
         (config.groupAction?.({ path, locked, v, parent, k, clearErrors }) ??
           "") +
-        groupFields(v, Object.keys(v), path + ".") +
+        groupFields(v, keys, path + ".") +
         "</fieldset>"
       );
     }
@@ -696,7 +696,9 @@ ${config.intro(badge)}${summary()}
 
   function updateSiblings(el, parent, path, patched = {}) {
     const preference = path.endsWith(".PreferData.Type");
-    if (!preference && !config.hidden && !Object.keys(patched).length) return;
+    const refreshKey = rules.field(path)?.refreshKey;
+    if (!refreshKey && !preference && !config.hidden && !Object.keys(patched).length)
+      return;
     const field = el.closest("[data-path]");
     for (const sibling of field.parentElement.children) {
       const other = sibling.dataset.path;
@@ -704,6 +706,7 @@ ${config.intro(badge)}${summary()}
       const key = other.split(".").pop();
       if (config.hidden) sibling.hidden = !!config.hidden(other, parent, key);
       if (
+        key === refreshKey ||
         Object.hasOwn(patched, key) ||
         (preference && ["Ids", "BuffId", "BuffType"].includes(key))
       ) {

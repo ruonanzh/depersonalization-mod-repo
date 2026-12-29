@@ -213,7 +213,7 @@ for (const [id, snapshot] of [
               : id === "partner"
                 ? readFileSync(new URL("../character/panel.js", dir), "utf8")
                 : id === "buff"
-                  ? "const sheetPanel=createBuffPanel(createSheetPanel(sheetBook,sheetSnapshot,profileOptions()));"
+                  ? "const sheetPanel=createBuffPanel(createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:buffInlineFields})));"
                 : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
           ],
         ]
@@ -276,6 +276,16 @@ for (const [id, snapshot] of [
       eventPart = [
         "",
         "const eventCatalog = " + JSON.stringify(JSON.parse(sharedSource("event-catalog.json"))) + ";",
+        ...(id === "buff"
+          ? [
+              "const buffCatalog = " + JSON.stringify(JSON.parse(sharedSource("buff-catalog.json"))) + ";",
+              "const buffTypes = new Map(buffCatalog.types.map(t=>[t.id,t]));",
+              "Object.assign(eventCatalog.structs, buffCatalog.structs);",
+              "Object.assign(eventCatalog.enums, buffCatalog.enums);",
+              'for (const [key,src] of [["MOD.BaseBuffOption+EBuffOptionTargetType","buffActionTargetType"],["EBuffTriggerType","trigger"],["ERoleTag","buffRoleTag"]]) eventCatalog.enums[key]=Object.entries(sheetBook.enums[src]).map(([i,n])=>[+i,n]);',
+              sharedSource("buff-params.js"),
+            ]
+          : []),
         "const eventStyle = " + JSON.stringify(sharedSource("events.css")) + ";",
         sharedSource("event-model.js"),
         sharedSource("event-fields.js"),

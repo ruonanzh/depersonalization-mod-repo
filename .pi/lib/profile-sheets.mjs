@@ -254,8 +254,9 @@ export function profileBook(id, explore = {}) {
     return r;
   }
   function refs(p, n, h, k) {
-    list(p, n, h);
+    const row = list(p, n, h);
     ref(p + "[]", n, h, k);
+    return row;
   }
   function choice(p, n, h, k, values) {
     enums[k] = values;
@@ -287,6 +288,8 @@ export function profileBook(id, explore = {}) {
       );
   }
   const ui = {
+    buff: id === "buff",
+    fields,
     add,
     ref,
     refs,
@@ -643,7 +646,7 @@ export function profileBook(id, explore = {}) {
       "在什么时候检查这条事件的条件。",
       "trigger",
       Object.fromEntries(
-        "无|创建状态|回合开始|回合结束|行动开始|行动结束|攻击|命中|被击|||层数增加|战斗结束|死亡|受伤扣血后|回合开始前|战斗开始|选定技能|检定后|装备武器|死亡前|计算额外骰后|计算额外骰前|理智变化|模组结算（玩家）|获得战斗骰结果|死亡后|规则模组消耗行动力|层数减少|层数变化|友方队伍变化|离开友方队伍|生命变化|受到治疗|指定触发|免疫死亡|进入房间|精神状态改变|自身状态改变|战斗行动后|线索变化|进入战斗|被偷窃后|从储存箱拿取物品|探索行动后|自动选定技能后|特质状态改变|触发信念|消灭敌人|反击开始|反击结束|投掷开始|投掷结束|激活疯狂特质|受击计算伤害前|清除敌人行动|自身属性变化|使角色属性改变|给角色增加状态|首次进入新房间|加工成功|与人物交互检定后|闪避成功|战斗中他人属性变化|生命状态变化后检查战果前|敌方离队|卸下装备|战斗行动造成伤害|探索偷窃前|探索偷窃后|回合结束前|复活|增加召唤物|召唤物死亡|其他状态层数增加|燃运重投扣幸运前|幸运强化前|燃运重投|移除自身|战斗开始前|被转移道具后|增加幸运|扣除幸运|法术触发前|法术生效后|队友状态变化|战斗消耗弹药|完成模组（友方）|敌方增员|受伤扣血前"
+        "无|创建状态|回合开始|回合结束|行动开始|行动结束|攻击|命中|被击|||层数增加|战斗结束|死亡|受伤扣血后|回合开始前|战斗开始|选定技能|检定后|装备武器|死亡前|计算额外骰后|计算额外骰前|理智变化|模组结算（玩家）|获得战斗骰结果|死亡后|规则模组消耗行动力|层数减少|层数变化|友方队伍变化|离开友方队伍|生命变化|受到治疗|指定触发|免疫死亡|进入房间|精神状态改变|自身状态改变|战斗行动后|线索变化|进入战斗|被偷窃后|从储存箱拿取物品|探索行动后|自动选定技能后|特质状态改变|触发信念|消灭敌人|反击开始|反击结束|投掷开始|投掷结束|激活疯狂特质|受击计算伤害前|清除敌人行动|自身属性变化|使角色属性改变|给角色增加状态|首次进入新房间|加工成功|与人物交互检定后|闪避成功|战斗中他人属性变化|生命状态变化后检查战果前|敌方离队|卸下装备|战斗行动造成伤害|探索偷窃前|探索偷窃后|回合结束前|复活|增加召唤物|召唤物死亡|其他状态层数增加|燃运重投扣幸运前|幸运强化前|燃运重投|移除自身|战斗开始前|被转移道具后|增加幸运|扣除幸运|法术触发前|法术生效后|队友状态变化|战斗消耗弹药|完成模组（友方）|敌方增员|受伤扣血前|攻击效果作用于原目标前|状态附加效果|自身获得状态前（含叠层）|攻击方计算伤害前|攻击方算出伤害后、扣血前|受击方算出伤害后、扣血前|自身层数变化前|本回合行动最终确认后|所有角色的回合末效果结束后|选择行动前|最终确定行动目标时|触发绝对免伤的攻击结束后"
           .split("|")
           .map((n, i) => [i, n])
           .filter(([, n]) => n),
@@ -661,6 +664,18 @@ export function profileBook(id, explore = {}) {
       "允许其他效果禁用这条事件。",
       "toggle",
     );
+    add(
+      "Events[].OncePerBattleRecordKey",
+      "每场战斗一次的记录名",
+      "留空不限次数。填写后每场战斗只在首次满足条件时执行。同一份状态里填相同名字的事件共用这一次机会。",
+      "text",
+    ).optional = true;
+    add(
+      "Events[].TickWhenRoleSkipsRound",
+      "跳过回合时仍结算",
+      "持有者跳过回合时，也按战斗回合处理这条事件。",
+      "toggle",
+    ).optional = true;
     diceConditions(ui, "Events[].DiceCheckElements");
     effects("Events[].Checks", "触发条件", "buffCheck");
     effects("Events[].Funcs", "执行效果", "buffAction");
@@ -931,6 +946,39 @@ export function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
+  if (id === "buff") {
+    // ES3 can omit a field at its default value. Showing it must not write it.
+    const optional = new Map();
+    for (const row of fields) {
+      if (!row.optional) continue;
+      const pos = row.short.lastIndexOf(".");
+      const parent = row.short.slice(0, pos);
+      if (!optional.has(parent)) optional.set(parent, []);
+      optional.get(parent).push(row.short.slice(pos + 1));
+    }
+    rules.childKeys = (path, value, owner) => {
+      const rule = rules.field(path);
+      if (rule?.childrenFor) return rule.childrenFor(owner);
+      // OnConfigReady appends populated singular values to the native lists.
+      // Empty legacy slots on a list record are not additional changes.
+      const keys = Object.keys(value).filter((key) => {
+        if (value.BuffLayerChangeMode === 2 &&
+            ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
+          return false;
+        if (!Array.isArray(value[key + "s"])) return true;
+        if (key === "ExDiceData")
+          return Object.values(value[key] ?? {}).some((x) => x?.Type);
+        return (
+          !["RoleAttr", "RoleExAttr", "RoleSkill", "RoleSystemAttr"].includes(
+            key,
+          ) || !!value[key]?.Type
+        );
+      });
+      for (const key of optional.get(rule?.short) ?? [])
+        if (!Object.hasOwn(value, key)) keys.push(key);
+      return keys;
+    };
+  }
   // Each interlude branch has the same action schema as its parent list.
   const recursive = [
     "text_module",
@@ -959,7 +1007,15 @@ export function profileBook(id, explore = {}) {
     path = actionPath(path);
     const entry = entries.get(path);
     if (!entry) return rules.newEntry?.(path, key, context);
-    if (rules.field(path).fixedOrder) return;
+    const field = rules.field(path);
+    if (field.fixedOrder) return;
+    if (
+      id === "buff" &&
+      field.variant &&
+      context.owner?.__type &&
+      !field.variant.some((type) => isGameType(context.owner.__type, type))
+    )
+      return;
     const rule = entryRule(path);
     if (!rule?.lookup)
       return entry.make ? entry.make(key, context.character) : "";

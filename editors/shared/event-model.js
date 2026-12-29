@@ -688,7 +688,9 @@ function eventModel(rows, bank, tasks) {
 
   function attach(r, p, entry) {
     const n = make(r, p, entry.path, entry.kind, entry.label, entry.detail, "状态效果", entry.raw);
-    n.native = true;
+    n.native = entry;
+    n.spec = entry.spec;
+    n.single = entry.single;
     n.fields = entry.fields;
     n.scenario = entry.scenario;
     for (const list of [entry.checks, entry.children, entry.branches])

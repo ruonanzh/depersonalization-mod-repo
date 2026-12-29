@@ -6,18 +6,19 @@ import { profileDefinition } from "../.pi/lib/profile-sheets.mjs";
 
 const source = (file) =>
   readFileSync(new URL("../editors/" + file, import.meta.url), "utf8");
-const { sheetBook, row, index, eventModel } = runInNewContext(
+const { sheetBook, row, index, eventModel, insert } = runInNewContext(
   [
     source("buff/rules.js"),
     source("shared/buff-events.js"),
     source("shared/event-model.js"),
-    'const sheetBook=profileBook("buff"), empty={values:{}};createBuffPanel({});',
+    'const sheetBook=profileBook("buff"), empty={values:{}}, buffTypes=new Map(buffCatalog.types.map(t=>[t.id,t]));createBuffPanel({});',
     "const index=sheetBook.candidates({base:empty,MDJX:empty},{});",
-    "({sheetBook,row:buffEventRow,index,eventModel})",
+    "({sheetBook,row:buffEventRow,index,eventModel,insert:buffInsert})",
   ].join("\n"),
   {
     structuredClone,
     eventCatalog: JSON.parse(source("shared/event-catalog.json")),
+    buffCatalog: JSON.parse(source("shared/buff-catalog.json")),
   },
 );
 
@@ -153,6 +154,111 @@ test("Adding a status uses the selected ID even when remove-self was enabled ear
   assert.match(row(event).node.children[0].label, /103/);
   effect.ChangeType = 2;
   assert.doesNotMatch(row(event).node.children[0].label, /103/);
+});
+
+const buff = (key, props = {}) => ({
+  __type: "MOD.Buff_" + key + ",Assembly-CSharp", ...props,
+});
+function graph(event) {
+  return eventModel([row(event)], { Item: {}, Buff: {}, Trait: {} }, []).nodes;
+}
+
+test("Random attribute effects identify each alternative by its actual attribute", () => {
+  const choices = [
+    { RoleExAttr: { Type: 106, Value: "80" } },
+    { RoleExAttr: { Type: 0 }, RoleExAttrs: [{ Type: 107, Value: "1" }] },
+  ].map((data) => buff("RoleAttrOption", { Datas: [data] }));
+  const nodes = graph({ Funcs: [buff("RandomOption", { Opts: choices })] });
+  assert.match(nodes[2].detail, /金币.*80/);
+  assert.match(nodes[3].detail, /子弹.*1/);
+});
+
+test("Damage-based layer changes need no fixed layer count (1030 and 1112)", () => {
+  for (const fields of [{ LayerCount: { Value: null }, ChangeToSpecLayer: false }, {}]) {
+    const change = buff("BuffLayerOption", { IsSelf: true, BuffLayerChangeMode: 2, ...fields });
+    assert.match(graph({ Funcs: [change] })[1].label, /损失.*生命/);
+    const keys = sheetBook.childKeys("Events[].Funcs[]", change);
+    assert.ok(!keys.includes("LayerCount") && !keys.includes("ChangeToSpecLayer"));
+  }
+});
+
+test("Status summaries reflect the configured amount, direction, record and probability", () => {
+  const change = buff("ChangeAddOrReducePercentOption", { ChangeType: 1, Percent: -0.15 });
+  const check = buff("BattleRecordCheck", { Key: "熔炉心脏生效", Not: true });
+  const roll = buff("ChanceCheck", { Value: 33 });
+  const nodes = graph({ Checks: [check, roll], Funcs: [change] });
+  assert.match(nodes[1].detail, /没有.*熔炉心脏生效/);
+  assert.match(nodes[2].detail, /33%/);
+  assert.match(nodes[3].detail, /受到.*减少.*15%/);
+  change.ChangeType = 0;
+  change.Percent = 0.5;
+  assert.match(graph({ Funcs: [change] })[1].detail, /造成.*增加.*50%/);
+});
+
+test("Buff groups preserve all/any and negate the entire group, including empty lists", () => {
+  const check = buff("DamageCheck", { DamageType: 2 });
+  const group = buff("UnionCheck", {
+    Checks: [[buff("NotCheck", { NotChecks: [check] })], []],
+  });
+  const nodes = graph({ Checks: [group] });
+  const union = nodes.find(n => n.raw === group);
+  assert.equal(union.branches.length, 2);
+  assert.match(union.detail, /任一/);
+  assert.equal(nodes.find(n => n.raw === check).path,
+    "Data.value.Events[0].Checks[0].Checks[0][0].NotChecks[0]");
+  insert(union.branches[1].native.addCheck, check);
+  assert.deepEqual(group.Checks[1], [check]);
+  assert.equal(group.Checks[0][0].NotChecks.length, 1);
+});
+
+test("Buff random choices own native effects while story steps use the story directory", () => {
+  const role = buff("RoleAttrOption", { Datas: [] });
+  const story = buff("ConvertToGameOption", { Opts: [] });
+  const random = buff("RandomOption", { Opts: [story, role] });
+  const nodes = graph({ Funcs: [random] });
+  const pick = nodes.find(n => n.raw === random);
+  assert.match(pick.detail, /随机/);
+  assert.ok(pick.native.addEffect);
+  assert.equal(nodes.find(n => n.raw === story).native.addEffect, undefined);
+  const check = buff("CheckOption");
+  insert(pick.native.addEffect, check);
+  assert.equal(random.Opts[2], check);
+  assert.equal(check.SuccessList.length, 0);
+  assert.equal(story.Opts.length, 0);
+});
+
+test("Only active dice results are shown, switching does not discard the other paths", () => {
+  const old = buff("BuffChangeOption", { BuffId: 123 });
+  const roll = buff("DiceCheckOption", {
+    DiceType: 2, UseCompareOutcomeBranches: true,
+    SuccessOptions: [old], CompareFailOptions: [],
+  });
+  const event = { Funcs: [roll] };
+  const before = JSON.stringify(event);
+  const dice = () => graph(event).find(n => n.raw === roll);
+  assert.equal(dice().branches.length, 2);
+  assert.equal(JSON.stringify(event), before);
+  const clear = buff("ClearGrabRelationOption");
+  insert(dice().branches[1].native.addEffect, clear);
+  assert.equal(roll.CompareFailOptions[0], clear);
+  roll.UseCompareOutcomeBranches = false;
+  assert.equal(dice().branches.length, 4);
+  assert.equal(graph(event).find(n => n.raw === old).path, "Data.value.Events[0].Funcs[0].SuccessOptions[0]");
+  assert.equal(roll.CompareFailOptions[0], clear);
+});
+
+test("Two targets can both run, and a single-effect field stays a single object", () => {
+  const hit = buff("DamageEffectOption", { AttackerOptFirst: true });
+  const drain = buff("VampirismBuff");
+  const marker = buff("CourtMarkerOption");
+  const nodes = graph({ Funcs: [hit, drain, marker] });
+  assert.match(nodes[1].branches[0].path, /AttackerOptions$/);
+  assert.equal(nodes[1].native.ordered, true);
+  const side = nodes.find(n => n.raw === drain).branches[1];
+  const skill = buff("BuffChangeOption", { BuffId: 99 });
+  insert(side.native.addEffect, skill);
+  assert.equal(drain.TargetOption, skill);
+  assert.equal(nodes.find(n => n.raw === marker).native.addCheck.only, "MOD.Buff_DamageCheck");
 });
 
 test("Buff cards use the open document for edits and preserve unrecognised steps", () => {

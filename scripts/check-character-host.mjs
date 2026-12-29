@@ -1736,9 +1736,13 @@ try {
       await fieldAt("Events").locator("select").first().selectOption("11");
       const card = f.locator(".buff-flow").first();
       const openFields = (name) => card.getByText(name, { exact: true }).click();
-      await openFields("事件设置");
-      await addRow("Events[].Checks");
-      await addRow("Events[].Funcs");
+      const addNative = async (kind, name) => {
+        await card.locator('[data-act^="buff' + kind + ':"]').first().click();
+        await card.locator("#typeQuery").fill(name);
+        await card.locator(".dselect").getByText(name, { exact: true }).first().click();
+      };
+      await addNative("Check", "比较战斗回合");
+      await addNative("Effect", "增减物品");
       await openFields("编辑效果");
       await addRow("Events[].Funcs[].ItemIds");
       await fieldAt("Events[].Funcs[].ItemIds")

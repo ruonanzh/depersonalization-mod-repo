@@ -863,6 +863,49 @@ const targetData = {
   IncludeDeath: false,
   BuffId: 0,
 };
+// MOD.BaseBuffOption.EBuffOptionTargetType, Steam 27670744.
+const buffActionTargets = [
+  "状态持有者",
+  "所有友方",
+  "所有敌方",
+  "全部角色",
+  "所有友方（含随行）",
+  "玩家以外的友方（含随行）",
+  "玩家",
+  "按人物标签选择",
+  "指定人物",
+  "已标记的人物",
+  "当前战技的目标",
+  "前面筛选出的人物",
+  "所有友方（忽略魅惑）",
+  "所有敌方（忽略魅惑）",
+  "当前行动的人物",
+  "随机一名未倒下的敌人",
+  "本次攻击者",
+  "本次行动的检定目标",
+  "本次受击者",
+  "敌我随机一人（含自己）",
+  "最前方的友方",
+  "指定状态层数最高的敌人",
+  "指定状态层数最低的敌人",
+  "玩家以外的友方（不含随行）",
+  "自身以外的友方（含随行）",
+  "随机一名敌人",
+  "本回合尚未行动的敌人",
+  "自身以外的友方（不含随行）",
+  "随机一名未倒下的友方",
+  "抓取者",
+  "施加此状态的人物",
+  "从筛选结果中随机选一人",
+];
+function buffTargetFields({ TargetType }) {
+  if (TargetType === 7) return ["SpecificTagData"];
+  if (TargetType === 8) return ["CharacterIds"];
+  if (TargetType === 21 || TargetType === 22) return ["BuffId"];
+  return [1, 2, 3, 4, 5, 12, 13, 23, 24, 26, 27, 29].includes(TargetType)
+    ? ["IncludeDeath"]
+    : [];
+}
 const changeStatus = {
   ChangeType: 1,
   BuffId: 0,
@@ -904,23 +947,33 @@ function diceConditions({ list, add, choice, explore }, p) {
   }))
     add(p + "[]." + k, "包含" + n, "开启后将" + n + "纳入检查。", "toggle");
 }
-function attributeChanges({ list, add, block, choice, explore }, p) {
-  list(p, "属性变化", "每项设置要改变的属性和变化量。", "", () => {
-    const variable = () => ({ Type: 0, Value: null, IsRatio: false, Ratio: 0 }),
-      dice = () => ({ Type: 0, ChangeAll: false, IsTemp: false, Value: 0 });
-    return {
-      IsTrackSource: false,
-      RoleAttr: variable(),
-      RoleExAttr: variable(),
-      RoleSkill: variable(),
-      RoleSystemAttr: variable(),
-      ExDiceData: {
-        ExploreSkill: dice(),
-        HeroAttribute: dice(),
-        ExtraAttribute: dice(),
-      },
-    };
-  });
+function attributeChanges(
+  { list, add, block, choice, explore, buff },
+  p,
+) {
+  const variable = () => ({ Type: 0, Value: null, IsRatio: false, Ratio: 0 }),
+    dice = () => ({ Type: 0, ChangeAll: false, IsTemp: false, Value: 0 }),
+    diceRow = () => ({
+      ExploreSkill: dice(),
+      HeroAttribute: dice(),
+      ExtraAttribute: dice(),
+    });
+  const group = list(
+    p,
+    "属性变化",
+    "每项设置要改变的属性和变化量。",
+    "",
+    () => {
+      return {
+        IsTrackSource: false,
+        RoleAttr: variable(),
+        RoleExAttr: variable(),
+        RoleSkill: variable(),
+        RoleSystemAttr: variable(),
+        ExDiceData: diceRow(),
+      };
+    },
+  );
   add(
     p + "[].IsTrackSource",
     "跟踪来源",
@@ -944,37 +997,82 @@ function attributeChanges({ list, add, block, choice, explore }, p) {
         "允许进食",
         "虚弱上限",
         "崩溃上限",
+        "解锁性格所需精神值",
+        "重掷额外消耗的幸运",
+        "精神正常上限",
+        "反击次数",
+        "追击次数",
+        "允许治疗",
+        "允许偷窃、搜身和搜索战利品",
+        "允许触发信念效果",
+        "状态免疫生效",
+        "伤害免疫生效",
+        "减伤生效",
       ],
     ],
   ]) {
-    const path = p + "[]." + k;
-    block(path, n, "设置" + n + "的变化。");
-    choice(
-      path + ".Type",
-      n + "名称",
-      "选择受影响角色的哪一项" + n + "要改变。选“无”时跳过这一项。",
-      k,
-      opts,
-    );
-    add(
-      path + ".Value",
-      "变化量",
-      "关闭“按比例调整”时生效。填 5 增加 5 点，填 -5 减少 5 点。",
-      "text",
-    );
-    add(
-      path + ".IsRatio",
-      "按比例调整",
-      "开启后按当前数值和下方比例计算变化量。关闭后直接使用上方的变化量。",
-      "toggle",
-    );
-    add(
-      path + ".Ratio",
-      "调整比例",
-      "填 1.1 增加约 10%，填 0.9 减少约 10%，填 1 不变。游戏会把变化量向下取整。",
-      "decimal",
-    );
+    const key = p + "[]." + k;
+    block(key, n, "设置" + n + "的变化。");
+    if (buff)
+      list(key + "s", n + "列表", "每行调整一项" + n + "。", "", variable);
+    for (const path of buff ? [key, key + "s[]"] : [key]) {
+      choice(
+        path + ".Type",
+        n + "名称",
+        "选择受影响角色的哪一项" + n + "要改变。选“无”时跳过这一项。",
+        k,
+        opts,
+      );
+      add(
+        path + ".Value",
+        "变化量",
+        "关闭“按比例调整”时生效。填 5 增加 5 点，填 -5 减少 5 点。",
+        "text",
+      ).optional = buff;
+      add(
+        path + ".IsRatio",
+        "按比例调整",
+        "开启后按当前数值和下方比例计算变化量。关闭后直接使用上方的变化量。",
+        "toggle",
+      ).optional = buff;
+      add(
+        path + ".Ratio",
+        "调整比例",
+        "填 1.1 增加约 10%，填 0.9 减少约 10%，填 1 不变。游戏会把变化量向下取整。",
+        "decimal",
+      ).optional = buff;
+    }
   }
+  if (buff) {
+    const at = p + "[].ExDiceData";
+    block(at, "额外骰", "分别设置技能和属性的额外骰。");
+    list(at + "s", "额外骰列表", "分别设置技能和属性的额外骰。", "", diceRow);
+    for (const path of [at, at + "s[]"])
+      for (const [k, n, opts] of [
+        ["ExploreSkill", "技能", { 0: "无", ...explore }],
+        ["HeroAttribute", "基础属性", heroAttrs],
+        ["ExtraAttribute", "额外属性", extraAttrs],
+      ]) {
+        const sub = path + "." + k;
+        block(sub, n, "设置" + n + "检定的额外骰。");
+        choice(
+          sub + ".Type",
+          n,
+          "选择要调整的" + n + "。",
+          "diceFor" + k,
+          opts,
+        );
+        add(
+          sub + ".ChangeAll",
+          "应用到所有" + n,
+          "开启后不限制为选中的一项。",
+          "toggle",
+        );
+        add(sub + ".IsTemp", "临时生效", "指定这次检定使用临时骰。", "toggle");
+        add(sub + ".Value", "额外骰数量", "填写要调整的骰子个数。", "integer");
+      }
+  }
+  return group;
 }
 const actionTemplates = {
   buffCheck: [
@@ -1356,12 +1454,10 @@ function registerEffectList(ui, p, n, family, nested = false) {
   const compare = ["小于", "不超过", "等于", "大于", "不低于"];
   if (family === "buffCheck") {
     flag("IsSelf", "检查当前状态", "关闭后可指定另一个状态。");
-    opt(
-      "CompareType",
-      "比较方式",
-      "比较当前回合或状态层数与指定数字。",
-      compare,
-    );
+    opt("CompareType", "比较方式", "比较当前回合或状态层数与指定数字。", [
+      ...compare,
+      "不等于",
+    ]);
     num(
       "Value",
       "比较数量",
@@ -1508,12 +1604,62 @@ function registerEffectList(ui, p, n, family, nested = false) {
       ).variant = "BattleSkillEvent.ChangeValueOption";
     }
     if (family === "buffAction") {
-      opt("TargetType", "影响对象", "选择谁受到效果影响。", [
-        "状态持有者",
-        "所有友方",
-        "所有敌方",
-        "全部角色",
+      flag(
+        "RecoverAfterAttackOnSuccess",
+        "攻击结束后复活",
+        "死亡前触发时，满足条件且确实死亡才复活。死亡后触发时，等攻击和追击结束再检查条件。",
+      ).variant = ["MOD.Buff_CheckOption"];
+      opt(
+        "TargetType",
+        "影响对象",
+        "选择谁受到效果影响。选筛选结果时，先在条件里筛选人物。",
+        buffActionTargets,
+      ).refreshKey = "TargetAddData";
+      const p = root + "TargetAddData";
+      const target = block(p, "目标设置", "按上方选定的范围设置目标。");
+      target.initial = targetData;
+      target.childrenFor = buffTargetFields;
+      refs(
+        p + ".CharacterIds",
+        "指定人物",
+        "只选中列表里的人物。",
+        "person",
+      ).initial = [];
+      ref(
+        p + ".BuffId",
+        "比较层数的状态",
+        "按这个状态的层数选取敌人。",
+        "buff",
+      ).zeroUnset = true;
+      add(
+        p + ".IncludeDeath",
+        "包含已倒下的人物",
+        "开启后也会选中已倒下的人物。",
+        "toggle",
+      );
+      const tags = p + ".SpecificTagData";
+      block(tags, "人物标签", "选择要匹配的人物标签。").initial =
+        targetData.SpecificTagData;
+      list(tags + ".Tags", "标签列表", "按人物身上的标签选取目标。").initial =
+        [];
+      choice(tags + ".Tags[]", "标签", "选择一项人物标签。", "buffRoleTag", [
+        "无",
+        "可对话",
+        "不可选为目标",
+        "被魅惑",
+        "不可燃运",
+        "法术免疫",
+        "旧日支配者和神话生物无法选中",
+        "护甲失效",
+        "可被抓取",
+        "礼物盒角色",
+        "忽略不可选定限制",
       ]);
+      flag(
+        "TargetAddData.SpecificTagData.Not",
+        "排除这些标签",
+        "开启后改为排除带有这些标签的人物。",
+      );
       flag(
         "IsSelf",
         "使用当前状态",
@@ -1687,6 +1833,23 @@ function registerEffectList(ui, p, n, family, nested = false) {
         : "开启后从物品池随机选一件，关闭后使用固定道具列表。",
       "toggle",
     );
+  // Only a matching Buff template owns the old inline controls. For example,
+  // DisableBuffOption.Datas contains disabled statuses, not attribute changes.
+  if (ui.buff) {
+    for (const field of ui.fields) {
+      if (!field.short.startsWith(root) || field.variant) continue;
+      const key = field.short.slice(root.length);
+      if (
+        ["TargetAddData", "TargetType"].includes(key) ||
+        (key.startsWith("TargetAddData.") && !key.endsWith("[]"))
+      )
+        field.optional = true;
+      if (/[.\[]/.test(key)) continue;
+      field.variant = actionTemplates[family]
+        .filter(([, , raw]) => Object.hasOwn(raw, key))
+        .map(([type]) => type);
+    }
+  }
 }
 
 
@@ -2872,8 +3035,9 @@ function profileBook(id, explore = {}) {
     return r;
   }
   function refs(p, n, h, k) {
-    list(p, n, h);
+    const row = list(p, n, h);
     ref(p + "[]", n, h, k);
+    return row;
   }
   function choice(p, n, h, k, values) {
     enums[k] = values;
@@ -2905,6 +3069,8 @@ function profileBook(id, explore = {}) {
       );
   }
   const ui = {
+    buff: id === "buff",
+    fields,
     add,
     ref,
     refs,
@@ -3261,7 +3427,7 @@ function profileBook(id, explore = {}) {
       "在什么时候检查这条事件的条件。",
       "trigger",
       Object.fromEntries(
-        "无|创建状态|回合开始|回合结束|行动开始|行动结束|攻击|命中|被击|||层数增加|战斗结束|死亡|受伤扣血后|回合开始前|战斗开始|选定技能|检定后|装备武器|死亡前|计算额外骰后|计算额外骰前|理智变化|模组结算（玩家）|获得战斗骰结果|死亡后|规则模组消耗行动力|层数减少|层数变化|友方队伍变化|离开友方队伍|生命变化|受到治疗|指定触发|免疫死亡|进入房间|精神状态改变|自身状态改变|战斗行动后|线索变化|进入战斗|被偷窃后|从储存箱拿取物品|探索行动后|自动选定技能后|特质状态改变|触发信念|消灭敌人|反击开始|反击结束|投掷开始|投掷结束|激活疯狂特质|受击计算伤害前|清除敌人行动|自身属性变化|使角色属性改变|给角色增加状态|首次进入新房间|加工成功|与人物交互检定后|闪避成功|战斗中他人属性变化|生命状态变化后检查战果前|敌方离队|卸下装备|战斗行动造成伤害|探索偷窃前|探索偷窃后|回合结束前|复活|增加召唤物|召唤物死亡|其他状态层数增加|燃运重投扣幸运前|幸运强化前|燃运重投|移除自身|战斗开始前|被转移道具后|增加幸运|扣除幸运|法术触发前|法术生效后|队友状态变化|战斗消耗弹药|完成模组（友方）|敌方增员|受伤扣血前"
+        "无|创建状态|回合开始|回合结束|行动开始|行动结束|攻击|命中|被击|||层数增加|战斗结束|死亡|受伤扣血后|回合开始前|战斗开始|选定技能|检定后|装备武器|死亡前|计算额外骰后|计算额外骰前|理智变化|模组结算（玩家）|获得战斗骰结果|死亡后|规则模组消耗行动力|层数减少|层数变化|友方队伍变化|离开友方队伍|生命变化|受到治疗|指定触发|免疫死亡|进入房间|精神状态改变|自身状态改变|战斗行动后|线索变化|进入战斗|被偷窃后|从储存箱拿取物品|探索行动后|自动选定技能后|特质状态改变|触发信念|消灭敌人|反击开始|反击结束|投掷开始|投掷结束|激活疯狂特质|受击计算伤害前|清除敌人行动|自身属性变化|使角色属性改变|给角色增加状态|首次进入新房间|加工成功|与人物交互检定后|闪避成功|战斗中他人属性变化|生命状态变化后检查战果前|敌方离队|卸下装备|战斗行动造成伤害|探索偷窃前|探索偷窃后|回合结束前|复活|增加召唤物|召唤物死亡|其他状态层数增加|燃运重投扣幸运前|幸运强化前|燃运重投|移除自身|战斗开始前|被转移道具后|增加幸运|扣除幸运|法术触发前|法术生效后|队友状态变化|战斗消耗弹药|完成模组（友方）|敌方增员|受伤扣血前|攻击效果作用于原目标前|状态附加效果|自身获得状态前（含叠层）|攻击方计算伤害前|攻击方算出伤害后、扣血前|受击方算出伤害后、扣血前|自身层数变化前|本回合行动最终确认后|所有角色的回合末效果结束后|选择行动前|最终确定行动目标时|触发绝对免伤的攻击结束后"
           .split("|")
           .map((n, i) => [i, n])
           .filter(([, n]) => n),
@@ -3279,6 +3445,18 @@ function profileBook(id, explore = {}) {
       "允许其他效果禁用这条事件。",
       "toggle",
     );
+    add(
+      "Events[].OncePerBattleRecordKey",
+      "每场战斗一次的记录名",
+      "留空不限次数。填写后每场战斗只在首次满足条件时执行。同一份状态里填相同名字的事件共用这一次机会。",
+      "text",
+    ).optional = true;
+    add(
+      "Events[].TickWhenRoleSkipsRound",
+      "跳过回合时仍结算",
+      "持有者跳过回合时，也按战斗回合处理这条事件。",
+      "toggle",
+    ).optional = true;
     diceConditions(ui, "Events[].DiceCheckElements");
     effects("Events[].Checks", "触发条件", "buffCheck");
     effects("Events[].Funcs", "执行效果", "buffAction");
@@ -3549,6 +3727,39 @@ function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
+  if (id === "buff") {
+    // ES3 can omit a field at its default value. Showing it must not write it.
+    const optional = new Map();
+    for (const row of fields) {
+      if (!row.optional) continue;
+      const pos = row.short.lastIndexOf(".");
+      const parent = row.short.slice(0, pos);
+      if (!optional.has(parent)) optional.set(parent, []);
+      optional.get(parent).push(row.short.slice(pos + 1));
+    }
+    rules.childKeys = (path, value, owner) => {
+      const rule = rules.field(path);
+      if (rule?.childrenFor) return rule.childrenFor(owner);
+      // OnConfigReady appends populated singular values to the native lists.
+      // Empty legacy slots on a list record are not additional changes.
+      const keys = Object.keys(value).filter((key) => {
+        if (value.BuffLayerChangeMode === 2 &&
+            ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
+          return false;
+        if (!Array.isArray(value[key + "s"])) return true;
+        if (key === "ExDiceData")
+          return Object.values(value[key] ?? {}).some((x) => x?.Type);
+        return (
+          !["RoleAttr", "RoleExAttr", "RoleSkill", "RoleSystemAttr"].includes(
+            key,
+          ) || !!value[key]?.Type
+        );
+      });
+      for (const key of optional.get(rule?.short) ?? [])
+        if (!Object.hasOwn(value, key)) keys.push(key);
+      return keys;
+    };
+  }
   // Each interlude branch has the same action schema as its parent list.
   const recursive = [
     "text_module",
@@ -3577,7 +3788,15 @@ function profileBook(id, explore = {}) {
     path = actionPath(path);
     const entry = entries.get(path);
     if (!entry) return rules.newEntry?.(path, key, context);
-    if (rules.field(path).fixedOrder) return;
+    const field = rules.field(path);
+    if (field.fixedOrder) return;
+    if (
+      id === "buff" &&
+      field.variant &&
+      context.owner?.__type &&
+      !field.variant.some((type) => isGameType(context.owner.__type, type))
+    )
+      return;
     const rule = entryRule(path);
     if (!rule?.lookup)
       return entry.make ? entry.make(key, context.character) : "";

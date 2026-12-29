@@ -37,6 +37,7 @@ function eventFields({
     item = bank.Item;
   const tag = (t) => newGameType(t, assembly);
   const defs = new Map(types.map((x) => [x.id, x]));
+  const buffEntries = typeof buffCatalog === "undefined" ? [] : buffCatalog.types;
   const skill = Object.fromEntries(enums["GamePlayEvent.EExploreSkill"]);
   const reusable = (m) =>
     m.raw?.__type?.startsWith("GamePlayEvent.") && m.par && m.kind !== "branch" && !isTalk(m);
@@ -148,20 +149,25 @@ function eventFields({
       locationText(n),
     );
   }
-  function chooseType(kind, apply, dest, back, mode = "常用", word = "") {
-    const noun = kind ? "步骤" : "条件",
-      pool = types.filter((x) => x.k === kind);
-    const filter = (x, g) =>
-      g === "常用"
-        ? frequent.includes(shortId(x.id))
-        : g === "全部类型"
-          ? true
-          : g === "探索房用过"
-            ? x.hits > 0 && !x.id.includes("EmptyBase")
-            : x.group === g;
-    const groups = ["常用", "全部类型", "探索房用过", ...sortedCats].filter((g) =>
-      pool.some((x) => filter(x, g)),
-    );
+  function chooseBuff(kind, apply, only) {
+    const items = [...buffLegacyEntries(kind), ...buffEntries.filter((x) => x.add && x.k === kind)]
+      .filter((x) => !only || x.id === only)
+      .map((x, i) => ({ ...x, i }));
+    chooseType(kind, apply, "当前状态事件", null, "全部类型", "", items);
+  }
+  function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
+    const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
+      pool = buffItems || types.filter((x) => x.k === kind);
+    const filter = (x, g) => {
+      if (g === "全部类型") return true;
+      if (buffItems) return x.group === g;
+      if (g === "常用") return frequent.includes(shortId(x.id));
+      if (g === "探索房用过") return x.hits > 0 && !x.id.includes("EmptyBase");
+      return x.group === g;
+    };
+    const groups = buffItems
+      ? ["全部类型", ...new Set(pool.map((x) => x.group))]
+      : ["常用", "全部类型", "探索房用过", ...sortedCats].filter((g) => pool.some((x) => filter(x, g)));
 
     const idx = (x) => {
       const k = frequent.indexOf(shortId(x.id));
@@ -211,7 +217,7 @@ function eventFields({
         '" value="' +
         esc(word) +
         '">' +
-        (kind && !back && nodes.some(reusable) ? tool("make:reuse", "复用已有步骤") : "") +
+        (kind && !buffItems && !back && nodes.some(reusable) ? tool("make:reuse", "复用已有步骤") : "") +
         '</div></div><div class="dbody"><div class="dcats"></div><div class="dlist"></div></div></div>',
       true,
     );
@@ -254,8 +260,8 @@ function eventFields({
         "</div>" +
         subset
           .map((x) => {
-            let fast = fastType(x);
-            let state = x.reason || (x.legacy ? "旧版" : x.hits ? "" : "探索房未见实例");
+            let fast = !buffItems && fastType(x);
+            let state = x.reason || (x.legacy ? "旧版" : buffItems || x.hits ? "" : "探索房未见实例");
             let name = fast === "talk" ? quickNames.talk : x.name;
             let alt = null;
             return (
@@ -275,7 +281,7 @@ function eventFields({
               '<button class="dopen" data-params="1" data-type-index="' +
               x.i +
               '">' +
-              (x.reason ? "查看" : fast && !back ? "全部参数" : fields[x.id].length ? "设置" : "选择") +
+              (x.reason ? "查看" : fast && !back ? "全部参数" : fields[x.id]?.length ? "设置" : "选择") +
               " ›</button></div>"
             );
           })
@@ -303,17 +309,22 @@ function eventFields({
     };
     search.oninput = () => {
       word = search.value;
-      mode = word ? "全部类型" : "常用";
+      mode = word || buffItems ? "全部类型" : "常用";
       show();
     };
     list.onclick = (e) => {
       let el = e.target.closest("[data-type-index]");
       if (!el) return;
-      const x = types[+el.dataset.typeIndex],
+      const x = (buffItems || types)[+el.dataset.typeIndex],
         scroll = list.scrollTop;
       function again() {
-        chooseType(kind, apply, dest, back, mode, word);
+        chooseType(kind, apply, dest, back, mode, word, buffItems);
         $(".dlist").scrollTop = scroll;
+      }
+      if (buffItems) {
+        if (!x.add) return apply(buffLegacyCreate(x.id, kind));
+        if (!fields[x.id]?.length) return apply(fresh(x.id));
+        return editParams(x, null, apply, again);
       }
       const fast = fastType(x);
       if (
@@ -376,7 +387,7 @@ function eventFields({
     BaseSelectData: "ItemAttrSelectPassSelectData",
     "BattleSkillEvent.BattleSkillBaseOption": "BattleSkillEvent.ActiveHUDElementsOption",
   };
-  function fresh(t, seen = []) {
+  function fresh(t, seen = [], buff = buffEntries.some((x) => x.id === t)) {
     if (t.startsWith("list:")) return [];
     if (polymorph[t]) return { ...fresh(polymorph[t], seen), __type: tag(polymorph[t]) };
     if (t === "BaseOption" || t === "BaseBranchCheck") return null;
@@ -389,12 +400,14 @@ function eventFields({
     if (!fields[t]) return 0;
     if (seen.includes(t)) return null;
     const o = {};
-    if (defs.has(t)) o.__type = tag(t);
+    if (defs.has(t) || (buff && buffEntries.some((x) => x.id === t))) o.__type = tag(t);
     for (const v of fields[t]) {
       if (v.list) o[v.k] = [];
       else if (v.def !== undefined && typeof v.def !== "object") o[v.k] = v.def;
+      else if (buff && v.t.endsWith("Flags")) o[v.k] = 0;
       else if (
         fields[v.t] &&
+        !(buff && v.t === "MOD.DiceCheckElementData") &&
         !v.def &&
         ![
           "Data",
@@ -410,7 +423,7 @@ function eventFields({
       )
         o[v.k] = null;
       else {
-        o[v.k] = fresh(v.t, [...seen, t]);
+        o[v.k] = fresh(v.t, [...seen, t], buff);
         if (v.def && o[v.k]) Object.assign(o[v.k], v.def);
       }
     }
@@ -460,7 +473,7 @@ function eventFields({
     const editing = !!source,
       draft = source ? structuredClone(source) : fresh(x.id),
       readonly = !!x.reason && !editing;
-    const noun = x.k ? "步骤" : "条件",
+    const noun = x.k ? (x.add ? "效果" : "步骤") : "条件",
       caption = titleOverride[shortId(x.id)] || x.name;
     let itemMode = draft.NeedItems?.Ids?.length
       ? "NeedItems"
@@ -619,7 +632,7 @@ function eventFields({
               () => {
                 if (eventType)
                   return callNested(typ, null, (it) => (o[k] ??= []).push(it), caption + " › " + name);
-                const it = fresh(typ);
+                const it = fresh(typ, [], !!x.add);
                 (o[k] ??= []).push(it);
                 update();
               },
@@ -678,7 +691,8 @@ function eventFields({
       function plain(p, o, k, f, name, options) {
         let v = o[k],
           r = field(p, name, k),
-          num = !["string", "char"].includes(f.t);
+          num = !["string", "char"].includes(f.t),
+          integer = x.add && f.t === "int";
         let a = attach(
           r,
           el(r, /内容|说明|提示文字/.test(name) && !num && !options ? "textarea" : "input"),
@@ -686,7 +700,7 @@ function eventFields({
         );
         if (a.tagName === "INPUT") {
           a.type = num ? "number" : "text";
-          if (num) a.step = "any";
+          if (num) a.step = integer ? "1" : "any";
         }
         a.value = v ?? "";
         if (options?.length) {
@@ -696,12 +710,17 @@ function eventFields({
           for (let s of options) d.append(new Option(s, s));
         }
         a.oninput = () => {
-          o[k] = num ? a.valueAsNumber || 0 : a.value;
+          o[k] = integer ? Math.trunc(a.valueAsNumber || 0) : num ? a.valueAsNumber || 0 : a.value;
         };
+        if (integer) a.onchange = () => (a.value = o[k]);
       }
       function refTable(owner, f, o) {
         if (owner === "MOD.NameToId" || owner === "MOD.NameToIdList") return tableMap[o.Type];
         const k = f.k;
+        if (x.add) {
+          const table = f.ref || buffReference(owner, k, o);
+          if (table) return table;
+        }
         if (owner.endsWith("TraitOption") && k === "Id") return "Trait";
         if (owner.includes("EnterFightOption") && ["ConfigId", "MonsterCfgIds"].includes(k))
           return "Charator";
@@ -785,6 +804,12 @@ function eventFields({
       function inputControl(p, o, k, f, loc, owner, name, container = o) {
         const t = f.t,
           v = o[k];
+        if (x.add && t === "MOD.EffectShowBaseData") {
+          const row = el(p, "div", "pchild");
+          el(row, "span", "", "已有 " + (v?.length || 0) + " 项演出。");
+          explain(row, "这里保留原有的演出内容。");
+          return;
+        }
         if (f.list) return listView(p, o, k, f, name, loc, owner, container);
         if (t.startsWith("list:"))
           return listView(p, o, k, { ...f, list: true, t: t.slice(5) }, name, loc, owner);
@@ -829,6 +854,7 @@ function eventFields({
           a.onchange = () => {
             o[k] = a.checked;
             if (
+              x.add ||
               [
                 "UseCustomWorldKey",
                 "IsRemove",
@@ -862,6 +888,7 @@ function eventFields({
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
             if (
+              x.add ||
               [
                 "CheckType",
                 "TargetType",
@@ -990,7 +1017,7 @@ function eventFields({
             const r = field(p, name, k);
             b(r, "＋ 设置", () => {
               memo();
-              o[k] = fresh(t);
+              o[k] = fresh(t, [], !!x.add);
               if (f.def && typeof f.def === "object") Object.assign(o[k], f.def);
               opened.add(loc);
               cache.delete(loc);
@@ -1011,7 +1038,7 @@ function eventFields({
             name + (t === "BattleSkillEvent.BattleSkillBaseOption" ? " · 战斗状态栏" : ""),
             loc,
             (body) => {
-              if (fields[nestedType]) render(body, v, nestedType, loc);
+              if (fields[nestedType]) render(body, v, nestedType, loc, o, k);
               else
                 for (let key of Object.keys(vector(t))) {
                   plain(
@@ -1125,9 +1152,22 @@ function eventFields({
         plain(p, o, k, f, name, suggestions);
       }
 
-      function render(p, o, t, path) {
+      function render(p, o, t, path, parent, key) {
         const defs = fields[t] || [];
         let output = 0;
+        const targetType =
+          x.add && parent && key.endsWith("TargetAddData") ? buffTargetType(parent, key) : undefined;
+        let hidden;
+        if (x.add) {
+          hidden = buffModeFields(t, o, (label, field, value, choices, change) => {
+            output++;
+            const row = select(p, label, field, value, choices, (v) => {
+              change(v);
+              update();
+            });
+            explain(row, buffModeHelp[label]);
+          });
+        }
         if (t === "HeroAttrCheck") {
           const slots = ["EattrType", "EheroType", "EskillType"],
             slot = slots.find((q) => o[q]) || slots[0];
@@ -1166,6 +1206,7 @@ function eventFields({
         }
         for (const f of defs) {
           const k = f.k;
+          if (x.add && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
             {
@@ -1838,9 +1879,9 @@ function eventFields({
 
       if (!single && idx > 0) buttons += tool("up:" + n.id, "上移");
       if (!single && idx + 1 < arr.length) buttons += tool("down:" + n.id, "下移");
-      if (n.kind !== "root" && n.kind !== "branch" && n.kind !== "cond" && !isTalk(n))
+      if (!n.native && n.kind !== "root" && n.kind !== "branch" && n.kind !== "cond" && !isTalk(n))
         buttons += tool("before:" + n.id, "在前面添加步骤") + tool("after:" + n.id, "在后面添加步骤");
-      if (n.kind === "branch") buttons += tool("moreRoute:" + n.par.id, "＋ 添加" + text);
+      if (!n.native && n.kind === "branch") buttons += tool("moreRoute:" + n.par.id, "＋ 添加" + text);
       buttons += tool("removeNow:" + n.id, "删除" + text, "danger");
       modal("管理" + text, "<p>" + esc(n.label) + '</p><div class="opmenu">' + buttons + "</div>");
       return;
@@ -1861,7 +1902,7 @@ function eventFields({
             () => {
               if (single) {
                 let [o, k] = getOwner(pos);
-                o[k] = null;
+                o[k] = n.native ? { __type: newGameType("MOD.EmptyBuffOption", n.raw?.__type) } : null;
               } else arr.splice(idx, 1);
             },
             n.par?.path,
@@ -2069,6 +2110,7 @@ function eventFields({
     fresh,
     stepDirectory,
     conditionDirectory,
+    chooseBuff,
     chooseType,
     editParams,
     parametersOf,

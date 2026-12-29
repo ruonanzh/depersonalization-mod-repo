@@ -282,7 +282,9 @@ export function projectFields(
       ["探索模组", "文字模组", "规则模组"],
     );
     add("ModuleKey", "模组标识", "房间通过这个标识关联模组。");
-    block("IntroduceConfig", "模组介绍", "玩家在选择模组时看到的内容。");
+    block("IntroduceConfig", "模组介绍", "玩家选择模组时看到的内容和开场事件。").initial = {
+      BeforeStartConfig: { ConfigOpts: [], ConfigAfterOpts: [] },
+    };
     loc(
       "IntroduceConfig.Localization_Name",
       "模组名称",
@@ -375,13 +377,33 @@ export function projectFields(
     );
     flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
     group("规则模组地图");
-    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
+    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。").initial = {
+      ActionCostTriggerEvents: [], RuleModuleStageTriggers: [],
+    };
     for (const [key, title] of [
       ["ActionCostTriggerEvents", "行动事件"],
       ["RuleModuleStageTriggers", "地图阶段"],
     ]) {
       const p = "MeshMap." + key;
-      fixed(p, title, "修改已有触发规则，原有剧情条件和效果会保留。");
+      const stage = key === "RuleModuleStageTriggers";
+      const triggers = list(
+        p,
+        title,
+        stage ? "例如剩余 13 点行动力时进入黄昏。每个阶段可以有自己的条件和步骤。" : "设置行动点数，再选择满足条件时执行的步骤。",
+        "",
+        () => ({
+          ...(stage ? { IsDefaultStage: false, StageKey: "新阶段" } : {}),
+          TriggerType: 2,
+          TriggerActionCost: 0,
+          CanClear: false,
+          TriggerLimitCount: 1,
+          TriggerLoc: { TarKey: null, SheetKey: "", InputText: null, Characteristic: null },
+          Checks: [],
+          Opts: [],
+        }),
+      );
+      triggers.initial = [];
+      triggers.optional = true;
       choice(
         p + "[].TriggerType",
         "如何计算行动数",
@@ -394,9 +416,11 @@ export function projectFields(
         "触发所需行动数",
         "例如上面选累积行动数，这里填 3，就在用到第 3 次行动时检查条件。",
       );
-      flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
-      if (key === "RuleModuleStageTriggers") {
-        add(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。");
+      flag(p + "[].CanClear", "允许清零", "按累积行动数触发时，允许清除已累积的行动数。");
+      num(p + "[].TriggerLimitCount", "最多触发几次", "按累积行动数触发时，限制这条规则可以触发的次数。");
+      loc(p + "[].TriggerLoc", "触发提示", "按剩余行动数触发时，用一句话说明这个时间点会发生什么。");
+      if (stage) {
+        str(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。改名后也要修改引用它的事件。");
         flag(p + "[].IsDefaultStage", "默认阶段", "将此阶段设为默认阶段。");
       }
     }
@@ -404,12 +428,23 @@ export function projectFields(
     list(
       "Shop",
       "剧情中的商店",
-      "编辑已有商店的资金和商品。商店开关和剧情事件会保留。",
+      "编辑已有商店的资金、商品和剧情。每家商店的事件单独设置。",
       ".ShopKey",
       null,
       true,
     );
     shopFields({ add, ref, resource, group, list }, "Shop[].");
+    flag("Shop[].OverridePriceConfig", "自定义议价结果", "开启后，游戏会根据议价成功或失败的结果，检查对应的条件并执行步骤。").optional = true;
+    const itemEvents = "Shop[].ItemOptDatas";
+    const triggers = list(itemEvents, "商品事件", "玩家点击、买入或卖出商品时，按顺序检查这里的事件。", "", () => ({
+      TarItemId: 0, AnyItme: true, TriType: 1, Checks: [], options: [],
+    }));
+    triggers.initial = [];
+    triggers.optional = true;
+    choice(itemEvents + "[].TriType", "触发时机", "选择玩家对商品做什么时触发。买入和卖出都从玩家的角度看。",
+      "itemTrigger", ["未指定", "点击商品", "买入商品", "卖出商品"]);
+    flag(itemEvents + "[].AnyItme", "任意商品", "开启后所有商品都可触发。请将下方商品设为「未指定」，避免重复触发。");
+    ref(itemEvents + "[].TarItemId", "指定商品", "只想对这件商品触发时，先关闭「任意商品」。", "item").zeroUnset = true;
     group("模组记录");
     block("Records", "模组记录", "记录和线索保存在同一份文件中。");
     add("Records.ChaptRecordConfigs", "剧情记录", "保留已有记录。");

@@ -371,79 +371,24 @@ const roleStudio = (() => {
       ["CreateOpts", "创建时的效果", "人物出现时执行。播放动作可能改变房间指定的初始姿势。"],
       ["DeathOpts", "死亡时的效果", "列表为空时通常播放倒地。添加效果后，游戏执行这里的列表。"],
     ]) {
-      const rows = v[key] || [];
       const group = node(special, "details");
       group.open = true;
-      node(group, "summary", title + " · " + rows.length);
+      const summary = node(group, "summary");
+      const count = () => (summary.textContent = title + " · " + (v[key]?.length || 0));
+      count();
       node(group, "p", help);
-      const kinds = [
-        ["GamePlayEvent.NPC.PlayAnimOption", "播放动作"],
-        ["GamePlayEvent.TimeLine.NpcEachDialogOption", "显示对白"],
-        ["GamePlayEvent.TimeLine.ShowFXToNodeOption", "播放特效"],
-      ];
-      rows.forEach((effect, i) => {
-        const line = node(group, "div", "", "role-effect");
-        const kind = kinds.findIndex(([type]) => type === gameTypeName(effect?.__type));
-        if (kind === 0)
-          choose(line, "播放动作", effect.SpriteAnimName, (x) => (effect.SpriteAnimName = x));
-        else if (kind === 1 && effect.Dialogs?.length) {
-          for (const part of effect.Dialogs) {
-            const value = part.Data?.Localization_DesKey;
-            if (!value) continue;
-            const text = node(node(line, "label", "对白"), "textarea");
-            text.value = value.InputText || "";
-            text.disabled = !writable;
-            text.onchange = () => update(() => (value.InputText = text.value));
-          }
-        } else if (kind === 2 && effect.FxReference && !effect.UseFrameEffect) {
-          resource(line, "播放特效", "roleFx", effect.FxReference);
-        } else node(line, "span", "已有的其他效果，保留原设置");
-        if (i)
-          button(
-            line,
-            "上移",
-            () => update(() => rows.splice(i - 1, 0, rows.splice(i, 1)[0]), true),
-            true,
-          );
-        button(line, "删除", () => update(() => rows.splice(i, 1), true), true);
-      });
-      const kind = picker(group, "效果类型", kinds, kinds[0][0], () => {});
-      button(
-        group,
-        "＋ 添加效果",
-        () =>
-          update(() => {
-            const target = { IsHero: false, IsUseTriggerElement: true, ShowType: 0 };
-            const e = { __type: newGameType(kind.value, v.__type) };
-            if (kind.selectedIndex === 0)
-              Object.assign(e, {
-                Target_Role: target,
-                AnimSpeed: 1,
-                SpriteAnimName: clips[0]?.Key || "",
-                IsEndToDefault: false,
-                IsUnBlock: false,
-              });
-            else if (kind.selectedIndex === 1)
-              e.Dialogs = [
-                {
-                  Data: {
-                    IsNarrator: false,
-                    Target_Role: target,
-                    Dir: 2,
-                    Localization_DesKey: { TarKey: "", SheetKey: "", InputText: "" },
-                  },
-                },
-              ];
-            else
-              Object.assign(e, {
-                Target_Role: target,
-                FxReference: { ReferenceType: 10001, Key: null },
-                UseFrameEffect: false,
-              });
-            (v[key] ??= []).push(e);
-          }, true),
-        true,
-      );
+      const host = node(group, "div");
+      host.dataset.roleEvent = key;
+      const focus = project?.eventFocus?.path;
+      const target = focus?.startsWith("Data.value." + key + "[") ? focus : undefined;
+      if (target) {
+        selectedTab = "特殊表现";
+        delete project.eventFocus;
+      }
+      mountRoleEvent(host, v, key, title, (change) => {
+        update(change);
+        count();
+      }, target);
     }
     function resource(line, label, kind, ref) {
       const initial = ref.Key ? [[ref.Key, ref.Key]] : [];

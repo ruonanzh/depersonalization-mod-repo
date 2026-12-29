@@ -43,7 +43,8 @@ export function localizedPageWorkbooks(root: string, paths: Set<string>, kind: "
 
   async function add(workbook: string, field: string, before: string, after: string, originalKey: unknown, explicitKey?: string) {
     if (!after) return "";
-    const prefix = workbook === eventTextWorkbook ? "dp_event_text_" : `dp_${suffix}_`;
+    const prefix = workbook === eventTextWorkbook ? "dp_event_text_" :
+      field.startsWith("quest/") ? "dp_quest_" : `dp_${suffix}_`;
     const key = explicitKey ?? prefix + createHash("sha256").update(JSON.stringify([field, after])).digest("hex").slice(0, 32);
     translations ??= await loadLocalizationIndex(root, configDir, paths);
     const oldKey = typeof originalKey === "string" && originalKey || inputTextKey(before);

@@ -78,8 +78,10 @@ function projectChoices() {
   index = sheetBook.candidates(available, local);
 }
 async function refresh() {
-  const { rows, unreadable } = await query("get_candidates");
+  const { rows, unreadable, uses, focus } = await query("get_candidates");
   const next = new ModIndex();
+  next.taskUses = uses;
+  next.eventFocus = focus;
   for (const row of rows) next.add(row);
   next.unreadable = unreadable;
   project = next;

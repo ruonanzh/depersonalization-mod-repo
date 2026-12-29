@@ -287,6 +287,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
@@ -325,17 +326,20 @@ function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  const buff = kind === "buff";
-  if (rules || buff) {
+  const buff = kind === "buff",
+    story = kind === "module" || kind === "role_model";
+  if (rules || buff || story) {
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
+      const add = (p, v) => {
+        if (v) slots.set(p, v);
+      };
+      const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type)
-          buffEventTextSlots(x, path, (p, v) => {
-            if (v) slots.set(p, v);
-          });
+        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
           Object.hasOwn(x, "InputText") &&
@@ -344,14 +348,36 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
-        for (const [k, v] of Object.entries(x))
+        for (const [k, v] of Object.entries(x)) {
+          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
+              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
+            continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
           );
+        }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else walk(root, "");
+      else if (story) {
+        const module = kind === "module";
+        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+          walk(key.split(".").reduce((v, k) => v?.[k], root),
+            (module ? "Module.value." : "Data.value.") + key);
+        if (module) {
+          for (const chain of root.Records?.TaskChainConfigs ?? []) {
+            const key = encodeURIComponent(chain.ChainKey);
+            add("quest/chain/" + key + "/name", chain.ChainName);
+            for (const node of chain.Nodes ?? []) {
+              const base = "quest/node/" + key + "/" + encodeURIComponent(node.NodeKey);
+              add(base + "/name", node.NodeName);
+              add(base + "/description", node.Description);
+              node.GuideRooms?.forEach((guide, i) =>
+                add(base + "/guide/" + i, guide?.Localization_Tip));
+            }
+          }
+        }
+      } else walk(root, "");
       return slots;
     }
     const old = collect(before),
@@ -360,7 +386,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff)
+    if (buff || story)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -370,9 +396,9 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, buff && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
     }
-    if (!buff) return changes;
+    if (!buff && !story) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -614,12 +640,14 @@ function openSheet(source, identify, checkChanges, project) {
       );
     }
     const [start, end] = spans.get(v);
-    if (additions.length)
+    if (additions.length) {
+      const close = (v === data ? source.trimEnd().length : end) - 1;
       edits.push([
-        end - 1,
-        end - 1,
+        close,
+        close,
         (fields.size ? ", " : "") + additions.join(", "),
       ]);
+    }
     let result = "",
       cursor = start;
     for (const [a, b, text] of edits.sort((a, b) => a[0] - b[0])) {
@@ -3746,7 +3774,7 @@ function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
-  if (id === "buff") {
+  if (id === "buff" || id === "module") {
     // ES3 can omit a field at its default value. Showing it must not write it.
     const optional = new Map();
     for (const row of fields) {
@@ -3762,6 +3790,7 @@ function profileBook(id, explore = {}) {
       // OnConfigReady appends populated singular values to the native lists.
       // Empty legacy slots on a list record are not additional changes.
       const keys = Object.keys(value).filter((key) => {
+        if (id !== "buff") return true;
         if (value.BuffLayerChangeMode === 2 &&
             ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
           return false;
@@ -5099,7 +5128,9 @@ function projectFields(
       ["探索模组", "文字模组", "规则模组"],
     );
     add("ModuleKey", "模组标识", "房间通过这个标识关联模组。");
-    block("IntroduceConfig", "模组介绍", "玩家在选择模组时看到的内容。");
+    block("IntroduceConfig", "模组介绍", "玩家选择模组时看到的内容和开场事件。").initial = {
+      BeforeStartConfig: { ConfigOpts: [], ConfigAfterOpts: [] },
+    };
     loc(
       "IntroduceConfig.Localization_Name",
       "模组名称",
@@ -5192,13 +5223,33 @@ function projectFields(
     );
     flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
     group("规则模组地图");
-    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
+    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。").initial = {
+      ActionCostTriggerEvents: [], RuleModuleStageTriggers: [],
+    };
     for (const [key, title] of [
       ["ActionCostTriggerEvents", "行动事件"],
       ["RuleModuleStageTriggers", "地图阶段"],
     ]) {
       const p = "MeshMap." + key;
-      fixed(p, title, "修改已有触发规则，原有剧情条件和效果会保留。");
+      const stage = key === "RuleModuleStageTriggers";
+      const triggers = list(
+        p,
+        title,
+        stage ? "例如剩余 13 点行动力时进入黄昏。每个阶段可以有自己的条件和步骤。" : "设置行动点数，再选择满足条件时执行的步骤。",
+        "",
+        () => ({
+          ...(stage ? { IsDefaultStage: false, StageKey: "新阶段" } : {}),
+          TriggerType: 2,
+          TriggerActionCost: 0,
+          CanClear: false,
+          TriggerLimitCount: 1,
+          TriggerLoc: { TarKey: null, SheetKey: "", InputText: null, Characteristic: null },
+          Checks: [],
+          Opts: [],
+        }),
+      );
+      triggers.initial = [];
+      triggers.optional = true;
       choice(
         p + "[].TriggerType",
         "如何计算行动数",
@@ -5211,9 +5262,11 @@ function projectFields(
         "触发所需行动数",
         "例如上面选累积行动数，这里填 3，就在用到第 3 次行动时检查条件。",
       );
-      flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
-      if (key === "RuleModuleStageTriggers") {
-        add(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。");
+      flag(p + "[].CanClear", "允许清零", "按累积行动数触发时，允许清除已累积的行动数。");
+      num(p + "[].TriggerLimitCount", "最多触发几次", "按累积行动数触发时，限制这条规则可以触发的次数。");
+      loc(p + "[].TriggerLoc", "触发提示", "按剩余行动数触发时，用一句话说明这个时间点会发生什么。");
+      if (stage) {
+        str(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。改名后也要修改引用它的事件。");
         flag(p + "[].IsDefaultStage", "默认阶段", "将此阶段设为默认阶段。");
       }
     }
@@ -5221,12 +5274,23 @@ function projectFields(
     list(
       "Shop",
       "剧情中的商店",
-      "编辑已有商店的资金和商品。商店开关和剧情事件会保留。",
+      "编辑已有商店的资金、商品和剧情。每家商店的事件单独设置。",
       ".ShopKey",
       null,
       true,
     );
     shopFields({ add, ref, resource, group, list }, "Shop[].");
+    flag("Shop[].OverridePriceConfig", "自定义议价结果", "开启后，游戏会根据议价成功或失败的结果，检查对应的条件并执行步骤。").optional = true;
+    const itemEvents = "Shop[].ItemOptDatas";
+    const triggers = list(itemEvents, "商品事件", "玩家点击、买入或卖出商品时，按顺序检查这里的事件。", "", () => ({
+      TarItemId: 0, AnyItme: true, TriType: 1, Checks: [], options: [],
+    }));
+    triggers.initial = [];
+    triggers.optional = true;
+    choice(itemEvents + "[].TriType", "触发时机", "选择玩家对商品做什么时触发。买入和卖出都从玩家的角度看。",
+      "itemTrigger", ["未指定", "点击商品", "买入商品", "卖出商品"]);
+    flag(itemEvents + "[].AnyItme", "任意商品", "开启后所有商品都可触发。请将下方商品设为「未指定」，避免重复触发。");
+    ref(itemEvents + "[].TarItemId", "指定商品", "只想对这件商品触发时，先关闭「任意商品」。", "item").zeroUnset = true;
     group("模组记录");
     block("Records", "模组记录", "记录和线索保存在同一份文件中。");
     add("Records.ChaptRecordConfigs", "剧情记录", "保留已有记录。");
@@ -5752,10 +5816,10 @@ function visitSheetRows(row, path, visit) {
 }
 // Keep ES3 tokens and identities on the original objects. Expose only the
 // relevant properties of nested components to the form.
-function sheetView(row, keys) {
+function sheetView(row, keys, optional = []) {
   const view = {};
-  for (const k of keys)
-    if (Object.hasOwn(row, k))
+  for (const k of new Set([...keys, ...optional]))
+    if (Object.hasOwn(row, k) || optional.includes(k))
       Object.defineProperty(view, k, {
         enumerable: true,
         get: () => row[k],
@@ -5900,10 +5964,21 @@ function projectDefinition(id, rules = profileBook(id)) {
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
     if (id === "room") return roomView(root, v);
-    if (id === "module")
-      return Object.assign(sheetView(v, Object.keys(v)), {
-        Records: root.ModuleRecord?.value,
+    if (id === "module") {
+      const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
+      return Object.defineProperty(view, "Records", {
+        enumerable: true,
+        get: () => root.ModuleRecord?.value,
+        set(record) {
+          const sheet = (root.ModuleRecord ??= {
+            __type: newGameType("BaseSheetData", wrapper.__type, tag),
+          });
+          record.__type ??= newGameType("RecordSignConfig", sheet.__type, tag);
+          record.ModuleKey ??= v.ModuleKey;
+          sheet.value = record;
+        },
       });
+    }
     if (id === "registry")
       return sheetView(
         v,
@@ -6144,12 +6219,13 @@ class ModIndex {
         : {}),
     });
   }
-  ingest(file        , source        ) {
+  ingest(file        , source        , visit                                    ) {
     const data = parseCompatibleEs3(source)                   ;
     if (!data) {
       this.unreadable.push(file);
       return;
     }
+    visit?.(file, data);
     const relative = file.slice(configRoot.length);
     const [folder, table, section] = relative.split("/");
     if (folder === "Game" && section) {
@@ -6255,6 +6331,7 @@ class ModIndex {
 async function scanMod(
   list                                                                      ,
   read                                   ,
+  visit                                    ,
 ) {
   const idx = new ModIndex(),
     files           = [];
@@ -6277,7 +6354,7 @@ async function scanMod(
       if (result.status === "rejected") idx.unreadable.push(batch[i]);
       else
         try {
-          idx.ingest(batch[i], result.value);
+          idx.ingest(batch[i], result.value, visit);
         } catch {
           idx.unreadable.push(batch[i]);
         }

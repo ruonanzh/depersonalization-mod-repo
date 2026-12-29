@@ -1,5 +1,5 @@
 import { profileBook } from "./profile-sheets.mjs";
-import { gameTypeName } from "./editor-types.ts";
+import { gameTypeName, newGameType } from "./editor-types.ts";
 import { collectRoomText, mapRoute } from "./room-text-fields.ts";
 import {
   openSheet,
@@ -28,10 +28,10 @@ function visitSheetRows(row, path, visit) {
 }
 // Keep ES3 tokens and identities on the original objects. Expose only the
 // relevant properties of nested components to the form.
-function sheetView(row, keys) {
+function sheetView(row, keys, optional = []) {
   const view = {};
-  for (const k of keys)
-    if (Object.hasOwn(row, k))
+  for (const k of new Set([...keys, ...optional]))
+    if (Object.hasOwn(row, k) || optional.includes(k))
       Object.defineProperty(view, k, {
         enumerable: true,
         get: () => row[k],
@@ -176,10 +176,21 @@ export function projectDefinition(id, rules = profileBook(id)) {
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
     if (id === "room") return roomView(root, v);
-    if (id === "module")
-      return Object.assign(sheetView(v, Object.keys(v)), {
-        Records: root.ModuleRecord?.value,
+    if (id === "module") {
+      const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
+      return Object.defineProperty(view, "Records", {
+        enumerable: true,
+        get: () => root.ModuleRecord?.value,
+        set(record) {
+          const sheet = (root.ModuleRecord ??= {
+            __type: newGameType("BaseSheetData", wrapper.__type, tag),
+          });
+          record.__type ??= newGameType("RecordSignConfig", sheet.__type, tag);
+          record.ModuleKey ??= v.ModuleKey;
+          sheet.value = record;
+        },
       });
+    }
     if (id === "registry")
       return sheetView(
         v,

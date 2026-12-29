@@ -499,7 +499,9 @@ function sceneInspector(
   function roomConditions(row, path, name) {
     const host = element("div");
     host.className = "room-conditions";
-    mountRoomConditions(host, { row, path, name, edit, objects });
+    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
+    if (target) container.open = true;
+    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function audioFields(audio, number) {
     if (audio?.AudioReference)
@@ -1120,6 +1122,15 @@ function sceneInspector(
             ),
         );
       templateControls();
+      if (explore) {
+        const i = data.Design?.value?.components?.findIndex(c => c.__type?.startsWith("MapRoomDesignRoot,"));
+        const rows = data.Design?.value?.components?.[i]?.BranchDatas;
+        const j = rows?.findIndex(r => r.Index === branch);
+        if (j >= 0) {
+          section("房间分支条件", false);
+          roomConditions(rows[j], "Design.value.components[" + i + "].BranchDatas[" + j + "]", "分支 " + branch);
+        }
+      }
       section("镜头", false);
       if (explore && room.CameraSize_PC != null && room.CameraSizeType !== 100)
         note(

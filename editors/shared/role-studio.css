@@ -9,7 +9,6 @@ main:has(#roleStudio) :is(nav.jump, .chapter, [data-path])[hidden] {
 }
 .role-tabs,
 .role-list,
-.role-effect,
 .role-add[open],
 .role-frames[open] {
   display: flex;
@@ -33,8 +32,7 @@ main:has(#roleStudio) :is(nav.jump, .chapter, [data-path])[hidden] {
   gap: 18px;
   align-items: start;
 }
-.role-main,
-.role-effect label {
+.role-main {
   min-width: 0;
 }
 .role-work aside,
@@ -142,7 +140,7 @@ main:has(#roleStudio) :is(nav.jump, .chapter, [data-path])[hidden] {
   height: 19px;
   accent-color: var(--teal);
 }
-.role-section :is(h3:not(:first-child), details, .role-effect),
+.role-section :is(h3:not(:first-child), details),
 .role-frames {
   border-top: 1px solid var(--line);
   margin-top: 16px;

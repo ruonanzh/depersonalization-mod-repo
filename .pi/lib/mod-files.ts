@@ -1,7 +1,7 @@
 import { readdir, readFile, realpath, lstat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { configRoot, scanMod } from "./mod-index.ts";
-export async function indexProject(parent: string, scope?: "rooms") {
+export async function indexProject(parent: string, scope?: "rooms", visit?: Parameters<typeof scanMod>[2]) {
   const root = await realpath(parent);
   async function checked(name: string) {
     const path = join(root, name);
@@ -31,5 +31,6 @@ export async function indexProject(parent: string, scope?: "rooms") {
       };
     },
     async (file) => readFile(await checked(file), "utf8"),
+    visit,
   );
 }

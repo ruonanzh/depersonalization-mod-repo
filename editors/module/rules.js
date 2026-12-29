@@ -285,6 +285,163 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+const moduleStoryRoots = [
+  "IntroduceConfig.BeforeStartConfig",
+  "MeshMap.ActionCostTriggerEvents",
+  "MeshMap.RuleModuleStageTriggers",
+  "Shop",
+];
+const roleStoryRoots = ["CreateOpts", "DeathOpts"];
+
+// Room dialogue has its own native text reader. The event command and the
+// two story editors use this same list for nested options and choices.
+function storyTextReader(add                                        , room = false) {
+  // Each registered leaf has a native reader. Array paths also cover records
+  // that ES3 stores without an explicit child type under a declared list.
+  function slots(row         , path        , name        ) {
+    const [head, ...rest] = name.split(".");
+    const isList = head.endsWith("[]");
+    const key = isList ? head.slice(0, -2) : head;
+    const value = (row                        )?.[key];
+    const current = `${path}.${key}`;
+    function child(value         , at        ) {
+      if (rest.length) slots(value, at, rest.join("."));
+      else add(at, value);
+    }
+    if (isList) {
+      if (Array.isArray(value)) value.forEach((entry, index) => child(entry, `${current}[${index}]`));
+    } else child(value, current);
+  }
+
+  function showContent(row          , path        , standalone = false) {
+    slots(row, path, "OverrideTitle");
+    if (!room || !standalone) {
+      for (const key of ["Localization_ShowDesList[]", "Options[].Localization_Description", "Options[].Localization_OptionTip"])
+        slots(row, path, key);
+    }
+  }
+
+  function story(row          , path        ) {
+    if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
+      slots(row, path, "TriggerLoc");
+    const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    switch (className) {
+      case "MOD_Data_Door":
+        for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
+        slots(row, path, "Dialogs[].Data.Override_Localization_Name");
+        if (!room) slots(row, path, "Dialogs[].Data.Localization_DesKey");
+        break;
+      case "GamePlayEvent.ShowNarratorOption":
+        if (!room) slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.TimeLine.ShowBlackScreenOption":
+        slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.ClearAvgShowContent":
+      case "GamePlayEvent.ModuleGamePlay.ClearAvgShowContent":
+      case "GamePlayEvent.Event.CheckSelectOption":
+        slots(row, path, "Title");
+        break;
+      case "GamePlayEvent.SwitchAvgCoverOption":
+      case "GamePlayEvent.ExploreOpenAVGOption":
+        slots(row, path, "CoverTitle");
+        break;
+      case "GamePlayEvent.ShowHintPanelOption":
+        slots(row, path, "LocalizationKey_Des");
+        break;
+      case "GamePlayEvent.ShowMsgInfoOption":
+        for (const key of ["LocalizationKey_ShowDes", "LocalizationKey_ConfirmDes", "LocalizationKey_CancelDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.ShowFullScreenEventInfoOption":
+        slots(row, path, "Localization_Name");
+        slots(row, path, Array.isArray(row.Texts) && row.Texts.length ? "Texts[].Localization_Desc" : "DesKeyList[]");
+        break;
+      case "GamePlayEvent.ShowContentOption": {
+        slots(row, path, "Data.Localization_Name");
+        const contents = (row.Data                        )?.Contents;
+        if (Array.isArray(contents)) contents.forEach((value, index) => {
+          const content = value                   ;
+          if (content && !content.__type) showContent(content, `${path}.Data.Contents[${index}]`);
+        });
+        break;
+      }
+      case "GamePlayEvent.ShowContent":
+        showContent(row, path, true);
+        break;
+      case "GamePlayEvent.TimeLine.ShowStoryTimePanelOption":
+        slots(row, path, "MutiDescList[].Infos[].Localization_Desc");
+        break;
+      case "TextStoryData":
+        slots(row, path, "Texts[].Localization_Desc");
+        break;
+      case "GamePlayEvent.ShowSelectPanelOption":
+        if (!room) {
+          const options = row.NOptions == null ? "Options" : "NOptions";
+          slots(row, path, `${options}[].Localization_Description`);
+          slots(row, path, `${options}[].Localization_OptionTip`);
+        }
+        slots(row, path, "Skills[].Localization_TipDes");
+        break;
+      case "GamePlayEvent.ShowEventSelectOption":
+        if (!room) {
+          for (const key of ["Localization_Name", "Opts[].Localization_Description", "Opts[].Localization_OptionTip"]) slots(row, path, key);
+        }
+        break;
+      case "GamePlayEvent.ShopSpeakOption":
+        slots(row, path, "Content.Localization_Desc");
+        break;
+      case "GamePlayEvent.ShopSelectOption":
+        slots(row, path, "ShopSelects[].Localization_Description");
+        slots(row, path, "ShopSelects[].Localization_OptionTip");
+        break;
+    }
+  }
+  return { slots, story };
+}
+
+// Task definitions and successor links aren't event uses. Keep the owning
+// option's path so a multi-task operation can be opened as a single step.
+function taskUses(data                     ) {
+  const uses                                                                                                   = [];
+  const routes                         = {
+    SuccessOpts: "成功", FailOpts: "失败", GreatSuccessOpts: "大成功", GreatFailOpts: "大失败",
+    ConfigSuccessOpts: "条件满足", ConfigFailOpts: "条件不满足",
+  };
+  function walk(o     , path        , label         ) {
+    if (!o || typeof o !== "object") return;
+    let title = o.Localization_ButtonName?.InputText || o.NodeName?.InputText || o.name || label;
+    const choice = o.Localization_Description?.InputText;
+    if (choice) title = [title, choice].filter(Boolean).join(" › ");
+    if (path.includes(".BranchDatas[") && o.Index != null) title = "房间分支 " + o.Index;
+    if (/\.AudioTriggers\[\d+\]$/.test(path)) title = "切换背景音乐";
+    if (o.ChainKey && o.CloseChecks) title = (o.ChainName?.InputText || o.ChainKey) + " · 关闭条件";
+    if (o.DisplayChecks && path.includes(".GuideRooms[")) title = (o.RoomKey || "房间引导") + " · 显示条件";
+    if (o.TaskChainKey)
+      uses.push({ chain: o.TaskChainKey, node: o.TaskNodeKey, path, title });
+    if (o.__type?.split?.(",")[0] === "GamePlayEvent.Record.SaveTaskChainOption" && Array.isArray(o.taskList))
+      for (const t of o.taskList)
+        if (t?.ChainKey)
+          uses.push({ chain: t.ChainKey, node: t.NodeKey, next: t.SubTaskDataNodeKey, action: t.TaskDataType, path, title });
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++) walk(o[i], path + "[" + i + "]", title);
+    } else {
+      for (const key in o) {
+        if (key === "Options" && o.NOptions) continue;
+        if (typeof o[key] === "object")
+          walk(o[key], path ? path + "." + key : key,
+            Object.hasOwn(routes, key) ? [title, routes[key]].filter(Boolean).join(" › ") : title);
+      }
+    }
+  }
+  walk(data, "");
+  return uses;
+}
+
+
+
+
 
 
 // Both the browser and the save command use this list. Keep bindings supplied
@@ -325,17 +482,20 @@ function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  const buff = kind === "buff";
-  if (rules || buff) {
+  const buff = kind === "buff",
+    story = kind === "module" || kind === "role_model";
+  if (rules || buff || story) {
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
+      const add = (p, v) => {
+        if (v) slots.set(p, v);
+      };
+      const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type)
-          buffEventTextSlots(x, path, (p, v) => {
-            if (v) slots.set(p, v);
-          });
+        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
           Object.hasOwn(x, "InputText") &&
@@ -344,14 +504,36 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
-        for (const [k, v] of Object.entries(x))
+        for (const [k, v] of Object.entries(x)) {
+          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
+              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
+            continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
           );
+        }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else walk(root, "");
+      else if (story) {
+        const module = kind === "module";
+        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+          walk(key.split(".").reduce((v, k) => v?.[k], root),
+            (module ? "Module.value." : "Data.value.") + key);
+        if (module) {
+          for (const chain of root.Records?.TaskChainConfigs ?? []) {
+            const key = encodeURIComponent(chain.ChainKey);
+            add("quest/chain/" + key + "/name", chain.ChainName);
+            for (const node of chain.Nodes ?? []) {
+              const base = "quest/node/" + key + "/" + encodeURIComponent(node.NodeKey);
+              add(base + "/name", node.NodeName);
+              add(base + "/description", node.Description);
+              node.GuideRooms?.forEach((guide, i) =>
+                add(base + "/guide/" + i, guide?.Localization_Tip));
+            }
+          }
+        }
+      } else walk(root, "");
       return slots;
     }
     const old = collect(before),
@@ -360,7 +542,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff)
+    if (buff || story)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -370,9 +552,9 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, buff && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
     }
-    if (!buff) return changes;
+    if (!buff && !story) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -614,12 +796,14 @@ function openSheet(source, identify, checkChanges, project) {
       );
     }
     const [start, end] = spans.get(v);
-    if (additions.length)
+    if (additions.length) {
+      const close = (v === data ? source.trimEnd().length : end) - 1;
       edits.push([
-        end - 1,
-        end - 1,
+        close,
+        close,
         (fields.size ? ", " : "") + additions.join(", "),
       ]);
+    }
     let result = "",
       cursor = start;
     for (const [a, b, text] of edits.sort((a, b) => a[0] - b[0])) {
@@ -3746,7 +3930,7 @@ function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
-  if (id === "buff") {
+  if (id === "buff" || id === "module") {
     // ES3 can omit a field at its default value. Showing it must not write it.
     const optional = new Map();
     for (const row of fields) {
@@ -3762,6 +3946,7 @@ function profileBook(id, explore = {}) {
       // OnConfigReady appends populated singular values to the native lists.
       // Empty legacy slots on a list record are not additional changes.
       const keys = Object.keys(value).filter((key) => {
+        if (id !== "buff") return true;
         if (value.BuffLayerChangeMode === 2 &&
             ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
           return false;
@@ -5099,7 +5284,9 @@ function projectFields(
       ["探索模组", "文字模组", "规则模组"],
     );
     add("ModuleKey", "模组标识", "房间通过这个标识关联模组。");
-    block("IntroduceConfig", "模组介绍", "玩家在选择模组时看到的内容。");
+    block("IntroduceConfig", "模组介绍", "玩家选择模组时看到的内容和开场事件。").initial = {
+      BeforeStartConfig: { ConfigOpts: [], ConfigAfterOpts: [] },
+    };
     loc(
       "IntroduceConfig.Localization_Name",
       "模组名称",
@@ -5192,13 +5379,33 @@ function projectFields(
     );
     flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
     group("规则模组地图");
-    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。");
+    block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。").initial = {
+      ActionCostTriggerEvents: [], RuleModuleStageTriggers: [],
+    };
     for (const [key, title] of [
       ["ActionCostTriggerEvents", "行动事件"],
       ["RuleModuleStageTriggers", "地图阶段"],
     ]) {
       const p = "MeshMap." + key;
-      fixed(p, title, "修改已有触发规则，原有剧情条件和效果会保留。");
+      const stage = key === "RuleModuleStageTriggers";
+      const triggers = list(
+        p,
+        title,
+        stage ? "例如剩余 13 点行动力时进入黄昏。每个阶段可以有自己的条件和步骤。" : "设置行动点数，再选择满足条件时执行的步骤。",
+        "",
+        () => ({
+          ...(stage ? { IsDefaultStage: false, StageKey: "新阶段" } : {}),
+          TriggerType: 2,
+          TriggerActionCost: 0,
+          CanClear: false,
+          TriggerLimitCount: 1,
+          TriggerLoc: { TarKey: null, SheetKey: "", InputText: null, Characteristic: null },
+          Checks: [],
+          Opts: [],
+        }),
+      );
+      triggers.initial = [];
+      triggers.optional = true;
       choice(
         p + "[].TriggerType",
         "如何计算行动数",
@@ -5211,9 +5418,11 @@ function projectFields(
         "触发所需行动数",
         "例如上面选累积行动数，这里填 3，就在用到第 3 次行动时检查条件。",
       );
-      flag(p + "[].CanClear", "允许清零", "允许清除已累积的行动数。");
-      if (key === "RuleModuleStageTriggers") {
-        add(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。");
+      flag(p + "[].CanClear", "允许清零", "按累积行动数触发时，允许清除已累积的行动数。");
+      num(p + "[].TriggerLimitCount", "最多触发几次", "按累积行动数触发时，限制这条规则可以触发的次数。");
+      loc(p + "[].TriggerLoc", "触发提示", "按剩余行动数触发时，用一句话说明这个时间点会发生什么。");
+      if (stage) {
+        str(p + "[].StageKey", "阶段名称", "剧情用这个名称找到阶段。改名后也要修改引用它的事件。");
         flag(p + "[].IsDefaultStage", "默认阶段", "将此阶段设为默认阶段。");
       }
     }
@@ -5221,12 +5430,23 @@ function projectFields(
     list(
       "Shop",
       "剧情中的商店",
-      "编辑已有商店的资金和商品。商店开关和剧情事件会保留。",
+      "编辑已有商店的资金、商品和剧情。每家商店的事件单独设置。",
       ".ShopKey",
       null,
       true,
     );
     shopFields({ add, ref, resource, group, list }, "Shop[].");
+    flag("Shop[].OverridePriceConfig", "自定义议价结果", "开启后，游戏会根据议价成功或失败的结果，检查对应的条件并执行步骤。").optional = true;
+    const itemEvents = "Shop[].ItemOptDatas";
+    const triggers = list(itemEvents, "商品事件", "玩家点击、买入或卖出商品时，按顺序检查这里的事件。", "", () => ({
+      TarItemId: 0, AnyItme: true, TriType: 1, Checks: [], options: [],
+    }));
+    triggers.initial = [];
+    triggers.optional = true;
+    choice(itemEvents + "[].TriType", "触发时机", "选择玩家对商品做什么时触发。买入和卖出都从玩家的角度看。",
+      "itemTrigger", ["未指定", "点击商品", "买入商品", "卖出商品"]);
+    flag(itemEvents + "[].AnyItme", "任意商品", "开启后所有商品都可触发。请将下方商品设为「未指定」，避免重复触发。");
+    ref(itemEvents + "[].TarItemId", "指定商品", "只想对这件商品触发时，先关闭「任意商品」。", "item").zeroUnset = true;
     group("模组记录");
     block("Records", "模组记录", "记录和线索保存在同一份文件中。");
     add("Records.ChaptRecordConfigs", "剧情记录", "保留已有记录。");
@@ -5752,10 +5972,10 @@ function visitSheetRows(row, path, visit) {
 }
 // Keep ES3 tokens and identities on the original objects. Expose only the
 // relevant properties of nested components to the form.
-function sheetView(row, keys) {
+function sheetView(row, keys, optional = []) {
   const view = {};
-  for (const k of keys)
-    if (Object.hasOwn(row, k))
+  for (const k of new Set([...keys, ...optional]))
+    if (Object.hasOwn(row, k) || optional.includes(k))
       Object.defineProperty(view, k, {
         enumerable: true,
         get: () => row[k],
@@ -5900,10 +6120,21 @@ function projectDefinition(id, rules = profileBook(id)) {
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
     if (id === "room") return roomView(root, v);
-    if (id === "module")
-      return Object.assign(sheetView(v, Object.keys(v)), {
-        Records: root.ModuleRecord?.value,
+    if (id === "module") {
+      const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
+      return Object.defineProperty(view, "Records", {
+        enumerable: true,
+        get: () => root.ModuleRecord?.value,
+        set(record) {
+          const sheet = (root.ModuleRecord ??= {
+            __type: newGameType("BaseSheetData", wrapper.__type, tag),
+          });
+          record.__type ??= newGameType("RecordSignConfig", sheet.__type, tag);
+          record.ModuleKey ??= v.ModuleKey;
+          sheet.value = record;
+        },
       });
+    }
     if (id === "registry")
       return sheetView(
         v,
@@ -5940,6 +6171,107 @@ function projectDefinition(id, rules = profileBook(id)) {
       ),
   };
 }
+
+// Shared by the appearance editor and exploration room inspector.
+const roleActions = {
+  names: {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "通用移动",
+    attack: "近战攻击",
+    shoot: "远程射击",
+    magic: "施法",
+    throw: "投掷",
+    brawl: "徒手攻击",
+    death: "倒地",
+    sit: "坐下",
+    sleep: "睡眠",
+    coma: "昏迷",
+    battle_idle: "战斗待机",
+    sp_idle: "特殊待机",
+    sp_move: "特殊移动",
+    sp_sit: "特殊坐姿",
+    sp_death: "特殊倒地",
+    throw_0: "投掷变体 1",
+    throw_1: "投掷变体 2",
+    throw_2: "投掷变体 3",
+    sp_walk: "特殊行走",
+    sp_run: "特殊奔跑",
+    vertigo: "眩晕",
+    hit: "受击",
+    anim_0: "编号动作 0",
+    anim_1: "编号动作 1",
+    anim_2: "编号动作 2",
+    anim_3: "编号动作 3",
+    anim_4: "编号动作 4",
+    anim_5: "编号动作 5",
+    anim_6: "编号动作 6",
+    anim_7: "编号动作 7",
+    anim_8: "编号动作 8",
+    anim_9: "编号动作 9",
+    anim_10: "编号动作 10",
+    anim_11: "编号动作 11",
+    anim_12: "编号动作 12",
+    anim_13: "编号动作 13",
+  },
+  name(key) {
+    return Object.hasOwn(this.names, key) ? this.names[key] : key;
+  },
+  add(role, key, clip) {
+    (role.AnimationList ??= []).push({ ...clip, Key: key });
+    const groups = role.PointPosDatas || [];
+    if (!groups.some((g) => g.AnimKeys?.includes(key)))
+      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+  },
+  assign(role, key, target) {
+    const groups = (role.PointPosDatas ??= []);
+    const old = groups.find((g) => g.AnimKeys?.includes(key));
+    let group = groups[target];
+    if (target === "separate") {
+      group = structuredClone(
+        old || {
+          HeadPos: role.HeadPos,
+          CenterPos: role.CenterPos,
+          BasePos: role.BasePos,
+          Col_Center: role.ModelBoxColiderCenter,
+          Col_Size: role.ModelBoxColiderSize,
+          Shadow_Pos: role.ShadowPos,
+          Shadow_Size: role.ShadowSize,
+          ExtendPointActive: false,
+        },
+      );
+      group.AnimKeys = [];
+      groups.push(group);
+    }
+    if (old === group) return;
+    if (old) {
+      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
+      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    }
+    if (group) (group.AnimKeys ??= []).push(key);
+  },
+  select(npc, key) {
+    if (!key) {
+      npc.InitAnim = null;
+      return;
+    }
+    const init = (npc.InitAnim ??= {
+      AnimSpeed: 1,
+      IsLoop: false,
+      IsEndToDefault: false,
+      UseDefaultAnimInBattle: false,
+    });
+    init.SpriteAnimName = key;
+  },
+  mode(init) {
+    return init.IsLoop ? "repeat" : init.IsEndToDefault ? "return" : "inherit";
+  },
+  playback(init, mode) {
+    init.IsLoop = mode === "repeat";
+    init.IsEndToDefault = mode === "return";
+  },
+};
 
 
 
@@ -6144,12 +6476,13 @@ class ModIndex {
         : {}),
     });
   }
-  ingest(file        , source        ) {
+  ingest(file        , source        , visit                                    ) {
     const data = parseCompatibleEs3(source)                   ;
     if (!data) {
       this.unreadable.push(file);
       return;
     }
+    visit?.(file, data);
     const relative = file.slice(configRoot.length);
     const [folder, table, section] = relative.split("/");
     if (folder === "Game" && section) {
@@ -6255,6 +6588,7 @@ class ModIndex {
 async function scanMod(
   list                                                                      ,
   read                                   ,
+  visit                                    ,
 ) {
   const idx = new ModIndex(),
     files           = [];
@@ -6277,7 +6611,7 @@ async function scanMod(
       if (result.status === "rejected") idx.unreadable.push(batch[i]);
       else
         try {
-          idx.ingest(batch[i], result.value);
+          idx.ingest(batch[i], result.value, visit);
         } catch {
           idx.unreadable.push(batch[i]);
         }

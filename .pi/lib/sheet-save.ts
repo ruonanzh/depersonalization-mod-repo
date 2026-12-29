@@ -59,9 +59,13 @@ export async function saveDocument(
       /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(text)
     )
       throw Error("INVALID_TRANSLATION_TEXT");
-    const event = bookKind === "buff" && field.startsWith("Data.value.Events[");
+    const event =
+      (bookKind === "buff" && field.startsWith("Data.value.Events[")) ||
+      (bookKind === "module" && field.startsWith("Module.value.")) ||
+      bookKind === "event-text";
+    const quest = bookKind === "module" && field.startsWith("quest/");
     const key = await books.add(
-      event ? eventTextWorkbook : workbook,
+      event ? eventTextWorkbook : quest ? workbook.replace("Localization_Module_", "Localization_Quest_") : workbook,
       event ? "eventtext/" + path.slice(configDir.length + 1) + "/" + field : fieldName(field),
       old?.InputText ?? "",
       text,
@@ -114,7 +118,9 @@ function prepareSheet(path: string, content: string, previous: string) {
               stem || document.data.Data.value.RoomKey,
               field,
             ].join("/")
-          : ["module", directory, field].join("/"),
+          : field.startsWith("quest/")
+            ? ["quest", directory, field.slice("quest/".length)].join("/")
+            : ["module", directory, field].join("/"),
       keyFor: undefined,
     };
   }
@@ -123,6 +129,20 @@ function prepareSheet(path: string, content: string, previous: string) {
     path.startsWith(prefix) &&
     /^([^/]+)\/[^/]+\.txt$/i.exec(path.slice(prefix.length));
   if (match) {
+    if (match[1] === "RoleModel") {
+      const def = profileDefinition("role_model");
+      const document = def.open(content);
+      const before = def.open(previous);
+      def.check(document.data, before.data);
+      return {
+        document,
+        changes: sheetTextChanges("role_model", before.data.Data.value, document.data.Data.value),
+        bookKind: "event-text" as const,
+        workbook: eventTextWorkbook,
+        fieldName: (field: string) => field,
+        keyFor: undefined,
+      };
+    }
     const extra = Object.entries(projectSheets).find(
       ([, spec]) => spec.table === match[1],
     );

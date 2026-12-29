@@ -136,12 +136,13 @@ export class ModIndex {
         : {}),
     });
   }
-  ingest(file: string, source: string) {
+  ingest(file: string, source: string, visit?: (file: string, data: Row) => void) {
     const data = parseCompatibleEs3(source) as Row | undefined;
     if (!data) {
       this.unreadable.push(file);
       return;
     }
+    visit?.(file, data);
     const relative = file.slice(configRoot.length);
     const [folder, table, section] = relative.split("/");
     if (folder === "Game" && section) {
@@ -247,6 +248,7 @@ export class ModIndex {
 export async function scanMod(
   list: (dir: string) => Promise<{ directories: string[]; files: string[] }>,
   read: (file: string) => Promise<string>,
+  visit?: (file: string, data: Row) => void,
 ) {
   const idx = new ModIndex(),
     files: string[] = [];
@@ -269,7 +271,7 @@ export async function scanMod(
       if (result.status === "rejected") idx.unreadable.push(batch[i]);
       else
         try {
-          idx.ingest(batch[i], result.value);
+          idx.ingest(batch[i], result.value, visit);
         } catch {
           idx.unreadable.push(batch[i]);
         }

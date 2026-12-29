@@ -1929,8 +1929,12 @@ try {
       await keptControl(walk, () => walk.selectOption("walk"));
       await keptControl(walk, () => walk.selectOption("挥手"));
       await roleTab("特殊表现");
-      await f.getByText("＋ 添加效果",{exact:true}).first().click();
-      await f.locator(".role-effect select").first().selectOption("挥手");
+      const create = f.locator('[data-role-event="CreateOpts"]');
+      await create.locator('[data-act^="append:"]').first().click();
+      await create.locator("#typeQuery").fill("播放人物逐帧动画");
+      await create.locator(".dselect").getByText("播放人物逐帧动画", { exact: true }).click();
+      await create.getByLabel("播放动作", { exact: true }).selectOption("挥手");
+      await create.locator('[data-act="accept"]').click();
       await roleTab("位置与外观");
       await f.locator(".role-scale input").first().fill("1.25");
       await f.locator(".role-scale input").first().press("Tab");
@@ -1939,6 +1943,7 @@ try {
       const v = JSON.parse(load(file)).Data.value;
       assert.deepEqual(v.MoveStates.map(m => m.Anim), ["挥手"]);
       assert.equal(v.CreateOpts[0].SpriteAnimName, "挥手");
+      assert.equal(v.CreateOpts[0].Target_Role.IsUseTriggerElement, true);
       assert.deepEqual(v.ModelScale, {x:1.25,y:1,z:1});
       assert.ok(v.PointPosDatas[0].AnimKeys.includes("挥手"));
     }
@@ -2859,6 +2864,16 @@ try {
       await f
         .locator('[data-path="Shop[].ShopItemData[].Count"] input')
         .fill("7");
+      await f.locator("nav.jump").getByText("任务链", { exact: true }).click();
+      const tasks = f.locator("#module-tasks");
+      await tasks.getByLabel("新任务链名称").fill("调查线索");
+      await tasks.getByText("添加任务链", { exact: true }).click();
+      await tasks.getByLabel("新阶段名称").fill("进门");
+      await tasks.getByText("添加阶段", { exact: true }).click();
+      await tasks.getByLabel("终点阶段").check();
+      await tasks.getByText("添加引导", { exact: true }).click();
+      await tasks.getByLabel("引导提示").fill("先询问店主");
+      assert.equal(await tasks.locator('[data-act^="newcheck:"]:visible').count(), 2);
     }
     await input.fill(value);
     await input.press("Tab");
@@ -2899,11 +2914,17 @@ try {
       assert.equal(load(file), saved + " ");
     }
     assert.ok(saved.includes(value) && saved.includes("不变"), relative);
-    if (id === "module")
+    if (id === "module") {
+      const task = JSON.parse(saved).ModuleRecord.value.TaskChainConfigs[0];
+      assert.equal(task.ChainKey, "调查线索");
+      assert.equal(task.Nodes[0].IsEndpoint, true);
+      assert.equal(task.Nodes[0].GuideRooms[0].Localization_Tip.InputText, "先询问店主");
+      assert.match(task.Nodes[0].GuideRooms[0].Localization_Tip.TarKey, /^dp_quest_/);
       assert.equal(
         JSON.parse(saved).Module.value.Shop[0].ShopItemData[0].Count,
         7,
       );
+    }
     if (id === "module" || id === "room")
       assert.ok(saved.includes(id === "room" ? "dp_text_room_" : "dp_module_"));
     if (id.startsWith("voice"))

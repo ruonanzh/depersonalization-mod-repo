@@ -5,6 +5,7 @@ import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
 import { eventTextWorkbook, localizedPageWorkbooks } from "./localized-page-workbooks";
 import { buffEventTextSlots } from "./buff-event-text";
+import { moduleStoryRoots, roleStoryRoots, storyTextReader } from "./story-event-text";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { generatedDialogues, rewriteGeneratedDialogue, type GeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
@@ -16,7 +17,7 @@ type EventTextField = { field: string; location: string; text: string; slot: Row
 type TextSource = { kind: "module" } | { kind: "room" } | { kind: "game"; table: keyof typeof gameRoots };
 
 const modules = /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/u;
-const game = /^Game\/(Item|Magic|Buff|BattleSkill|MonsterBattleSkill)\/([^/]+)\.txt$/u;
+const game = /^Game\/(Item|Magic|Buff|BattleSkill|MonsterBattleSkill|RoleModel)\/([^/]+)\.txt$/u;
 const locationPattern = /^[A-Za-z_][A-Za-z_0-9]*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|-?\d+)|\[\d+\])*$/u;
 const generatedPattern = /\.List\[\d+\]\.Text$/u;
 const roomTypes = new Set(["TextRoomConfig", "ExploreRoomConfig", "MapRoomConfig"]);
@@ -27,6 +28,7 @@ const gameRoots = {
   Buff: { type: "MOD.BuffTableData", paths: ["Events"] },
   BattleSkill: { type: "MOD.BattleSkillTableData", paths: ["EffectList"] },
   MonsterBattleSkill: { type: "MOD.BattleSkillTableData", paths: ["EffectList"] },
+  RoleModel: { type: "RoleModelData", paths: roleStoryRoots },
 } as const;
 
 function shape(path: string): TextSource | undefined {
@@ -72,22 +74,7 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
     const field = `eventtext/${file}/${location}`;
     fields.set(field, { field, location, text: slot.InputText ?? "", slot, sourceLine: generated?.line, generated });
   }
-  // Each registered leaf has a native reader. Array paths also cover records
-  // that ES3 stores without an explicit child type under a declared list.
-  function slots(row: unknown, path: string, name: string) {
-    const [head, ...rest] = name.split(".");
-    const isList = head.endsWith("[]");
-    const key = isList ? head.slice(0, -2) : head;
-    const value = object(row)?.[key];
-    const current = `${path}.${key}`;
-    function child(value: unknown, at: string) {
-      if (rest.length) slots(value, at, rest.join("."));
-      else add(at, value);
-    }
-    if (isList) {
-      if (Array.isArray(value)) value.forEach((entry, index) => child(entry, `${current}[${index}]`));
-    } else child(value, current);
-  }
+  const { slots, story } = storyTextReader(add, source.kind === "room");
 
   const roots: string[] = [];
   const hidden: string[] = [];
@@ -101,12 +88,14 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
     if (!module || !isSafeSegment(typeof module.ModuleKey === "string" ? module.ModuleKey : "")) return fields;
     const introPath = ".Module.value.IntroduceConfig";
     for (const key of ["RuleDes", "ModuleAuthor"]) slots(intro, introPath, key);
-    roots.push(`${introPath}.BeforeStartConfig`, ".Module.value.Shop");
+    for (const key of moduleStoryRoots) roots.push(`.Module.value.${key}`);
   } else {
     const container = object(data.Data);
     const record = object(container?.value);
     const gameRoot = gameRoots[source.table];
-    if (!record || (type(record) ?? type(container)) !== gameRoot.type) return fields;
+    const tag = type(record) ?? type(container);
+    if (!record || (tag !== gameRoot.type &&
+        !(source.table === "MonsterBattleSkill" && tag === "MOD.MonsterBattleSkillTableData"))) return fields;
     for (const key of gameRoot.paths) roots.push(`.Data.value.${key}`);
   }
 
@@ -117,14 +106,6 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
       if (includeRegular || line.blackScreen) add(`${path}.List[${line.index}].Text`, line.slot, { ...line, option: row });
     }
   }
-  function showContent(row: Row, path: string, standalone = false) {
-    slots(row, path, "OverrideTitle");
-    if (source?.kind !== "room" || !standalone) {
-      for (const key of ["Localization_ShowDesList[]", "Options[].Localization_Description", "Options[].Localization_OptionTip"])
-        slots(row, path, key);
-    }
-  }
-
   visitRecords(data, "", (row, path) => {
     if (!roots.some(root => within(path, root)) || hidden.some(parent => within(path, parent))) return;
     const className = type(row);
@@ -148,80 +129,8 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
     }
     if (className === "GamePlayEvent.TextParserOption") generated(row, path, source.kind !== "room");
 
-    switch (className) {
-      case "MOD_Data_Door":
-        for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
-        break;
-      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
-        slots(row, path, "Dialogs[].Data.Override_Localization_Name");
-        if (source.kind !== "room") slots(row, path, "Dialogs[].Data.Localization_DesKey");
-        break;
-      case "GamePlayEvent.ShowNarratorOption":
-        if (source.kind !== "room") slots(row, path, "Localization_Des");
-        break;
-      case "GamePlayEvent.TimeLine.ShowBlackScreenOption":
-        slots(row, path, "Localization_Des");
-        break;
-      case "GamePlayEvent.ClearAvgShowContent":
-      case "GamePlayEvent.ModuleGamePlay.ClearAvgShowContent":
-      case "GamePlayEvent.Event.CheckSelectOption":
-        slots(row, path, "Title");
-        break;
-      case "GamePlayEvent.SwitchAvgCoverOption":
-      case "GamePlayEvent.ExploreOpenAVGOption":
-        slots(row, path, "CoverTitle");
-        break;
-      case "GamePlayEvent.ShowHintPanelOption":
-        slots(row, path, "LocalizationKey_Des");
-        break;
-      case "GamePlayEvent.ShowMsgInfoOption":
-        for (const key of ["LocalizationKey_ShowDes", "LocalizationKey_ConfirmDes", "LocalizationKey_CancelDes"]) slots(row, path, key);
-        break;
-      case "GamePlayEvent.ShowFullScreenEventInfoOption":
-        slots(row, path, "Localization_Name");
-        slots(row, path, Array.isArray(row.Texts) && row.Texts.length ? "Texts[].Localization_Desc" : "DesKeyList[]");
-        break;
-      case "GamePlayEvent.ShowContentOption": {
-        slots(row, path, "Data.Localization_Name");
-        const contents = object(row.Data)?.Contents;
-        if (Array.isArray(contents)) contents.forEach((value, index) => {
-          const content = object(value);
-          if (content && !type(content)) showContent(content, `${path}.Data.Contents[${index}]`);
-        });
-        break;
-      }
-      case "GamePlayEvent.ShowContent":
-        showContent(row, path, true);
-        break;
-      case "GamePlayEvent.TimeLine.ShowStoryTimePanelOption":
-        slots(row, path, "MutiDescList[].Infos[].Localization_Desc");
-        break;
-      case "TextStoryData":
-        slots(row, path, "Texts[].Localization_Desc");
-        break;
-      case "GamePlayEvent.ShowSelectPanelOption":
-        if (source.kind !== "room") {
-          const options = row.NOptions == null ? "Options" : "NOptions";
-          slots(row, path, `${options}[].Localization_Description`);
-          slots(row, path, `${options}[].Localization_OptionTip`);
-        }
-        slots(row, path, "Skills[].Localization_TipDes");
-        break;
-      case "GamePlayEvent.ShowEventSelectOption":
-        if (source.kind !== "room") {
-          for (const key of ["Localization_Name", "Opts[].Localization_Description", "Opts[].Localization_OptionTip"]) slots(row, path, key);
-        }
-        break;
-      case "GamePlayEvent.ShopSpeakOption":
-        slots(row, path, "Content.Localization_Desc");
-        break;
-      case "GamePlayEvent.ShopSelectOption":
-        slots(row, path, "ShopSelects[].Localization_Description");
-        slots(row, path, "ShopSelects[].Localization_OptionTip");
-        break;
-      default:
-        buffEventTextSlots(row, path, add);
-    }
+    story(row, path);
+    buffEventTextSlots(row, path, add);
   });
   return fields;
 }

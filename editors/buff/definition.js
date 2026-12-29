@@ -359,10 +359,16 @@ function createBuffPanel(panel) {
         if (!viewByEvent.has(event))
           viewByEvent.set(event, { opened: new Set(), pick: {} });
         const view = viewByEvent.get(event);
+        if (project?.eventFocus?.path?.startsWith("Data.value.Events[" + i + "].")) {
+          view.focusPath = project.eventFocus.path;
+          view.enlarged = true;
+          delete project.eventFocus;
+        }
         trigger.after(host);
         function refresh() {
           if (!host.isConnected) return;
           mountEventCard(host, {
+            buff: true,
             name: buff.Name?.InputText || "状态 " + buff.Id,
             rows: [buffEventRow(event, i, fields)],
             ...view,

@@ -67,6 +67,11 @@ function roomEventRows(component, path) {
         check: steps === "ConfigBeforeOpts" ? "ConfigChecks" : undefined,
       });
   }
+  for (const [i, r] of (component.InsertOpt?.CheckOptions || []).entries())
+    rows.push({
+      root: path + ".InsertOpt.CheckOptions[" + i + "]", group: "door",
+      r, title: "通行分支 " + (i + 1), steps: "Options", check: "Checks",
+    });
   if (component.__type?.startsWith("MOD_Data_MultipleAreaNode"))
     rows.push({
       root: path,
@@ -223,6 +228,8 @@ function eventModel(rows, bank, tasks) {
   function summaryInfo(o) {
     const spec = meta(o);
     if (!spec) return "未识别的操作";
+    if (spec.id === "GamePlayEvent.NPC.PlayAnimOption" && o.SpriteAnimName)
+      return [roleActions.name(o.SpriteAnimName), o.AnimSpeed && o.AnimSpeed !== 1 ? o.AnimSpeed + " 倍速" : ""].filter(Boolean).join(" · ");
     if (spec.id === "TaskChainCheck") {
       const q = tasks.find((a) => a.key === o.TaskChainKey),
         stage = q?.nodes.find((a) => a.key === o.TaskNodeKey);

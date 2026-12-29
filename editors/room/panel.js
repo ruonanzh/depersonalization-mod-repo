@@ -1303,7 +1303,9 @@ function sceneInspector(
   function roomConditions(row, path, name) {
     const host = element("div");
     host.className = "room-conditions";
-    mountRoomConditions(host, { row, path, name, edit, objects });
+    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
+    if (target) container.open = true;
+    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function audioFields(audio, number) {
     if (audio?.AudioReference)
@@ -1924,6 +1926,15 @@ function sceneInspector(
             ),
         );
       templateControls();
+      if (explore) {
+        const i = data.Design?.value?.components?.findIndex(c => c.__type?.startsWith("MapRoomDesignRoot,"));
+        const rows = data.Design?.value?.components?.[i]?.BranchDatas;
+        const j = rows?.findIndex(r => r.Index === branch);
+        if (j >= 0) {
+          section("房间分支条件", false);
+          roomConditions(rows[j], "Design.value.components[" + i + "].BranchDatas[" + j + "]", "分支 " + branch);
+        }
+      }
       section("镜头", false);
       if (explore && room.CameraSize_PC != null && room.CameraSizeType !== 100)
         note(
@@ -2897,6 +2908,27 @@ function sceneEventUses(root) {
   return result;
 }
 
+// Follow the file's Transform references, including non-consecutive branch IDs.
+function sceneTaskTarget(root, path) {
+  if (!root || !path?.startsWith("Design.value.")) return;
+  let node = root, trail = "Design", scopes = new Map(), branch;
+  for (const part of path.split(".").slice(2)) {
+    const design = node.components?.find(c => c.__type?.split(",")[0] === "MapRoomDesignRoot");
+    if (design) scopes = designBranches(design, -1, scopes);
+    const id = node.components?.find(c => c.__type?.split(",")[0] === "Transform")?._ES3Ref;
+    branch = scopes.get(id)?.index ?? branch;
+    if (part.startsWith("components[")) {
+      const i = path.match(/\.BranchDatas\[(\d+)\]/)?.[1];
+      if (i != null && design) return { settings: true, branch: design.BranchDatas?.[i]?.Index, path };
+      return { trail, branch, path };
+    }
+    const index = part.match(/^children\[(\d+)\]$/)?.[1];
+    node = node.children?.[index];
+    if (!node) return;
+    trail += "/" + index;
+  }
+}
+
 function mountScene(el, room, view) {
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
@@ -3302,13 +3334,17 @@ function mountScene(el, room, view) {
       if (!el.isConnected || Number(select.value) !== target.branch) return;
     }
     const next = layers.find(l => {
-      if (l.internal || !["交互点", "人物"].includes(l.group)) return false;
+      if (l.internal) return false;
       if (target?.trail) return l.object?.trail === target.trail;
+      if (!["交互点", "人物"].includes(l.group)) return false;
       const c = unit(l);
       return (kind !== "npc" || l.group === "人物") && (c?.RoleKey === target || c?.Key === target);
     });
     if (!next) return notice("在当前分支找不到这个对象。");
-    choose(next, true, target?.path && { focusPath: target.path, back: () => jump(origin) });
+    choose(next, true, target?.path && {
+      focusPath: target.path,
+      back: origin.trail ? () => jump(origin) : undefined,
+    });
   }
   function inspect(mode, placement, asset, event) {
     inspector.scrollTop = 0;
@@ -4641,7 +4677,21 @@ function mountScene(el, room, view) {
   });
   resize.observe(canvas);
   // The worker processes one room at a time. Drop superseded choices before queuing work.
+  const destination = project?.eventFocus?.path;
+  const focus = destination?.startsWith("Room.value.")
+    ? { settings: true, path: destination }
+    : sceneTaskTarget(model.scene.Design?.value, destination);
+  if (focus?.branch != null && branches.some(b => b.BranchId === focus.branch))
+    select.value = String(focus.branch);
   let switching = loadBranch(!!view);
+  if (focus) {
+    delete project.eventFocus;
+    switching.then(() => {
+      if (!el.isConnected) return;
+      if (focus.settings) inspect(undefined, undefined, undefined, { focusPath: focus.path });
+      else jump(focus);
+    });
+  }
   async function switchScene(update) {
     const request = ++version;
     await switching;
@@ -5236,6 +5286,11 @@ function roomEventRows(component, path) {
         check: steps === "ConfigBeforeOpts" ? "ConfigChecks" : undefined,
       });
   }
+  for (const [i, r] of (component.InsertOpt?.CheckOptions || []).entries())
+    rows.push({
+      root: path + ".InsertOpt.CheckOptions[" + i + "]", group: "door",
+      r, title: "通行分支 " + (i + 1), steps: "Options", check: "Checks",
+    });
   if (component.__type?.startsWith("MOD_Data_MultipleAreaNode"))
     rows.push({
       root: path,
@@ -5392,6 +5447,8 @@ function eventModel(rows, bank, tasks) {
   function summaryInfo(o) {
     const spec = meta(o);
     if (!spec) return "未识别的操作";
+    if (spec.id === "GamePlayEvent.NPC.PlayAnimOption" && o.SpriteAnimName)
+      return [roleActions.name(o.SpriteAnimName), o.AnimSpeed && o.AnimSpeed !== 1 ? o.AnimSpeed + " 倍速" : ""].filter(Boolean).join(" · ");
     if (spec.id === "TaskChainCheck") {
       const q = tasks.find((a) => a.key === o.TaskChainKey),
         stage = q?.nodes.find((a) => a.key === o.TaskNodeKey);
@@ -5980,6 +6037,7 @@ function eventFields({
   commitEdit,
   locationText,
   model,
+  role,
   assembly,
 }) {
   const {
@@ -6395,6 +6453,11 @@ function eventFields({
     }
     if (t === "GamePlayEvent.Drop.AddItemOption" || t === "GamePlayEvent.ChangeRoleValueOption")
       o.Target_Role.IsHero = true;
+    if (role && ["GamePlayEvent.NPC.PlayAnimOption", "GamePlayEvent.TimeLine.ShowFXToNodeOption"].includes(t)) {
+      Object.assign(o.Target_Role, { IsHero: false, IsUseTriggerElement: true, ShowType: 0 });
+      if (t === "GamePlayEvent.NPC.PlayAnimOption") o.SpriteAnimName = role.AnimationList?.[0]?.Key || "";
+      else o.FxReference ??= { ReferenceType: 10001, Key: null };
+    }
     if (t === "MOD.Buff_StableRoleAnimationOption")
       o.StableAnimationEffectShow.EffectShows = [{
         __type: tag("MOD.PlayRoleAnimationData"), IsSelf: true, SpriteAnimName: "idle",
@@ -6792,6 +6855,15 @@ function eventFields({
               if (value !== "default") target.LoopAnimation = value;
             });
           explain(loop, "循环播放会在状态持续期间重复这个动作。");
+          return;
+        }
+        if (role && k === "SpriteAnimName" && o.Target_Role?.IsUseTriggerElement && role.AnimationList?.length)
+          return select(p, "播放动作", k, v, role.AnimationList.filter(x => x?.Key)
+            .map(x => [x.Key, roleActions.name(x.Key)]), value => (o[k] = value));
+        if (role && k === "FxReference" && !o.UseFrameEffect) {
+          const input = plain(p, { Key: v?.Key || "" }, "Key", { t: "string" }, "播放特效",
+            sheetPanel.listOptions("roleFx"));
+          input.oninput = () => { o[k] = { ReferenceType: 10001, ...o[k], Key: input.value || null }; };
           return;
         }
         if (buff && t === "string" && f.ref === "roleFx")
@@ -7654,7 +7726,7 @@ function eventFields({
   }
   function lineForm(old, task, caption, ok) {
     const d = old?.Data,
-      who = d ? roleValue(d) : "hero",
+      who = d ? roleValue(d) : role ? "trigger" : "hero",
       show = d?.ShowType === 1 ? "face" : d?.ShowType === 2 ? "remote" : d?.Type === 1 ? "inner" : "say";
     let faces = Object.entries(expressionNames());
     if (d?.ShowType === 1 && !expressionNames()[d.ExpressionBox])
@@ -8202,6 +8274,28 @@ function eventReferences(objects) {
   };
 }
 
+function eventTaskChoices(records) {
+  return (records?.TaskChainConfigs || []).map((t) => ({
+    key: t.ChainKey,
+    name: t.ChainName?.InputText || t.ChainKey,
+    nodes: (t.Nodes || []).map((s) => ({
+      key: s.NodeKey,
+      name: s.NodeName?.InputText || s.NodeKey,
+      desc: s.Description?.InputText,
+    })),
+  }));
+}
+
+async function openStoryFile(file, focus) {
+  if (focus && canApply) await query("event_target", { file, focus }).catch(() => {});
+  try {
+    await request("openFile", { path: file });
+  } catch {
+    if (focus && canApply) await query("event_target", {}).catch(() => {});
+    notice("无法打开文件，请检查文件是否还在当前模组中。");
+  }
+}
+
 // One linked ModuleForm per room. Reloading the document or the Mod index
 // invalidates the result. Never write the module from the event card.
 async function eventTasks(file) {
@@ -8211,25 +8305,18 @@ async function eventTasks(file) {
     eventNames.tasks = read(file)
       .then((result) => {
         const data = parseCompatibleEs3(result.data)?.ModuleRecord?.value;
-        return (data?.TaskChainConfigs || []).map((t) => ({
-          key: t.ChainKey,
-          name: t.ChainName?.InputText || t.ChainKey,
-          nodes: (t.Nodes || []).map((s) => ({
-            key: s.NodeKey,
-            name: s.NodeName?.InputText || s.NodeKey,
-            desc: s.Description?.InputText,
-          })),
-        }));
+        return eventTaskChoices(data);
       })
       .catch(() => []);
   }
   return eventNames.tasks;
 }
-function mountRoomConditions(host, { row, path, name, edit, objects }) {
+function mountRoomConditions(host, { row, path, name, edit, objects, focusPath }) {
   const check = row.ConfigChecks != null || !("Checks" in row) ? "ConfigChecks" : "Checks";
   const rows = [{ group: "rule", root: path, r: row, title: name, check }];
   mountEventCard(host, {
     component: row,
+    focusPath,
     path,
     name,
     rows,
@@ -8262,7 +8349,7 @@ function mountEventCard(host, options) {
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
   const $ = (s) => shadow.querySelector(s),
     $$ = (s) => [...shadow.querySelectorAll(s)];
-  const buff = !component;
+  const buff = !!options.buff;
   if (buff) host.classList.add("buff-flow");
   const previous = host.eventState;
   if (!previous) {
@@ -8408,6 +8495,7 @@ function mountEventCard(host, options) {
           (m) =>
             '<div class="gaterow">' +
             target(m, m.label) +
+            (m.task || type(m.raw) === "TaskChainCheck" ? tool("task:" + m.id, "看任务 ↗", "subtle") : "") +
             (m.spec || meta(m.raw) ? tool("checkedit:" + m.id, "编辑", "subtle") : "") +
             (/\]$/.test(m.path) ? tool("removeNow:" + m.id, "删除", "danger") : "") +
             "</div>",
@@ -8435,7 +8523,7 @@ function mountEventCard(host, options) {
       (seq ? '<span class="ordinal">' + (i + 1) + "</span>" : "") +
       target(n, n.label, n.kind === "choice" ? "" : n.detail) +
       (n.kind === "task" && n.task
-        ? tool("task:" + tasks.findIndex((q) => q.key === n.task.ChainKey), "看任务 ↗", "subtle")
+        ? tool("task:" + n.id, "看任务 ↗", "subtle")
         : "") +
       (group ? tool("newline:" + n.id, "＋ 添加台词", "subtle") : "") +
       (n.kind === "talk" || n.branches.length || n.kind === "group"
@@ -8547,10 +8635,10 @@ function mountEventCard(host, options) {
         body = n.tasks
           .slice(1)
           .map(
-            (x) =>
+            (x, i) =>
               '<div class="taskrow">' +
               esc(taskText(x).join(" · ")) +
-              tool("task:" + tasks.findIndex((t) => t.key === x.ChainKey), "看任务 ↗", "subtle") +
+              tool("task:" + n.id + ":" + (i + 1), "看任务 ↗", "subtle") +
               "</div>",
           )
           .join("");
@@ -8610,10 +8698,11 @@ function mountEventCard(host, options) {
     if (tree && path) host.dataset.eventPath = path;
     options.edit(change, tree, next);
     if (!host.isConnected || tree || buff) return;
-    rows = options.readRows();
+    rows = options.readRows?.() || rows;
     rebuild(next, true);
   }
   function rebuild(path, reveal) {
+    if (options.taskChoices) tasks.splice(0, tasks.length, ...options.taskChoices());
     graph = eventModel(rows, bank, tasks);
     ({ nodes, meta, slotCheck, type, isTalk, isBox, branchName, isVar, token, taskText } = graph);
     fields = eventFields({
@@ -8632,6 +8721,7 @@ function mountEventCard(host, options) {
       commitEdit,
       locationText,
       model: graph,
+      role: options.role,
       assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type,
     });
     for (const n of nodes)
@@ -8640,7 +8730,9 @@ function mountEventCard(host, options) {
           el.slot = "pos" + n.id;
           if (el.parentElement !== host) host.append(el);
         }
-    sel = eventFocus(nodes, path) || rows[state.row]?.node || rows[0]?.node;
+    const current = rows[state.row];
+    sel = (current && current.root === path ? current.node : eventFocus(nodes, path)) ||
+      current?.node || rows[0]?.node;
     event = sel?.r;
     if (reveal && sel) showPath(sel);
     render();
@@ -8761,7 +8853,7 @@ function mountEventCard(host, options) {
             ? "通行事件"
             : event?.group === "area"
               ? "区域事件"
-              : "互动与事件";
+              : options.title || "互动与事件";
     const data = component?.EventData;
     $(".etop").innerHTML =
       '<div class="ht"><b>' +
@@ -8771,7 +8863,7 @@ function mountEventCard(host, options) {
       btn("zoom", zoom.open ? "收回原处 ×" : "放大查看 ⤢", "enlarge") +
       "</div>" +
       (rows.length > 1
-        ? '<select aria-label="当前互动">' +
+        ? '<select aria-label="' + (options.title ? "当前事件" : "当前互动") + '">' +
           rows
             .map(
               (r) =>
@@ -8792,7 +8884,7 @@ function mountEventCard(host, options) {
       (data && writable
         ? (data.Tags ? btn("plus", "＋ 新增选项", "newopt") : "") + btn("trigger", "＋ 触发事件", "link")
         : "") +
-      (event
+      (event && (!options.title || event.node.children.length || event.node.branches.length)
         ? btn("all", all ? "只看一个分支" : "对照分支", "link") +
           btn("unfold", "全部展开", "link") +
           btn("collapse", "收起步骤", "link")
@@ -8837,7 +8929,7 @@ function mountEventCard(host, options) {
     if (sel.task || type(sel.raw) === "TaskChainCheck")
       actions.push(
         tool(
-          "task:" + tasks.findIndex((q) => q.key === (sel.task?.ChainKey || sel.raw.TaskChainKey)),
+          "task:" + sel.id,
           "看任务 ↗",
         ),
       );
@@ -8880,7 +8972,7 @@ function mountEventCard(host, options) {
           document.querySelector("#filename").dataset.modPath,
           name,
           locationText(sel),
-          sel.path,
+          sel === event.node && options.title ? sel.stepsPath || sel.path : sel.path,
           message,
         ),
       });
@@ -8916,9 +9008,8 @@ function mountEventCard(host, options) {
       '<div class="roomflow">' +
       (buff
         ? nativeNode(root)
-        : '<div class="evname">' +
-          head +
-          "</div>" +
+        : (options.title && event.title === options.title && !zoom.open
+            ? "" : '<div class="evname">' + head + "</div>") +
           (tag && root.detail ? "<p>" + esc(root.detail) + "</p>" : "") +
           (tag && root.raw.IsCloseEnter ? "<small>由剧情调用，玩家不能直接点击。</small>" : "") +
           (trigger ? '<slot name="trigger"></slot>' : "") +
@@ -9033,17 +9124,21 @@ function mountEventCard(host, options) {
       ),
     );
   }
-  function showTask(i) {
-    const task = tasks[i];
+  function showTask(n, i) {
+    const use = n.tasks?.[i] || n.task || n.raw;
+    const chain = use.ChainKey || use.TaskChainKey, node = use.NodeKey || n.raw.TaskNodeKey;
+    state.destination = { chain, node };
+    const task = tasks.find(t => t.key === chain);
     const description = task
       ? "<p>" +
         esc(task.name) +
         "</p>" +
-        task.nodes.map((s) => "<h3>" + esc(s.name) + "</h3><p>" + esc(s.desc) + "</p>").join("")
+        task.nodes.map((s) => "<h3>" + (s.key === node ? "当前阶段 · " : "") + esc(s.name) + "</h3><p>" + esc(s.desc) + "</p>").join("")
       : "<p>未找到对应的任务。请核对当前模组的任务链。</p>";
-    modal("任务链", description + (state.moduleFile ? btn("module", "编辑任务文件 ↗", "primary") : ""));
+    modal("任务链", description + (state.moduleFile || options.openTask ? btn("module", "编辑任务文件 ↗", "primary") : ""));
   }
   function action(act) {
+    if (options.taskChoices) tasks.splice(0, tasks.length, ...options.taskChoices());
     const [cmd, arg] = act.split(":"),
       n = nodes[Number(arg)];
     switch (cmd) {
@@ -9106,13 +9201,12 @@ function mountEventCard(host, options) {
         return jump(t.TargetNodeKey || t.TargetNpcKey, t.TargetNpcKey ? "npc" : undefined);
       }
       case "task":
-        return showTask(+arg);
+        return showTask(n, +(act.split(":")[2] || 0));
       case "module":
         dialog.close();
         expand(false);
-        return request("openFile", { path: state.moduleFile }).catch(() =>
-          notice("无法打开当前模组的任务文件。"),
-        );
+        if (options.openTask) return options.openTask(state.destination.chain, state.destination.node);
+        return openStoryFile(state.moduleFile, state.destination);
       case "settings":
         return interaction(false);
       case "plus":
@@ -9171,14 +9265,18 @@ function mountEventCard(host, options) {
     e.preventDefault();
     expand(false);
   };
-  rebuild(previous?.path || focusPath, !!focusPath && !previous);
+  rebuild(focusPath || previous?.path, !!focusPath);
+  host.revealEvent = path => {
+    rebuild(path, true);
+    expand(true);
+  };
   if (buff && options.enlarged) expand(true);
-  if (!previous && focusPath && sel !== event?.node && focusPath.startsWith(options.path + ".")) {
+  if (focusPath && sel !== event?.node && focusPath.startsWith(options.path + ".")) {
     requestAnimationFrame(() => {
       if (host.isConnected) expand(true);
     });
   }
-  if (!previous && rows.length && (!buff || nodes.some((n) => n.scenario))) {
+  if (!previous && !options.taskChoices && rows.length && (!buff || nodes.some((n) => n.scenario))) {
     const file = document.querySelector("#filename").dataset.modPath || "";
     const owner = file.match(/GameModules\/([^/]+)\/Room\//i)?.[1];
     const modules = project?.rows.filter((r) => r.table === "Module") || [];

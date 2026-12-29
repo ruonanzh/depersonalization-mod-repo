@@ -99,3 +99,66 @@ button:disabled {
     gap: 5px;
   }
 }
+
+.module-event, .task-references {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.module-event > summary, .task-references > summary {
+  cursor: pointer;
+  font-weight: bold;
+  color: var(--teal);
+}
+.module-event > small {
+  display: block;
+  margin: 5px 0 10px;
+}
+.task-references > div {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+}
+.task-references button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#module-tasks :is(.task-bar, .task-nodes) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+#module-tasks .task-bar > :is(select, input) {
+  flex: 1 1 12em;
+}
+#module-tasks .task-nodes button.active {
+  background: var(--teal);
+  color: white;
+}
+#module-tasks .task-current {
+  scroll-margin-top: 90px;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 6px;
+}
+#module-tasks .task-guide {
+  margin: 12px 0;
+  border-left: 3px solid var(--line);
+  padding-left: 12px;
+}
+#module-tasks .task-bar > strong {
+  margin-right: auto;
+}
+@container chapter (max-width: 580px) {
+  #module-tasks label.field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}

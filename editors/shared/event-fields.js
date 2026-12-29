@@ -15,6 +15,7 @@ function eventFields({
   commitEdit,
   locationText,
   model,
+  role,
   assembly,
 }) {
   const {
@@ -430,6 +431,11 @@ function eventFields({
     }
     if (t === "GamePlayEvent.Drop.AddItemOption" || t === "GamePlayEvent.ChangeRoleValueOption")
       o.Target_Role.IsHero = true;
+    if (role && ["GamePlayEvent.NPC.PlayAnimOption", "GamePlayEvent.TimeLine.ShowFXToNodeOption"].includes(t)) {
+      Object.assign(o.Target_Role, { IsHero: false, IsUseTriggerElement: true, ShowType: 0 });
+      if (t === "GamePlayEvent.NPC.PlayAnimOption") o.SpriteAnimName = role.AnimationList?.[0]?.Key || "";
+      else o.FxReference ??= { ReferenceType: 10001, Key: null };
+    }
     if (t === "MOD.Buff_StableRoleAnimationOption")
       o.StableAnimationEffectShow.EffectShows = [{
         __type: tag("MOD.PlayRoleAnimationData"), IsSelf: true, SpriteAnimName: "idle",
@@ -827,6 +833,15 @@ function eventFields({
               if (value !== "default") target.LoopAnimation = value;
             });
           explain(loop, "循环播放会在状态持续期间重复这个动作。");
+          return;
+        }
+        if (role && k === "SpriteAnimName" && o.Target_Role?.IsUseTriggerElement && role.AnimationList?.length)
+          return select(p, "播放动作", k, v, role.AnimationList.filter(x => x?.Key)
+            .map(x => [x.Key, roleActions.name(x.Key)]), value => (o[k] = value));
+        if (role && k === "FxReference" && !o.UseFrameEffect) {
+          const input = plain(p, { Key: v?.Key || "" }, "Key", { t: "string" }, "播放特效",
+            sheetPanel.listOptions("roleFx"));
+          input.oninput = () => { o[k] = { ReferenceType: 10001, ...o[k], Key: input.value || null }; };
           return;
         }
         if (buff && t === "string" && f.ref === "roleFx")
@@ -1689,7 +1704,7 @@ function eventFields({
   }
   function lineForm(old, task, caption, ok) {
     const d = old?.Data,
-      who = d ? roleValue(d) : "hero",
+      who = d ? roleValue(d) : role ? "trigger" : "hero",
       show = d?.ShowType === 1 ? "face" : d?.ShowType === 2 ? "remote" : d?.Type === 1 ? "inner" : "say";
     let faces = Object.entries(expressionNames());
     if (d?.ShowType === 1 && !expressionNames()[d.ExpressionBox])

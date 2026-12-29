@@ -5,13 +5,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
+import { taskUses } from "../lib/task-uses";
 import { draftScene } from "../lib/edit-room";
 import { sceneLayouts } from "../lib/asset-registration";
 import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
 import { previewPicture } from "../lib/mod-asset-fit";
 import { previewImage } from "../lib/editor-image";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { recordedGame } from "../lib/native-runtime";
 import { configDir, PROJECT_NAME } from "../lib/native-project";
 import { runAssetWorker } from "../lib/asset-worker";
@@ -24,6 +25,7 @@ type ScenePreview = Awaited<ReturnType<typeof editorScene>>;
 export default function (pi: ExtensionAPI) {
   // Keep one lookup per extension instance. Never accept a template path from the page.
   let previous: { filePath: string; hint: NonNullable<ScenePreview>["templateHint"] } | undefined;
+  let jump: { filePath: string; focus: unknown } | undefined;
   pi.registerCommand("dp-apply-fields", {
     ...{
       editorActions: {
@@ -129,11 +131,28 @@ export default function (pi: ExtensionAPI) {
             return result;
           },
         },
+        // Carry a selection across EditorHost's file-only openFile operation.
+        // No disk access. Only the destination editor can consume the hint.
+        event_target: {
+          mode: "read",
+          run({ modRoot, params }: { modRoot: string; params: { file: string; focus: unknown } }) {
+            jump = params?.file ? { filePath: join(modRoot, params.file), focus: params.focus } : undefined;
+            return true;
+          },
+        },
         get_candidates: {
           mode: "read",
-          async run({ modRoot }: { modRoot: string }) {
-            const { rows, unreadable } = await indexProject(modRoot);
-            return { rows, unreadable };
+          async run({ modRoot, filePath }: { modRoot: string; filePath: string }) {
+            const file = filePath && relative(modRoot, filePath).replaceAll("\\", "/");
+            const moduleDir = file?.match(/^(.*\/GameModules\/[^/]+\/)ModuleForm[._]txt$/i)?.[1];
+            const uses: (ReturnType<typeof taskUses>[number] & { file: string })[] = [];
+            const focus = jump && filePath && !relative(jump.filePath, filePath) ? jump.focus : undefined;
+            if (focus) jump = undefined;
+            const { rows, unreadable } = await indexProject(modRoot, undefined, moduleDir ? (path, data) => {
+              if (path.startsWith(moduleDir + "Room/") || /\/Game\/(RoleModel|Buff)\//.test(path))
+                for (const use of taskUses(data)) uses.push({ ...use, file: path });
+            } : undefined);
+            return { rows, unreadable, ...(moduleDir && { uses }), ...(focus && { focus }) };
           },
         },
         scene_library: {

@@ -74,7 +74,7 @@ for (const [id, snapshot] of [
       Object.assign(types, studioTypes[id]);
       function candidates(index) {
         const result = sheetCandidates(types, index);
-        if (id === "room" || id === "buff") {
+        if (["room", "buff", "module", "role_model"].includes(id)) {
           result.eventNames = {};
           for (const table of ["Buff", "Trait", "Career", "Magic", "BattleSkill", "MonsterBattleSkill", "GameAchievement", "MythicalItem", "PartnerData", "CommonShop", "ExploreInitiativeSkill", "RelationSkill"]) {
             if (!Object.values(types).some(t => t.page === table))
@@ -112,6 +112,8 @@ for (const [id, snapshot] of [
   const parts = [
     "es3.ts",
     "character-battle-fields.ts",
+    ...(["role_model", "module"].includes(id) ? ["story-event-text.ts"] : []),
+    ...(id === "module" ? ["task-uses.ts"] : []),
     "sheet-document.mjs",
     ...(id === "buff" ? ["buff-event-text.ts"] : []),
     "sheet-fields.mjs",
@@ -131,7 +133,7 @@ for (const [id, snapshot] of [
             : []),
         ]
       : [id + "-document.mjs", id + "-fields.mjs"]),
-    ...(["role_model", "room", "buff"].includes(id) ? ["role-actions.mjs"] : []),
+    ...(["role_model", "room", "buff", "module"].includes(id) ? ["role-actions.mjs"] : []),
     ...(id === "room" ? ["role-model.ts"] : []),
     "sheet-image.ts",
     "mod-index.ts",
@@ -277,7 +279,9 @@ for (const [id, snapshot] of [
         ? "\n" + readFileSync(new URL("../shared/myth-projection.js", dir), "utf8")
         : "";
     let eventPart = "";
-    if (file === "panel.js" && (id === "room" || id === "buff")) {
+    if (file === "host.css" && id === "module")
+      eventPart = "\n" + readFileSync(new URL("../shared/module-tasks.css", dir), "utf8");
+    if (file === "panel.js" && ["room", "buff", "role_model", "module"].includes(id)) {
       const sharedSource = name => readFileSync(new URL("../shared/" + name, dir), "utf8").replaceAll("\r\n", "\n");
       eventPart = [
         "",
@@ -297,6 +301,12 @@ for (const [id, snapshot] of [
         sharedSource("event-model.js"),
         sharedSource("event-fields.js"),
         sharedSource("events.js"),
+        ...(id === "role_model" ? [sharedSource("story-events.js")] : []),
+        ...(id === "module" ? [
+          sharedSource("module-events.js"),
+          sharedSource("module-tasks.js"),
+          sharedSource("module-story.js"),
+        ] : []),
       ].join("\n");
     }
     const text =

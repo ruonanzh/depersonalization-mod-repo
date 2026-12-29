@@ -116,6 +116,27 @@ function sceneEventUses(root) {
   return result;
 }
 
+// Follow the file's Transform references, including non-consecutive branch IDs.
+function sceneTaskTarget(root, path) {
+  if (!root || !path?.startsWith("Design.value.")) return;
+  let node = root, trail = "Design", scopes = new Map(), branch;
+  for (const part of path.split(".").slice(2)) {
+    const design = node.components?.find(c => c.__type?.split(",")[0] === "MapRoomDesignRoot");
+    if (design) scopes = designBranches(design, -1, scopes);
+    const id = node.components?.find(c => c.__type?.split(",")[0] === "Transform")?._ES3Ref;
+    branch = scopes.get(id)?.index ?? branch;
+    if (part.startsWith("components[")) {
+      const i = path.match(/\.BranchDatas\[(\d+)\]/)?.[1];
+      if (i != null && design) return { settings: true, branch: design.BranchDatas?.[i]?.Index, path };
+      return { trail, branch, path };
+    }
+    const index = part.match(/^children\[(\d+)\]$/)?.[1];
+    node = node.children?.[index];
+    if (!node) return;
+    trail += "/" + index;
+  }
+}
+
 function mountScene(el, room, view) {
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
@@ -521,13 +542,17 @@ function mountScene(el, room, view) {
       if (!el.isConnected || Number(select.value) !== target.branch) return;
     }
     const next = layers.find(l => {
-      if (l.internal || !["交互点", "人物"].includes(l.group)) return false;
+      if (l.internal) return false;
       if (target?.trail) return l.object?.trail === target.trail;
+      if (!["交互点", "人物"].includes(l.group)) return false;
       const c = unit(l);
       return (kind !== "npc" || l.group === "人物") && (c?.RoleKey === target || c?.Key === target);
     });
     if (!next) return notice("在当前分支找不到这个对象。");
-    choose(next, true, target?.path && { focusPath: target.path, back: () => jump(origin) });
+    choose(next, true, target?.path && {
+      focusPath: target.path,
+      back: origin.trail ? () => jump(origin) : undefined,
+    });
   }
   function inspect(mode, placement, asset, event) {
     inspector.scrollTop = 0;
@@ -1860,7 +1885,21 @@ function mountScene(el, room, view) {
   });
   resize.observe(canvas);
   // The worker processes one room at a time. Drop superseded choices before queuing work.
+  const destination = project?.eventFocus?.path;
+  const focus = destination?.startsWith("Room.value.")
+    ? { settings: true, path: destination }
+    : sceneTaskTarget(model.scene.Design?.value, destination);
+  if (focus?.branch != null && branches.some(b => b.BranchId === focus.branch))
+    select.value = String(focus.branch);
   let switching = loadBranch(!!view);
+  if (focus) {
+    delete project.eventFocus;
+    switching.then(() => {
+      if (!el.isConnected) return;
+      if (focus.settings) inspect(undefined, undefined, undefined, { focusPath: focus.path });
+      else jump(focus);
+    });
+  }
   async function switchScene(update) {
     const request = ++version;
     await switching;

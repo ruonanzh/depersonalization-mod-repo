@@ -287,6 +287,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
@@ -325,17 +326,20 @@ function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  const buff = kind === "buff";
-  if (rules || buff) {
+  const buff = kind === "buff",
+    story = kind === "module" || kind === "role_model";
+  if (rules || buff || story) {
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
+      const add = (p, v) => {
+        if (v) slots.set(p, v);
+      };
+      const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type)
-          buffEventTextSlots(x, path, (p, v) => {
-            if (v) slots.set(p, v);
-          });
+        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
           Object.hasOwn(x, "InputText") &&
@@ -344,14 +348,36 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
-        for (const [k, v] of Object.entries(x))
+        for (const [k, v] of Object.entries(x)) {
+          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
+              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
+            continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
           );
+        }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else walk(root, "");
+      else if (story) {
+        const module = kind === "module";
+        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+          walk(key.split(".").reduce((v, k) => v?.[k], root),
+            (module ? "Module.value." : "Data.value.") + key);
+        if (module) {
+          for (const chain of root.Records?.TaskChainConfigs ?? []) {
+            const key = encodeURIComponent(chain.ChainKey);
+            add("quest/chain/" + key + "/name", chain.ChainName);
+            for (const node of chain.Nodes ?? []) {
+              const base = "quest/node/" + key + "/" + encodeURIComponent(node.NodeKey);
+              add(base + "/name", node.NodeName);
+              add(base + "/description", node.Description);
+              node.GuideRooms?.forEach((guide, i) =>
+                add(base + "/guide/" + i, guide?.Localization_Tip));
+            }
+          }
+        }
+      } else walk(root, "");
       return slots;
     }
     const old = collect(before),
@@ -360,7 +386,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff)
+    if (buff || story)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -370,9 +396,9 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, buff && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
     }
-    if (!buff) return changes;
+    if (!buff && !story) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -614,12 +640,14 @@ function openSheet(source, identify, checkChanges, project) {
       );
     }
     const [start, end] = spans.get(v);
-    if (additions.length)
+    if (additions.length) {
+      const close = (v === data ? source.trimEnd().length : end) - 1;
       edits.push([
-        end - 1,
-        end - 1,
+        close,
+        close,
         (fields.size ? ", " : "") + additions.join(", "),
       ]);
+    }
     let result = "",
       cursor = start;
     for (const [a, b, text] of edits.sort((a, b) => a[0] - b[0])) {
@@ -2362,12 +2390,13 @@ class ModIndex {
         : {}),
     });
   }
-  ingest(file        , source        ) {
+  ingest(file        , source        , visit                                    ) {
     const data = parseCompatibleEs3(source)                   ;
     if (!data) {
       this.unreadable.push(file);
       return;
     }
+    visit?.(file, data);
     const relative = file.slice(configRoot.length);
     const [folder, table, section] = relative.split("/");
     if (folder === "Game" && section) {
@@ -2473,6 +2502,7 @@ class ModIndex {
 async function scanMod(
   list                                                                      ,
   read                                   ,
+  visit                                    ,
 ) {
   const idx = new ModIndex(),
     files           = [];
@@ -2495,7 +2525,7 @@ async function scanMod(
       if (result.status === "rejected") idx.unreadable.push(batch[i]);
       else
         try {
-          idx.ingest(batch[i], result.value);
+          idx.ingest(batch[i], result.value, visit);
         } catch {
           idx.unreadable.push(batch[i]);
         }

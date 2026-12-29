@@ -894,7 +894,7 @@ ${config.intro(badge)}${summary()}
                 "del",
               );
           return (
-            '<div class="entry"><div class="row"><strong data-entry="' +
+            '<div class="entry" data-index="' + i + '"><div class="row"><strong data-entry="' +
             (entryLabels.push(() => entryTitle(i)) - 1) +
             '">' +
             esc(entryTitle(i)) +

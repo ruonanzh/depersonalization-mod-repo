@@ -946,7 +946,7 @@ export function profileBook(id, explore = {}) {
     id === "partner"
       ? createCharacterBook(explore, { fields, types, enums, groupNames })
       : createSheetRules({ fields, types, enums });
-  if (id === "buff") {
+  if (id === "buff" || id === "module") {
     // ES3 can omit a field at its default value. Showing it must not write it.
     const optional = new Map();
     for (const row of fields) {
@@ -962,6 +962,7 @@ export function profileBook(id, explore = {}) {
       // OnConfigReady appends populated singular values to the native lists.
       // Empty legacy slots on a list record are not additional changes.
       const keys = Object.keys(value).filter((key) => {
+        if (id !== "buff") return true;
         if (value.BuffLayerChangeMode === 2 &&
             ["LayerCount", "ChangeToSpecLayer", "SpecLayer"].includes(key))
           return false;

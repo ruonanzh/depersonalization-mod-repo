@@ -1,6 +1,7 @@
 import { profileBook } from "./profile-sheets.mjs";
 import { gameTypeName, newGameType } from "./editor-types.ts";
 import { collectRoomText, mapRoute } from "./room-text-fields.ts";
+import { roomEventReader } from "./story-event-text.ts";
 import {
   openSheet,
   checkSheetChanges,
@@ -45,10 +46,11 @@ function roomView(root, v) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
-  const transforms = new Map();
+  const transforms = new Map(), events = roomEventReader();
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
       visit(row, p);
+      events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
         const position = row.components.find(
           (c) => c?.__type === "Transform",
@@ -60,11 +62,9 @@ function roomView(root, v) {
       }
       if (
         !p.startsWith(".Design.value.") ||
-        type === "TextRoomConfig" ||
-        gameTypeName(row.__type) !==
-          (type === "MapRoomConfig"
-            ? "MOD_Data_MapNode"
-            : "MOD_Data_TransferMapNode")
+        !["MapRoomConfig", "TransferMapConfig"].includes(type) ||
+        !(gameTypeName(row.__type) === "MOD_Data_MapNode" ||
+          (type === "TransferMapConfig" && gameTypeName(row.__type) === "MOD_Data_TransferMapNode"))
       )
         return;
       const node = sheetView(row, [
@@ -85,7 +85,7 @@ function roomView(root, v) {
         "BindMapKey",
         "NodeReference",
         "ExtraDesList",
-      ]);
+      ], ["OptionsDatas"]);
       node.location = p.slice(1);
       if (transforms.has(row)) node.Position = transforms.get(row);
       const route = mapRoute(row, visitSheetRows, true);
@@ -109,7 +109,11 @@ function roomView(root, v) {
               if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
             },
           });
-        if (route.action) node.Branch = sheetView(route.action, ["Index"]);
+        // The event card owns these fields. Keep the paired setters for
+        // synchronizing an existing route, not a second set of form inputs.
+        if (route.entry) Object.defineProperty(node, "EnterRoomOpt", { enumerable: false });
+        if (route.action)
+          Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]) });
       } else if (row.EnterRoomOpt?.RoomKey) {
         node.destination = row.EnterRoomOpt.RoomKey;
         node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
@@ -118,6 +122,7 @@ function roomView(root, v) {
     }),
   );
   view.Nodes = nodes;
+  view.EventLines = events.remaining(fields);
   view.Lines = [...fields.values()]
     .filter(
       (f) =>

@@ -1,3 +1,12 @@
+export function storyCandidates(types, index) {
+  const names = {};
+  for (const table of ["Item", "Charator", "Buff", "Trait", "Career", "Magic", "BattleSkill", "MonsterBattleSkill", "GameAchievement", "MythicalItem", "PartnerData", "CommonShop", "ExploreInitiativeSkill", "RelationSkill"]) {
+    if (!Object.values(types).some(t => t.page === table))
+      names[table] = index.records(table).map(r => [r.key, r.name]);
+  }
+  return names;
+}
+
 export function sheetCandidates(
   types,
   { records, skills, keys, registered, path },

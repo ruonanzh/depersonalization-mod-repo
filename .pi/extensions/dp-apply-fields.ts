@@ -149,7 +149,7 @@ export default function (pi: ExtensionAPI) {
             const focus = jump && filePath && !relative(jump.filePath, filePath) ? jump.focus : undefined;
             if (focus) jump = undefined;
             const { rows, unreadable } = await indexProject(modRoot, undefined, moduleDir ? (path, data) => {
-              if (path.startsWith(moduleDir + "Room/") || /\/Game\/(RoleModel|Buff)\//.test(path))
+              if (path.startsWith(moduleDir + "Room/") || /\/Game\/(RoleModel|Buff|Item|Trait|ExploreInitiativeSkill|Magic|BattleSkill|MonsterBattleSkill|RelationSkill)\//.test(path))
                 for (const use of taskUses(data)) uses.push({ ...use, file: path });
             } : undefined);
             return { rows, unreadable, ...(moduleDir && { uses }), ...(focus && { focus }) };

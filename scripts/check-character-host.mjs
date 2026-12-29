@@ -1777,8 +1777,28 @@ try {
       await choose(root + "[].SuccessOpts[].ItemIds", "906001");
       await addRow("FocusSkillCheckData1.CheckData.Checks");
     }
-    if (id === "trait") await addRow("CreateEvent.Inherent");
-    if (id === "explore_skill") await addRow("DisplayChecks");
+    const addStory = async (path, type) => {
+      await choose(path, type);
+      await addRow(path);
+      const card = fieldAt(path).locator("[data-story]").last();
+      if (type.endsWith("Check")) {
+        await card.locator('[data-act^="newcheck:"]').first().click();
+        await card.locator("#typeQuery").fill("任务链进度");
+        await card.locator(".dselect").first().click();
+      } else {
+        await card.locator('[data-act^="words:"]').first().click();
+        await card.locator("#pop textarea").first().fill("继续调查。");
+      }
+      await card.locator('[data-act="accept"]').click();
+    };
+    if (id === "trait") {
+      await addRow("CreateEvent.Inherent");
+      await addStory("CreateEvent.Inherent", "MOD.TraitEvent.TraitToGameOption");
+    }
+    if (id === "explore_skill") {
+      await addRow("DisplayChecks");
+      await addStory("DisplayChecks", "Initiative_ConvertToGameBranchCheck");
+    }
     if (id === "mythical_item") await addRow("TriggerEven.Opts");
     if (id === "item_process") {
       await addRow("ItemProcessSchemes");
@@ -1796,6 +1816,7 @@ try {
       const effects = fieldAt(path + "[].EffectOption");
       await effects.getByText("删除", { exact: true }).first().click();
       await effects.getByText("撤销删除", { exact: true }).first().click();
+      await addStory(path + "[].EffectOption", "BattleSkillEvent.ConvertToGameOption");
     }
     if (id === "magic") {
       await f.getByRole("button", { name: "施法演出", exact: true }).click();
@@ -1889,16 +1910,21 @@ try {
       assert.deepEqual(saved.ItemProcessSchemes[0].ItemCosta, [
         { ItemId: 906001, Count: 1 },
       ]);
-    if (id === "trait")
+    if (id === "trait") {
       assert.match(saved.CreateEvent.Inherent[0].__type, /ActiveBuffOption/);
-    if (id === "explore_skill")
+      assert.match(JSON.stringify(saved.CreateEvent.Inherent[1].Opts), /继续调查。/);
+    }
+    if (id === "explore_skill") {
       assert.match(saved.DisplayChecks[0].__type, /Initiative_BuffCheck/);
+      assert.match(saved.DisplayChecks[1].Check.__type, /TaskChainCheck/);
+    }
     if (id === "mythical_item")
       assert.match(saved.TriggerEven.Opts[0].__type, /AddExtraOption/);
     if (["battle_skill", "magic", "monster_battle_skill"].includes(id)) {
       const effect = (saved.EffectList ?? saved.MagicEffectList)[0];
       assert.equal(effect.Trigger, 5);
       assert.equal(effect.EffectOption[0].BuffId, 2);
+      assert.match(JSON.stringify(effect.EffectOption[1].Opts), /继续调查。/);
       assert.match(effect.EffectChecks[0].__type, /BattleSkillEvent.BuffCheck/);
     }
     if (id === "buff") {

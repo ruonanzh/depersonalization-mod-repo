@@ -50,7 +50,7 @@ export async function saveDocument(
   const paths = new Set(entries.filter((x) => !x.directory).map((x) => x.path));
   if (!paths.has(path)) throw Error("INVALID_SHEET_PATH");
   const books = localizedPageWorkbooks(root, paths, bookKind);
-  for (const { field, previous: old, current, manual } of changes) {
+  for (const { field, previous: old, current, manual, event } of changes) {
     if (manual) continue;
     const text = current.InputText ?? "",
       originalKey = current.TarKey || "";
@@ -59,10 +59,6 @@ export async function saveDocument(
       /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(text)
     )
       throw Error("INVALID_TRANSLATION_TEXT");
-    const event =
-      (bookKind === "buff" && field.startsWith("Data.value.Events[")) ||
-      (bookKind === "module" && field.startsWith("Module.value.")) ||
-      bookKind === "event-text";
     const quest = bookKind === "module" && field.startsWith("quest/");
     const key = await books.add(
       event ? eventTextWorkbook : quest ? workbook.replace("Localization_Module_", "Localization_Quest_") : workbook,

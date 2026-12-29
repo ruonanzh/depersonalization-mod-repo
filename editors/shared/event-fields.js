@@ -139,6 +139,8 @@ function eventFields({
     chooseType(
       0,
       (o) => {
+        if (n.kind === "root" && n.r.single)
+          return commitEdit(() => { n.raw[key] = o; }, p);
         const a = n.raw[key] || [];
         commitEdit(
           () => {
@@ -1534,7 +1536,9 @@ function eventFields({
       group.ConfigBaseOpts.splice(index ?? 1, 0, step);
       return commitEdit(() => (parent[k] = group), p + ".ConfigBaseOpts[" + (index ?? 1) + "]");
     }
-    const [o, k] = getOwner(p),
+    // An item can stage its first step before the group is attached to the document.
+    const [o, k] = n.kind === "root" && p === n.path + "." + n.r.steps
+        ? [n.raw, n.r.steps] : getOwner(p),
       dest = o?.[k] || [],
       i = index ?? dest.length;
     if (!o && n.par?.kind === "dice")

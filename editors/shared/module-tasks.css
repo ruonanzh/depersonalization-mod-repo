@@ -1,16 +1,3 @@
-.module-event, .task-references {
-  margin: 10px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  min-width: 0;
-  grid-column: 1 / -1;
-}
-.module-event > summary, .task-references > summary {
-  cursor: pointer;
-  font-weight: bold;
-  color: var(--teal);
-}
 .module-event > small {
   display: block;
   margin: 5px 0 10px;

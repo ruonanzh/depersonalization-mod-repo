@@ -547,6 +547,8 @@ export function projectFields(
       "选择区域地图的底图。",
       "mapBg",
     );
+    fixed("MapBgTrigger.TriggerDatas", "条件背景", "满足对应条件时，改用这张地图背景。");
+    resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
     flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行打开哪张图还要核对模组总览里的根地图登记。");
@@ -555,13 +557,15 @@ export function projectFields(
     point("CameraPos", "镜头位置");
     block("Auido", "声音", "设置房间音乐。");
     audio("Auido.DefaultAudio");
+    fixed("Auido.AudioTriggers", "条件音乐", "为每首备选音乐设置切换条件。");
+    audio("Auido.AudioTriggers[].Audio");
     block("ActionPowerTrigger", "行动点", "设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。");
     num(
       "ActionPowerTrigger.MaxPower",
       "行动点上限",
       "地图上最多可以储存的行动点数。",
     );
-    fixed("MapLevelData", "阶段说明", "保留每段说明原来的触发条件。");
+    fixed("MapLevelData", "阶段说明", "根据条件决定打开传送地图时显示哪段说明。");
     loc("MapLevelData[].Des", "阶段内容", "进入这一阶段时的说明。", true);
     group("房间内容");
     fixed(
@@ -603,11 +607,11 @@ export function projectFields(
     );
     block(p + "Branch", "目的分支", "进入房间后切换分支。");
     num(p + "Branch.Index", "分支编号", "填目的房间里已有的分支编号，决定到达后显示哪套布置。落脚点决定人物站在哪里。");
-    fixed(p + "ExtraDesList", "条件提示", "保留提示对应的触发条件。");
+    fixed(p + "ExtraDesList", "条件提示", "玩家选中地点时，显示满足条件的提示。");
     loc(
       p + "ExtraDesList[].Des",
       "提示文字",
-      "满足已有条件时显示的内容。",
+      "满足条件时显示的内容。",
       true,
     );
     point(p + "Position", "相对父物体的位置", true);
@@ -627,10 +631,11 @@ export function projectFields(
       "开启后把地图上的玩家标记移到下方指定的位置。关闭后标记跟随地点。不会改变进房后的落脚点。",
     );
     point(p + "TarUIPos", "玩家标记位置");
-    for (const [k, n] of [
-      ["DisplayChecks", "显示条件"],
-      ["TriggerChecks", "进入条件"],
-    ])
-      add(p + k, n, "保留原有的" + n + "。");
+    list(p + "OptionsDatas", "地点事件", "可以为同一个地点添加多个事件。触发时按列表顺序分别检查条件。", "", () => ({
+      EType: 1, Checks: [], Options: [],
+    })).initial = [];
+    choice(p + "OptionsDatas[].EType", "触发时机", "选中地点时可显示线索，前往地点时可安排剧情。打开地图时的事件用于更新地图。", "mapEvent", {
+      0: "未指定", 1: "选中地点时", 3: "前往地点时", 4: "打开地图时",
+    });
   }
 }

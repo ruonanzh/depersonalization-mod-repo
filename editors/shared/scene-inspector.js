@@ -1122,7 +1122,7 @@ function sceneInspector(
             ),
         );
       templateControls();
-      if (explore) {
+      if (explore || room.__type?.startsWith("BattleRoomConfig")) {
         const i = data.Design?.value?.components?.findIndex(c => c.__type?.startsWith("MapRoomDesignRoot,"));
         const rows = data.Design?.value?.components?.[i]?.BranchDatas;
         const j = rows?.findIndex(r => r.Index === branch);
@@ -1163,7 +1163,7 @@ function sceneInspector(
       if (battle.CameraSize)
         note("虚线按 16∶9 示意镜头范围。实际镜头还会跟随战斗中的角色。");
       const audio = room.Auido?.DefaultAudio;
-      const musicRules = explore ? room.Auido?.AudioTriggers ?? [] : [];
+      const musicRules = room.Auido?.AudioTriggers ?? [];
       if (audio || musicRules.length) section("背景音乐", false);
       audioFields(audio);
       for (const [i, row] of musicRules.entries()) {
@@ -1340,9 +1340,8 @@ function sceneInspector(
   }
   if (l.station) return stationFields(l);
   const npc = parts.find((c) => c.__type?.startsWith("MOD_Data_Npc,"));
-  const component = explore && ["交互点", "人物"].includes(l.group) &&
-    (npc || parts.find(c => c.EventData || /^MOD_Data_(Door|Node|MultipleAreaNode)(,|$)/.test(c.__type)));
-  if (component) {
+  const component = roomEventSource(room?.__type, l.group, parts);
+  if (explore && component) {
     const c = component, key = npc ? c.RoleKey : c.Key;
     const type = npc ? "人物" : nodeType(l);
     const info = section(key ? "标识 · " + key : "物件信息", false, panel, type);
@@ -1905,15 +1904,30 @@ function sceneInspector(
     group.className = "group-events";
     if (calls && !options.length) note("由其他剧情调用。玩家靠近时不会出现互动按钮。");
     if (options.length > 1) note("以下互动设置供 " + options.length + " 个选项共用。");
-    if (options.length || actions.area || actions.leave)
+    if (explore && (options.length || actions.area || actions.leave))
       interactionFields(c, group, actions);
     const slot = element("div", "", group);
+    const path = sceneComponentPath(object.trail, parts.indexOf(c));
+    const extras = roomExtraRows(c, path);
+    const extraTarget = extras.find(r => focusPath?.startsWith(r.root + "." + (r.steps || r.check)));
     const mounted = mountRoomEvents(slot, {
-      component: c, object, objects, room, branch, name: l.name,
-      path: sceneComponentPath(object.trail, parts.indexOf(c)),
-      edit, focusPath, jump, back, renderTrigger, renderIcon,
+      component: c, object, objects, room, branch, name: l.name, path,
+      edit, focusPath: extraTarget ? undefined : focusPath, jump, back, renderTrigger, renderIcon,
     });
     if (!hint && !mounted) group.remove();
+    if (extras.length) {
+      const aux = section(npc ? "警戒、战斗与关系事件" : "通行分支", !!extraTarget);
+      aux.className = "group-events";
+      const host = element("div", "", aux);
+      aux.ontoggle = () => {
+        if (!aux.open || host.shadowRoot) return;
+        mountEventCard(host, {
+          title: "事件流程", name: l.name, rows: extras, path, objects,
+          focusPath: extraTarget ? focusPath : undefined, document: model.scene,
+          edit: change => edit(change, undefined, "events"),
+        });
+      };
+    }
     if (nav.querySelector("button")) {
       section("相关物件", false);
       container.append(nav);
@@ -1921,31 +1935,11 @@ function sceneInspector(
     container = panel;
   }
   function renderTrigger(target, tr) {
-      const prev = container;
-      container = target;
-      const select = element("select");
-      select.setAttribute("aria-label", "触发时机");
-      describe(select, sceneFieldHelp.触发时机);
-      select.disabled = !writable;
-      const names = roomTriggerNames;
-      if (!(tr.Type in names)) select.add(new Option("保留原设置", tr.Type));
-      for (const [key, name] of Object.entries(names))
-        select.add(new Option(name, key));
-      select.value = tr.Type;
-      select.onchange = () =>
-        edit(() => (tr.Type = Number(select.value)), undefined, "tree");
-      if ([4, 8].includes(tr.Type))
-        field("触发距离", tr, "Distance", {
-          min: 0,
-          help:
-            tr.Type === 8
-              ? "按可走路线计算。玩家到这里的路程小于或等于这个数时触发。"
-              : "按可走路线计算。玩家到这里的路程大于这个数时触发。",
-        });
-      field("持续触发", tr, "IsContinued", { update: "panel" });
-      if (tr.IsContinued)
-        field("触发间隔（秒）", tr, "TriggerInterval", { min: 0 });
-      container = prev;
+    const prev = container;
+    container = target;
+    const select = roomStoryTrigger(target, tr, edit, field);
+    describe(select, sceneFieldHelp.触发时机);
+    container = prev;
   }
   function renderIcon(parent, row, path) {
     if (!writable || !row.Button_IconTip || !sceneRef(node)) return;

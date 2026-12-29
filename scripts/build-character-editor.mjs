@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.mjs";
 import { projectSheets } from "../.pi/lib/project-fields.mjs";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
-import { exploreNames, sheetCandidates } from "../.pi/lib/sheet-candidates.mjs";
+import { exploreNames, sheetCandidates, storyCandidates } from "../.pi/lib/sheet-candidates.mjs";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
 import { itemSnapshot } from "../.pi/lib/item-candidates.mjs";
 import {
@@ -63,6 +63,8 @@ const studioTypes = {
     roleFx: { page: "Registry", label: "人物特效", resource: 10001 },
   },
 };
+const combatEditors = ["trait", "explore_skill", "magic", "battle_skill", "monster_battle_skill", "relation_skill"];
+const eventEditors = ["room", "buff", "module", "role_model", "item", ...combatEditors];
 for (const [id, snapshot] of [
   ["character", characterSnapshot],
   ["item", itemSnapshot],
@@ -74,13 +76,7 @@ for (const [id, snapshot] of [
       Object.assign(types, studioTypes[id]);
       function candidates(index) {
         const result = sheetCandidates(types, index);
-        if (["room", "buff", "module", "role_model"].includes(id)) {
-          result.eventNames = {};
-          for (const table of ["Buff", "Trait", "Career", "Magic", "BattleSkill", "MonsterBattleSkill", "GameAchievement", "MythicalItem", "PartnerData", "CommonShop", "ExploreInitiativeSkill", "RelationSkill"]) {
-            if (!Object.values(types).some(t => t.page === table))
-              result.eventNames[table] = index.records(table).map(r => [r.key, r.name]);
-          }
-        }
+        if (eventEditors.includes(id)) result.eventNames = storyCandidates(types, index);
         if (id === "room")
           result.values.sceneBattle = index.modules.ZHANDOUCHANGJING.rooms.map(
             (r) => [r.key, r.name],
@@ -112,7 +108,7 @@ for (const [id, snapshot] of [
   const parts = [
     "es3.ts",
     "character-battle-fields.ts",
-    ...(["role_model", "module"].includes(id) ? ["story-event-text.ts"] : []),
+    ...(eventEditors.includes(id) && id !== "buff" ? ["story-event-text.ts"] : []),
     ...(id === "module" ? ["task-uses.ts"] : []),
     "sheet-document.mjs",
     ...(id === "buff" ? ["buff-event-text.ts"] : []),
@@ -133,7 +129,7 @@ for (const [id, snapshot] of [
             : []),
         ]
       : [id + "-document.mjs", id + "-fields.mjs"]),
-    ...(["role_model", "room", "buff", "module"].includes(id) ? ["role-actions.mjs"] : []),
+    ...(eventEditors.includes(id) ? ["role-actions.mjs"] : []),
     ...(id === "room" ? ["role-model.ts"] : []),
     "sheet-image.ts",
     "mod-index.ts",
@@ -168,7 +164,7 @@ for (const [id, snapshot] of [
     );
   const data = snapshot();
   parts.push(
-    ...(profile ? [String(newGameType)] : []),
+    ...(profile || id === "item" ? [String(newGameType)] : []),
     String(gameTypeName),
     String(isGameType),
     "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
@@ -226,6 +222,7 @@ for (const [id, snapshot] of [
           ],
         ]
       : []),
+    ...(id === "item" ? [["panel.js", readFileSync(new URL("../shared/item-panel.js", dir), "utf8")]] : []),
     ...shared.map((file) => [
       file,
       readFileSync(new URL("../shared/" + file, dir), "utf8")
@@ -279,9 +276,11 @@ for (const [id, snapshot] of [
         ? "\n" + readFileSync(new URL("../shared/myth-projection.js", dir), "utf8")
         : "";
     let eventPart = "";
+    if (file === "host.css" && ["module", "room", "item"].includes(id))
+      eventPart = "\n" + readFileSync(new URL("../shared/story.css", dir), "utf8");
     if (file === "host.css" && id === "module")
-      eventPart = "\n" + readFileSync(new URL("../shared/module-tasks.css", dir), "utf8");
-    if (file === "panel.js" && ["room", "buff", "role_model", "module"].includes(id)) {
+      eventPart += "\n" + readFileSync(new URL("../shared/module-tasks.css", dir), "utf8");
+    if (file === "panel.js" && eventEditors.includes(id)) {
       const sharedSource = name => readFileSync(new URL("../shared/" + name, dir), "utf8").replaceAll("\r\n", "\n");
       eventPart = [
         "",
@@ -301,6 +300,9 @@ for (const [id, snapshot] of [
         sharedSource("event-model.js"),
         sharedSource("event-fields.js"),
         sharedSource("events.js"),
+        ...(combatEditors.includes(id) ? [sharedSource("combat-story.js")] : []),
+        ...(id === "item" ? [sharedSource("item-events.js")] : []),
+        ...(id === "room" ? [sharedSource("room-story.js")] : []),
         ...(id === "role_model" ? [sharedSource("story-events.js")] : []),
         ...(id === "module" ? [
           sharedSource("module-events.js"),

@@ -119,3 +119,86 @@ test("Moving tasks preserves bindings and does not schedule another localization
   assert.equal(changes.length, 1);
   assert.deepEqual(changes[0].previous, text("甲", "original"));
 });
+
+const bridge = name => ({ __type: name + ",Project.Scripts.Runtime", Opts: [say("新台词")] });
+const battle = () => ({ EffectOption: [bridge("BattleSkillEvent.ConvertToGameOption")] });
+for (const [table, type, payload] of [
+  ["Item", "ItemData", { EquipmentConfigData: { InfoDatas: [
+    { BaseOptions: [bridge("MOD.Item_ConvertToGameOption")] },
+  ] } }],
+  ["Trait", "TraitData", { WakeEvent: { Triggers: [
+    { Options: [bridge("MOD.TraitEvent.TraitToGameOption")] },
+  ] } }],
+  ["ExploreInitiativeSkill", "ExploreInitiativeSkillData", { Opts: [bridge("Initiative_ConvertToGameOption")] }],
+  ["BattleSkill", "BattleSkillTableData", { EffectList: [battle()] }],
+  ["MonsterBattleSkill", "MonsterBattleSkillTableData", { EffectList: [battle()] }],
+  ["Magic", "MagicData", { MagicEffectList: [battle()] }],
+]) {
+  test(table + " saves nested story text without touching presets or the catalog", async t => {
+    const file = "Game/" + table + "/17.txt";
+    const value = { __type: "MOD." + type + ",Project.Scripts.Runtime", [table === "Item" ? "ItemId" : "Id"]: 17 };
+    const previous = JSON.stringify({ Data: { value } });
+    Object.assign(value, payload, { PresetData: bridge("MOD.Item_ConvertToGameOption") });
+    const { data, rows } = await save(t, file, previous, JSON.stringify({ Data: { value } }));
+    const fields = [...eventTextFields(data, file).values()];
+    assert.equal(fields.length, 1);
+    assert.match(fields[0].slot.TarKey, /^dp_event_text_/);
+    assert.deepEqual(await rows("EventText"), [[fields[0].slot.TarKey, "新台词"]]);
+    assert.deepEqual(data.Data.value.PresetData, value.PresetData);
+  });
+}
+
+test("Item saves active results and skips the older result cache", () => {
+  const current = bridge("MOD.Item_ToGameFuntionOption");
+  const hidden = bridge("MOD.Item_ConvertToGameOption");
+  const next = { ConfigData: [{
+    ResultFuncs: { 2: [hidden] },
+    ConfigResultFuncs: { IgnoreGreatResult: false, SuccessOpts: [current], GreatSuccessOpts: [hidden] },
+  }] };
+  assert.deepEqual(sheetTextChanges("item", {}, next).map(x => x.field), [
+    "Data.value.ConfigData[0].ConfigResultFuncs.SuccessOpts[0].Opts[0].Localization_Des",
+  ]);
+});
+
+test("Moving a room line preserves its own translation when inserting another line before it", () => {
+  const room = projectDefinition("room");
+  const open = lines => room.open(JSON.stringify({
+    Room: { value: { __type: "TextRoomConfig,Assembly-CSharp", RoomKey: "Store" } },
+    Design: { value: { components: [{ __type: "MOD_Data_Door,Assembly-CSharp", ConfigBeforeOpts: lines }] } },
+  })).data;
+  const old = say("旧台词");
+  old.Localization_Des.TarKey = "shared";
+  const before = open([old, say("第二句")]);
+  assert.deepEqual(room.textChanges(before, open([say("第二句"), old])), []);
+  old.Localization_Des.InputText = "改过的台词";
+  const changes = room.textChanges(before, open([say("开场白"), old, say("第二句")]));
+  assert.deepEqual(changes.map(c => [c.current.InputText, c.previous?.TarKey, c.manual]), [
+    ["开场白", undefined, false], ["改过的台词", "shared", false],
+  ]);
+});
+
+for (const type of ["TextRoomConfig", "MapRoomConfig", "TransferMapConfig", "ExploreRoomConfig", "BattleRoomConfig"]) {
+  test(type + " saves new event lines once, preserving existing room text routes", async t => {
+    const file = "GameModules/Test/Room/Store.txt";
+    const room = { Room: { value: { __type: type + ",Assembly-CSharp", RoomKey: "Store" } },
+      Design: { value: { components: [] } } };
+    const previous = JSON.stringify(room);
+    const map = type === "MapRoomConfig" || type === "TransferMapConfig";
+    const lines = [say("刚到商店"), {
+      __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Assembly-CSharp",
+      Dialogs: [{ Data: { Localization_DesKey: text("要买什么？"), Override_Localization_Name: text("老板") } }],
+    }];
+    room.Design.value.components.push(map
+      ? { __type: (type === "MapRoomConfig" ? "MOD_Data_MapNode" : "MOD_Data_TransferMapNode") + ",Assembly-CSharp",
+          OptionsDatas: [{ Options: lines }] }
+      : { __type: "MOD_Data_Door,Assembly-CSharp", ConfigBeforeOpts: lines });
+    const { data, rows } = await save(t, file, previous, JSON.stringify(room));
+    const component = data.Design.value.components[0];
+    const [narrator, talk] = map ? component.OptionsDatas[0].Options : component.ConfigBeforeOpts;
+    const line = talk.Dialogs[0].Data;
+    const translated = await rows("EventText");
+    if (!map) translated.push(...await rows("TextRoom_Test"));
+    assert.deepEqual(translated.sort(), [narrator.Localization_Des, line.Localization_DesKey, line.Override_Localization_Name]
+      .map(x => [x.TarKey, x.InputText]).sort());
+  });
+}

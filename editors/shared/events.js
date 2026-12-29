@@ -118,6 +118,23 @@ function mountRoomEvents(host, options) {
   return host;
 }
 
+function mountStorySlot(host, { row, path, title, steps, single, check, edit, focusPath }) {
+  const heading = host.parentElement.tagName === "DETAILS" ? (steps ? "剧情步骤" : "剧情条件") : title;
+  const focus = focusPath ?? project?.eventFocus?.path;
+  const target = focus === path || focus?.startsWith(path + ".");
+  if (target) {
+    for (let el = host.parentElement; el; el = el.parentElement)
+      if (el.tagName === "DETAILS") el.open = true;
+    if (project?.eventFocus?.path === focus) delete project.eventFocus;
+  }
+  mountEventCard(host, {
+    name: title, title: heading, path, focusPath: target ? focus : undefined,
+    rows: [{ r: row, root: path, title: heading, steps, single, check, group: "story" }],
+    edit: edit ?? (change => { change(); sync(); }),
+  });
+  return host;
+}
+
 function mountEventCard(host, options) {
   const { name, component, renderTrigger, renderIcon, focusPath, jump, back } = options;
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
@@ -238,6 +255,11 @@ function mountEventCard(host, options) {
       "</div>"
     );
   }
+  function checkButton(n, style) {
+    if (!slotCheck(n)) return "";
+    const replace = n.kind === "root" && n.r.single && n.checks.length;
+    return tool("newcheck:" + n.id, replace ? "更换条件" : "＋ 条件", style);
+  }
   function checksUI(n) {
     let key = slotCheck(n);
     if (!key && !n.checks.length) return "";
@@ -255,6 +277,7 @@ function mountEventCard(host, options) {
         ? "走到这里就执行，后面的分支不会再检查。"
         : n.kind === "test"
           ? "没有条件时按满足处理。"
+          : n.kind === "root" && n.r.single ? "请选择一项条件。"
           : "没有附加条件";
     return (
       '<div class="gates"><div class="gatehead"><b>' +
@@ -262,7 +285,7 @@ function mountEventCard(host, options) {
       "</b><small>" +
       (list.length === 0 ? hint : list.length > 1 ? "需要全部满足" : "") +
       "</small>" +
-      (key ? tool("newcheck:" + n.id, "＋ 条件", "subtle") : "") +
+      checkButton(n, "subtle") +
       "</div>" +
       list
         .map(
@@ -631,7 +654,7 @@ function mountEventCard(host, options) {
     const data = component?.EventData;
     $(".etop").innerHTML =
       '<div class="ht"><b>' +
-      title +
+      esc(title) +
       '</b><span class="spacer"></span>' +
       (back ? btn("back", "返回定位点", "link") : "") +
       btn("zoom", zoom.open ? "收回原处 ×" : "放大查看 ⤢", "enlarge") +
@@ -695,7 +718,7 @@ function mountEventCard(host, options) {
       actions.push(tool("fields:" + sel.id, opened.has(sel.path) ? "收起设置" : "编辑设置"));
     if (sel.stepsPath)
       actions.push(tool("append:" + sel.id, "＋ 添加步骤"), tool("words:" + sel.id, "＋ 台词"));
-    if (slotCheck(sel)) actions.push(tool("newcheck:" + sel.id, "＋ 条件"));
+    if (slotCheck(sel)) actions.push(checkButton(sel));
     if (sel.kind === "talk") actions.push(tool("newline:" + sel.id, "＋ 添加台词"));
     else if (isTalk(sel)) actions.push(tool("editline:" + sel.id, "编辑台词"));
     else if (sel.spec || meta(sel.raw))

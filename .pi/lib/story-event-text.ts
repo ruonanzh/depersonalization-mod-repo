@@ -1,15 +1,29 @@
 type EventRow = Record<string, unknown>;
 
-export const moduleStoryRoots = [
-  "IntroduceConfig.BeforeStartConfig",
-  "MeshMap.ActionCostTriggerEvents",
-  "MeshMap.RuleModuleStageTriggers",
-  "Shop",
-];
-export const roleStoryRoots = ["CreateOpts", "DeathOpts"];
+export const storyEventRoots = {
+  module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
+  role_model: ["CreateOpts", "DeathOpts"],
+  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData"],
+  explore_skill: ["Opts"],
+  trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
+  battle_skill: ["EffectList"],
+  monster_battle_skill: ["EffectList"],
+  magic: ["MagicEffectList", "EffectShow"],
+};
+
+// Skip dormant price branches and the old item results cache.
+export function hiddenStoryFields(row: EventRow, path: string) {
+  if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
+    return ["PriceSucOpt", "PriceFailOpt"];
+  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+    return ["ResultFuncs"];
+  if (row.IgnoreGreatResult !== true &&
+      /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
+    return ["GreatSuccessOpts", "GreatFailOpts"];
+}
 
 // Room dialogue has its own native text reader. The event command and the
-// two story editors use this same list for nested options and choices.
+// editors use this same list for nested options and choices.
 export function storyTextReader(add: (path: string, value: unknown) => void, room = false) {
   // Each registered leaf has a native reader. Array paths also cover records
   // that ES3 stores without an explicit child type under a declared list.
@@ -114,4 +128,23 @@ export function storyTextReader(add: (path: string, value: unknown) => void, roo
     }
   }
   return { slots, story };
+}
+
+// The room pass already visits each node. Keep only lines outside the
+// existing text-room bindings, so each slot is written to one workbook.
+export function roomEventReader() {
+  const extra = new Map<string, EventRow>();
+  const reader = storyTextReader((path, value) => {
+    const slot = value as EventRow | undefined;
+    if (slot && Object.hasOwn(slot, "InputText")) extra.set(path.slice(1), slot);
+  });
+  return {
+    story(row: EventRow, path: string) {
+      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+    },
+    remaining(fields: ReadonlyMap<string, { location: string }>) {
+      for (const field of fields.values()) extra.delete(field.location);
+      return Array.from(extra, ([location, slot]) => ({ location, slot }));
+    },
+  };
 }

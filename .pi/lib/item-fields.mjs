@@ -347,8 +347,22 @@ export function createItemBook(explore = {}) {
   Object.assign(fields.at(-1), {
     fixedOrder: true,
     widget: "固定顺序列表",
+    optional: true,
+    initial: [],
     reset: "保留每项的位置，只修改其内部字段。",
   });
+  const acquired = () => ({ Checks: [], SuccessOpts: [], FailOpts: [] });
+  row("GetItemOpts", "获得物品事件", "角色获得物品时，按顺序检查这里的事件。每个事件可以设置不同的条件。", "list", "array|null");
+  Object.assign(fields.at(-1), { optional: true, initial: [acquired()] });
+  group("GetItemOpts[]", "获得物品时", "条件都满足时执行第一组步骤。没有条件时直接执行这一组。");
+  // These fields share one event control inside the standard list entry.
+  fields.at(-1).childrenFor = () => [];
+  for (const [key, name] of Object.entries({
+    Checks: "获得物品时的条件",
+    SuccessOpts: "条件满足时",
+    FailOpts: "条件不满足时",
+    SourceKey: "效果来源",
+  })) row("GetItemOpts[]." + key, name, key === "SourceKey" ? "保留物品原有的来源标识。" : "在对应的获得物品事件中调整剧情，保留其他物品效果。");
   for (const [key, label] of [
     ["ConfigData[]", "使用效果"],
     ["ThrowConfigData", "投掷效果"],
@@ -426,7 +440,6 @@ export function createItemBook(explore = {}) {
     ItemStaticAffixList: "固定词缀",
     ItemDynamicAffixList: "动态词缀",
     ReplaceChargingConfig: "替代充能配置",
-    GetItemOpts: "获得物品事件",
     EndingOpts: "结束事件",
     EditorSheetKey: "编辑器表键",
     __type: "记录类型",
@@ -604,7 +617,14 @@ export function createItemBook(explore = {}) {
     ...rules,
     groupNames: itemGroups.map(([name]) => name),
     entryRule,
+    childKeys(path, value) {
+      const keys = Object.keys(value);
+      return path === "ConfigData[]" || path === "ThrowConfigData"
+        ? keys.filter(k => !["UsageCheck", "ConfigResultFuncs", "ResultFuncs"].includes(k))
+        : keys;
+    },
     newEntry(path, key, context) {
+      if (path === "GetItemOpts") return acquired();
       const r = rules.field(path);
       if (r?.control !== "list" || r.fixedOrder) return;
       return rules.select(entryRule(path), key, context)?.value;

@@ -1,3 +1,5 @@
+import { hiddenStoryFields } from "./story-event-text.ts";
+
 // Task definitions and successor links aren't event uses. Keep the owning
 // option's path so a multi-task operation can be opened as a single step.
 export function taskUses(data: Record<string, any>) {
@@ -24,8 +26,9 @@ export function taskUses(data: Record<string, any>) {
     if (Array.isArray(o)) {
       for (let i = 0; i < o.length; i++) walk(o[i], path + "[" + i + "]", title);
     } else {
+      const hidden = hiddenStoryFields(o, path);
       for (const key in o) {
-        if (key === "Options" && o.NOptions) continue;
+        if ((key === "Options" && o.NOptions) || hidden?.includes(key)) continue;
         if (typeof o[key] === "object")
           walk(o[key], path ? path + "." + key : key,
             Object.hasOwn(routes, key) ? [title, routes[key]].filter(Boolean).join(" › ") : title);

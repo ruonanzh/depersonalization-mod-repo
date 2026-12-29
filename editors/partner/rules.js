@@ -292,7 +292,7 @@ function battleFieldLiteral(key        , value        ) {
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
   const changes = [];
-  function slot(field, previous, current) {
+  function slot(field, previous, current, event = false) {
     if (
       !current ||
       !Object.hasOwn(current, "InputText") ||
@@ -305,7 +305,7 @@ function sheetTextChanges(kind, before, after, rules) {
       current.Characteristic ||
       ((current.TarKey || previous?.TarKey) &&
         current.TarKey !== previous?.TarKey);
-    changes.push({ field, previous, current, manual: !!manual });
+    changes.push({ field, previous, current, manual: !!manual, event });
   }
   function list(property, child, prefix) {
     const old = Array.isArray(before?.[property]) ? before[property] : [];
@@ -327,8 +327,10 @@ function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
-    story = kind === "module" || kind === "role_model";
-  if (rules || buff || story) {
+    story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
+    events = buff || !!story || kind === "room";
+  if (rules || events) {
+    const roomEvents = kind === "room" && new Set(after.EventLines?.map(x => x.slot));
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
@@ -348,10 +350,9 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
+        const hidden = story ? hiddenStoryFields(x, path) : undefined;
         for (const [k, v] of Object.entries(x)) {
-          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
-              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
-            continue;
+          if (hidden?.includes(k)) continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
@@ -359,9 +360,12 @@ function sheetTextChanges(kind, before, after, rules) {
         }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else if (story) {
+      else if (kind === "room") {
+        for (const { location, slot } of root.Lines) add(location, slot);
+        for (const { location, slot } of root.EventLines ?? []) add(location, slot);
+      } else if (story) {
         const module = kind === "module";
-        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+        for (const key of story)
           walk(key.split(".").reduce((v, k) => v?.[k], root),
             (module ? "Module.value." : "Data.value.") + key);
         if (module) {
@@ -386,7 +390,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff || story)
+    if (events)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -396,9 +400,10 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      const event = roomEvents ? roomEvents.has(x) : events && !path.startsWith("quest/");
+      slot(path, events && !x.TarKey && prev?.TarKey ? undefined : prev, x, event);
     }
-    if (!buff && !story) return changes;
+    if (!events) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -407,14 +412,11 @@ function sheetTextChanges(kind, before, after, rules) {
     ])
       slot(key, before.IntroduceConfig?.[prop], after.IntroduceConfig?.[prop]);
   } else if (kind === "room") {
-    const prior = new Map(before.Lines.map((x) => [x.location, x.slot]));
     slot(
       "Room.value.Localization_RoomName",
       before.Localization_RoomName,
       after.Localization_RoomName,
     );
-    for (const line of after.Lines)
-      slot(line.location, prior.get(line.location), line.slot);
     for (const node of after.Nodes) {
       const old = before.Nodes.find((n) => n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
@@ -2578,6 +2580,7 @@ const actionTemplates = {
       "随机获得物品",
       { AddCount: 1, ItemPool: [] },
     ],
+    ["MOD.TraitEvent.TraitToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   mythAction: [
     [
@@ -2609,6 +2612,7 @@ const actionTemplates = {
         IsExist: true,
       },
     ],
+    ["Initiative_ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   exploreAction: [
     [
@@ -2622,6 +2626,7 @@ const actionTemplates = {
         ChangeRoomActiveNpcBuff: false,
       },
     ],
+    ["Initiative_ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   battleCheck: [
     [
@@ -2629,6 +2634,7 @@ const actionTemplates = {
       "检查状态",
       { Id: 0, IsExit: true, IsTarget: false },
     ],
+    ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   battleAction: [
     [
@@ -2649,6 +2655,7 @@ const actionTemplates = {
         IsTrackSource: false,
       },
     ],
+    ["BattleSkillEvent.ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
 };
 const heroAttrs = {
@@ -2718,7 +2725,8 @@ function registerEffectList(ui, p, n, family, nested = false) {
     ),
     check = family.endsWith("Check"),
     root = p + "[].";
-  typedEntries(list, p, n, templates, check);
+  const entry = typedEntries(list, p, n, templates, check);
+  if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",

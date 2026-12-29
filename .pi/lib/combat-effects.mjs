@@ -409,6 +409,7 @@ const actionTemplates = {
       "随机获得物品",
       { AddCount: 1, ItemPool: [] },
     ],
+    ["MOD.TraitEvent.TraitToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   mythAction: [
     [
@@ -440,6 +441,7 @@ const actionTemplates = {
         IsExist: true,
       },
     ],
+    ["Initiative_ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   exploreAction: [
     [
@@ -453,6 +455,7 @@ const actionTemplates = {
         ChangeRoomActiveNpcBuff: false,
       },
     ],
+    ["Initiative_ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   battleCheck: [
     [
@@ -460,6 +463,7 @@ const actionTemplates = {
       "检查状态",
       { Id: 0, IsExit: true, IsTarget: false },
     ],
+    ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   battleAction: [
     [
@@ -480,6 +484,7 @@ const actionTemplates = {
         IsTrackSource: false,
       },
     ],
+    ["BattleSkillEvent.ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
 };
 export const heroAttrs = {
@@ -549,7 +554,8 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     ),
     check = family.endsWith("Check"),
     root = p + "[].";
-  typedEntries(list, p, n, templates, check);
+  const entry = typedEntries(list, p, n, templates, check);
+  if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",

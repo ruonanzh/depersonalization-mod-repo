@@ -285,6 +285,157 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+const storyEventRoots = {
+  module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
+  role_model: ["CreateOpts", "DeathOpts"],
+  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData"],
+  explore_skill: ["Opts"],
+  trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
+  battle_skill: ["EffectList"],
+  monster_battle_skill: ["EffectList"],
+  magic: ["MagicEffectList", "EffectShow"],
+};
+
+// Skip dormant price branches and the old item results cache.
+function hiddenStoryFields(row          , path        ) {
+  if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
+    return ["PriceSucOpt", "PriceFailOpt"];
+  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+    return ["ResultFuncs"];
+  if (row.IgnoreGreatResult !== true &&
+      /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
+    return ["GreatSuccessOpts", "GreatFailOpts"];
+}
+
+// Room dialogue has its own native text reader. The event command and the
+// editors use this same list for nested options and choices.
+function storyTextReader(add                                        , room = false) {
+  // Each registered leaf has a native reader. Array paths also cover records
+  // that ES3 stores without an explicit child type under a declared list.
+  function slots(row         , path        , name        ) {
+    const [head, ...rest] = name.split(".");
+    const isList = head.endsWith("[]");
+    const key = isList ? head.slice(0, -2) : head;
+    const value = (row                        )?.[key];
+    const current = `${path}.${key}`;
+    function child(value         , at        ) {
+      if (rest.length) slots(value, at, rest.join("."));
+      else add(at, value);
+    }
+    if (isList) {
+      if (Array.isArray(value)) value.forEach((entry, index) => child(entry, `${current}[${index}]`));
+    } else child(value, current);
+  }
+
+  function showContent(row          , path        , standalone = false) {
+    slots(row, path, "OverrideTitle");
+    if (!room || !standalone) {
+      for (const key of ["Localization_ShowDesList[]", "Options[].Localization_Description", "Options[].Localization_OptionTip"])
+        slots(row, path, key);
+    }
+  }
+
+  function story(row          , path        ) {
+    if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
+      slots(row, path, "TriggerLoc");
+    const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    switch (className) {
+      case "MOD_Data_Door":
+        for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.TimeLine.NpcEachDialogOption":
+        slots(row, path, "Dialogs[].Data.Override_Localization_Name");
+        if (!room) slots(row, path, "Dialogs[].Data.Localization_DesKey");
+        break;
+      case "GamePlayEvent.ShowNarratorOption":
+        if (!room) slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.TimeLine.ShowBlackScreenOption":
+        slots(row, path, "Localization_Des");
+        break;
+      case "GamePlayEvent.ClearAvgShowContent":
+      case "GamePlayEvent.ModuleGamePlay.ClearAvgShowContent":
+      case "GamePlayEvent.Event.CheckSelectOption":
+        slots(row, path, "Title");
+        break;
+      case "GamePlayEvent.SwitchAvgCoverOption":
+      case "GamePlayEvent.ExploreOpenAVGOption":
+        slots(row, path, "CoverTitle");
+        break;
+      case "GamePlayEvent.ShowHintPanelOption":
+        slots(row, path, "LocalizationKey_Des");
+        break;
+      case "GamePlayEvent.ShowMsgInfoOption":
+        for (const key of ["LocalizationKey_ShowDes", "LocalizationKey_ConfirmDes", "LocalizationKey_CancelDes"]) slots(row, path, key);
+        break;
+      case "GamePlayEvent.ShowFullScreenEventInfoOption":
+        slots(row, path, "Localization_Name");
+        slots(row, path, Array.isArray(row.Texts) && row.Texts.length ? "Texts[].Localization_Desc" : "DesKeyList[]");
+        break;
+      case "GamePlayEvent.ShowContentOption": {
+        slots(row, path, "Data.Localization_Name");
+        const contents = (row.Data                        )?.Contents;
+        if (Array.isArray(contents)) contents.forEach((value, index) => {
+          const content = value                   ;
+          if (content && !content.__type) showContent(content, `${path}.Data.Contents[${index}]`);
+        });
+        break;
+      }
+      case "GamePlayEvent.ShowContent":
+        showContent(row, path, true);
+        break;
+      case "GamePlayEvent.TimeLine.ShowStoryTimePanelOption":
+        slots(row, path, "MutiDescList[].Infos[].Localization_Desc");
+        break;
+      case "TextStoryData":
+        slots(row, path, "Texts[].Localization_Desc");
+        break;
+      case "GamePlayEvent.ShowSelectPanelOption":
+        if (!room) {
+          const options = row.NOptions == null ? "Options" : "NOptions";
+          slots(row, path, `${options}[].Localization_Description`);
+          slots(row, path, `${options}[].Localization_OptionTip`);
+        }
+        slots(row, path, "Skills[].Localization_TipDes");
+        break;
+      case "GamePlayEvent.ShowEventSelectOption":
+        if (!room) {
+          for (const key of ["Localization_Name", "Opts[].Localization_Description", "Opts[].Localization_OptionTip"]) slots(row, path, key);
+        }
+        break;
+      case "GamePlayEvent.ShopSpeakOption":
+        slots(row, path, "Content.Localization_Desc");
+        break;
+      case "GamePlayEvent.ShopSelectOption":
+        slots(row, path, "ShopSelects[].Localization_Description");
+        slots(row, path, "ShopSelects[].Localization_OptionTip");
+        break;
+    }
+  }
+  return { slots, story };
+}
+
+// The room pass already visits each node. Keep only lines outside the
+// existing text-room bindings, so each slot is written to one workbook.
+function roomEventReader() {
+  const extra = new Map                  ();
+  const reader = storyTextReader((path, value) => {
+    const slot = value                        ;
+    if (slot && Object.hasOwn(slot, "InputText")) extra.set(path.slice(1), slot);
+  });
+  return {
+    story(row          , path        ) {
+      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+    },
+    remaining(fields                                           ) {
+      for (const field of fields.values()) extra.delete(field.location);
+      return Array.from(extra, ([location, slot]) => ({ location, slot }));
+    },
+  };
+}
+
+
+
 
 
 
@@ -292,7 +443,7 @@ function battleFieldLiteral(key        , value        ) {
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
   const changes = [];
-  function slot(field, previous, current) {
+  function slot(field, previous, current, event = false) {
     if (
       !current ||
       !Object.hasOwn(current, "InputText") ||
@@ -305,7 +456,7 @@ function sheetTextChanges(kind, before, after, rules) {
       current.Characteristic ||
       ((current.TarKey || previous?.TarKey) &&
         current.TarKey !== previous?.TarKey);
-    changes.push({ field, previous, current, manual: !!manual });
+    changes.push({ field, previous, current, manual: !!manual, event });
   }
   function list(property, child, prefix) {
     const old = Array.isArray(before?.[property]) ? before[property] : [];
@@ -327,8 +478,10 @@ function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
-    story = kind === "module" || kind === "role_model";
-  if (rules || buff || story) {
+    story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
+    events = buff || !!story || kind === "room";
+  if (rules || events) {
+    const roomEvents = kind === "room" && new Set(after.EventLines?.map(x => x.slot));
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
@@ -348,10 +501,9 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
+        const hidden = story ? hiddenStoryFields(x, path) : undefined;
         for (const [k, v] of Object.entries(x)) {
-          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
-              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
-            continue;
+          if (hidden?.includes(k)) continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
@@ -359,9 +511,12 @@ function sheetTextChanges(kind, before, after, rules) {
         }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else if (story) {
+      else if (kind === "room") {
+        for (const { location, slot } of root.Lines) add(location, slot);
+        for (const { location, slot } of root.EventLines ?? []) add(location, slot);
+      } else if (story) {
         const module = kind === "module";
-        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+        for (const key of story)
           walk(key.split(".").reduce((v, k) => v?.[k], root),
             (module ? "Module.value." : "Data.value.") + key);
         if (module) {
@@ -386,7 +541,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff || story)
+    if (events)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -396,9 +551,10 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      const event = roomEvents ? roomEvents.has(x) : events && !path.startsWith("quest/");
+      slot(path, events && !x.TarKey && prev?.TarKey ? undefined : prev, x, event);
     }
-    if (!buff && !story) return changes;
+    if (!events) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -407,14 +563,11 @@ function sheetTextChanges(kind, before, after, rules) {
     ])
       slot(key, before.IntroduceConfig?.[prop], after.IntroduceConfig?.[prop]);
   } else if (kind === "room") {
-    const prior = new Map(before.Lines.map((x) => [x.location, x.slot]));
     slot(
       "Room.value.Localization_RoomName",
       before.Localization_RoomName,
       after.Localization_RoomName,
     );
-    for (const line of after.Lines)
-      slot(line.location, prior.get(line.location), line.slot);
     for (const node of after.Nodes) {
       const old = before.Nodes.find((n) => n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
@@ -1276,8 +1429,22 @@ function createItemBook(explore = {}) {
   Object.assign(fields.at(-1), {
     fixedOrder: true,
     widget: "固定顺序列表",
+    optional: true,
+    initial: [],
     reset: "保留每项的位置，只修改其内部字段。",
   });
+  const acquired = () => ({ Checks: [], SuccessOpts: [], FailOpts: [] });
+  row("GetItemOpts", "获得物品事件", "角色获得物品时，按顺序检查这里的事件。每个事件可以设置不同的条件。", "list", "array|null");
+  Object.assign(fields.at(-1), { optional: true, initial: [acquired()] });
+  group("GetItemOpts[]", "获得物品时", "条件都满足时执行第一组步骤。没有条件时直接执行这一组。");
+  // These fields share one event control inside the standard list entry.
+  fields.at(-1).childrenFor = () => [];
+  for (const [key, name] of Object.entries({
+    Checks: "获得物品时的条件",
+    SuccessOpts: "条件满足时",
+    FailOpts: "条件不满足时",
+    SourceKey: "效果来源",
+  })) row("GetItemOpts[]." + key, name, key === "SourceKey" ? "保留物品原有的来源标识。" : "在对应的获得物品事件中调整剧情，保留其他物品效果。");
   for (const [key, label] of [
     ["ConfigData[]", "使用效果"],
     ["ThrowConfigData", "投掷效果"],
@@ -1355,7 +1522,6 @@ function createItemBook(explore = {}) {
     ItemStaticAffixList: "固定词缀",
     ItemDynamicAffixList: "动态词缀",
     ReplaceChargingConfig: "替代充能配置",
-    GetItemOpts: "获得物品事件",
     EndingOpts: "结束事件",
     EditorSheetKey: "编辑器表键",
     __type: "记录类型",
@@ -1533,13 +1699,121 @@ function createItemBook(explore = {}) {
     ...rules,
     groupNames: itemGroups.map(([name]) => name),
     entryRule,
+    childKeys(path, value) {
+      const keys = Object.keys(value);
+      return path === "ConfigData[]" || path === "ThrowConfigData"
+        ? keys.filter(k => !["UsageCheck", "ConfigResultFuncs", "ResultFuncs"].includes(k))
+        : keys;
+    },
     newEntry(path, key, context) {
+      if (path === "GetItemOpts") return acquired();
       const r = rules.field(path);
       if (r?.control !== "list" || r.fixedOrder) return;
       return rules.select(entryRule(path), key, context)?.value;
     },
   };
 }
+
+// Shared by the appearance editor and exploration room inspector.
+const roleActions = {
+  names: {
+    idle: "待机",
+    walk: "行走",
+    run: "奔跑",
+    move: "通用移动",
+    attack: "近战攻击",
+    shoot: "远程射击",
+    magic: "施法",
+    throw: "投掷",
+    brawl: "徒手攻击",
+    death: "倒地",
+    sit: "坐下",
+    sleep: "睡眠",
+    coma: "昏迷",
+    battle_idle: "战斗待机",
+    sp_idle: "特殊待机",
+    sp_move: "特殊移动",
+    sp_sit: "特殊坐姿",
+    sp_death: "特殊倒地",
+    throw_0: "投掷变体 1",
+    throw_1: "投掷变体 2",
+    throw_2: "投掷变体 3",
+    sp_walk: "特殊行走",
+    sp_run: "特殊奔跑",
+    vertigo: "眩晕",
+    hit: "受击",
+    anim_0: "编号动作 0",
+    anim_1: "编号动作 1",
+    anim_2: "编号动作 2",
+    anim_3: "编号动作 3",
+    anim_4: "编号动作 4",
+    anim_5: "编号动作 5",
+    anim_6: "编号动作 6",
+    anim_7: "编号动作 7",
+    anim_8: "编号动作 8",
+    anim_9: "编号动作 9",
+    anim_10: "编号动作 10",
+    anim_11: "编号动作 11",
+    anim_12: "编号动作 12",
+    anim_13: "编号动作 13",
+  },
+  name(key) {
+    return Object.hasOwn(this.names, key) ? this.names[key] : key;
+  },
+  add(role, key, clip) {
+    (role.AnimationList ??= []).push({ ...clip, Key: key });
+    const groups = role.PointPosDatas || [];
+    if (!groups.some((g) => g.AnimKeys?.includes(key)))
+      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+  },
+  assign(role, key, target) {
+    const groups = (role.PointPosDatas ??= []);
+    const old = groups.find((g) => g.AnimKeys?.includes(key));
+    let group = groups[target];
+    if (target === "separate") {
+      group = structuredClone(
+        old || {
+          HeadPos: role.HeadPos,
+          CenterPos: role.CenterPos,
+          BasePos: role.BasePos,
+          Col_Center: role.ModelBoxColiderCenter,
+          Col_Size: role.ModelBoxColiderSize,
+          Shadow_Pos: role.ShadowPos,
+          Shadow_Size: role.ShadowSize,
+          ExtendPointActive: false,
+        },
+      );
+      group.AnimKeys = [];
+      groups.push(group);
+    }
+    if (old === group) return;
+    if (old) {
+      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
+      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    }
+    if (group) (group.AnimKeys ??= []).push(key);
+  },
+  select(npc, key) {
+    if (!key) {
+      npc.InitAnim = null;
+      return;
+    }
+    const init = (npc.InitAnim ??= {
+      AnimSpeed: 1,
+      IsLoop: false,
+      IsEndToDefault: false,
+      UseDefaultAnimInBattle: false,
+    });
+    init.SpriteAnimName = key;
+  },
+  mode(init) {
+    return init.IsLoop ? "repeat" : init.IsEndToDefault ? "return" : "inherit";
+  },
+  playback(init, mode) {
+    init.IsLoop = mode === "repeat";
+    init.IsEndToDefault = mode === "return";
+  },
+};
 
 
 
@@ -1888,6 +2162,14 @@ async function scanMod(
   return idx;
 }
 
+function newGameType(name        , ...tags           )         {
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const normalized = tag.trim().replace(/,\s*/, ",");
+    if (gameTypeName(normalized)) return name + normalized.slice(normalized.indexOf(","));
+  }
+  return name + ",Assembly-CSharp";
+}
 function gameTypeName(tag         )                     {
   if (typeof tag !== "string") return undefined;
   const comma = tag.indexOf(",");

@@ -5,7 +5,7 @@ import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
 import { eventTextWorkbook, localizedPageWorkbooks } from "./localized-page-workbooks";
 import { buffEventTextSlots } from "./buff-event-text";
-import { moduleStoryRoots, roleStoryRoots, storyTextReader } from "./story-event-text";
+import { hiddenStoryFields, storyEventRoots, storyTextReader } from "./story-event-text";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { generatedDialogues, rewriteGeneratedDialogue, type GeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
@@ -17,18 +17,20 @@ type EventTextField = { field: string; location: string; text: string; slot: Row
 type TextSource = { kind: "module" } | { kind: "room" } | { kind: "game"; table: keyof typeof gameRoots };
 
 const modules = /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/u;
-const game = /^Game\/(Item|Magic|Buff|BattleSkill|MonsterBattleSkill|RoleModel)\/([^/]+)\.txt$/u;
+const game = /^Game\/([^/]+)\/([^/]+)\.txt$/u;
 const locationPattern = /^[A-Za-z_][A-Za-z_0-9]*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|-?\d+)|\[\d+\])*$/u;
 const generatedPattern = /\.List\[\d+\]\.Text$/u;
-const roomTypes = new Set(["TextRoomConfig", "ExploreRoomConfig", "MapRoomConfig"]);
+const roomTypes = new Set(["TextRoomConfig", "ExploreRoomConfig", "BattleRoomConfig", "MapRoomConfig", "TransferMapConfig"]);
 const terrainTypes = new Set(["MOD_Data_BaseUnit", "MOD_Data_Node", "MOD_Data_Npc", "MOD_Data_Door"]);
 const gameRoots = {
-  Item: { type: "MOD.ItemData", paths: ["ConfigData", "EndingOpts", "GetItemOpts", "ThrowConfigData"] },
-  Magic: { type: "MOD.MagicData", paths: ["MagicEffectList", "EffectShow"] },
+  Item: { type: "MOD.ItemData", paths: storyEventRoots.item },
+  Magic: { type: "MOD.MagicData", paths: storyEventRoots.magic },
+  ExploreInitiativeSkill: { type: "MOD.ExploreInitiativeSkillData", paths: storyEventRoots.explore_skill },
+  Trait: { type: "MOD.TraitData", paths: storyEventRoots.trait },
   Buff: { type: "MOD.BuffTableData", paths: ["Events"] },
-  BattleSkill: { type: "MOD.BattleSkillTableData", paths: ["EffectList"] },
-  MonsterBattleSkill: { type: "MOD.BattleSkillTableData", paths: ["EffectList"] },
-  RoleModel: { type: "RoleModelData", paths: roleStoryRoots },
+  BattleSkill: { type: "MOD.BattleSkillTableData", paths: storyEventRoots.battle_skill },
+  MonsterBattleSkill: { type: "MOD.BattleSkillTableData", paths: storyEventRoots.monster_battle_skill },
+  RoleModel: { type: "RoleModelData", paths: storyEventRoots.role_model },
 } as const;
 
 function shape(path: string): TextSource | undefined {
@@ -36,7 +38,8 @@ function shape(path: string): TextSource | undefined {
   if (inModule && isSafeSegment(inModule[1]) && (inModule[2] === undefined || isSafeSegment(inModule[2])))
     return inModule[2] === undefined ? { kind: "module" } : { kind: "room" };
   const inGame = game.exec(path);
-  if (inGame && isSafeSegment(inGame[2])) return { kind: "game", table: inGame[1] as keyof typeof gameRoots };
+  if (inGame && Object.hasOwn(gameRoots, inGame[1]) && isSafeSegment(inGame[2]))
+    return { kind: "game", table: inGame[1] as keyof typeof gameRoots };
 }
 
 export function isEventTextField(field: unknown): field is `eventtext/${string}` {
@@ -74,13 +77,14 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
     const field = `eventtext/${file}/${location}`;
     fields.set(field, { field, location, text: slot.InputText ?? "", slot, sourceLine: generated?.line, generated });
   }
-  const { slots, story } = storyTextReader(add, source.kind === "room");
+  const roomType = source.kind === "room" ? type(object(object(data.Room)?.value)) : undefined;
+  const { slots, story } = storyTextReader(add, source.kind === "room" &&
+    roomType !== "MapRoomConfig" && roomType !== "TransferMapConfig");
 
   const roots: string[] = [];
   const hidden: string[] = [];
   if (source.kind === "room") {
-    const room = object(object(data.Room)?.value);
-    if (!roomTypes.has(type(room) ?? "")) return fields;
+    if (!roomTypes.has(roomType ?? "")) return fields;
     roots.push(".Design.value");
   } else if (source.kind === "module") {
     const module = object(object(data.Module)?.value);
@@ -88,7 +92,7 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
     if (!module || !isSafeSegment(typeof module.ModuleKey === "string" ? module.ModuleKey : "")) return fields;
     const introPath = ".Module.value.IntroduceConfig";
     for (const key of ["RuleDes", "ModuleAuthor"]) slots(intro, introPath, key);
-    for (const key of moduleStoryRoots) roots.push(`.Module.value.${key}`);
+    for (const key of storyEventRoots.module) roots.push(`.Module.value.${key}`);
   } else {
     const container = object(data.Data);
     const record = object(container?.value);
@@ -113,14 +117,7 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
       slots(row, path, "EventData.Scenario.Data.ScenarioTitle");
       slots(row, path, "EventData.Scenario.Data.ScenarioDescriptions[].Value");
     }
-    if (source.kind === "module" && /^\.Module\.value\.Shop\[\d+\]$/u.test(path) && row.OverridePriceConfig !== true)
-      hidden.push(`${path}.PriceSucOpt`, `${path}.PriceFailOpt`);
-    if (source.kind === "game" && source.table === "Item" &&
-        /^\.Data\.value\.(?:ConfigData\[\d+\]|ThrowConfigData)$/u.test(path) && row.ConfigResultFuncs != null) {
-      hidden.push(`${path}.ResultFuncs`);
-      if (object(row.ConfigResultFuncs)?.IgnoreGreatResult !== true)
-        hidden.push(`${path}.ConfigResultFuncs.GreatSuccessOpts`, `${path}.ConfigResultFuncs.GreatFailOpts`);
-    }
+    for (const key of hiddenStoryFields(row, path) ?? []) hidden.push(`${path}.${key}`);
     // The native wrapper runs TextParser, while Options only regenerate it in the editor.
     if (className === "GamePlayEvent.OptionsToCommandLine") {
       hidden.push(`${path}.Options`);

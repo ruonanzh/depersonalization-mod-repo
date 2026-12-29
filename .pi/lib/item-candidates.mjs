@@ -1,9 +1,10 @@
 import { candidateIndex } from "./candidate-index.ts";
-import { sheetCandidates, exploreNames } from "./sheet-candidates.mjs";
+import { sheetCandidates, exploreNames, storyCandidates } from "./sheet-candidates.mjs";
 import { itemTargets } from "./item-fields.mjs";
 
 function itemChoices(source) {
   const data = sheetCandidates(itemTargets, source);
+  data.eventNames = storyCandidates(itemTargets, source);
   const labels = new Map();
   for (const item of source.records("Item")) {
     if (!item.name) continue;

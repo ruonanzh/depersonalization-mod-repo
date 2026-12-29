@@ -100,7 +100,7 @@ button:disabled {
   }
 }
 
-.module-event, .task-references {
+.module-event, .room-story, .task-references {
   margin: 10px 0;
   padding: 10px 14px;
   border: 1px solid var(--line);
@@ -108,11 +108,12 @@ button:disabled {
   min-width: 0;
   grid-column: 1 / -1;
 }
-.module-event > summary, .task-references > summary {
+:is(.module-event, .room-story, .task-references) > summary {
   cursor: pointer;
   font-weight: bold;
   color: var(--teal);
 }
+
 .module-event > small {
   display: block;
   margin: 5px 0 10px;

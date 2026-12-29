@@ -285,16 +285,30 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
-const moduleStoryRoots = [
-  "IntroduceConfig.BeforeStartConfig",
-  "MeshMap.ActionCostTriggerEvents",
-  "MeshMap.RuleModuleStageTriggers",
-  "Shop",
-];
-const roleStoryRoots = ["CreateOpts", "DeathOpts"];
+const storyEventRoots = {
+  module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
+  role_model: ["CreateOpts", "DeathOpts"],
+  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData"],
+  explore_skill: ["Opts"],
+  trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
+  battle_skill: ["EffectList"],
+  monster_battle_skill: ["EffectList"],
+  magic: ["MagicEffectList", "EffectShow"],
+};
+
+// Skip dormant price branches and the old item results cache.
+function hiddenStoryFields(row          , path        ) {
+  if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
+    return ["PriceSucOpt", "PriceFailOpt"];
+  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+    return ["ResultFuncs"];
+  if (row.IgnoreGreatResult !== true &&
+      /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
+    return ["GreatSuccessOpts", "GreatFailOpts"];
+}
 
 // Room dialogue has its own native text reader. The event command and the
-// two story editors use this same list for nested options and choices.
+// editors use this same list for nested options and choices.
 function storyTextReader(add                                        , room = false) {
   // Each registered leaf has a native reader. Array paths also cover records
   // that ES3 stores without an explicit child type under a declared list.
@@ -401,6 +415,27 @@ function storyTextReader(add                                        , room = fal
   return { slots, story };
 }
 
+// The room pass already visits each node. Keep only lines outside the
+// existing text-room bindings, so each slot is written to one workbook.
+function roomEventReader() {
+  const extra = new Map                  ();
+  const reader = storyTextReader((path, value) => {
+    const slot = value                        ;
+    if (slot && Object.hasOwn(slot, "InputText")) extra.set(path.slice(1), slot);
+  });
+  return {
+    story(row          , path        ) {
+      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+    },
+    remaining(fields                                           ) {
+      for (const field of fields.values()) extra.delete(field.location);
+      return Array.from(extra, ([location, slot]) => ({ location, slot }));
+    },
+  };
+}
+
+
+
 // Task definitions and successor links aren't event uses. Keep the owning
 // option's path so a multi-task operation can be opened as a single step.
 function taskUses(data                     ) {
@@ -427,8 +462,9 @@ function taskUses(data                     ) {
     if (Array.isArray(o)) {
       for (let i = 0; i < o.length; i++) walk(o[i], path + "[" + i + "]", title);
     } else {
+      const hidden = hiddenStoryFields(o, path);
       for (const key in o) {
-        if (key === "Options" && o.NOptions) continue;
+        if ((key === "Options" && o.NOptions) || hidden?.includes(key)) continue;
         if (typeof o[key] === "object")
           walk(o[key], path ? path + "." + key : key,
             Object.hasOwn(routes, key) ? [title, routes[key]].filter(Boolean).join(" › ") : title);
@@ -448,7 +484,7 @@ function taskUses(data                     ) {
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
   const changes = [];
-  function slot(field, previous, current) {
+  function slot(field, previous, current, event = false) {
     if (
       !current ||
       !Object.hasOwn(current, "InputText") ||
@@ -461,7 +497,7 @@ function sheetTextChanges(kind, before, after, rules) {
       current.Characteristic ||
       ((current.TarKey || previous?.TarKey) &&
         current.TarKey !== previous?.TarKey);
-    changes.push({ field, previous, current, manual: !!manual });
+    changes.push({ field, previous, current, manual: !!manual, event });
   }
   function list(property, child, prefix) {
     const old = Array.isArray(before?.[property]) ? before[property] : [];
@@ -483,8 +519,10 @@ function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
-    story = kind === "module" || kind === "role_model";
-  if (rules || buff || story) {
+    story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
+    events = buff || !!story || kind === "room";
+  if (rules || events) {
+    const roomEvents = kind === "room" && new Set(after.EventLines?.map(x => x.slot));
     // Only registered localization slots. A story jump also uses TarKey.
     function collect(root) {
       const slots = new Map();
@@ -504,10 +542,9 @@ function sheetTextChanges(kind, before, after, rules) {
           slots.set(path, x);
           return;
         }
+        const hidden = story ? hiddenStoryFields(x, path) : undefined;
         for (const [k, v] of Object.entries(x)) {
-          if (story && /^Module\.value\.Shop\[\d+\]$/.test(path) &&
-              x.OverridePriceConfig !== true && (k === "PriceSucOpt" || k === "PriceFailOpt"))
-            continue;
+          if (hidden?.includes(k)) continue;
           walk(
             v,
             Array.isArray(x) ? path + "[" + k + "]" : path ? path + "." + k : k,
@@ -515,9 +552,12 @@ function sheetTextChanges(kind, before, after, rules) {
         }
       }
       if (buff) walk(root?.Events, "Data.value.Events");
-      else if (story) {
+      else if (kind === "room") {
+        for (const { location, slot } of root.Lines) add(location, slot);
+        for (const { location, slot } of root.EventLines ?? []) add(location, slot);
+      } else if (story) {
         const module = kind === "module";
-        for (const key of module ? moduleStoryRoots : roleStoryRoots)
+        for (const key of story)
           walk(key.split(".").reduce((v, k) => v?.[k], root),
             (module ? "Module.value." : "Data.value.") + key);
         if (module) {
@@ -542,7 +582,7 @@ function sheetTextChanges(kind, before, after, rules) {
       );
     // Match moved, unkeyed lines once each. Several effects can say the same thing.
     const unbound = new Map();
-    if (buff || story)
+    if (events)
       for (const { TarKey, InputText } of old.values())
         if (!TarKey) unbound.set(InputText, (unbound.get(InputText) ?? 0) + 1);
     for (const [path, x] of collect(after)) {
@@ -552,9 +592,10 @@ function sheetTextChanges(kind, before, after, rules) {
       }
       const prev = byKey.get(x.TarKey) ?? old.get(path);
       // An inserted event can take the former position of a translated event.
-      slot(path, (buff || story) && !x.TarKey && prev?.TarKey ? undefined : prev, x);
+      const event = roomEvents ? roomEvents.has(x) : events && !path.startsWith("quest/");
+      slot(path, events && !x.TarKey && prev?.TarKey ? undefined : prev, x, event);
     }
-    if (!buff && !story) return changes;
+    if (!events) return changes;
   }
   if (kind === "module") {
     for (const [prop, key] of [
@@ -563,14 +604,11 @@ function sheetTextChanges(kind, before, after, rules) {
     ])
       slot(key, before.IntroduceConfig?.[prop], after.IntroduceConfig?.[prop]);
   } else if (kind === "room") {
-    const prior = new Map(before.Lines.map((x) => [x.location, x.slot]));
     slot(
       "Room.value.Localization_RoomName",
       before.Localization_RoomName,
       after.Localization_RoomName,
     );
-    for (const line of after.Lines)
-      slot(line.location, prior.get(line.location), line.slot);
     for (const node of after.Nodes) {
       const old = before.Nodes.find((n) => n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
@@ -1468,6 +1506,7 @@ const actionTemplates = {
       "随机获得物品",
       { AddCount: 1, ItemPool: [] },
     ],
+    ["MOD.TraitEvent.TraitToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   mythAction: [
     [
@@ -1499,6 +1538,7 @@ const actionTemplates = {
         IsExist: true,
       },
     ],
+    ["Initiative_ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   exploreAction: [
     [
@@ -1512,6 +1552,7 @@ const actionTemplates = {
         ChangeRoomActiveNpcBuff: false,
       },
     ],
+    ["Initiative_ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
   battleCheck: [
     [
@@ -1519,6 +1560,7 @@ const actionTemplates = {
       "检查状态",
       { Id: 0, IsExit: true, IsTarget: false },
     ],
+    ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
   ],
   battleAction: [
     [
@@ -1539,6 +1581,7 @@ const actionTemplates = {
         IsTrackSource: false,
       },
     ],
+    ["BattleSkillEvent.ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
   ],
 };
 const heroAttrs = {
@@ -1608,7 +1651,8 @@ function registerEffectList(ui, p, n, family, nested = false) {
     ),
     check = family.endsWith("Check"),
     root = p + "[].";
-  typedEntries(list, p, n, templates, check);
+  const entry = typedEntries(list, p, n, templates, check);
+  if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",
@@ -4189,6 +4233,13 @@ function extraFields(id, ui) {
       "玩家选择这项互动时看到的图标。",
       "relationIcon",
     );
+    group("行动力");
+    const limit = "RuleModuleActionCostLimit";
+    const cost = block(limit, "行动消耗", "规则模组中，使用这项关系技能时可消耗行动力。如果人物单独设置了消耗，以人物的设置为准。");
+    cost.optional = true;
+    cost.initial = { ActionCost: 0, LimitCount: 0, NoCostChecks: [] };
+    num(limit + ".ActionCost", "消耗的行动力", "每次使用扣除多少行动力。填 0 时不扣除。");
+    num(limit + ".LimitCount", "次数限制", "大于 0 时限制可用次数。");
     return;
   }
   if (id === "achievement") return;
@@ -5549,6 +5600,8 @@ function projectFields(
       "选择区域地图的底图。",
       "mapBg",
     );
+    fixed("MapBgTrigger.TriggerDatas", "条件背景", "满足对应条件时，改用这张地图背景。");
+    resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
     flag("IsRoot", "根地图", "把这张地图作为最上层。快速旅行打开哪张图还要核对模组总览里的根地图登记。");
@@ -5557,13 +5610,15 @@ function projectFields(
     point("CameraPos", "镜头位置");
     block("Auido", "声音", "设置房间音乐。");
     audio("Auido.DefaultAudio");
+    fixed("Auido.AudioTriggers", "条件音乐", "为每首备选音乐设置切换条件。");
+    audio("Auido.AudioTriggers[].Audio");
     block("ActionPowerTrigger", "行动点", "设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。");
     num(
       "ActionPowerTrigger.MaxPower",
       "行动点上限",
       "地图上最多可以储存的行动点数。",
     );
-    fixed("MapLevelData", "阶段说明", "保留每段说明原来的触发条件。");
+    fixed("MapLevelData", "阶段说明", "根据条件决定打开传送地图时显示哪段说明。");
     loc("MapLevelData[].Des", "阶段内容", "进入这一阶段时的说明。", true);
     group("房间内容");
     fixed(
@@ -5605,11 +5660,11 @@ function projectFields(
     );
     block(p + "Branch", "目的分支", "进入房间后切换分支。");
     num(p + "Branch.Index", "分支编号", "填目的房间里已有的分支编号，决定到达后显示哪套布置。落脚点决定人物站在哪里。");
-    fixed(p + "ExtraDesList", "条件提示", "保留提示对应的触发条件。");
+    fixed(p + "ExtraDesList", "条件提示", "玩家选中地点时，显示满足条件的提示。");
     loc(
       p + "ExtraDesList[].Des",
       "提示文字",
-      "满足已有条件时显示的内容。",
+      "满足条件时显示的内容。",
       true,
     );
     point(p + "Position", "相对父物体的位置", true);
@@ -5629,11 +5684,12 @@ function projectFields(
       "开启后把地图上的玩家标记移到下方指定的位置。关闭后标记跟随地点。不会改变进房后的落脚点。",
     );
     point(p + "TarUIPos", "玩家标记位置");
-    for (const [k, n] of [
-      ["DisplayChecks", "显示条件"],
-      ["TriggerChecks", "进入条件"],
-    ])
-      add(p + k, n, "保留原有的" + n + "。");
+    list(p + "OptionsDatas", "地点事件", "可以为同一个地点添加多个事件。触发时按列表顺序分别检查条件。", "", () => ({
+      EType: 1, Checks: [], Options: [],
+    })).initial = [];
+    choice(p + "OptionsDatas[].EType", "触发时机", "选中地点时可显示线索，前往地点时可安排剧情。打开地图时的事件用于更新地图。", "mapEvent", {
+      0: "未指定", 1: "选中地点时", 3: "前往地点时", 4: "打开地图时",
+    });
   }
 }
 
@@ -5953,6 +6009,7 @@ function mapRoute(
 
 
 
+
 const roomTitles = {
   ExploreRoomConfig: "探索房",
   BattleRoomConfig: "战斗房",
@@ -5989,10 +6046,11 @@ function roomView(root, v) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
-  const transforms = new Map();
+  const transforms = new Map(), events = roomEventReader();
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
       visit(row, p);
+      events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
         const position = row.components.find(
           (c) => c?.__type === "Transform",
@@ -6004,11 +6062,9 @@ function roomView(root, v) {
       }
       if (
         !p.startsWith(".Design.value.") ||
-        type === "TextRoomConfig" ||
-        gameTypeName(row.__type) !==
-          (type === "MapRoomConfig"
-            ? "MOD_Data_MapNode"
-            : "MOD_Data_TransferMapNode")
+        !["MapRoomConfig", "TransferMapConfig"].includes(type) ||
+        !(gameTypeName(row.__type) === "MOD_Data_MapNode" ||
+          (type === "TransferMapConfig" && gameTypeName(row.__type) === "MOD_Data_TransferMapNode"))
       )
         return;
       const node = sheetView(row, [
@@ -6029,7 +6085,7 @@ function roomView(root, v) {
         "BindMapKey",
         "NodeReference",
         "ExtraDesList",
-      ]);
+      ], ["OptionsDatas"]);
       node.location = p.slice(1);
       if (transforms.has(row)) node.Position = transforms.get(row);
       const route = mapRoute(row, visitSheetRows, true);
@@ -6053,7 +6109,11 @@ function roomView(root, v) {
               if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
             },
           });
-        if (route.action) node.Branch = sheetView(route.action, ["Index"]);
+        // The event card owns these fields. Keep the paired setters for
+        // synchronizing an existing route, not a second set of form inputs.
+        if (route.entry) Object.defineProperty(node, "EnterRoomOpt", { enumerable: false });
+        if (route.action)
+          Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]) });
       } else if (row.EnterRoomOpt?.RoomKey) {
         node.destination = row.EnterRoomOpt.RoomKey;
         node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
@@ -6062,6 +6122,7 @@ function roomView(root, v) {
     }),
   );
   view.Nodes = nodes;
+  view.EventLines = events.remaining(fields);
   view.Lines = [...fields.values()]
     .filter(
       (f) =>

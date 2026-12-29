@@ -1,3 +1,7 @@
+.room-story [slot="trigger"] {
+  display: grid;
+  gap: 6px;
+}
 main:has(.scene) {
   width: 96%;
   margin: 14px auto;

@@ -379,7 +379,7 @@ function eventModel(rows, bank, tasks) {
     return n.kind === "choice" ? "回答" : type(n.raw) === "CustomRandomOption" ? "随机结果" : "条件分支";
   }
   function slotCheck(n) {
-    if (n.kind === "root") return n.r.check;
+    if (n.kind === "root") return n.r.single || n.r.check;
     if (n.kind === "branch" && ["ShowSelectPanelOption", "CheckSwitchOption"].includes(type(n.par.raw)))
       return "Checks";
     if (type(n.raw) === "CheckOption") return "ConfigChecks";
@@ -726,6 +726,10 @@ function eventModel(rows, bank, tasks) {
       o,
     ));
     if (r.check) chk(root, o, r.check);
+    if (r.single && o[r.single]) {
+      const v = o[r.single];
+      make(r, root, r.root + "." + r.single, "cond", condition(v), "", names[type(v)], v);
+    }
     if (o.TaskChainCheck?.TaskChainKey) {
       const check = o.TaskChainCheck;
       const n = make(

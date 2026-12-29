@@ -141,6 +141,13 @@ export function extraFields(id, ui) {
       "玩家选择这项互动时看到的图标。",
       "relationIcon",
     );
+    group("行动力");
+    const limit = "RuleModuleActionCostLimit";
+    const cost = block(limit, "行动消耗", "规则模组中，使用这项关系技能时可消耗行动力。如果人物单独设置了消耗，以人物的设置为准。");
+    cost.optional = true;
+    cost.initial = { ActionCost: 0, LimitCount: 0, NoCostChecks: [] };
+    num(limit + ".ActionCost", "消耗的行动力", "每次使用扣除多少行动力。填 0 时不扣除。");
+    num(limit + ".LimitCount", "次数限制", "大于 0 时限制可用次数。");
     return;
   }
   if (id === "achievement") return;

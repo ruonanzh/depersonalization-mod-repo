@@ -13,10 +13,13 @@ sheetPanel.pendingPictures = () =>
       gameTypeName(doc.Data.value?.__type),
     );
   let dispose, view;
-  sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : form());
+  sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : roomStoryForm(form));
   sheetPanel.mount = () => {
     view = dispose?.() ?? view;
-    if (!explore()) return mount();
+    if (!explore()) {
+      mount();
+      return mountRoomStory();
+    }
     dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }

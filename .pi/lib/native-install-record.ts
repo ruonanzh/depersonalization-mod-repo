@@ -29,17 +29,18 @@ export function readInstallRecord(parent: string): Record<string, unknown> {
   throw new InvalidInstallRecord(`Expected JSON object in ${path}.`);
 }
 
-export function ownsInstallTarget(
+export function recordedInstallName(
   record: Record<string, unknown>,
   installRoot: string,
   modName: string,
-): boolean {
-  return (
-    record.installedDir === modName &&
-    typeof record.installRoot === "string" &&
-    isAbsolute(record.installRoot) &&
-    relative(installRoot, record.installRoot) === ""
-  );
+): string | undefined {
+  if (typeof record.installRoot !== "string" || !isAbsolute(record.installRoot) ||
+      relative(installRoot, record.installRoot) !== "") return;
+  const name = record.installedDir;
+  if (typeof name !== "string") return;
+  if (name === modName && !/^[0-9]+$/.test(name)) return name;
+  // Only accept a single directory name this project could have allocated.
+  if (name.startsWith(modName) && /^_pimod(?:[1-9][0-9]*)?$/.test(name.slice(modName.length))) return name;
 }
 
 export function writeInstallRecord(
@@ -47,10 +48,11 @@ export function writeInstallRecord(
   record: Record<string, unknown>,
   installRoot: string,
   modName: string,
+  installedDir: string,
 ) {
   const path = join(parent, RECORD_FILE);
   const temporary = `${path}.tmp-${randomUUID()}`;
-  const next = { name: modName, ...record, installedDir: modName, installRoot };
+  const next = { name: modName, ...record, installedDir, installRoot };
   try {
     writeFileSync(temporary, JSON.stringify(next, null, 2) + "\n", {
       flag: "wx",

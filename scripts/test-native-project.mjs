@@ -5005,7 +5005,6 @@ installTest("install_mod copies only the project and replaces it on reinstall", 
   write(parent, previousRoom, "previous copy");
   const neighbor = join("another_mod", project, "neighbor.txt");
   write(installRoot, neighbor, "another installed mod");
-  write(targetDir, "local-notes.txt", "keep beside the project");
   const originalTree = readdirSync(parent, { recursive: true }).sort();
   const originalFiles = originalTree
     .filter((path) => lstatSync(join(parent, path)).isFile())
@@ -5020,6 +5019,7 @@ installTest("install_mod copies only the project and replaces it on reinstall", 
   assert.ok(output(first).includes(targetDir), output(first));
   assert.doesNotMatch(output(first), /^NEXT:/m);
   assert.equal(first.details.targetDir, targetDir);
+  write(targetDir, "local-notes.txt", "keep beside the project");
   assert.deepEqual(readdirSync(targetDir).sort(), [project, "local-notes.txt"].sort());
   assert.deepEqual(readdirSync(join(targetDir, project), { recursive: true }).sort(), projectTree());
   const recordedSourceTree = [...originalTree, installRecord].sort();
@@ -5087,19 +5087,18 @@ installTest("first install preserves a different project in the same-name game f
   write(targetDir, room, roomText.replace("下一班", "别的"));
   write(targetDir, join(project, "Assets", "other.bin"), Buffer.from([255, 1, 0]));
   const priorInstall = treeSnapshot(targetDir);
-  const source = treeSnapshot(parent);
+
 
   const result = await run("install_mod", cwd, parent, parent);
-  assert.equal(result.details.ok, false, output(result));
-  assert.equal(result.details.reason, "TARGET_OCCUPIED", output(result));
-  assert.equal(result.details.targetDir, undefined);
-  assert.match(output(result), /^FAIL:/m);
+  assert.equal(result.details.ok, true, output(result));
+  assert.equal(result.details.targetDir, targetDir + "_pimod");
+  assert.ok(output(result).includes(targetDir + "_pimod"));
   assert.deepEqual(treeSnapshot(targetDir), priorInstall);
-  assert.deepEqual(treeSnapshot(parent), source);
-  assert.deepEqual(readdirSync(installRoot), ["night_train"]);
+  assert.equal(readInstallRecord(parent).installedDir, "night_train_pimod");
+  assert.deepEqual(readdirSync(installRoot).sort(), ["night_train", "night_train_pimod"]);
 });
 
-installTest("install_mod adopts an identical manually installed project without rewriting it", async (t) => {
+installTest("install_mod never adopts an identical manual copy", async (t) => {
   const { cwd, parent, installRoot, targetDir } = installFixture(t);
   const authorMetadata = { name: "night_train", description: "manual project" };
   write(parent, installRecord, JSON.stringify(authorMetadata));
@@ -5109,14 +5108,14 @@ installTest("install_mod adopts an identical manually installed project without 
   const priorInstall = treeSnapshot(targetDir);
   const sourceProject = treeSnapshot(join(parent, project));
 
-  const adoption = await run("install_mod", cwd, parent, parent);
-  assert.equal(adoption.details.ok, true, output(adoption));
-  assert.equal(adoption.details.targetDir, targetDir);
+  const first = await run("install_mod", cwd, parent, parent);
+  assert.equal(first.details.ok, true, output(first));
+  assert.equal(first.details.targetDir, targetDir + "_pimod");
   assert.deepEqual(treeSnapshot(targetDir), priorInstall);
   assert.deepEqual(treeSnapshot(join(parent, project)), sourceProject);
   assert.deepEqual(readInstallRecord(parent), {
     ...authorMetadata,
-    installedDir: "night_train",
+    installedDir: "night_train_pimod",
     installRoot,
   });
 
@@ -5124,9 +5123,9 @@ installTest("install_mod adopts an identical manually installed project without 
   write(parent, room, revised);
   const update = await run("install_mod", cwd, parent, parent);
   assert.equal(update.details.ok, true, output(update));
-  assert.equal(update.details.targetDir, targetDir);
-  assert.equal(readFileSync(join(targetDir, room), "utf8"), revised);
-  assert.deepEqual(readdirSync(targetDir).sort(), [project, "local-notes.txt"].sort());
+  assert.equal(update.details.targetDir, targetDir + "_pimod");
+  assert.equal(readFileSync(join(targetDir + "_pimod", room), "utf8"), revised);
+  assert.deepEqual(treeSnapshot(targetDir), priorInstall);
 });
 
 installTest("install_mod ships a package-root fallback icon the player loads", async (t) => {
@@ -5290,7 +5289,7 @@ installTest("a failed package icon copy restores the icons installed before the 
   for (const { row, next } of icons) assert.deepEqual(readFileSync(join(targetDir, row)), next);
 });
 
-installTest("install_mod keeps the player's own package icon when it adopts a manual install", async (t) => {
+installTest("install_mod keeps the player's own package icon in an occupied folder", async (t) => {
   const { cwd, parent, installRoot, targetDir } = installFixture(t);
   const key = "t9ad_icon";
   const rowPath = "Resources/Texture/Item/" + key;
@@ -5310,36 +5309,19 @@ installTest("install_mod keeps the player's own package icon when it adopts a ma
   cpSync(join(parent, project), join(targetDir, project), { recursive: true });
   write(targetDir, rowPath, playerIcon);
   const priorInstall = treeSnapshot(targetDir);
-  const priorProject = treeSnapshot(join(targetDir, project));
-
-  const blocked = await run("install_mod", cwd, parent, parent);
-  assert.equal(blocked.details.ok, false, output(blocked));
-  assert.equal(blocked.details.reason, "TARGET_OCCUPIED", output(blocked));
-  assert.equal(blocked.details.targetDir, undefined);
-  assert.match(output(blocked), /^FAIL: TARGET_OCCUPIED: /m);
-  assert.match(output(blocked), new RegExp(rowPath.split("/").join("[\\\\/]")));
+  const result = await run("install_mod", cwd, parent, parent);
+  assert.equal(result.details.ok, true, output(result));
   assert.deepEqual(treeSnapshot(targetDir), priorInstall);
-  assert.deepEqual(readFileSync(join(targetDir, rowPath)), playerIcon);
-  assert.deepEqual(readInstallRecord(parent), authorMetadata);
-
-  // The player's copy is the package's own bytes, so the adoption can finish.
-  write(targetDir, rowPath, icon);
-  const adopted = await run("install_mod", cwd, parent, parent);
-  assert.equal(adopted.details.ok, true, output(adopted));
-  assert.equal(adopted.details.targetDir, targetDir);
-  assert.deepEqual(readFileSync(join(targetDir, rowPath)), icon);
-  assert.equal(readFileSync(join(targetDir, "local-notes.txt"), "utf8"), "keep beside the project");
-  assert.deepEqual(treeSnapshot(join(targetDir, project)), priorProject);
-  assert.deepEqual(readInstallRecord(parent), { ...authorMetadata, installedDir: "night_train", installRoot });
+  assert.deepEqual(readFileSync(join(targetDir + "_pimod", rowPath)), icon);
+  assert.deepEqual(readInstallRecord(parent), { ...authorMetadata, installedDir: "night_train_pimod", installRoot });
 });
 
-installTest("ownership stays with the recorded game root after the game path changes", async (t) => {
+installTest("switching games selects a free directory under the new root", async (t) => {
   const { cwd, parent, gameDir, targetDir } = installFixture(t);
   const newGameDir = join(cwd, "new-library", "steamapps", "common", "Depersonalization");
   cpSync(gameDir, newGameDir, { recursive: true });
   const first = await run("install_mod", cwd, parent, parent);
   assert.equal(first.details.ok, true, output(first));
-  const record = readFileSync(join(parent, installRecord));
   const oldInstall = treeSnapshot(targetDir);
 
   const newTarget = join(newGameDir, relative(gameDir, targetDir));
@@ -5350,12 +5332,11 @@ installTest("ownership stays with the recorded game root after the game path cha
   write(cwd, ".gamer-agent.local.json", JSON.stringify({ gameDir: newGameDir }));
 
   const result = await run("install_mod", cwd, parent, parent);
-  assert.equal(result.details.ok, false, output(result));
-  assert.equal(result.details.reason, "TARGET_OCCUPIED", output(result));
-  assert.equal(result.details.targetDir, undefined);
+  assert.equal(result.details.ok, true, output(result));
+  assert.equal(result.details.targetDir, newTarget + "_pimod");
   assert.deepEqual(treeSnapshot(newTarget), unrelatedInstall);
   assert.deepEqual(treeSnapshot(targetDir), oldInstall);
-  assert.deepEqual(readFileSync(join(parent, installRecord)), record);
+  assert.equal(readInstallRecord(parent).installRoot, dirname(newTarget));
 });
 
 installTest("a failed project promotion restores the previous installed project", async (t) => {
@@ -5497,6 +5478,9 @@ installTest("installation refuses a linked destination and leaves its target int
   mkdirSync(installRoot, { recursive: true });
   symlinkSync(outside, targetDir, process.platform === "win32" ? "junction" : "dir");
 
+  const first = await run("install_mod", cwd, parent, parent);
+  assert.equal(first.details.targetDir, targetDir + "_pimod", output(first));
+  write(parent, installRecord, JSON.stringify({ installRoot, installedDir: "night_train" }));
   const result = await run("install_mod", cwd, parent, parent);
   assert.equal(result.details.ok, false, output(result));
   assert.equal(result.details.reason, "TARGET_INVALID", output(result));
@@ -5506,14 +5490,116 @@ installTest("installation refuses a linked destination and leaves its target int
   assert.equal(readFileSync(join(outside, "sentinel.txt"), "utf8"), "outside project");
 });
 
+installTest("recorded installation keeps the selected suffix across edits, deletion and name reuse", async t => {
+  const { cwd, parent, targetDir, installRoot } = installFixture(t);
+  const install = () => run("install_mod", cwd, parent, parent);
+  mkdirSync(targetDir, { recursive: true });
+  write(installRoot, "night_train_pimod", "occupied file");
+  write(targetDir + "_pimod1", "notes.txt", "other project");
+  const chosen = targetDir + "_pimod2";
+  assert.equal((await install()).details.targetDir, chosen);
+  assert.deepEqual(readdirSync(targetDir), []);
+  assert.equal(readInstallRecord(parent).installedDir, basename(chosen));
+  rmSync(targetDir, { recursive: true });
+  write(chosen, room, "manual edit");
+  assert.equal((await install()).details.targetDir, chosen);
+  assert.equal(readFileSync(join(chosen, room), "utf8"), roomText);
+  rmSync(chosen, { recursive: true });
+  assert.equal((await install()).details.targetDir, chosen);
+  assert.equal(existsSync(targetDir), false);
+  assert.equal(readFileSync(targetDir + "_pimod", "utf8"), "occupied file");
+  assert.equal(readFileSync(join(targetDir + "_pimod1", "notes.txt"), "utf8"), "other project");
+});
+
+installTest("untrusted install names cannot redirect an update to another folder", async t => {
+  const { cwd, parent, installRoot, targetDir } = installFixture(t);
+  write(installRoot, join("other", room), "another project");
+  write(targetDir, room, "manual");
+  for (const installedDir of ["other", "../other", "night_train_pimod/../other", "3149119351", targetDir]) {
+    write(parent, installRecord, JSON.stringify({ installRoot, installedDir, description: "keep" }));
+    const result = await run("install_mod", cwd, parent, parent);
+    assert.equal(result.details.ok, true, output(result));
+    assert.ok(result.details.targetDir.startsWith(targetDir + "_pimod"));
+    assert.equal(readInstallRecord(parent).description, "keep");
+    assert.equal(readFileSync(join(installRoot, "other", room), "utf8"), "another project");
+    assert.equal(readFileSync(join(targetDir, room), "utf8"), "manual");
+  }
+});
+
+installTest("a racing directory creation reserves the original candidate for its creator", async t => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const original = fs.mkdirSync;
+  let raced = false;
+  const mock = t.mock.method(fs, "mkdirSync", (path, options) => {
+    if (!raced && path === targetDir) {
+      raced = true;
+      original(path);
+      writeFileSync(join(path, "other.txt"), "occupied");
+    }
+    return original(path, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    const result = await run("install_mod", cwd, parent, parent);
+    assert.equal(result.details.targetDir, targetDir + "_pimod", output(result));
+    assert.deepEqual(readdirSync(targetDir), ["other.txt"]);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+installTest("a single validation reads the staged room once even with a package icon", async t => {
+  const { cwd, parent, targetDir } = installFixture(t);
+  const key = "test_icon", path = "Resources/Texture/Item/" + key;
+  write(parent, join(config, "Game/Item/990321.txt"), JSON.stringify({
+    Data: { value: { ItemId: 990321, IconPathReference: { ReferenceType: 1004, Key: key } } },
+  }));
+  write(parent, join(config, "InternalConfigure.txt"), encodeRegistry({
+    ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [{ Key: key, Path: path, Ext: ".png" }] } } },
+  }));
+  write(parent, path, "icon");
+  const original = fs.promises.readFile;
+  const reads = [];
+  const mock = t.mock.method(fs.promises, "readFile", (file, ...args) => {
+    if (typeof file === "string" && file.endsWith(sep + room)) reads.push(file);
+    return original(file, ...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    const result = await run("install_mod", cwd, parent, parent);
+    assert.equal(result.details.ok, true, output(result));
+    assert.equal(reads.length, 1, reads.join("\n"));
+    assert.ok(!reads[0].startsWith(parent + sep));
+    assert.equal(readFileSync(join(targetDir, path), "utf8"), "icon");
+    const outside = join(cwd, "personal-icon");
+    writeFileSync(outside, "player data");
+    rmSync(join(targetDir, path));
+    try {
+      symlinkSync(outside, join(targetDir, path), "file");
+    } catch (error) {
+      if (error.code === "EPERM") return;
+      throw error;
+    }
+    const blocked = await run("install_mod", cwd, parent, parent);
+    assert.equal(blocked.details.ok, false, output(blocked));
+    assert.equal(readFileSync(outside, "utf8"), "player data");
+    assert.ok(lstatSync(join(targetDir, path)).isSymbolicLink());
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 installTest("a numeric mod folder cannot replace a bundled project", async (t) => {
   const { cwd, parent, installRoot, targetDir } = installFixture(t, { modName: "3149119351" });
   const bundled = "bundled room";
   write(targetDir, room, bundled);
 
-  await assert.rejects(() => run("install_mod", cwd, parent, parent), /INVALID_MOD_DIR:/);
+  const result = await run("install_mod", cwd, parent, parent);
+  assert.equal(result.details.targetDir, targetDir + "_pimod", output(result));
   assert.equal(readFileSync(join(targetDir, room), "utf8"), bundled);
-  assert.deepEqual(readdirSync(installRoot), ["3149119351"]);
+  assert.deepEqual(readdirSync(installRoot).sort(), ["3149119351", "3149119351_pimod"]);
 });
 
 const streamingAssets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;

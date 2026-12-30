@@ -11,7 +11,7 @@ description: 玩家要求把这版装进游戏、在游戏里试这版、更新�
 
 玩家要求安装时，把本会话绑定的 `your_mods/<目录名>/` 作为 `modDir` 传给 `install_mod`。游戏路径未知或失效时，按 `setup-workspace` 定位游戏，再安装。
 
-工具把工程里的 `Project_Depersonal/` 安装到 `StreamingAssets/ExtraUGCProject/<目录名>/Project_Depersonal/`。玩家要试新版时，用同一绑定目录再次安装。
+首次安装优先用项目目录名。重名或目录名为纯数字时，依次尝试 `_pimod`、`_pimod1`、`_pimod2` 等后缀。更新时仍传同一绑定工程，工具复用当前游戏的安装记录，目录被删除时在原位置重装。告诉玩家工具返回的实际安装路径。目录避让无法解决内部 `ModuleKey` 冲突，发现冲突时提醒玩家。
 
 - `PASS`：告诉玩家模组已安装。
 - `PARTIAL`：按工具返回的安装位置说明结果。点出静态检查未覆盖的内容，给出游戏内的检查动作。

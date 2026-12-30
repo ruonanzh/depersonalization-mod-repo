@@ -1,35 +1,30 @@
-import { createHash } from "node:crypto";
 import {
+  constants,
   copyFileSync,
-  createReadStream,
   lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   rmdirSync,
   type Stats,
 } from "node:fs";
-import { cp, mkdtemp, rm, rmdir } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { GamePaths } from "./game-paths";
 import {
-  ownsInstallTarget,
+  recordedInstallName,
   readInstallRecord,
   writeInstallRecord,
 } from "./native-install-record";
 import {
-  InvalidProject,
   PROJECT_NAME,
   projectTree,
   validateProject,
-  type ProjectEntry,
 } from "./native-project";
 
 export class InvalidInstallTarget extends Error {}
-export class OccupiedInstallTarget extends Error {}
 
 function isWithin(parent: string, path: string): boolean {
   const local = relative(parent, path);
@@ -47,18 +42,19 @@ function isRealDirectory(path: string, allowMissing = false): boolean {
 // Files the player loads from the package root beside Project_Depersonal. They
 // are staged into the same package layout, so the project is checked against the
 // tree the player sees after installation.
-function stagePackageFiles(source: string, destination: string, files: readonly string[]) {
-  for (const relativePath of files) {
-    const parts = relativePath.split("/");
-    const path = join(source, ...parts);
-    const target = join(destination, ...parts);
-    // A project that names a missing file is reported by the check, not here, and
-    // a copy already in the staged package needs no second one.
-    if (lstatSync(target, { throwIfNoEntry: false })) continue;
-    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(path, target);
+function stagePackageFile(source: string, destination: string, file: string) {
+  const parts = file.split("/");
+  const target = join(destination, ...parts);
+  if (lstatSync(target, { throwIfNoEntry: false })) return;
+  let directory = source;
+  for (const part of parts.slice(0, -1)) {
+    directory = join(directory, part);
+    if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
   }
+  const path = join(source, ...parts);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(path, target);
 }
 
 interface Placement {
@@ -124,29 +120,10 @@ function placePackageFiles(
       renameSync(target, copy);
       placement.saved.push({ target, copy });
     }
-    copyFileSync(join(source, ...parts), target);
+    // A link or a concurrently created file must never be overwritten.
+    copyFileSync(join(source, ...parts), target, constants.COPYFILE_EXCL);
     placement.files.push(target);
   }
-}
-
-// A manual installation is adopted only when the package files it already has
-// match the source, so the player's own copy of a file survives untouched.
-function conflictingPackageFile(
-  source: string,
-  destination: string,
-  files: readonly string[],
-) {
-  const digest = (path: string) =>
-    createHash("sha256").update(readFileSync(path)).digest("hex");
-  for (const relativePath of files) {
-    const parts = relativePath.split("/");
-    const target = join(destination, ...parts);
-    const existing = lstatSync(target, { throwIfNoEntry: false });
-    if (!existing) continue;
-    if (!existing.isFile() || digest(target) !== digest(join(source, ...parts)))
-      return target;
-  }
-  return undefined;
 }
 
 function removePlacement(placement: Placement) {
@@ -176,42 +153,23 @@ function sameDirectory(
   );
 }
 
-async function digestFile(path: string, signal?: AbortSignal) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path, { signal }))
-    hash.update(chunk);
-  return hash.digest("hex");
-}
-
-async function matchesProject(
-  targetDir: string,
-  stagedProject: string,
-  manifest: ProjectEntry[],
-  signal?: AbortSignal,
-) {
-  let existing: ProjectEntry[];
-  try {
-    existing = await projectTree(targetDir, signal);
-  } catch (error) {
-    if (
-      error instanceof InvalidProject ||
-      (error as NodeJS.ErrnoException).code === "ENOENT"
-    )
-      return false;
-    throw error;
+function claimDirectory(root: string, modName: string, recorded?: string) {
+  if (recorded) {
+    const dir = join(root, recorded);
+    const exists = isRealDirectory(dir, true);
+    if (!exists) mkdirSync(dir);
+    return { dir, created: !exists };
   }
-  if (existing.length !== manifest.length) return false;
-  const files = new Map(existing.map((entry) => [entry.path, entry.directory]));
-  for (const entry of manifest) {
-    if (files.get(entry.path) !== entry.directory) return false;
-    if (entry.directory) continue;
-    const [original, staged] = await Promise.all([
-      digestFile(join(targetDir, PROJECT_NAME, entry.path), signal),
-      digestFile(join(stagedProject, entry.path), signal),
-    ]);
-    if (original !== staged) return false;
+  // mkdir reserves the candidate even when another installer is running.
+  for (let n = /^[0-9]+$/.test(modName) ? 0 : -1; ; n++) {
+    const dir = join(root, n < 0 ? modName : modName + "_pimod" + (n || ""));
+    try {
+      mkdirSync(dir);
+      return { dir, created: true };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
-  return true;
 }
 
 export async function installProject(
@@ -235,55 +193,42 @@ export async function installProject(
   const streamingAssets = join(gameDir, dataPath);
   const installRoot = join(streamingAssets, basename(game.modInstallDir));
   const modName = basename(parent);
-  const targetDir = join(installRoot, modName);
-  const targetProject = join(targetDir, PROJECT_NAME);
-  if (isWithin(parent, streamingAssets) || isWithin(targetDir, parent)) {
+  if (isWithin(parent, streamingAssets) || isWithin(installRoot, parent)) {
     throw new InvalidInstallTarget(
-      `The source project overlaps the game installation target ${targetDir}.`,
+      `The source project overlaps the game installation target ${installRoot}.`,
     );
   }
 
-  function checkDestination() {
-    isRealDirectory(gameDir);
+  function checkRoot() {
     let current = gameDir;
+    isRealDirectory(current);
     for (const part of dataPath.split(sep)) {
       current = join(current, part);
       isRealDirectory(current);
     }
-    const hasRoot = isRealDirectory(installRoot, true);
-    const hasParent = isRealDirectory(targetDir, true);
-    const previous = lstatSync(targetProject, { throwIfNoEntry: false });
-    if (previous && !previous.isDirectory()) {
+  }
+  signal?.throwIfAborted();
+  checkRoot();
+  if (!isRealDirectory(installRoot, true)) mkdirSync(installRoot);
+  const originalRoot = lstatSync(installRoot);
+  function checkDestination() {
+    checkRoot();
+    if (!sameDirectory(lstatSync(installRoot, { throwIfNoEntry: false }), originalRoot)) {
       throw new InvalidInstallTarget(
-        `Expected a real directory at ${targetProject}.`,
+        `The target mod folder changed during installation: ${installRoot}.`,
       );
     }
-    return { hasRoot, hasParent, previous };
   }
 
-  const { hasRoot, hasParent } = checkDestination();
-  signal?.throwIfAborted();
-  if (!hasRoot) mkdirSync(installRoot);
-  if (!hasParent) mkdirSync(targetDir);
-  const originalParent = lstatSync(targetDir);
-  function checkTargetParent() {
-    const current = lstatSync(targetDir, { throwIfNoEntry: false });
-    if (!sameDirectory(current, originalParent)) {
-      throw new InvalidInstallTarget(
-        `The target mod folder changed during installation: ${targetDir}.`,
-      );
-    }
-  }
-  let staging: string | undefined;
+  // Keep the staged project below a second level so the game cannot discover it.
+  const staging = await mkdtemp(join(installRoot, ".pi-native-install-"));
+  const next = join(staging, "next");
+  const stagedProject = join(next, PROJECT_NAME);
+  const previous = join(staging, "previous");
+  const savedRoot = join(staging, "previous-package");
   let preservePrevious = false;
-  let installed = false;
   let report: Awaited<ReturnType<typeof validateProject>> | undefined;
   try {
-    // The game only discovers the direct Project_Depersonal child of each mod folder.
-    staging = await mkdtemp(join(targetDir, ".pi-native-install-"));
-    const stagedProject = join(staging, PROJECT_NAME);
-    const previous = join(staging, "previous");
-    const savedRoot = join(staging, "previous-package");
     await cp(join(parent, PROJECT_NAME), stagedProject, {
       recursive: true,
       verbatimSymlinks: true,
@@ -292,102 +237,64 @@ export async function installProject(
         return true;
       },
     });
-    const manifest = await projectTree(staging, signal);
-    report = await validateProject(staging, manifest, signal, game.streamingAssets, game.managedDir);
-    // The player loads these files from the package root beside Project_Depersonal.
-    // Stage the copies the check named and check the staged package again, so the
-    // validated tree is the tree this installation promotes.
-    const packageFiles = [...new Set(report.packageFiles)];
-    if (packageFiles.length) {
-      stagePackageFiles(parent, staging, packageFiles);
-      report = await validateProject(staging, manifest, signal, game.streamingAssets, game.managedDir);
-    }
+    const manifest = await projectTree(next, signal);
+    report = await validateProject(
+      next, manifest, signal, game.streamingAssets, game.managedDir, undefined, undefined,
+      file => stagePackageFile(parent, next, file),
+    );
     if (report.errors.length) return { report };
-    // A staged copy inside Project_Depersonal is promoted with the project itself.
-    const placedFiles = packageFiles.filter((path) => path.split("/")[0] !== PROJECT_NAME);
+    const placedFiles = report.packageFiles.filter(path => path.split("/")[0] !== PROJECT_NAME);
     signal?.throwIfAborted();
 
-    const inspected = checkDestination().previous;
-    const identical =
-      inspected &&
-      !ownsInstallTarget(readInstallRecord(parent), installRoot, modName) &&
-      (await matchesProject(targetDir, stagedProject, manifest, signal));
-    signal?.throwIfAborted();
-
-    // Keep the short swap synchronous so tool calls in the same host cannot interleave it.
-    const { previous: current } = checkDestination();
-    checkTargetParent();
+    // Read the latest record and promote synchronously so calls in this host cannot interleave.
+    checkDestination();
     const record = readInstallRecord(parent);
-    const owned = ownsInstallTarget(record, installRoot, modName);
-    if (current && !owned) {
-      if (!identical || !sameDirectory(current, inspected)) {
-        throw new OccupiedInstallTarget(
-          `Another project occupies ${targetProject}.`,
+    const recorded = recordedInstallName(record, installRoot, modName);
+    const { dir: targetDir, created } = claimDirectory(installRoot, modName, recorded);
+    const targetProject = join(targetDir, PROJECT_NAME);
+    const placement: Placement = { files: [], directories: [], saved: [] };
+    let moved = false;
+    let promoted = false;
+    try {
+      if (!created && isRealDirectory(targetProject, true)) {
+        renameSync(targetProject, previous);
+        moved = true;
+      }
+      renameSync(stagedProject, targetProject);
+      promoted = true;
+      placePackageFiles(next, targetDir, placedFiles, placement, savedRoot);
+      if (!recorded) writeInstallRecord(parent, record, installRoot, modName, basename(targetDir));
+    } catch (error) {
+      try {
+        removePlacement(placement);
+        if (promoted) renameSync(targetProject, stagedProject);
+        if (moved) renameSync(previous, targetProject);
+      } catch (restoreError) {
+        preservePrevious = true;
+        throw new Error(
+          `Could not roll back the project installation. Check ${targetProject} and ${staging}: ${(restoreError as Error).message}`,
+          { cause: error },
         );
       }
-      const conflict = conflictingPackageFile(staging, targetDir, placedFiles);
-      if (conflict) {
-        throw new OccupiedInstallTarget(`Another file occupies ${conflict}.`);
+      if (created) {
+        try { rmdirSync(targetDir); } catch { /* Keep a folder another process filled. */ }
       }
-      const placement: Placement = { files: [], directories: [], saved: [] };
-      try {
-        placePackageFiles(staging, targetDir, placedFiles, placement, savedRoot);
-      } catch (error) {
-        removePlacement(placement);
-        throw error;
-      }
-      writeInstallRecord(parent, record, installRoot, modName);
-    } else {
-      if (current) renameSync(targetProject, previous);
-      let promoted = false;
-      const placement: Placement = { files: [], directories: [], saved: [] };
-      try {
-        renameSync(stagedProject, targetProject);
-        promoted = true;
-        // The installed mod folder is the player's package root, so the icon
-        // copies travel beside the renamed project.
-        placePackageFiles(staging, targetDir, placedFiles, placement, savedRoot);
-        if (!owned) writeInstallRecord(parent, record, installRoot, modName);
-      } catch (error) {
-        try {
-          removePlacement(placement);
-          if (promoted) renameSync(targetProject, stagedProject);
-          if (current) renameSync(previous, targetProject);
-        } catch (restoreError) {
-          preservePrevious = true;
-          throw new Error(
-            `Could not roll back the project installation. Check ${targetProject} and ${staging}: ${(restoreError as Error).message}`,
-            { cause: error },
-          );
-        }
-        throw error;
-      }
+      throw error;
     }
-    installed = true;
     return {
       report,
       targetDir,
-      files:
-        manifest.filter((entry) => !entry.directory).length + placedFiles.length,
+      files: manifest.filter(entry => !entry.directory).length + placedFiles.length,
     };
   } finally {
-    if (staging && !preservePrevious) {
+    if (!preservePrevious) {
       try {
-        checkTargetParent();
+        checkDestination();
         await rm(staging, { recursive: true, force: true });
       } catch (error) {
-        if (report)
-          report.warnings.push(
-            `Could not remove the temporary files at ${staging}: ${(error as Error).message}`,
-          );
-      }
-    }
-    if (!hasParent && !installed) {
-      try {
-        checkTargetParent();
-        await rmdir(targetDir);
-      } catch {
-        // Keep directories containing other files or replaced by another process.
+        report?.warnings.push(
+          `Could not remove the temporary files at ${staging}: ${(error as Error).message}`,
+        );
       }
     }
   }

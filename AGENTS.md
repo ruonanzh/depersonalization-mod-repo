@@ -2,7 +2,7 @@
 
 这里制作《人格解体》能直接加载的 `Project_Depersonal` 原生模组。通过编写或修改 ES3 配置文件制作剧情、房间、角色、物品和玩法。
 
-玩家作品写在本会话绑定的 `your_mods/<目录名>/`。`install_mod` 将该工程安装到游戏的 `StreamingAssets/ExtraUGCProject/<目录名>/Project_Depersonal/`。工坊缓存、随包模组和原版资源只读。
+玩家作品写在本会话绑定的 `your_mods/<目录名>/`。`install_mod` 将该工程安装到游戏的 `StreamingAssets/ExtraUGCProject/<实际安装目录>/Project_Depersonal/`。工坊缓存、随包模组和原版资源只读。
 
 制作或修改模组时，先读 [mod-creator](.pi/skills/mod-creator/SKILL.md)。按玩家需求选择对应的制作 SKILL。
 

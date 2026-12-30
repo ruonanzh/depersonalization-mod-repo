@@ -620,6 +620,7 @@ async function checkItemIconRegistrations(
   registry: Es3Object | undefined,
   report: Report,
   signal?: AbortSignal,
+  stagePackageFile?: (path: string) => void,
 ) {
   const packageRoot = dirname(root);
   // ResourceReferenceConfigure.MergeOldData uses the legacy lists only when ResourceMap is empty.
@@ -682,6 +683,7 @@ async function checkItemIconRegistrations(
       // _LoadResByExtra then reads <package root>/<Path> with no Ext appended, so
       // that copy has to travel with the package root during installation.
       if (rowNormalized && !report.packageFiles.includes(rowNormalized)) {
+        stagePackageFile?.(rowNormalized);
         report.packageFiles.push(rowNormalized);
       }
       const fallback = (await statIfPresent(join(packageRoot, ...rowNormalized.split("/"))))?.isFile() === true;
@@ -716,6 +718,7 @@ export async function validateProject(
   gameManagedDir?: string,
   missingPortraits?: Set<string>,
   gaps?: string[],
+  stagePackageFile?: (path: string) => void,
 ): Promise<Report> {
   const root = join(parent, PROJECT_NAME);
   const entryMap = new Map(entries.map((entry) => [entry.path, entry.directory]));
@@ -851,7 +854,7 @@ export async function validateProject(
     }
   }
 
-  if (!opaqueRegistry && itemIcons.length) await checkItemIconRegistrations(root, itemIcons, entryMap, registry, report, signal);
+  if (!opaqueRegistry && itemIcons.length) await checkItemIconRegistrations(root, itemIcons, entryMap, registry, report, signal, stagePackageFile);
   if (!modules.length) report.warnings.push("No playable module form was found in Config/GameModules.");
   let endingLocalization: Promise<EndingLocalization> | undefined;
   const loadEndings = () => endingLocalization ??= loadEndingLocalization(root, configDir,

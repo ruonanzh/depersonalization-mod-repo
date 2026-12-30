@@ -1,11 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { Type } from "typebox";
-import { readState, recordVerifiedGame } from "../lib/game-paths";
+import { recordVerifiedGame } from "../lib/game-paths";
 import {
   installProject,
   InvalidInstallTarget,
-  OccupiedInstallTarget,
 } from "../lib/native-install";
 import { InvalidInstallRecord } from "../lib/native-install-record";
 import {
@@ -15,7 +14,6 @@ import {
   projectParent,
   projectTree,
   reportText,
-  validateProject,
 } from "../lib/native-project";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
@@ -35,7 +33,7 @@ export default function (pi: ExtensionAPI) {
     name: "install_mod",
     label: "Install Mod",
     description:
-      "Validate and copy the bound Depersonalization project into the recorded game's ExtraUGCProject folder. Replaces the installed Project_Depersonal for the same mod and returns the installed mod folder.",
+      "Validate and install the bound project in the recorded game's ExtraUGCProject folder. Reuse the recorded folder for updates. Choose an unused name for new installs and return the actual path.",
     promptSnippet: "Install the bound native project into the recorded game",
     promptGuidelines: [
       "Use install_mod when the player asks to put this version in their game, update their installed copy, or try this version in game now.",
@@ -59,17 +57,9 @@ export default function (pi: ExtensionAPI) {
       }
       const parent = await boundProjectParent(ctx.cwd, input, entries);
       const modName = basename(parent);
-      if (/^[0-9]+$/.test(modName)) {
-        throw new Error(
-          `INVALID_MOD_DIR: Numeric mod folder names can collide with bundled game projects (${modName}). Select a named mod folder from its mod-development session.`,
-        );
-      }
-      const configured = readState(ctx.cwd).gameDir ? recordedGame(ctx.cwd) : undefined;
       try {
-        const manifest = await projectTree(parent, signal);
-        const report = await validateProject(parent, manifest, signal, configured?.ok ? configured.streamingAssets : undefined, configured?.ok ? configured.managedDir : undefined);
-        if (report.errors.length)
-          return failure("INVALID_PROJECT", reportText(report, PROJECT_NEXT));
+        // Reject links and invalid source paths before creating any game directories.
+        await projectTree(parent, signal);
       } catch (error) {
         if (error instanceof InvalidProject) {
           return failure(
@@ -81,7 +71,7 @@ export default function (pi: ExtensionAPI) {
         throw new Error(`PROJECT_READ_FAILED: ${(error as Error).message}`);
       }
 
-      const game = configured ?? recordedGame(ctx.cwd);
+      const game = recordedGame(ctx.cwd);
       if (!game.ok)
         return failure("GAME_DIRECTORY_NOT_FOUND", gameNotReady(game.reason));
 
@@ -127,15 +117,6 @@ export default function (pi: ExtensionAPI) {
             boundedText(
               `FAIL: TARGET_INVALID: ${error.message}`,
               "NEXT: Check the reported path and record the game using set_game_dir.",
-            ),
-          );
-        }
-        if (error instanceof OccupiedInstallTarget) {
-          return failure(
-            "TARGET_OCCUPIED",
-            boundedText(
-              `FAIL: TARGET_OCCUPIED: ${error.message}`,
-              "NEXT: Check the existing project's ownership and free the install location before retrying install_mod.",
             ),
           );
         }

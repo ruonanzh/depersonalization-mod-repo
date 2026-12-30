@@ -483,7 +483,10 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   if (!target || !Number.isSafeInteger(branchId) || (path && operations))
     throw new Error("INVALID_ROOM: Use valid keys and choose either a read path or edit operations.");
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
-  const entriesInProject = await roomProjectTree(parent, target.file, signal);
+  // Only a prop import can write outside Config. Removal checks references in other ES3 files.
+  const imports = operations?.some(op => op.op === "place_prop" && op.sourceRoomId !== undefined);
+  const config = operations?.some(op => op.op === "remove" || op.op === "place_npc");
+  const entriesInProject = await roomProjectTree(parent, target.file, signal, imports ? "project" : config ? "config" : "room");
   const root = join(parent, PROJECT_NAME, configDir);
   const location = target.file !== undefined
     ? await readProjectRoomFile(root, target.file)

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
@@ -208,6 +208,7 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
   const catalog = projectCatalog ?? previewCatalog(roots, read, types);
+  const resources = projectCatalog && dirname(roots.at(-1)!);
   const sprites = new Map<string, Sprite>(),
     jobs = [];
   for (const layers of layerGroups)
@@ -220,6 +221,9 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
       const type = l.sceneSprite.resourceType ?? 1021;
       const file = key && projectCatalog?.effective.get(type + ":" + key);
       if (file && (!file.toLowerCase().endsWith(".png") || !existsSync(file))) continue;
+      // Check the selected project texture here instead of walking the entire asset library.
+      if (file && resources && file.startsWith(resources + sep) &&
+          (!lstatSync(file).isFile() || !realpathSync(file).startsWith(realpathSync(resources) + sep))) continue;
       const registered = file ? { image: file, source: file } : !projectCatalog && key && catalog.find(l.root, { ReferenceType: type, Key: key });
       if (registered && registered.source.toLowerCase().endsWith(".png")) {
         const bytes = readFileSync(registered.image);

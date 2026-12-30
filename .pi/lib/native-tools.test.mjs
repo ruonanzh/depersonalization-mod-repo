@@ -205,6 +205,10 @@ test("room preview reports active lights per source and distinguishes a missing 
   const result = await run();
   assert.match(result.content[0].text,/Active lights: room 0 global, 1 local\. Scene template 1 global, 0 local\./);
   assert.deepEqual(result.structuredContent.lightCounts,{room:{global:0,local:1},sceneTemplate:{global:1,local:0}});
+  const textures = join(resources, "Texture"), outside = join(f.cwd, "outside");
+  renameSync(textures, outside);
+  symlinkSync(outside, textures, process.platform === "win32" ? "junction" : "dir");
+  assert.equal((await run()).structuredContent.path, undefined);
 });
 
 test("preview and edit return text-room background bytes with the matching source", async t => {
@@ -254,9 +258,14 @@ test("preview and edit return text-room background bytes with the matching sourc
   const operations = [{ op: "set", path: title, value: "医院走廊" }];
   const untouched = readFileSync(join(module, "Room/Hall.txt"));
   const indexed = "Project_Depersonal/Assets/Resources/Config/" + file;
+  // An unrelated audio directory must not be visited for a room read, save or its preview.
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const voice = join(resources, "Voice");
+  mkdirSync(voice);
+  symlinkSync(module, join(voice, "unrelated"), linkType);
   const read = await editByFile({ file, path: title });
   assert.equal(read.structuredContent.value, "Hall");
-  for (const invalid of ["../" + file, "GameModules/M/Room/missing.txt", "", "GameModules/M/ModuleForm.txt"]) {
+  for (const invalid of ["../" + file, file.replace("ZOULANG", "zoulang"), "GameModules/M/Room/missing.txt", "", "GameModules/M/ModuleForm.txt"]) {
     await assert.rejects(editByFile({ ...params, file: invalid, operations }), /INVALID_ROOM_FILE/);
   }
   await assert.rejects(editByFile({ roomKey: "Hall" }), /INVALID_ROOM/);
@@ -265,7 +274,12 @@ test("preview and edit return text-room background bytes with the matching sourc
   assert.equal(saved.structuredContent.file, modDir + "/" + indexed);
   assert.equal(saved.structuredContent.path, modDir + "/.preview/rooms/医院/走廊-0.png");
   assert.equal((await editByFile({ file, path: title })).structuredContent.value, "医院走廊");
+  const alias = join(config, "GameModules/Alias");
+  symlinkSync(module, alias, linkType);
+  await assert.rejects(editByFile({ file: "GameModules/Alias/Room/Hall.txt", operations }), /Link or special file/);
   assert.deepEqual(readFileSync(join(module, "Room/Hall.txt")), untouched);
+  rmSync(alias);
+  rmSync(join(voice, "unrelated"));
   assert.deepEqual(edit.parameters.required, ["modDir"]);
   for (const field of ["file", "moduleKey", "roomKey"]) {
     assert.deepEqual(edit.parameters.properties[field], preview.parameters.properties[field]);
@@ -1273,7 +1287,8 @@ test("remove finds separate interactions by room coordinates across visible layo
     f.put(join(modules,"M/ModuleForm.txt"),JSON.stringify({Module:{value:{ModuleKey:"M"}}}));
     const tool = await loadTool("edit-mod-room");
     const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:mod}}]}};
-    const run = async (options, earlier=[]) => (await tool.execute("edit",{modDir:mod,moduleKey:"M",roomKey:"R",
+    symlinkSync(modules, join(mod, "Project_Depersonal/Assets/Resources/Voice"), process.platform === "win32" ? "junction" : "dir");
+    const run = async (options, earlier=[]) => (await tool.execute("edit",{modDir:mod,file:"GameModules/M/Room/R.txt",
       operations:[...earlier,{op:"remove",nodeRef:box._ES3Ref,...options}]},undefined,undefined,ctx)).structuredContent;
     const removeInteractionRefs = common.map(p=>p.ref);
     await assert.rejects(run({removeInteractionRefs:[off._ES3Ref]}),/INVALID_REMOVE_TARGET/);

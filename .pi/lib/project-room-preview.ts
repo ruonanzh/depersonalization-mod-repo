@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { runAssetWorker } from "./asset-worker";
 import type { RenderedRoomPreview } from "../../tools/project-room-preview";
 import type { PreviewEdits } from "../../tools/room-edit-outlines";
@@ -73,9 +73,26 @@ export function roomTarget(request: RoomTarget) {
   if (moduleKey && roomKey && isSafeSegment(moduleKey) && isSafeSegment(roomKey)) return { moduleKey, roomKey };
 }
 
-export async function roomProjectTree(parent: string, file?: string, signal?: AbortSignal) {
-  const files = await projectTree(parent, signal);
-  if (file && !files.some(e => !e.directory && e.path === configDir + "/" + file)) throw new Error(invalidFile);
+export async function roomProjectTree(
+  parent: string, file?: string, signal?: AbortSignal, scope: "room" | "preview" | "config" | "project" = "preview",
+) {
+  if (!file) return projectTree(parent, signal);
+  const path = configDir + "/" + file;
+  // readProjectRoomFile also reads the module key. Prune unrelated branches before lstat.
+  const form = posix.join(posix.dirname(path), "../ModuleForm.txt");
+  const needed = [path, form];
+  if (scope === "config") needed.push(configDir);
+  if (scope === "preview") {
+    needed.push(configDir + "/InternalConfigure.txt");
+    for (const table of ["SceneTemplate", "Charator", "PartnerData", "RoleModel"]) needed.push(configDir + "/Game/" + table);
+  }
+  // Optional dependencies may also be opened by a case-insensitive filesystem.
+  const paths = needed.map(p => p.toLowerCase());
+  const files = await projectTree(parent, signal, scope === "project" ? undefined : name => {
+    const key = name.toLowerCase();
+    return paths.some(p => p === key || p.startsWith(key + "/") || key.startsWith(p + "/"));
+  });
+  if (!files.some(e => !e.directory && e.path === path)) throw new Error(invalidFile);
   return files;
 }
 

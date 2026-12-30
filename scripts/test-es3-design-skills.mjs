@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import test from "node:test";
 
 const skills = new URL("../.pi/skills/", import.meta.url);
@@ -114,6 +115,30 @@ test("room skills start with mod-creator and delivery includes both page and fil
   const creator = read("mod-creator");
   assert.match(creator, /^description: .*先读本技能.*搜索或写入文件/m);
   assert.match(creator, /## 5\. 交付[\s\S]*相对链接[\s\S]*最终回复中链接成品小结和每个改动的 ES3 文件/);
+});
+
+test("room event examples remove just the requested condition or step from the saved list", async () => {
+  const examples = [...read("room-design").matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+  const other = { CustomWorldKey: "收到回信" };
+  const dialogue = { Dialogs: [{ text: "船到了。" }] };
+  for (const [field, original, expected] of [
+    ["TagChecks", [{ CustomWorldKey: "看过告示" }, other], [other]],
+    ["Opts", [dialogue, { taskList: [{ SubTaskDataNodeKey: "港口来信——离港" }] }, other], [dialogue, other]],
+  ]) {
+    const example = examples.find((code) => code.includes("tools.edit_mod_room") && code.includes(field));
+    assert.ok(example, field);
+    const calls = [];
+    const tools = {
+      async edit_mod_room(params) {
+        calls.push(structuredClone(params));
+        return { value: structuredClone(original) };
+      },
+    };
+    await runInNewContext("(async () => {\n" + example + "\n})()", { tools });
+    const [{ modDir, file, path }] = calls;
+    assert.equal(path.at(-1), field);
+    assert.deepEqual(calls.slice(1), [{ modDir, file, operations: [{ op: "set", path, value: expected }] }]);
+  }
 });
 
 test("room lighting follows the active template and compares previews", () => {

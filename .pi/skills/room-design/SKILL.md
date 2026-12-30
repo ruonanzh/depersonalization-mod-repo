@@ -1,11 +1,48 @@
 ---
 name: room-design
-description: 新建探索房间、更换场景、摆放可互动物件或修改房间灯光时使用。
+description: 修改探索房的事件、互动条件、对话或任务推进时使用。新建探索房间、更换场景、摆放可互动物件或修改房间灯光时也使用。
 ---
 
 # 布置探索房间
 
 先读 [mod-creator](../mod-creator/SKILL.md)，再查找或修改文件。本次任务已读过时，继续执行。修改后按其中的「交付」步骤提交成品小结和文件链接。
+
+## 修改事件
+
+剧情流程给出房间文件和事件位置时，直接用 `edit_mod_room` 读取目标字段。按消息中的实际路径和下标定位。`Design` 与 `Room` 同级。核对事件名称和目标内容。证据足够时停止查询。玩家明确要求查代码，或仍缺少影响改法的运行规则时，再按 `mod-creator` 核对游戏代码。
+
+在 `codemode` 中保留读出的列表。只改玩家指定的一项，保留其他项和顺序。下例使用示例房间和下标。写入前核对当前值。目标不符时重新定位。
+
+**删除一个条件。** 取消「看过告示」的要求，保留其他条件。
+
+`edit_mod_room`
+
+```js
+const room = { modDir: "your_mods/Harbor", file: "GameModules/Harbor/Room/Dock.txt" }
+const path = ["Design","value","children",0,"children",2,"components",1,"EventData","Tags","Tags",0,"Config","TagChecks"]
+const { value } = await tools.edit_mod_room({ ...room, path })
+if (value[0]?.CustomWorldKey === "看过告示") {
+  value.splice(0, 1)
+  console.log((await tools.edit_mod_room({ ...room, operations: [{ op: "set", path, value }] })).text)
+}
+```
+
+**删除一个步骤。** 取消这段对话后的任务推进，保留对白。若同一步还更新其他任务，只删 `taskList` 中的目标项。
+
+`edit_mod_room`
+
+```js
+const room = { modDir: "your_mods/Harbor", file: "GameModules/Harbor/Room/Dock.txt" }
+const path = ["Design","value","children",0,"children",4,"components",1,"EventData","Tags","Tags",1,"Config","Opts"]
+const { value } = await tools.edit_mod_room({ ...room, path })
+const tasks = value[1]?.taskList
+if (tasks?.length === 1 && tasks[0].SubTaskDataNodeKey === "港口来信——离港") {
+  value.splice(1, 1)
+  console.log((await tools.edit_mod_room({ ...room, operations: [{ op: "set", path, value }] })).text)
+}
+```
+
+写入后回读目标列表。核对其他条件、步骤和玩家指定保留的分支。
 
 **先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
 

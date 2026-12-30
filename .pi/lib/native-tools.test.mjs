@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { hotfixFixture } from "../../scripts/hotfix-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const repoConfig = JSON.parse(readFileSync(join(root, "mod-repo.json"), "utf8"));
@@ -66,6 +67,50 @@ async function call(file, f, args = {}) {
   const tool = await loadTool(file);
   return tool.execute("test", args, undefined, undefined, { cwd: f.cwd });
 }
+
+test("installed config hotfix merges records, modules and searches without changing the installation", async t => {
+  const f = fixture(t);
+  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir }));
+  const { root, statePath, configRoot } = hotfixFixture(t, f.assets);
+  const state = { launcherContract: 2, platform: "pc", appVersion: "4.0.2", branch: "release", buildId: 611, codeAssetBuildId: 0 };
+  const write = changes => f.put(statePath, JSON.stringify({ ...state, ...changes }));
+  f.put(join(configRoot, "Game/Charator/1.txt"), '{"Data":{"Key":"updated_head"}}');
+  f.put(join(configRoot, "Game/Charator/3.txt"), '{"Data":{"Key":"new_head"}}');
+  f.put(join(configRoot, "Game/New.txt"), '{"Data":{"Key":"standalone"}}');
+  f.put(join(configRoot, "GameModules/SAMPLE/ModuleForm.txt"), "{}");
+  f.put(join(configRoot, "GameModules/NEW/ModuleForm.txt"), "{}");
+  f.put(join(configRoot, "ExtraUGCProject/not-official/Project_Depersonal/Assets/Resources/Config/GameModules/LIE/ModuleForm.txt"), "{}");
+  const tool = await loadTool("inspect-game-data");
+  const read = (action, args = {}) => tool.execute("test", { action, ...args }, undefined, undefined, { cwd: f.cwd });
+  const key = { table: "Charator", id: "1" };
+  const record = async () => (await read("record", key)).content[0].text;
+  assert.match(await record(), /sample_head/);
+  write({});
+  assert.match(await record(), /updated_head/);
+  assert.match((await call("check-game-paths", f)).content[0].text, /config #611/);
+  assert.deepEqual((await read("ids", { table: key.table })).details.entries, ["1.txt", "2.txt", "3.txt"]);
+  assert.deepEqual((await read("resources", key)).details.entries, ["updated_head"]);
+  assert.match((await read("record", { table: "New.txt" })).content[0].text, /standalone/);
+  assert.match((await read("search", { query: "new_head" })).content[0].text, /Config: #611/);
+  assert.equal((await read("search", { query: "sample_head" })).details.shown, 0);
+  const samples = (await read("samples")).details.entries;
+  assert.equal(samples.length, 3);
+  assert.ok(samples.includes("GameModules/NEW/ModuleForm.txt"));
+  assert.ok(samples.some(path => path.startsWith("ExtraUGCProject/200/")));
+  for (const stale of [{ appVersion: "4.0.1" }, { platform: "ios" }, { buildId: 0 }, { launcherContract: 99 }]) {
+    write(stale);
+    assert.match(await record(), /sample_head/);
+  }
+  write({});
+  f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify({ ...state, buildId: 600 }));
+  assert.match(await record(), /sample_head/);
+  assert.match((await call("check-game-paths", f)).content[0].text, /WARN: Could not verify/);
+  f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify(state));
+  assert.match(await record(), /updated_head/);
+  f.put(statePath, "{");
+  assert.match(await record(), /sample_head/);
+  assert.deepEqual(JSON.parse(readFileSync(f.stateFile, "utf8")), { gameDir: f.gameDir });
+});
 
 test("registers every A1 tool and keeps the base path parameter names", async () => {
   const tools = await Promise.all(files.map(loadTool));
@@ -491,7 +536,7 @@ test("Workshop tracks subscription and confirmed install independently", async (
 test("data search describes table scope and nested field paths", async () => {
   const tool = await loadTool("inspect-game-data");
   const { table, id, limit, value } = tool.parameters.properties;
-  assert.equal(tool.description, "Search original tables under StreamingAssets/Game, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.");
+  assert.equal(tool.description, "Search installed game tables including applicable configuration hotfixes, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.");
   assert.ok(tool.promptGuidelines.includes("Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths. Check each path to identify its source. Files under ExtraUGCProject can belong to local mods."));
   assert.match(table.description, /Required for ids, record and any id/);
   assert.match(id.description, /Requires table/);
@@ -560,7 +605,7 @@ test("data search registers typed filters and rejects invalid combinations befor
   assert.equal(p.field.type, "string");
   assert.deepEqual(p.value.anyOf.map(item => item.type).sort(), ["boolean", "null", "number", "string"]);
   assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 5, 1]);
-  assert.match(tool.description, /original tables under StreamingAssets\/Game/);
+  assert.match(tool.description, /installed game tables including applicable configuration hotfixes/);
   assert.ok(tool.promptGuidelines.some(s => /action=search.*table and id.*table alone.*neither/.test(s)));
   const { cwd } = fixture(t, false);
   const run = args => tool.execute("test", { action: "search", ...args }, undefined, undefined, { cwd });

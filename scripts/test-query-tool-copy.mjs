@@ -14,7 +14,7 @@ for (const [name, selector, summary, guidance] of [
     /registry match alone/i,
     /music or sound.*animation.*Spine clips/,
   ]],
-  ["inspect_game_data", "action", /StreamingAssets\/Game/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
+  ["inspect_game_data", "action", /installed game tables including applicable configuration hotfixes/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
   ["inspect_game_api", "action", /without running game code/, []],
   ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, []],
 ]) {

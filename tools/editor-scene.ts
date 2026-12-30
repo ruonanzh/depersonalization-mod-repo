@@ -10,6 +10,7 @@ import {
 } from "./asset-previews.ts";
 import { findSceneTemplate, type TemplateHint } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
+import { officialLogicalPath } from "../.pi/lib/game-config-files.ts";
 import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
@@ -129,7 +130,8 @@ export async function editorScene({
     const dir = resolve(match.file, "../../..");
     if (!match.summaryOnly && realpathSync(match.file).startsWith(realpathSync(dir) + sep))
       sceneFile = match.file;
-    origin = dir === root ? "当前 Mod" : dir === assets ? "游戏本体" :
+    const owner = assets ? resolve(officialLogicalPath(match.file, assets), "../../..") : dir;
+    origin = owner === root ? "当前 Mod" : owner === assets ? "游戏本体" :
       dir.split(sep).includes("MDJX") ? "MDJX" : "DLC";
   }
   // Inspect dormant groups in a private worker copy. Never activate individual

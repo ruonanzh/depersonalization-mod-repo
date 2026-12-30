@@ -6,6 +6,7 @@ import {
 } from "../lib/game-paths";
 import { boundedText } from "../lib/tool-output";
 import { workshopItem } from "../lib/workshop";
+import { installedHotfix } from "../lib/game-hotfix.ts";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
@@ -37,7 +38,10 @@ export default function (pi: ExtensionAPI) {
         const build = manifestForGame(game.gameDir, appId)?.buildId;
         lines.push("PASS: gameDir " + game.path + (build ? " (Steam build " + build + ")" : ""));
         lines.push("StreamingAssets: " + game.streamingAssets);
-        lines.push("Managed: " + game.managedDir);
+        const { hotfix, uncertain } = installedHotfix(game.streamingAssets);
+        lines.push("Managed: " + (hotfix?.codeRoot ?? game.managedDir));
+        if (hotfix) lines.push(`Installed hotfix: ${hotfix.appVersion} ${hotfix.branch}, config #${hotfix.configBuildId}, code/assets #${hotfix.codeAssetBuildId}`);
+        if (uncertain) lines.push("WARN: Could not verify the installed hotfix. Check the game update and restart the game.");
         lines.push("modInstallDir: " + game.modInstallDir);
       } else if (game) {
         lines.push("FAIL: gameDir - " + game.reason);

@@ -1,6 +1,7 @@
 import { isGameType } from "./editor-types.ts";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { tableFiles } from "../../tools/shipped-configs.ts";
 import type { Write } from "./copy-room";
 import { editorResourceRoots, readAssetConfig, registeredFieldResource } from "./editor-assets";
 import { candidateIndex } from "./candidate-index.ts";
@@ -16,18 +17,11 @@ const binding = /^investigator\.(0|[1-9][0-9]{0,9})\.(name|portrait|model)$/;
 async function registeredModel(roots: string[], key: string) {
   for (const root of roots) {
     const table = join(root, "Game", "RoleModel");
-    let filenames: string[];
-    try {
-      filenames = (await readdir(table, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".txt"))
-        .map(entry => entry.name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      continue;
-    }
+    const files = tableFiles(table);
     const preferred = `${key}.txt`;
-    filenames.sort((left, right) => Number(right === preferred) - Number(left === preferred));
-    for (const filename of filenames) {
-      const data = await readAssetConfig(join(table, filename));
+    files.sort((left, right) => Number(basename(right) === preferred) - Number(basename(left) === preferred));
+    for (const file of files) {
+      const data = await readAssetConfig(file);
       if (object(object(data?.Data)?.value)?.ModelName === key) return true;
     }
   }

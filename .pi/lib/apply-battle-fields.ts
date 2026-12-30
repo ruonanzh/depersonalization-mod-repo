@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { officialFile } from "./game-config-files.ts";
 import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
@@ -114,7 +115,7 @@ export async function battleCharacter(project: string, paths: ReadonlySet<string
   const localProject = !roots.includes(config);
   if (localProject && (paths === undefined || paths.has(local))) roots.push(config);
   for (const root of roots) {
-    const document = await readCharacterRecord(join(root, record));
+    const document = await readCharacterRecord(officialFile(join(root, record)));
     if (document === undefined) continue;
     const data = object(object(document?.Data)?.value);
     if (!data) return undefined;

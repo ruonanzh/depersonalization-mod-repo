@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { cachePng, type Preview } from "../../tools/asset-previews.ts";
 import { fillGamePreviews, type SpriteGeometry } from "../../tools/game-sprites.ts";
 import { sceneSprite } from "../../tools/scene-sprite-references.ts";
@@ -91,8 +91,8 @@ export async function gameIdleSprite(assets: string, first: Record<string, unkno
 
 export async function prepareReference(assets: string, model: string, requested?: string) {
   const files = tableFiles(join(assets, "Game", "RoleModel"));
-  const exact = join(assets, "Game", "RoleModel", model + ".txt");
-  files.sort((a, b) => Number(b === exact) - Number(a === exact));
+  const exact = model + ".txt";
+  files.sort((a, b) => Number(basename(b) === exact) - Number(basename(a) === exact));
   for (const file of files) {
     const record = roleModelData(parseCompatibleEs3(readFileSync(file, "utf8"))?.Data);
     if (!record || record.ModelName !== model) continue;

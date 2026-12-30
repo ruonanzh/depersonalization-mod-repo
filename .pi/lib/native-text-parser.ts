@@ -11,7 +11,8 @@
 // (TextParserConfig.Instance merges that file over the asset). It compares the
 // resulting actions with OptLines by kind, order and fields. Commands whose
 // conversion this check does not implement stay unverified instead of guessed.
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { officialFile, officialFiles } from "./game-config-files.ts";
 import { join } from "node:path";
 import { itemEffectiveId } from "./item-id";
 import { object, parseEs3 } from "./room-design";
@@ -122,7 +123,7 @@ const parserKinds: Record<string, TextParserKind> = {
 export async function loadTextParserConfig(assets: string): Promise<TextParserConfigData | undefined> {
   let doc: Row | undefined;
   try {
-    doc = parseEs3(await readFile(join(assets, "Game", "MOD_TextParserSaveData.txt"), "utf8"));
+    doc = parseEs3(await readFile(officialFile(join(assets, "Game", "MOD_TextParserSaveData.txt")), "utf8"));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "";
     if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) return undefined;
@@ -766,19 +767,17 @@ class ItemNames {
     for (const directory of directories) {
       let files: string[];
       try {
-        files = (await readdir(directory, { withFileTypes: true }))
-          .filter((entry) => entry.isFile() && /\.txt$/i.test(entry.name))
-          .map((entry) => entry.name);
+        files = officialFiles(directory).filter(file => /\.txt$/i.test(file));
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? "";
         if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
         continue;
       }
-      for (const name of files) {
+      for (const file of files) {
         signal?.throwIfAborted();
         let doc: Row | undefined;
         try {
-          doc = parseEs3(await readFile(join(directory, name), "utf8"));
+          doc = parseEs3(await readFile(file, "utf8"));
         } catch (error) {
           if (signal?.aborted) throw error;
           const code = (error as NodeJS.ErrnoException).code ?? "";

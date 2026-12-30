@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { searchText } from "./data-search.ts";
-import { tableNames, tableRecordPaths } from "./native-data";
+import { tableNames, tableRecordPaths, recordPath } from "./native-data";
+import { configSourceLine } from "./game-config-files.ts";
 import { boundedText, MAX_BYTES, MAX_LINES } from "./tool-output";
 
 type Search = Parameters<typeof searchText>[1] & {
@@ -31,6 +32,8 @@ export async function searchGameData(assets: string, params: Search, signal?: Ab
 
   const scope = table ? "table=" + table + (id ? ", id=" + id : "") : "all original game tables";
   const header = ["Scope: " + scope, query !== undefined ? "Query: " + query : "Field: " + field];
+  const config = configSourceLine(assets);
+  if (config) header.push(config);
   if (value !== undefined) header.push("Value: " + JSON.stringify(value));
   const rows: string[] = [];
   // Reserve space for status, notes and diagnostics. Only count complete excerpts.
@@ -47,20 +50,20 @@ export async function searchGameData(assets: string, params: Search, signal?: Ab
       + "\nNEXT: Verify the game installation and file access, then repeat the search.", false);
   }
   if (table && !tables.includes(table)) {
-    return response("WARN: table was not found under StreamingAssets/Game: " + table, false, "TABLE_NOT_FOUND");
+    return response("WARN: table was not found in installed game data: " + table + (config ? "\n" + config : ""), false, "TABLE_NOT_FOUND");
   }
   scan: for (const name of table ? [table] : tables) {
     let paths: string[];
     try {
-      paths = tableRecordPaths(assets, name);
+      if (id) {
+        const file = recordPath(assets, name, id);
+        paths = file ? [file] : [];
+      } else paths = tableRecordPaths(assets, name);
     } catch {
       unreadable.push(join(assets, "Game", name));
       continue;
     }
-    if (id) {
-      paths = paths.filter(file => basename(file, ".txt") === id || basename(file) === id);
-      if (!paths.length) return response("WARN: no record under StreamingAssets/Game for table=" + name + " id=" + id, false, "GAME_DATA_NOT_FOUND");
-    }
+    if (id && !paths.length) return response("WARN: no record in installed game data for table=" + name + " id=" + id + (config ? "\n" + config : ""), false, "GAME_DATA_NOT_FOUND");
     for (const file of paths) {
       signal?.throwIfAborted();
       let text: string;

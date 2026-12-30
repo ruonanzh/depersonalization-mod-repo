@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { assetKeywords, assetResults, AssetRank, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { rankedImages } from "./find-image.ts";
-import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
+import { configSource, shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
 export async function findMagic(assets: string, terms: string[], table?: Map<string, string>) {
   const keywords = assetKeywords(terms, table);
@@ -13,7 +13,7 @@ export async function findMagic(assets: string, terms: string[], table?: Map<str
     costs: unknown[], costRound?: number, targets: unknown[] }[] = [];
   for (const root of shippedConfigs(assets)) {
     for (const file of tableFiles(join(root, "Game", "Magic"))) {
-      const source = relative(assets, file);
+      const source = configSource(assets, file);
       let row;
       try {
         const data = parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: Record<string, any> } | undefined;

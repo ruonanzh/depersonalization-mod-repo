@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { configSource } from "./shipped-configs.ts";
 import { roomReferenceErrors } from "../.pi/lib/room-design.ts";
 import { es3Document } from "../.pi/lib/es3-document.ts";
 import { newGameType } from "../.pi/lib/editor-types.ts";
@@ -234,7 +234,7 @@ export function buildRoomCopy(assets: string, roomId: string, moduleKey: string,
   return {
     roomText,
     roomTag,
-    source: relative(assets, choice.file),
+    source: configSource(assets, choice.file),
     branch: choice.branch,
     spawn: { source: point ? (point.born ? "spawn" : "door") : "origin", position: point?.position ?? zero },
     template,

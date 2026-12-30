@@ -1,5 +1,6 @@
 import { unchecked, type PartialFindings } from "./unchecked-finding";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { officialDirectoryExists, officialFile, officialFiles, officialNames } from "./game-config-files.ts";
 import { basename, dirname, join } from "node:path";
 import type { EndingLocalization } from "./ending-localization";
 import { object, parseEs3 } from "./room-design";
@@ -502,9 +503,9 @@ export class TableChecks {
     const scan = async (dir: string) => {
       const files = new Map<string, string>();
       try {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
+        for (const file of officialFiles(dir)) {
           signal?.throwIfAborted();
-          if (entry.isFile() && /\.txt$/i.test(entry.name)) files.set(entry.name.replace(/\.txt$/i, ""), entry.name);
+          if (/\.txt$/i.test(file)) files.set(basename(file).slice(0, -4), file);
         }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? "";
@@ -516,9 +517,8 @@ export class TableChecks {
       }
       for (const id of pending.keys()) {
         if (decided(id)) continue;
-        const name = files.get(String(id));
-        if (!name) continue;
-        const file = join(dir, name);
+        const file = files.get(String(id));
+        if (!file) continue;
         let readable = false;
         try {
           const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
@@ -622,20 +622,17 @@ export class TableChecks {
     for (const root of assets && found.size < pending.size ? buildInConfigs(assets) : []) {
       if (found.size === pending.size) break;
       const dir = join(root, "Game", "MonsterBattleSkill");
-      let names: string[];
+      let files: string[];
       try {
-        names = (await readdir(dir, { withFileTypes: true }))
-          .filter((entry) => entry.isFile() && /\.txt$/i.test(entry.name))
-          .map((entry) => entry.name);
+        files = officialFiles(dir).filter(file => /\.txt$/i.test(file));
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? "";
         if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(code)) throw error;
         if (code !== "ENOENT" && code !== "ENOTDIR") incomplete = true;
         continue;
       }
-      for (const name of names) {
+      for (const file of files) {
         signal?.throwIfAborted();
-        const file = join(dir, name);
         let doc: Row | undefined;
         try {
           doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
@@ -708,11 +705,11 @@ export class TableChecks {
         const dir = join(root, "Game", table);
         try {
           // The serialized ID identifies the record. A file can have a different name.
-          const files = await readdir(dir, { withFileTypes: true });
-          for (const entry of files) {
+          const files = officialFiles(dir);
+          if (!files.length && root === assets && !officialDirectoryExists(dir)) incomplete = true;
+          for (const file of files) {
             signal?.throwIfAborted();
-            if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
-            const file = join(dir, entry.name);
+            if (!file.endsWith(".txt")) continue;
             const doc = parseEs3(await readFile(file, { encoding: "utf8", signal }));
             if (!doc) incomplete = true;
             const id = recordId(table, dataRecord(doc));
@@ -749,10 +746,10 @@ export class TableChecks {
     let complete = true;
     try {
       // Keep case-insensitive matching and never construct paths from an unchecked module key.
-      const folders = (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory());
+      const folders = officialNames(dir, "dir");
       const read = async (folder: string) => {
         signal?.throwIfAborted();
-        const file = join(dir, folder, "ModuleForm.txt");
+        const file = officialFile(join(dir, folder, "ModuleForm.txt"));
         let form: Row | undefined;
         try {
           form = parseEs3(await readFile(file, { encoding: "utf8", signal }));
@@ -766,14 +763,14 @@ export class TableChecks {
         }
         this.addModuleForm(forms, form, file, folder);
       };
-      for (const { name } of folders) {
+      for (const name of folders) {
         if (wanted.has(name.toLowerCase())) await read(name);
       }
       // Only a missing record needs the diagnostic search for a renamed folder.
       const missing = (source: ModuleForms, key: string) =>
         !source.folders.has(key) || source.folders.get(key)?.endings === "absent";
       if ([...wanted].some(key => missing(forms, key) && missing(this.localForms, key))) {
-        for (const { name } of folders) {
+        for (const name of folders) {
           if (!wanted.has(name.toLowerCase())) await read(name);
         }
       }

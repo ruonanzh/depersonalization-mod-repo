@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { officialNames } from "../.pi/lib/game-config-files.ts";
+import { join, resolve, sep } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
-import { buildInConfigs, tableFiles } from "./shipped-configs.ts";
+import { buildInConfigs, configSource, tableFiles } from "./shipped-configs.ts";
 
 export type StrategyReference = {
   key: string;
@@ -19,11 +20,9 @@ const setters = new Set([
 ]);
 
 function* moduleFiles(dir: string): Generator<string> {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const file = join(dir, entry.name);
-    if (entry.isDirectory()) yield* moduleFiles(file);
-    else if (entry.isFile() && entry.name.endsWith(".txt")) yield file;
+  yield* tableFiles(dir);
+  for (const folder of officialNames(dir, "dir")) {
+    yield* moduleFiles(join(dir, folder));
   }
 }
 
@@ -46,7 +45,7 @@ export function battleStrategyReferences(project: string, game: string | undefin
         if (!/AIStrategy|Buff_AICheck/.test(text)) continue;
         record = parseCompatibleEs3(text);
       } catch { continue; }
-      const file = relative(root, filename).split(sep).join("/");
+      const file = configSource(root, filename).split(sep).join("/");
       function emit(key: unknown, path: string, action: StrategyReference["action"], target: StrategyReference["target"]) {
         if (typeof key === "string" && wanted.has(key))
           refs.push({key, file, path, action, target, source: originals.has(root) ? "game" : "project"});

@@ -156,8 +156,8 @@ function nodeSnapshot(room: Data, path: Path): NodeSnapshot {
 async function characterRecord(roots: string[], id: number) {
   for (const root of roots) {
     const dir = join(root, "Game", "Charator");
-    const expected = join(dir, id + ".txt");
-    const files = tableFiles(dir).sort((a, b) => Number(b === expected) - Number(a === expected));
+    const expected = id + ".txt";
+    const files = tableFiles(dir).sort((a, b) => Number(basename(b) === expected) - Number(basename(a) === expected));
     for (const file of files) {
       const row = (parseCompatibleEs3(await readFile(file, "utf8"))?.Data as { value?: Data })?.value;
       if (row?.CharacterId === id) return row;

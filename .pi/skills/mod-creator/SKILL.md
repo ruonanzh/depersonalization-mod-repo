@@ -193,7 +193,7 @@ node tools/audit-module-endings.mjs "<模组目录>/Project_Depersonal/Assets/Re
 
 先明确哪条运行规则会改变写法。优先用 `inspect_game_api` 查相关类型或方法。已知方法时用 `decompile`。只有定点查询无法解答、确需跨文件搜索源码时，才用 `inspect_game_code`。证据足够时停止查询。
 
-热更新版的 API 查询默认覆盖 `HotfixBaseline/pc` 顶层游戏程序集。源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 默认查询 `Assembly-CSharp`。
+热更新版的 API 查询默认查本机有效的游戏程序集。没有代码热更新时查 `HotfixBaseline/pc`。用 `check_game_paths` 核对磁盘上的版本。游戏更新后尚未重启时，运行中的版本可能不同。源码缓存默认覆盖 `Project.Scripts.Runtime`、`Project.Data.Runtime` 和 `Assembly-CSharp`。旧版 Mono 默认查询 `Assembly-CSharp`。
 
 玩家限定程序集时，每次查询都使用指定的 `dll`。
 

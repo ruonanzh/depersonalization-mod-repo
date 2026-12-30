@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { officialFile } from "./game-config-files.ts";
 import { join } from "node:path";
 import { buildInConfigs } from "../../tools/shipped-configs.ts";
 import { object } from "./room-design.ts";
@@ -20,7 +21,7 @@ function read(file?: string) {
 
 function buffName(id: number, project: string, game?: string) {
   for (const root of [project, ...(game ? buildInConfigs(game) : [])]) {
-    const row = read(join(root, "Game", "Buff", id + ".txt"));
+    const row = read(officialFile(join(root, "Game", "Buff", id + ".txt")));
     if (row?.Id !== id) continue;
     const name = object(row.Name)?.InputText;
     if (typeof name === "string" && name.trim()) return "「" + name + "」（" + id + "）";

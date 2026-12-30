@@ -7,12 +7,13 @@ import { assetPath, recordPath, resourceKeys, samplePaths, tableNames, tableReco
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
 import { searchGameData } from "../lib/search-game-data";
+import { configSourceLine } from "../lib/game-config-files.ts";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_data",
     label: "Inspect Game Data",
-    description: "Search original tables under StreamingAssets/Game, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.",
+    description: "Search installed game tables including applicable configuration hotfixes, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.",
     promptSnippet: "Search original game data by text, field, or value with file paths and context. Read records and find resource keys and module sample paths.",
     promptGuidelines: [
       "Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths. Check each path to identify its source. Files under ExtraUGCProject can belong to local mods.",
@@ -80,6 +81,7 @@ export default function (pi: ExtensionAPI) {
       }
       const assets = game.streamingAssets;
       if (action === "search") return searchGameData(assets, params, _signal);
+      const config = action === "resources" && !table ? "" : configSourceLine(assets);
       const limit = params.limit ?? 50;
       const matching = (value: string): boolean => !query || value.toLowerCase().includes(query.toLowerCase());
       const list = (entries: string[], scope = assets, complete = true) => {
@@ -88,6 +90,7 @@ export default function (pi: ExtensionAPI) {
         const lines = [
           (complete ? "PASS: " : "PARTIAL: stopped at an unreadable string. ") + shown.length + " of " + matches.length + " " + action + " matches.",
           "Source: " + scope,
+          ...(config ? [config] : []),
           ...shown,
         ];
         if (shown.length < matches.length) lines.push("NOTE: narrow the list with query.");
@@ -101,7 +104,7 @@ export default function (pi: ExtensionAPI) {
         details: { ok: false, reason },
       });
       const miss = (reason: string, text: string) => ({
-        content: [{ type: "text" as const, text: boundedText("WARN: " + text) }],
+        content: [{ type: "text" as const, text: boundedText("WARN: " + text + (config ? "\n" + config : "")) }],
         details: { ok: false, reason },
       });
       if (action === "tables") return list(tableNames(assets), join(assets, "Game"));
@@ -109,13 +112,13 @@ export default function (pi: ExtensionAPI) {
       if (action === "ids") {
         const paths = tableRecordPaths(assets, table!);
         if (!paths.length && !tableNames(assets).includes(table!)) {
-          return miss("TABLE_NOT_FOUND", "table was not found under StreamingAssets/Game: " + table);
+          return miss("TABLE_NOT_FOUND", "table was not found in installed game data: " + table);
         }
         return list(paths.map((path) => basename(path)), join(assets, "Game", table!));
       }
       const file = table ? recordPath(assets, table, id) : join(assets, "InternalConfigure.txt");
       if (!file || !isFile(file)) {
-        if (table) return miss("GAME_DATA_NOT_FOUND", "no record under StreamingAssets/Game for table=" + table + (id ? " id=" + id : ""));
+        if (table) return miss("GAME_DATA_NOT_FOUND", "no record in installed game data for table=" + table + (id ? " id=" + id : ""));
         return failure("GAME_DATA_NOT_FOUND", "StreamingAssets/InternalConfigure.txt is missing.", "verify the game installation or specify a table and record to scan.");
       }
       if (action === "resources") {
@@ -123,7 +126,7 @@ export default function (pi: ExtensionAPI) {
         return list(keys, file, complete);
       }
       return {
-        content: [{ type: "text", text: boundedText("PASS: read original record.\nSource: " + file + "\n" + readFileSync(file, "utf8")) }],
+        content: [{ type: "text", text: boundedText("PASS: read original record.\nSource: " + file + "\n" + (config ? config + "\n" : "") + readFileSync(file, "utf8")) }],
         details: { ok: true, file, action },
       };
     },

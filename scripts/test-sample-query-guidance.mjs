@@ -29,7 +29,7 @@ test("creator keeps game-specific assembly coverage and player scope in the code
   const path = ".pi/skills/mod-creator/SKILL.md";
   const appendix = paragraphs(path).join("\n").split("## 补充：核对游戏代码")[1];
   assert.ok(appendix, "missing optional code inspection section");
-  assert.match(appendix, /热更新版.*API 查询.*`HotfixBaseline\/pc`.*顶层游戏程序集/s);
+  assert.match(appendix, /热更新版.*API 查询.*本机有效的游戏程序集.*没有代码热更新时查 `HotfixBaseline\/pc`.*`check_game_paths`/s);
   const cache = appendix.match(/源码缓存默认覆盖[^。]+/)?.[0];
   for (const name of ["Project.Scripts.Runtime", "Project.Data.Runtime", "Assembly-CSharp"])
     assert.ok(cache?.includes(name), name);

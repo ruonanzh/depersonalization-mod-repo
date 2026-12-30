@@ -36,7 +36,7 @@ export function readRoomProps(choice: RoomChoice, refs: string[]) {
       }
       collect(sprite.components);
       found.set(prop.ref, { ref: prop.ref, text: doc.encode({ sprite, ancestors }),
-        root: file === choice.sceneFile || choice.template ? dirname(dirname(dirname(file))) : choice.root,
+        root: file === choice.sceneFile ? choice.sceneRoot ?? dirname(dirname(dirname(file))) : choice.root,
         resourceRefs });
     }
   }

@@ -1,4 +1,6 @@
 import { dirname, join } from "node:path";
+import { officialFile } from "./game-config-files.ts";
+import { installedHotfix } from "./game-hotfix.ts";
 import { resourceRegistration, editorResourceRoots } from "./editor-assets";
 import { preparePngBytes } from "./mod-asset-image";
 import { previewDirectory } from "../../tools/asset-previews";
@@ -60,11 +62,11 @@ async function recordImage(
     return;
   const record = catalog.lookup(table, id);
   if (!record) return;
-  const bytes = await boundedFile(
-    assets,
-    join(assets, catalog.path(record.file)),
-    8 * 1024 * 1024,
-  );
+  const path = join(assets, catalog.path(record.file));
+  const file = officialFile(path);
+  const root = file === path ? assets : installedHotfix(assets, false).hotfix?.configRoot;
+  if (!root) return;
+  const bytes = await boundedFile(root, file, 8 * 1024 * 1024);
   if (!bytes) return;
   const data = parseCompatibleEs3(bytes.toString("utf8"));
   let row = object(object(data?.Data)?.value);

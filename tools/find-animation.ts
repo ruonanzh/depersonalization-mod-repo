@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { AssetRank, assetKeywords, assetResults } from "../.pi/lib/asset-search.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
-import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
+import { configSource, shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
 type Match = { rank: AssetRank, source: string, key: string, type: string, actions?: string[], path?: string,
   id?: string, model?: string, skin?: string, defaultAction?: string,
@@ -31,7 +31,7 @@ export async function findAnimation(assets: string, terms: string[], table?: Map
   const keywords = assetKeywords(terms, table);
   const records: Match[] = [], clips: Match[] = [];
   const unreadable: string[] = [];
-  const sourceOf = (file: string) => relative(assets, file).split(sep).join("/");
+  const sourceOf = (file: string) => configSource(assets, file).split(sep).join("/");
   for (const root of shippedConfigs(assets)) {
     const configs = new Map<string, { path: string, atlas?: string }>();
     const aliases = new Map<string, string[]>();

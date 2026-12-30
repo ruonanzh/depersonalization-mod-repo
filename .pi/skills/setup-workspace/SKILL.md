@@ -16,7 +16,7 @@ description: 《人格解体》的路径准备与环境诊断。定位游戏目�
 |---|---|---|---|
 | `gameDir` | 游戏目录（例如 Steam 库里的 `steamapps/common/Depersonalization`）| 玩家给的，或 `try_set_game_dir` 自动发现 | 检查游戏安装、查询原版资料 |
 | `workshopDir` | Steam 创意工坊内容目录（`steamapps/workshop/content/1477070`）| **由 `gameDir` 自动派生**，同一安装路径已有有效工坊目录时也可沿用（可以省略）| **只读参考**，用于核对 Steam 工坊内容 |
-| `managedDir` | 游戏的托管程序集目录，每次查询时按当前安装重新解析 | 核对 `gameDir` 时算出并记录 | 路径检查、查询原版 API |
+| `managedDir` | 安装包的托管程序集目录。查询时自动识别本机热更新，无需填写补丁路径 | 核对 `gameDir` 时算出并记录 | 路径检查、查询原版 API |
 | `modInstallDir` | 本地模组安装根目录 | 在查到的 `StreamingAssets` 下取 `ExtraUGCProject` | `install_mod` 安装当前模组 |
 
 用 `try_set_game_dir` 或 `set_game_dir` 记录游戏路径时，工具会算出并记录 `managedDir` 和 `modInstallDir`。有可用的 `workshopDir` 时也会记录。

@@ -1,5 +1,6 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { officialDirectoryExists, officialFiles } from "./game-config-files.ts";
+import { basename, join } from "node:path";
 import { shippedConfigs } from "../../tools/shipped-configs.ts";
 import { resourceRows } from "./editor-assets";
 import { candidateIndex } from "./candidate-index.ts";
@@ -64,10 +65,12 @@ export class NpcModelIndex {
       if (needModels) {
         try {
           const folder = join(root, "Game", "RoleModel");
-          for (const entry of await readdir(folder, { withFileTypes: true })) {
-            if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
-            const key = entry.name.slice(0, -4);
-            if (!this.names.has(key)) this.names.set(key, join(folder, entry.name));
+          const files = officialFiles(folder);
+          if (!files.length && root === assets && !officialDirectoryExists(folder)) this.incompleteModels = true;
+          for (const file of files) {
+            if (!file.endsWith(".txt")) continue;
+            const key = basename(file, ".txt");
+            if (!this.names.has(key)) this.names.set(key, file);
           }
         } catch (error) {
           if (root === assets || !absent(error)) this.incompleteModels = true;

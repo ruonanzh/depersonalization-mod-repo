@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { tableFiles } from "./shipped-configs.ts";
 import { join } from "node:path";
 import type { RoomNode } from "./room-layout.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
@@ -24,7 +25,7 @@ export function sceneSprite(
 export function templateSpriteNames(assets: string, ids: Set<string>) {
   const names = new Map<string, Set<string>>();
   const dir = join(assets, "Game", "SceneTemplate");
-  if (!ids.size || !existsSync(dir)) return names;
+  if (!ids.size) return names;
   function visit(node: RoomNode | undefined) {
     if (!node || typeof node !== "object") return;
     if (typeof node.name === "string" && Array.isArray(node.components)) {
@@ -39,9 +40,8 @@ export function templateSpriteNames(assets: string, ids: Set<string>) {
     if (Array.isArray(node.children)) node.children.forEach(visit);
   }
   const wanted = [...ids];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".txt")) continue;
-    const bytes = readFileSync(join(dir, entry.name));
+  for (const file of tableFiles(dir)) {
+    const bytes = readFileSync(file);
     if (!wanted.some(id => bytes.includes(id))) continue;
     const template = parseCompatibleEs3(bytes.toString("utf8"))?.SceneTemplate as { value?: RoomNode } | undefined;
     visit(template?.value);

@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createApiInspector } from "../../vendor/csharp-game-inspector/extensions/inspect-game-api.ts";
 import { createCodeInspector } from "../../vendor/csharp-game-inspector/extensions/inspect-game-code.ts";
 import { probeDll, invalidProbeFile } from "../../vendor/csharp-game-inspector/lib/probe.ts";
@@ -9,6 +9,7 @@ import { gameNotReady, recordedGame } from "./native-runtime";
 import { resolveDotnet, resolveRuntime } from "./dotnet";
 import { runAsync, serialize } from "./proc";
 import { managedAliases, selectAssemblies } from "./inspector-sources.ts";
+import { gameAssemblies } from "./game-assemblies.ts";
 
 type ApiParams = Parameters<ReturnType<typeof createApiInspector>>[0];
 type CodeParams = Parameters<ReturnType<typeof createCodeInspector>>[0];
@@ -29,11 +30,19 @@ export function queueInspection<T>(key: string, task: () => Promise<T>, signal?:
   });
 }
 
-function host(game: GamePaths, signal?: AbortSignal): ApiHost & DumpHost {
+function host(game: GamePaths, view: ReturnType<typeof gameAssemblies>, signal?: AbortSignal): ApiHost & DumpHost {
   const hotfix = game.codeSource === "hotfix";
-  const root = hotfix ? managedAliases(game.managedDir) : game.managedDir;
+  const root = hotfix ? managedAliases(view.codeRoot, view.aotRoots, view.codeAssetBuildId) : game.managedDir;
   const execute: RunAsync = (file, args, options) => {
     signal?.throwIfAborted();
+    // The body/dump probe already resolves siblings of each absolute DLL.
+    // It accepts one extra search directory via --managed, not --resolver-dirs.
+    const action = args[args.indexOf("--action") + 1];
+    const managed = args.indexOf("--managed");
+    if (hotfix && managed >= 0 && ["decompile", "il", "members", "dump"].includes(action)) {
+      args = [...args];
+      args[managed + 1] = join(root, "aot_meta");
+    }
     return runAsync(file, args, { ...options, signal });
   };
   return {
@@ -41,7 +50,7 @@ function host(game: GamePaths, signal?: AbortSignal): ApiHost & DumpHost {
     dotnetPath: cwd => resolveRuntime(cwd)?.path ?? "",
     groupLabels: [],
     missingTargetHint: "NEXT: Verify the DLL name and the installed game build.",
-    selectSources: (_, query, role) => selectAssemblies({ root, managedDir: game.managedDir, hotfix }, query, role),
+    selectSources: (_, query, role) => selectAssemblies({ root, managedDir: view.codeRoot, hotfix }, query, role),
     expandHome, gameName: () => "Depersonalization",
     requireManagedDir: () => ({ gameDir: game.gameDir, managedDir: root }),
     loadConfig: () => ({
@@ -78,10 +87,14 @@ async function inspect<T extends { content: { text: string }[] }>(
   if (!game.ok) return failure(action, "GAME_DIRECTORY_NOT_FOUND", gameNotReady(game.reason));
   if (game.codeSource === "unavailable") return failure(action, "DLL_NOT_FOUND",
     "FAIL: no managed assemblies in HotfixBaseline/pc or Managed.\nNEXT: verify the installed game files and check whether this build ships managed assemblies.");
+  const view = gameAssemblies(game.managedDir);
+  if (view.codeIncomplete) return failure(action, "DLL_NOT_FOUND",
+    "FAIL: The installed hotfix assembly set is incomplete.\nNEXT: Finish the game update and restart the game before inspecting its code.");
   try {
-    const result = await run(host(game, signal));
+    const result = await run(host(game, view, signal));
     const build = manifestForGame(game.gameDir, appIdFor(readModRepoConfig(cwd)))?.buildId;
-    const source = (build ? "\nBuild: " + build : "") + "\nSource: " + game.managedDir;
+    const code = view.codeAssetBuildId ? " (code #" + view.codeAssetBuildId + ")" : "";
+    const source = (build ? "\nBuild: " + build + code : "") + "\nSource: " + view.codeRoot;
     // Keep the upstream cursor valid even if a page has consumed its byte budget.
     const block = result.content[0];
     if (block && Buffer.byteLength(block.text + source) <= INSPECT_BYTES) block.text += source;

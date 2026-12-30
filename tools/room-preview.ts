@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
 import { roomLighting } from "./room-lighting.mjs";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
-import { roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
+import { officialFile } from "../.pi/lib/game-config-files.ts";
+import { configSource, roomConfigRoots, shippedConfigs } from "./shipped-configs.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import { roomLayers, compareSceneDepth, type InactiveNpc, type RoomChoice, type SceneLayer } from "./room-layout.ts";
 import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from "./room-edit-outlines.ts";
@@ -234,7 +235,7 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
 
 // Render the shipped template on its background's native grid, without editor labels or badges.
 export async function sceneStyle(assets: string, scene: string) {
-  const file = join(assets, "Game", "SceneTemplate", scene + ".txt");
+  const file = officialFile(join(assets, "Game", "SceneTemplate", scene + ".txt"));
   const { layers } = roomLayers(assets, {
     root: assets, file, template: true, branch: 0, name: scene, roomId: scene, exact: true, matches: 1,
   });
@@ -321,8 +322,8 @@ export async function buildRoomPreviews(
       roomId: choice.roomId,
       name: choice.name,
       branch: choice.branch,
-      source: relative(assets, choice.file),
-      template: choice.sceneFile && relative(assets, choice.sceneFile),
+      source: configSource(assets, choice.file),
+      template: choice.sceneFile && configSource(assets, choice.sceneFile),
       rendered: p?.rendered ?? 0,
       lightCounts: layout.lighting?.lightCounts,
       matchedObjects: p?.hits ?? [],

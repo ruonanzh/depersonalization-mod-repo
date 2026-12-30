@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { configSource } from "./shipped-configs.ts";
 import { createHash } from "node:crypto";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
@@ -14,6 +14,7 @@ export type RoomChoice = {
   branch: number;
   scene?: string;
   sceneFile?: string;
+  sceneRoot?: string;
   exact: boolean;
   matches: number;
 };
@@ -156,7 +157,7 @@ export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[
 }
 
 export function roomIdentity(assets: string, file: string, branch: number) {
-  const key = relative(assets, file).replaceAll("\\", "/") + "#" + branch;
+  const key = configSource(assets, file).replaceAll("\\", "/") + "#" + branch;
   return createHash("sha256").update(key).digest("hex").slice(0, 24);
 }
 
@@ -229,7 +230,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
     missing: string[] = [];
   function collect(file: string, template: boolean) {
     const data: Record<string, any> | undefined = (file===choice.file ? records?.record : records?.shared) || parseCompatibleEs3(readFileSync(file, "utf8"));
-    const source = relative(assets, file);
+    const source = configSource(assets, file);
     // ActiveBranch selects one referenced Transform and leaves the Common subtree active.
     function walk(n: RoomNode | undefined, path: string[], ancestors: RoomAncestors, activeBranch: ReturnType<typeof designBranches>, inactiveParent?: string, editRefs?: string[], trail=path[0]) {
       if (!n) return;

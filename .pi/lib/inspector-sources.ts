@@ -11,26 +11,34 @@ function files(dir: string, pattern: RegExp) {
 
 // Separate from the replaceable source dump. A changed file set must not leave
 // stale aliases visible to wildcards or dependency resolution.
-export function managedAliases(managedDir: string): string {
-  const deps = join(managedDir, "aot_meta");
+export function managedAliases(managedDir: string, aotRoots = [join(managedDir, "aot_meta")], codeBuild = 0): string {
   const names = files(managedDir, /\.dll\.bytes$/i);
   if (!names.length) return managedDir;
-  if (existsSync(deps)) names.push(...files(deps, /\.dll\.bytes$/i).map(n => join("aot_meta", n)));
-  const key = createHash("sha256").update(JSON.stringify([resolve(managedDir), names])).digest("hex");
+  const entries = names.map(name => ({ name, source: join(managedDir, name) }));
+  const dependencies = new Set<string>();
+  for (const dir of aotRoots) {
+    if (!existsSync(dir)) continue;
+    for (const name of files(dir, /\.dll\.bytes$/i)) {
+      if (dependencies.has(name.toLowerCase())) continue;
+      dependencies.add(name.toLowerCase());
+      entries.push({ name: join("aot_meta", name), source: join(dir, name) });
+    }
+  }
+  // The dump manifest tracks DLL paths and content. Include the resolver inputs
+  // in the alias path so dependency changes also invalidate the source dump.
+  const paths = entries.map(entry => ({ ...entry, stat: statSync(entry.source, { bigint: true }) }));
+  const inputs = paths.map(({ source, stat: s }) => [resolve(source), s.ino, s.size, s.mtimeNs, s.ctimeNs].join("|"));
+  const key = createHash("sha256").update(JSON.stringify([codeBuild, inputs])).digest("hex");
   const root = join(decompileRoot(), ".dp-assemblies", key);
   mkdirSync(join(root, "aot_meta"), { recursive: true });
-  for (const name of names) {
-    const source = join(managedDir, name);
+  for (const { name, source, stat } of paths) {
     const alias = join(root, name.replace(/\.bytes$/i, ""));
-    const original = statSync(source);
-    const cached = statSync(alias, { throwIfNoEntry: false });
-    // Game updates can preserve the original timestamp even when replacing a DLL.
-    if (cached && cached.size === original.size && original.ctimeMs < cached.ctimeMs &&
-        Math.abs(original.mtimeMs - cached.mtimeMs) < 0.01) continue;
+    const cached = statSync(alias, { bigint: true, throwIfNoEntry: false });
+    if (cached?.size === stat.size && cached.mtimeMs === stat.mtimeMs) continue;
     const temp = alias + "." + randomUUID();
     try {
       copyFileSync(source, temp);
-      utimesSync(temp, original.atimeMs / 1000, original.mtimeMs / 1000);
+      utimesSync(temp, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9);
       renameSync(temp, alias);
     } finally {
       rmSync(temp, { force: true });
@@ -59,7 +67,8 @@ export function selectAssemblies(view: View, query: { dll?: string; targetDll?: 
     const pattern = stem.replace(/[.+^$()|[\]{}\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
     const matcher = new RegExp("^" + pattern + "\\.dll$", "i");
     const hits = absolute && resolve(dirname(part)) !== resolve(managedDir) ? [] :
-      available.filter(name => matcher.test(name) && (part !== "*" || !framework.test(name)));
+      available.filter(name => matcher.test(name) && (part !== "*" ||
+        (!framework.test(name) && !(hotfix && /^Project\.ModPatcher\.Runtime\.dll$/i.test(name)))));
     for (const hit of hits) names.add(hit);
     if (!hits.length) notes.push("Missing assembly: " + part);
   }

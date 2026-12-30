@@ -5,6 +5,7 @@ import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
 import type { RoomComponent, RoomNode } from "./room-layout.ts";
 import { readResourceContainer, sceneResourcePaths, sceneSprite, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
+import { officialFile } from "../.pi/lib/game-config-files.ts";
 import { tableFiles } from "./shipped-configs.ts";
 
 export const prefabSprite = Symbol("prefab sprite");
@@ -182,7 +183,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
     if (!tree && Number.isInteger(npc.RoleConfigId) && npc.RoleConfigId !== 0) {
       for (const root of roots.toReversed()) {
-        const file = join(root, "Game", npc.IsPartner ? "PartnerData" : "Charator", npc.RoleConfigId + ".txt");
+        const file = officialFile(join(root, "Game", npc.IsPartner ? "PartnerData" : "Charator", npc.RoleConfigId + ".txt"));
         if (!existsSync(file)) continue;
         const char = game<Record<string, unknown>>(file);
         const fallback = char && modelKey(char);

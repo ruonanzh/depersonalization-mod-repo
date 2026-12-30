@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { basename, relative } from "node:path";
+import { basename } from "node:path";
 import { roomFiles } from "./room-search-index.ts";
-import { shippedConfigs } from "./shipped-configs.ts";
+import { configSource, shippedConfigs } from "./shipped-configs.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
@@ -31,13 +31,13 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
   const groups: { name: string, root: string, branches: (string | undefined)[], layers: Layer[], whole: boolean }[] = [];
   function emit(file: string, row: Record<string, unknown>) {
     count++;
-    if (rows.length < 100) rows.push({ file: relative(assets, file), ...row });
+    if (rows.length < 100) rows.push({ file: configSource(assets, file), ...row });
   }
 
   function inspect(file: string, template: boolean, root: string) {
     let data: Record<string, any> | undefined;
     try { data = parseCompatibleEs3(readFileSync(file, "utf8")); } catch { /* Report unreadable originals below. */ }
-    if (!data) { skipped.push(relative(assets, file)); return; }
+    if (!data) { skipped.push(configSource(assets, file)); return; }
     const config = template ? data.Data?.value : data.Room?.value;
     if (!template && !config?.__type?.startsWith("ExploreRoomConfig,")) return;
     const name = template ? config?.TemplateName : config.RoomKey;
@@ -68,7 +68,7 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
       const spriteKey = typedKey || (scene.spriteRef && node.name);
       if (active && spriteKey && renderer?.enabled !== false && !renderer?.forceRenderingOff) {
         const background = [node.name, spriteKey].some(s => /(?:^|[_\s-])(?:bg|background)(?:$|[_\s-])|背景/i.test(s));
-        layers.push({ root, file: relative(assets, file), object: node.name, path: location, spriteKey, scene,
+        layers.push({ root, file: configSource(assets, file), object: node.name, path: location, spriteKey, scene,
           matchedBy: typedKey ? "spriteKey" : "objectName", role: background ? "background" : "object" });
       }
       if (matches(node.name, sprite?.Key, event?.Key, event?.NodeName?.InputText)) {
@@ -87,7 +87,7 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
     for (const branch of artBranches) {
       const id = roomIdentity(assets, file, branch.BranchId);
       if (roomId && roomId !== id) continue;
-      if (roomId) roomRecords[relative(assets, file)] = data;
+      if (roomId) roomRecords[configSource(assets, file)] = data;
       choices.push({ roomId: id, file, root, name: label || name, template, branch: branch.BranchId,
         scene: branchScene(branchConfig, branch.BranchId), exact: whole, matches: count - before });
     }
@@ -101,7 +101,8 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
     for (const s of sources) if (s.template && (s.root === direct.root || s.root === assets)) inspect(s.file, true, s.root);
   }
   for (const choice of choices) {
-    choice.sceneFile = templateFiles.get(choice.root + ":" + choice.scene) ?? templateFiles.get(assets + ":" + choice.scene);
+    choice.sceneRoot = templateFiles.has(choice.root + ":" + choice.scene) ? choice.root : assets;
+    choice.sceneFile = templateFiles.get(choice.sceneRoot + ":" + choice.scene);
   }
   const selectedChoices = roomId ? choices :
     choices.filter(c => c.matches || matchedFiles.has(c.sceneFile ?? "")).sort((a, b) =>
@@ -123,7 +124,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
     for (const file of [indexed.file, ...(indexed.sceneFile ? [indexed.sceneFile] : [])]) {
       const data = parseCompatibleEs3(readFileSync(file, "utf8"));
       if (!data) throw new Error("INVALID_ROOM: The room or its scene template cannot be read.");
-      roomRecords[relative(assets, file)] = data;
+      roomRecords[configSource(assets, file)] = data;
     }
     return { source: assets, kind: "room", matches: 1, roomStructure: roomStructure(roomRecords, indexed.branch, detailObjects(result), true),
       roomRecords, ...result, unreadable: [] };
@@ -133,7 +134,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
   if (roomId) {
     const choice = selectedChoices[0];
     if (choice.sceneFile) {
-      const source = relative(assets, choice.sceneFile);
+      const source = configSource(assets, choice.sceneFile);
       const data = parseCompatibleEs3(readFileSync(choice.sceneFile, "utf8"));
       if (data) roomRecords[source] = data;
       else skipped.push(source);
@@ -155,7 +156,7 @@ export async function findRoomContent(assets: string, terms: string[], roomId?: 
   }
   const catalog = selected.length && previewCatalog(roots, file => {
     try { return parseCompatibleEs3(readFileSync(file, "utf8")); }
-    catch { skipped.push(relative(assets, file)); }
+    catch { skipped.push(configSource(assets, file)); }
   }, [...new Set(selected.map(c => c.layer.scene.resourceType ?? 1021))]);
   const candidates = selected.map(({room, layer}) => {
     const { root, ...object } = layer;

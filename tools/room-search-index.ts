@@ -1,27 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, readdirSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative } from "node:path";
+import { basename, join } from "node:path";
 import { parseCompatibleEs3, readEs3String } from "../.pi/lib/es3.ts";
 
 import { branchScene, roomIdentity, type RoomChoice } from "./room-layout.ts";
-import { shippedConfigs } from "./shipped-configs.ts";
+import { configSource, shippedConfigs, tableFiles } from "./shipped-configs.ts";
+import { officialBuild, officialFiles, officialNames } from "../.pi/lib/game-config-files.ts";
 import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
 export function roomFiles(roots: string[]) {
   const sources: {file: string, template: boolean, root: string}[] = [];
   for (const root of roots) {
     const modules = join(root, "GameModules");
-    for (const module of existsSync(modules) ? readdirSync(modules, { withFileTypes: true }) : []) {
-      if (!module.isDirectory()) continue;
-      const rooms = join(modules, module.name, "Room");
-      if (!existsSync(rooms)) continue;
-      for (const f of readdirSync(rooms)) if (/^.+\.txt$/.test(f)) sources.push({file: join(rooms, f), template: false, root});
+    for (const module of officialNames(modules, "dir")) {
+      for (const file of tableFiles(join(modules, module, "Room"))) sources.push({ file, template: false, root });
     }
     const templates = join(root, "Game", "SceneTemplate");
-    if (existsSync(templates)) for (const f of readdirSync(templates)) {
-      if (/^.+[._]txt$/.test(f)) sources.push({file: join(templates, f), template: true, root});
+    for (const file of officialFiles(templates)) {
+      if (/^.+[._]txt$/.test(basename(file))) sources.push({ file, template: true, root });
     }
   }
   return sources;
@@ -163,12 +161,12 @@ export function indexRecord(source: Source, data: Data): Entry | undefined {
 }
 
 export async function roomIndex(assets: string): Promise<Index> {
-  const files = roomFiles(shippedConfigs(assets)).sort((a, b) => a.file.localeCompare(b.file));
-  const hash = createHash("sha256").update("room-index-5:" + assets);
+  const files = roomFiles(shippedConfigs(assets)).sort((a, b) => configSource(assets, a.file).localeCompare(configSource(assets, b.file)));
+  const hash = createHash("sha256").update("room-index-6:" + assets + ":" + officialBuild(assets));
   const sizes = [];
   for (const file of files) {
     const info = await stat(file.file).catch(() => undefined);
-    hash.update(JSON.stringify([file.file, info?.size, info?.mtimeMs]));
+    hash.update(JSON.stringify([file.file, info?.size, info?.mtimeMs, info?.ctimeMs]));
     sizes.push(info?.size ?? 0);
   }
   const dir = join(tmpdir(), "depersonalization-room-index");
@@ -182,7 +180,7 @@ export async function roomIndex(assets: string): Promise<Index> {
   }
   const index: Index = { entries: [], unreadable: [], partialSources: [] };
   for (const [i, file] of files.entries()) {
-    const source = relative(assets, file.file);
+    const source = configSource(assets, file.file);
     try {
       let entry: Entry | undefined;
       if (sizes[i] > maxFullIndexBytes) {
@@ -238,6 +236,7 @@ function choices(assets: string, index: Index, terms: string[] = [], table?: Map
         branch: b.BranchId,
         scene: key,
         sceneFile: scene ? scene.file : undefined,
+        sceneRoot: scene ? scene.root : undefined,
         exact,
         matches: hits.length,
       };
@@ -267,8 +266,8 @@ export function rankRooms(assets: string, index: Index, terms: string[], table?:
     name: c.name,
     ...rank.result(),
     branch: c.branch,
-    source: relative(assets, c.file),
-    template: c.sceneFile && relative(assets, c.sceneFile),
+    source: configSource(assets, c.file),
+    template: c.sceneFile && configSource(assets, c.sceneFile),
     matchedObjects: hits.slice(0, 8),
     summaryOnly: !!summaryOnly,
   }));

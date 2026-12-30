@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
+import { officialFiles } from "../.pi/lib/game-config-files.ts";
 
 function readRecord(file: string, key: string): Record<string, any> | undefined {
   return recordValue(parseCompatibleEs3(readFileSync(file, "utf8")), key);
@@ -17,9 +18,8 @@ function records(directory: string) {
 }
 
 function recordFiles(directory: string, key: string) {
-  const files = records(directory).filter((f) => f.isFile() && /[._]txt$/i.test(f.name));
-  files.sort((a, b) => Number(b.name === key + ".txt") - Number(a.name === key + ".txt"));
-  return files.map(entry => join(directory, entry.name));
+  const files = officialFiles(directory).filter(file => /[._]txt$/i.test(file));
+  return files.sort((a, b) => Number(basename(b) === key + ".txt") - Number(basename(a) === key + ".txt"));
 }
 
 // The editor transliterates some filenames. Resolve the saved keys in the ES3 records.
@@ -52,8 +52,8 @@ export async function findSceneTemplate(roots: string[], key: string, hint?: Tem
     const hash = createHash("sha256");
     for (const path of files) {
       if (path === file) break;
-      const { size, mtimeMs } = statSync(path);
-      hash.update(JSON.stringify([path, size, mtimeMs]));
+      const { size, mtimeMs, ctimeMs } = statSync(path);
+      hash.update(JSON.stringify([path, size, mtimeMs, ctimeMs]));
     }
     return hash.digest("hex");
   }

@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runAssetWorker } from "../lib/asset-worker";
+import { configSourceLine } from "../lib/game-config-files.ts";
 import { readFileSync } from "node:fs";
 import { gameNotReady, recordedGame } from "../lib/native-runtime";
 import { boundedText } from "../lib/tool-output";
@@ -140,6 +141,8 @@ export default function (pi: ExtensionAPI) {
           ? "PARTIAL: Some source files could not be read."
           : prefix + `${result.matches ?? 0} matching records, ${result.previews?.length ?? 0} matching resources.`;
       }
+      const config = game?.ok && !result.snapshotBuild ? configSourceLine(game.streamingAssets) : "";
+      if (config) status += "\n" + config;
       if (result.snapshotBuild)
         status += modParent ? "\nNOTE: Bound mod and snapshot " + result.snapshotBuild + ". Installed files and DLC availability are unverified."
           : "\nNOTE: Snapshot " + result.snapshotBuild + " only. Installed files and DLC availability are unverified.";

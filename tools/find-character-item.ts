@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { officialFile, officialNames } from "../.pi/lib/game-config-files.ts";
+import { join } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { defaultHead, modelKey } from "../.pi/lib/role-model.ts";
 import { previewCatalog } from "./asset-previews.ts";
-import { shippedConfigs, tableFiles } from "./shipped-configs.ts";
+import { configSource, shippedConfigs, tableFiles } from "./shipped-configs.ts";
 import { collectSources } from "./module-audit-sources.ts";
 import { AssetRank, assetKeywords, assetResultLimit, filterRankedAssets, rankAssetMatch } from "../.pi/lib/asset-search.ts";
 
@@ -14,7 +15,7 @@ export async function findCharacterItem(
 ) {
   const character = kind === "character";
   const roots = shippedConfigs(assets);
-  const fromAssets = file => relative(assets, file);
+  const fromAssets = file => configSource(assets, file);
   const unreadable: string[] = [];
   function read(file: string): Record<string, any> | undefined {
     let result;
@@ -93,12 +94,10 @@ export async function findCharacterItem(
   }
   if (character || itemCandidates.size) for (const root of roots) {
     const modules = join(root, "GameModules");
-    if (!existsSync(modules)) continue;
-    for (const dir of readdirSync(modules, { withFileTypes: true })) {
-      if (!dir.isDirectory()) continue;
-      const module = join(modules, dir.name);
+    for (const dir of officialNames(modules, "dir")) {
+      const module = join(modules, dir);
       const files = tableFiles(join(module, "Room"));
-      const form = join(module, "ModuleForm.txt");
+      const form = officialFile(join(module, "ModuleForm.txt"));
       if (!character && existsSync(form)) files.push(form);
       for (const file of files) {
         const data = read(file);

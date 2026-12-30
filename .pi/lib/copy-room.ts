@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { toPinYin } from "./pinyin";
+import { officialLogicalPath } from "./game-config-files";
 import { es3Document } from "./es3-document";
 import { blankResourceRegistry, newGameType } from "./editor-types";
 import {
@@ -117,7 +118,7 @@ export async function dependencies(assets: string, config: string, draft: {root:
   if (draft.template) {
     const dest = join(config, "Game", "SceneTemplate", basename(draft.template));
     const local = await readExisting(dest);
-    if (local || !relative(assets, draft.template).startsWith("Game" + sep)) await include(draft.template, dest);
+    if (local || !relative(assets, officialLogicalPath(draft.template, assets)).startsWith("Game" + sep)) await include(draft.template, dest);
   }
   if (resolve(draft.root) === resolve(assets)) return [...writes.values()];
   const registration = await readExisting(join(draft.root, registryName));

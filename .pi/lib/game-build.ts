@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
+import { gameAssemblies, isBaseline } from "./game-assemblies.ts";
+export { isBaseline } from "./game-assemblies.ts";
 
 // Steam 27439983. Hotfix files can change independently of appmanifest.
 const runtime = "6590a4f06de4755749b2161dd2a1502238ed435ea1c2e8d3fb4c14ef4f9ee36a";
@@ -23,18 +25,19 @@ function matches(file: string, expected: string) {
   }
 }
 
-export function isBaseline(dir: string): boolean {
-  return basename(dir) === "pc" && basename(dirname(dir)) === "HotfixBaseline";
-}
-
-export function knownRuntime(dir: string): boolean {
-  return matches(join(dir, "Project.Scripts.Runtime.dll.bytes"), runtime);
+export function knownRuntime(dir: string, view = gameAssemblies(dir)): boolean {
+  return !view.codeIncomplete && matches(join(view.codeRoot, "Project.Scripts.Runtime.dll.bytes"), runtime);
 }
 
 export type ReaderBuild = "legacy" | "27439983" | "unverified";
 
 export function readerBuild(dir?: string): ReaderBuild {
+  // A physical patch folder without its baseline does not identify the AOT
+  // dependency set. Never apply the Mono schema to those assemblies.
+  if (dir && /(?:^|[\\/])HotfixUpdate[\\/]code[\\/]pc[\\/]?$/i.test(dir)) return "unverified";
   if (!dir || !isBaseline(dir)) return "legacy";
-  return knownRuntime(dir) && matches(join(dir, "Project.ES3.Generated.dll.bytes"), readers)
-    && matches(join(dir, "aot_meta", "Project.Plugins.dll.bytes"), plugins) ? "27439983" : "unverified";
+  const view = gameAssemblies(dir);
+  return knownRuntime(dir, view)
+    && matches(join(view.codeRoot, "Project.ES3.Generated.dll.bytes"), readers)
+    && matches(join(view.pluginRoot, "Project.Plugins.dll.bytes"), plugins) ? "27439983" : "unverified";
 }

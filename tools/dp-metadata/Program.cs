@@ -11,18 +11,18 @@ static class DpMetadata
 {
     static int Main(string[] args)
     {
-        if (args.Length != 1) return 2;
+        if (args.Length is < 1 or > 2) return 2;
         var path = Path.Combine(AppContext.BaseDirectory, "..", "api-probe", "ICSharpCode.Decompiler.dll");
         System.Reflection.Assembly.LoadFrom(path);
-        return Read(args[0]);
+        return Read(args[0], args.Length == 2 ? args[1] : Path.Combine(args[0], "aot_meta"));
     }
 
-    static int Read(string dir)
+    static int Read(string dir, string pluginDir)
     {
         var rows = new Dictionary<string,string>();
-        foreach (var file in new[] { "Project.Scripts.Runtime.dll.bytes", "Project.Data.Runtime.dll.bytes", "aot_meta/Project.Plugins.dll.bytes" })
+        foreach (var path in new[] { Path.Combine(dir, "Project.Scripts.Runtime.dll.bytes"),
+            Path.Combine(dir, "Project.Data.Runtime.dll.bytes"), Path.Combine(pluginDir, "Project.Plugins.dll.bytes") })
         {
-            var path = Path.Combine(dir, file);
             if (!File.Exists(path)) continue;
             using var pe = new PEFile(path);
             var resolver = new UniversalAssemblyResolver(path, false, pe.Metadata.DetectTargetFrameworkId());

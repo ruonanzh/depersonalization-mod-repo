@@ -1,5 +1,6 @@
-import { existsSync, lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { basename, join, relative } from "node:path";
+import { officialFiles, officialLogicalPath } from "../.pi/lib/game-config-files.ts";
 
 // Check each directory below StreamingAssets without following symlinks or junctions.
 function directory(path: string) {
@@ -40,9 +41,11 @@ export function roomConfigRoots(assets: string, project: string) {
   return [...buildInConfigs(assets), project];
 }
 
+// Keep IDs and reported config paths relative to the game, even when the bytes are on another drive.
+export function configSource(assets: string, file: string) {
+  return relative(assets, officialLogicalPath(file, assets));
+}
+
 export function tableFiles(directory: string) {
-  if (!existsSync(directory)) return [];
-  return readdirSync(directory, { withFileTypes: true })
-    .filter(entry => entry.isFile() && /^.+\.txt$/.test(entry.name))
-    .map(entry => join(directory, entry.name));
+  return officialFiles(directory).filter(file => /^.+\.txt$/.test(basename(file)));
 }

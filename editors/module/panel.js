@@ -4817,6 +4817,13 @@ function storyScope(graph, scope) {
   return ids;
 }
 
+function storyRefreshFocus(byId, selected, anchor, path) {
+  const origin = byId.get(anchor?.id);
+  const current = byId.get(selected?.id);
+  if (current) return { selected: current, anchor: origin, path };
+  if (origin) return { selected: origin, anchor: origin };
+}
+
 function storyTarget(n, path) {
   if (n.task) return { chain: n.chain, node: n.task.NodeKey };
   const row = n.e?.row;
@@ -5068,9 +5075,7 @@ function openStoryFlow() {
       if (!container.open) return;
       const next = storyGraph(raw, eventReferences());
       if (!container.open) return;
-      const old = selected?.id,
-        oldScope = scope?.id,
-        oldAnchor = anchor?.id;
+      const focus = storyRefreshFocus(next.byId, selected, anchor, active?.path);
       graph = next;
       data = raw;
       const start = makeScopes();
@@ -5106,15 +5111,17 @@ function openStoryFlow() {
         return;
       }
       $("#panelFooter").hidden = $("#empty").hidden = true;
-      if (entry(old) && (!oldScope || scopes.has(oldScope)) && (!oldAnchor || entry(oldAnchor))) {
-        selected = entry(old);
-        scope = scopes.get(oldScope);
-        anchor = entry(oldAnchor);
+      if (!focus) setScope(start);
+      else if (anchor && !focus.anchor) setScope(scopeOf(focus.selected), focus.selected);
+      else {
+        selected = focus.selected;
+        if (scope) scope = scopes.get(scope.id) ?? scopeOf(focus.anchor ?? selected);
+        anchor = focus.anchor;
         draw(false);
         if (!onScreen(selected)) center(selected);
-        inspect(active?.path);
+        inspect(focus.path);
         toast("已从保存的文件刷新流程。");
-      } else setScope(start);
+      }
     } catch (err) {
       console.error(err);
       if (graph) {

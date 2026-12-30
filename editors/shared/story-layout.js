@@ -18,6 +18,13 @@ function storyScope(graph, scope) {
   return ids;
 }
 
+function storyRefreshFocus(byId, selected, anchor, path) {
+  const origin = byId.get(anchor?.id);
+  const current = byId.get(selected?.id);
+  if (current) return { selected: current, anchor: origin, path };
+  if (origin) return { selected: origin, anchor: origin };
+}
+
 function storyTarget(n, path) {
   if (n.task) return { chain: n.chain, node: n.task.NodeKey };
   const row = n.e?.row;

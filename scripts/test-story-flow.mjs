@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 function api() {
   const source = readFileSync(new URL("../editors/shared/story-layout.js", import.meta.url), "utf8");
-  return vm.runInNewContext(source + "\n({storyLayout, storyScope, storyTarget, storyView})");
+  return vm.runInNewContext(source + "\n({storyLayout, storyScope, storyTarget, storyView, storyRefreshFocus})");
 }
 const task = {
   id: "t",
@@ -74,6 +74,28 @@ test("tracing keeps the selected endpoint, only showing its actual upstream path
     ["t", "use"],
   );
   assert.equal(view.edges.length, 1);
+});
+
+test("refresh keeps an existing step, or returns to the trace origin without the deleted step's field path", () => {
+  const { storyRefreshFocus } = api();
+  const stage = { ...task };
+  const step = { ...used };
+  const byId = new Map([
+    [stage.id, stage],
+    [step.id, step],
+  ]);
+  const refresh = () => storyRefreshFocus(byId, used, task, "Opts[1].Dialogs[2].Data");
+  assert.deepEqual({ ...refresh() }, { selected: step, anchor: stage, path: "Opts[1].Dialogs[2].Data" });
+  byId.delete(step.id);
+  const fallback = refresh();
+  assert.equal(fallback.selected, stage);
+  assert.equal(fallback.anchor, stage);
+  assert.equal(fallback.path, undefined);
+  byId.clear();
+  assert.equal(refresh(), undefined);
+  byId.set(step.id, step);
+  assert.equal(refresh()?.selected, step);
+  assert.equal(refresh().anchor, undefined);
 });
 
 test("task overview keeps each action that advances a stage, details expose the other steps", () => {

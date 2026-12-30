@@ -34,10 +34,3207 @@ __export(stdin_exports, {
   decodeSprite: () => decodeSprite,
   encodePng: () => encodePng,
   initTexture: () => initTexture,
+  load: () => load,
   readSerializedFile: () => readSerializedFile,
   readTexture2D: () => readTexture2D
 });
 module.exports = __toCommonJS(stdin_exports);
+
+// node_modules/lzma1/lib/lz-window.js
+var LzOutWindow = class {
+  buffer = null;
+  pos = 0;
+  streamPos = 0;
+  stream = null;
+  windowSize = 0;
+  // Private Go-style properties
+  w = null;
+  buf;
+  constructor(writer = null, windowSize = 4096) {
+    this.w = writer;
+    this.stream = writer;
+    this.windowSize = windowSize;
+    this.buf = new Uint8Array(windowSize);
+    this.buffer = this.buf;
+    this.pos = 0;
+    this.streamPos = 0;
+  }
+  /**
+   * Copy a block of data from a previous position (LZ77-style)
+   */
+  copyBlock(distance, length) {
+    if (!this.buffer)
+      return;
+    for (let i = 0; i < length; i++) {
+      let sourcePos = this.pos - distance - 1;
+      if (sourcePos < 0) {
+        sourcePos += this.windowSize;
+      }
+      const byte = this.buffer[sourcePos];
+      this.putByte(byte);
+    }
+  }
+  /**
+   * Put a single byte into the window
+   */
+  putByte(byte) {
+    if (!this.buffer)
+      return;
+    this.buffer[this.pos] = byte;
+    this.pos++;
+    this.streamPos++;
+    if (this.pos >= this.windowSize) {
+      this.flush();
+    }
+  }
+  /**
+   * Get a byte from a relative position
+   */
+  getByte(relativePos) {
+    if (!this.buffer)
+      return 0;
+    let pos = this.pos + relativePos;
+    if (pos < 0) {
+      pos += this.windowSize;
+    } else if (pos >= this.windowSize) {
+      pos -= this.windowSize;
+    }
+    return this.buffer[pos];
+  }
+  /**
+   * Flush buffered data to output writer
+   */
+  flush() {
+    if (this.w && this.buffer && this.pos > 0) {
+      this.w.writeBytes(this.buffer, 0, this.pos);
+      this.pos = 0;
+    }
+  }
+  /**
+   * Check if the window is empty
+   */
+  isEmpty() {
+    return this.streamPos === 0;
+  }
+  /**
+   * Reset the window
+   */
+  reset() {
+    this.pos = 0;
+    this.streamPos = 0;
+    if (this.buffer) {
+      this.buffer.fill(0);
+    }
+  }
+};
+
+// node_modules/lzma1/lib/range-decoder.js
+var RangeDecoder = class {
+  stream = null;
+  code = 0;
+  rrange = 0;
+  /**
+   * Set input stream for decoding
+   */
+  setStream(stream) {
+    this.stream = stream;
+  }
+  /**
+   * Initialize range decoder
+   */
+  init() {
+    this.code = 0;
+    this.rrange = -1;
+    for (let i = 0; i < 5; ++i) {
+      this.code = this.code << 8 | this.readFromStream();
+    }
+  }
+  /**
+   * Decode a single bit using probability model
+   */
+  decodeBit(probs, index) {
+    let newBound, prob = probs[index];
+    newBound = (this.rrange >>> 11) * prob;
+    if ((this.code ^ -2147483648) < (newBound ^ -2147483648)) {
+      this.rrange = newBound;
+      probs[index] = prob + (2048 - prob >>> 5);
+      if (!(this.rrange & -16777216)) {
+        this.code = this.code << 8 | this.readFromStream();
+        this.rrange <<= 8;
+      }
+      return 0;
+    } else {
+      this.rrange -= newBound;
+      this.code -= newBound;
+      probs[index] = prob - (prob >>> 5);
+      if (!(this.rrange & -16777216)) {
+        this.code = this.code << 8 | this.readFromStream();
+        this.rrange <<= 8;
+      }
+      return 1;
+    }
+  }
+  /**
+   * Decode direct bits (without probability model)
+   */
+  decodeDirectBits(numTotalBits) {
+    let result = 0;
+    for (let i = numTotalBits; i != 0; i -= 1) {
+      this.rrange >>>= 1;
+      let t2 = this.code - this.rrange >>> 31;
+      this.code -= this.rrange & t2 - 1;
+      result = result << 1 | 1 - t2;
+      if (!(this.rrange & -16777216)) {
+        this.code = this.code << 8 | this.readFromStream();
+        this.rrange <<= 8;
+      }
+    }
+    return result;
+  }
+  /**
+   * Get current code value (for compatibility)
+   */
+  get currentCode() {
+    return this.code;
+  }
+  /**
+   * Get current range value (for compatibility)
+   */
+  get currentRange() {
+    return this.rrange;
+  }
+  /**
+   * Read a single byte from the input stream
+   */
+  readFromStream() {
+    if (!this.stream) {
+      return 0;
+    }
+    return this.stream.readByte();
+  }
+};
+
+// node_modules/lzma1/lib/utils.js
+var INFINITY_PRICE = 268435455;
+var _MAX_UINT32 = 4294967295;
+var DICTIONARY_SIZE_THRESHOLD = 1073741823;
+var kTopValue = 1 << 24;
+var kNumBitModelTotalBits = 11;
+var kBitModelTotal = 1 << kNumBitModelTotalBits;
+var MATCH_DECODERS_SIZE = 192;
+var REP_DECODERS_SIZE = 12;
+var POS_DECODERS_SIZE = 114;
+var LITERAL_DECODER_SIZE = 768;
+var DEFAULT_WINDOW_SIZE = 4096;
+var CHOICE_ARRAY_SIZE = 2;
+var CRC32_TABLE = [
+  0,
+  1996959894,
+  3993919788,
+  2567524794,
+  124634137,
+  1886057615,
+  3915621685,
+  2657392035,
+  249268274,
+  2044508324,
+  3772115230,
+  2547177864,
+  162941995,
+  2125561021,
+  3887607047,
+  2428444049,
+  498536548,
+  1789927666,
+  4089016648,
+  2227061214,
+  450548861,
+  1843258603,
+  4107580753,
+  2211677639,
+  325883990,
+  1684777152,
+  4251122042,
+  2321926636,
+  335633487,
+  1661365465,
+  4195302755,
+  2366115317,
+  997073096,
+  1281953886,
+  3579855332,
+  2724688242,
+  1006888145,
+  1258607687,
+  3524101629,
+  2768942443,
+  901097722,
+  1119000684,
+  3686517206,
+  2898065728,
+  853044451,
+  1172266101,
+  3705015759,
+  2882616665,
+  651767980,
+  1373503546,
+  3369554304,
+  3218104598,
+  565507253,
+  1454621731,
+  3485111705,
+  3099436303,
+  671266974,
+  1594198024,
+  3322730930,
+  2970347812,
+  795835527,
+  1483230225,
+  3244367275,
+  3060149565,
+  1994146192,
+  31158534,
+  2563907772,
+  4023717930,
+  1907459465,
+  112637215,
+  2680153253,
+  3904427059,
+  2013776290,
+  251722036,
+  2517215374,
+  3775830040,
+  2137656763,
+  141376813,
+  2439277719,
+  3865271297,
+  1802195444,
+  476864866,
+  2238001368,
+  4066508878,
+  1812370925,
+  453092731,
+  2181625025,
+  4111451223,
+  1706088902,
+  314042704,
+  2344532202,
+  4240017532,
+  1658658271,
+  366619977,
+  2362670323,
+  4224994405,
+  1303535960,
+  984961486,
+  2747007092,
+  3569037538,
+  1256170817,
+  1037604311,
+  2765210733,
+  3554079995,
+  1131014506,
+  879679996,
+  2909243462,
+  3663771856,
+  1141124467,
+  855842277,
+  2852801631,
+  3708648649,
+  1342533948,
+  654459306,
+  3188396048,
+  3373015174,
+  1466479909,
+  544179635,
+  3110523913,
+  3462522015,
+  1591671054,
+  702138776,
+  2966460450,
+  3352799412,
+  1504918807,
+  783551873,
+  3082640443,
+  3233442989,
+  3988292384,
+  2596254646,
+  62317068,
+  1957810842,
+  3939845945,
+  2647816111,
+  81470997,
+  1943803523,
+  3814918930,
+  2489596804,
+  225274430,
+  2053790376,
+  3826175755,
+  2466906013,
+  167816743,
+  2097651377,
+  4027552580,
+  2265490386,
+  503444072,
+  1762050814,
+  4150417245,
+  2154129355,
+  426522225,
+  1852507879,
+  4275313526,
+  2312317920,
+  282753626,
+  1742555852,
+  4189708143,
+  2394877945,
+  397917763,
+  1622183637,
+  3604390888,
+  2714866558,
+  953729732,
+  1340076626,
+  3518719985,
+  2797360999,
+  1068828381,
+  1219638859,
+  3624741850,
+  2936675148,
+  906185462,
+  1090812512,
+  3747672003,
+  2825379669,
+  829329135,
+  1181335161,
+  3412177804,
+  3160834842,
+  628085408,
+  1382605366,
+  3423369109,
+  3138078467,
+  570562233,
+  1426400815,
+  3317316542,
+  2998733608,
+  733239954,
+  1555261956,
+  3268935591,
+  3050360625,
+  752459403,
+  1541320221,
+  2607071920,
+  3965973030,
+  1969922972,
+  40735498,
+  2617837225,
+  3943577151,
+  1913087877,
+  83908371,
+  2512341634,
+  3803740692,
+  2075208622,
+  213261112,
+  2463272603,
+  3855990285,
+  2094854071,
+  198958881,
+  2262029012,
+  4057260610,
+  1759359992,
+  534414190,
+  2176718541,
+  4139329115,
+  1873836001,
+  414664567,
+  2282248934,
+  4279200368,
+  1711684554,
+  285281116,
+  2405801727,
+  4167216745,
+  1634467795,
+  376229701,
+  2685067896,
+  3608007406,
+  1308918612,
+  956543938,
+  2808555105,
+  3495958263,
+  1231636301,
+  1047427035,
+  2932959818,
+  3654703836,
+  1088359270,
+  936918e3,
+  2847714899,
+  3736837829,
+  1202900863,
+  817233897,
+  3183342108,
+  3401237130,
+  1404277552,
+  615818150,
+  3134207493,
+  3453421203,
+  1423857449,
+  601450431,
+  3009837614,
+  3294710456,
+  1567103746,
+  711928724,
+  3020668471,
+  3272380065,
+  1510334235,
+  755167117
+];
+var PROB_PRICES = createProbPrices();
+var G_FAST_POS = createFastPos();
+function initArray(len, value = 0) {
+  const array = [];
+  array[len - 1] = void 0;
+  if (value !== 0) {
+    for (let i = 0; i < len; i++) {
+      array[i] = value;
+    }
+  }
+  return array;
+}
+function getBitPrice(probability, bit) {
+  return PROB_PRICES[((probability - bit ^ -bit) & 2047) >>> 2];
+}
+function initBitModels(probs) {
+  for (let i = probs.length - 1; i >= 0; --i) {
+    probs[i] = 1024;
+  }
+}
+function getLenToPosState(len) {
+  len -= 2;
+  if (len < 4) {
+    return len;
+  }
+  return 3;
+}
+var STATE_UPDATE_CHAR_TABLE = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5];
+function stateUpdateChar(index) {
+  if (index >= 0 && index < STATE_UPDATE_CHAR_TABLE.length) {
+    return STATE_UPDATE_CHAR_TABLE[index];
+  }
+  if (index < 4) {
+    return 0;
+  }
+  if (index < 10) {
+    return index - 3;
+  }
+  return index - 6;
+}
+function createBitTree(numBitLevels) {
+  return {
+    numBitLevels,
+    models: initArray(1 << numBitLevels)
+  };
+}
+function createProbPrices() {
+  const probPrices = [];
+  for (let i = 8; i >= 0; --i) {
+    let start = 1 << 9 - i - 1;
+    let end = 1 << 9 - i;
+    for (let j = start; j < end; ++j) {
+      probPrices[j] = (i << 6) + (end - j << 6 >>> 9 - i - 1);
+    }
+  }
+  return probPrices;
+}
+function createFastPos() {
+  const gFastPos = [0, 1];
+  let c = 2;
+  for (let slotFast = 2; slotFast < 22; ++slotFast) {
+    let k = 1 << (slotFast >> 1) - 1;
+    for (let j = 0; j < k; ++j, ++c) {
+      gFastPos[c] = slotFast;
+    }
+  }
+  return gFastPos;
+}
+
+// node_modules/lzma1/lib/decoder.js
+var Decoder = class {
+  rangeDecoder;
+  outWindow;
+  // Decoder state
+  state = 0;
+  rep0 = 0;
+  rep1 = 0;
+  rep2 = 0;
+  rep3 = 0;
+  prevByte = 0;
+  nowPos64 = 0n;
+  outSize = 0n;
+  // Decoder configuration
+  posStateMask = 0;
+  dictSizeCheck = 0;
+  // Probability models for different symbols
+  matchDecoders = [];
+  rep0LongDecoders = [];
+  repDecoders = [];
+  repG0Decoders = [];
+  repG1Decoders = [];
+  repG2Decoders = [];
+  posDecoders = [];
+  // Complex decoders
+  literalDecoder;
+  posSlotDecoders = [];
+  lenDecoder;
+  repLenDecoder;
+  posAlignDecoder;
+  // Alias for compatibility with LZMA class
+  get literalCoder() {
+    return this.literalDecoder;
+  }
+  constructor() {
+    this.rangeDecoder = new RangeDecoder();
+    this.outWindow = new LzOutWindow(null, DEFAULT_WINDOW_SIZE);
+    this.matchDecoders = initArray(MATCH_DECODERS_SIZE);
+    this.rep0LongDecoders = initArray(MATCH_DECODERS_SIZE);
+    this.repDecoders = initArray(REP_DECODERS_SIZE);
+    this.repG0Decoders = initArray(REP_DECODERS_SIZE);
+    this.repG1Decoders = initArray(REP_DECODERS_SIZE);
+    this.repG2Decoders = initArray(REP_DECODERS_SIZE);
+    this.posDecoders = initArray(POS_DECODERS_SIZE);
+    this.literalDecoder = {
+      coders: [],
+      numPrevBits: 0,
+      numPosBits: 0,
+      posMask: 0,
+      init: () => this.initLiteralDecoder()
+    };
+    for (let i = 0; i < 4; i++) {
+      this.posSlotDecoders[i] = createBitTree(6);
+    }
+    this.lenDecoder = this.createLenDecoder();
+    this.repLenDecoder = this.createLenDecoder();
+    this.posAlignDecoder = createBitTree(4);
+  }
+  /**
+   * Read LZMA header, configure decoder, and prepare for decompression.
+   */
+  initDecompression(input, output) {
+    const properties = [];
+    for (let i = 0; i < 5; ++i) {
+      const r2 = input.readByte();
+      if (r2 === -1) {
+        throw new Error("truncated input");
+      }
+      properties[i] = r2 << 24 >> 24;
+    }
+    if (!this.setDecoderProperties(properties)) {
+      throw new Error("corrupted input");
+    }
+    let outSize;
+    {
+      let value = 0n;
+      for (let i = 0; i < 8; i++) {
+        const r2 = input.readByte();
+        if (r2 === -1) {
+          throw new Error("truncated input");
+        }
+        value += BigInt(r2 & 255) << BigInt(i * 8);
+      }
+      if (value === 0xffffffffffffffffn) {
+        outSize = -1n;
+      } else if (value > BigInt(_MAX_UINT32)) {
+        outSize = -1n;
+      } else {
+        outSize = value;
+      }
+    }
+    this.rangeDecoder.setStream(input);
+    this.flush();
+    this.outWindow.stream = null;
+    this.outWindow.stream = output;
+    this.init();
+    this.state = 0;
+    this.rep0 = 0;
+    this.rep1 = 0;
+    this.rep2 = 0;
+    this.rep3 = 0;
+    this.outSize = outSize;
+    this.nowPos64 = 0n;
+    this.prevByte = 0;
+  }
+  /**
+   * Full decompression: read header, decode all chunks, flush and cleanup.
+   */
+  decompress(input, output) {
+    this.initDecompression(input, output);
+    while (true) {
+      const result = this.codeOneChunk();
+      if (result === -1) {
+        throw new Error("corrupted input");
+      }
+      const isOutputComplete = this.outSize >= 0n && this.nowPos64 >= this.outSize;
+      if (result || isOutputComplete) {
+        this.flush();
+        this.cleanup();
+        return;
+      }
+    }
+  }
+  createLenDecoder() {
+    const decoder = {
+      choice: initArray(CHOICE_ARRAY_SIZE),
+      lowCoder: [],
+      midCoder: [],
+      highCoder: createBitTree(8),
+      numPosStates: 0
+    };
+    return decoder;
+  }
+  setDecoderProperties(properties) {
+    if (properties.length < 5) {
+      return false;
+    }
+    const lc = properties[0] % 9;
+    const remainder = Math.floor(properties[0] / 9);
+    const lp = remainder % 5;
+    const pb = Math.floor(remainder / 5);
+    if (pb > 4) {
+      return false;
+    }
+    this.literalDecoder.numPrevBits = lc;
+    this.literalDecoder.numPosBits = lp;
+    this.literalDecoder.posMask = (1 << lp) - 1;
+    this.posStateMask = (1 << pb) - 1;
+    let dictSize = 0;
+    for (let i = 0; i < 4; i++) {
+      const unsignedByte = properties[1 + i] & 255;
+      dictSize += unsignedByte << i * 8;
+    }
+    this.dictSizeCheck = Math.max(dictSize, 1);
+    if (dictSize > 0) {
+      this.outWindow.windowSize = Math.max(dictSize, 4096);
+      this.outWindow.buffer = new Uint8Array(this.outWindow.windowSize);
+    }
+    const numStates = 1 << this.literalDecoder.numPrevBits + this.literalDecoder.numPosBits;
+    this.literalDecoder.coders = [];
+    for (let i = 0; i < numStates; i++) {
+      this.literalDecoder.coders[i] = {
+        decoders: initArray(LITERAL_DECODER_SIZE)
+        // 0x300
+      };
+    }
+    this.lenDecoder.numPosStates = 1 << pb;
+    this.repLenDecoder.numPosStates = 1 << pb;
+    this.lenDecoder.lowCoder = [];
+    this.lenDecoder.midCoder = [];
+    this.repLenDecoder.lowCoder = [];
+    this.repLenDecoder.midCoder = [];
+    for (let posState = 0; posState < 1 << pb; posState++) {
+      this.lenDecoder.lowCoder[posState] = createBitTree(3);
+      this.lenDecoder.midCoder[posState] = createBitTree(3);
+      this.repLenDecoder.lowCoder[posState] = createBitTree(3);
+      this.repLenDecoder.midCoder[posState] = createBitTree(3);
+    }
+    return true;
+  }
+  // Methods that modify decoder state
+  copyBlock(len) {
+    const outputWindow = this.outWindow;
+    const distance = this.rep0;
+    let pos = outputWindow.pos - distance - 1;
+    if (pos < 0) {
+      pos += outputWindow.windowSize;
+    }
+    for (; len != 0; len -= 1) {
+      if (pos >= outputWindow.windowSize) {
+        pos = 0;
+      }
+      outputWindow.buffer[outputWindow.pos] = outputWindow.buffer[pos];
+      outputWindow.pos += 1;
+      pos += 1;
+      if (outputWindow.pos >= outputWindow.windowSize) {
+        this.flush();
+      }
+    }
+  }
+  putByte(b) {
+    this.outWindow.buffer[this.outWindow.pos] = b;
+    this.outWindow.pos += 1;
+    if (this.outWindow.pos >= this.outWindow.windowSize) {
+      this.flush();
+    }
+  }
+  getByte(distance) {
+    const outputWindow = this.outWindow;
+    let pos = outputWindow.pos - distance - 1;
+    if (pos < 0) {
+      pos += outputWindow.windowSize;
+    }
+    return outputWindow.buffer[pos];
+  }
+  getDecoder(pos, prevByte) {
+    const positionMask = pos & this.literalDecoder.posMask;
+    const prevBitsMask = (prevByte & 255) >>> 8 - this.literalDecoder.numPrevBits;
+    const index = (positionMask << this.literalDecoder.numPrevBits) + prevBitsMask;
+    return this.literalDecoder.coders[index];
+  }
+  initLiteralDecoder() {
+    let numStates = 1 << this.literalDecoder.numPrevBits + this.literalDecoder.numPosBits;
+    for (let i = 0; i < numStates; ++i) {
+      for (let j = 0; j < this.literalDecoder.coders[i].decoders.length; j++) {
+        this.literalDecoder.coders[i].decoders[j] = 1024;
+      }
+    }
+  }
+  init() {
+    this.outWindow.streamPos = 0;
+    this.outWindow.pos = 0;
+    initBitModels(this.matchDecoders);
+    initBitModels(this.rep0LongDecoders);
+    initBitModels(this.repDecoders);
+    initBitModels(this.repG0Decoders);
+    initBitModels(this.repG1Decoders);
+    initBitModels(this.repG2Decoders);
+    initBitModels(this.posDecoders);
+    this.initLiteralDecoder();
+    for (let i = 0; i < 4; ++i) {
+      initBitModels(this.posSlotDecoders[i].models);
+    }
+    this.initLenDecoder(this.lenDecoder);
+    this.initLenDecoder(this.repLenDecoder);
+    initBitModels(this.posAlignDecoder.models);
+    this.initRangeDecoder();
+  }
+  initLenDecoder(decoder) {
+    initBitModels(decoder.choice);
+    for (let posState = 0; posState < decoder.numPosStates; ++posState) {
+      initBitModels(decoder.lowCoder[posState].models);
+      initBitModels(decoder.midCoder[posState].models);
+    }
+    initBitModels(decoder.highCoder.models);
+  }
+  outWindowReleaseStream() {
+    this.flush();
+    this.outWindow.stream = null;
+  }
+  decodeBit(probs, index) {
+    return this.rangeDecoder.decodeBit(probs, index);
+  }
+  decodeDirectBits(numTotalBits) {
+    return this.rangeDecoder.decodeDirectBits(numTotalBits);
+  }
+  initRangeDecoder() {
+    this.rangeDecoder.init();
+  }
+  rangeBitTreeDecoder(bitTree) {
+    let bitIndex, m = 1;
+    for (bitIndex = bitTree.numBitLevels; bitIndex != 0; bitIndex -= 1) {
+      m = (m << 1) + this.decodeBit(bitTree.models, m);
+    }
+    return m - (1 << bitTree.numBitLevels);
+  }
+  reverseDecode(models, startIndex, numBitLevels) {
+    let symbol = 0;
+    for (let bitIndex = 0, m = 1, bit; bitIndex < numBitLevels; ++bitIndex) {
+      bit = this.decodeBit(models, startIndex + m);
+      m <<= 1;
+      m += bit;
+      symbol |= bit << bitIndex;
+    }
+    return symbol;
+  }
+  reverseDecodeAlignDecoder() {
+    let symbol = 0;
+    for (let m = 1, bitIndex = 0, bit; bitIndex < this.posAlignDecoder.numBitLevels; ++bitIndex) {
+      bit = this.decodeBit(this.posAlignDecoder.models, m);
+      m <<= 1;
+      m += bit;
+      symbol |= bit << bitIndex;
+    }
+    return symbol;
+  }
+  // Update the placeholder implementations with actual logic
+  decodeNormalWithRangeDecoder(decoder) {
+    let symbol = 1;
+    do {
+      symbol = symbol << 1 | this.decodeBit(decoder.decoders, symbol);
+    } while (symbol < 256);
+    return symbol << 24 >> 24;
+  }
+  decodeWithMatchByteWithRangeDecoder(encoder, matchByte) {
+    let bit, matchBit, symbol = 1;
+    do {
+      matchBit = matchByte >> 7 & 1;
+      matchByte <<= 1;
+      bit = this.decodeBit(encoder.decoders, (1 + matchBit << 8) + symbol);
+      symbol = symbol << 1 | bit;
+      if (matchBit != bit) {
+        while (symbol < 256) {
+          symbol = symbol << 1 | this.decodeBit(encoder.decoders, symbol);
+        }
+        break;
+      }
+    } while (symbol < 256);
+    return symbol << 24 >> 24;
+  }
+  decodeLenWithRangeDecoder(decoder, posState) {
+    if (!this.decodeBit(decoder.choice, 0)) {
+      return this.rangeBitTreeDecoder(decoder.lowCoder[posState]);
+    }
+    let symbol = 8;
+    if (!this.decodeBit(decoder.choice, 1)) {
+      symbol += this.rangeBitTreeDecoder(decoder.midCoder[posState]);
+    } else {
+      symbol += 8 + this.rangeBitTreeDecoder(decoder.highCoder);
+    }
+    return symbol;
+  }
+  codeOneChunk() {
+    let decoder2, distance, len, numDirectBits, positionSlot;
+    let posState = Number(this.nowPos64 & 0xffffffffn) & this.posStateMask;
+    if (!this.decodeBit(this.matchDecoders, (this.state << 4) + posState)) {
+      decoder2 = this.getDecoder(Number(this.nowPos64 & 0xffffffffn), this.prevByte);
+      if (this.state < 7) {
+        this.prevByte = this.decodeNormalWithRangeDecoder(decoder2);
+      } else {
+        this.prevByte = this.decodeWithMatchByteWithRangeDecoder(decoder2, this.getByte(this.rep0));
+      }
+      this.putByte(this.prevByte);
+      this.state = stateUpdateChar(this.state);
+      this.nowPos64 += 1n;
+    } else {
+      if (this.decodeBit(this.repDecoders, this.state)) {
+        len = 0;
+        if (!this.decodeBit(this.repG0Decoders, this.state)) {
+          if (!this.decodeBit(this.rep0LongDecoders, (this.state << 4) + posState)) {
+            this.state = this.state < 7 ? 9 : 11;
+            len = 1;
+          }
+        } else {
+          if (!this.decodeBit(this.repG1Decoders, this.state)) {
+            distance = this.rep1;
+          } else {
+            if (!this.decodeBit(this.repG2Decoders, this.state)) {
+              distance = this.rep2;
+            } else {
+              distance = this.rep3;
+              this.rep3 = this.rep2;
+            }
+            this.rep2 = this.rep1;
+          }
+          this.rep1 = this.rep0;
+          this.rep0 = distance;
+        }
+        if (!len) {
+          len = this.decodeLenWithRangeDecoder(this.repLenDecoder, posState) + 2;
+          this.state = this.state < 7 ? 8 : 11;
+        }
+      } else {
+        this.rep3 = this.rep2;
+        this.rep2 = this.rep1;
+        this.rep1 = this.rep0;
+        len = 2 + this.decodeLenWithRangeDecoder(this.lenDecoder, posState);
+        this.state = this.state < 7 ? 7 : 10;
+        positionSlot = this.rangeBitTreeDecoder(this.posSlotDecoders[getLenToPosState(len)]);
+        if (positionSlot >= 4) {
+          numDirectBits = (positionSlot >> 1) - 1;
+          this.rep0 = (2 | positionSlot & 1) << numDirectBits;
+          if (positionSlot < 14) {
+            this.rep0 += this.reverseDecode(this.posDecoders, this.rep0 - positionSlot - 1, numDirectBits);
+          } else {
+            this.rep0 += this.decodeDirectBits(numDirectBits - 4) << 4;
+            this.rep0 += this.reverseDecodeAlignDecoder();
+            if (this.rep0 < 0) {
+              if (this.rep0 == -1) {
+                return 1;
+              }
+              return -1;
+            }
+          }
+        } else {
+          this.rep0 = positionSlot;
+        }
+      }
+      if (BigInt(this.rep0) >= this.nowPos64 || this.rep0 >= this.dictSizeCheck) {
+        return -1;
+      }
+      this.copyBlock(len);
+      this.nowPos64 += BigInt(len);
+      this.prevByte = this.getByte(0);
+    }
+    return 0;
+  }
+  writeToOutput(buffer, data, offset, length) {
+    buffer.writeBytes(data, offset, length);
+  }
+  flush() {
+    const size = this.outWindow.pos - this.outWindow.streamPos;
+    if (!size) {
+      return;
+    }
+    if (this.outWindow.stream && this.outWindow.buffer) {
+      this.outWindow.stream.writeBytes(this.outWindow.buffer, this.outWindow.streamPos, size);
+    }
+    if (this.outWindow.pos >= this.outWindow.windowSize) {
+      this.outWindow.pos = 0;
+    }
+    this.outWindow.streamPos = this.outWindow.pos;
+  }
+  /**
+   * Cleanup decoder resources
+   */
+  cleanup() {
+    this.outWindow.stream = null;
+    this.rangeDecoder.stream = null;
+  }
+};
+
+// node_modules/lzma1/lib/len-coder.js
+var LenEncoder = class {
+  // Choice probability arrays for length range selection
+  choice = initArray(2);
+  // Low range coders (for lengths 2-9)
+  lowCoder = [];
+  // Mid range coders (for lengths 10-17)
+  midCoder = [];
+  // High range coder (for lengths 18+)
+  highCoder = createBitTree(8);
+  // Price optimization properties
+  tableSize = 0;
+  prices = [];
+  counters = [];
+  constructor() {
+    for (let posState = 0; posState < 16; ++posState) {
+      this.lowCoder[posState] = createBitTree(3);
+      this.midCoder[posState] = createBitTree(3);
+    }
+  }
+  /**
+   * Initialize the encoder with specified number of position states
+   */
+  init(numPosStates) {
+    initBitModels(this.choice);
+    for (let posState = 0; posState < numPosStates; ++posState) {
+      initBitModels(this.lowCoder[posState].models);
+      initBitModels(this.midCoder[posState].models);
+    }
+    initBitModels(this.highCoder.models);
+  }
+  /**
+   * Encode a length value using the provided range encoder
+   */
+  encode(symbol, posState, rangeEncoder) {
+    if (symbol < 8) {
+      rangeEncoder.encodeBit(this.choice, 0, 0);
+      rangeEncoder.encodeBitTree(this.lowCoder[posState], symbol);
+    } else {
+      symbol -= 8;
+      rangeEncoder.encodeBit(this.choice, 0, 1);
+      if (symbol < 8) {
+        rangeEncoder.encodeBit(this.choice, 1, 0);
+        rangeEncoder.encodeBitTree(this.midCoder[posState], symbol);
+      } else {
+        rangeEncoder.encodeBit(this.choice, 1, 1);
+        rangeEncoder.encodeBitTree(this.highCoder, symbol - 8);
+      }
+    }
+  }
+  /**
+   * Encode with price table update
+   */
+  encodeWithUpdate(symbol, posState, rangeEncoder) {
+    this.encode(symbol, posState, rangeEncoder);
+    if (this.counters && (this.counters[posState] -= 1) == 0) {
+      this.counters[posState] = this.tableSize;
+    }
+  }
+  /**
+   * Get price for encoding a symbol at the given position state
+   */
+  getPrice(symbol, posState) {
+    return this.prices[posState * 272 + symbol];
+  }
+  /**
+   * Initialize as a price table encoder
+   */
+  initPriceTable() {
+    this.prices = [];
+    this.counters = [];
+  }
+  /**
+   * Set table size for price optimization
+   */
+  setTableSize(size) {
+    this.tableSize = size;
+  }
+  /**
+   * Set table size and update internal counters
+   */
+  setTableSizeAndInitCounters(size, numPosStates) {
+    this.tableSize = size;
+    if (this.counters) {
+      for (let posState = 0; posState < numPosStates; ++posState) {
+        this.counters[posState] = size;
+      }
+    }
+  }
+  /**
+   * Get table size
+   */
+  getTableSize() {
+    return this.tableSize;
+  }
+  /**
+   * Update price tables for all position states
+   */
+  updateTables(numPosStates) {
+    if (!this.prices || !this.counters) {
+      this.initPriceTable();
+    }
+    for (let posState = 0; posState < numPosStates; ++posState) {
+      this.setPrices(posState, this.tableSize, this.prices, 0);
+      if (this.counters) {
+        this.counters[posState] = this.tableSize;
+      }
+    }
+  }
+  // Private methods for internal state management
+  /**
+   * Calculate price for bit tree encoder
+   */
+  getBitTreePrice(encoder, symbol) {
+    let bit, bitIndex, m = 1, price = 0;
+    for (bitIndex = encoder.numBitLevels; bitIndex != 0; ) {
+      bitIndex -= 1;
+      bit = symbol >>> bitIndex & 1;
+      price += this.getBitPrice(encoder.models[m], bit);
+      m = (m << 1) + bit;
+    }
+    return price;
+  }
+  /**
+   * Get price for a single bit
+   */
+  getBitPrice(prob, symbol) {
+    return getBitPrice(prob, symbol);
+  }
+  /**
+   * Set prices for all symbols in a position state range
+   */
+  setPrices(posState, numSymbols, prices, priceIndex) {
+    const a0 = this.getBitPrice(this.choice[0], 0);
+    const a1 = this.getBitPrice(this.choice[0], 1);
+    const b0 = a1 + this.getBitPrice(this.choice[1], 0);
+    const b1 = a1 + this.getBitPrice(this.choice[1], 1);
+    let i = 0;
+    const st = priceIndex + posState * 272;
+    for (i = 0; i < 8; ++i) {
+      if (i >= numSymbols)
+        return;
+      prices[st + i] = a0 + this.getBitTreePrice(this.lowCoder[posState], i);
+    }
+    for (; i < 16; ++i) {
+      if (i >= numSymbols)
+        return;
+      prices[st + i] = b0 + this.getBitTreePrice(this.midCoder[posState], i - 8);
+    }
+    for (; i < numSymbols; ++i) {
+      prices[st + i] = b1 + this.getBitTreePrice(this.highCoder, i - 8 - 8);
+    }
+  }
+};
+
+// node_modules/lzma1/lib/lit-coder.js
+var LitSubCoder = class {
+  coders;
+  constructor() {
+    this.coders = initArray(768, 1024);
+  }
+  /**
+   * Decode normal literal symbol
+   */
+  decodeNormal(rd) {
+    let symbol = 1;
+    while (symbol < 256) {
+      const i = rd.decodeBit(this.coders, symbol);
+      symbol = symbol << 1 | i;
+    }
+    return symbol & 255;
+  }
+  /**
+   * Decode literal symbol with match byte context
+   */
+  decodeWithMatchByte(rd, matchByte) {
+    let uMatchByte = matchByte;
+    let symbol = 1;
+    while (symbol < 256) {
+      const matchBit = uMatchByte >> 7 & 1;
+      uMatchByte <<= 1;
+      const bit = rd.decodeBit(this.coders, (1 + matchBit << 8) + symbol);
+      symbol = symbol << 1 | bit;
+      if (matchBit !== bit) {
+        while (symbol < 256) {
+          const i = rd.decodeBit(this.coders, symbol);
+          symbol = symbol << 1 | i;
+        }
+        break;
+      }
+    }
+    return symbol & 255;
+  }
+  /**
+   * Encode literal symbol
+   */
+  encode(re, symbol) {
+    let context = 1;
+    for (let i = 7; i >= 0; i--) {
+      const bit = symbol >> i & 1;
+      re.encodeBit(this.coders, context, bit);
+      context = context << 1 | bit;
+    }
+  }
+  /**
+   * Encode literal symbol with match byte context
+   */
+  encodeMatched(re, matchByte, symbol) {
+    let uMatchByte = matchByte;
+    let context = 1;
+    let same = true;
+    for (let i = 7; i >= 0; i--) {
+      const bit = symbol >> i & 1;
+      let state = context;
+      if (same) {
+        const matchBit = uMatchByte >> i & 1;
+        state += 1 + matchBit << 8;
+        same = matchBit === bit;
+      }
+      re.encodeBit(this.coders, state, bit);
+      context = context << 1 | bit;
+    }
+  }
+  /**
+   * Get price for encoding literal symbol
+   */
+  getPrice(matchMode, matchByte, symbol) {
+    let uMatchByte = matchByte;
+    let price = 0;
+    let context = 1;
+    let i = 7;
+    if (matchMode) {
+      while (i >= 0) {
+        const matchBit = uMatchByte >> i & 1;
+        const bit = symbol >> i & 1;
+        price += getBitPrice(this.coders[1 + matchBit << 8 + context], bit);
+        context = context << 1 | bit;
+        if (matchBit !== bit) {
+          i--;
+          break;
+        }
+        i--;
+      }
+    }
+    while (i >= 0) {
+      const bit = symbol >> i & 1;
+      price += getBitPrice(this.coders[context], bit);
+      context = context << 1 | bit;
+      i--;
+    }
+    return price;
+  }
+  /**
+   * Reset coder to initial state
+   */
+  reset() {
+    this.coders.fill(1024);
+  }
+  /**
+   * Get decoders array (for compatibility with LiteralDecoderEncoder2)
+   */
+  get decoders() {
+    return this.coders;
+  }
+};
+var LitCoder = class {
+  _coders;
+  _numPrevBits;
+  _posMask;
+  constructor(numPosBits, numPrevBits) {
+    const numStates = 1 << numPrevBits + numPosBits;
+    this._coders = [];
+    this._numPrevBits = numPrevBits;
+    this._posMask = (1 << numPosBits) - 1;
+    for (let i = 0; i < numStates; i++) {
+      this._coders[i] = new LitSubCoder();
+    }
+  }
+  /**
+   * Get sub-coder for position and previous byte
+   */
+  getSubCoder(pos, prevByte) {
+    return this._coders[((pos & this._posMask) << this._numPrevBits) + (prevByte >> 8 - this._numPrevBits)];
+  }
+  /**
+   * Reset all sub-coders
+   */
+  reset() {
+    this._coders.forEach((coder) => coder.reset());
+  }
+  /**
+   * Get number of previous bits (for compatibility)
+   */
+  get numPrevBits() {
+    return this._numPrevBits;
+  }
+  /**
+   * Get number of position bits (for compatibility)
+   */
+  get numPosBits() {
+    return Math.log2(this._posMask + 1);
+  }
+  /**
+   * Get position mask (for compatibility)
+   */
+  get posMask() {
+    return this._posMask;
+  }
+  /**
+   * Get coders array (for compatibility)
+   */
+  get coders() {
+    return this._coders;
+  }
+};
+
+// node_modules/lzma1/lib/match-finder.js
+var BinTreeMatchFinder = class {
+  // Input window fields
+  _posLimit = 0;
+  _bufferBase = new Uint8Array(0);
+  _pos = 0;
+  _streamPos = 0;
+  _streamEndWasReached = 0;
+  _bufferOffset = 0;
+  _blockSize = 0;
+  _keepSizeBefore = 0;
+  _keepSizeAfter = 0;
+  _pointerToLastSafePosition = 0;
+  _stream = null;
+  // Hash and tree fields
+  HASH_ARRAY = true;
+  kNumHashDirectBytes = 0;
+  kMinMatchCheck = 4;
+  kFixHashSize = 66560;
+  _hashMask = 0;
+  _hashSizeSum = 0;
+  _hash = new Int32Array(0);
+  _cyclicBufferSize = 0;
+  _cyclicBufferPos = 0;
+  _son = new Int32Array(0);
+  _matchMaxLen = 0;
+  _cutValue = 255;
+  // --- LzInWindow methods ---
+  getIndexByte(index) {
+    return this._bufferBase[this._bufferOffset + this._pos + index];
+  }
+  getMatchLen(index, distance, limit2) {
+    if (this._streamEndWasReached) {
+      if (this._pos + index + limit2 > this._streamPos) {
+        limit2 = this._streamPos - (this._pos + index);
+      }
+    }
+    ++distance;
+    let i;
+    const pby = this._bufferOffset + this._pos + index;
+    for (i = 0; i < limit2 && this._bufferBase[pby + i] == this._bufferBase[pby + i - distance]; ++i)
+      ;
+    return i;
+  }
+  getNumAvailableBytes() {
+    return this._streamPos - this._pos;
+  }
+  moveBlock() {
+    let offset = this._bufferOffset + this._pos - this._keepSizeBefore;
+    if (offset > 0) {
+      --offset;
+    }
+    const numBytes = this._bufferOffset + this._streamPos - offset;
+    this._bufferBase.copyWithin(0, offset, offset + numBytes);
+    this._bufferOffset -= offset;
+  }
+  movePosInWindow() {
+    this._pos += 1;
+    if (this._pos > this._posLimit) {
+      const pointerToPosition = this._bufferOffset + this._pos;
+      if (pointerToPosition > this._pointerToLastSafePosition) {
+        this.moveBlock();
+      }
+      this.readBlock();
+    }
+  }
+  readBlock() {
+    if (this._streamEndWasReached) {
+      return;
+    }
+    while (true) {
+      const size = -this._bufferOffset + this._blockSize - this._streamPos;
+      if (!size) {
+        return;
+      }
+      const bytesRead = this.readFromStream(this._bufferOffset + this._streamPos, size);
+      if (bytesRead == -1) {
+        this._posLimit = this._streamPos;
+        const pointerToPosition = this._bufferOffset + this._posLimit;
+        if (pointerToPosition > this._pointerToLastSafePosition) {
+          this._posLimit = this._pointerToLastSafePosition - this._bufferOffset;
+        }
+        this._streamEndWasReached = 1;
+        return;
+      }
+      this._streamPos += bytesRead;
+      if (this._streamPos >= this._pos + this._keepSizeAfter) {
+        this._posLimit = this._streamPos - this._keepSizeAfter;
+      }
+    }
+  }
+  reduceOffsets(subValue) {
+    this._bufferOffset += subValue;
+    this._posLimit -= subValue;
+    this._pos -= subValue;
+    this._streamPos -= subValue;
+  }
+  readFromStream(off, len) {
+    const stream = this._stream;
+    const buffer = this._bufferBase;
+    return stream.readBytes(buffer, off, len);
+  }
+  // --- Match finder configuration methods ---
+  createBuffers(keepSizeBefore, keepSizeAfter, keepSizeReserv) {
+    this._keepSizeBefore = keepSizeBefore;
+    this._keepSizeAfter = keepSizeAfter;
+    const blockSize = keepSizeBefore + keepSizeAfter + keepSizeReserv;
+    if (this._blockSize != blockSize) {
+      this._bufferBase = new Uint8Array(blockSize);
+      this._blockSize = blockSize;
+    }
+    this._pointerToLastSafePosition = this._blockSize - keepSizeAfter;
+  }
+  create(dictionarySize, numFastBytes, keepAddBufferBefore, keepAddBufferAfter) {
+    if (dictionarySize < DICTIONARY_SIZE_THRESHOLD) {
+      this._cutValue = 16 + (numFastBytes >> 1);
+      const windowReservSize = ~~((dictionarySize + keepAddBufferBefore + numFastBytes + keepAddBufferAfter) / 2) + 256;
+      this.createBuffers(dictionarySize + keepAddBufferBefore, numFastBytes + keepAddBufferAfter, windowReservSize);
+      this._matchMaxLen = numFastBytes;
+      const cyclicBufferSize = dictionarySize + 1;
+      if (this._cyclicBufferSize !== cyclicBufferSize) {
+        this._cyclicBufferSize = cyclicBufferSize;
+        this._son = new Int32Array(cyclicBufferSize * 2);
+      }
+      let hs = 65536;
+      if (this.HASH_ARRAY) {
+        hs = dictionarySize - 1;
+        hs |= hs >> 1;
+        hs |= hs >> 2;
+        hs |= hs >> 4;
+        hs |= hs >> 8;
+        hs >>= 1;
+        hs |= 65535;
+        if (hs > 16777216) {
+          hs >>= 1;
+        }
+        this._hashMask = hs;
+        hs += 1;
+        const finalHashSizeSum = hs + this.kFixHashSize;
+        if (finalHashSizeSum !== this._hashSizeSum) {
+          this._hashSizeSum = finalHashSizeSum;
+          this._hash = new Int32Array(finalHashSizeSum);
+        }
+      } else {
+        if (hs !== this._hashSizeSum) {
+          this._hashSizeSum = hs;
+          this._hash = new Int32Array(hs);
+        }
+      }
+    }
+  }
+  // --- Match finding methods ---
+  getMatches(distances) {
+    let count2, cur, curMatch, curMatch2, curMatch3, cyclicPos, delta, hash2Value, hash3Value, hashValue, len, len0, len1, lenLimit, matchMinPos, maxLen, offset, pby1, ptr0, ptr1, temp;
+    if (this._pos + this._matchMaxLen <= this._streamPos) {
+      lenLimit = this._matchMaxLen;
+    } else {
+      lenLimit = this._streamPos - this._pos;
+      if (lenLimit < this.kMinMatchCheck) {
+        this.movePos();
+        return 0;
+      }
+    }
+    offset = 0;
+    matchMinPos = this._pos > this._cyclicBufferSize ? this._pos - this._cyclicBufferSize : 0;
+    cur = this._bufferOffset + this._pos;
+    maxLen = 1;
+    hash2Value = 0;
+    hash3Value = 0;
+    if (this.HASH_ARRAY) {
+      temp = CRC32_TABLE[this._bufferBase[cur]] ^ this._bufferBase[cur + 1];
+      hash2Value = temp & 1023;
+      temp ^= this._bufferBase[cur + 2] << 8;
+      hash3Value = temp & 65535;
+      hashValue = (temp ^ CRC32_TABLE[this._bufferBase[cur + 3]] << 5) & this._hashMask;
+    } else {
+      hashValue = this._bufferBase[cur] ^ this._bufferBase[cur + 1] << 8;
+    }
+    curMatch = this._hash[this.kFixHashSize + hashValue] || 0;
+    if (this.HASH_ARRAY) {
+      curMatch2 = this._hash[hash2Value] || 0;
+      curMatch3 = this._hash[1024 + hash3Value] || 0;
+      this._hash[hash2Value] = this._pos;
+      this._hash[1024 + hash3Value] = this._pos;
+      if (curMatch2 > matchMinPos) {
+        if (this._bufferBase[this._bufferOffset + curMatch2] == this._bufferBase[cur]) {
+          distances[offset++] = maxLen = 2;
+          distances[offset++] = this._pos - curMatch2 - 1;
+        }
+      }
+      if (curMatch3 > matchMinPos) {
+        if (this._bufferBase[this._bufferOffset + curMatch3] == this._bufferBase[cur]) {
+          if (curMatch3 == curMatch2) {
+            offset -= 2;
+          }
+          distances[offset++] = maxLen = 3;
+          distances[offset++] = this._pos - curMatch3 - 1;
+          curMatch2 = curMatch3;
+        }
+      }
+      if (offset != 0 && curMatch2 == curMatch) {
+        offset -= 2;
+        maxLen = 1;
+      }
+    }
+    this._hash[this.kFixHashSize + hashValue] = this._pos;
+    ptr0 = (this._cyclicBufferPos << 1) + 1;
+    ptr1 = this._cyclicBufferPos << 1;
+    len0 = len1 = this.kNumHashDirectBytes;
+    if (this.kNumHashDirectBytes != 0) {
+      if (curMatch > matchMinPos) {
+        if (this._bufferBase[this._bufferOffset + curMatch + this.kNumHashDirectBytes] != this._bufferBase[cur + this.kNumHashDirectBytes]) {
+          distances[offset++] = maxLen = this.kNumHashDirectBytes;
+          distances[offset++] = this._pos - curMatch - 1;
+        }
+      }
+    }
+    count2 = this._cutValue;
+    while (1) {
+      if (curMatch <= matchMinPos || count2 == 0) {
+        count2 -= 1;
+        this._son[ptr0] = this._son[ptr1] = 0;
+        break;
+      }
+      delta = this._pos - curMatch;
+      cyclicPos = (delta <= this._cyclicBufferPos ? this._cyclicBufferPos - delta : this._cyclicBufferPos - delta + this._cyclicBufferSize) << 1;
+      pby1 = this._bufferOffset + curMatch;
+      len = len0 < len1 ? len0 : len1;
+      if (this._bufferBase[pby1 + len] == this._bufferBase[cur + len]) {
+        while ((len += 1) != lenLimit) {
+          if (this._bufferBase[pby1 + len] != this._bufferBase[cur + len]) {
+            break;
+          }
+        }
+        if (maxLen < len) {
+          distances[offset++] = maxLen = len;
+          distances[offset++] = delta - 1;
+          if (len == lenLimit) {
+            this._son[ptr1] = this._son[cyclicPos];
+            this._son[ptr0] = this._son[cyclicPos + 1];
+            break;
+          }
+        }
+      }
+      if (this._bufferBase[pby1 + len] < this._bufferBase[cur + len]) {
+        this._son[ptr1] = curMatch;
+        ptr1 = cyclicPos + 1;
+        curMatch = this._son[ptr1];
+        len1 = len;
+      } else {
+        this._son[ptr0] = curMatch;
+        ptr0 = cyclicPos;
+        curMatch = this._son[ptr0];
+        len0 = len;
+      }
+    }
+    this.movePos();
+    return offset;
+  }
+  skip(num) {
+    let count2, cur, curMatch, cyclicPos, delta, hash2Value, hash3Value, hashValue, len, len0, len1, lenLimit, matchMinPos, pby1, ptr0, ptr1, temp;
+    do {
+      if (this._pos + this._matchMaxLen <= this._streamPos) {
+        lenLimit = this._matchMaxLen;
+      } else {
+        lenLimit = this._streamPos - this._pos;
+        if (lenLimit < this.kMinMatchCheck) {
+          this.movePos();
+          continue;
+        }
+      }
+      matchMinPos = this._pos > this._cyclicBufferSize ? this._pos - this._cyclicBufferSize : 0;
+      cur = this._bufferOffset + this._pos;
+      if (this.HASH_ARRAY) {
+        temp = CRC32_TABLE[this._bufferBase[cur]] ^ this._bufferBase[cur + 1];
+        hash2Value = temp & 1023;
+        this._hash[hash2Value] = this._pos;
+        temp ^= this._bufferBase[cur + 2] << 8;
+        hash3Value = temp & 65535;
+        this._hash[1024 + hash3Value] = this._pos;
+        hashValue = (temp ^ CRC32_TABLE[this._bufferBase[cur + 3]] << 5) & this._hashMask;
+      } else {
+        hashValue = this._bufferBase[cur] ^ this._bufferBase[cur + 1] << 8;
+      }
+      curMatch = this._hash[this.kFixHashSize + hashValue];
+      this._hash[this.kFixHashSize + hashValue] = this._pos;
+      ptr0 = (this._cyclicBufferPos << 1) + 1;
+      ptr1 = this._cyclicBufferPos << 1;
+      len0 = len1 = this.kNumHashDirectBytes;
+      count2 = this._cutValue;
+      while (1) {
+        if (curMatch <= matchMinPos || count2 == 0) {
+          count2 -= 1;
+          this._son[ptr0] = this._son[ptr1] = 0;
+          break;
+        }
+        delta = this._pos - curMatch;
+        cyclicPos = (delta <= this._cyclicBufferPos ? this._cyclicBufferPos - delta : this._cyclicBufferPos - delta + this._cyclicBufferSize) << 1;
+        pby1 = this._bufferOffset + curMatch;
+        len = len0 < len1 ? len0 : len1;
+        if (this._bufferBase[pby1 + len] == this._bufferBase[cur + len]) {
+          while ((len += 1) != lenLimit) {
+            if (this._bufferBase[pby1 + len] != this._bufferBase[cur + len]) {
+              break;
+            }
+          }
+          if (len == lenLimit) {
+            this._son[ptr1] = this._son[cyclicPos];
+            this._son[ptr0] = this._son[cyclicPos + 1];
+            break;
+          }
+        }
+        if (this._bufferBase[pby1 + len] < this._bufferBase[cur + len]) {
+          this._son[ptr1] = curMatch;
+          ptr1 = cyclicPos + 1;
+          curMatch = this._son[ptr1];
+          len1 = len;
+        } else {
+          this._son[ptr0] = curMatch;
+          ptr0 = cyclicPos;
+          curMatch = this._son[ptr0];
+          len0 = len;
+        }
+      }
+      this.movePos();
+    } while ((num -= 1) != 0);
+  }
+  movePos() {
+    if ((this._cyclicBufferPos += 1) >= this._cyclicBufferSize) {
+      this._cyclicBufferPos = 0;
+    }
+    this.movePosInWindow();
+    if (this._pos == DICTIONARY_SIZE_THRESHOLD) {
+      const subValue = this._pos - this._cyclicBufferSize;
+      this.normalizeLinks(this._son, this._cyclicBufferSize * 2, subValue);
+      this.normalizeLinks(this._hash, this._hashSizeSum, subValue);
+      this.reduceOffsets(subValue);
+    }
+  }
+  init() {
+    this._bufferOffset = 0;
+    this._pos = 0;
+    this._streamPos = 0;
+    this._streamEndWasReached = 0;
+    this.readBlock();
+    this._cyclicBufferPos = 0;
+    this.reduceOffsets(-1);
+  }
+  /**
+   * This is only called after reading one whole gigabyte.
+   */
+  normalizeLinks(items, numItems, subValue) {
+    for (let i = 0; i < numItems; ++i) {
+      let value = items[i];
+      if (value <= subValue) {
+        value = 0;
+      } else {
+        value -= subValue;
+      }
+      items[i] = value;
+    }
+  }
+  setType(numHashBytes) {
+    this.HASH_ARRAY = numHashBytes > 2;
+    if (this.HASH_ARRAY) {
+      this.kNumHashDirectBytes = 0;
+      this.kMinMatchCheck = 4;
+      this.kFixHashSize = 66560;
+    } else {
+      this.kNumHashDirectBytes = 2;
+      this.kMinMatchCheck = 3;
+      this.kFixHashSize = 0;
+    }
+  }
+};
+
+// node_modules/lzma1/lib/encoder.js
+var bitTreePriceCache = /* @__PURE__ */ new Map();
+function getDirectBitsPrice(numBits) {
+  return numBits << 6;
+}
+function getBitTreePrice(bitTree, symbol) {
+  const cacheKey = bitTree.numBitLevels << 16 | symbol;
+  if (bitTreePriceCache.has(cacheKey)) {
+    return bitTreePriceCache.get(cacheKey);
+  }
+  let price = 0;
+  let modelIndex = 1;
+  for (let bitIndex = bitTree.numBitLevels; bitIndex > 0; bitIndex--) {
+    const bit = symbol >>> bitIndex - 1 & 1;
+    price += getBitPrice(bitTree.models[modelIndex], bit);
+    modelIndex = (modelIndex << 1) + bit;
+  }
+  if (bitTreePriceCache.size < 1e4) {
+    bitTreePriceCache.set(cacheKey, price);
+  }
+  return price;
+}
+var EncoderState = class {
+  // Core state
+  state = 0;
+  previousByte = 0;
+  position = 0n;
+  // Repetition distances (LZ77 back-references)
+  repDistances = [0, 0, 0, 0];
+  // Match finding state
+  longestMatchLength = 0;
+  longestMatchWasFound = false;
+  additionalOffset = 0;
+  // Probability models for different encoding decisions
+  isMatch = initArray(192);
+  isRep = initArray(12);
+  isRepG0 = initArray(12);
+  isRepG1 = initArray(12);
+  isRepG2 = initArray(12);
+  isRep0Long = initArray(192);
+  /**
+   * Initialize all probability models to default values
+   */
+  initModels() {
+    initBitModels(this.isMatch);
+    initBitModels(this.isRep);
+    initBitModels(this.isRepG0);
+    initBitModels(this.isRepG1);
+    initBitModels(this.isRepG2);
+    initBitModels(this.isRep0Long);
+  }
+  /**
+   * Update repetition distances when a new match is found
+   */
+  updateRepDistances(newDistance, repIndex) {
+    if (repIndex === 0) {
+      this.repDistances[3] = this.repDistances[2];
+      this.repDistances[2] = this.repDistances[1];
+      this.repDistances[1] = this.repDistances[0];
+      this.repDistances[0] = newDistance;
+    } else {
+      const temp = this.repDistances[repIndex];
+      for (let i = repIndex; i > 0; i--) {
+        this.repDistances[i] = this.repDistances[i - 1];
+      }
+      this.repDistances[0] = temp;
+    }
+  }
+};
+var PositionEncoder = class {
+  posSlotEncoder = [];
+  posEncoders = initArray(114);
+  posAlignEncoder;
+  constructor() {
+    for (let lenState = 0; lenState < 4; lenState++) {
+      this.posSlotEncoder[lenState] = createBitTree(6);
+    }
+    this.posAlignEncoder = createBitTree(4);
+  }
+  /**
+   * Initialize all position models
+   */
+  init() {
+    for (const encoder of this.posSlotEncoder) {
+      initBitModels(encoder.models);
+    }
+    initBitModels(this.posEncoders);
+    initBitModels(this.posAlignEncoder.models);
+  }
+  /**
+   * Encode position using optimal method
+   */
+  encodePosition(distance, lenState, rangeEncoder) {
+    const posSlot = this.getPosSlot(distance);
+    rangeEncoder.encodeBitTree(this.posSlotEncoder[lenState], posSlot);
+    if (posSlot >= 4) {
+      const footerBits = (posSlot >> 1) - 1;
+      const baseVal = (2 | posSlot & 1) << footerBits;
+      const posReduced = distance - baseVal;
+      if (posSlot < 14) {
+        this.encodeReverseBits(posReduced, footerBits, rangeEncoder);
+      } else {
+        rangeEncoder.encodeDirectBits(posReduced >> 4, footerBits - 4);
+        rangeEncoder.encodeBitTree(this.posAlignEncoder, posReduced & 15);
+      }
+    }
+  }
+  /**
+   * Calculate price for encoding a position
+   */
+  getPositionPrice(distance, lenState) {
+    const posSlot = this.getPosSlot(distance);
+    let price = getBitTreePrice(this.posSlotEncoder[lenState], posSlot);
+    if (posSlot >= 4) {
+      const footerBits = (posSlot >> 1) - 1;
+      const baseVal = (2 | posSlot & 1) << footerBits;
+      const posReduced = distance - baseVal;
+      if (posSlot < 14) {
+        price += this.getReverseBitsPrice(posReduced, footerBits);
+      } else {
+        price += getDirectBitsPrice(footerBits - 4);
+        price += getBitTreePrice(this.posAlignEncoder, posReduced & 15);
+      }
+    }
+    return price;
+  }
+  getPosSlot(distance) {
+    if (distance < 4)
+      return distance;
+    if (distance < 1 << 31 - 11) {
+      return G_FAST_POS[distance >> 6] + 12;
+    }
+    return G_FAST_POS[distance >> 26] + 52;
+  }
+  encodeReverseBits(value, numBits, rangeEncoder) {
+    let modelIndex = 1;
+    for (let i = 0; i < numBits; i++) {
+      const bit = value & 1;
+      rangeEncoder.encodeBit(this.posEncoders, modelIndex, bit);
+      modelIndex = modelIndex << 1 | bit;
+      value >>>= 1;
+    }
+  }
+  getReverseBitsPrice(value, numBits) {
+    let price = 0;
+    let modelIndex = 1;
+    for (let i = 0; i < numBits; i++) {
+      const bit = value & 1;
+      price += getBitPrice(this.posEncoders[modelIndex], bit);
+      modelIndex = modelIndex << 1 | bit;
+      value >>>= 1;
+    }
+    return price;
+  }
+};
+var Encoder = class {
+  encoderState = new EncoderState();
+  positionEncoder = new PositionEncoder();
+  // Core state properties
+  _state = 0;
+  _previousByte = 0;
+  _distTableSize = 0;
+  _longestMatchWasFound = 0;
+  _optimumEndIndex = 0;
+  _optimumCurrentIndex = 0;
+  _additionalOffset = 0;
+  // Dictionary and match finding
+  _dictionarySize = 0;
+  _matchFinder = null;
+  _dictionarySizePrev = 0;
+  _numFastBytes = 0;
+  // Literal encoding configuration
+  _numLiteralContextBits = 0;
+  _numLiteralPosStateBits = 0;
+  _posStateBits = 0;
+  _posStateMask = 0;
+  // Stream and processing state
+  _needReleaseMFStream = 0;
+  _inStream = null;
+  _finished = 0;
+  nowPos64 = 0n;
+  // Distance and repetition arrays
+  _repDistances = initArray(4);
+  _optimum = [];
+  // Range encoder
+  _rangeEncoder = {
+    stream: null,
+    rrange: 0,
+    cache: 0,
+    low: 0n,
+    cacheSize: 0,
+    position: 0n,
+    encodeBit: () => {
+    },
+    encodeBitTree: () => {
+    },
+    encodeDirectBits: () => {
+    }
+  };
+  // Bit model arrays for different types of encoding decisions
+  _isMatch = initArray(192);
+  _isRep = initArray(12);
+  _isRepG0 = initArray(12);
+  _isRepG1 = initArray(12);
+  _isRepG2 = initArray(12);
+  _isRep0Long = initArray(192);
+  // Position and alignment encoders
+  _posSlotEncoder = [];
+  _posEncoders = initArray(114);
+  _posAlignEncoder = null;
+  // Length encoders
+  _lenEncoder = null;
+  _repMatchLenEncoder = null;
+  // Literal encoder
+  _literalEncoder = null;
+  // Distance and price arrays
+  _matchDistances = [];
+  _posSlotPrices = [];
+  _distancesPrices = [];
+  _alignPrices = initArray(16);
+  _matchPriceCount = 0;
+  _alignPriceCount = 0;
+  // Optimization arrays
+  reps = initArray(4);
+  repLens = initArray(4);
+  // Processing counters
+  processedInSize = [0n];
+  processedOutSize = [0n];
+  finished = [0];
+  properties = new Uint8Array(5);
+  tempPrices = initArray(128);
+  // 128
+  // Match finding properties
+  _longestMatchLength = 0;
+  _matchFinderType = 1;
+  _numDistancePairs = 0;
+  _numFastBytesPrev = -1;
+  backRes = 0;
+  constructor() {
+  }
+  /**
+   * Initialize basic encoder state
+   */
+  baseInit() {
+    this._state = 0;
+    this._previousByte = 0;
+    for (let i = 0; i < 4; ++i) {
+      this._repDistances[i] = 0;
+    }
+  }
+  /**
+   * Get optimum array
+   */
+  getOptimum() {
+    return this._optimum;
+  }
+  /**
+   * Get back result
+   */
+  getBackRes() {
+    return this.backRes;
+  }
+  setBackRes(backRes) {
+    this.backRes = backRes;
+  }
+  init() {
+    this.baseInit();
+    this.encoderState.initModels();
+    this.positionEncoder.init();
+    this._optimum = [];
+    for (let i = 0; i < 4096; i++) {
+      this._optimum[i] = {};
+    }
+    this.initEncoderState();
+    initBitModels(this._isMatch);
+    initBitModels(this._isRep0Long);
+    initBitModels(this._isRep);
+    initBitModels(this._isRepG0);
+    initBitModels(this._isRepG1);
+    initBitModels(this._isRepG2);
+    initBitModels(this._posEncoders);
+    this.initLiteralEncoder();
+    for (let i = 0; i < 4; ++i) {
+      initBitModels(this._posSlotEncoder[i].models);
+    }
+    if (this._lenEncoder) {
+      this._lenEncoder.init(1 << this._posStateBits);
+    }
+    if (this._repMatchLenEncoder) {
+      this._repMatchLenEncoder.init(1 << this._posStateBits);
+    }
+    if (this._posAlignEncoder) {
+      initBitModels(this._posAlignEncoder.models);
+    }
+    this._longestMatchWasFound = 0;
+    this._optimumEndIndex = 0;
+    this._optimumCurrentIndex = 0;
+    this._additionalOffset = 0;
+  }
+  /**
+   * Initialize encoder range coder
+   */
+  initEncoderState() {
+    this._rangeEncoder.low = 0n;
+    this._rangeEncoder.rrange = 4294967295;
+    this._rangeEncoder.cacheSize = 1;
+    this._rangeEncoder.cache = 0;
+    this._rangeEncoder.position = 0n;
+  }
+  /**
+   * Initialize literal encoder
+   */
+  initLiteralEncoder() {
+    const totalStates = 1 << this._literalEncoder.numPrevBits + this._literalEncoder.numPosBits;
+    for (let i = 0; i < totalStates; ++i) {
+      initBitModels(this._literalEncoder.coders[i].decoders);
+    }
+  }
+  /**
+   * Create optimum structures
+   */
+  createOptimumStructures() {
+    for (let i = 0; i < 4096; ++i) {
+      this._optimum[i] = {};
+    }
+    for (let i = 0; i < 4; ++i) {
+      this._posSlotEncoder[i] = createBitTree(6);
+    }
+  }
+  /**
+   * Create length price table encoder
+   */
+  createLenPriceTableEncoder() {
+    const encoder = new LenEncoder();
+    encoder.initPriceTable();
+    return encoder;
+  }
+  /**
+   * Create literal encoder encoder2
+   */
+  createLiteralEncoderEncoder2() {
+    const encoder = {
+      decoders: initArray(768)
+    };
+    return encoder;
+  }
+  /**
+   * Create literal encoder
+   */
+  createLiteralEncoder() {
+    if (this._literalEncoder != null && this._literalEncoder.numPrevBits == this._numLiteralContextBits && this._literalEncoder.numPosBits == this._numLiteralPosStateBits) {
+      return;
+    }
+    this._literalEncoder = new LitCoder(this._numLiteralPosStateBits, this._numLiteralContextBits);
+  }
+  /**
+   * Initialize completely with proper encoder state
+   */
+  initialize() {
+    this._lenEncoder = this.createLenPriceTableEncoder();
+    this._repMatchLenEncoder = this.createLenPriceTableEncoder();
+    this._posAlignEncoder = createBitTree(4);
+    this._optimum = [];
+    this.createOptimumStructures();
+    this.createLiteralEncoder();
+    this.init();
+  }
+  /**
+   * Configure encoder settings
+   */
+  configure(mode) {
+    this.setDictionarySize(1 << mode.searchDepth);
+    this._numFastBytes = mode.filterStrength;
+    this._matchFinderType = mode.modeIndex;
+    this._numLiteralContextBits = 3;
+    this._numLiteralPosStateBits = 0;
+    this._posStateBits = 2;
+    this._posStateMask = 3;
+  }
+  /**
+   * Set dictionary size
+   */
+  setDictionarySize(dictionarySize) {
+    this._dictionarySize = dictionarySize;
+    let dicLogSize = 0;
+    for (; dictionarySize > 1 << dicLogSize; ++dicLogSize)
+      ;
+    this._distTableSize = dicLogSize * 2;
+  }
+  /**
+   * Encode a bit using range coder
+   */
+  encodeBit(probs, index, symbol) {
+    const rangeEncoder = this._rangeEncoder;
+    let newBound, prob = probs[index];
+    newBound = (rangeEncoder.rrange >>> 11) * prob;
+    if (!symbol) {
+      rangeEncoder.rrange = newBound;
+      probs[index] = prob + (2048 - prob >>> 5);
+    } else {
+      rangeEncoder.low += BigInt(newBound >>> 0);
+      rangeEncoder.rrange -= newBound;
+      probs[index] = prob - (prob >>> 5);
+    }
+    if (!(rangeEncoder.rrange & -16777216)) {
+      rangeEncoder.rrange <<= 8;
+      this.shiftLow();
+    }
+  }
+  /**
+   * Encode bit tree
+   */
+  encodeBitTree(encoder, symbol) {
+    let bit, bitIndex, m = 1;
+    for (bitIndex = encoder.numBitLevels; bitIndex != 0; ) {
+      bitIndex -= 1;
+      bit = symbol >>> bitIndex & 1;
+      this.encodeBit(encoder.models, m, bit);
+      m = m << 1 | bit;
+    }
+  }
+  /**
+   * Encode literal
+   */
+  encodeLiteral(encoder, symbol) {
+    let bit, context = 1;
+    for (let i = 7; i >= 0; --i) {
+      bit = symbol >> i & 1;
+      this.encodeBit(encoder.decoders, context, bit);
+      context = context << 1 | bit;
+    }
+  }
+  /**
+   * Encode matched literal
+   */
+  encodeMatched(encoder, matchByte, symbol) {
+    let bit, matchBit, state, same = true, context = 1;
+    for (let i = 7; i >= 0; --i) {
+      bit = symbol >> i & 1;
+      state = context;
+      if (same) {
+        matchBit = matchByte >> i & 1;
+        state += 1 + matchBit << 8;
+        same = matchBit === bit;
+      }
+      this.encodeBit(encoder.decoders, state, bit);
+      context = context << 1 | bit;
+    }
+  }
+  /**
+   * Encode length using direct method calls
+   */
+  encodeLength(encoder, symbol, posState) {
+    encoder.encode(symbol, posState, this);
+  }
+  /**
+   * Encode direct bits
+   */
+  encodeDirectBits(valueToEncode, numTotalBits) {
+    const rangeEncoder = this._rangeEncoder;
+    for (let i = numTotalBits - 1; i >= 0; i -= 1) {
+      rangeEncoder.rrange >>>= 1;
+      if ((valueToEncode >>> i & 1) == 1) {
+        rangeEncoder.low += BigInt(rangeEncoder.rrange >>> 0);
+      }
+      if (!(rangeEncoder.rrange & -16777216)) {
+        rangeEncoder.rrange <<= 8;
+        this.shiftLow();
+      }
+    }
+  }
+  /**
+   * Reverse encode
+   */
+  reverseEncode(symbol) {
+    const posAlignEncoder = this._posAlignEncoder;
+    if (!posAlignEncoder)
+      return;
+    let bit, m = 1;
+    for (let i = 0; i < posAlignEncoder.numBitLevels; ++i) {
+      bit = symbol & 1;
+      this.encodeBit(posAlignEncoder.models, m, bit);
+      m = m << 1 | bit;
+      symbol >>= 1;
+    }
+  }
+  /**
+   * Reverse encode range
+   */
+  reverseEncodeRange(startIndex, numBitLevels, symbol) {
+    let bit, m = 1;
+    for (let i = 0; i < numBitLevels; ++i) {
+      bit = symbol & 1;
+      this.encodeBit(this._posEncoders, startIndex + m, bit);
+      m = m << 1 | bit;
+      symbol >>= 1;
+    }
+  }
+  /**
+   * Write end marker
+   */
+  writeEndMarker(positionState) {
+    this.encodeBit(this._isMatch, (this._state << 4) + positionState, 1);
+    this.encodeBit(this._isRep, this._state, 0);
+    this._state = this._state < 7 ? 7 : 10;
+    this.encodeLength(this._lenEncoder, 0, positionState);
+    const posSlot = 63;
+    const lenToPosState = getLenToPosState(2);
+    this.encodeBitTree(this._posSlotEncoder[lenToPosState], posSlot);
+    this.encodeDirectBits(67108863, 26);
+    this.reverseEncode(15);
+  }
+  /**
+   * Encode length with price table update
+   */
+  encodeLengthWithPriceUpdate(encoder, symbol, posState) {
+    encoder.encodeWithUpdate(symbol, posState, this);
+  }
+  /**
+   * Shift low helper (proper implementation) - public method for external access
+   */
+  shiftLow() {
+    const rangeEncoder = this._rangeEncoder;
+    const lowHi = Number(rangeEncoder.low >> 32n & 0xffffffffn);
+    const lowLow = Number(rangeEncoder.low & 0xffffffffn);
+    if (lowHi != 0 || lowLow < 4278190080) {
+      rangeEncoder.position += BigInt(rangeEncoder.cacheSize);
+      let temp = rangeEncoder.cache;
+      do {
+        this.writeToStream(rangeEncoder.stream, temp + lowHi);
+        temp = 255;
+      } while ((rangeEncoder.cacheSize -= 1) != 0);
+      rangeEncoder.cache = lowLow >>> 24 & 255;
+    }
+    rangeEncoder.cacheSize += 1;
+    rangeEncoder.low = BigInt(lowLow & 16777215) << 8n;
+  }
+  /**
+   * Write byte to stream
+   */
+  writeToStream(stream, b) {
+    if (!stream)
+      return;
+    stream.writeByte(b << 24 >> 24);
+  }
+  initRangeEncoder() {
+    this._rangeEncoder.position = 0n;
+    this._rangeEncoder.low = 0n;
+    this._rangeEncoder.rrange = -1;
+    this._rangeEncoder.cacheSize = 1;
+    this._rangeEncoder.cache = 0;
+  }
+  /**
+   * Fill alignment prices for position alignment encoder
+   */
+  fillAlignPrices() {
+    for (let i = 0; i < 16; ++i) {
+      this._alignPrices[i] = this.reverseGetPrice(this._posAlignEncoder, i);
+    }
+    this._alignPriceCount = 0;
+  }
+  /**
+   * Fill distance prices for position encoders
+   */
+  fillDistancesPrices() {
+    let baseVal, bitTreeEncoder, footerBits, posSlot, st, st2;
+    for (let i = 4; i < 128; ++i) {
+      posSlot = this.getPosSlot(i);
+      footerBits = (posSlot >> 1) - 1;
+      baseVal = (2 | posSlot & 1) << footerBits;
+      this.tempPrices[i] = this.reverseGetPriceArray(this._posEncoders, baseVal - posSlot - 1, footerBits, i - baseVal);
+    }
+    for (let lenToPosState = 0; lenToPosState < 4; ++lenToPosState) {
+      bitTreeEncoder = this._posSlotEncoder[lenToPosState];
+      st = lenToPosState << 6;
+      for (posSlot = 0; posSlot < this._distTableSize; posSlot += 1) {
+        this._posSlotPrices[st + posSlot] = this.getEncoderBitTreePrice(bitTreeEncoder, posSlot);
+      }
+      for (posSlot = 14; posSlot < this._distTableSize; posSlot += 1) {
+        this._posSlotPrices[st + posSlot] += (posSlot >> 1) - 1 - 4 << 6;
+      }
+      st2 = lenToPosState * 128;
+      for (let i = 0; i < 4; ++i) {
+        this._distancesPrices[st2 + i] = this._posSlotPrices[st + i];
+      }
+      for (let i = 4; i < 128; ++i) {
+        this._distancesPrices[st2 + i] = this._posSlotPrices[st + this.getPosSlot(i)] + this.tempPrices[i];
+      }
+    }
+    this._matchPriceCount = 0;
+  }
+  /**
+   * Get position slot for a distance value
+   */
+  getPosSlot(pos) {
+    if (pos < 2048) {
+      return G_FAST_POS[pos];
+    }
+    if (pos < 2097152) {
+      return G_FAST_POS[pos >> 10] + 20;
+    }
+    return G_FAST_POS[pos >> 20] + 40;
+  }
+  /**
+   * Get reverse price for bit tree encoder
+   */
+  reverseGetPrice(encoder, symbol) {
+    let bit, m = 1, price = 0;
+    for (let i = encoder.numBitLevels; i != 0; i -= 1) {
+      bit = symbol & 1;
+      symbol >>>= 1;
+      price += this.getPrice(encoder.models[m], bit);
+      m = m << 1 | bit;
+    }
+    return price;
+  }
+  /**
+   * Get reverse price for array of models
+   */
+  reverseGetPriceArray(models, startIndex, numBitLevels, symbol) {
+    let bit, m = 1, price = 0;
+    for (let i = numBitLevels; i != 0; i -= 1) {
+      bit = symbol & 1;
+      symbol >>>= 1;
+      price += PROB_PRICES[((models[startIndex + m] - bit ^ -bit) & 2047) >>> 2];
+      m = m << 1 | bit;
+    }
+    return price;
+  }
+  /**
+   * Get price for probability model (optimized)
+   */
+  getPrice(prob, symbol) {
+    return getBitPrice(prob, symbol);
+  }
+  /**
+   * Get price for bit tree encoder
+   */
+  getEncoderBitTreePrice(encoder, symbol) {
+    return getBitTreePrice(encoder, symbol);
+  }
+  /**
+   * Create encoder optimization structures (optimized)
+   */
+  createEncoderStructures() {
+    this._optimum = [];
+    for (let i = 0; i < 4096; i++) {
+      this._optimum[i] = {};
+    }
+    for (let i = 0; i < 4096; ++i) {
+      this._optimum[i] = {};
+    }
+    this._posSlotEncoder = new Array(4);
+    for (let i = 0; i < 4; ++i) {
+      this._posSlotEncoder[i] = createBitTree(6);
+    }
+  }
+  /**
+   * Get literal encoder subcoder (utility method)
+   */
+  getSubCoderUtility(pos, prevByte) {
+    const posBits = pos & this._literalEncoder.posMask;
+    const posShifted = posBits << this._literalEncoder.numPrevBits;
+    const prevByteShift = 8 - this._literalEncoder.numPrevBits;
+    const prevByteBits = (prevByte & 255) >>> prevByteShift;
+    const coderIndex = posShifted + prevByteBits;
+    return this._literalEncoder.coders[coderIndex];
+  }
+  // ── Encoding orchestration methods (moved from LZMA) ──
+  makeAsChar(optimum) {
+    optimum.backPrev = -1;
+    optimum.prev1IsChar = 0;
+  }
+  makeAsShortRep(optimum) {
+    optimum.backPrev = 0;
+    optimum.prev1IsChar = 0;
+  }
+  releaseMFStream() {
+    if (this._matchFinder && this._needReleaseMFStream) {
+      this._matchFinder._stream = null;
+      this._needReleaseMFStream = 0;
+    }
+  }
+  releaseStreams() {
+    this.releaseMFStream();
+    this._rangeEncoder.stream = null;
+  }
+  getProcessedSizeAdd() {
+    return BigInt(this._rangeEncoder.cacheSize) + this._rangeEncoder.position + 4n;
+  }
+  getSubCoder(pos, prevByte) {
+    const subCoder = this._literalEncoder.getSubCoder(pos, prevByte);
+    return { decoders: subCoder.decoders };
+  }
+  getLiteralPrice(encoder, matchMode, matchByte, symbol) {
+    let bit, context = 1, i = 7, matchBit, price = 0;
+    if (matchMode) {
+      for (; i >= 0; --i) {
+        matchBit = matchByte >> i & 1;
+        bit = symbol >> i & 1;
+        price += getBitPrice(encoder.decoders[(1 + matchBit << 8) + context], bit);
+        context = context << 1 | bit;
+        if (matchBit != bit) {
+          --i;
+          break;
+        }
+      }
+    }
+    for (; i >= 0; --i) {
+      bit = symbol >> i & 1;
+      price += getBitPrice(encoder.decoders[context], bit);
+      context = context << 1 | bit;
+    }
+    return price;
+  }
+  getPosLenPrice(pos, len, posState) {
+    let price, lenToPosState = getLenToPosState(len);
+    if (pos < 128) {
+      price = this._distancesPrices[lenToPosState * 128 + pos];
+    } else {
+      const position = (lenToPosState << 6) + this.getPosSlot2(pos);
+      price = this._posSlotPrices[position] + this._alignPrices[pos & 15];
+    }
+    return price + this._lenEncoder.getPrice(len - 2, posState);
+  }
+  getPureRepPrice(repIndex, state, posState) {
+    let price;
+    if (!repIndex) {
+      price = PROB_PRICES[this._isRepG0[state] >>> 2];
+      price += PROB_PRICES[2048 - this._isRep0Long[(state << 4) + posState] >>> 2];
+    } else {
+      price = PROB_PRICES[2048 - this._isRepG0[state] >>> 2];
+      if (repIndex == 1) {
+        price += PROB_PRICES[this._isRepG1[state] >>> 2];
+      } else {
+        price += PROB_PRICES[2048 - this._isRepG1[state] >>> 2];
+        price += getBitPrice(this._isRepG2[state], repIndex - 2);
+      }
+    }
+    return price;
+  }
+  getRepLen1Price(posState) {
+    const repG0Price = PROB_PRICES[this._isRepG0[this._state] >>> 2];
+    const rep0LongPrice = PROB_PRICES[this._isRep0Long[(this._state << 4) + posState] >>> 2];
+    return repG0Price + rep0LongPrice;
+  }
+  getPosSlot2(pos) {
+    if (pos < 131072) {
+      return G_FAST_POS[pos >> 6] + 12;
+    }
+    if (pos < 134217728) {
+      return G_FAST_POS[pos >> 16] + 32;
+    }
+    return G_FAST_POS[pos >> 26] + 52;
+  }
+  movePosHelper(num) {
+    if (num > 0) {
+      this._matchFinder.skip(num);
+      this._additionalOffset += num;
+    }
+  }
+  readMatchDistances() {
+    let lenRes = 0;
+    this._numDistancePairs = this._matchFinder.getMatches(this._matchDistances);
+    if (this._numDistancePairs > 0) {
+      lenRes = this._matchDistances[this._numDistancePairs - 2];
+      if (lenRes == this._numFastBytes) {
+        lenRes += this._matchFinder.getMatchLen(lenRes - 1, this._matchDistances[this._numDistancePairs - 1], 273 - lenRes);
+      }
+    }
+    this._additionalOffset += 1;
+    return lenRes;
+  }
+  flushEncoding(nowPos) {
+    this.releaseMFStream();
+    this.writeEndMarker(nowPos & this._posStateMask);
+    for (let i = 0; i < 5; ++i) {
+      this.shiftLow();
+    }
+  }
+  backward(cur) {
+    let backCur, backMem, posMem, posPrev;
+    this._optimumEndIndex = cur;
+    posMem = this._optimum[cur].posPrev;
+    backMem = this._optimum[cur].backPrev;
+    do {
+      if (this._optimum[cur].prev1IsChar) {
+        this.makeAsChar(this._optimum[posMem]);
+        this._optimum[posMem].posPrev = posMem - 1;
+        if (this._optimum[cur].prev2) {
+          this._optimum[posMem - 1].prev1IsChar = 0;
+          this._optimum[posMem - 1].posPrev = this._optimum[cur].posPrev2;
+          this._optimum[posMem - 1].backPrev = this._optimum[cur].backPrev2;
+        }
+      }
+      posPrev = posMem;
+      backCur = backMem;
+      backMem = this._optimum[posPrev].backPrev;
+      posMem = this._optimum[posPrev].posPrev;
+      this._optimum[posPrev].backPrev = backCur;
+      this._optimum[posPrev].posPrev = cur;
+      cur = posPrev;
+    } while (cur > 0);
+    this.backRes = this._optimum[0].backPrev;
+    this._optimumCurrentIndex = this._optimum[0].posPrev;
+    return this._optimumCurrentIndex;
+  }
+  getOptimumLength(position) {
+    let cur, curAnd1Price, curAndLenCharPrice, curAndLenPrice, curBack, curPrice, currentByte, distance, len, lenEnd, lenMain, lenTest, lenTest2, lenTestTemp, matchByte, matchPrice, newLen, nextIsChar, nextMatchPrice, nextOptimum, nextRepMatchPrice, normalMatchPrice, numAvailableBytes, numAvailableBytesFull, numDistancePairs, offs, offset, opt, optimum, pos, posPrev, posState, posStateNext, price_4, repIndex, repLen, repMatchPrice, repMaxIndex, shortRepPrice, startLen, state, state2, t2, price, price_0, price_1, price_2, price_3, lenRes;
+    if (this._optimumEndIndex != this._optimumCurrentIndex) {
+      lenRes = this._optimum[this._optimumCurrentIndex].posPrev - this._optimumCurrentIndex;
+      this.backRes = this._optimum[this._optimumCurrentIndex].backPrev;
+      this._optimumCurrentIndex = this._optimum[this._optimumCurrentIndex].posPrev;
+      return lenRes;
+    }
+    this._optimumCurrentIndex = this._optimumEndIndex = 0;
+    if (this._longestMatchWasFound) {
+      lenMain = this._longestMatchLength;
+      this._longestMatchWasFound = 0;
+    } else {
+      lenMain = this.readMatchDistances();
+    }
+    numDistancePairs = this._numDistancePairs;
+    numAvailableBytes = this._matchFinder.getNumAvailableBytes() + 1;
+    if (numAvailableBytes < 2) {
+      this.backRes = -1;
+      return 1;
+    }
+    if (numAvailableBytes > 273) {
+      numAvailableBytes = 273;
+    }
+    repMaxIndex = 0;
+    for (let i = 0; i < 4; ++i) {
+      this.reps[i] = this._repDistances[i];
+      this.repLens[i] = this._matchFinder.getMatchLen(-1, this.reps[i], 273);
+      if (this.repLens[i] > this.repLens[repMaxIndex]) {
+        repMaxIndex = i;
+      }
+    }
+    if (this.repLens[repMaxIndex] >= this._numFastBytes) {
+      this.backRes = repMaxIndex;
+      lenRes = this.repLens[repMaxIndex];
+      this.movePosHelper(lenRes - 1);
+      return lenRes;
+    }
+    if (lenMain >= this._numFastBytes) {
+      this.backRes = this._matchDistances[numDistancePairs - 1] + 4;
+      this.movePosHelper(lenMain - 1);
+      return lenMain;
+    }
+    currentByte = this._matchFinder.getIndexByte(-1);
+    matchByte = this._matchFinder.getIndexByte(-this._repDistances[0] - 1 - 1);
+    if (lenMain < 2 && currentByte != matchByte && this.repLens[repMaxIndex] < 2) {
+      this.backRes = -1;
+      return 1;
+    }
+    this._optimum[0].state = this._state;
+    posState = position & this._posStateMask;
+    this._optimum[1].price = PROB_PRICES[this._isMatch[(this._state << 4) + posState] >>> 2] + this.getLiteralPrice(this.getSubCoder(position, this._previousByte), this._state >= 7, matchByte, currentByte);
+    this.makeAsChar(this._optimum[1]);
+    matchPrice = PROB_PRICES[2048 - this._isMatch[(this._state << 4) + posState] >>> 2];
+    repMatchPrice = matchPrice + PROB_PRICES[2048 - this._isRep[this._state] >>> 2];
+    if (matchByte == currentByte) {
+      shortRepPrice = repMatchPrice + this.getRepLen1Price(posState);
+      if (shortRepPrice < this._optimum[1].price) {
+        this._optimum[1].price = shortRepPrice;
+        this.makeAsShortRep(this._optimum[1]);
+      }
+    }
+    lenEnd = lenMain >= this.repLens[repMaxIndex] ? lenMain : this.repLens[repMaxIndex];
+    if (lenEnd < 2) {
+      this.backRes = this._optimum[1].backPrev;
+      return 1;
+    }
+    this._optimum[1].posPrev = 0;
+    this._optimum[0].backs0 = this.reps[0];
+    this._optimum[0].backs1 = this.reps[1];
+    this._optimum[0].backs2 = this.reps[2];
+    this._optimum[0].backs3 = this.reps[3];
+    len = lenEnd;
+    do {
+      this._optimum[len].price = INFINITY_PRICE;
+      len -= 1;
+    } while (len >= 2);
+    for (let i = 0; i < 4; ++i) {
+      repLen = this.repLens[i];
+      if (repLen < 2) {
+        continue;
+      }
+      price_4 = repMatchPrice + this.getPureRepPrice(i, this._state, posState);
+      do {
+        curAndLenPrice = price_4 + this._repMatchLenEncoder.getPrice(repLen - 2, posState);
+        optimum = this._optimum[repLen];
+        if (curAndLenPrice < optimum.price) {
+          optimum.price = curAndLenPrice;
+          optimum.posPrev = 0;
+          optimum.backPrev = i;
+          optimum.prev1IsChar = 0;
+        }
+      } while ((repLen -= 1) >= 2);
+    }
+    normalMatchPrice = matchPrice + PROB_PRICES[this._isRep[this._state] >>> 2];
+    len = this.repLens[0] >= 2 ? this.repLens[0] + 1 : 2;
+    if (len <= lenMain) {
+      offs = 0;
+      while (len > this._matchDistances[offs]) {
+        offs += 2;
+      }
+      for (; ; len += 1) {
+        distance = this._matchDistances[offs + 1];
+        curAndLenPrice = normalMatchPrice + this.getPosLenPrice(distance, len, posState);
+        optimum = this._optimum[len];
+        if (curAndLenPrice < optimum.price) {
+          optimum.price = curAndLenPrice;
+          optimum.posPrev = 0;
+          optimum.backPrev = distance + 4;
+          optimum.prev1IsChar = 0;
+        }
+        if (len == this._matchDistances[offs]) {
+          offs += 2;
+          if (offs == numDistancePairs) {
+            break;
+          }
+        }
+      }
+    }
+    cur = 0;
+    while (1) {
+      ++cur;
+      if (cur == lenEnd) {
+        return this.backward(cur);
+      }
+      newLen = this.readMatchDistances();
+      numDistancePairs = this._numDistancePairs;
+      if (newLen >= this._numFastBytes) {
+        this._longestMatchLength = newLen;
+        this._longestMatchWasFound = 1;
+        return this.backward(cur);
+      }
+      position += 1;
+      posPrev = this._optimum[cur].posPrev;
+      if (this._optimum[cur].prev1IsChar) {
+        posPrev -= 1;
+        if (this._optimum[cur].prev2) {
+          state = this._optimum[this._optimum[cur].posPrev2].state;
+          if (this._optimum[cur].backPrev2 < 4) {
+            state = state < 7 ? 8 : 11;
+          } else {
+            state = state < 7 ? 7 : 10;
+          }
+        } else {
+          state = this._optimum[posPrev].state;
+        }
+        state = stateUpdateChar(state);
+      } else {
+        state = this._optimum[posPrev].state;
+      }
+      if (posPrev == cur - 1) {
+        if (!this._optimum[cur].backPrev) {
+          state = state < 7 ? 9 : 11;
+        } else {
+          state = stateUpdateChar(state);
+        }
+      } else {
+        if (this._optimum[cur].prev1IsChar && this._optimum[cur].prev2) {
+          posPrev = this._optimum[cur].posPrev2;
+          pos = this._optimum[cur].backPrev2;
+          state = state < 7 ? 8 : 11;
+        } else {
+          pos = this._optimum[cur].backPrev;
+          if (pos < 4) {
+            state = state < 7 ? 8 : 11;
+          } else {
+            state = state < 7 ? 7 : 10;
+          }
+        }
+        opt = this._optimum[posPrev];
+        if (pos < 4) {
+          if (!pos) {
+            this.reps[0] = opt.backs0;
+            this.reps[1] = opt.backs1;
+            this.reps[2] = opt.backs2;
+            this.reps[3] = opt.backs3;
+          } else if (pos == 1) {
+            this.reps[0] = opt.backs1;
+            this.reps[1] = opt.backs0;
+            this.reps[2] = opt.backs2;
+            this.reps[3] = opt.backs3;
+          } else if (pos == 2) {
+            this.reps[0] = opt.backs2;
+            this.reps[1] = opt.backs0;
+            this.reps[2] = opt.backs1;
+            this.reps[3] = opt.backs3;
+          } else {
+            this.reps[0] = opt.backs3;
+            this.reps[1] = opt.backs0;
+            this.reps[2] = opt.backs1;
+            this.reps[3] = opt.backs2;
+          }
+        } else {
+          this.reps[0] = pos - 4;
+          this.reps[1] = opt.backs0;
+          this.reps[2] = opt.backs1;
+          this.reps[3] = opt.backs2;
+        }
+      }
+      this._optimum[cur].state = state;
+      this._optimum[cur].backs0 = this.reps[0];
+      this._optimum[cur].backs1 = this.reps[1];
+      this._optimum[cur].backs2 = this.reps[2];
+      this._optimum[cur].backs3 = this.reps[3];
+      curPrice = this._optimum[cur].price;
+      currentByte = this._matchFinder.getIndexByte(-1);
+      matchByte = this._matchFinder.getIndexByte(-this.reps[0] - 1 - 1);
+      posState = position & this._posStateMask;
+      curAnd1Price = curPrice + PROB_PRICES[this._isMatch[(state << 4) + posState] >>> 2] + this.getLiteralPrice(this.getSubCoder(position, this._matchFinder.getIndexByte(-2)), state >= 7, matchByte, currentByte);
+      nextOptimum = this._optimum[cur + 1];
+      nextIsChar = 0;
+      if (curAnd1Price < nextOptimum.price) {
+        nextOptimum.price = curAnd1Price;
+        nextOptimum.posPrev = cur;
+        nextOptimum.backPrev = -1;
+        nextOptimum.prev1IsChar = 0;
+        nextIsChar = 1;
+      }
+      matchPrice = curPrice + PROB_PRICES[2048 - this._isMatch[(state << 4) + posState] >>> 2];
+      repMatchPrice = matchPrice + PROB_PRICES[2048 - this._isRep[state] >>> 2];
+      if (matchByte == currentByte && !(nextOptimum.posPrev < cur && !nextOptimum.backPrev)) {
+        shortRepPrice = repMatchPrice + (PROB_PRICES[this._isRepG0[state] >>> 2] + PROB_PRICES[this._isRep0Long[(state << 4) + posState] >>> 2]);
+        if (shortRepPrice <= nextOptimum.price) {
+          nextOptimum.price = shortRepPrice;
+          nextOptimum.posPrev = cur;
+          nextOptimum.backPrev = 0;
+          nextOptimum.prev1IsChar = 0;
+          nextIsChar = 1;
+        }
+      }
+      numAvailableBytesFull = this._matchFinder.getNumAvailableBytes() + 1;
+      numAvailableBytesFull = 4095 - cur < numAvailableBytesFull ? 4095 - cur : numAvailableBytesFull;
+      numAvailableBytes = numAvailableBytesFull;
+      if (numAvailableBytes < 2) {
+        continue;
+      }
+      if (numAvailableBytes > this._numFastBytes) {
+        numAvailableBytes = this._numFastBytes;
+      }
+      if (!nextIsChar && matchByte != currentByte) {
+        t2 = Math.min(numAvailableBytesFull - 1, this._numFastBytes);
+        lenTest2 = this._matchFinder.getMatchLen(0, this.reps[0], t2);
+        if (lenTest2 >= 2) {
+          state2 = stateUpdateChar(state);
+          posStateNext = position + 1 & this._posStateMask;
+          nextRepMatchPrice = curAnd1Price + PROB_PRICES[2048 - this._isMatch[(state2 << 4) + posStateNext] >>> 2] + PROB_PRICES[2048 - this._isRep[state2] >>> 2];
+          offset = cur + 1 + lenTest2;
+          while (lenEnd < offset) {
+            this._optimum[lenEnd += 1].price = INFINITY_PRICE;
+          }
+          curAndLenPrice = nextRepMatchPrice + (price = this._repMatchLenEncoder.getPrice(lenTest2 - 2, posStateNext), price + this.getPureRepPrice(0, state2, posStateNext));
+          optimum = this._optimum[offset];
+          if (curAndLenPrice < optimum.price) {
+            optimum.price = curAndLenPrice;
+            optimum.posPrev = cur + 1;
+            optimum.backPrev = 0;
+            optimum.prev1IsChar = 1;
+            optimum.prev2 = 0;
+          }
+        }
+      }
+      startLen = 2;
+      for (repIndex = 0; repIndex < 4; ++repIndex) {
+        lenTest = this._matchFinder.getMatchLen(-1, this.reps[repIndex], numAvailableBytes);
+        if (lenTest < 2) {
+          continue;
+        }
+        lenTestTemp = lenTest;
+        do {
+          while (lenEnd < cur + lenTest) {
+            this._optimum[lenEnd += 1].price = INFINITY_PRICE;
+          }
+          curAndLenPrice = repMatchPrice + (price_0 = this._repMatchLenEncoder.getPrice(lenTest - 2, posState), price_0 + this.getPureRepPrice(repIndex, state, posState));
+          optimum = this._optimum[cur + lenTest];
+          if (curAndLenPrice < optimum.price) {
+            optimum.price = curAndLenPrice;
+            optimum.posPrev = cur;
+            optimum.backPrev = repIndex;
+            optimum.prev1IsChar = 0;
+          }
+        } while ((lenTest -= 1) >= 2);
+        lenTest = lenTestTemp;
+        if (!repIndex) {
+          startLen = lenTest + 1;
+        }
+        if (lenTest < numAvailableBytesFull) {
+          t2 = Math.min(numAvailableBytesFull - 1 - lenTest, this._numFastBytes);
+          lenTest2 = this._matchFinder.getMatchLen(lenTest, this.reps[repIndex], t2);
+          if (lenTest2 >= 2) {
+            state2 = state < 7 ? 8 : 11;
+            posStateNext = position + lenTest & this._posStateMask;
+            curAndLenCharPrice = repMatchPrice + (price_1 = this._repMatchLenEncoder.getPrice(lenTest - 2, posState), price_1 + this.getPureRepPrice(repIndex, state, posState)) + PROB_PRICES[this._isMatch[(state2 << 4) + posStateNext] >>> 2] + this.getLiteralPrice(this.getSubCoder(position + lenTest, this._matchFinder.getIndexByte(lenTest - 1 - 1)), true, this._matchFinder.getIndexByte(lenTest - 1 - (this.reps[repIndex] + 1)), this._matchFinder.getIndexByte(lenTest - 1));
+            state2 = stateUpdateChar(state2);
+            posStateNext = position + lenTest + 1 & this._posStateMask;
+            nextMatchPrice = curAndLenCharPrice + PROB_PRICES[2048 - this._isMatch[(state2 << 4) + posStateNext] >>> 2];
+            nextRepMatchPrice = nextMatchPrice + PROB_PRICES[2048 - this._isRep[state2] >>> 2];
+            offset = lenTest + 1 + lenTest2;
+            while (lenEnd < cur + offset) {
+              this._optimum[lenEnd += 1].price = INFINITY_PRICE;
+            }
+            curAndLenPrice = nextRepMatchPrice + (price_2 = this._repMatchLenEncoder.getPrice(lenTest2 - 2, posStateNext), price_2 + this.getPureRepPrice(0, state2, posStateNext));
+            optimum = this._optimum[cur + offset];
+            if (curAndLenPrice < optimum.price) {
+              optimum.price = curAndLenPrice;
+              optimum.posPrev = cur + lenTest + 1;
+              optimum.backPrev = 0;
+              optimum.prev1IsChar = 1;
+              optimum.prev2 = 1;
+              optimum.posPrev2 = cur;
+              optimum.backPrev2 = repIndex;
+            }
+          }
+        }
+      }
+      if (newLen > numAvailableBytes) {
+        newLen = numAvailableBytes;
+        for (numDistancePairs = 0; newLen > this._matchDistances[numDistancePairs]; numDistancePairs += 2) {
+        }
+        this._matchDistances[numDistancePairs] = newLen;
+        numDistancePairs += 2;
+      }
+      if (newLen >= startLen) {
+        normalMatchPrice = matchPrice + PROB_PRICES[this._isRep[state] >>> 2];
+        while (lenEnd < cur + newLen) {
+          this._optimum[lenEnd += 1].price = INFINITY_PRICE;
+        }
+        offs = 0;
+        while (startLen > this._matchDistances[offs]) {
+          offs += 2;
+        }
+        for (lenTest = startLen; ; lenTest += 1) {
+          curBack = this._matchDistances[offs + 1];
+          curAndLenPrice = normalMatchPrice + this.getPosLenPrice(curBack, lenTest, posState);
+          optimum = this._optimum[cur + lenTest];
+          if (curAndLenPrice < optimum.price) {
+            optimum.price = curAndLenPrice;
+            optimum.posPrev = cur;
+            optimum.backPrev = curBack + 4;
+            optimum.prev1IsChar = 0;
+          }
+          if (lenTest == this._matchDistances[offs]) {
+            if (lenTest < numAvailableBytesFull) {
+              t2 = Math.min(numAvailableBytesFull - 1 - lenTest, this._numFastBytes);
+              lenTest2 = this._matchFinder.getMatchLen(lenTest, curBack, t2);
+              if (lenTest2 >= 2) {
+                state2 = state < 7 ? 7 : 10;
+                posStateNext = position + lenTest & this._posStateMask;
+                curAndLenCharPrice = curAndLenPrice + PROB_PRICES[this._isMatch[(state2 << 4) + posStateNext] >>> 2] + this.getLiteralPrice(this.getSubCoder(position + lenTest, this._matchFinder.getIndexByte(lenTest - 1 - 1)), true, this._matchFinder.getIndexByte(lenTest - (curBack + 1) - 1), this._matchFinder.getIndexByte(lenTest - 1));
+                state2 = stateUpdateChar(state2);
+                posStateNext = position + lenTest + 1 & this._posStateMask;
+                nextMatchPrice = curAndLenCharPrice + PROB_PRICES[2048 - this._isMatch[(state2 << 4) + posStateNext] >>> 2];
+                nextRepMatchPrice = nextMatchPrice + PROB_PRICES[2048 - this._isRep[state2] >>> 2];
+                offset = lenTest + 1 + lenTest2;
+                while (lenEnd < cur + offset) {
+                  this._optimum[lenEnd += 1].price = INFINITY_PRICE;
+                }
+                curAndLenPrice = nextRepMatchPrice + (price_3 = this._repMatchLenEncoder.getPrice(lenTest2 - 2, posStateNext), price_3 + this.getPureRepPrice(0, state2, posStateNext));
+                optimum = this._optimum[cur + offset];
+                if (curAndLenPrice < optimum.price) {
+                  optimum.price = curAndLenPrice;
+                  optimum.posPrev = cur + lenTest + 1;
+                  optimum.backPrev = 0;
+                  optimum.prev1IsChar = 1;
+                  optimum.prev2 = 1;
+                  optimum.posPrev2 = cur;
+                  optimum.backPrev2 = curBack + 4;
+                }
+              }
+            }
+            offs += 2;
+            if (offs == numDistancePairs) {
+              break;
+            }
+          }
+        }
+      }
+    }
+    return 1;
+  }
+  codeOneBlock() {
+    let baseVal, complexState, curByte, distance, footerBits, len, lenToPosState, matchByte, pos, posReduced, posSlot, posState, progressPosValuePrev, subCoder;
+    this.processedInSize[0] = 0n;
+    this.processedOutSize[0] = 0n;
+    this.finished[0] = 1;
+    progressPosValuePrev = this.nowPos64;
+    if (this._inStream) {
+      this._matchFinder._stream = this._inStream;
+      this._matchFinder.init();
+      this._needReleaseMFStream = 1;
+      this._inStream = null;
+    }
+    if (this._finished) {
+      return;
+    }
+    this._finished = 1;
+    if (this.nowPos64 === 0n) {
+      if (!this._matchFinder.getNumAvailableBytes()) {
+        this.flushEncoding(Number(this.nowPos64 & 0xffffffffn));
+        return;
+      }
+      this.readMatchDistances();
+      posState = Number(this.nowPos64 & 0xffffffffn) & this._posStateMask;
+      this.encodeBit(this._isMatch, (this._state << 4) + posState, 0);
+      this._state = stateUpdateChar(this._state);
+      curByte = this._matchFinder.getIndexByte(-this._additionalOffset);
+      this.encodeLiteral(this.getSubCoder(Number(this.nowPos64 & 0xffffffffn), this._previousByte), curByte);
+      this._previousByte = curByte;
+      this._additionalOffset -= 1;
+      this.nowPos64 += 1n;
+    }
+    if (!this._matchFinder.getNumAvailableBytes()) {
+      this.flushEncoding(Number(this.nowPos64 & 0xffffffffn));
+      return;
+    }
+    while (1) {
+      len = this.getOptimumLength(Number(this.nowPos64 & 0xffffffffn));
+      pos = this.backRes;
+      posState = Number(this.nowPos64 & 0xffffffffn) & this._posStateMask;
+      complexState = (this._state << 4) + posState;
+      if (len == 1 && pos == -1) {
+        this.encodeBit(this._isMatch, complexState, 0);
+        curByte = this._matchFinder.getIndexByte(-this._additionalOffset);
+        subCoder = this.getSubCoder(Number(this.nowPos64 & 0xffffffffn), this._previousByte);
+        if (this._state < 7) {
+          this.encodeLiteral(subCoder, curByte);
+        } else {
+          matchByte = this._matchFinder.getIndexByte(-this._repDistances[0] - 1 - this._additionalOffset);
+          this.encodeMatched(subCoder, matchByte, curByte);
+        }
+        this._previousByte = curByte;
+        this._state = stateUpdateChar(this._state);
+      } else {
+        this.encodeBit(this._isMatch, complexState, 1);
+        if (pos < 4) {
+          this.encodeBit(this._isRep, this._state, 1);
+          if (!pos) {
+            this.encodeBit(this._isRepG0, this._state, 0);
+            if (len == 1) {
+              this.encodeBit(this._isRep0Long, complexState, 0);
+            } else {
+              this.encodeBit(this._isRep0Long, complexState, 1);
+            }
+          } else {
+            this.encodeBit(this._isRepG0, this._state, 1);
+            if (pos == 1) {
+              this.encodeBit(this._isRepG1, this._state, 0);
+            } else {
+              this.encodeBit(this._isRepG1, this._state, 1);
+              this.encodeBit(this._isRepG2, this._state, pos - 2);
+            }
+          }
+          if (len == 1) {
+            this._state = this._state < 7 ? 9 : 11;
+          } else {
+            this.encodeLength(this._repMatchLenEncoder, len - 2, posState);
+            this._state = this._state < 7 ? 8 : 11;
+          }
+          distance = this._repDistances[pos];
+          if (pos != 0) {
+            for (let i = pos; i >= 1; --i) {
+              this._repDistances[i] = this._repDistances[i - 1];
+            }
+            this._repDistances[0] = distance;
+          }
+        } else {
+          this.encodeBit(this._isRep, this._state, 0);
+          this._state = this._state < 7 ? 7 : 10;
+          this.encodeLength(this._lenEncoder, len - 2, posState);
+          pos -= 4;
+          posSlot = this.getPosSlot(pos);
+          lenToPosState = getLenToPosState(len);
+          this.encodeBitTree(this._posSlotEncoder[lenToPosState], posSlot);
+          if (posSlot >= 4) {
+            footerBits = (posSlot >> 1) - 1;
+            baseVal = (2 | posSlot & 1) << footerBits;
+            posReduced = pos - baseVal;
+            if (posSlot < 14) {
+              this.reverseEncodeRange(baseVal - posSlot - 1, footerBits, posReduced);
+            } else {
+              this.encodeDirectBits(posReduced >> 4, footerBits - 4);
+              this.reverseEncode(posReduced & 15);
+              this._alignPriceCount += 1;
+            }
+          }
+          distance = pos;
+          for (let i = 3; i >= 1; --i) {
+            this._repDistances[i] = this._repDistances[i - 1];
+          }
+          this._repDistances[0] = distance;
+          this._matchPriceCount += 1;
+        }
+        this._previousByte = this._matchFinder.getIndexByte(len - 1 - this._additionalOffset);
+      }
+      this._additionalOffset -= len;
+      this.nowPos64 += BigInt(len);
+      if (!this._additionalOffset) {
+        if (this._matchPriceCount >= 128) {
+          this.fillDistancesPrices();
+        }
+        if (this._alignPriceCount >= 16) {
+          this.fillAlignPrices();
+        }
+        this.processedInSize[0] = this.nowPos64;
+        this.processedOutSize[0] = this.getProcessedSizeAdd();
+        if (!this._matchFinder.getNumAvailableBytes()) {
+          this.flushEncoding(Number(this.nowPos64 & 0xffffffffn));
+          return;
+        }
+        if (this.nowPos64 - progressPosValuePrev >= 0x1000n) {
+          this._finished = 0;
+          this.finished[0] = 0;
+          return;
+        }
+      }
+    }
+  }
+  createMatchFinder() {
+    if (!this._matchFinder) {
+      const binTree = new BinTreeMatchFinder();
+      let numHashBytes = 4;
+      if (!this._matchFinderType) {
+        numHashBytes = 2;
+      }
+      binTree.setType(numHashBytes);
+      this._matchFinder = binTree;
+    }
+    this.createLiteralEncoder();
+    if (this._dictionarySize == this._dictionarySizePrev && this._numFastBytesPrev == this._numFastBytes) {
+      return;
+    }
+    this._matchFinder.create(this._dictionarySize, this._numFastBytes, 4096, 274);
+    this._dictionarySizePrev = this._dictionarySize;
+    this._numFastBytesPrev = this._numFastBytes;
+  }
+  writeHeaderProperties(output) {
+    this.properties[0] = (this._posStateBits * 5 + this._numLiteralPosStateBits) * 9 + this._numLiteralContextBits & 255;
+    for (let byteIndex = 0; byteIndex < 4; byteIndex++) {
+      this.properties[1 + byteIndex] = this._dictionarySize >> 8 * byteIndex & 255;
+    }
+    for (let i = 0; i < 5; i++) {
+      output.writeByte(this.properties[i]);
+    }
+  }
+  initCompression(input, output, len, mode) {
+    if (len < -1n) {
+      throw new Error("invalid length " + len);
+    }
+    this.initialize();
+    this.configure(mode);
+    this.writeHeaderProperties(output);
+    for (let i = 0; i < 64; i += 8) {
+      output.writeByte(Number(len >> BigInt(i) & 0xffn) << 24 >> 24);
+    }
+    this._needReleaseMFStream = 0;
+    this._inStream = input;
+    this._finished = 0;
+    this.createMatchFinder();
+    this._rangeEncoder.stream = output;
+    this.init();
+    this.fillDistancesPrices();
+    this.fillAlignPrices();
+    this._lenEncoder.setTableSize(this._numFastBytes + 1 - 2);
+    this._lenEncoder.updateTables(1 << this._posStateBits);
+    this._repMatchLenEncoder.setTableSize(this._numFastBytes + 1 - 2);
+    this._repMatchLenEncoder.updateTables(1 << this._posStateBits);
+    this.nowPos64 = 0n;
+  }
+  compress(input, output, mode) {
+    this.initCompression(input, output, BigInt(input.count), mode);
+    do {
+      this.codeOneBlock();
+      if (this.finished[0]) {
+        this.releaseStreams();
+        break;
+      }
+    } while (true);
+  }
+};
+
+// node_modules/lzma1/lib/streams.js
+var InputBuffer = class {
+  buf;
+  pos = 0;
+  count;
+  constructor(data) {
+    this.buf = data;
+    this.count = data.length;
+  }
+  readByte() {
+    if (this.pos >= this.count)
+      return -1;
+    return this.buf[this.pos++] & 255;
+  }
+  readBytes(dest, off, len) {
+    if (this.pos >= this.count)
+      return -1;
+    len = Math.min(len, this.count - this.pos);
+    dest.set(this.buf.subarray(this.pos, this.pos + len), off);
+    this.pos += len;
+    return len;
+  }
+  get remaining() {
+    return this.count - this.pos;
+  }
+};
+var OutputBuffer = class {
+  buf;
+  count = 0;
+  constructor(capacity = 32) {
+    this.buf = new Uint8Array(capacity);
+  }
+  grow(requiredSize) {
+    const newSize = Math.max(this.buf.length * 2, requiredSize);
+    const newBuf = new Uint8Array(newSize);
+    newBuf.set(this.buf.subarray(0, this.count));
+    this.buf = newBuf;
+  }
+  writeByte(b) {
+    if (this.count >= this.buf.length) {
+      this.grow(this.count + 1);
+    }
+    this.buf[this.count++] = b;
+  }
+  writeBytes(src, off, len) {
+    const requiredSize = this.count + len;
+    if (requiredSize > this.buf.length) {
+      this.grow(requiredSize);
+    }
+    this.buf.set(src.subarray(off, off + len), this.count);
+    this.count += len;
+  }
+  write(buf) {
+    this.writeBytes(buf, 0, buf.length);
+  }
+  toArray() {
+    return this.buf.slice(0, this.count);
+  }
+};
+
+// node_modules/lzma1/lib/lzma.js
+var MODES = {
+  1: { searchDepth: 16, filterStrength: 64, modeIndex: 0 },
+  2: { searchDepth: 20, filterStrength: 64, modeIndex: 0 },
+  3: { searchDepth: 19, filterStrength: 64, modeIndex: 1 },
+  4: { searchDepth: 20, filterStrength: 64, modeIndex: 1 },
+  5: { searchDepth: 21, filterStrength: 128, modeIndex: 1 },
+  6: { searchDepth: 22, filterStrength: 128, modeIndex: 1 },
+  7: { searchDepth: 23, filterStrength: 128, modeIndex: 1 },
+  8: { searchDepth: 24, filterStrength: 255, modeIndex: 1 },
+  9: { searchDepth: 25, filterStrength: 255, modeIndex: 1 }
+};
+var LZMA = class {
+  #encoder = new Encoder();
+  #decoder = new Decoder();
+  compress(data, mode = 5) {
+    const inputData = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+    const output = new OutputBuffer(Math.max(32, Math.ceil(inputData.length * 1.2)));
+    const input = new InputBuffer(inputData);
+    this.#encoder.compress(input, output, MODES[mode]);
+    const result = output.toArray();
+    return new Int8Array(result.buffer, result.byteOffset, result.byteLength);
+  }
+  compressString(data, mode = 5) {
+    return this.compress(new Uint8Array(this.#encodeString(data)), mode);
+  }
+  decompress(bytearray) {
+    const inputData = bytearray instanceof ArrayBuffer ? new Uint8Array(bytearray) : bytearray;
+    const output = new OutputBuffer(Math.max(32, inputData.length * 2));
+    const input = new InputBuffer(inputData);
+    this.#decoder.decompress(input, output);
+    return output.toArray();
+  }
+  decompressString(bytearray) {
+    const decodedByteArray = this.decompress(bytearray);
+    const result = this.#decodeUTF8(decodedByteArray);
+    if (typeof result === "string") {
+      return result;
+    }
+    return String.fromCharCode(...result);
+  }
+  #encodeString(inputString) {
+    const l = inputString.length;
+    const chars = [];
+    for (let i = 0; i < l; ++i) {
+      chars[i] = inputString.charCodeAt(i);
+    }
+    const data = [];
+    let elen = 0;
+    for (let i = 0; i < l; ++i) {
+      const ch = chars[i];
+      if (ch >= 1 && ch <= 127) {
+        data[elen++] = ch << 24 >> 24;
+      } else if (!ch || ch >= 128 && ch <= 2047) {
+        data[elen++] = (192 | ch >> 6 & 31) << 24 >> 24;
+        data[elen++] = (128 | ch & 63) << 24 >> 24;
+      } else {
+        data[elen++] = (224 | ch >> 12 & 15) << 24 >> 24;
+        data[elen++] = (128 | ch >> 6 & 63) << 24 >> 24;
+        data[elen++] = (128 | ch & 63) << 24 >> 24;
+      }
+    }
+    return data;
+  }
+  #decodeUTF8(utf) {
+    let j = 0, x, y, z, l = utf.length, buf = [], charCodes = [];
+    for (let i = 0; i < l; ++i, ++j) {
+      x = utf[i] & 255;
+      if (!(x & 128)) {
+        if (!x)
+          return utf;
+        charCodes[j] = x;
+      } else if ((x & 224) == 192) {
+        if (i + 1 >= l)
+          return String.fromCharCode(...utf);
+        y = utf[++i] & 255;
+        if ((y & 192) != 128)
+          return String.fromCharCode(...utf);
+        charCodes[j] = (x & 31) << 6 | y & 63;
+      } else if ((x & 240) == 224) {
+        if (i + 2 >= l)
+          return utf;
+        y = utf[++i] & 255;
+        if ((y & 192) != 128)
+          return utf;
+        z = utf[++i] & 255;
+        if ((z & 192) != 128)
+          return utf;
+        charCodes[j] = (x & 15) << 12 | (y & 63) << 6 | z & 63;
+      } else {
+        return utf;
+      }
+      if (j == 16383) {
+        buf.push(String.fromCharCode.apply(String, charCodes));
+        j = -1;
+      }
+    }
+    if (j > 0) {
+      charCodes.length = j;
+      buf.push(String.fromCharCode.apply(String, charCodes));
+    }
+    return buf.join("");
+  }
+};
+
+// node_modules/lzma1/lib/index.js
+function decompress(data) {
+  const input = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+  const decompressedData = new LZMA().decompress(input);
+  return new Uint8Array(decompressedData);
+}
 
 // node_modules/unity-asset-reader/dist/index.mjs
 var UnsupportedError = class extends Error {
@@ -67,6 +3264,109 @@ var ResourceNotFoundError = class extends Error {
     this.fileName = fileName;
   }
 };
+var MIN_MATCH = 4;
+var NIBBLE_MAX = 15;
+function decompressLz4(src, uncompressedSize) {
+  if (!Number.isSafeInteger(uncompressedSize) || uncompressedSize < 0) {
+    throw new CorruptError(`LZ4 uncompressed size ${uncompressedSize} is not a byte count`);
+  }
+  const dst = new Uint8Array(uncompressedSize);
+  let srcPos = 0;
+  let dstPos = 0;
+  const nextByte = () => {
+    const byte = src[srcPos++];
+    if (byte === void 0) {
+      throw new CorruptError(`LZ4 block ends after ${src.length} bytes, mid-sequence`);
+    }
+    return byte;
+  };
+  const overflow = (what, count2) => new CorruptError(`LZ4 ${what} of ${count2} bytes at ${dstPos} overflows the ${uncompressedSize}-byte output`);
+  const extendLength = (length) => {
+    if (length === NIBBLE_MAX) {
+      let part;
+      do {
+        part = nextByte();
+        length += part;
+      } while (part === 255);
+    }
+    return length;
+  };
+  while (srcPos < src.length) {
+    const token = nextByte();
+    const litCount = extendLength(token >> 4);
+    if (srcPos + litCount > src.length) {
+      throw new CorruptError(`LZ4 literal run of ${litCount} bytes at ${srcPos} exceeds the ${src.length}-byte block`);
+    }
+    if (dstPos + litCount > dst.length)
+      throw overflow("literal run", litCount);
+    dst.set(src.subarray(srcPos, srcPos + litCount), dstPos);
+    srcPos += litCount;
+    dstPos += litCount;
+    if (srcPos >= src.length)
+      break;
+    const low = nextByte();
+    const high = nextByte();
+    const offset = low | high << 8;
+    const matchCount = extendLength(token & NIBBLE_MAX) + MIN_MATCH;
+    if (offset === 0 || offset > dstPos) {
+      throw new CorruptError(`LZ4 match offset ${offset} reaches outside the ${dstPos} bytes decoded so far`);
+    }
+    if (dstPos + matchCount > dst.length)
+      throw overflow("match", matchCount);
+    let matchPos = dstPos - offset;
+    if (matchCount <= offset) {
+      dst.set(dst.subarray(matchPos, matchPos + matchCount), dstPos);
+      dstPos += matchCount;
+    } else {
+      for (let i = 0; i < matchCount; i++) {
+        dst[dstPos++] = dst[matchPos++];
+      }
+    }
+  }
+  if (dstPos !== uncompressedSize) {
+    throw new CorruptError(`LZ4 decompression error, write ${dstPos} bytes but expected ${uncompressedSize} bytes`);
+  }
+  return dst;
+}
+var HEADER_SIZE = 13;
+var PROPS_SIZE = 5;
+var MAX_PROPS_BYTE = 224;
+var LZMA1_MAX_PROPS_BYTE = 127;
+function lzmaDecompress(props5, data, uncompressedSize) {
+  if (!Number.isSafeInteger(uncompressedSize) || uncompressedSize < 0) {
+    throw new CorruptError(`LZMA uncompressed size ${uncompressedSize} is not a byte count`);
+  }
+  if (props5.length !== PROPS_SIZE) {
+    throw new CorruptError(`LZMA properties are ${props5.length} bytes, expected ${PROPS_SIZE}`);
+  }
+  const packed = props5[0];
+  if (packed > MAX_PROPS_BYTE) {
+    throw new CorruptError(`LZMA properties byte ${hex8(packed)} is above the largest legal value ${hex8(MAX_PROPS_BYTE)} (lc 8, lp 4, pb 4)`);
+  }
+  if (packed > LZMA1_MAX_PROPS_BYTE) {
+    const lc = packed % 9;
+    const rest = Math.floor(packed / 9);
+    throw new UnsupportedError("LZMA properties byte", `${hex8(packed)} (lc ${lc}, lp ${rest % 5}, pb ${Math.floor(rest / 5)})`, "the bundled decoder only reads properties below 0x80; open an issue with a sample");
+  }
+  const container = new Uint8Array(HEADER_SIZE + data.length);
+  container.set(props5);
+  new DataView(container.buffer).setBigUint64(PROPS_SIZE, BigInt(uncompressedSize), true);
+  container.set(data, HEADER_SIZE);
+  let out;
+  try {
+    out = decompress(container);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new CorruptError(`LZMA stream of ${data.length} bytes failed to decode: ${reason}`);
+  }
+  if (out.length !== uncompressedSize) {
+    throw new CorruptError(`LZMA decompression error, write ${out.length} bytes but expected ${uncompressedSize} bytes`);
+  }
+  return out;
+}
+function hex8(value) {
+  return `0x${value.toString(16).padStart(2, "0")}`;
+}
 var MAX_C_STRING = 32767;
 var utf8;
 function decodeUtf8(bytes) {
@@ -180,12 +3480,12 @@ var BinaryReader = class {
    * @throws {RangeError} when `count` is negative or not an integer below 2^53
    * @throws {CorruptError} when fewer than `count` bytes remain
    */
-  readBytes(count) {
-    if (!Number.isSafeInteger(count) || count < 0) {
-      throw new RangeError(`byte count ${count} is not an integer in 0..2^53`);
+  readBytes(count2) {
+    if (!Number.isSafeInteger(count2) || count2 < 0) {
+      throw new RangeError(`byte count ${count2} is not an integer in 0..2^53`);
     }
-    const start = this.take(count);
-    return this.bytes.subarray(start, start + count);
+    const start = this.take(count2);
+    return this.bytes.subarray(start, start + count2);
   }
   /**
    * Reads `count` bytes as UTF-8 text, without a terminator or a length prefix
@@ -198,8 +3498,8 @@ var BinaryReader = class {
    * @throws {RangeError} when `count` is negative or not an integer below 2^53
    * @throws {CorruptError} when fewer than `count` bytes remain
    */
-  readString(count) {
-    return decodeUtf8(this.readBytes(count));
+  readString(count2) {
+    return decodeUtf8(this.readBytes(count2));
   }
   /**
    * Skips padding up to the next multiple of `alignment` (upstream
@@ -251,12 +3551,12 @@ var BinaryReader = class {
    */
   readStringToNull(maxLength = MAX_C_STRING) {
     const start = this.offset;
-    const limit = Math.min(this.bytes.length, start + Math.max(maxLength, 0));
+    const limit2 = Math.min(this.bytes.length, start + Math.max(maxLength, 0));
     let end = start;
-    while (end < limit && this.bytes[end] !== 0)
+    while (end < limit2 && this.bytes[end] !== 0)
       end++;
     const text = decodeUtf8(this.bytes.subarray(start, end));
-    this.offset = end < limit && this.bytes[end] === 0 ? end + 1 : end;
+    this.offset = end < limit2 && this.bytes[end] === 0 ? end + 1 : end;
     return text;
   }
   /**
@@ -273,8 +3573,411 @@ var BinaryReader = class {
     return start;
   }
 };
+var SIGNATURE_MAX_LENGTH$2 = 20;
+var UNCOMPRESSED_DATA_HASH_SIZE = 16;
+var ArchiveFlags = {
+  /** Low six bits: which codec compressed the blocks info. */
+  CompressionTypeMask: 63,
+  /** Blocks info sits at the end of the file instead of after the header. */
+  BlocksInfoAtTheEnd: 128,
+  /**
+   * 2020.3.34 / 2021.3.2 / 2022.1.1 and later: the data blocks start on a
+   * 16-byte boundary. Older editors wrote the same bit to mean "uses
+   * AssetBundle encryption"; {@link usesOldArchiveFlags} tells the two apart.
+   */
+  BlockInfoNeedPaddingAtStart: 512,
+  /**
+   * AssetBundle encryption on a 2020.3.34 / 2021.3.2 / 2022.1.1 or later
+   * bundle: Unity moved the bit from 0x400 to 0x1000, and UnityCN builds reuse
+   * 0x400 for their own scheme, so both are refused. The composite is UnityPy's
+   * (`ArchiveFlags.UsesAssetBundleEncryption = 0x1400`); AssetStudio's own enum
+   * stops at `UnityCNEncryption = 0x400`.
+   */
+  EncryptionMask: 5120,
+  /**
+   * The same on an older bundle, where 0x200 is the encryption bit
+   * (UnityPy `ArchiveFlagsOld.UsesAssetBundleEncryption`). 0x400 and 0x1000
+   * stay in the mask: neither has another meaning in that editor range, and
+   * dropping them would turn bundles this reader refuses today into bundles it
+   * hands to the codecs.
+   */
+  OldEncryptionMask: 5632
+};
+var BLOCK_COMPRESSION_TYPE_MASK = 63;
+var LEGACY_HASH_SIZE = 16;
 var LZMA_PROPS_SIZE = 5;
 var LEGACY_LZMA_HEADER_SIZE = LZMA_PROPS_SIZE + 8;
+var COMPRESSION_NAMES = ["none", "LZMA", "LZ4", "LZ4HC", "LZHAM", "zstd"];
+var CompressionType = {
+  None: 0,
+  Lzma: 1,
+  Lz4: 2,
+  Lz4HC: 3
+};
+var MAX_BLOCKS_BYTES = 2147483647;
+function readBundle(data) {
+  const reader = new BinaryReader(data, "big");
+  const base = {
+    signature: reader.readStringToNull(SIGNATURE_MAX_LENGTH$2),
+    version: reader.readUInt32(),
+    unityVersion: reader.readStringToNull(),
+    unityRevision: reader.readStringToNull()
+  };
+  if (base.signature === "UnityArchive") {
+    throw new UnsupportedError("container", base.signature, "no upstream implementation to port");
+  }
+  const legacy = base.signature === "UnityWeb" || base.signature === "UnityRaw";
+  if (!legacy && base.signature !== "UnityFS") {
+    throw new UnsupportedError("container", base.signature || "(none)", "not a Unity bundle");
+  }
+  return legacy && base.version !== 6 ? readLegacyBundle(reader, base) : readArchiveBundle(reader, base, legacy);
+}
+function readArchiveBundle(reader, base, legacy) {
+  const header = {
+    ...base,
+    size: toSize(reader.readInt64(), "bundle size"),
+    compressedBlocksInfoSize: reader.readUInt32(),
+    uncompressedBlocksInfoSize: reader.readUInt32(),
+    flags: reader.readUInt32()
+  };
+  if (legacy)
+    reader.readUInt8();
+  const version = parseVersion(header.unityRevision);
+  const mask = usesOldArchiveFlags(version) ? ArchiveFlags.OldEncryptionMask : ArchiveFlags.EncryptionMask;
+  const encryption = header.flags & mask;
+  if (encryption !== 0) {
+    throw new UnsupportedError("archive flag", `0x${encryption.toString(16)}`, "the archive is encrypted");
+  }
+  if (namesNoEditor(version) && (header.flags & ArchiveFlags.BlockInfoNeedPaddingAtStart) !== 0) {
+    return readStrippedPadded(reader, header, version);
+  }
+  const { blocks, nodes } = readBlocksInfoAndDirectory(reader, header, version);
+  const blocksData = readBlocks(reader, blocks);
+  return { header, blocks, files: readFiles(nodes, blocksData) };
+}
+function readStrippedPadded(reader, header, version) {
+  let layout;
+  try {
+    layout = readBlocksInfoAndDirectory(reader, header, version);
+    let end = reader.position;
+    for (const block of layout.blocks)
+      end += block.compressedSize;
+    const atTheEnd = (header.flags & ArchiveFlags.BlocksInfoAtTheEnd) !== 0;
+    const expected = header.size - (atTheEnd ? header.compressedBlocksInfoSize : 0);
+    if (end !== expected) {
+      throw new CorruptError(`data blocks end at ${end} but the header puts the end at ${expected}`);
+    }
+  } catch (error) {
+    if (!(error instanceof CorruptError))
+      throw error;
+    throw new UnsupportedError("archive flag", "0x200", `revision "${header.unityRevision}" names no editor and the bundle does not read with 0x200 as block padding (${error.message}); before 2020.3.34 / 2021.3.2 / 2022.1.1 the bit meant AssetBundle encryption`);
+  }
+  return {
+    header,
+    blocks: layout.blocks,
+    files: readFiles(layout.nodes, readBlocks(reader, layout.blocks))
+  };
+}
+function readLegacyBundle(reader, base) {
+  if (base.version >= 4) {
+    reader.readBytes(LEGACY_HASH_SIZE);
+    reader.readUInt32();
+  }
+  reader.readUInt32();
+  const headerSize = reader.readUInt32();
+  reader.readUInt32();
+  let compressedSize;
+  for (let i = count(reader.readInt32(), "level"); i > 0; i--) {
+    compressedSize = reader.readUInt32();
+    reader.readUInt32();
+  }
+  if (compressedSize === void 0) {
+    throw new CorruptError("legacy bundle declares no levels, so it holds no files");
+  }
+  if (base.version >= 2)
+    reader.readUInt32();
+  if (base.version >= 3)
+    reader.readUInt32();
+  const header = {
+    ...base,
+    size: headerSize,
+    // This layout has no blocks info and no flags word: the one level holds the
+    // directory and the file data together. Upstream leaves the three fields at
+    // zero rather than inventing values for them, and so does this.
+    compressedBlocksInfoSize: 0,
+    uncompressedBlocksInfoSize: 0,
+    flags: 0
+  };
+  reader.position = headerSize;
+  const stored = reader.readBytes(compressedSize);
+  const blocksData = base.signature === "UnityWeb" ? decompressLegacyLzma(stored) : stored;
+  const info = new BinaryReader(blocksData, "big");
+  const nodes = [];
+  for (let i = count(info.readInt32(), "directory node"); i > 0; i--) {
+    nodes.push({
+      path: info.readStringToNull(),
+      offset: info.readUInt32(),
+      size: info.readUInt32(),
+      flags: 0
+    });
+  }
+  return { header, blocks: [], files: readFiles(nodes, blocksData) };
+}
+function decompressLegacyLzma(stream) {
+  const head = new BinaryReader(stream, "little");
+  const props = head.readBytes(LZMA_PROPS_SIZE);
+  const size = toSize(head.readUInt64(), "legacy LZMA uncompressed size");
+  if (size > MAX_BLOCKS_BYTES) {
+    throw new UnsupportedError("bundle size", size, `above the ${MAX_BLOCKS_BYTES} byte buffer limit`);
+  }
+  return lzmaDecompress(props, stream.subarray(LEGACY_LZMA_HEADER_SIZE), size);
+}
+function readBlocksInfoAndDirectory(reader, header, version) {
+  if (header.version >= 7 || version[0] === 2019 && !isBefore(version, 2019, 4, 15)) {
+    reader.align(16);
+  }
+  const start = reader.position;
+  let blocksInfoBytes;
+  if ((header.flags & ArchiveFlags.BlocksInfoAtTheEnd) !== 0) {
+    const infoStart = reader.length - header.compressedBlocksInfoSize;
+    if (infoStart < start) {
+      throw new CorruptError(`blocks info of ${header.compressedBlocksInfoSize} bytes does not fit before the end of ${reader.length} bytes`);
+    }
+    reader.position = infoStart;
+    blocksInfoBytes = reader.readBytes(header.compressedBlocksInfoSize);
+    reader.position = start;
+  } else {
+    blocksInfoBytes = reader.readBytes(header.compressedBlocksInfoSize);
+  }
+  const info = new BinaryReader(decompress2(header.flags & ArchiveFlags.CompressionTypeMask, blocksInfoBytes, header.uncompressedBlocksInfoSize, "blocks info"), "big");
+  info.readBytes(UNCOMPRESSED_DATA_HASH_SIZE);
+  const blocks = [];
+  for (let i = count(info.readInt32(), "storage block"); i > 0; i--) {
+    blocks.push({
+      uncompressedSize: info.readUInt32(),
+      compressedSize: info.readUInt32(),
+      flags: info.readUInt16()
+    });
+  }
+  const nodes = [];
+  for (let i = count(info.readInt32(), "directory node"); i > 0; i--) {
+    nodes.push({
+      offset: toSize(info.readInt64(), "node offset"),
+      size: toSize(info.readInt64(), "node size"),
+      flags: info.readUInt32(),
+      path: info.readStringToNull()
+    });
+  }
+  if (!usesOldArchiveFlags(version) && (header.flags & ArchiveFlags.BlockInfoNeedPaddingAtStart) !== 0) {
+    reader.align(16);
+  }
+  return { blocks, nodes };
+}
+function readBlocks(reader, blocks) {
+  let total = 0;
+  for (const block of blocks)
+    total += block.uncompressedSize;
+  if (total > MAX_BLOCKS_BYTES) {
+    throw new UnsupportedError("bundle size", total, `above the ${MAX_BLOCKS_BYTES} byte buffer limit`);
+  }
+  const blocksData = new Uint8Array(total);
+  let written = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const chunk2 = decompress2(block.flags & BLOCK_COMPRESSION_TYPE_MASK, reader.readBytes(block.compressedSize), block.uncompressedSize, `block ${i}`);
+    blocksData.set(chunk2, written);
+    written += block.uncompressedSize;
+  }
+  return blocksData;
+}
+function readFiles(nodes, blocksData) {
+  return nodes.map((node) => {
+    const end = node.offset + node.size;
+    if (end > blocksData.length) {
+      throw new CorruptError(`node "${node.path}" ends at ${end} but the bundle holds ${blocksData.length} bytes of blocks`);
+    }
+    return { path: node.path, data: blocksData.subarray(node.offset, end), flags: node.flags };
+  });
+}
+function decompress2(type, src, uncompressedSize, where) {
+  const out = decode(type, src, uncompressedSize);
+  if (out.length !== uncompressedSize) {
+    throw new CorruptError(`${where} wrote ${out.length} bytes but expected ${uncompressedSize} bytes`);
+  }
+  return out;
+}
+function decode(type, src, uncompressedSize) {
+  switch (type) {
+    case CompressionType.None:
+      return src;
+    case CompressionType.Lzma:
+      return lzmaDecompress(src.subarray(0, LZMA_PROPS_SIZE), src.subarray(LZMA_PROPS_SIZE), uncompressedSize);
+    // LZ4HC only changes how the compressor searches; the blocks decode
+    // identically, so there is no separate path (plan §1).
+    case CompressionType.Lz4:
+    case CompressionType.Lz4HC:
+      return decompressLz4(src, uncompressedSize);
+    default:
+      throw new UnsupportedError("compression type", COMPRESSION_NAMES[type] ?? type);
+  }
+}
+function parseVersion(revision) {
+  const parsed = [0, 0, 0];
+  let part = 0;
+  let value = -1;
+  for (let i = 0; i < revision.length && part < parsed.length; i++) {
+    const digit = revision.charCodeAt(i) - 48;
+    if (digit >= 0 && digit <= 9) {
+      value = (value < 0 ? 0 : value) * 10 + digit;
+    } else if (value >= 0) {
+      parsed[part++] = value;
+      value = -1;
+    }
+  }
+  if (value >= 0 && part < parsed.length)
+    parsed[part] = value;
+  return parsed;
+}
+function namesNoEditor(version) {
+  return version[0] === 0;
+}
+function isBefore(version, major, minor, build) {
+  if (version[0] !== major)
+    return version[0] < major;
+  if (version[1] !== minor)
+    return version[1] < minor;
+  return version[2] < build;
+}
+function usesOldArchiveFlags(version) {
+  switch (version[0]) {
+    case 0:
+      return false;
+    case 2020:
+      return isBefore(version, 2020, 3, 34);
+    case 2021:
+      return isBefore(version, 2021, 3, 2);
+    case 2022:
+      return isBefore(version, 2022, 1, 1);
+    default:
+      return version[0] < 2020;
+  }
+}
+function toSize(value, what) {
+  if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new CorruptError(`${what} ${value} is not a byte count below 2^53`);
+  }
+  return Number(value);
+}
+function count(value, what) {
+  if (value < 0)
+    throw new CorruptError(`${what} count ${value} is negative`);
+  return value;
+}
+var UNSUPPORTED = {
+  UnityArchive: "no upstream implementation to port",
+  brotli: "no brotli decoder",
+  zip: "extract the archive first",
+  resource: "raw asset bytes, not a container"
+};
+var SIGNATURE_MAX_LENGTH$1 = 20;
+var GZIP_MAGIC = [31, 139];
+var BROTLI_MAGIC = [98, 114, 111, 116, 108, 105];
+var BROTLI_MAGIC_OFFSET = 32;
+var ZIP_MAGIC = [80, 75, 3, 4];
+var ZIP_SPANNED_MAGIC = [80, 75, 7, 8];
+var SERIALIZED_MIN_LENGTH = 20;
+var SERIALIZED_LARGE_MIN_LENGTH = 48;
+function hasMagic(data, magic, offset = 0) {
+  return data.length >= offset + magic.length && magic.every((byte, i) => data[offset + i] === byte);
+}
+function readSignature(data) {
+  let end = 0;
+  while (end < SIGNATURE_MAX_LENGTH$1 && end < data.length && data[end] !== 0)
+    end++;
+  return String.fromCharCode(...data.subarray(0, end));
+}
+function isSerializedFile(data) {
+  const length = data.length;
+  if (length < SERIALIZED_MIN_LENGTH)
+    return false;
+  const view2 = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let fileSize = BigInt(view2.getUint32(4));
+  const version = view2.getUint32(8);
+  let dataOffset = BigInt(view2.getUint32(12));
+  if (version >= 22) {
+    if (length < SERIALIZED_LARGE_MIN_LENGTH)
+      return false;
+    fileSize = view2.getBigInt64(24);
+    dataOffset = view2.getBigInt64(32);
+  }
+  if (fileSize !== BigInt(length))
+    return false;
+  return dataOffset <= BigInt(length);
+}
+function detectFileType(data) {
+  switch (readSignature(data)) {
+    case "UnityFS":
+      return "UnityFS";
+    case "UnityWeb":
+      return "UnityWeb";
+    case "UnityRaw":
+      return "UnityRaw";
+    case "UnityArchive":
+      return "UnityArchive";
+    case "UnityWebData1.0":
+      return "UnityWebData";
+  }
+  if (hasMagic(data, GZIP_MAGIC))
+    return "gzip";
+  if (hasMagic(data, BROTLI_MAGIC, BROTLI_MAGIC_OFFSET))
+    return "brotli";
+  if (isSerializedFile(data))
+    return "serialized";
+  if (hasMagic(data, ZIP_MAGIC) || hasMagic(data, ZIP_SPANNED_MAGIC))
+    return "zip";
+  return "resource";
+}
+function detectContainer(data) {
+  const type = detectFileType(data);
+  if (isUnsupported(type))
+    throw new UnsupportedError("container", type, UNSUPPORTED[type]);
+  return type;
+}
+function isUnsupported(type) {
+  return type in UNSUPPORTED;
+}
+var SIGNATURE = "UnityWebData1.0";
+var SIGNATURE_MAX_LENGTH = 20;
+function readWebFile(data) {
+  const reader = new BinaryReader(data, "little");
+  const signature = reader.readStringToNull(SIGNATURE_MAX_LENGTH);
+  if (signature !== SIGNATURE) {
+    throw new UnsupportedError("container", signature || "(none)", `expected ${SIGNATURE}`);
+  }
+  const headerLength = reader.readInt32();
+  if (headerLength < reader.position) {
+    throw new CorruptError(`web file header of ${headerLength} bytes ends before its own ${reader.position} byte signature`);
+  }
+  const files = [];
+  while (reader.position < headerLength) {
+    const offset = reader.readInt32();
+    const length = reader.readInt32();
+    const pathLength = reader.readInt32();
+    if (pathLength < 0) {
+      throw new CorruptError(`web file path length ${pathLength} is negative`);
+    }
+    const path = reader.readString(pathLength);
+    files.push({ path, data: cut(data, path, offset, length), flags: 0 });
+  }
+  return { signature, files };
+}
+function cut(data, path, offset, length) {
+  const end = offset + length;
+  if (offset < 0 || length < 0 || end > data.length) {
+    throw new CorruptError(`web file "${path}" spans ${offset}..${end} but the file holds ${data.length} bytes`);
+  }
+  return data.subarray(offset, end);
+}
 var table;
 function makeTable() {
   const t2 = new Uint32Array(256);
@@ -788,6 +4491,23 @@ function readPPtr(reader) {
   const m_PathID = reader.format < SerializedFileFormatVersion.Unknown_14 ? BigInt(reader.readInt32()) : reader.readInt64();
   return { m_FileID, m_PathID };
 }
+function resolvePPtr(pptr, source, fileNamed) {
+  const { m_FileID: fileId, m_PathID: pathId } = pptr;
+  if (pathId === 0n || fileId < 0)
+    return { status: "null" };
+  let target = source;
+  if (fileId !== 0) {
+    const external = source.file.externals[fileId - 1];
+    if (!external)
+      return { status: "fileIdOutOfRange" };
+    const found = fileNamed(external.fileName);
+    if (!found)
+      return { status: "fileNotLoaded", fileName: external.fileName };
+    target = found;
+  }
+  const object = target.objects.get(pathId);
+  return object ? { status: "found", object } : { status: "objectNotFound", fileName: target.name };
+}
 function atLeast([major, minor, patch], wantMajor, wantMinor, wantPatch = 0) {
   if (major !== wantMajor)
     return major > wantMajor;
@@ -1107,12 +4827,12 @@ function readBlobString(buffer, value) {
   return reader.readStringToNull();
 }
 function readInt32Array(reader) {
-  const count = readCount(reader, "type dependency");
-  if (count * 4 > reader.remaining) {
-    throw new CorruptError(`${count} type dependencies at offset ${reader.position} need ${count * 4} bytes, ${reader.remaining} remain`);
+  const count2 = readCount(reader, "type dependency");
+  if (count2 * 4 > reader.remaining) {
+    throw new CorruptError(`${count2} type dependencies at offset ${reader.position} need ${count2 * 4} bytes, ${reader.remaining} remain`);
   }
   const values = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     values.push(reader.readInt32());
   return values;
 }
@@ -1139,6 +4859,7 @@ function readNamedObject(reader) {
 }
 var GUID_SIZE = 16;
 var DEFAULT_UNITY_VERSION = "2.5.0f5";
+var STRIPPED_VERSION$1 = "0.0.0";
 function readSerializedFile(data) {
   const reader = new BinaryReader(data, "big");
   const header = {
@@ -1294,6 +5015,12 @@ function readObjectInfo(reader, format, bigIdEnabled, dataOffset, types) {
   }
   return { pathId, byteStart, byteSize, typeId, classId, serializedType, isDestroyed, stripped };
 }
+function setUnityVersion(file, text) {
+  if (text === STRIPPED_VERSION$1)
+    return;
+  file.unityVersion = text;
+  ({ version: file.version, buildType: file.buildType } = parseUnityVersion(text));
+}
 function parseUnityVersion(text) {
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:([A-Za-z]+)(\d+)?)?/.exec(text);
   const part = (i) => Number(match?.[i] ?? 0);
@@ -1400,9 +5127,9 @@ function toNumber$1(reader, value, owner, field) {
   return Number(value);
 }
 function readArray$5(reader, what, element) {
-  const count = readCount(reader, `VideoClip ${reader.pathId} ${what}`);
+  const count2 = readCount(reader, `VideoClip ${reader.pathId} ${what}`);
   const out = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     out.push(element(reader));
   return out;
 }
@@ -1472,17 +5199,17 @@ function readLegacyFields(reader, base) {
   reader.align();
   out.m_Stream = reader.readInt32();
   const at = reader.position;
-  const count = reader.readInt32();
-  const padded = count + (4 - count % 4) % 4;
-  if (count >= 0 && reader.remaining !== padded && reader.remaining === 4) {
-    out.m_Size = count;
+  const count2 = reader.readInt32();
+  const padded = count2 + (4 - count2 % 4) % 4;
+  if (count2 >= 0 && reader.remaining !== padded && reader.remaining === 4) {
+    out.m_Size = count2;
     out.m_Offset = reader.readUInt32();
     return out;
   }
-  if (count < 0 || count > reader.remaining) {
-    throw new CorruptError(`AudioClip ${reader.pathId} m_AudioData byte count ${count} at offset ${at} does not fit the ${reader.remaining} bytes left`);
+  if (count2 < 0 || count2 > reader.remaining) {
+    throw new CorruptError(`AudioClip ${reader.pathId} m_AudioData byte count ${count2} at offset ${at} does not fit the ${reader.remaining} bytes left`);
   }
-  out.m_AudioData = reader.readBytes(count);
+  out.m_AudioData = reader.readBytes(count2);
   reader.align();
   return out;
 }
@@ -1725,9 +5452,9 @@ function readGUID(reader) {
   return out;
 }
 function readArray$4(reader, owner, what, element) {
-  const count = readCount(reader, `${owner} ${reader.pathId} ${what}`);
+  const count2 = readCount(reader, `${owner} ${reader.pathId} ${what}`);
   const out = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     out.push(element(reader));
   return out;
 }
@@ -2036,7 +5763,7 @@ function readMeshData(reader, resources) {
       throw new ResourceNotFoundError(stream.path, baseName(stream.path));
     vertexBytes = resources(stream, reader);
   }
-  const decoded = new Decoder(mesh, reader);
+  const decoded = new Decoder2(mesh, reader);
   decoded.readVertexStreams(vertexBytes);
   decoded.decompress();
   const indices = decoded.triangles();
@@ -2082,7 +5809,7 @@ var FORMAT_SIZE = [
 var FIRST_INT_FORMAT = 6;
 var EPSILON = Math.fround(1e-5);
 var f = Math.fround;
-var Decoder = class {
+var Decoder2 = class {
   constructor(mesh, reader) {
     this.mesh = mesh;
     this.reader = reader;
@@ -2108,7 +5835,7 @@ var Decoder = class {
   }
   /** Upstream `VertexData.GetStreams`: each stream's channels, start and stride. */
   streams() {
-    const { m_VertexCount: count, m_Channels: channels } = this.mesh.m_VertexData;
+    const { m_VertexCount: count2, m_Channels: channels } = this.mesh.m_VertexData;
     const streamCount = Math.max(-1, ...channels.map((c) => c.stream)) + 1;
     const out = [];
     let offset = 0;
@@ -2123,7 +5850,7 @@ var Decoder = class {
         stride += dimension * this.formatSize(channel.format, chn);
       });
       out.push({ channelMask, offset, stride });
-      offset = offset + Math.imul(count, stride) >>> 0;
+      offset = offset + Math.imul(count2, stride) >>> 0;
       offset = (offset + 15 & -16) >>> 0;
     }
     return out;
@@ -2141,7 +5868,7 @@ var Decoder = class {
     const streams = this.streams();
     const view2 = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const little = this.reader.endian === "little";
-    const count = this.vertexCount;
+    const count2 = this.vertexCount;
     this.mesh.m_VertexData.m_Channels.forEach((channel, chn) => {
       const dimension = channel.dimension & 15;
       if (dimension === 0)
@@ -2153,13 +5880,13 @@ var Decoder = class {
       const size = this.formatSize(format, chn);
       const start = stream.offset + channel.offset;
       const at = (v, d) => start + stream.stride * v + size * d;
-      if (count > 0 && at(count - 1, dimension - 1) + size > bytes.length) {
-        throw new CorruptError(`${this.owner} channel ${chn}: ${count} vertices of stride ${stream.stride} from byte ${start} run past the ${bytes.length} bytes of vertex data`);
+      if (count2 > 0 && at(count2 - 1, dimension - 1) + size > bytes.length) {
+        throw new CorruptError(`${this.owner} channel ${chn}: ${count2} vertices of stride ${stream.stride} from byte ${start} run past the ${bytes.length} bytes of vertex data`);
       }
       const isInt = format >= FIRST_INT_FORMAT;
-      const length = count * dimension;
+      const length = count2 * dimension;
       const values = isInt ? new Int32Array(length) : new Float32Array(length);
-      for (let v = 0; v < count; v++) {
+      for (let v = 0; v < count2; v++) {
         for (let d = 0; d < dimension; d++) {
           values[v * dimension + d] = component(view2, at(v, d), format, little);
         }
@@ -2233,12 +5960,12 @@ var Decoder = class {
   }
   /** The UV channels of a compressed mesh, by `m_UVInfo`, or UV0 and UV1 without it. */
   decompressUV(packed) {
-    const count = this.vertexCount;
+    const count2 = this.vertexCount;
     const info = packed.m_UVInfo;
     if (info === 0) {
-      this.uv[0] = this.unpackFloats(packed.m_UV, "m_UV", 2, 0, count);
-      if (packed.m_UV.m_NumItems >= count * 4) {
-        this.uv[1] = this.unpackFloats(packed.m_UV, "m_UV", 2, count * 2, count);
+      this.uv[0] = this.unpackFloats(packed.m_UV, "m_UV", 2, 0, count2);
+      if (packed.m_UV.m_NumItems >= count2 * 4) {
+        this.uv[1] = this.unpackFloats(packed.m_UV, "m_UV", 2, count2 * 2, count2);
       }
       return;
     }
@@ -2248,8 +5975,8 @@ var Decoder = class {
       if ((bits & 4) === 0)
         continue;
       const dimension = 1 + (bits & 3);
-      this.uv[uv] = this.unpackFloats(packed.m_UV, "m_UV", dimension, start, count);
-      start += dimension * count;
+      this.uv[uv] = this.unpackFloats(packed.m_UV, "m_UV", dimension, start, count2);
+      start += dimension * count2;
     }
   }
   /**
@@ -2259,12 +5986,12 @@ var Decoder = class {
    */
   decompressDirections(vector, field, signs, signsPerItem, width) {
     const xy = this.unpackFloats(vector, field, 2);
-    const count = Math.trunc(vector.m_NumItems / 2);
-    if (signs.length < count * signsPerItem) {
-      throw new CorruptError(`${this.owner} m_CompressedMesh.${field}: ${count} items need ${count * signsPerItem} signs, and there are ${signs.length}`);
+    const count2 = Math.trunc(vector.m_NumItems / 2);
+    if (signs.length < count2 * signsPerItem) {
+      throw new CorruptError(`${this.owner} m_CompressedMesh.${field}: ${count2} items need ${count2 * signsPerItem} signs, and there are ${signs.length}`);
     }
-    const out = new Float32Array(count * width);
-    for (let i = 0; i < count; i++) {
+    const out = new Float32Array(count2 * width);
+    for (let i = 0; i < count2; i++) {
       let x = xy[i * 2];
       let y = xy[i * 2 + 1];
       const zsqr = f(f(1 - f(x * x)) - f(y * y));
@@ -2374,10 +6101,10 @@ var Decoder = class {
    * Items `start` to `start + count` must lie inside `m_Data` (upstream throws
    * on the first that does not).
    */
-  checkBits(vector, field, start, count) {
-    const need = Math.ceil(vector.m_BitSize * (start + count) / 8);
+  checkBits(vector, field, start, count2) {
+    const need = Math.ceil(vector.m_BitSize * (start + count2) / 8);
     if (need > vector.m_Data.length) {
-      throw new CorruptError(`${this.owner} m_CompressedMesh.${field}: items ${start} to ${start + count} of ${vector.m_BitSize} bits need ${need} bytes, and m_Data has ${vector.m_Data.length}`);
+      throw new CorruptError(`${this.owner} m_CompressedMesh.${field}: items ${start} to ${start + count2} of ${vector.m_BitSize} bits need ${need} bytes, and m_Data has ${vector.m_Data.length}`);
     }
   }
   /**
@@ -2390,15 +6117,15 @@ var Decoder = class {
    * mesh's vertices.
    */
   triangles() {
-    return this.mesh.m_SubMeshes.map((subMesh, i) => this.offsetTriangles(subMesh, i));
+    return this.mesh.m_SubMeshes.map((subMesh2, i) => this.offsetTriangles(subMesh2, i));
   }
   /**
    * One submesh's triangles, each index plus the submesh's `baseVertex`,
    * which Unity adds when it draws (2017.3+, so always set at the 2019.1 floor).
    */
-  offsetTriangles(subMesh, i) {
-    const triangles = this.subMeshTriangles(subMesh, i);
-    const base = subMesh.baseVertex ?? 0;
+  offsetTriangles(subMesh2, i) {
+    const triangles = this.subMeshTriangles(subMesh2, i);
+    const base = subMesh2.baseVertex ?? 0;
     if (base === 0)
       return triangles;
     const out = new Uint32Array(triangles.length);
@@ -2412,10 +6139,10 @@ var Decoder = class {
     return out;
   }
   /** One submesh's part of upstream's `GetTriangles`. */
-  subMeshTriangles(subMesh, i) {
+  subMeshTriangles(subMesh2, i) {
     const buffer = this.indexBuffer;
-    const first = Math.floor(subMesh.firstByte / (this.mesh.m_IndexFormat === 0 ? 2 : 4));
-    const { indexCount, topology } = subMesh;
+    const first = Math.floor(subMesh2.firstByte / (this.mesh.m_IndexFormat === 0 ? 2 : 4));
+    const { indexCount, topology } = subMesh2;
     let reads;
     if (topology === GfxPrimitiveType.Triangles)
       reads = Math.ceil(indexCount / 3) * 3;
@@ -2452,8 +6179,8 @@ var Decoder = class {
     return Uint32Array.from(out);
   }
 };
-function newSkin(count) {
-  return Array.from({ length: count }, () => ({ weight: [0, 0, 0, 0], boneIndex: [0, 0, 0, 0] }));
+function newSkin(count2) {
+  return Array.from({ length: count2 }, () => ({ weight: [0, 0, 0, 0], boneIndex: [0, 0, 0, 0] }));
 }
 function component(view2, at, format, little) {
   switch (format) {
@@ -2622,6 +6349,12 @@ function readGameObject(reader) {
     endOfObject(reader, "GameObject");
   });
   return out;
+}
+function readGameObjectName(reader) {
+  animationLayoutVersion(reader, "GameObject");
+  const out = readEditorExtension(reader);
+  assumingLayout(reader, "GameObject", () => readHeader(reader, out));
+  return out.m_Name;
 }
 function readHeader(reader, out) {
   out.m_Component = readArray$4(reader, "GameObject", "m_Component", (r2) => ({
@@ -3065,6 +6798,9 @@ function refuse$3(reader, why) {
 var ALIGN_BYTES = 16384;
 var BYTE_TYPES = /* @__PURE__ */ new Set(["UInt8", "SInt8", "char"]);
 var suppliers = /* @__PURE__ */ new WeakMap();
+function setTypeTreeSupplier(reader, supply) {
+  suppliers.set(reader, supply);
+}
 function typeTreeOf(reader) {
   const own = reader.serializedType?.nodes;
   if (own && own.length > 0)
@@ -3090,6 +6826,38 @@ function readTypeTree(reader) {
     throw new CorruptError(`supplied type tree of script ${found.script} does not fit object ${reader.pathId}: ` + error.message);
   }
 }
+function readTypeTreeName(reader) {
+  const nodes = typeTreeOf(reader)?.nodes;
+  if (nodes === void 0)
+    return void 0;
+  let t2 = trees.get(nodes);
+  if (!t2) {
+    t2 = tree(nodes);
+    trees.set(nodes, t2);
+  }
+  let at = -1;
+  for (let c = 1; c < t2.end[0]; c = t2.end[c]) {
+    if (t2.nodes[c].name === "m_Name" && t2.nodes[c].type === "string") {
+      at = c;
+      break;
+    }
+  }
+  if (at < 0)
+    return void 0;
+  const walk = { reader, refTrees: /* @__PURE__ */ new Map(), classHasRegistry: false, script: void 0 };
+  reader.position = 0;
+  for (let c = 1; c < at; c = t2.end[c]) {
+    const child = t2.nodes[c];
+    if (child.type === "ManagedReferencesRegistry") {
+      if (walk.classHasRegistry)
+        continue;
+      walk.classHasRegistry = true;
+    }
+    readValue(walk, t2, c);
+  }
+  return readValue(walk, t2, at);
+}
+var trees = /* @__PURE__ */ new WeakMap();
 function tree(nodes) {
   const end = new Array(nodes.length);
   const open = [];
@@ -3213,12 +6981,12 @@ function readArray$3(walk, t2, arrayIndex, isMap) {
     throw new CorruptError(`type tree Array "${t2.nodes[arrayIndex].name}" lacks its size or element node`);
   }
   const elementNode = t2.nodes[element];
-  const count = readCount(reader, `"${t2.nodes[arrayIndex - 1].name}" array element`);
+  const count2 = readCount(reader, `"${t2.nodes[arrayIndex - 1].name}" array element`);
   if (BYTE_TYPES.has(elementNode.type) && (elementNode.metaFlag & ALIGN_BYTES) === 0) {
-    return reader.readBytes(count);
+    return reader.readBytes(count2);
   }
   const values = [];
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < count2; k++) {
     const pairOfMap = isMap && elementNode.type === "pair";
     values.push(pairOfMap ? readPair(walk, t2, element) : readValue(walk, t2, element));
   }
@@ -3512,7 +7280,7 @@ function splitCurveCount(version) {
 }
 function readBindings(reader, version) {
   const genericBindings = readArray$4(reader, OWNER$2, "genericBindings", (r2) => {
-    const binding = {
+    const binding2 = {
       path: r2.readUInt32(),
       attribute: r2.readUInt32(),
       script: readPPtr(r2),
@@ -3521,13 +7289,13 @@ function readBindings(reader, version) {
       isPPtrCurve: r2.readUInt8()
     };
     if (atLeast(version, 2022, 1))
-      binding.isIntCurve = r2.readUInt8();
+      binding2.isIntCurve = r2.readUInt8();
     if (atLeast(version, 2022, 2))
-      binding.isSerializeReferenceCurve = r2.readUInt8();
+      binding2.isSerializeReferenceCurve = r2.readUInt8();
     if (atLeast(version, 6e3, 5))
-      binding.metaData = r2.readUInt16();
+      binding2.metaData = r2.readUInt16();
     r2.align();
-    return binding;
+    return binding2;
   });
   reader.align();
   const pptrCurveMapping = readArray$4(reader, OWNER$2, "pptrCurveMapping", readPPtr);
@@ -3625,7 +7393,7 @@ function readSkeletonPose(reader) {
   return { m_X: readArray$4(reader, OWNER$1, "m_X", readXForm) };
 }
 function readHuman(reader) {
-  const human = {
+  const human2 = {
     m_RootX: readXForm(reader),
     m_Skeleton: { data: readSkeleton(reader) },
     m_SkeletonPose: { data: readSkeletonPose(reader) },
@@ -3646,7 +7414,7 @@ function readHuman(reader) {
     m_HasTDoF: readBool$1(reader)
   };
   reader.align();
-  return human;
+  return human2;
 }
 function readHumanDescription(reader) {
   const m_Human = readArray$4(reader, OWNER$1, "m_Human", (r2) => {
@@ -4017,9 +7785,9 @@ function readAssetInfo(reader) {
   };
 }
 function readArray$2(reader, what, element) {
-  const count = readCount(reader, `AssetBundle ${reader.pathId} ${what}`);
+  const count2 = readCount(reader, `AssetBundle ${reader.pathId} ${what}`);
   const out = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     out.push(element(reader));
   return out;
 }
@@ -4133,9 +7901,9 @@ function readStrings(reader, what) {
   return readArray$1(reader, what, (r2) => readStringField(r2, "Material", `${what} element`));
 }
 function readArray$1(reader, what, element) {
-  const count = readCount(reader, `Material ${reader.pathId} ${what}`);
+  const count2 = readCount(reader, `Material ${reader.pathId} ${what}`);
   const out = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     out.push(element(reader));
   return out;
 }
@@ -4316,6 +8084,10 @@ function readTextAsset(reader) {
   }
   return out;
 }
+function textAssetString(textAsset) {
+  const bytes = textAsset.m_Script;
+  return new BinaryReader(bytes).readString(bytes.length);
+}
 function readTransform(reader) {
   animationLayoutVersion(reader, "Transform");
   const out = readEditorExtension(reader);
@@ -4416,10 +8188,10 @@ function readFields(reader, base) {
   out.m_FontRenderingMode = reader.readInt32();
   return out;
 }
-function readTail(reader, out, count) {
-  if (count >= 1)
+function readTail(reader, out, count2) {
+  if (count2 >= 1)
     out.m_UseLegacyBoundsCalculation = reader.readUInt8() !== 0;
-  if (count >= 2)
+  if (count2 >= 2)
     out.m_ShouldRoundAdvanceValue = reader.readUInt8() !== 0;
 }
 function readOld(reader, base) {
@@ -4502,9 +8274,9 @@ function readFontNames(reader) {
   return readArray(reader, "m_FontNames", (r2) => readStringField(r2, "Font", "m_FontNames entry"));
 }
 function readArray(reader, what, element) {
-  const count = readCount(reader, `Font ${reader.pathId} ${what}`);
+  const count2 = readCount(reader, `Font ${reader.pathId} ${what}`);
   const out = [];
-  for (let i = 0; i < count; i++)
+  for (let i = 0; i < count2; i++)
     out.push(element(reader));
   return out;
 }
@@ -4532,6 +8304,1253 @@ function readMovieTexture(reader) {
     throw new CorruptError(`MovieTexture ${reader.pathId} ends at ${reader.position} of its ${reader.byteSize} bytes`);
   }
   return out;
+}
+function toAssetBundleFields(data) {
+  return defined({
+    ...namedObject(data),
+    preloadTable: data.m_PreloadTable,
+    container: data.m_Container,
+    mainAsset: data.m_MainAsset,
+    scriptCompatibility: data.m_ScriptCompatibility,
+    classCompatibility: data.m_ClassCompatibility,
+    classVersionMap: data.m_ClassVersionMap,
+    runtimeCompatibility: data.m_RuntimeCompatibility,
+    assetBundleName: data.m_AssetBundleName,
+    dependencies: data.m_Dependencies,
+    isStreamedSceneAssetBundle: data.m_IsStreamedSceneAssetBundle,
+    explicitDataLayout: data.m_ExplicitDataLayout,
+    pathFlags: data.m_PathFlags,
+    sceneHashes: data.m_SceneHashes
+  });
+}
+function toTextAssetFields(data) {
+  let text;
+  const out = {
+    ...namedObject(data),
+    bytes: data.m_Script,
+    get text() {
+      text ?? (text = textAssetString(data));
+      return text;
+    }
+  };
+  if (data.m_PathName !== void 0)
+    out.pathName = data.m_PathName;
+  return out;
+}
+var MONO_BEHAVIOUR_HEADER = /* @__PURE__ */ new Set([
+  "m_ObjectHideFlags",
+  "m_ExtensionPtr",
+  "m_PrefabParentObject",
+  "m_CorrespondingSourceObject",
+  "m_PrefabInternal",
+  "m_PrefabInstance",
+  "m_PrefabAsset",
+  "m_GameObject",
+  "m_Enabled",
+  "m_EditorHideFlags",
+  "m_Script",
+  "m_Name",
+  "m_EditorClassIdentifier"
+]);
+function toMonoBehaviourFields(data, reader) {
+  const out = defined({
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    enabled: data.m_Enabled !== 0,
+    editorHideFlags: data.m_EditorHideFlags,
+    script: data.m_Script,
+    name: data.m_Name,
+    editorClassIdentifier: data.m_EditorClassIdentifier
+  });
+  if (typeTreeOf(reader)) {
+    const entries = Object.entries(data).filter(([key]) => !MONO_BEHAVIOUR_HEADER.has(key));
+    out.fields = Object.fromEntries(entries);
+  }
+  return out;
+}
+function toMonoScriptFields(data) {
+  return defined({
+    ...namedObject(data),
+    executionOrder: data.m_ExecutionOrder,
+    propertiesHash: data.m_PropertiesHash,
+    className: data.m_ClassName,
+    namespace: data.m_Namespace,
+    assemblyName: data.m_AssemblyName,
+    isEditorScript: data.m_IsEditorScript
+  });
+}
+function toMaterialFields(data) {
+  const sheet = data.m_SavedProperties;
+  return defined({
+    ...namedObject(data),
+    shader: data.m_Shader,
+    shaderKeywords: data.m_ShaderKeywords,
+    validKeywords: data.m_ValidKeywords,
+    invalidKeywords: data.m_InvalidKeywords,
+    lightmapFlags: data.m_LightmapFlags,
+    enableInstancingVariants: data.m_EnableInstancingVariants,
+    doubleSidedGI: data.m_DoubleSidedGI,
+    customRenderQueue: data.m_CustomRenderQueue,
+    stringTagMap: data.stringTagMap,
+    disabledShaderPasses: data.disabledShaderPasses,
+    savedProperties: defined({
+      texEnvs: sheet.m_TexEnvs.map(([name, env]) => [
+        name,
+        { texture: env.m_Texture, scale: env.m_Scale, offset: env.m_Offset }
+      ]),
+      ints: sheet.m_Ints,
+      floats: sheet.m_Floats,
+      colors: sheet.m_Colors
+    }),
+    buildTextureStacks: data.m_BuildTextureStacks
+  });
+}
+function toShaderFields(data) {
+  return defined({
+    ...namedObject(data),
+    parsedForm: serializedShader(data.m_ParsedForm),
+    platforms: data.platforms,
+    offsets: data.offsets,
+    compressedLengths: data.compressedLengths,
+    decompressedLengths: data.decompressedLengths,
+    compressedBlob: data.compressedBlob,
+    stageCounts: data.stageCounts,
+    dependencies: data.m_Dependencies,
+    nonModifiableTextures: data.m_NonModifiableTextures,
+    shaderIsBaked: data.m_ShaderIsBaked,
+    assetGUID: data.m_AssetGUID,
+    assetLocalIdentifierInFile: data.m_AssetLocalIdentifierInFile
+  });
+}
+function toTexture2DFields(data) {
+  return defined({
+    ...texture(data),
+    width: data.m_Width,
+    height: data.m_Height,
+    completeImageSize: data.m_CompleteImageSize,
+    mipsStripped: data.m_MipsStripped,
+    format: data.m_TextureFormat,
+    mipMap: data.m_MipMap,
+    mipCount: data.m_MipCount,
+    isReadable: data.m_IsReadable,
+    isPreProcessed: data.m_IsPreProcessed,
+    ignoreMasterTextureLimit: data.m_IgnoreMasterTextureLimit,
+    ignoreMipmapLimit: data.m_IgnoreMipmapLimit,
+    mipmapLimitGroupName: data.m_MipmapLimitGroupName,
+    readAllowed: data.m_ReadAllowed,
+    streamingMipmaps: data.m_StreamingMipmaps,
+    streamingMipmapsPriority: data.m_StreamingMipmapsPriority,
+    imageCount: data.m_ImageCount,
+    textureDimension: data.m_TextureDimension,
+    textureSettings: textureSettings(data.m_TextureSettings),
+    lightmapFormat: data.m_LightmapFormat,
+    colorSpace: data.m_ColorSpace,
+    platformBlob: data.m_PlatformBlob,
+    streamData: data.m_StreamData,
+    imageData: data.imageData,
+    platform: data.platform
+  });
+}
+function toCubemapFields(data) {
+  return { ...toTexture2DFields(data), sourceTextures: data.m_SourceTextures };
+}
+function toTexture3DFields(data) {
+  return defined({
+    ...texture(data),
+    colorSpace: data.m_ColorSpace,
+    format: data.m_Format,
+    width: data.m_Width,
+    height: data.m_Height,
+    depth: data.m_Depth,
+    mipCount: data.m_MipCount,
+    dataSize: data.m_DataSize,
+    textureSettings: textureSettings(data.m_TextureSettings),
+    usageMode: data.m_UsageMode,
+    isReadable: data.m_IsReadable,
+    streamData: data.m_StreamData,
+    imageData: data.imageData,
+    platform: data.platform
+  });
+}
+function toTexture2DArrayFields(data) {
+  return defined({
+    ...toTexture3DFields(data),
+    mipsStripped: data.m_MipsStripped,
+    ignoreMipmapLimit: data.m_IgnoreMipmapLimit,
+    mipmapLimitGroupName: data.m_MipmapLimitGroupName
+  });
+}
+function toSpriteFields(data) {
+  return defined({
+    ...namedObject(data),
+    rect: data.m_Rect,
+    offset: data.m_Offset,
+    border: data.m_Border,
+    pixelsToUnits: data.m_PixelsToUnits,
+    pivot: data.m_Pivot,
+    extrude: data.m_Extrude,
+    isPolygon: data.m_IsPolygon,
+    renderDataKey: data.m_RenderDataKey,
+    atlasTags: data.m_AtlasTags,
+    spriteAtlas: data.m_SpriteAtlas,
+    renderData: spriteRenderData(data.m_RD),
+    physicsShape: data.m_PhysicsShape,
+    bones: data.m_Bones,
+    scriptableObjects: data.m_ScriptableObjects
+  });
+}
+function toSpriteAtlasFields(data) {
+  return defined({
+    ...namedObject(data),
+    packedSprites: data.m_PackedSprites,
+    packedSpriteNamesToIndex: data.m_PackedSpriteNamesToIndex,
+    renderDataMap: data.m_RenderDataMap.map(([key, entry]) => [key, spriteAtlasData(entry)]),
+    tag: data.m_Tag,
+    isVariant: data.m_IsVariant,
+    guid: data.m_Guid
+  });
+}
+function toAudioClipFields(data) {
+  return defined({
+    ...namedObject(data),
+    format: data.m_Format,
+    type: data.m_Type,
+    is3D: data.m_3D,
+    useHardware: data.m_UseHardware,
+    stream: data.m_Stream,
+    size: data.m_Size,
+    offset: data.m_Offset,
+    loadType: data.m_LoadType,
+    channels: data.m_Channels,
+    frequency: data.m_Frequency,
+    bitsPerSample: data.m_BitsPerSample,
+    length: data.m_Length,
+    isTrackerFormat: data.m_IsTrackerFormat,
+    ambisonic: data.m_Ambisonic,
+    subsoundIndex: data.m_SubsoundIndex,
+    preloadAudioData: data.m_PreloadAudioData,
+    loadInBackground: data.m_LoadInBackground,
+    legacy3D: data.m_Legacy3D,
+    resource: data.m_Resource && streamedResource(data.m_Resource),
+    compressionFormat: data.m_CompressionFormat,
+    audioData: data.audioData
+  });
+}
+function toVideoClipFields(data) {
+  return defined({
+    ...namedObject(data),
+    originalPath: data.m_OriginalPath,
+    proxyWidth: data.m_ProxyWidth,
+    proxyHeight: data.m_ProxyHeight,
+    width: data.Width,
+    height: data.Height,
+    pixelAspectRatioNum: data.m_PixelAspecRatioNum,
+    pixelAspectRatioDen: data.m_PixelAspecRatioDen,
+    frameRate: data.m_FrameRate,
+    frameCount: data.m_FrameCount,
+    format: data.m_Format,
+    audioChannelCount: data.m_AudioChannelCount,
+    audioSampleRate: data.m_AudioSampleRate,
+    audioLanguage: data.m_AudioLanguage,
+    videoShaders: data.m_VideoShaders,
+    externalResources: streamedResource(data.m_ExternalResources),
+    hasSplitAlpha: data.m_HasSplitAlpha,
+    sRGB: data.m_sRGB,
+    videoData: data.videoData
+  });
+}
+function toFontFields(data) {
+  return defined({
+    ...namedObject(data),
+    asciiStartOffset: data.m_AsciiStartOffset,
+    fontCountX: data.m_FontCountX,
+    fontCountY: data.m_FontCountY,
+    kerning: data.m_Kerning,
+    tracking: data.m_Tracking,
+    lineSpacing: data.m_LineSpacing,
+    perCharacterKerning: data.m_PerCharacterKerning,
+    characterSpacing: data.m_CharacterSpacing,
+    characterPadding: data.m_CharacterPadding,
+    convertCase: data.m_ConvertCase,
+    defaultMaterial: data.m_DefaultMaterial,
+    characterRects: data.m_CharacterRects,
+    texture: data.m_Texture,
+    kerningValues: data.m_KerningValues,
+    gridFont: data.m_GridFont,
+    pixelScale: data.m_PixelScale,
+    fontData: data.m_FontData,
+    fontSize: data.m_FontSize,
+    ascent: data.m_Ascent,
+    descent: data.m_Descent,
+    defaultStyle: data.m_DefaultStyle,
+    fontNames: data.m_FontNames,
+    fallbackFonts: data.m_FallbackFonts,
+    fontRenderingMode: data.m_FontRenderingMode,
+    useLegacyBoundsCalculation: data.m_UseLegacyBoundsCalculation,
+    shouldRoundAdvanceValue: data.m_ShouldRoundAdvanceValue
+  });
+}
+function toMovieTextureFields(data) {
+  return defined({
+    ...texture(data),
+    loop: data.m_Loop,
+    audioClip: data.m_AudioClip,
+    movieData: data.m_MovieData,
+    colorSpace: data.m_ColorSpace
+  });
+}
+function toMeshFields(data) {
+  return defined({
+    ...namedObject(data),
+    subMeshes: data.m_SubMeshes.map(subMesh),
+    shapes: data.m_Shapes,
+    bindPose: data.m_BindPose,
+    boneNameHashes: data.m_BoneNameHashes,
+    rootBoneNameHash: data.m_RootBoneNameHash,
+    bonesAABB: data.m_BonesAABB.map((box) => ({ min: box.m_Min, max: box.m_Max })),
+    variableBoneCountWeights: { data: data.m_VariableBoneCountWeights.m_Data },
+    meshCompression: data.m_MeshCompression,
+    isReadable: data.m_IsReadable,
+    keepVertices: data.m_KeepVertices,
+    keepIndices: data.m_KeepIndices,
+    indexFormat: data.m_IndexFormat,
+    indexBuffer: data.m_IndexBuffer,
+    vertexData: vertexData(data.m_VertexData),
+    compressedMesh: compressedMesh(data.m_CompressedMesh),
+    localAABB: aabb(data.m_LocalAABB),
+    meshUsageFlags: data.m_MeshUsageFlags,
+    cookingOptions: data.m_CookingOptions,
+    preBakeConvexCollisionMesh: data.m_PreBakeConvexCollisionMesh,
+    preBakeTriangleCollisionMesh: data.m_PreBakeTriangleCollisionMesh,
+    bakedConvexCollisionMesh: data.m_BakedConvexCollisionMesh,
+    bakedTriangleCollisionMesh: data.m_BakedTriangleCollisionMesh,
+    "meshMetrics[0]": data["m_MeshMetrics[0]"],
+    "meshMetrics[1]": data["m_MeshMetrics[1]"],
+    streamData: data.m_StreamData,
+    meshLodInfo: data.m_MeshLodInfo && meshLodInfo(data.m_MeshLodInfo),
+    vertexCount: data.vertexCount,
+    vertices: data.vertices,
+    normals: data.normals,
+    tangents: data.tangents,
+    colors: data.colors,
+    uv: data.uv,
+    skin: data.skin,
+    indices: data.indices
+  });
+}
+function toAnimatorFields(data) {
+  return defined({
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    enabled: data.m_Enabled !== 0,
+    avatar: data.m_Avatar,
+    controller: data.m_Controller,
+    cullingMode: data.m_CullingMode,
+    updateMode: data.m_UpdateMode,
+    applyRootMotion: data.m_ApplyRootMotion,
+    linearVelocityBlending: data.m_LinearVelocityBlending,
+    stabilizeFeet: data.m_StabilizeFeet,
+    animatePhysics: data.m_AnimatePhysics,
+    hasTransformHierarchy: data.m_HasTransformHierarchy,
+    allowConstantClipSamplingOptimization: data.m_AllowConstantClipSamplingOptimization,
+    // The reader sets exactly one of the two names.
+    keepAnimatorStateOnDisable: data.m_KeepAnimatorStateOnDisable ?? data.m_KeepAnimatorControllerStateOnDisable,
+    writeDefaultValuesOnDisable: data.m_WriteDefaultValuesOnDisable
+  });
+}
+function toAnimationFields(data) {
+  return defined({
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    enabled: data.m_Enabled !== 0,
+    clip: data.m_Animation,
+    clips: data.m_Animations,
+    wrapMode: data.m_WrapMode,
+    playAutomatically: data.m_PlayAutomatically,
+    animatePhysics: data.m_AnimatePhysics,
+    updateMode: data.m_UpdateMode,
+    cullingType: data.m_CullingType
+  });
+}
+function toAnimatorControllerFields(data) {
+  return defined({
+    ...namedObject(data),
+    evaluateTransitionsOnStart: data.m_EvaluateTransitionsOnStart,
+    controllerSize: data.m_ControllerSize,
+    controller: controllerConstant(data.m_Controller),
+    tos: data.m_TOS,
+    animationClips: data.m_AnimationClips,
+    stateMachineBehaviourVectorDescription: stateMachineBehaviourVectorDescription(data.m_StateMachineBehaviourVectorDescription),
+    stateMachineBehaviours: data.m_StateMachineBehaviours,
+    multiThreadedStateMachine: data.m_MultiThreadedStateMachine
+  });
+}
+function toAnimatorOverrideControllerFields(data) {
+  return defined({
+    ...namedObject(data),
+    controller: data.m_Controller,
+    clips: data.m_Clips.map((clip) => ({
+      originalClip: clip.m_OriginalClip,
+      overrideClip: clip.m_OverrideClip
+    }))
+  });
+}
+function toAvatarFields(data) {
+  return defined({
+    ...namedObject(data),
+    avatarSize: data.m_AvatarSize,
+    avatar: avatarConstant(data.m_Avatar),
+    tos: data.m_TOS,
+    humanDescription: humanDescription(data.m_HumanDescription)
+  });
+}
+function valueConstant(data) {
+  return {
+    id: data.m_ID,
+    type: data.m_Type,
+    index: data.m_Index
+  };
+}
+function valueArrayConstant(data) {
+  return {
+    valueArray: data.m_ValueArray.map(valueConstant)
+  };
+}
+function skeletonMaskElement(data) {
+  return {
+    pathHash: data.m_PathHash,
+    weight: data.m_Weight
+  };
+}
+function skeletonMask(data) {
+  return {
+    data: data.m_Data.map(skeletonMaskElement)
+  };
+}
+function layerConstant(data) {
+  return {
+    stateMachineIndex: data.m_StateMachineIndex,
+    stateMachineSynchronizedLayerIndex: data.m_StateMachineSynchronizedLayerIndex,
+    bodyMask: data.m_BodyMask,
+    skeletonMask: { data: skeletonMask(data.m_SkeletonMask.data) },
+    binding: data.m_Binding,
+    layerBlendingMode: data["(int&)m_LayerBlendingMode"],
+    defaultWeight: data.m_DefaultWeight,
+    ikPass: data.m_IKPass,
+    syncedLayerAffectsTiming: data.m_SyncedLayerAffectsTiming
+  };
+}
+function conditionConstant(data) {
+  return {
+    conditionMode: data.m_ConditionMode,
+    eventID: data.m_EventID,
+    eventThreshold: data.m_EventThreshold,
+    exitTime: data.m_ExitTime
+  };
+}
+function transitionConstant(data) {
+  return {
+    conditionConstantArray: data.m_ConditionConstantArray.map((p) => ({
+      data: conditionConstant(p.data)
+    })),
+    destinationState: data.m_DestinationState,
+    fullPathID: data.m_FullPathID,
+    id: data.m_ID,
+    userID: data.m_UserID,
+    transitionDuration: data.m_TransitionDuration,
+    transitionOffset: data.m_TransitionOffset,
+    exitTime: data.m_ExitTime,
+    hasExitTime: data.m_HasExitTime,
+    hasFixedDuration: data.m_HasFixedDuration,
+    interruptionSource: data.m_InterruptionSource,
+    orderedInterruption: data.m_OrderedInterruption,
+    canTransitionToSelf: data.m_CanTransitionToSelf
+  };
+}
+function motionNeighborList(data) {
+  return {
+    neighborArray: data.m_NeighborArray
+  };
+}
+function blend2dDataConstant(data) {
+  return {
+    childPositionArray: data.m_ChildPositionArray,
+    childMagnitudeArray: data.m_ChildMagnitudeArray,
+    childPairVectorArray: data.m_ChildPairVectorArray,
+    childPairAvgMagInvArray: data.m_ChildPairAvgMagInvArray,
+    childNeighborListArray: data.m_ChildNeighborListArray.map(motionNeighborList)
+  };
+}
+function blend1dDataConstant(data) {
+  return {
+    childThresholdArray: data.m_ChildThresholdArray
+  };
+}
+function blendDirectDataConstant(data) {
+  return {
+    childBlendEventIDArray: data.m_ChildBlendEventIDArray,
+    normalizedBlendValues: data.m_NormalizedBlendValues
+  };
+}
+function blendTreeNodeConstant(data) {
+  return {
+    blendType: data.m_BlendType,
+    blendEventID: data.m_BlendEventID,
+    blendEventYID: data.m_BlendEventYID,
+    childIndices: data.m_ChildIndices,
+    blend1dData: { data: blend1dDataConstant(data.m_Blend1dData.data) },
+    blend2dData: { data: blend2dDataConstant(data.m_Blend2dData.data) },
+    blendDirectData: { data: blendDirectDataConstant(data.m_BlendDirectData.data) },
+    clipID: data.m_ClipID,
+    duration: data.m_Duration,
+    cycleOffset: data.m_CycleOffset,
+    mirror: data.m_Mirror
+  };
+}
+function blendTreeConstant(data) {
+  return {
+    nodeArray: data.m_NodeArray.map((p) => ({ data: blendTreeNodeConstant(p.data) }))
+  };
+}
+function stateConstant(data) {
+  return {
+    transitionConstantArray: data.m_TransitionConstantArray.map((p) => ({
+      data: transitionConstant(p.data)
+    })),
+    blendTreeConstantIndexArray: data.m_BlendTreeConstantIndexArray,
+    blendTreeConstantArray: data.m_BlendTreeConstantArray.map((p) => ({
+      data: blendTreeConstant(p.data)
+    })),
+    nameID: data.m_NameID,
+    pathID: data.m_PathID,
+    fullPathID: data.m_FullPathID,
+    tagID: data.m_TagID,
+    speedParamID: data.m_SpeedParamID,
+    mirrorParamID: data.m_MirrorParamID,
+    cycleOffsetParamID: data.m_CycleOffsetParamID,
+    timeParamID: data.m_TimeParamID,
+    speed: data.m_Speed,
+    cycleOffset: data.m_CycleOffset,
+    ikOnFeet: data.m_IKOnFeet,
+    writeDefaultValues: data.m_WriteDefaultValues,
+    loop: data.m_Loop,
+    mirror: data.m_Mirror
+  };
+}
+function selectorTransitionConstant(data) {
+  return {
+    destination: data.m_Destination,
+    conditionConstantArray: data.m_ConditionConstantArray.map((p) => ({
+      data: conditionConstant(p.data)
+    }))
+  };
+}
+function selectorStateConstant(data) {
+  return {
+    transitionConstantArray: data.m_TransitionConstantArray.map((p) => ({
+      data: selectorTransitionConstant(p.data)
+    })),
+    fullPathID: data.m_FullPathID,
+    isEntry: data.m_IsEntry
+  };
+}
+function stateMachineConstant(data) {
+  return defined({
+    stateConstantArray: data.m_StateConstantArray.map((p) => ({ data: stateConstant(p.data) })),
+    anyStateTransitionConstantArray: data.m_AnyStateTransitionConstantArray.map((p) => ({
+      data: transitionConstant(p.data)
+    })),
+    selectorStateConstantArray: data.m_SelectorStateConstantArray.map((p) => ({
+      data: selectorStateConstant(p.data)
+    })),
+    defaultState: data.m_DefaultState,
+    synchronizedLayerCount: data.m_SynchronizedLayerCount,
+    evaluateTransitionsOnStart: data.m_EvaluateTransitionsOnStart
+  });
+}
+function valueArray(data) {
+  return defined({
+    positionValues: data.m_PositionValues,
+    quaternionValues: data.m_QuaternionValues,
+    scaleValues: data.m_ScaleValues,
+    floatValues: data.m_FloatValues,
+    intValues: data.m_IntValues,
+    boolValues: data.m_BoolValues,
+    entityIdValues: data.m_EntityIdValues
+  });
+}
+function controllerConstant(data) {
+  return {
+    layerArray: data.m_LayerArray.map((p) => ({ data: layerConstant(p.data) })),
+    stateMachineArray: data.m_StateMachineArray.map((p) => ({
+      data: stateMachineConstant(p.data)
+    })),
+    values: { data: valueArrayConstant(data.m_Values.data) },
+    defaultValues: { data: valueArray(data.m_DefaultValues.data) }
+  };
+}
+function stateKey(data) {
+  return {
+    stateID: data.m_StateID,
+    layerIndex: data.m_LayerIndex
+  };
+}
+function stateRange(data) {
+  return {
+    startIndex: data.m_StartIndex,
+    count: data.m_Count
+  };
+}
+function stateMachineBehaviourVectorDescription(data) {
+  return {
+    stateMachineBehaviourRanges: data.m_StateMachineBehaviourRanges.map(([key, range]) => [
+      stateKey(key),
+      stateRange(range)
+    ]),
+    stateMachineBehaviourIndices: data.m_StateMachineBehaviourIndices
+  };
+}
+function skeletonNode(data) {
+  return {
+    parentId: data.m_ParentId,
+    axesId: data.m_AxesId
+  };
+}
+function limit(data) {
+  return {
+    min: data.m_Min,
+    max: data.m_Max
+  };
+}
+function axes(data) {
+  return {
+    preQ: data.m_PreQ,
+    postQ: data.m_PostQ,
+    sgn: data.m_Sgn,
+    limit: limit(data.m_Limit),
+    length: data.m_Length,
+    type: data.m_Type
+  };
+}
+function skeleton(data) {
+  return {
+    node: data.m_Node.map(skeletonNode),
+    id: data.m_ID,
+    axesArray: data.m_AxesArray.map(axes)
+  };
+}
+function skeletonPose(data) {
+  return {
+    x: data.m_X
+  };
+}
+function hand(data) {
+  return {
+    handBoneIndex: data.m_HandBoneIndex
+  };
+}
+function human(data) {
+  return {
+    rootX: data.m_RootX,
+    skeleton: { data: skeleton(data.m_Skeleton.data) },
+    skeletonPose: { data: skeletonPose(data.m_SkeletonPose.data) },
+    leftHand: { data: hand(data.m_LeftHand.data) },
+    rightHand: { data: hand(data.m_RightHand.data) },
+    humanBoneIndex: data.m_HumanBoneIndex,
+    humanBoneMass: data.m_HumanBoneMass,
+    scale: data.m_Scale,
+    armTwist: data.m_ArmTwist,
+    foreArmTwist: data.m_ForeArmTwist,
+    upperLegTwist: data.m_UpperLegTwist,
+    legTwist: data.m_LegTwist,
+    armStretch: data.m_ArmStretch,
+    legStretch: data.m_LegStretch,
+    feetSpacing: data.m_FeetSpacing,
+    hasLeftHand: data.m_HasLeftHand,
+    hasRightHand: data.m_HasRightHand,
+    hasTDoF: data.m_HasTDoF
+  };
+}
+function avatarConstant(data) {
+  return {
+    avatarSkeleton: { data: skeleton(data.m_AvatarSkeleton.data) },
+    avatarSkeletonPose: { data: skeletonPose(data.m_AvatarSkeletonPose.data) },
+    defaultPose: { data: skeletonPose(data.m_DefaultPose.data) },
+    skeletonNameIDArray: data.m_SkeletonNameIDArray,
+    human: { data: human(data.m_Human.data) },
+    humanSkeletonIndexArray: data.m_HumanSkeletonIndexArray,
+    humanSkeletonReverseIndexArray: data.m_HumanSkeletonReverseIndexArray,
+    rootMotionBoneIndex: data.m_RootMotionBoneIndex,
+    rootMotionBoneX: data.m_RootMotionBoneX,
+    rootMotionSkeleton: { data: skeleton(data.m_RootMotionSkeleton.data) },
+    rootMotionSkeletonPose: { data: skeletonPose(data.m_RootMotionSkeletonPose.data) },
+    rootMotionSkeletonIndexArray: data.m_RootMotionSkeletonIndexArray
+  };
+}
+function skeletonBoneLimit(data) {
+  return {
+    min: data.m_Min,
+    max: data.m_Max,
+    value: data.m_Value,
+    length: data.m_Length,
+    modified: data.m_Modified
+  };
+}
+function humanBone(data) {
+  return {
+    boneName: data.m_BoneName,
+    humanName: data.m_HumanName,
+    limit: skeletonBoneLimit(data.m_Limit)
+  };
+}
+function skeletonBone(data) {
+  return {
+    name: data.m_Name,
+    parentName: data.m_ParentName,
+    position: data.m_Position,
+    rotation: data.m_Rotation,
+    scale: data.m_Scale
+  };
+}
+function humanDescription(data) {
+  return {
+    human: data.m_Human.map(humanBone),
+    skeleton: data.m_Skeleton.map(skeletonBone),
+    armTwist: data.m_ArmTwist,
+    foreArmTwist: data.m_ForeArmTwist,
+    upperLegTwist: data.m_UpperLegTwist,
+    legTwist: data.m_LegTwist,
+    armStretch: data.m_ArmStretch,
+    legStretch: data.m_LegStretch,
+    feetSpacing: data.m_FeetSpacing,
+    globalScale: data.m_GlobalScale,
+    rootMotionBoneName: data.m_RootMotionBoneName,
+    hasTranslationDoF: data.m_HasTranslationDoF,
+    hasExtraRoot: data.m_HasExtraRoot,
+    skeletonHasParents: data.m_SkeletonHasParents
+  };
+}
+function toAnimationClipFields(data) {
+  const vector3Curve = (c) => ({
+    curve: animationCurve(c.curve),
+    path: c.path
+  });
+  return defined({
+    ...namedObject(data),
+    legacy: data.m_Legacy,
+    compressed: data.m_Compressed,
+    useHighQualityCurve: data.m_UseHighQualityCurve,
+    rotationCurves: data.m_RotationCurves.map((c) => ({
+      curve: animationCurve(c.curve),
+      path: c.path
+    })),
+    compressedRotationCurves: data.m_CompressedRotationCurves.map((c) => ({
+      path: c.m_Path,
+      times: packedInts(c.m_Times),
+      values: { numItems: c.m_Values.m_NumItems, data: c.m_Values.m_Data },
+      slopes: packedFloats(c.m_Slopes),
+      preInfinity: c.m_PreInfinity,
+      postInfinity: c.m_PostInfinity
+    })),
+    eulerCurves: data.m_EulerCurves.map(vector3Curve),
+    positionCurves: data.m_PositionCurves.map(vector3Curve),
+    scaleCurves: data.m_ScaleCurves.map(vector3Curve),
+    floatCurves: data.m_FloatCurves.map((c) => defined({ ...c, curve: animationCurve(c.curve) })),
+    pptrCurves: data.m_PPtrCurves,
+    sampleRate: data.m_SampleRate,
+    wrapMode: data.m_WrapMode,
+    bounds: aabb(data.m_Bounds),
+    muscleClipSize: data.m_MuscleClipSize,
+    muscleClip: clipMuscleConstant(data.m_MuscleClip),
+    clipBindingConstant: data.m_ClipBindingConstant,
+    hasGenericRootTransform: data.m_HasGenericRootTransform,
+    hasMotionFloatCurves: data.m_HasMotionFloatCurves,
+    events: data.m_Events
+  });
+}
+function animationCurve(curve) {
+  return {
+    curve: curve.m_Curve,
+    preInfinity: curve.m_PreInfinity,
+    postInfinity: curve.m_PostInfinity,
+    rotationOrder: curve.m_RotationOrder
+  };
+}
+function handPose(pose) {
+  return {
+    grabX: pose.m_GrabX,
+    doFArray: pose.m_DoFArray,
+    override: pose.m_Override,
+    closeOpen: pose.m_CloseOpen,
+    inOut: pose.m_InOut,
+    grab: pose.m_Grab
+  };
+}
+function humanPose(pose) {
+  return {
+    rootX: pose.m_RootX,
+    lookAtPosition: pose.m_LookAtPosition,
+    lookAtWeight: pose.m_LookAtWeight,
+    goalArray: pose.m_GoalArray.map((goal) => ({
+      x: goal.m_X,
+      weightT: goal.m_WeightT,
+      weightR: goal.m_WeightR,
+      hintT: goal.m_HintT,
+      hintWeightT: goal.m_HintWeightT
+    })),
+    leftHandPose: handPose(pose.m_LeftHandPose),
+    rightHandPose: handPose(pose.m_RightHandPose),
+    doFArray: pose.m_DoFArray,
+    tDoFArray: pose.m_TDoFArray
+  };
+}
+function clipMuscleConstant(clip) {
+  const { m_StreamedClip, m_DenseClip, m_ConstantClip } = clip.m_Clip.data;
+  return {
+    deltaPose: humanPose(clip.m_DeltaPose),
+    startX: clip.m_StartX,
+    stopX: clip.m_StopX,
+    leftFootStartX: clip.m_LeftFootStartX,
+    rightFootStartX: clip.m_RightFootStartX,
+    averageSpeed: clip.m_AverageSpeed,
+    clip: {
+      data: {
+        streamedClip: m_StreamedClip,
+        denseClip: {
+          frameCount: m_DenseClip.m_FrameCount,
+          curveCount: m_DenseClip.m_CurveCount,
+          sampleRate: m_DenseClip.m_SampleRate,
+          beginTime: m_DenseClip.m_BeginTime,
+          sampleArray: m_DenseClip.m_SampleArray
+        },
+        constantClip: m_ConstantClip
+      }
+    },
+    startTime: clip.m_StartTime,
+    stopTime: clip.m_StopTime,
+    orientationOffsetY: clip.m_OrientationOffsetY,
+    level: clip.m_Level,
+    cycleOffset: clip.m_CycleOffset,
+    averageAngularSpeed: clip.m_AverageAngularSpeed,
+    indexArray: clip.m_IndexArray,
+    valueArrayDelta: clip.m_ValueArrayDelta.map((d) => ({ start: d.m_Start, stop: d.m_Stop })),
+    valueArrayReferencePose: clip.m_ValueArrayReferencePose,
+    mirror: clip.m_Mirror,
+    loopTime: clip.m_LoopTime,
+    loopBlend: clip.m_LoopBlend,
+    loopBlendOrientation: clip.m_LoopBlendOrientation,
+    loopBlendPositionY: clip.m_LoopBlendPositionY,
+    loopBlendPositionXZ: clip.m_LoopBlendPositionXZ,
+    startAtOrigin: clip.m_StartAtOrigin,
+    keepOriginalOrientation: clip.m_KeepOriginalOrientation,
+    keepOriginalPositionY: clip.m_KeepOriginalPositionY,
+    keepOriginalPositionXZ: clip.m_KeepOriginalPositionXZ,
+    heightFromFeet: clip.m_HeightFromFeet
+  };
+}
+function toGameObjectFields(data) {
+  return defined({
+    ...editorExtension(data),
+    component: data.m_Component,
+    layer: data.m_Layer,
+    name: data.m_Name,
+    tag: data.m_Tag,
+    isActive: data.m_IsActive
+  });
+}
+function toTransformFields(data) {
+  return defined({
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    localRotation: data.m_LocalRotation,
+    localPosition: data.m_LocalPosition,
+    localScale: data.m_LocalScale,
+    children: data.m_Children,
+    father: data.m_Father
+  });
+}
+function toRectTransformFields(data) {
+  return defined({
+    ...toTransformFields(data),
+    anchorMin: data.m_AnchorMin,
+    anchorMax: data.m_AnchorMax,
+    anchoredPosition: data.m_AnchoredPosition,
+    sizeDelta: data.m_SizeDelta,
+    pivot: data.m_Pivot
+  });
+}
+function toMeshFilterFields(data) {
+  return defined({
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    mesh: data.m_Mesh
+  });
+}
+function toMeshRendererFields(data) {
+  return defined({
+    ...rendererFields(data),
+    additionalVertexStreams: data.m_AdditionalVertexStreams,
+    enlightenVertexStream: data.m_EnlightenVertexStream
+  });
+}
+function toSkinnedMeshRendererFields(data) {
+  return defined({
+    ...rendererFields(data),
+    quality: data.m_Quality,
+    updateWhenOffscreen: data.m_UpdateWhenOffscreen,
+    skinnedMotionVectors: data.m_SkinnedMotionVectors,
+    mesh: data.m_Mesh,
+    bones: data.m_Bones,
+    blendShapeWeights: data.m_BlendShapeWeights,
+    rootBone: data.m_RootBone,
+    aabb: { center: data.m_AABB.m_Center, extent: data.m_AABB.m_Extent },
+    dirtyAABB: data.m_DirtyAABB
+  });
+}
+function rendererFields(data) {
+  return {
+    ...editorExtension(data),
+    gameObject: data.m_GameObject,
+    enabled: data.m_Enabled,
+    castShadows: data.m_CastShadows,
+    receiveShadows: data.m_ReceiveShadows,
+    dynamicOccludee: data.m_DynamicOccludee,
+    staticShadowCaster: data.m_StaticShadowCaster,
+    motionVectors: data.m_MotionVectors,
+    lightProbeUsage: data.m_LightProbeUsage,
+    reflectionProbeUsage: data.m_ReflectionProbeUsage,
+    rayTracingMode: data.m_RayTracingMode,
+    rayTraceProcedural: data.m_RayTraceProcedural,
+    rayTracingAccelStructBuildFlagsOverride: data.m_RayTracingAccelStructBuildFlagsOverride,
+    rayTracingAccelStructBuildFlags: data.m_RayTracingAccelStructBuildFlags,
+    smallMeshCulling: data.m_SmallMeshCulling,
+    forceMeshLod: data.m_ForceMeshLod,
+    meshLodSelectionBias: data.m_MeshLodSelectionBias,
+    renderingLayerMask: data.m_RenderingLayerMask,
+    rendererPriority: data.m_RendererPriority,
+    lightmapIndex: data.m_LightmapIndex,
+    lightmapIndexDynamic: data.m_LightmapIndexDynamic,
+    lightmapTilingOffset: data.m_LightmapTilingOffset,
+    lightmapTilingOffsetDynamic: data.m_LightmapTilingOffsetDynamic,
+    materials: data.m_Materials,
+    staticBatchInfo: data.m_StaticBatchInfo,
+    staticBatchRoot: data.m_StaticBatchRoot,
+    probeAnchor: data.m_ProbeAnchor,
+    lightProbeVolumeOverride: data.m_LightProbeVolumeOverride,
+    sortingLayerID: data.m_SortingLayerID,
+    sortingLayer: data.m_SortingLayer,
+    sortingOrder: data.m_SortingOrder,
+    maskInteraction: data.m_MaskInteraction
+  };
+}
+function defined(fields) {
+  for (const key of Object.keys(fields)) {
+    if (fields[key] === void 0)
+      delete fields[key];
+  }
+  return fields;
+}
+function editorExtension(data) {
+  return {
+    objectHideFlags: data.m_ObjectHideFlags,
+    extensionPtr: data.m_ExtensionPtr,
+    prefabParentObject: data.m_PrefabParentObject,
+    correspondingSourceObject: data.m_CorrespondingSourceObject,
+    prefabInternal: data.m_PrefabInternal,
+    prefabInstance: data.m_PrefabInstance,
+    prefabAsset: data.m_PrefabAsset
+  };
+}
+function namedObject(data) {
+  return defined({ ...editorExtension(data), name: data.m_Name });
+}
+function texture(data) {
+  return defined({
+    ...namedObject(data),
+    forcedFallbackFormat: data.m_ForcedFallbackFormat,
+    downscaleFallback: data.m_DownscaleFallback,
+    isAlphaChannelOptional: data.m_IsAlphaChannelOptional
+  });
+}
+function textureSettings(settings) {
+  return defined({
+    filterMode: settings.m_FilterMode,
+    aniso: settings.m_Aniso,
+    mipBias: settings.m_MipBias,
+    wrapMode: settings.m_WrapMode,
+    wrapU: settings.m_WrapU,
+    wrapV: settings.m_WrapV,
+    wrapW: settings.m_WrapW
+  });
+}
+function streamedResource(resource) {
+  return { source: resource.m_Source, offset: resource.m_Offset, size: resource.m_Size };
+}
+function aabb(box) {
+  return { center: box.m_Center, extent: box.m_Extent };
+}
+function subMesh(mesh) {
+  return { ...mesh, localAABB: aabb(mesh.localAABB) };
+}
+function vertexData(data) {
+  return defined({
+    currentChannels: data.m_CurrentChannels,
+    vertexCount: data.m_VertexCount,
+    channels: data.m_Channels,
+    data: data.m_DataSize
+  });
+}
+function packedFloats(vector) {
+  return {
+    numItems: vector.m_NumItems,
+    range: vector.m_Range,
+    start: vector.m_Start,
+    data: vector.m_Data,
+    bitSize: vector.m_BitSize
+  };
+}
+function packedInts(vector) {
+  return { numItems: vector.m_NumItems, data: vector.m_Data, bitSize: vector.m_BitSize };
+}
+function compressedMesh(mesh) {
+  return {
+    vertices: packedFloats(mesh.m_Vertices),
+    uv: packedFloats(mesh.m_UV),
+    normals: packedFloats(mesh.m_Normals),
+    tangents: packedFloats(mesh.m_Tangents),
+    weights: packedInts(mesh.m_Weights),
+    normalSigns: packedInts(mesh.m_NormalSigns),
+    tangentSigns: packedInts(mesh.m_TangentSigns),
+    floatColors: packedFloats(mesh.m_FloatColors),
+    boneIndices: packedInts(mesh.m_BoneIndices),
+    triangles: packedInts(mesh.m_Triangles),
+    uvInfo: mesh.m_UVInfo
+  };
+}
+function meshLodInfo(info) {
+  const curve = info.m_LodSelectionCurve;
+  return {
+    lodSelectionCurve: { lodSlope: curve.m_LodSlope, lodBias: curve.m_LodBias },
+    numLevels: info.m_NumLevels,
+    subMeshes: info.m_SubMeshes.map((subMesh2) => ({
+      levels: subMesh2.m_Levels.map((level) => ({
+        indexStart: level.m_IndexStart,
+        indexCount: level.m_IndexCount
+      }))
+    }))
+  };
+}
+function spriteRenderData(rd) {
+  return defined({
+    texture: rd.texture,
+    alphaTexture: rd.alphaTexture,
+    secondaryTextures: rd.secondaryTextures,
+    subMeshes: rd.m_SubMeshes?.map(subMesh),
+    indexBuffer: rd.m_IndexBuffer,
+    vertexData: rd.m_VertexData && vertexData(rd.m_VertexData),
+    vertices: rd.vertices,
+    indices: rd.indices,
+    bindpose: rd.m_Bindpose,
+    sourceSkin: rd.m_SourceSkin,
+    blendShapes: rd.m_BlendShapes,
+    textureRect: rd.textureRect,
+    textureRectOffset: rd.textureRectOffset,
+    atlasRectOffset: rd.atlasRectOffset,
+    settingsRaw: rd.settingsRaw,
+    uvTransform: rd.uvTransform,
+    downscaleMultiplier: rd.downscaleMultiplier
+  });
+}
+function spriteAtlasData(entry) {
+  const { "*spriteInstanceData": instance, ...rest } = entry;
+  return defined({ ...rest, spriteInstanceData: instance && spriteInstanceData(instance) });
+}
+function spriteInstanceData(data) {
+  return {
+    spriteName: data.spriteName,
+    rect: data.rect,
+    border: data.border,
+    pivot: data.pivot,
+    pixelsToUnits: data.pixelsToUnits,
+    indexFormat: data.m_IndexFormat,
+    subMeshes: data.m_SubMeshes.map(subMesh),
+    indexBuffer: data.m_IndexBuffer,
+    vertexData: vertexData(data.m_VertexData),
+    bindpose: data.m_Bindpose,
+    blendShapes: data.m_BlendShapes,
+    spriteBones: data.spriteBones,
+    physicsShape: data.physicsShape
+  };
+}
+function serializedShader(shader) {
+  return defined({
+    propInfo: { props: shader.m_PropInfo.m_Props.map(serializedProperty) },
+    subShaders: shader.m_SubShaders.map((sub) => ({
+      passes: sub.m_Passes.map(serializedPass),
+      tags: sub.m_Tags,
+      lod: sub.m_LOD
+    })),
+    keywordNames: shader.m_KeywordNames,
+    keywordFlags: shader.m_KeywordFlags,
+    name: shader.m_Name,
+    customEditorName: shader.m_CustomEditorName,
+    fallbackName: shader.m_FallbackName,
+    dependencies: shader.m_Dependencies,
+    customEditorForRenderPipelines: shader.m_CustomEditorForRenderPipelines,
+    disableNoSubshadersMessage: shader.m_DisableNoSubshadersMessage
+  });
+}
+function serializedProperty(prop) {
+  return {
+    name: prop.m_Name,
+    description: prop.m_Description,
+    attributes: prop.m_Attributes,
+    type: prop.m_Type,
+    flags: prop.m_Flags,
+    "defValue[0]": prop["m_DefValue[0]"],
+    "defValue[1]": prop["m_DefValue[1]"],
+    "defValue[2]": prop["m_DefValue[2]"],
+    "defValue[3]": prop["m_DefValue[3]"],
+    defTexture: {
+      defaultName: prop.m_DefTexture.m_DefaultName,
+      texDim: prop.m_DefTexture.m_TexDim
+    }
+  };
+}
+function serializedPass(pass) {
+  return defined({
+    editorDataHash: pass.m_EditorDataHash,
+    platforms: pass.m_Platforms,
+    localKeywordMask: pass.m_LocalKeywordMask,
+    globalKeywordMask: pass.m_GlobalKeywordMask,
+    nameIndices: pass.m_NameIndices,
+    type: pass.m_Type,
+    state: shaderState(pass.m_State),
+    programMask: pass.m_ProgramMask,
+    progVertex: serializedProgram(pass.progVertex),
+    progFragment: serializedProgram(pass.progFragment),
+    progGeometry: serializedProgram(pass.progGeometry),
+    progHull: serializedProgram(pass.progHull),
+    progDomain: serializedProgram(pass.progDomain),
+    progRayTracing: pass.progRayTracing && serializedProgram(pass.progRayTracing),
+    hasInstancingVariant: pass.m_HasInstancingVariant,
+    hasProceduralInstancingVariant: pass.m_HasProceduralInstancingVariant,
+    useName: pass.m_UseName,
+    name: pass.m_Name,
+    textureName: pass.m_TextureName,
+    tags: pass.m_Tags,
+    serializedKeywordStateMask: pass.m_SerializedKeywordStateMask
+  });
+}
+function shaderState(state) {
+  const renames = { m_Name: "name", m_Tags: "tags", m_LOD: "lod" };
+  return Object.fromEntries(Object.entries(state).map(([key, value]) => [renames[key] ?? key, value]));
+}
+function serializedProgram(program) {
+  return defined({
+    subPrograms: program.m_SubPrograms.map(subProgram),
+    playerSubPrograms: program.m_PlayerSubPrograms?.map((variants) => variants.map((p) => ({
+      blobIndex: p.m_BlobIndex,
+      keywordIndices: p.m_KeywordIndices,
+      shaderRequirements: p.m_ShaderRequirements,
+      gpuProgramType: p.m_GpuProgramType
+    }))),
+    parameterBlobIndices: program.m_ParameterBlobIndices,
+    commonParameters: program.m_CommonParameters && programParameters(program.m_CommonParameters),
+    serializedKeywordStateMask: program.m_SerializedKeywordStateMask
+  });
+}
+function subProgram(sub) {
+  const inline = sub.m_VectorParams ? programParameters(sub) : {};
+  return defined({
+    blobIndex: sub.m_BlobIndex,
+    channels: { channels: sub.m_Channels.m_Channels, sourceMap: sub.m_Channels.m_SourceMap },
+    globalKeywordIndices: sub.m_GlobalKeywordIndices,
+    localKeywordIndices: sub.m_LocalKeywordIndices,
+    keywordIndices: sub.m_KeywordIndices,
+    shaderHardwareTier: sub.m_ShaderHardwareTier,
+    gpuProgramType: sub.m_GpuProgramType,
+    ...inline,
+    parameters: sub.m_Parameters && programParameters(sub.m_Parameters),
+    shaderRequirements: sub.m_ShaderRequirements
+  });
+}
+function programParameters(params) {
+  return defined({
+    vectorParams: params.m_VectorParams.map(vectorParameter),
+    matrixParams: params.m_MatrixParams.map(matrixParameter),
+    textureParams: params.m_TextureParams.map((t2) => defined({
+      nameIndex: t2.m_NameIndex,
+      index: t2.m_Index,
+      samplerIndex: t2.m_SamplerIndex,
+      binding: t2.m_Binding && binding(t2.m_Binding),
+      samplerBinding: t2.m_SamplerBinding && binding(t2.m_SamplerBinding),
+      multiSampled: t2.m_MultiSampled,
+      dim: t2.m_Dim
+    })),
+    bufferParams: params.m_BufferParams.map(bufferBinding),
+    constantBuffers: params.m_ConstantBuffers.map((cb) => defined({
+      nameIndex: cb.m_NameIndex,
+      matrixParams: cb.m_MatrixParams.map(matrixParameter),
+      vectorParams: cb.m_VectorParams.map(vectorParameter),
+      structParams: cb.m_StructParams.map((sp) => defined({
+        nameIndex: sp.m_NameIndex,
+        index: sp.m_Index,
+        offsetInConstantBuffer: sp.m_OffsetInConstantBuffer,
+        arraySize: sp.m_ArraySize,
+        structSize: sp.m_StructSize,
+        vectorMembers: sp.m_VectorMembers.map(vectorParameter),
+        matrixMembers: sp.m_MatrixMembers.map(matrixParameter)
+      })),
+      size: cb.m_Size,
+      isPartialCB: cb.m_IsPartialCB
+    })),
+    constantBufferBindings: params.m_ConstantBufferBindings.map(bufferBinding),
+    uavParams: params.m_UAVParams.map((u) => defined({
+      nameIndex: u.m_NameIndex,
+      index: u.m_Index,
+      originalIndex: u.m_OriginalIndex,
+      binding: u.m_Binding && binding(u.m_Binding),
+      originalBinding: u.m_OriginalBinding && binding(u.m_OriginalBinding)
+    })),
+    samplers: params.m_Samplers.map((s) => defined({
+      sampler: s.sampler,
+      bindPoint: s.bindPoint,
+      binding: s.m_Binding && binding(s.m_Binding)
+    }))
+  });
+}
+function vectorParameter(v) {
+  return defined({
+    nameIndex: v.m_NameIndex,
+    index: v.m_Index,
+    offsetInConstantBuffer: v.m_OffsetInConstantBuffer,
+    arraySize: v.m_ArraySize,
+    type: v.m_Type,
+    dim: v.m_Dim
+  });
+}
+function matrixParameter(m) {
+  return defined({
+    nameIndex: m.m_NameIndex,
+    index: m.m_Index,
+    offsetInConstantBuffer: m.m_OffsetInConstantBuffer,
+    arraySize: m.m_ArraySize,
+    type: m.m_Type,
+    rowCount: m.m_RowCount
+  });
+}
+function bufferBinding(b) {
+  return defined({
+    nameIndex: b.m_NameIndex,
+    index: b.m_Index,
+    binding: b.m_Binding && binding(b.m_Binding),
+    arraySize: b.m_ArraySize,
+    resourceType: b.m_ResourceType
+  });
+}
+function binding(b) {
+  return { encodedData: b.m_EncodedData, slot: b.m_Slot };
 }
 var CLASS_READERS = {
   Texture2D: readTexture2DData,
@@ -4568,27 +9587,69 @@ var READERS_BY_ID = new Map(Object.keys(CLASS_READERS).map((name) => [
   ClassID[name],
   [name, CLASS_READERS[name]]
 ]));
+function classReaderName(classId) {
+  return READERS_BY_ID.get(classId)?.[0];
+}
 function readObjectData(reader, resources) {
   const read = READERS_BY_ID.get(reader.type)?.[1];
   return read ? read(reader, resources) : readTypeTree(reader);
 }
+var FIELD_MAPPERS = {
+  Texture2D: toTexture2DFields,
+  Cubemap: toCubemapFields,
+  Texture2DArray: toTexture2DArrayFields,
+  Texture3D: toTexture3DFields,
+  AssetBundle: toAssetBundleFields,
+  TextAsset: toTextAssetFields,
+  MonoScript: toMonoScriptFields,
+  MonoBehaviour: toMonoBehaviourFields,
+  Material: toMaterialFields,
+  Shader: toShaderFields,
+  AudioClip: toAudioClipFields,
+  Font: toFontFields,
+  VideoClip: toVideoClipFields,
+  MovieTexture: toMovieTextureFields,
+  Sprite: toSpriteFields,
+  SpriteAtlas: toSpriteAtlasFields,
+  Mesh: toMeshFields,
+  Avatar: toAvatarFields,
+  AnimatorController: toAnimatorControllerFields,
+  Animator: toAnimatorFields,
+  Animation: toAnimationFields,
+  AnimatorOverrideController: toAnimatorOverrideControllerFields,
+  AnimationClip: toAnimationClipFields,
+  GameObject: toGameObjectFields,
+  Transform: toTransformFields,
+  RectTransform: toRectTransformFields,
+  MeshFilter: toMeshFilterFields,
+  MeshRenderer: toMeshRendererFields,
+  SkinnedMeshRenderer: toSkinnedMeshRendererFields
+};
+function readAssetData(reader) {
+  const data = reader.read();
+  const name = classReaderName(reader.type);
+  if (name === void 0)
+    return data;
+  const map = FIELD_MAPPERS[name];
+  return map(data, reader);
+}
 function readTexture2DData(reader, resources) {
   return withImageData(readTexture2D(reader), reader, resources);
 }
-function withImageData(texture, reader, resources) {
-  const inline = texture["image data"];
+function withImageData(texture2, reader, resources) {
+  const inline = texture2["image data"];
   if (inline.length > 0)
-    return { ...texture, imageData: inline, platform: reader.platform };
-  const stream = texture.m_StreamData;
+    return { ...texture2, imageData: inline, platform: reader.platform };
+  const stream = texture2.m_StreamData;
   if (!stream?.path) {
-    if (texture.m_Width === 0 || texture.m_Height === 0) {
-      return { ...texture, imageData: inline, platform: reader.platform };
+    if (texture2.m_Width === 0 || texture2.m_Height === 0) {
+      return { ...texture2, imageData: inline, platform: reader.platform };
     }
     throw new CorruptError(`${classIdName(reader.type) ?? `class ${reader.type}`} ${reader.pathId} has no image data, neither inline nor in a .resS (image data is empty and m_StreamData.path names no file)`);
   }
   if (!resources)
     throw new ResourceNotFoundError(stream.path, baseName(stream.path));
-  return { ...texture, imageData: resources(stream, reader), platform: reader.platform };
+  return { ...texture2, imageData: resources(stream, reader), platform: reader.platform };
 }
 function readMonoBehaviourData(reader) {
   if (typeTreeOf(reader))
@@ -4618,7 +9679,98 @@ var NAMED_CLASSES = /* @__PURE__ */ new Set([
   ClassID.Texture3D,
   ClassID.VideoClip
 ]);
+function makeAsset(reader, source, containers, env) {
+  const typeName = classIdName(reader.type) ?? `class ${reader.type}`;
+  let name;
+  let data;
+  let read = false;
+  const asset = {
+    type: classReaderName(reader.type) ?? "Other",
+    typeName,
+    classId: reader.type,
+    get name() {
+      if (name === void 0)
+        name = inContext(source, reader, () => readName(reader));
+      return name;
+    },
+    get path() {
+      return containers().pathOf.get(reader);
+    },
+    pathId: reader.pathId,
+    file: reader.fileName,
+    byteSize: reader.byteSize,
+    get data() {
+      if (!read) {
+        data = inContext(source, reader, () => readAssetData(reader));
+        read = true;
+      }
+      return data;
+    },
+    reader,
+    env
+  };
+  return asset;
+}
+function readName(reader) {
+  if (reader.type === ClassID.Shader) {
+    try {
+      return readShader(reader).m_ParsedForm.m_Name;
+    } catch (error) {
+      if (!(error instanceof UnsupportedError || error instanceof CorruptError))
+        throw error;
+    }
+  }
+  const nodes = reader.serializedType?.nodes;
+  if (nodes && nodes.length > 0)
+    return readTypeTreeName(reader) ?? "";
+  if (NAMED_CLASSES.has(reader.type))
+    return readNamedObject(reader).m_Name;
+  if (reader.type === ClassID.MonoBehaviour)
+    return readMonoBehaviour(reader).m_Name;
+  if (reader.type === ClassID.GameObject) {
+    try {
+      return readGameObjectName(reader);
+    } catch (error) {
+      if (!(error instanceof UnsupportedError))
+        throw error;
+    }
+  }
+  return "";
+}
+function indexContainers(assets, resolve) {
+  const pathOf = /* @__PURE__ */ new Map();
+  const byPath = /* @__PURE__ */ new Map();
+  for (const bundle of assets) {
+    if (bundle.type !== "AssetBundle")
+      continue;
+    for (const [path, info] of bundle.data.container) {
+      const target = resolve(info.asset, bundle.reader);
+      if (target.status !== "found")
+        continue;
+      if (!pathOf.has(target.object))
+        pathOf.set(target.object, path);
+      const key = path.toLowerCase();
+      if (!byPath.has(key))
+        byPath.set(key, target.object);
+    }
+  }
+  return { pathOf, byPath };
+}
+function inContext(source, reader, read) {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof Error) {
+      const typeName = classIdName(reader.type) ?? `class ${reader.type}`;
+      error.message = `${source}: ${typeName} ${reader.pathId}: ${error.message}`;
+    }
+    throw error;
+  }
+}
 var resourceReaders = /* @__PURE__ */ new WeakMap();
+function setResourceReader(reader, resources) {
+  resourceReaders.set(reader, resources);
+}
 var ObjectReader = class extends BinaryReader {
   /**
    * @param data the whole SerializedFile the object table was read from
@@ -4669,9 +9821,9 @@ var ObjectReader = class extends BinaryReader {
    *   left, or past the end of the object
    */
   readVector3Array(length) {
-    const count = length ?? readCount(this, "Vector3");
+    const count2 = length ?? readCount(this, "Vector3");
     const out = [];
-    for (let i = 0; i < count; i++)
+    for (let i = 0; i < count2; i++)
       out.push(this.readVector3());
     return out;
   }
@@ -4796,9 +9948,342 @@ function readQuaternion(reader) {
     w: reader.readFloat32()
   };
 }
+var SCRIPT_ID = /^[0-9a-f]{32}$/i;
+function readTypeTreesOption(option) {
+  if (option === null || typeof option !== "object" || Array.isArray(option)) {
+    throw new TypeError("typeTrees must be an object of type tree node arrays");
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const [given, list] of Object.entries(option)) {
+    const what = `typeTrees[${JSON.stringify(given)}]`;
+    const isId = SCRIPT_ID.test(given);
+    const key = isId ? given.toLowerCase() : given;
+    if (!isId && !given.includes(":")) {
+      throw new RangeError(`${what}: a key is "<assembly>:<namespace>.<class>" or a 32-digit hex script id`);
+    }
+    if (out.has(key))
+      throw new RangeError(`${what}: the same script id is given twice`);
+    if (!Array.isArray(list))
+      throw new TypeError(`${what} must be an array of nodes`);
+    if (list.length === 0)
+      throw new RangeError(`${what} is empty`);
+    out.set(key, list.map((node, i) => toNode(node, i, list, what)));
+  }
+  return out;
+}
+function toNode(node, i, list, what) {
+  const at = `${what}[${i}]`;
+  if (node === null || typeof node !== "object")
+    throw new TypeError(`${at} is not a node`);
+  const n2 = node;
+  for (const field of ["type", "name"]) {
+    if (typeof n2[field] !== "string")
+      throw new TypeError(`${at}.${field} must be a string`);
+  }
+  for (const field of ["level", "byteSize", "metaFlag", "typeFlags", "version"]) {
+    const optional = field === "typeFlags" || field === "version";
+    if ((n2[field] !== void 0 || !optional) && !Number.isInteger(n2[field])) {
+      throw new TypeError(`${at}.${field} must be an integer`);
+    }
+  }
+  const level = n2.level;
+  const previous = i > 0 ? list[i - 1].level : -1;
+  if (i === 0 ? level !== 0 : level < 1 || level > previous + 1) {
+    throw new RangeError(`${at}.level is ${level}; the root is level 0 and each node at most one deeper than the one before`);
+  }
+  return {
+    type: n2.type,
+    name: n2.name,
+    byteSize: n2.byteSize,
+    index: i,
+    typeFlags: n2.typeFlags ?? 0,
+    version: n2.version ?? 0,
+    metaFlag: n2.metaFlag,
+    level,
+    typeStrOffset: 0,
+    nameStrOffset: 0,
+    refTypeHash: 0n
+  };
+}
+function supplyTypeTrees(objects, trees2, resolve) {
+  for (const reader of objects) {
+    if (reader.type !== ClassID.MonoBehaviour)
+      continue;
+    const own = reader.serializedType?.nodes;
+    if (own && own.length > 0)
+      continue;
+    let found;
+    setTypeTreeSupplier(reader, () => {
+      if (found === void 0)
+        found = lookUp(reader, trees2, resolve);
+      return found;
+    });
+  }
+}
+function lookUp(reader, trees2, resolve) {
+  const name = scriptName(reader, resolve);
+  const byName = name === void 0 ? void 0 : trees2.get(name);
+  if (byName)
+    return { nodes: byName, script: name };
+  const id = reader.serializedType?.scriptId;
+  if (!id)
+    return null;
+  const hex = Array.from(id, (b) => b.toString(16).padStart(2, "0")).join("");
+  const byId = trees2.get(hex);
+  return byId ? { nodes: byId, script: name === void 0 ? hex : `${name} (${hex})` } : null;
+}
+function scriptName(reader, resolve) {
+  try {
+    const target = resolve(readMonoBehaviour(reader).m_Script, reader);
+    if (target.status !== "found" || target.object.type !== ClassID.MonoScript)
+      return void 0;
+    const script = readMonoScript(target.object);
+    const ns = script.m_Namespace ? `${script.m_Namespace}.` : "";
+    return `${script.m_AssemblyName}:${ns}${script.m_ClassName}`;
+  } catch (error) {
+    if (error instanceof UnsupportedError || error instanceof CorruptError)
+      return void 0;
+    throw error;
+  }
+}
+var MAX_DEPTH = 16;
+var STRIPPED_VERSION = "0.0.0";
+var SIGNED_CONTAINERS = [
+  "UnityFS",
+  "UnityWeb",
+  "UnityRaw",
+  "UnityWebData",
+  "UnityArchive"
+];
 var envIndexes = /* @__PURE__ */ new WeakMap();
 function containerOf(env, object) {
   return envIndexes.get(env)?.().sourceOf.get(object)?.container;
+}
+function load(inputs, options = {}) {
+  const { unityVersion, typeTrees } = options;
+  if (unityVersion !== void 0) {
+    if (typeof unityVersion !== "string")
+      throw new TypeError("unityVersion must be a string");
+    if (!/^[1-9]\d*\.\d+\.\d+(?:[A-Za-z]+\d+.*)?$/s.test(unityVersion)) {
+      throw new RangeError(`unityVersion ${JSON.stringify(unityVersion)} does not name an editor`);
+    }
+  }
+  const supplied = typeTrees === void 0 ? void 0 : readTypeTreesOption(typeTrees);
+  const out = { files: [], serialized: [], byName: /* @__PURE__ */ new Map(), lastContainer: 0 };
+  const list = isList$1(inputs) ? inputs : [inputs];
+  list.forEach((input, index2) => {
+    const { name, data } = toInput(input, index2);
+    ingest(name, data, 0, false, "", void 0, 0, out);
+  });
+  let index;
+  const indexed = () => {
+    if (index)
+      return index;
+    index = indexSerializedFiles(out.serialized, unityVersion);
+    const readResource = env.readResource.bind(env);
+    for (const object of index.objects)
+      setResourceReader(object, readResource);
+    if (supplied)
+      supplyTypeTrees(index.objects, supplied, env.resolve.bind(env));
+    return index;
+  };
+  let assetIndex;
+  const assetsIndexed = () => {
+    if (assetIndex)
+      return assetIndex;
+    const { objects, sourceOf } = indexed();
+    const assetOf = /* @__PURE__ */ new Map();
+    const assets = objects.map((object) => {
+      const asset = makeAsset(object, sourceOf.get(object).source, containersIndexed, env);
+      assetOf.set(object, asset);
+      return asset;
+    });
+    assetIndex = { assets, assetOf };
+    return assetIndex;
+  };
+  let containers;
+  const containersIndexed = () => {
+    containers ?? (containers = indexContainers(assetsIndexed().assets, env.resolve.bind(env)));
+    return containers;
+  };
+  const env = {
+    files: out.files,
+    get objects() {
+      return indexed().objects;
+    },
+    *assets(...types) {
+      const keep2 = types.length > 0 ? new Set(types) : void 0;
+      for (const asset of assetsIndexed().assets) {
+        if (!keep2 || keep2.has(asset.type))
+          yield asset;
+      }
+    },
+    get(path) {
+      const object = containersIndexed().byPath.get(path.toLowerCase());
+      return object && assetsIndexed().assetOf.get(object);
+    },
+    resolve(pptr, from) {
+      const { sourceOf, byName } = indexed();
+      const source = sourceOf.get(from);
+      if (!source) {
+        throw new Error(`object ${from.pathId} was not loaded by this env`);
+      }
+      return resolvePPtr(pptr, source, (fileName) => {
+        const candidates = byName.get(fileName.toLowerCase());
+        return candidates && pickByContainer(candidates, source.container);
+      });
+    },
+    readResource(ref, from) {
+      const source = indexed().sourceOf.get(from);
+      if (!source) {
+        throw new Error(`object ${from.pathId} was not loaded by this env`);
+      }
+      return readRange(findResource(ref.path, source.container, out.byName), ref);
+    }
+  };
+  envIndexes.set(env, indexed);
+  return env;
+}
+function isList$1(inputs) {
+  return Array.isArray(inputs);
+}
+function toInput(input, index) {
+  const named = typeof input === "object" && input !== null && "data" in input;
+  const name = (named ? input.name : void 0) ?? `input ${index}`;
+  const data = named ? input.data : input;
+  if (data instanceof Uint8Array)
+    return { name, data };
+  if (Object.prototype.toString.call(data) === "[object ArrayBuffer]") {
+    return { name, data: new Uint8Array(data) };
+  }
+  throw new TypeError(`${name}: expected a Uint8Array, an ArrayBuffer or { name, data }`);
+}
+function findResource(path, container, byName) {
+  const fileName = baseName(path);
+  const candidates = fileName ? byName.get(fileName.toLowerCase()) : void 0;
+  if (!candidates)
+    throw new ResourceNotFoundError(path, fileName);
+  return pickByContainer(candidates, container).file;
+}
+function pickByContainer(candidates, container) {
+  return candidates.find((c) => c.container === container) ?? candidates[0];
+}
+function readRange({ path, data }, { offset, size }) {
+  for (const [what, value] of [["offset", offset], ["size", size]]) {
+    if (typeof value === "bigint") {
+      throw new RangeError(`${path}: resource ${what} ${value}n is a bigint; convert it to a number, refusing 2^53 and above (D9)`);
+    }
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${path}: resource ${what} ${value} is not a whole number in 0..2^53 (D9)`);
+    }
+  }
+  if (offset + size > data.length) {
+    throw new CorruptError(`${path}: resource range ${offset}+${size} runs past the end of ${data.length} bytes`);
+  }
+  return data.subarray(offset, offset + size);
+}
+function indexSerializedFiles(candidates, unityVersion) {
+  const objects = [];
+  const sourceOf = /* @__PURE__ */ new Map();
+  const byName = /* @__PURE__ */ new Map();
+  for (const { source, path, data, revision, container } of candidates) {
+    let entry;
+    try {
+      entry = readEntry(path, data, revision, container, source, unityVersion);
+    } catch (error) {
+      throw withSource(source, error);
+    }
+    for (const object of entry.objects.values()) {
+      objects.push(object);
+      sourceOf.set(object, entry);
+    }
+    const key = entry.name.toLowerCase();
+    const same = byName.get(key);
+    if (same)
+      same.push(entry);
+    else
+      byName.set(key, [entry]);
+  }
+  return { objects, sourceOf, byName };
+}
+function readEntry(path, data, revision, container, source, unityVersion) {
+  const file = readSerializedFile(data);
+  const stripped = file.unityVersion === STRIPPED_VERSION;
+  if (revision && (file.header.version < SerializedFileFormatVersion.Unknown_7 || stripped)) {
+    setUnityVersion(file, revision);
+  }
+  if (unityVersion && (file.header.version < SerializedFileFormatVersion.Unknown_7 || stripped) && file.version.every((part) => part === 0)) {
+    setUnityVersion(file, unityVersion);
+  }
+  const name = baseName(path);
+  const objects = /* @__PURE__ */ new Map();
+  for (const info of file.objects) {
+    if (objects.has(info.pathId)) {
+      throw new CorruptError(`object table lists path id ${info.pathId} twice`);
+    }
+    objects.set(info.pathId, new ObjectReader(data, file, info, name));
+  }
+  return { name, file, objects, container, source };
+}
+function ingest(name, data, depth, packed, trail, revision, container, out) {
+  try {
+    openFile(name, data, depth, packed, trail, revision, container, out);
+  } catch (error) {
+    throw withSource(name, error);
+  }
+}
+function openFile(name, data, depth, packed, trail, revision, container, out) {
+  if (depth > MAX_DEPTH) {
+    throw new UnsupportedError("container nesting", depth, `above the ${MAX_DEPTH} level limit`);
+  }
+  const type = detectFileType(data);
+  if (type === "resource" || packed && !SIGNED_CONTAINERS.includes(type)) {
+    keep(name, data, type, trail, revision, container, out);
+    return;
+  }
+  const inner = `${trail}${name}: `;
+  switch (detectContainer(data)) {
+    case "serialized":
+      keep(name, data, type, trail, revision, container, out);
+      return;
+    // Inflating is async (`DecompressionStream`) and this is sync (D4), so
+    // `open()` unwraps gzip before it gets here; only a node is ever kept.
+    case "gzip":
+      throw new UnsupportedError("container", "gzip", "load() is sync and cannot inflate it; pass the file to open(), which unwraps it, or unwrap it with await gunzip(bytes) first");
+    case "UnityWebData": {
+      const own = ++out.lastContainer;
+      for (const file of readWebFile(data).files) {
+        ingest(file.path, file.data, depth + 1, true, inner, void 0, own, out);
+      }
+      return;
+    }
+    default: {
+      const bundle = readBundle(data);
+      const { unityRevision } = bundle.header;
+      const own = ++out.lastContainer;
+      for (const file of bundle.files) {
+        ingest(file.path, file.data, depth + 1, true, inner, unityRevision, own, out);
+      }
+    }
+  }
+}
+function keep(name, data, type, trail, revision, container, out) {
+  if (type === "serialized") {
+    out.serialized.push({ source: `${trail}${name}`, path: name, data, revision, container });
+  }
+  const file = { path: name, data };
+  out.files.push(file);
+  const key = baseName(name).toLowerCase();
+  const same = out.byName.get(key);
+  if (same)
+    same.push({ file, container });
+  else
+    out.byName.set(key, [{ file, container }]);
+}
+function withSource(name, error) {
+  if (error instanceof Error)
+    error.message = `${name}: ${error.message}`;
+  return error;
 }
 var STREAM_READERS = /* @__PURE__ */ new Map([
   [ClassID.Texture2D, [readTexture2D, "m_StreamData"]],
@@ -5444,8 +10929,8 @@ async function decodeTextureObject(reader, decodedTextures) {
   decodedTextures?.set(reader, image);
   return image;
 }
-var block4x4 = (decode, blockBytes) => ({
-  decode,
+var block4x4 = (decode2, blockBytes) => ({
+  decode: decode2,
   blockWidth: 4,
   blockHeight: 4,
   blockBytes
@@ -5523,50 +11008,50 @@ async function initTexture(options) {
   await initialize(options);
   initialized = true;
 }
-async function decodeTexture2D(texture, options = {}) {
-  checkInput(texture);
-  const { crunch, mip } = checkOptions(texture.m_TextureFormat, options);
+async function decodeTexture2D(texture2, options = {}) {
+  checkInput(texture2);
+  const { crunch, mip } = checkOptions(texture2.m_TextureFormat, options);
   if (!initialized)
     throw new Error(NOT_INITIALIZED);
-  const { m_Width: width, m_Height: height, m_TextureFormat: format } = texture;
+  const { m_Width: width, m_Height: height, m_TextureFormat: format } = texture2;
   if (!Number.isInteger(width) || width < 0 || !Number.isInteger(height) || height < 0) {
     throw new CorruptError(`texture size ${width} x ${height} is not a non-negative integer size`);
   }
-  const mipCount = mipCountOf(texture);
+  const mipCount = mipCountOf(texture2);
   if (mip > 0 && mip >= mipCount) {
     throw new RangeError(`decodeTexture2D: options.mip is ${mip}, but the texture has ${mipCount} mip level${mipCount === 1 ? "" : "s"}`);
   }
   if (width === 0 || height === 0) {
     if (!BLOCK.has(CRUNCHED.get(format) ?? format))
-      plain(texture.imageData, width, height, format);
+      plain(texture2.imageData, width, height, format);
     return { data: new Uint8Array(0), width: side(width, mip), height: side(height, mip) };
   }
-  const platform = texture.platform ?? BuildTarget.UnknownPlatform;
+  const platform = texture2.platform ?? BuildTarget.UnknownPlatform;
   refuseTiledPlatform(platform);
   if (mip > 0)
     refuseLevel(format, platform);
-  const data = xbox360Swap(texture.imageData, platform, format);
-  const layout = mip > 0 ? void 0 : switchLayout(platform, texture.m_PlatformBlob, format, width, height);
+  const data = xbox360Swap(texture2.imageData, platform, format);
+  const layout = mip > 0 ? void 0 : switchLayout(platform, texture2.m_PlatformBlob, format, width, height);
   let image;
   if (mip > 0) {
-    image = await decodeLevel(texture, format, data, width, height, mip);
+    image = await decodeLevel(texture2, format, data, width, height, mip);
   } else if (layout === void 0) {
-    image = await decodeLinear(texture, crunch, format, data, width, height);
+    image = await decodeLinear(texture2, crunch, format, data, width, height);
   } else {
     const { paddedWidth, paddedHeight } = layout;
     const linear = deswizzle(data, layout);
-    const padded = await decodeLinear(texture, crunch, layout.format, linear, paddedWidth, paddedHeight);
+    const padded = await decodeLinear(texture2, crunch, layout.format, linear, paddedWidth, paddedHeight);
     image = crop$1(padded, width, height);
   }
   flipRows$1(image);
   return image;
 }
-async function decodeLinear(texture, crunch, format, data, width, height) {
+async function decodeLinear(texture2, crunch, format, data, width, height) {
   const unpackedFormat = CRUNCHED.get(format);
   const codec = BLOCK.get(unpackedFormat ?? format);
   if (codec === void 0)
     return plain(data, width, height, format);
-  const blocks = unpackedFormat === void 0 ? data : await unpack$1(texture, crunch);
+  const blocks = unpackedFormat === void 0 ? data : await unpack$1(texture2, crunch);
   const need = Math.ceil(width / codec.blockWidth) * Math.ceil(height / codec.blockHeight) * codec.blockBytes;
   if (blocks.length < need) {
     throw new CorruptError(`${describe(format)} image data${unpackedFormat === void 0 ? "" : " (unpacked)"} is ${blocks.length} bytes, ${width} x ${height} needs ${need}`);
@@ -5582,7 +11067,7 @@ async function decodeLinear(texture, crunch, format, data, width, height) {
   }
   return { data: out, width, height };
 }
-async function decodeLevel(texture, format, data, width, height, mip) {
+async function decodeLevel(texture2, format, data, width, height, mip) {
   let offset = 0;
   for (let n2 = 0; n2 < mip; n2++)
     offset += levelLayout(format, width, height, n2).bytes;
@@ -5591,7 +11076,7 @@ async function decodeLevel(texture, format, data, width, height, mip) {
   if (data.length < end) {
     throw new CorruptError(`${describe(format)} image data is ${data.length} bytes, mip level ${mip} (${level.width} x ${level.height}) of ${width} x ${height} ends at byte ${end}`);
   }
-  const stored = await decodeLinear(texture, void 0, format, data.subarray(offset, end), level.storedWidth, level.storedHeight);
+  const stored = await decodeLinear(texture2, void 0, format, data.subarray(offset, end), level.storedWidth, level.storedHeight);
   return crop$1(stored, level.width, level.height);
 }
 function levelLayout(format, width, height, n2) {
@@ -5613,10 +11098,10 @@ function levelLayout(format, width, height, n2) {
 function side(size, n2) {
   return size === 0 ? 0 : Math.max(1, Math.floor(size / 2 ** n2));
 }
-function mipCountOf(texture) {
-  if (typeof texture.m_MipCount === "number")
-    return texture.m_MipCount;
-  return texture.m_MipMap === true ? Math.floor(Math.log2(Math.max(texture.m_Width, texture.m_Height, 1))) + 1 : 1;
+function mipCountOf(texture2) {
+  if (typeof texture2.m_MipCount === "number")
+    return texture2.m_MipCount;
+  return texture2.m_MipMap === true ? Math.floor(Math.log2(Math.max(texture2.m_Width, texture2.m_Height, 1))) + 1 : 1;
 }
 function refuseLevel(format, platform) {
   if (CRUNCHED.has(format)) {
@@ -5647,11 +11132,11 @@ function flipRows$1({ data, width, height }) {
     data.set(row, b);
   }
 }
-function checkInput(texture) {
-  if (typeof texture !== "object" || texture === null) {
-    throw new TypeError(`decodeTexture2D: expected a Texture2D object, got ${texture}`);
+function checkInput(texture2) {
+  if (typeof texture2 !== "object" || texture2 === null) {
+    throw new TypeError(`decodeTexture2D: expected a Texture2D object, got ${texture2}`);
   }
-  const input = texture;
+  const input = texture2;
   const problems = ["m_Width", "m_Height", "m_TextureFormat"].filter((key) => typeof input[key] !== "number").map((key) => `${key} must be a number (${got(input[key])})`);
   if (!(input.imageData instanceof Uint8Array)) {
     problems.push(`imageData must be a Uint8Array (${got(input.imageData)})`);
@@ -5707,13 +11192,13 @@ function noDecoder(format) {
   const name = FORMAT_NAMES.get(format) ?? "unknown";
   return new UnsupportedError("texture format", format, `${name}: no decoder for it`);
 }
-async function unpack$1(texture, crunch) {
-  const format = texture.m_TextureFormat;
+async function unpack$1(texture2, crunch) {
+  const format = texture2.m_TextureFormat;
   const unity = crunch === void 0 ? UNITY_ONLY_CRUNCH.has(format) || // Unity 2017.3+, see decodeTexture2D.
-  texture.m_DownscaleFallback !== void 0 || texture.m_IsAlphaChannelOptional !== void 0 : crunch === "unity";
-  const out = await (unity ? unpack_unity_crunch : unpack_crunch)(texture.imageData);
+  texture2.m_DownscaleFallback !== void 0 || texture2.m_IsAlphaChannelOptional !== void 0 : crunch === "unity";
+  const out = await (unity ? unpack_unity_crunch : unpack_crunch)(texture2.imageData);
   if (out === null) {
-    throw new CorruptError(`${describe(format)} image data (${texture.imageData.length} bytes) does not unpack as ${unity ? "Unity's" : "the original (pre-2017.3)"} Crunch`);
+    throw new CorruptError(`${describe(format)} image data (${texture2.imageData.length} bytes) does not unpack as ${unity ? "Unity's" : "the original (pre-2017.3)"} Crunch`);
   }
   return out;
 }
@@ -5803,12 +11288,12 @@ function bicubic(distance) {
     return f32$1(f32$1(f32$1(f32$1(f32$1(f32$1(-0.5 * x) + 2.5) * x) - 4) * x) + 2);
   return 0;
 }
-function kernels(from, to, first, count) {
+function kernels(from, to, first, count2) {
   const ratio = from / to;
   const scale = Math.max(ratio, 1);
   const radius = ceilTolerant(scale * 2);
   const out = [];
-  for (let i = first; i < first + count; i++) {
+  for (let i = first; i < first + count2; i++) {
     const c = (i + 0.5) * ratio - 0.5;
     const start = Math.max(ceilTolerant(c - radius), 0);
     const end = Math.min(floorTolerant(c + radius), from - 1);
@@ -5859,17 +11344,17 @@ function locateSprite(obj, env, preferMasterAtlas = false) {
     if (!entry) {
       throw new CorruptError(`${what}: its atlas "${data.m_Name}" (path id ${atlasObj.pathId}) has no render data for its m_RenderDataKey`);
     }
-    const texture2 = findTexture(env, entry.texture, atlasObj, `${what}'s atlas texture`);
+    const texture3 = findTexture(env, entry.texture, atlasObj, `${what}'s atlas texture`);
     const alphaTexture2 = findAlphaTexture(env, entry.alphaTexture, atlasObj, `${what}'s atlas alpha texture`);
-    return { sprite, rect: entry, texture: texture2, alphaTexture: alphaTexture2, atlas: data, version, what };
+    return { sprite, rect: entry, texture: texture3, alphaTexture: alphaTexture2, atlas: data, version, what };
   }
   const rd = sprite.m_RD;
   if (rd.texture.m_PathID === 0n && atlasPointer && atlas && atlas.status !== "null") {
     resolveOrThrow(env, atlasPointer, obj, `${what}'s atlas, which holds its texture,`);
   }
-  const texture = findTexture(env, rd.texture, obj, `${what}'s texture`);
+  const texture2 = findTexture(env, rd.texture, obj, `${what}'s texture`);
   const alphaTexture = findAlphaTexture(env, rd.alphaTexture, obj, `${what}'s alpha texture`);
-  return { sprite, rect: rd, texture, alphaTexture, atlas: void 0, version, what };
+  return { sprite, rect: rd, texture: texture2, alphaTexture, atlas: void 0, version, what };
 }
 function locatePacked(packed, env) {
   const atlasObj = packed.atlas.reader;
@@ -5896,11 +11381,11 @@ function locatePacked(packed, env) {
       m_IndexFormat: instance.m_IndexFormat
     }
   };
-  const texture = findTexture(env, entry.texture, atlasObj, `${what}'s texture`);
+  const texture2 = findTexture(env, entry.texture, atlasObj, `${what}'s texture`);
   const alphaWhat = `${what}'s alpha texture`;
   const alphaTexture = findAlphaTexture(env, entry.alphaTexture, atlasObj, alphaWhat);
   const { version } = atlasObj;
-  return { sprite, rect: entry, texture, alphaTexture, atlas: data, version, what };
+  return { sprite, rect: entry, texture: texture2, alphaTexture, atlas: data, version, what };
 }
 var masterAtlasesByEnv = /* @__PURE__ */ new WeakMap();
 function masterAtlases(env) {
@@ -6095,28 +11580,28 @@ function meshTriangles(sprite, version) {
     throw new UnsupportedError("sprite index format", indexFormat, "sprite mesh indices are read as UInt16 (IndexFormat 0) only");
   }
   const stream = streamLayout(vd.m_Channels, vd.m_VertexCount, version)[channel.stream];
-  const vertexData = view(vd.m_DataSize);
+  const vertexData2 = view(vd.m_DataSize);
   const indexData = view(rd.m_IndexBuffer);
-  for (const subMesh of rd.m_SubMeshes) {
+  for (const subMesh2 of rd.m_SubMeshes) {
     const vertices = [];
-    for (let v = 0; v < subMesh.vertexCount; v++) {
-      const at = stream.offset + (subMesh.firstVertex + v) * stream.stride + channel.offset;
-      if (at + 12 > vertexData.byteLength) {
-        throw new CorruptError(`sprite vertex ${subMesh.firstVertex + v} at byte ${at} runs past the ${vertexData.byteLength} bytes of m_DataSize`);
+    for (let v = 0; v < subMesh2.vertexCount; v++) {
+      const at = stream.offset + (subMesh2.firstVertex + v) * stream.stride + channel.offset;
+      if (at + 12 > vertexData2.byteLength) {
+        throw new CorruptError(`sprite vertex ${subMesh2.firstVertex + v} at byte ${at} runs past the ${vertexData2.byteLength} bytes of m_DataSize`);
       }
-      vertices.push([vertexData.getFloat32(at, true), vertexData.getFloat32(at + 4, true)]);
+      vertices.push([vertexData2.getFloat32(at, true), vertexData2.getFloat32(at + 4, true)]);
     }
-    const count = Math.floor(subMesh.indexCount / 3);
-    if (subMesh.firstByte + count * 6 > indexData.byteLength) {
-      throw new CorruptError(`sprite sub-mesh indices ${subMesh.firstByte}+${count * 6} run past the ${indexData.byteLength} bytes of m_IndexBuffer`);
+    const count2 = Math.floor(subMesh2.indexCount / 3);
+    if (subMesh2.firstByte + count2 * 6 > indexData.byteLength) {
+      throw new CorruptError(`sprite sub-mesh indices ${subMesh2.firstByte}+${count2 * 6} run past the ${indexData.byteLength} bytes of m_IndexBuffer`);
     }
-    for (let t2 = 0; t2 < count; t2++) {
+    for (let t2 = 0; t2 < count2; t2++) {
       const triangle = [];
       for (let k = 0; k < 3; k++) {
-        const index = indexData.getUint16(subMesh.firstByte + (t2 * 3 + k) * 2, true);
-        const vertex = vertices[index - subMesh.firstVertex];
+        const index = indexData.getUint16(subMesh2.firstByte + (t2 * 3 + k) * 2, true);
+        const vertex = vertices[index - subMesh2.firstVertex];
         if (!vertex) {
-          throw new CorruptError(`sprite mesh index ${index} is outside its sub-mesh's vertices ${subMesh.firstVertex}..${subMesh.firstVertex + subMesh.vertexCount - 1}`);
+          throw new CorruptError(`sprite mesh index ${index} is outside its sub-mesh's vertices ${subMesh2.firstVertex}..${subMesh2.firstVertex + subMesh2.vertexCount - 1}`);
         }
         triangle.push(vertex);
       }
@@ -6129,10 +11614,10 @@ function view(bytes) {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 function streamLayout(channels, vertexCount, version) {
-  const count = Math.max(...channels.map((c) => c.stream)) + 1;
+  const count2 = Math.max(...channels.map((c) => c.stream)) + 1;
   const streams = [];
   let offset = 0;
-  for (let s = 0; s < count; s++) {
+  for (let s = 0; s < count2; s++) {
     let stride = 0;
     for (const channel of channels) {
       const dimension = channel.dimension & 15;
@@ -6263,15 +11748,15 @@ function snap(y) {
   return Math.sign(scaled) * Math.round(Math.abs(scaled)) / 8;
 }
 function near([ax, ay], [bx, by]) {
-  const limit = f32(0.2);
-  return Math.abs(f32(ax - bx)) < limit && Math.abs(f32(ay - by)) < limit;
+  const limit2 = f32(0.2);
+  return Math.abs(f32(ax - bx)) < limit2 && Math.abs(f32(ay - by)) < limit2;
 }
 function collinear([px, py], [qx, qy], [rx, ry]) {
   const cross = f32(f32(f32(qy - py) * f32(rx - qx)) - f32(f32(qx - px) * f32(ry - qy)));
-  const limit = f32(3e-3);
-  return cross > -limit && cross < limit;
+  const limit2 = f32(3e-3);
+  return cross > -limit2 && cross < limit2;
 }
-var SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+var SIGNATURE2 = [137, 80, 78, 71, 13, 10, 26, 10];
 var PNG_MAX = 2147483647;
 var STORED_MAX = 65535;
 var ZLIB_HEADER = [120, 1];
@@ -6332,10 +11817,10 @@ function checkImage(image, name) {
   return stride;
 }
 function writePng(width, height, idatLength, fill) {
-  const out = new Uint8Array(SIGNATURE.length + (12 + 13) + (12 + idatLength) + 12);
+  const out = new Uint8Array(SIGNATURE2.length + (12 + 13) + (12 + idatLength) + 12);
   const view2 = new DataView(out.buffer);
-  out.set(SIGNATURE, 0);
-  let at = SIGNATURE.length;
+  out.set(SIGNATURE2, 0);
+  let at = SIGNATURE2.length;
   at = chunk(out, view2, at, "IHDR", 13, (start) => {
     view2.setUint32(start, width);
     view2.setUint32(start + 4, height);
@@ -6382,6 +11867,16 @@ var CRUNCH = /* @__PURE__ */ new Set([
   decodeSprite,
   encodePng,
   initTexture,
+  load,
   readSerializedFile,
   readTexture2D
 });
+/*! Bundled license information:
+
+lzma1/lib/index.js:
+  (**
+   * @license
+   * Copyright Filip Seman
+   * SPDX-License-Identifier: MIT
+   *)
+*/

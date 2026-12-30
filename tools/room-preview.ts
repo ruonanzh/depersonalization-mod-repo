@@ -14,8 +14,14 @@ import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from 
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
 type SpriteSource = Pick<SceneLayer, "root" | "key" | "sceneSprite">;
+// Keep the loaded archive and its BigInt object IDs out of layout signatures.
+function spriteReference(scene: SceneLayer["sceneSprite"]) {
+  if (!scene.bundleSprite) return scene;
+  const { source, reader } = scene.bundleSprite;
+  return { ...scene, bundleSprite: [source, reader.fileName, String(reader.pathId)] };
+}
 export function spriteIdentity(layer: SpriteSource) {
-  return JSON.stringify([layer.root, layer.key, layer.sceneSprite]);
+  return JSON.stringify([layer.root, layer.key, spriteReference(layer.sceneSprite)]);
 }
 const escape = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -290,7 +296,8 @@ export async function buildRoomPreviews(
       missing.push(...layout.missing);
       if (!layers.length && !detail && !oldLayers.length) continue;
       const signature = createHash("sha256")
-        .update(JSON.stringify(layers.map(({ node, source, ref, ...appearance }) => appearance)))
+        .update(JSON.stringify(layers.map(({ node, source, ref, sceneSprite, ...appearance }) =>
+          ({ ...appearance, sceneSprite: spriteReference(sceneSprite) }))))
         .digest("hex");
       if (seen.has(signature)) continue;
       seen.add(signature);

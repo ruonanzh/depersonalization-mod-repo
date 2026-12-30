@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "build": "27502592",
+  "build": "27670744-cfg611-code621",
   "source": "base",
   "tables": {
     "Achievement": [
@@ -57,6 +57,63 @@
       {
         "key": 6,
         "file": "Game/BattleEnhance/6.txt"
+      }
+    ],
+    "BattleRandomEvent": [
+      {
+        "key": 3,
+        "file": "Game/BattleRandomEvent/3.txt",
+        "name": "发现掩体"
+      },
+      {
+        "key": 8,
+        "file": "Game/BattleRandomEvent/8.txt",
+        "name": "发现弱点"
+      },
+      {
+        "key": 21,
+        "file": "Game/BattleRandomEvent/21.txt",
+        "name": "迷雾烟尘"
+      },
+      {
+        "key": 22,
+        "file": "Game/BattleRandomEvent/22.txt",
+        "name": "抵抗异常"
+      },
+      {
+        "key": 23,
+        "file": "Game/BattleRandomEvent/23.txt",
+        "name": "疗愈之雾"
+      },
+      {
+        "key": 24,
+        "file": "Game/BattleRandomEvent/24.txt",
+        "name": "寻回理智"
+      },
+      {
+        "key": 25,
+        "file": "Game/BattleRandomEvent/25.txt",
+        "name": "触发机关"
+      },
+      {
+        "key": 26,
+        "file": "Game/BattleRandomEvent/26.txt",
+        "name": "寻找物品"
+      },
+      {
+        "key": 27,
+        "file": "Game/BattleRandomEvent/27.txt",
+        "name": "获取食物"
+      },
+      {
+        "key": 28,
+        "file": "Game/BattleRandomEvent/28.txt",
+        "name": "纯净水源"
+      },
+      {
+        "key": 29,
+        "file": "Game/BattleRandomEvent/29.txt",
+        "name": "一片狼藉"
       }
     ],
     "BattleSkill": [
@@ -3710,10 +3767,9 @@
         "Duration": 0,
         "MaxLayer": 0,
         "triggers": [
-          11,
+          29,
           27,
           1,
-          29,
           30,
           31
         ]
@@ -3996,6 +4052,7 @@
         "Duration": 0,
         "MaxLayer": 0,
         "triggers": [
+          16,
           25
         ]
       },
@@ -7033,7 +7090,7 @@
         "file": "Game/Buff/717.txt",
         "name": "《实用技巧大全》",
         "buffIds": [
-          884
+          960
         ],
         "BuffType": 3,
         "BuffEffectType": 3,
@@ -7109,7 +7166,8 @@
         "Duration": 0,
         "MaxLayer": 0,
         "triggers": [
-          8
+          8,
+          102
         ]
       },
       {
@@ -7203,7 +7261,7 @@
         "Duration": 0,
         "MaxLayer": 0,
         "triggers": [
-          11,
+          29,
           1
         ]
       },
@@ -7319,6 +7377,9 @@
             "ReferenceType": 1007,
             "Key": "icon_buff_meiyousuzhi"
           }
+        ],
+        "buffIds": [
+          670
         ],
         "BuffType": 4,
         "BuffEffectType": 1,
@@ -8984,7 +9045,7 @@
         "Duration": 0,
         "MaxLayer": 0,
         "triggers": [
-          13
+          26
         ]
       },
       {
@@ -9784,7 +9845,9 @@
         "triggers": [
           12,
           41,
-          2
+          2,
+          19,
+          66
         ]
       },
       {
@@ -9839,6 +9902,20 @@
         "MaxLayer": 0,
         "triggers": [
           1
+        ]
+      },
+      {
+        "key": 960,
+        "file": "Game/Buff/960.txt",
+        "name": "本次行动已造成伤害",
+        "BuffType": 4,
+        "BuffEffectType": 3,
+        "OverlayType": 2,
+        "Duration": 0,
+        "MaxLayer": 0,
+        "triggers": [
+          12,
+          4
         ]
       },
       {
@@ -14716,6 +14793,9 @@
           3,
           9
         ],
+        "Bufflist": [
+          619
+        ],
         "Specialist": [
           14,
           112,
@@ -15448,6 +15528,12 @@
           "name": "",
           "prefab": "Model_NPC_108"
         },
+        "Bufflist": [
+          875,
+          633,
+          633,
+          633
+        ],
         "Specialist": [
           3,
           108,
@@ -15545,6 +15631,9 @@
           "name": "",
           "prefab": "Model_NPC_111"
         },
+        "Bufflist": [
+          874
+        ],
         "Specialist": [
           14,
           112,
@@ -16443,12 +16532,16 @@
           }
         ],
         "model": {
-          "name": "",
+          "name": "Model_NPC_112_Sp",
           "prefab": "Model_NPC_112_Sp"
         },
         "MonsterSkillList": [
           88,
           89
+        ],
+        "Bufflist": [
+          208,
+          839
         ],
         "Specialist": [
           3,
@@ -30064,7 +30157,7 @@
           {
             "field": "IconPathReference",
             "ReferenceType": 1004,
-            "Key": "icon_item_zhuagou"
+            "Key": "icon_item_youzhidiaogan"
           }
         ],
         "itemType": 1
@@ -37218,6 +37311,11 @@
         "key": 1,
         "file": "Game/RTEPlayerModData/1.txt",
         "name": "不可知的规则"
+      },
+      {
+        "key": 2,
+        "file": "Game/RTEPlayerModData/2.txt",
+        "name": "2026年度模组创作节"
       }
     ],
     "RelationSkill": [
@@ -43082,13 +43180,6 @@
         "key": "KSDLDHSJNH_ADFZDWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_ADFZDWJ.txt",
         "name": "卡镇_阿道夫宅邸外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_ADFZDWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43157,13 +43248,6 @@
         "key": "KSDLDHSJNH_ADFZDWJ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_ADFZDWJ_Light1.txt",
         "name": "卡镇_阿道夫宅邸外景_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_ADFZDWJ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43232,13 +43316,6 @@
         "key": "KSDLDHSJNH_BZDWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_BZDWJ.txt",
         "name": "卡镇_本宅邸外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_BZDWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43339,13 +43416,6 @@
         "key": "KSDLDHSJNH_DLJBC",
         "file": "Game/SceneTemplate/KSDLDHSJNH_DLJBC.txt",
         "name": "卡镇_石榴街北侧",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_DLJBC"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43415,13 +43485,6 @@
         "key": "KSDLDHSJNH_DLJBC_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_DLJBC_Light1.txt",
         "name": "卡镇_石榴街北侧_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_DLJBC_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43713,13 +43776,6 @@
         "key": "KSDLDHSJNH_DXCX",
         "file": "Game/SceneTemplate/KSDLDHSJNH_DXCX.txt",
         "name": "卡镇_地下巢穴",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_DXCX"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43903,13 +43959,6 @@
         "key": "KSDLDHSJNH_FHAN",
         "file": "Game/SceneTemplate/KSDLDHSJNH_FHAN.txt",
         "name": "卡镇_焚化厂内",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_FHAN"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -43967,13 +44016,6 @@
         "key": "KSDLDHSJNH_FHAN_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_FHAN_Light1.txt",
         "name": "卡镇_焚化厂内_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_FHAN_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44031,13 +44073,6 @@
         "key": "KSDLDHSJNH_FHAWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_FHAWJ.txt",
         "name": "卡镇_焚化厂外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_FHAWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44257,13 +44292,6 @@
         "key": "KSDLDHSJNH_FLPGWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_FLPGWJ.txt",
         "name": "卡镇_菲利普家外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_FLPGWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44339,13 +44367,6 @@
         "key": "KSDLDHSJNH_HCZ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_HCZ.txt",
         "name": "卡镇_火车站",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_HCZ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44428,13 +44449,6 @@
         "key": "KSDLDHSJNH_HCZ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_HCZ_Light1.txt",
         "name": "卡镇_火车站_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_HCZ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44771,13 +44785,6 @@
         "key": "KSDLDHSJNH_HDWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_HDWJ.txt",
         "name": "卡镇_花店外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_HDWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -44863,13 +44870,6 @@
         "key": "KSDLDHSJNH_HDWJ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_HDWJ_Light1.txt",
         "name": "卡镇_花店外景_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_HDWJ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -45006,13 +45006,6 @@
         "key": "KSDLDHSJNH_JAWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_JAWJ.txt",
         "name": "卡镇_酒厂外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_JAWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -45623,13 +45616,6 @@
         "key": "KSDLDHSJNH_JTWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_JTWJ.txt",
         "name": "卡镇_教堂外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_JTWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -46082,13 +46068,6 @@
         "key": "KSDLDHSJNH_KSDLJJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_KSDLJJ.txt",
         "name": "卡镇_卡森德拉旧街",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_KSDLJJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -46189,13 +46168,6 @@
         "key": "KSDLDHSJNH_KSDLJJ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_KSDLJJ_Light1.txt",
         "name": "卡镇_卡森德拉旧街_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_KSDLJJ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -46660,13 +46632,6 @@
         "key": "KSDLDHSJNH_NXJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_NXJ.txt",
         "name": "卡镇_南新街",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_NXJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -46746,13 +46711,6 @@
         "key": "KSDLDHSJNH_NXJ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_NXJ_Light1.txt",
         "name": "卡镇_南新街_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_NXJ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -47953,13 +47911,6 @@
         "key": "KSDLDHSJNH_XCYYWJ",
         "file": "Game/SceneTemplate/KSDLDHSJNH_XCYYWJ.txt",
         "name": "卡镇_星辰医院外景",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_XCYYWJ"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -48041,13 +47992,6 @@
         "key": "KSDLDHSJNH_XCYYWJ_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_XCYYWJ_Light1.txt",
         "name": "卡镇_星辰医院外景_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_XCYYWJ_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -48688,13 +48632,6 @@
         "key": "KSDLDHSJNH_XYJBDD",
         "file": "Game/SceneTemplate/KSDLDHSJNH_XYJBDD.txt",
         "name": "卡镇_新月街B大道",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_XYJBDD"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -48769,13 +48706,6 @@
         "key": "KSDLDHSJNH_XYJBDD_Light1",
         "file": "Game/SceneTemplate/KSDLDHSJNH_XYJBDD_Light1.txt",
         "name": "卡镇_新月街B大道_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "KSDLDHSJNH_XYJBDD_Light1"
-          }
-        ],
         "templateId": 7000,
         "scene": {
           "branches": [
@@ -57867,13 +57797,6 @@
         "key": "WDZX_LDDD",
         "file": "Game/SceneTemplate/WDZX_LDDD.txt",
         "name": "雾都之心_伦敦大道",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "WDZX_LDDD"
-          }
-        ],
         "templateId": 8000,
         "scene": {
           "branches": [
@@ -57954,13 +57877,6 @@
         "key": "WDZX_LDDD_Light1",
         "file": "Game/SceneTemplate/WDZX_LDDD_Light1.txt",
         "name": "雾都之心_伦敦大道_光照1",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "WDZX_LDDD_Light1"
-          }
-        ],
         "templateId": 8000,
         "scene": {
           "branches": [
@@ -60921,13 +60837,6 @@
         "key": "ZDCJ_CL",
         "file": "Game/SceneTemplate/ZDCJ_CL.txt",
         "name": "战场_丛林",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "ZDCJ_CL"
-          }
-        ],
         "templateId": 100000,
         "scene": {
           "branches": [
@@ -61080,13 +60989,6 @@
         "key": "ZDCJ_HD",
         "file": "Game/SceneTemplate/ZDCJ_HD.txt",
         "name": "战场_黑塔",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "ZDCJ_HD"
-          }
-        ],
         "templateId": 100000,
         "scene": {
           "branches": [
@@ -61600,13 +61502,6 @@
         "key": "ZDCJ_RL_HF",
         "file": "Game/SceneTemplate/ZDCJ_RL_HF.txt",
         "name": "战场_熔炉_黑风",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "ZDCJ_RL_HF"
-          }
-        ],
         "templateId": 100000,
         "scene": {
           "branches": [
@@ -61652,13 +61547,6 @@
         "key": "ZDCJ_RL_LY",
         "file": "Game/SceneTemplate/ZDCJ_RL_LY.txt",
         "name": "战场_熔炉_烈焰",
-        "references": [
-          {
-            "field": "ScenePreviewImg",
-            "ReferenceType": 1022,
-            "Key": "ZDCJ_RL_LY"
-          }
-        ],
         "templateId": 100000,
         "scene": {
           "branches": [
@@ -73896,7 +73784,7 @@
       ]
     },
     "1004": {
-      "registrations": 395,
+      "registrations": 396,
       "keys": [
         "icon_item_10",
         "icon_item_12",
@@ -74263,6 +74151,7 @@
         "icon_item_yongtanzuolun",
         "icon_item_youbuwenjian",
         "icon_item_youjibaoguo",
+        "icon_item_youzhidiaogan",
         "icon_item_yuantiedun",
         "icon_item_yueguangshi",
         "icon_item_yuepu",
@@ -76118,6 +76007,11 @@
         [
           "icon_item_youjibaoguo",
           "UI/Textures/Icon/Item/icon_item_youjibaoguo",
+          null
+        ],
+        [
+          "icon_item_youzhidiaogan",
+          "UI/Textures/Icon/Item/icon_item_youzhidiaogan",
           null
         ],
         [
@@ -163291,6 +163185,7 @@
               "Npc_姆西斯哈",
               "战胜姆西斯哈",
               "PS_战胜姆西斯哈_主人公位置",
+              "内庭_战胜姆西斯哈_主人公位置",
               "PS_战胜姆西斯哈_莎夜位置",
               "内庭_战胜姆西斯哈_莎夜位置",
               "PS_战胜姆西斯哈_雪莉位置",
@@ -164920,6 +164815,7 @@
               "Node_墙砖位置",
               "关押室_墙砖位置",
               "interrogationRoom_hole",
+              "Performance_墙砖位置",
               "狱警相关",
               "Npc_关押室_看守警察_01",
               "Npc_关押室_看守警察_02",
@@ -165444,6 +165340,7 @@
               "Node_石棺",
               "Node_奇怪的墓碑",
               "Node_莫里亚蒂衣冠冢",
+              "Node_塌陷的墓穴",
               "Branch_日常调查",
               "Npc_慈祥的老人",
               "  ",
@@ -165455,7 +165352,6 @@
               "Branch_暴雨来袭",
               "Node_滑落的墓穴",
               "Node_战斗失败被埋",
-              "Node_塌陷的墓穴",
               "Node_未启动废墟位置",
               "fake",
               "whiteChapelRuins_tombstone_01",
@@ -166379,8 +166275,7 @@
             10123,
             11110,
             10675,
-            10641,
-            10821
+            10641
           ]
         },
         {
@@ -166568,10 +166463,6 @@
               "水晶宫_道尔顿交互位置",
               "PS_水晶宫_道尔顿离开位置",
               "水晶宫_道尔顿离开节点",
-              "Node_卡维尔丢出的钱币",
-              "水晶宫_卡维尔丢出的钱币",
-              "gem_6",
-              "gem_06",
               "剧情_初遇詹森",
               "Npc_詹森",
               "Node_詹森交互",
@@ -166583,6 +166474,10 @@
               "Npc_报社记者",
               "PS_被采访的绅士离开位置",
               "水晶宫_被采访的绅士离开位置",
+              "Node_卡维尔丢出的钱币",
+              "水晶宫_卡维尔丢出的钱币",
+              "gem_6",
+              "gem_06",
               "Branch_22日",
               "Node_车费争吵",
               "Npc_马车夫",
@@ -167362,7 +167257,6 @@
             30064,
             10803,
             10118,
-            10821,
             10844,
             10889
           ]

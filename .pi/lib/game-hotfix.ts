@@ -13,6 +13,8 @@ export interface GameHotfix {
   configRoot?: string;
   codeRoot?: string;
   aotRoot?: string;
+  catalogPath?: string;
+  bundleRoot?: string;
   codeIncomplete?: boolean;
   platformManifestSha256?: string;
 }
@@ -83,17 +85,11 @@ function completeCode(assets: string, patch: GameHotfix, code: string) {
   return true;
 }
 
-function configDirectory(patch: GameHotfix, state: State) {
-  const path = join(patch.root, "Assets");
+// ConfigUpdateService.LoadLocalState treats a missing or unreadable file as null.
+function localState(path: string) {
   try {
-    if (!directory(path)) return;
-    const legacy = read(join(patch.root, "ConfigUpdate", "config_state.json"));
-    if (legacy && (legacy.appVersion !== patch.appVersion || legacy.branch !== patch.branch ||
-        legacy.buildId !== patch.configBuildId || (legacy.manifestSha256 && state.configManifestSha256 &&
-        legacy.manifestSha256 !== state.configManifestSha256))) return;
-    return path;
+    return read(path);
   } catch {
-    // A partial config update must not affect code selection.
     return;
   }
 }
@@ -106,24 +102,45 @@ export function installedHotfix(assets: string, includeCode = true): Installatio
     // Do not apply the player's patches to arbitrary configs, old Mono installs or other games.
     const identity = read(app, raw => ({ app: raw.trim().replace("\r\n", "\n") }));
     if (identity?.app !== "MeowNature\nDepersonalization-Release") return {};
-    const state = read(join(update, "hotfix_state.json"));
-    if (!state) return {};
-    const { appVersion, platform, branch, buildId, codeAssetBuildId, platformManifestSha256 } = state;
+    const stateFile = join(update, "hotfix_state.json");
+    const unified = localState(stateFile);
+    const config = localState(join(root, "ConfigUpdate", "config_state.json"));
+    const stateUnreadable = !unified && !!lstatSync(stateFile, { throwIfNoEntry: false });
+    if (!unified && !config) return stateUnreadable ? { uncertain: true } : {};
     const builtin = read(join(assets, "aa", "aa_builtin_manifest.json"));
-    if (state.launcherContract !== 2 || platform !== "pc" || platform !== builtin?.platform ||
-        typeof appVersion !== "string" || !appVersion || appVersion !== builtin.appVersion ||
-        typeof branch !== "string" || !branch.trim() || !version(buildId) || !version(codeAssetBuildId))
-      return { uncertain: true };
-    const hotfix: GameHotfix = { root, appVersion, branch, configBuildId: buildId, codeAssetBuildId };
-    if (typeof platformManifestSha256 === "string") hotfix.platformManifestSha256 = platformManifestSha256;
-    let uncertain = false;
-    if (buildId > 0) {
-      hotfix.configRoot = configDirectory(hotfix, state);
-      uncertain = !hotfix.configRoot;
+    const appVersion = builtin?.appVersion;
+    if (builtin?.platform !== "pc" || typeof appVersion !== "string" || !appVersion) return { uncertain: true };
+    const state = unified?.launcherContract === 2 && unified.platform === builtin.platform &&
+      unified.appVersion === appVersion && typeof unified.branch === "string" && unified.branch.trim() &&
+      version(unified.buildId) && version(unified.codeAssetBuildId) ? unified : undefined;
+    // On startup ConfigUpdateService reads its own state first. Only a null
+    // config state takes the config ID from HotfixBootState. Later, the
+    // launcher can sync a different in-memory ID after contacting the server.
+    const validConfig = config?.appVersion === appVersion && version(config.buildId);
+    if (!state && !validConfig) return { uncertain: true };
+    const configBuildId = Number(config ? validConfig ? config.buildId : 0 : state?.buildId);
+    const codeAssetBuildId = Number(state?.codeAssetBuildId ?? 0);
+    const branch = typeof state?.branch === "string" ? state.branch :
+      (typeof config?.branch === "string" && config.branch.trim().toLowerCase()) || "auto";
+    const hotfix: GameHotfix = { root, appVersion, branch, configBuildId, codeAssetBuildId };
+    let uncertain = stateUnreadable || (!!unified && (!state || configBuildId !== state.buildId));
+    if (codeAssetBuildId > 0 && typeof state?.activeCatalogRelativePath === "string" && state.activeCatalogRelativePath) {
+      const name = state.activeCatalogRelativePath.replaceAll("\\", "/");
+      if (name.endsWith(".bin") && name.split("/").every(part => part && part !== "." && part !== ".." && !/[:\0]/.test(part))) {
+        hotfix.bundleRoot = join(update, "aa", "pc");
+        hotfix.catalogPath = join(hotfix.bundleRoot, name);
+        if (includeCode && !lstatSync(hotfix.catalogPath, { throwIfNoEntry: false })?.isFile()) uncertain = true;
+      } else uncertain = true;
+    }
+    if (typeof state?.platformManifestSha256 === "string") hotfix.platformManifestSha256 = state.platformManifestSha256;
+    if (configBuildId > 0) {
+      const path = join(root, "Assets");
+      if (directory(path)) hotfix.configRoot = path;
+      else uncertain = true;
     }
     if (includeCode && codeAssetBuildId > 0) {
-      const code = join(update, "code", platform);
-      const aot = join(update, "aot_meta", platform);
+      const code = join(update, "code", "pc");
+      const aot = join(update, "aot_meta", "pc");
       try {
         if (completeCode(assets, hotfix, code)) hotfix.codeRoot = code;
         if (directory(aot)) hotfix.aotRoot = aot;

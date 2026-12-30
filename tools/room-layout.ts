@@ -252,9 +252,10 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
       const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(mask ?? cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
       const pathKey = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"))?.ResPath;
-      if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !reference.unitySprite)
+      const direct = reference.unitySprite || reference.bundleSprite;
+      if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !direct)
         reference.resourcePath = pathKey;
-      const key = reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || reference.unitySprite) && n.name);
+      const key = reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
       if (!inactiveNode && r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);

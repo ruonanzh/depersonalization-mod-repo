@@ -10,7 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { editorSnapshotConfigs } from "../tools/shipped-configs.ts";
-import { candidates } from "./export-editor-candidates.mjs";
+import { candidates, snapshotBuild } from "./export-editor-candidates.mjs";
+import { hotfixFixture } from "./hotfix-fixture.mjs";
 import {
   candidateIndex,
   createCandidateIndex,
@@ -43,7 +44,7 @@ test("offline snapshots keep per-source keys, including collisions, and exclude 
     md = snapshot("MDJX");
   assert.equal(base.build, md.build);
   for (const [data, source, sizes, portraits] of [
-    [base, "base", [420, 9, 32, 583, 177, 70, 156, 205, 263], 182],
+    [base, "base", [420, 9, 32, 584, 177, 70, 156, 205, 263], 182],
     [md, "MDJX", [65, 0, 0, 100, 6, 11, 19, 74, 45], 17],
   ]) {
     assert.equal(data.source, source);
@@ -56,7 +57,7 @@ test("offline snapshots keep per-source keys, including collisions, and exclude 
     assert.ok(data.tables.RoleModel.some((m) => m.actions.includes("idle")));
     assert.doesNotMatch(
       JSON.stringify(data),
-      /ExtraUGCProject|3098816861|3149119351|AppKey|__type|InputText|StreamingAssets/,
+      /ExtraUGCProject|3098816861|3149119351|AppKey|__type|InputText|StreamingAssets|LocalLow|[A-Za-z]:\\\\/,
     );
     for (const { registrations, keys } of Object.values(data.resources)) {
       assert.equal(new Set(keys).size, keys.length);
@@ -67,6 +68,9 @@ test("offline snapshots keep per-source keys, including collisions, and exclude 
         assert.ok(Number.isInteger(key) || (typeof key === "string" && key));
   }
   assert.equal(base.tables.Item.find((r) => r.key === 100).name, "赤手空拳");
+  assert.equal(base.tables.Buff.find((r) => r.key === 960).name, "本次行动已造成伤害");
+  assert.equal(base.tables.BattleRandomEvent.length, 11);
+  assert.equal(base.tables.BattleRandomEvent.find((r) => r.key === 21).name, "迷雾烟尘");
   assert.equal(
     md.tables.MonsterBattleSkill.find((r) => r.key === 458488900).name,
     "洞悉",
@@ -121,6 +125,52 @@ test("export reads effective item IDs and registered keys, preserving unnamed en
   assert.deepEqual(scan().resources[1001].keys, ["old"]);
 });
 
+test("export merges only official patches and records portable paths in deterministic order", (t) => {
+  const parent = mkdtempSync(join(tmpdir(), "dp-editor-hotfix-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const assets = join(parent, "Depersonalization-Release_Data/StreamingAssets");
+  const { configRoot, statePath } = hotfixFixture(t, assets);
+  const put = (root, path, value) => {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(value));
+  };
+  const registry = { ResourceReferenceConfigure: { value: {} } };
+  const dlc = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  for (const root of [assets, dlc]) put(root, "InternalConfigure.txt", registry);
+  const row = (Id, InputText) => ({ Data: { value: { Id, Name: { InputText } } } });
+  put(assets, "Game/Buff/3.txt", row(3, "unchanged"));
+  put(assets, "Game/Buff/1.txt", row(1, "old"));
+  put(dlc, "Game/Buff/1.txt", row(1, "dlc"));
+  put(configRoot, "Game/Buff/1.txt", row(1, "new"));
+  put(configRoot, "Game/Buff/2.txt", row(2, "added"));
+  put(configRoot, "Game/BattleRandomEvent/21.txt", row(21, "event"));
+  put(configRoot, "Game/MOD_TextParserSaveData.txt", {
+    TextParserSaveData: { value: { KeywordCommands: [{ Key: "keyword" }] } },
+  });
+  put(configRoot, "GameModules/Story/ModuleForm.txt", { Module: { value: { ModuleKey: "Story" } } });
+  put(configRoot, "GameModules/Story/Room/Office.txt", { Room: { value: { RoomKey: "Office" } } });
+  const state = { launcherContract: 2, appVersion: "4.0.2", platform: "pc", branch: "release", buildId: 611, codeAssetBuildId: 621 };
+  const scan = () => candidates(assets, "base", "42");
+  assert.equal(snapshotBuild(assets, "42"), "42");
+  assert.deepEqual(scan().tables.Buff.map(r => r.name), ["old", "unchanged"]);
+  writeFileSync(statePath, JSON.stringify({ ...state, buildId: 0 }));
+  assert.equal(snapshotBuild(assets, "42"), "42-cfg0-code621");
+  assert.deepEqual(scan().tables.Buff.map(r => r.name), ["old", "unchanged"]);
+  writeFileSync(statePath, JSON.stringify({ ...state, codeAssetBuildId: 0 }));
+  assert.equal(snapshotBuild(assets, "42"), "42-cfg611-code0");
+  writeFileSync(statePath, JSON.stringify(state));
+  assert.equal(snapshotBuild(assets, "42"), "42-cfg611-code621");
+  const data = scan();
+  assert.deepEqual(data.tables.Buff.map(r => r.name), ["new", "added", "unchanged"]);
+  assert.equal(data.tables.BattleRandomEvent[0].name, "event");
+  assert.equal(data.tables.KeywordCommands[0].file, "Game/MOD_TextParserSaveData.txt");
+  assert.equal(data.modules.Story.rooms[0].file, "Office.txt");
+  assert.equal(candidates(dlc, "MDJX", "42").tables.Buff[0].name, "dlc");
+  assert.doesNotMatch(JSON.stringify(data), /LocalLow|StreamingAssets|dp-home-/);
+  assert.deepEqual(data, scan());
+});
+
 test("snapshot sources are scoped, versioned and keep ordered conflicts", async () => {
   const index = candidateIndex();
   assert.throws(
@@ -167,7 +217,7 @@ test("all twelve keyword searches work without a game directory", async () => {
     sound: "MONSTER_whistle_01",
   })) {
     const result = await findSnapshot(kind, [query]);
-    assert.equal(result.snapshotBuild, "27502592");
+    assert.equal(result.snapshotBuild, "27670744-cfg611-code621");
     assert.ok(result.shown || result.resourceShown, kind);
     assert.ok(
       (result.assetMatches ?? []).every(
@@ -220,16 +270,18 @@ test("editor and search agree on MDJX, explicit local skills win and installed d
   assert.equal(skillCatalog(root).lookup("monster", id).name, "local");
 });
 
-const assets = process.env.DP_OFFLINE_27502592;
+const assets = process.env.DP_OFFLINE_27670744;
 test(
-  "rebuild both complete snapshots from Steam 27502592",
+  "rebuild both complete snapshots from Steam 27670744 with config 611 and code 621",
   { skip: !assets },
   () => {
+    const build = snapshotBuild(assets, "27670744");
+    assert.equal(build, "27670744-cfg611-code621");
     for (const [source, root] of Object.entries(
       editorSnapshotConfigs(assets),
     )) {
       assert.ok(
-        JSON.stringify(candidates(root, source, "27502592")) ===
+        JSON.stringify(candidates(root, source, build)) ===
           JSON.stringify(snapshot(source)),
         source,
       );

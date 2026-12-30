@@ -266,9 +266,9 @@ installTest("snapshot default validates Mod and MDJX references with a conflicti
       assert.match(output(result),/IsCover/);
       assert.doesNotMatch(output(result),/NOTE: Snapshot/);
     } else {
-      assert.match(hit.target,/^snapshot:27502592\/DLCUGCProject\/MDJX\//);
+      assert.match(hit.target,/^snapshot:27670744-cfg611-code621\/DLCUGCProject\/MDJX\//);
       assert.match(output(result),/NOTE: This mod references MDJX/);
-      assert.match(output(result),/NOTE: Snapshot 27502592 only/);
+      assert.match(output(result),/NOTE: Snapshot 27670744-cfg611-code621 only/);
     }
   }
   mod("MonsterBattleSkill/local.txt",{Id:id});
@@ -331,9 +331,9 @@ installTest("factory loads resolve base, DLC and current mod but never unrelated
   write(parent, join(game, "Trait/12.txt"), trait(1));
   write(parent, join(game, "Charator/9001.txt"), data({ CharacterId: 9001, MonsterSkillList: { Ids: [458488900] } }));
   const refs = (await validate()).details.references;
-  assert.equal(refs.find(r => r.table === "Magic").target, "snapshot:27502592/Game/Magic/1.txt");
+  assert.equal(refs.find(r => r.table === "Magic").target, "snapshot:27670744-cfg611-code621/Game/Magic/1.txt");
   assert.match(refs.find(r => r.table === "MonsterBattleSkill").target,
-    /^snapshot:27502592\/DLCUGCProject\/MDJX\/.+\/MonsterBattleSkill\/458488900.txt$/);
+    /^snapshot:27670744-cfg611-code621\/DLCUGCProject\/MDJX\/.+\/MonsterBattleSkill\/458488900.txt$/);
   write(parent, join(game, "Magic/local.txt"), data({ Id: 1 }));
   assert.equal(basename((await validate()).details.references.find(r => r.table === "Magic").target), "local.txt");
 });
@@ -4339,7 +4339,7 @@ test("a room's ordinary NPCs reach the character factory on one branch only", as
   // Character filenames use the same BuildIn-before-UGC order as the battle editor.
   write(parent, join(config,"Game/Charator/458487001.txt"),JSON.stringify({Data:{value:{CharacterId:458487001}}}));
   const dlc = await validate(458487001);
-  assert.match(dlc.details.references.find(r=>r.table==="Charator").target,/^snapshot:27502592\/DLCUGCProject\/MDJX\//);
+  assert.match(dlc.details.references.find(r=>r.table==="Charator").target,/^snapshot:27670744-cfg611-code621\/DLCUGCProject\/MDJX\//);
   assert.equal(dlc.details.usesMDJX,true);
   // Without a recorded game directory the installed game is unchecked, so a
   // missing record stays unverified instead of being reported as absent.

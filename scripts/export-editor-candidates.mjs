@@ -2,7 +2,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
@@ -15,11 +14,14 @@ import { effectParts } from "../tools/find-effect.ts";
 import { spineFiles } from "../tools/find-animation.ts";
 import { indexRecord } from "../tools/room-search-index.ts";
 import { editorSnapshotConfigs } from "../tools/shipped-configs.ts";
+import { officialFile, officialFiles, officialNames } from "../.pi/lib/game-config-files.ts";
+import { installedHotfix } from "../.pi/lib/game-hotfix.ts";
 
 // Only export identifiers and short labels. Never copy arbitrary fields from a record.
 const tables = {
   Achievement: ["AchievementId"],
   BattleEnhance: ["Id"],
+  BattleRandomEvent: ["Id", "Name"],
   BattleSkill: ["Id", "Name"],
   Buff: ["Id", "Name"],
   Career: ["Id", "Name"],
@@ -58,18 +60,12 @@ const tables = {
 };
 
 const read = (file) => parseCompatibleEs3(readFileSync(file, "utf8"));
-const list = (path) =>
-  existsSync(path) ? readdirSync(path, { withFileTypes: true }) : [];
-const dirs = (path) =>
-  list(path)
-    .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .sort();
+const dirs = (path) => officialNames(path, "dir").sort();
+// Physical files can span two volumes. Sort by logical name, never by absolute path.
 const files = (path) =>
-  list(path)
-    .filter((e) => e.isFile() && e.name.endsWith(".txt"))
-    .map((e) => e.name)
-    .sort();
+  officialFiles(path)
+    .filter((file) => file.endsWith(".txt"))
+    .sort((a, b) => basename(a) < basename(b) ? -1 : basename(a) > basename(b) ? 1 : 0);
 const label = (v) => (typeof v === "string" ? v : (v?.InputText ?? ""));
 const keys = (list, field) => [
   ...new Set(
@@ -246,15 +242,16 @@ function tableRow(table, file) {
 }
 
 function moduleKeys(dir) {
-  const form = join(dir, "ModuleForm.txt");
+  const form = officialFile(join(dir, "ModuleForm.txt"));
   const doc = existsSync(form) ? read(form) : {};
   const record = doc.ModuleRecord?.value ?? {};
   const mod = doc.Module?.value ?? {};
   const rooms = join(dir, "Room"),
     maps = join(dir, "BigMap");
   const entries = (base, section, field, name) =>
-    files(base).map((file) => {
-      const data = read(join(base, file));
+    files(base).map((path) => {
+      const file = basename(path);
+      const data = read(path);
       const row = data[section].value;
       const entry = { key: row[field] || null, name: label(row[name]), file };
       if (section === "Room" && file !== ".txt") {
@@ -310,6 +307,13 @@ function moduleKeys(dir) {
   };
 }
 
+export function snapshotBuild(assets, steamBuild) {
+  const { hotfix } = installedHotfix(assets, false);
+  if (!hotfix || (!hotfix.configRoot && !hotfix.codeAssetBuildId)) return steamBuild;
+  const config = hotfix.configRoot ? hotfix.configBuildId : 0;
+  return `${steamBuild}-cfg${config}-code${hotfix.codeAssetBuildId}`;
+}
+
 export function candidates(root, source, build) {
   const game = join(root, "Game"),
     modules = join(root, "GameModules");
@@ -328,7 +332,7 @@ export function candidates(root, source, build) {
       throw new Error("Unclassified Game table: " + table);
     const dir = join(game, table);
     result.tables[table] = files(dir)
-      .map((file) => tableRow(table, join(dir, file)))
+      .map((file) => tableRow(table, file))
       .sort(byKey);
   }
   const add = (type, rows, file, field = "Id", name = "Name") => {
@@ -341,33 +345,43 @@ export function candidates(root, source, build) {
       }))
       .sort(byKey);
   };
+  // Keep paths relative to the logical game root even when reading a patch.
+  const dataAt = (file) => {
+    const path = officialFile(file);
+    return existsSync(path) ? read(path) : undefined;
+  };
   for (const type of ["BaseSkillData", "BaseRoleAttrData"]) {
     const file = join(modules, type + "TableConfig.txt");
-    if (existsSync(file)) add(type, read(file)[type].value, file);
+    const config = dataAt(file);
+    if (config) add(type, config[type].value, file);
   }
   const global = join(game, "MOD_GlobalData.txt");
-  if (existsSync(global)) {
-    const data = read(global).GlobalData.value;
+  const globalConfig = dataAt(global);
+  if (globalConfig) {
+    const data = globalConfig.GlobalData.value;
     add("GlobalSkills", data.Skills, global);
     add("GlobalRoleAttrs", data.RoleAttrs, global);
   }
   const interludes = join(modules, "InterludeConfig.txt");
-  if (existsSync(interludes))
+  const interludeConfig = dataAt(interludes);
+  if (interludeConfig)
     add(
       "InterludesTable",
-      read(interludes).InterludesTable.value,
+      interludeConfig.InterludesTable.value,
       interludes,
       "ModuleKey",
       "Localization_ModuleName",
     );
   const speak = join(game, "MOD_SpeakConfigData.txt");
-  if (existsSync(speak))
-    add("Speak", read(speak).Speak.value.SpeakConfigData, speak, "RoleName");
+  const speakConfig = dataAt(speak);
+  if (speakConfig)
+    add("Speak", speakConfig.Speak.value.SpeakConfigData, speak, "RoleName");
   const text = join(game, "MOD_TextParserSaveData.txt");
-  if (existsSync(text))
+  const textConfig = dataAt(text);
+  if (textConfig)
     add(
       "KeywordCommands",
-      read(text).TextParserSaveData.value.KeywordCommands,
+      textConfig.TextParserSaveData.value.KeywordCommands,
       text,
       "Key",
     );
@@ -387,10 +401,10 @@ export function candidates(root, source, build) {
   result.clips.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   const art = join(root, "ArtSpineConfig");
   for (const file of files(art)) {
-    const row = read(join(art, file)).Data.value;
+    const row = read(file).Data.value;
     (result.tables.ArtSpineConfig ??= []).push({
       key: row.DisplayName || basename(file, ".txt"),
-      file: "ArtSpineConfig/" + file,
+      file: "ArtSpineConfig/" + basename(file),
       actions: keys(row.Presentations, "Name"),
     });
   }
@@ -425,8 +439,9 @@ if (import.meta.main) {
   if (!existsSync(join(configs.MDJX, "Game", "Charator")))
     throw new Error("Incomplete MDJX tables");
   const output = resolve(import.meta.dirname, "../editors/candidates");
+  const version = snapshotBuild(configs.base, build);
   const snapshots = Object.entries(configs).map(([source, root]) =>
-    candidates(root, source, build),
+    candidates(root, source, version),
   );
   mkdirSync(output, { recursive: true });
   for (const data of snapshots) {

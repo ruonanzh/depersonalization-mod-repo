@@ -1,4 +1,5 @@
-import { existsSync, readSync } from "node:fs";
+import { existsSync, readFileSync, readSync } from "node:fs";
+import { addressableLookup } from "./addressables.ts";
 import { basename, dirname, join } from "node:path";
 import { openUnityArchive, unity, type ObjectInfo } from "./unity-archive.ts";
 import { cachePng, type Preview } from "./asset-previews.ts";
@@ -21,18 +22,133 @@ function enlarge(image: { width: number, height: number, data: Uint8Array }) {
   return { width, height, data };
 }
 
+async function renderSprite(sprite: any, env: any, source: string, targets: Target[], naturalSize: boolean) {
+  sprite.position = 0;
+  const spriteName = sprite.readAlignedString();
+  sprite.position = 0;
+  const image = await unity.decodeSprite(sprite, env, { tightMesh: true });
+  const path = cachePng(unity.encodePng(naturalSize ? image : enlarge(image)));
+  let geometry: SpriteGeometry | undefined;
+  if (naturalSize) {
+    const data = sprite.read();
+    let render = data.m_RD;
+    if (data.m_SpriteAtlas?.m_PathID) {
+      const atlas = env.resolve(data.m_SpriteAtlas, sprite).object?.read();
+      const token = (k: unknown) => JSON.stringify(k, (_, v) => (typeof v === "bigint" ? String(v) : v));
+      const key = token(data.m_RenderDataKey);
+      render = atlas?.m_RenderDataMap?.find(([k]: [unknown, unknown]) => token(k) === key)?.[1] ?? render;
+    }
+    geometry = {
+      width: image.width,
+      height: image.height,
+      ppu: data.m_PixelsToUnits,
+      rectWidth: data.m_Rect.width,
+      rectHeight: data.m_Rect.height,
+      pivotX: data.m_Pivot?.x ?? 0.5,
+      pivotY: data.m_Pivot?.y ?? 0.5,
+      offsetX: render.textureRectOffset.x,
+      offsetY: render.textureRectOffset.y,
+    };
+  }
+  for (const m of targets) {
+    m.target.preview = {
+      image: path,
+      source,
+      sprite: spriteName,
+      ...(m.scene ? { pathId: String(sprite.pathId) } : {}),
+    };
+    if (geometry) m.target.geometry = geometry;
+  }
+}
+
+// ResourceLibraryData._LoadResByInternal calls LoadResAll when the path does
+// not contain the key. It selects a named sub-sprite without using Addressables.
+async function bundledPreviews(assets: string, jobs: Target[], paths: Map<string, string>, unreadable: string[],
+  naturalSize: boolean, spriteName?: string) {
+  const lookup = addressableLookup(assets);
+  const groups = new Map<string, { atlas?: string; items: Map<string, Target[]> }>();
+  const remaining: Target[] = [];
+  for (const job of jobs) {
+    const id = registrationId(job.scene);
+    const path = id && paths.get(id);
+    const entry = job.scene?.bundleSprite;
+    if (entry && !path) {
+      try {
+        await unity.initTexture();
+        await renderSprite(entry.reader, entry.env, entry.source, [job], naturalSize);
+      } catch {
+        unreadable.push(entry.source + "#" + entry.reader.pathId);
+      }
+      continue;
+    }
+    const key = job.scene?.resourceKey ?? job.key;
+    const hit = path && !spriteName && path.includes(key) && lookup(path, "UnityEngine.Sprite");
+    if (!hit) { remaining.push(job); continue; }
+    if (!groups.has(hit.bundle)) {
+      // The localized logo stores its atlas in ext_resources instead of icon_atlas.
+      const atlas = hit.dependencies.find(file => file !== hit.bundle && /_(icon_atlas|ext_resources)_/.test(basename(file)));
+      groups.set(hit.bundle, { atlas, items: new Map() });
+    }
+    const { items } = groups.get(hit.bundle)!;
+    if (!items.has(hit.internalId)) items.set(hit.internalId, []);
+    items.get(hit.internalId)!.push(job);
+  }
+  for (const [bundle, { atlas, items }] of groups) {
+    if (!existsSync(bundle)) {
+      // The game falls back to Resources if the selected location cannot load.
+      for (const targets of items.values()) remaining.push(...targets);
+      continue;
+    }
+    try {
+      const bytes = readFileSync(bundle);
+      const env = unity.load(atlas && existsSync(atlas) ? [bytes, readFileSync(atlas)] : bytes);
+      const file = env.objects.find((o: any) => o.type === unity.ClassID.AssetBundle);
+      await unity.initTexture();
+      for (const [path, ref] of file.read().m_Container) {
+        const targets = items.get(path);
+        if (!targets) continue;
+        const sprite = env.resolve(ref.asset, file).object;
+        if (sprite?.type !== unity.ClassID.Sprite) continue;
+        items.delete(path);
+        try {
+          await renderSprite(sprite, env, bundle, targets, naturalSize);
+        } catch {
+          unreadable.push(bundle + "#" + sprite.pathId);
+        }
+      }
+      for (const path of items.keys()) unreadable.push(bundle + "#" + path);
+    } catch {
+      unreadable.push(bundle);
+    }
+  }
+  return remaining;
+}
+
 export async function fillGamePreviews(assets: string, missing: Target[], unreadable: string[], naturalSize = false, spriteName?: string) {
+  if (!missing.length) return;
+  const resourceKeys = new Set<string>();
+  for (const job of missing) {
+    const id = registrationId(job.scene);
+    if (id) resourceKeys.add(id);
+  }
+  let paths = new Map<string, string>();
+  try {
+    paths = sceneResourcePaths(assets, resourceKeys);
+  } catch {
+    unreadable.push(join(assets, "InternalConfigure.txt"));
+  }
+  // EasySave_Sprite can store the Unity resource path directly.
+  for (const id of resourceKeys) if (id.startsWith("path:")) paths.set(id, id.slice(5));
+  if (paths.size || missing.some(job => job.scene?.bundleSprite))
+    missing = await bundledPreviews(assets, missing, paths, unreadable, naturalSize, spriteName);
   if (!missing.length) return;
   const dir = dirname(assets), source = join(dir, "resources.assets");
   if (!existsSync(source)) return;
   const archive = openUnityArchive(dir);
   const { index, object, locate, env } = archive;
   function sceneIndex() {
-    const resourceKeys = new Set<string>(),
-      refIds = new Set<string>();
+    const refIds = new Set<string>();
     for (const job of missing) {
-      const id = registrationId(job.scene);
-      if (id) resourceKeys.add(id);
       if (job.scene?.spriteRef) refIds.add(job.scene.spriteRef);
     }
     const managers = "globalgamemanagers",
@@ -42,14 +158,6 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       (i) => i.classId === unity.ClassID.ResourceManager,
     );
     if (!manager) return;
-    let paths = new Map<string, string>();
-    try {
-      paths = sceneResourcePaths(assets, resourceKeys);
-    } catch {
-      unreadable.push(join(assets, "InternalConfigure.txt"));
-    }
-    // EasySave_Sprite stores the Unity resource path directly, outside the registration tables.
-    for (const id of resourceKeys) if (id.startsWith("path:")) paths.set(id, id.slice(5));
     const wanted = new Set([...paths.values()].map((path) => path.toLowerCase()));
     if (refIds.size) wanted.add(globals);
     const container = readResourceContainer(object(managers, manager), wanted);
@@ -150,41 +258,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
     for (const { name, info, targets } of groups.values()) {
       try {
         const sprite = object(name, info);
-        const spriteName = sprite.readAlignedString();
-        sprite.position = 0;
-        const image = await unity.decodeSprite(sprite, env, { tightMesh: true });
-        const path = cachePng(unity.encodePng(naturalSize ? image : enlarge(image)));
-        let geometry: SpriteGeometry | undefined;
-        if (naturalSize) {
-          const data = sprite.read();
-          let render = data.m_RD;
-          if (data.m_SpriteAtlas?.m_PathID) {
-            const atlas = env.resolve(data.m_SpriteAtlas, sprite).object?.read();
-            const token = (k: unknown) => JSON.stringify(k, (_, v) => (typeof v === "bigint" ? String(v) : v));
-            const key = token(data.m_RenderDataKey);
-            render = atlas?.m_RenderDataMap?.find(([k]: [unknown, unknown]) => token(k) === key)?.[1] ?? render;
-          }
-          geometry = {
-            width: image.width,
-            height: image.height,
-            ppu: data.m_PixelsToUnits,
-            rectWidth: data.m_Rect.width,
-            rectHeight: data.m_Rect.height,
-            pivotX: data.m_Pivot?.x ?? 0.5,
-            pivotY: data.m_Pivot?.y ?? 0.5,
-            offsetX: render.textureRectOffset.x,
-            offsetY: render.textureRectOffset.y,
-          };
-        }
-        for (const m of targets) {
-          m.target.preview = {
-            image: path,
-            source: join(dir, name),
-            sprite: spriteName,
-            ...(m.scene ? { pathId: String(info.pathId) } : {}),
-          };
-          if (geometry) m.target.geometry = geometry;
-        }
+        await renderSprite(sprite, env, join(dir, name), targets, naturalSize);
       } catch {
         unreadable.push(join(dir, name) + "#" + info.pathId);
       }

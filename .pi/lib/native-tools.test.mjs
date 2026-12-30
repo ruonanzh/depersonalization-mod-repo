@@ -103,10 +103,22 @@ test("installed config hotfix merges records, modules and searches without chang
   }
   write({});
   f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify({ ...state, buildId: 600 }));
-  assert.match(await record(), /sample_head/);
+  assert.match(await record(), /updated_head/);
+  assert.match(await record(), /Config: #600/);
   assert.match((await call("check-game-paths", f)).content[0].text, /WARN: Could not verify/);
+  f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify({ ...state, buildId: 0 }));
+  assert.match(await record(), /sample_head/);
+  f.put(join(root, "ConfigUpdate/config_state.json"), "{");
+  assert.match(await record(), /Config: #611/);
   f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify(state));
   assert.match(await record(), /updated_head/);
+  write({ appVersion: "4.0.1" });
+  assert.match(await record(), /Config: #611/);
+  assert.match((await call("check-game-paths", f)).content[0].text, /WARN: Could not verify/);
+  rmSync(statePath);
+  assert.match(await record(), /Config: #611/);
+  f.put(join(root, "ConfigUpdate/config_state.json"), JSON.stringify({ ...state, appVersion: "4.0.1" }));
+  assert.match(await record(), /sample_head/);
   f.put(statePath, "{");
   assert.match(await record(), /sample_head/);
   assert.deepEqual(JSON.parse(readFileSync(f.stateFile, "utf8")), { gameDir: f.gameDir });
@@ -466,7 +478,7 @@ test("asset worker uses versioned candidates without an installation and keeps p
   const search = params => call("find-game-asset", f, params);
   const result = await search({kind:"skill",keywords:["458488900"]});
   assert.equal(result.details.ok, true);
-  assert.match(result.content[0].text, /NOTE: Snapshot 27502592 only\. Installed files and DLC availability are unverified\./);
+  assert.match(result.content[0].text, /NOTE: Snapshot 27670744-cfg611-code621 only\. Installed files and DLC availability are unverified\./);
   const hit = result.structuredContent.candidates[0];
   assert.equal(hit.name,"洞悉");
   assert.equal(hit.table,"MonsterBattleSkill");

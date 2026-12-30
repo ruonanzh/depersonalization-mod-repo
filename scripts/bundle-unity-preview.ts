@@ -15,7 +15,7 @@ esbuild.buildSync({
   absWorkingDir: buildDir, platform: "node", target: "node22", format: "cjs",
   bundle: true, mainFields: ["module", "main"], external: ["../wasm/texture2ddecoder.js"],
   stdin: { resolveDir: buildDir, contents: [
-    'export { ClassID, ObjectReader, readSerializedFile, readTexture2D } from "unity-asset-reader";',
+    'export { ClassID, ObjectReader, readSerializedFile, readTexture2D, load } from "unity-asset-reader";',
     'export { decodeSprite, initTexture, encodePng } from "unity-asset-reader-texture";',
   ].join("\n") },
   outfile: join(dest, "dist/reader.cjs"),

@@ -1,6 +1,8 @@
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { addressableLookup, type AddressableLocation } from "./addressables.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
-import { readResourceContainer } from "./scene-sprite-references.ts";
+import { readResourceContainer, type BundleSprite } from "./scene-sprite-references.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import type { Preview } from "./asset-previews.ts";
 
@@ -53,11 +55,48 @@ export function actionPointer(bytes: Buffer, action: number) {
     m_PathID: bytes.readBigInt64LE(selected + 4),
   };
 }
-export async function battleActionPreview(assets: string, action: number) {
+
+export function resolveBattleSprite(
+  location: AddressableLocation,
+  action: number,
+  load = (file: string) => unity.load(readFileSync(file)),
+): BundleSprite | undefined {
+  const { bundle, internalId, dependencies } = location;
+  const env = load(bundle);
+  const file = env.objects.find((obj: any) => obj.type === unity.ClassID.AssetBundle);
+  const entry = file?.read().m_Container.find(([path]: [string]) => path === internalId);
+  if (!entry) return;
+  const config = env.resolve(entry[1].asset, file).object;
+  if (config?.type !== unity.ClassID.MonoBehaviour || config.bytes.length > 8 * 1024 * 1024)
+    return;
+  const ref = actionPointer(Buffer.from(config.bytes), action);
+  if (!ref) return;
+  const hit = env.resolve(ref, config);
+  if (hit.object?.type === unity.ClassID.Sprite)
+    return { reader: hit.object, env, source: bundle };
+  if (hit.status !== "fileNotLoaded" || !hit.fileName) return;
+
+  // Build 27670744 / #621: two UI groups hold external BattleSkillIcon
+  // sprites. Filter by group, but identify the sprite by its full pointer.
+  for (const source of dependencies) {
+    if (!/_atlas_battlepanel_|_icon_battleskill_/i.test(basename(source))) continue;
+    try {
+      const dependency = load(source);
+      const reader = dependency.objects.find((obj: any) =>
+        obj.type === unity.ClassID.Sprite &&
+        obj.fileName === hit.fileName && obj.pathId === ref.m_PathID,
+      );
+      if (reader) return { reader, env: dependency, source };
+    } catch {
+      // A missing atlas does not prevent loading another dependency.
+    }
+  }
+}
+
+function resourceSprite(assets: string, action: number) {
   const archive = openUnityArchive(dirname(assets));
   const manager = "globalgamemanagers",
     resource = "config/battleconfig";
-  let unitySprite;
   try {
     const info = [...archive.index(manager).byId.values()].find(
       (x) => x.classId === unity.ClassID.ResourceManager,
@@ -75,14 +114,22 @@ export async function battleActionPreview(assets: string, action: number) {
     );
     const sprite = ref && archive.locate(ref, { fileName: hit.name });
     if (!sprite || sprite.info.classId !== unity.ClassID.Sprite) return;
-    unitySprite = { file: sprite.name, pathId: String(sprite.info.pathId) };
+    return { file: sprite.name, pathId: String(sprite.info.pathId) };
   } finally {
     archive.close();
   }
+}
+
+export async function battleActionPreview(assets: string, action: number) {
+  const hit = addressableLookup(assets)("hybrid-res/Config/BattleConfig.asset", "BattleConfig");
+  const scene = hit && existsSync(hit.bundle)
+    ? { bundleSprite: resolveBattleSprite(hit, action) }
+    : { unitySprite: resourceSprite(assets, action) };
+  if (!scene.bundleSprite && !scene.unitySprite) return;
   const target: { preview: Preview | null } = { preview: null };
   await fillGamePreviews(
     assets,
-    [{ key: "", scene: { unitySprite }, target }],
+    [{ key: "", scene, target }],
     [],
     true,
   );

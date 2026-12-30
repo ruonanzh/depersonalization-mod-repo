@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { modelKey } from "../.pi/lib/role-model.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
+import { addressableLookup } from "./addressables.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
 import type { RoomComponent, RoomNode } from "./room-layout.ts";
 import { readResourceContainer, sceneResourcePaths, sceneSprite, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
@@ -10,8 +11,8 @@ import { tableFiles } from "./shipped-configs.ts";
 
 export const prefabSprite = Symbol("prefab sprite");
 
-type Archive = ReturnType<typeof openUnityArchive>;
-type Asset = NonNullable<ReturnType<Archive["locate"]>>;
+type PrefabEnv = ReturnType<typeof openUnityArchive>["env"];
+type Reader = { fileName: string; pathId: bigint; type: number; read(): Record<string, any> };
 type Prefab = RoomNode & { components: RoomComponent[] };
 type ModelConfig = {
   ModelName?: string;
@@ -52,31 +53,48 @@ function strippedRenderer(reader: RendererReader) {
   };
 }
 
-function prefabTree(archive: Archive, prefab: Asset, config: ModelConfig | undefined, configuredModel: boolean, action?: string) {
-  const read = (asset: Asset) => archive.object(asset.name, asset.info).read();
-  const child = (asset: Asset, ptr: UnityPointer) => archive.locate(ptr, { fileName: asset.name });
-  const root = read(prefab);
+function openPrefabBundle(source: string) {
+  const env = unity.load(readFileSync(source));
+  const bundle = env.objects.find((o: Reader) => o.type === unity.ClassID.AssetBundle);
+  if (!bundle) return;
+  const prefabs = new Map<string, Reader>();
+  // A container key may also name a mesh. Only the GameObject is the root.
+  for (const [path, { asset }] of bundle.read().m_Container) {
+    if (!path.endsWith(".prefab")) continue;
+    const hit = env.resolve(asset, bundle);
+    if (hit.status === "found" && hit.object.type === unity.ClassID.GameObject) prefabs.set(path, hit.object);
+  }
+  return { env, prefabs };
+}
+
+function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefined, configuredModel: boolean, action?: string, source?: string) {
+  const child = (asset: Reader, ptr: UnityPointer) => {
+    const hit = env.resolve(ptr, asset);
+    return hit.status === "found" ? hit.object : undefined;
+  };
+  const root = prefab.read();
   const first = child(prefab, root.m_Component[0].component);
-  if (!first || first.info.classId !== unity.ClassID.Transform) return;
+  if (!first || first.type !== unity.ClassID.Transform) return;
   const frame = npcFirstFrame(config?.AnimationList, action);
   const visited = new Set<string>();
-  function walk(asset: Asset): Prefab | undefined {
-    const id = asset.name + "#" + asset.info.pathId;
+  function walk(asset: Reader): Prefab | undefined {
+    const id = asset.fileName + "#" + asset.pathId;
     if (visited.has(id)) throw Error("Repeated prefab transform");
     visited.add(id);
-    const tr = read(asset), go = child(asset, tr.m_GameObject);
+    const tr = asset.read(), go = child(asset, tr.m_GameObject);
     if (!go) return;
-    const obj = read(go), name = obj.m_Name;
+    const obj = go.read(), name = obj.m_Name;
     const components: RoomComponent[] = [{ __type: "Transform", localPosition: tr.m_LocalPosition,
       localRotation: tr.m_LocalRotation, localScale: tr.m_LocalScale }];
     for (const { component } of obj.m_Component) {
       const c = child(go, component);
-      if (!c || c.info.classId !== unity.ClassID.SpriteRenderer) continue;
-      const r = rendererFields(archive.object(c.name, c.info));
+      if (!c || c.type !== unity.ClassID.SpriteRenderer) continue;
+      const r = rendererFields(c);
       const sprite = child(c, r.m_Sprite);
       const reference: SceneSprite = name === "Sprite_Render" ? sceneSprite(frame?.AnimSprite, frame?.Sprite?._ES3Ref) : {};
-      if (sprite && sprite.info.classId === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
-        reference.unitySprite = { file: sprite.name, pathId: String(sprite.info.pathId) };
+      if (sprite && sprite.type === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
+        if (source) reference.bundleSprite = { reader: sprite, env, source };
+        else reference.unitySprite = { file: sprite.fileName, pathId: String(sprite.pathId) };
       }
       if (configuredModel && name === "Sprite_Shadow" && config?.ShadowSize && config.ShadowPos) {
         components[0].localPosition = { ...tr.m_LocalPosition, ...config.ShadowPos };
@@ -108,7 +126,7 @@ export async function previewPrefab(assets: string, key: string) {
       if (node.name !== "Sprite_Render") continue;
       for (const component of node.components ?? []) {
         const scene = (component as { [prefabSprite]?: SceneSprite })[prefabSprite];
-        if (!scene?.unitySprite) continue;
+        if (!scene?.unitySprite && !scene?.bundleSprite) continue;
         const { fillGamePreviews } = await import("./game-sprites.ts");
         const target: { preview: import("./asset-previews.ts").Preview | null } = { preview: null };
         await fillGamePreviews(assets, [{ key: "", scene, target }], [], true);
@@ -120,6 +138,8 @@ export async function previewPrefab(assets: string, key: string) {
 
 export function npcModelResolver(assets: string, roots: string[], registrations: Map<string, string>) {
   const archive = openUnityArchive(dirname(assets));
+  const bundles = new Map<string, ReturnType<typeof openPrefabBundle>>();
+  let lookup: ReturnType<typeof addressableLookup> | undefined;
   const models = new Map<string, Prefab | undefined>();
   const configFiles = new Map<string, ModelConfig | undefined>();
   const game = <T>(file: string) => (parseCompatibleEs3(readFileSync(file, "utf8"))?.Data as { value?: T } | undefined)?.value;
@@ -135,23 +155,36 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
   }
   let paths: Map<string, string>, container: Map<string, UnityPointer[]>;
+  const modelPaths = () => paths ??= sceneResourcePaths(assets, 10002);
   function load(key: string, byName: boolean, action?: string) {
     const config = configFor(key);
     if (byName && !config) return;
-    const managers = "globalgamemanagers", template = "prefabs/model_template";
+    const managers = "globalgamemanagers", template = "Prefabs/Model_Template";
+    const path = byName ? template : modelPaths().get("10002:" + key);
+    if (!path) return;
+    lookup ??= addressableLookup(assets);
+    const hit = lookup("hybrid-res/" + path + ".prefab", "UnityEngine.GameObject");
+    if (hit && existsSync(hit.bundle)) {
+      if (!bundles.has(hit.bundle)) {
+        // Avoid decompressing a corrupt bundle again for every NPC in this room.
+        bundles.set(hit.bundle, undefined);
+        bundles.set(hit.bundle, openPrefabBundle(hit.bundle));
+      }
+      const bundle = bundles.get(hit.bundle);
+      if (!bundle) return;
+      const prefab = bundle.prefabs.get(hit.internalId);
+      return prefab && prefabTree(bundle.env, prefab, config, byName, action, hit.bundle);
+    }
     if (!container) {
       const manager = [...archive.index(managers).byId.values()].find(o => o.classId === unity.ClassID.ResourceManager);
       if (!manager) return;
-      paths = sceneResourcePaths(assets, 10002);
-      const wanted = new Set([...paths.values()].map(p => p.toLowerCase()));
-      wanted.add(template);
+      const wanted = new Set([...modelPaths().values()].map(p => p.toLowerCase()));
+      wanted.add(template.toLowerCase());
       container = readResourceContainer(archive.object(managers, manager), wanted);
     }
-    const path = byName ? template : paths.get("10002:" + key)?.toLowerCase();
-    if (!path) return;
-    for (const ptr of container.get(path) ?? []) {
-      const asset = archive.locate(ptr, { fileName: managers });
-      if (asset && asset.info.classId === unity.ClassID.GameObject) return prefabTree(archive, asset, config, byName, action);
+    for (const ptr of container.get(path.toLowerCase()) ?? []) {
+      const asset = archive.env.resolve(ptr, { fileName: managers }).object;
+      if (asset?.type === unity.ClassID.GameObject) return prefabTree(archive.env, asset, config, byName, action);
     }
   }
   function model(key: string, byName: boolean, action?: string) {
@@ -162,7 +195,12 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
     return models.get(id);
   }
-  return { close: archive.close, children(npc: RoomComponent, children: RoomNode[], missing: string[], node: string): RoomNode[] {
+  function close() {
+    models.clear();
+    bundles.clear();
+    archive.close();
+  }
+  return { close, children(npc: RoomComponent, children: RoomNode[], missing: string[], node: string): RoomNode[] {
     const others = children.filter(n => !n.components?.some(c => c.__type?.startsWith("RoleModel,")));
     if (npc.IsHideCreate) return others;
     if (npc.Model?._ES3Ref && String(npc.Model._ES3Ref) !== "0") {

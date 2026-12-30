@@ -16,6 +16,12 @@ const source = readFileSync(
 );
 const data = itemSnapshot(),
   book = createItemBook(data.explore);
+test("Item performances can choose sound and character effects from the existing registry", () => {
+  for (const [kind, type] of [["sound", 2], ["roleFx", 10001]]) {
+    assert.equal(book.types[kind]?.resource, type);
+    assert.ok(data.base.values[kind]?.length);
+  }
+});
 test("icon options name the items that use them without changing their keys", () => {
   const icons = new Map(data.base.values.icon);
   assert.match(icons.get("icon_item_yusan"), /雨伞/);

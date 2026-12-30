@@ -148,7 +148,8 @@ function mountEventCard(host, options) {
   const $ = (s) => shadow.querySelector(s),
     $$ = (s) => [...shadow.querySelectorAll(s)];
   const buff = !!options.buff;
-  if (buff) host.classList.add("buff-flow");
+  const native = buff || !!options.insert;
+  if (native) host.classList.add("buff-flow");
   const previous = host.eventState;
   if (!previous) {
     shadow.innerHTML =
@@ -526,7 +527,7 @@ function mountEventCard(host, options) {
       locationText,
       model: graph,
       role: options.role,
-      assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type,
+      assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type || doc.Data.__type,
     });
     if (options.params) {
       const { spec, value, apply } = options.params;
@@ -657,7 +658,7 @@ function mountEventCard(host, options) {
     );
   }
   function top() {
-    const title = buff
+    const title = native
       ? "事件流程"
       : event?.steps === "Trigger_Opt"
         ? "自动事件"
@@ -820,7 +821,7 @@ function mountEventCard(host, options) {
       (event.path ? tool("context:" + root.id, "更多", "ellipsis") : "");
     flow.innerHTML =
       '<div class="roomflow">' +
-      (buff
+      (native
         ? nativeNode(root)
         : (options.title && event.title === options.title && !zoom.open
             ? "" : '<div class="evname">' + head + "</div>") +
@@ -1003,7 +1004,7 @@ function mountEventCard(host, options) {
           const dest = n.path + (slot.key && slot.owner === n.raw ? "." + slot.key : "");
           const list = slot.key ? slot.owner[slot.key] : slot.owner;
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
-          commitEdit(() => buffInsert(slot, value), path);
+          commitEdit(() => (options.insert || buffInsert)(slot, value), path);
         };
         if (cmd === "buffGroup") return append([]);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
@@ -1034,6 +1035,7 @@ function mountEventCard(host, options) {
           locationText(n),
         );
       case "clearcheck":
+        if (n.native?.removeWithCheck) return fields.deleteOrMove(n, 0);
         return fields.askForm("删除条件", "<p>删除这项剧情条件？</p>", "确认删除", () =>
           commitEdit(() => (n.raw.Check = null), n.path),
         );

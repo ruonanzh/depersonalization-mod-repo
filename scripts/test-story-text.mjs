@@ -227,6 +227,13 @@ test("Item saves active results and skips the older result cache", () => {
   ]);
 });
 
+test("Item replacement charges use the same text saving path as equipment effects", () => {
+  const next = { ReplaceChargingConfig: [{ BaseOptions: [bridge("MOD.Item_ToGameFuntionOption")] }] };
+  assert.deepEqual(sheetTextChanges("item", {}, next).map(x => x.field), [
+    "Data.value.ReplaceChargingConfig[0].BaseOptions[0].Opts[0].Localization_Des",
+  ]);
+});
+
 test("Moving a room line preserves its own translation when inserting another line before it", () => {
   const room = projectDefinition("room");
   const open = lines => room.open(JSON.stringify({

@@ -6,6 +6,8 @@ export const itemTargets = {
   buff: { page: "Buff", label: "状态" },
   term: { page: "TermData", label: "术语" },
   myth: { page: "MythicalItem", label: "神话效果" },
+  sound: { page: "Registry", label: "音效", resource: 2 },
+  roleFx: { page: "Registry", label: "人物特效", resource: 10001 },
   icon: {
     page: "Registry",
     resource: 1004,
@@ -26,8 +28,6 @@ const formatFields = {
   SheetDataFlags: "表数据标记",
   OnlyOnePerRole: "角色持有上限标记",
   SameItemId: "同类物品编号",
-  EnableEquipRequirements: "装备要求开关",
-  EquipRequirements: "装备要求",
 };
 export const itemGroups = [
   [
@@ -55,16 +55,15 @@ export const itemGroups = [
       "Terms",
       "MythicalId",
       "IsBindCharacter",
-      "ItemAttrValue",
       "DesignTag",
       "TagList",
     ],
   ],
   [
     "装备与武器",
-    ["EquipmentConfigData", "ItemStaticAffixList", "ItemDynamicAffixList"],
+    ["EnableEquipRequirements", "EquipRequirements", "EquipmentConfigData", "ItemStaticAffixList", "ItemDynamicAffixList"],
   ],
-  ["使用与投掷", ["ConfigData", "ThrowConfigData", "ReplaceChargingConfig"]],
+  ["使用与投掷", ["ConfigData", "ItemAttrValue", "ThrowConfigData", "ReplaceChargingConfig"]],
   [
     "事件与格式",
     [
@@ -81,6 +80,25 @@ export function createItemBook(explore = {}) {
     enums = {
       explore: { 0: "无", ...explore },
       category: { 1: "道具", 2: "武器", 3: "装备" },
+      useTag: { 0: "无", 1001: "食用", 1002: "使用" },
+      useLimit: ["不可使用", "战斗中", "探索中", "战斗和探索中"],
+      targetSelect: [
+        "无", "自身", "敌方单体", "敌方全体", "敌方随机", "我方全体", "我方随机",
+        "我方单体", "敌我单体", "敌我随机", "敌我全体", "固定目标", "除自身外的友方", "除自身外的敌我单体",
+      ],
+      diceCheck: ["无", "逐个检定", "一起检定"],
+      resultCheck: ["无", "任意成功", "全部成功"],
+      requirement: ["力量", "敏捷", "智力", "体质", "技能值", "当前生命", "当前精神", "当前幸运", "当前魔法"],
+      // MOD.EUseTriggerType, in the game's numeric order.
+      equipmentTrigger: [
+        "无", "技能检定后", "装备时", "被击时（非直接物理伤害）", "攻击时", "造成伤害时",
+        "攻击检定大失败", "卸下时", "攻击检定前", "首次燃运时", "获得物品时", "战斗回合开始时",
+        "战斗回合结束时", "攻击检定失败", "攻击检定成功", "攻击检定困难成功", "攻击检定大成功",
+        "探索检定算出成功时", "探索检定确认成功时", "获得线索时", "战斗开始时", "探索回合变化时",
+        "当前武器攻击后", "受到伤害时", "探索检定完成时", "燃运重骰时", "幸运强化生效时",
+        "探索检定算出失败时", "目标死亡时", "装备充能减少时", "被击时（所有伤害）",
+        "计算武器伤害加值时", "装备附加效果", "战斗中成功闪避时",
+      ],
     };
   const widgets = {
     readonly: "只读",
@@ -102,6 +120,13 @@ export function createItemBook(explore = {}) {
     myth: "Game/MythicalItem 的 Index。",
     icon: "InternalConfigure.txt 的 ResourceMap，沿用记录中的资源类型。",
     category: "ItemType 的已知分类。",
+    useTag: "游戏的物品使用标签。",
+    useLimit: "游戏的物品使用阶段。",
+    targetSelect: "游戏的目标选择方式。",
+    diceCheck: "游戏的多目标检定方式。",
+    resultCheck: "游戏的检定结果判定方式。",
+    requirement: "游戏可检查的角色数值。",
+    equipmentTrigger: "游戏的装备触发时机。",
     explore: "GlobalSkills 和 BaseSkillData 的技能名称。",
   };
   function row(
@@ -278,6 +303,14 @@ export function createItemBook(explore = {}) {
     "boolean",
   );
   const eq = "EquipmentConfigData";
+  row("EnableEquipRequirements", "限制穿戴条件", "开启后，角色穿戴前必须达到下方的全部要求。穿戴后数值降低，装备不会自动卸下。", "toggle", "boolean");
+  fields.at(-1).optional = true;
+  row("EquipRequirements", "穿戴要求", "游戏会把已有装备和状态提供的加成算进去。", "list", "array|null");
+  Object.assign(fields.at(-1), { optional: true, initial: [] });
+  group("EquipRequirements[]", "穿戴条件", "选择要检查的数值和最低要求。");
+  row("EquipRequirements[].ValueType", "检查哪项数值", "例如选择力量，就会检查角色当前的力量。", "enum", "number", "requirement");
+  row("EquipRequirements[].Skill", "检查哪项技能", "检查技能值时，请选择角色需要掌握的技能。选“无”无法满足要求。", "enum", "number", "explore");
+  row("EquipRequirements[].Minimum", "至少达到", "数值达到或超过这里填的数字，就满足这一项。", "integer", "number");
   group(
     eq,
     "装备与武器配置",
@@ -337,6 +370,27 @@ export function createItemBook(explore = {}) {
     "dice",
     "string|null",
   );
+  for (const [path, label, help] of [
+    [eq + ".InfoDatas", "装备触发效果", "选择触发时机，再设置条件和效果。例如装备时给角色增加状态。"],
+    ["ReplaceChargingConfig", "替代充能消耗", "枪械射击时，用满足条件的效果代替扣除充能。多组同时满足时都会执行。"],
+  ]) {
+    row(path, label, help, "list", "array|null");
+    Object.assign(fields.at(-1), { optional: true, initial: [] });
+    group(path + "[]", label, help);
+    if (path === "ReplaceChargingConfig") {
+      fields.at(-1).childrenFor = () => [];
+      row(path + "[].TriggerType", "触发时机", "替代充能使用自己的条件，无需设置装备触发时机。");
+    } else {
+      row(path + "[].TriggerType", "触发时机", "游戏在这个时机检查下方的条件。全部满足后，按顺序执行效果。", "enum", "number", "equipmentTrigger");
+      fields.at(-1).optional = true;
+    }
+    row(path + "[].DisableTrigger", "隐藏触发时机", "保留游戏内编辑器的显示设置。");
+    row(path + "[].ItemCheckList", "条件", "在本组效果中设置需要满足的条件。");
+    row(path + "[].BaseOptions", "效果", "在本组效果中设置按顺序执行的操作。");
+  }
+  row("ItemAttrValue", "允许投掷", "开启后可设置投掷效果。关闭后保留这些设置，玩家无法再投掷这件物品。", "toggle", "array|null");
+  fields.at(-1).optional = true;
+  row("ItemAttrValue[]", "物品属性标记", "切换投掷开关时保留其他属性。");
   row(
     "ConfigData",
     "使用效果",
@@ -368,6 +422,10 @@ export function createItemBook(explore = {}) {
     ["ThrowConfigData", "投掷效果"],
   ]) {
     group(key, label, "在这里修改这条效果的说明和使用条件。");
+    row(key + ".UseTag", "使用方式", "选择食用时，无法进食的角色不能使用这件物品。", "enum", "number", "useTag");
+    row(key + ".LimitType", "可用阶段", "选择在战斗、探索或两个阶段都能使用这项效果。", "enum", "number", "useLimit");
+    row(key + ".AllowRestrictedOrdinaryTarget", "允许选中受限的单体目标", "开启后，战斗中可以选中因“休庭”等状态而无法单独选中的角色。其他筛选条件仍然生效。", "toggle", "boolean");
+    fields.at(-1).optional = true;
     row(
       key + ".ExploreSkill",
       "探索技能",
@@ -429,17 +487,15 @@ export function createItemBook(explore = {}) {
   row(
     "ThrowConfigData.PlayThrowAnim",
     "播放投掷动画",
-    "使用物品时播放的动画。",
+    "开启后，角色投出这件物品时会播放投掷动画。",
     "toggle",
     "boolean",
   );
   for (const [key, label] of Object.entries({
-    ItemAttrValue: "物品属性标记",
     DesignTag: "设计标签",
     TagList: "标签列表",
     ItemStaticAffixList: "固定词缀",
     ItemDynamicAffixList: "动态词缀",
-    ReplaceChargingConfig: "替代充能配置",
     EndingOpts: "结束事件",
     EditorSheetKey: "编辑器表键",
     __type: "记录类型",
@@ -472,20 +528,19 @@ export function createItemBook(explore = {}) {
     syncKeys,
     "拆解产物的同步信息，保持与原记录一致。",
   );
-  const checks = {
-    DiceCheckType: "骰子检定类型",
-    ResultCheckType: "结果检定类型",
-    TargetSelect: "目标选择方式",
-  };
+  for (const key of [eq, "ThrowConfigData", "ConfigData[]"]) {
+    row(key + ".TargetSelect", "作用目标", "选择这项效果作用于谁。例如治疗自己选“自身”，攻击一名敌人选“敌方单体”。", "enum", "number", "targetSelect");
+    if (key === "ConfigData[]") continue;
+    row(key + ".DiceCheckType", "多目标检定", "为每个目标单独投骰，或共用一次结果。", "enum", "number", "diceCheck");
+    row(key + ".ResultCheckType", "结果判定", "选“任意成功”时有一次成功即可。选“全部成功”时每次都要通过。", "enum", "number", "resultCheck");
+  }
   keep(
     eq + ".",
     {
-      ...checks,
       __type: "装备配置类型",
       WeaponTypes: "武器类别",
       AttackType: "攻击方式",
       ReloadEffect: "装填效果",
-      InfoDatas: "装备触发效果",
       Arrts: "属性与技能修正",
       Skills: "装备技能",
       EquipType: "装备类型",
@@ -569,14 +624,10 @@ export function createItemBook(explore = {}) {
     keep(
       prefix,
       {
-        ...checks,
         ...effects,
-        UseTag: "使用标签",
-        LimitType: "使用限制类型",
         UsageCheck: "使用条件",
         ConfigResultFuncs: "配置结果动作",
         ResultFuncs: "检定结果动作",
-        AllowRestrictedOrdinaryTarget: "受限目标标记",
       },
       "属于当前效果的检定、执行或表现配置，依赖配套条件和动作。",
     );
@@ -617,14 +668,24 @@ export function createItemBook(explore = {}) {
     ...rules,
     groupNames: itemGroups.map(([name]) => name),
     entryRule,
-    childKeys(path, value) {
+    childKeys(path, value, owner) {
       const keys = Object.keys(value);
-      return path === "ConfigData[]" || path === "ThrowConfigData"
-        ? keys.filter(k => !["UsageCheck", "ConfigResultFuncs", "ResultFuncs"].includes(k))
-        : keys;
+      if (path === "ConfigData[]" || path === "ThrowConfigData") {
+        if (!keys.includes("AllowRestrictedOrdinaryTarget")) keys.push("AllowRestrictedOrdinaryTarget");
+        return keys.filter(k => !["TargetFilter", "UsageCheck", "ConfigResultFuncs", "ResultFuncs"].includes(k));
+      }
+      if (path === eq + ".InfoDatas[]") return ["TriggerType"];
+      if (path === eq && !keys.includes("InfoDatas") && [2, 3].includes(owner?.ItemType))
+        keys.push("InfoDatas");
+      return keys;
     },
     newEntry(path, key, context) {
       if (path === "GetItemOpts") return acquired();
+      if (path === "EquipRequirements") return { ValueType: 0, Skill: 0, Minimum: 0 };
+      if (path === eq + ".InfoDatas" || path === "ReplaceChargingConfig") {
+        const charging = path === "ReplaceChargingConfig";
+        return { DisableTrigger: charging, TriggerType: charging ? 0 : 2, ItemCheckList: [], BaseOptions: [] };
+      }
       const r = rules.field(path);
       if (r?.control !== "list" || r.fixedOrder) return;
       return rules.select(entryRule(path), key, context)?.value;

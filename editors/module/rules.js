@@ -288,7 +288,7 @@ function battleFieldLiteral(key        , value        ) {
 const storyEventRoots = {
   module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
   role_model: ["CreateOpts", "DeathOpts"],
-  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData"],
+  item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData", "ReplaceChargingConfig"],
   explore_skill: ["Opts"],
   trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
   battle_skill: ["EffectList"],

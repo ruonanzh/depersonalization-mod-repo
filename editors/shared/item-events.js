@@ -1,196 +1,206 @@
 "use strict";
 
-// ItemInfoData.N_ResultFuncs reads the old dictionary only when the new
-// configuration is absent. Never edit the cache alongside the active list.
-function itemStoryLists(row, root, acquired) {
-  function list(owner, path, key, name, check = false) {
-    return {
-      name, path: path + "." + key, check,
-      get items() { return owner[key] ?? []; },
-      append(value) {
-        if (owner !== row && !row.ConfigResultFuncs && !row.ResultFuncs)
-          row.ConfigResultFuncs = owner;
-        (owner[key] ??= []).push(value);
-      },
-    };
+const itemPassFail = { SuccessOpts: "条件满足时", FailOpts: "条件不满足时" };
+const itemSingle = { branches: { Opt: "额外效果" }, single: true, empty: "MOD.EmptyItemOption" };
+function itemLayout(type) {
+  switch (type) {
+    case "ItemEvent.Item_UnionCheck":
+      return { groups: "Checks" };
+    case "MOD.Item_CheckOption":
+      return { checks: "Checks", branches: itemPassFail };
+    case "MOD.Item_DiceCheckOption":
+      return { branches: { SuccessOptions: "成功时", FailOptions: "失败时",
+        GreatSuccessOptions: "大成功时", GreatFailOptions: "大失败时" } };
+    case "MOD.Item_GrowUpCheck":
+      return { branches: { SuccessOptions: "成长成功时", FailureOptions: "成长失败时" } };
+    case "MOD.Item_WakeOrSleepCrazyTraitOption":
+      return itemSingle;
+    default:
+      return {};
   }
-  if (acquired)
-    return [
-      list(row, root, "Checks", "获得物品时的条件", true),
-      list(row, root, "SuccessOpts", "条件满足时"),
-      list(row, root, "FailOpts", "条件不满足时"),
-    ];
-  const legacy = row.ResultFuncs && !hiddenStoryFields(row, root)?.includes("ResultFuncs");
-  const results = legacy ? row.ResultFuncs : row.ConfigResultFuncs ?? {};
-  const path = root + (legacy ? ".ResultFuncs" : ".ConfigResultFuncs");
-  const hidden = hiddenStoryFields(results, path) ?? [];
-  const branches = [
-    ["SuccessOpts", "2", "成功时"], ["FailOpts", "4", "失败时"],
-    ["GreatSuccessOpts", "1", "大成功时"], ["GreatFailOpts", "3", "大失败时"],
-  ];
-  const lists = [list(row, root, "UsageCheck", "使用条件", true)];
-  for (const [field, id, name] of branches)
-    if (!hidden.includes(field)) lists.push(list(results, path, legacy ? id : field, name));
-  if (legacy) {
-    for (const [key, label] of [["5", "困难成功时"], ["6", "极难成功时"]])
-      if (results[key]) lists.push(list(results, path, key, label));
-  }
-  return lists;
 }
 
-function newItemBridge(list, tag, fromUser = false) {
-  if (list.check)
-    return { __type: newGameType("ItemEvent.Item_ConvertToGameBranchCheck", tag), Check: null };
-  // ItemBaseOption.RunGameOptions gives the two native adapters different preferred actors.
-  return { __type: newGameType(fromUser ? "MOD.Item_ToGameFuntionOption" : "MOD.Item_ConvertToGameOption", tag), Opts: [] };
+function itemInsert(slot, value) {
+  const type = gameTypeName(value.__type);
+  const layout = itemLayout(type);
+  for (const key of [layout.checks, layout.groups, ...Object.keys(layout.branches || {})])
+    if (key && !layout.single) value[key] ??= [];
+  if (layout.single || type === "MOD.Item_GrowUpCheck")
+    value.Opt ??= { __type: newGameType(itemSingle.empty, value.__type) };
+  if (type === "MOD.Item_ToGameFuntionOption" || type === "MOD.Item_ConvertToGameOption")
+    value.Opts ??= [];
+  slot.attach?.();
+  if (slot.single) slot.owner[slot.key] = value;
+  else (slot.key ? (slot.owner[slot.key] ??= []) : slot.owner).push(value);
 }
 
-function itemStorySlots(lists) {
-  const slots = [];
-  const labels = {
-    Checks: "条件", SuccessOpts: "条件满足", FailOpts: "条件不满足", SuccessOptions: "成功",
-    FailOptions: "失败", GreatSuccessOptions: "大成功", GreatFailOptions: "大失败",
-  };
-  function walk(data, path, name, parent, index) {
-    if (!data || typeof data !== "object") return;
-    const type = gameTypeName(data.__type);
-    const check = type === "ItemEvent.Item_ConvertToGameBranchCheck";
-    const source = type === "MOD.Item_ToGameFuntionOption";
-    if (check || source || type === "MOD.Item_ConvertToGameOption") {
-      slots.push({
-        row: data, path,
-        title: name + (check ? "" : source ? " · 优先由使用者触发" : " · 优先由目标角色触发"),
-        ...(check ? { single: "Check" } : { steps: "Opts" }),
-        remove: Array.isArray(parent) ? () => parent.splice(index, 1) : undefined,
-      });
-      return;
+function itemEventRow(row, root, title, names = {}) {
+  const status = id => names.Buff?.[id] || "状态 " + id;
+  function summary(type, raw) {
+    switch (type) {
+      case "ItemEvent.BuffCheck":
+        return (raw.IsExit === false ? "没有" : "持有") + "「" + status(raw.Id) + "」";
+      case "MOD.Item_AddBuffOption":
+      case "MOD.Item_RemoveBuffOption":
+        return raw.BuffList?.map(status).join("、");
+      case "MOD.Item_ChargingOption": {
+        const action = ["", "设为", "增加", "减少"][raw.CalculateType];
+        const target = raw.IsSelf === false ? names.Item?.[raw.ItemId] || "指定物品" : "当前物品";
+        if (action && raw.Value != null) return target + "的充能" + action + " " + raw.Value + " 点";
+        break;
+      }
+      case "MOD.Item_DamageOption":
+        if (raw.Damage?.IsDirectDeath) return "直接死亡";
+        if (raw.Damage?.Value != null) return "伤害值 " + raw.Damage.Value + " × " + (raw.DamageRatio ?? 1);
+        break;
+      case "MOD.Item_RuntimeRuleOption":
+        return eventCatalog.enums["MOD.EquipmentRuleKind"]?.find(([key]) => key === raw.Rule?.Kind)?.[1];
     }
-    if (Array.isArray(data))
-      data.forEach((x, i) => walk(x, path + "[" + i + "]", name + " · 第 " + (i + 1) + " 项", data, i));
-    else
-      for (const [key, x] of Object.entries(data))
-        if (x && typeof x === "object")
-          walk(x, path + "." + key, labels[key] ? name + " › " + labels[key] : name, data, key);
   }
-  for (const list of lists) walk(list.items, list.path, list.name);
-  return slots;
+  function node(kind, raw, path) {
+    const type = gameTypeName(raw?.__type);
+    const spec = itemTypes.get(type);
+    const result = {
+      kind, path, raw, label: spec?.name || (kind === "cond" ? "其他条件" : "其他效果"),
+      detail: summary(type, raw) || spec?.hint || "保留文件里的原有内容。",
+      spec: spec && eventCatalog.structs[type]?.length ? spec : undefined,
+    };
+    if (type === "ItemEvent.Item_ConvertToGameBranchCheck") {
+      result.scenario = "check";
+      // A wrapper with Check = null always fails in the game.
+      result.removeWithCheck = true;
+    }
+    if (type === "MOD.Item_ConvertToGameOption" || type === "MOD.Item_ToGameFuntionOption")
+      result.scenario = "steps";
+    nativeEventLists(result, itemLayout(type), condition, effect);
+    if (type === "MOD.Item_GrowUpCheck") {
+      // Growth runs Opt before the regular success list. Both belong to the same outcome.
+      const [success, failure] = result.branches;
+      const extra = nativeEventLists({ raw, path }, itemSingle, condition, effect).branches[0];
+      result.branches = [
+        { kind: "branch", path: success.path, raw, label: success.label,
+          ordered: true, branches: [extra, { ...success, label: "后续效果" }] },
+        failure,
+      ];
+    }
+    return result;
+  }
+  const condition = (raw, path) => node("cond", raw, path);
+  const effect = (raw, path) => node("action", raw, path);
+  const top = { kind: "root", raw: row, path: root, label: title };
+  if (root.startsWith("Data.value.GetItemOpts[")) {
+    nativeEventLists(top, { checks: "Checks", branches: itemPassFail }, condition, effect);
+  } else if (root.startsWith("Data.value.ConfigData[") || root === "Data.value.ThrowConfigData") {
+    nativeEventLists(top, { checks: "UsageCheck" }, condition, effect);
+    // ItemInfoData.N_ResultFuncs reads the numeric dictionary only without the new configuration.
+    const legacy = row.ResultFuncs != null && !hiddenStoryFields(row, root)?.includes("ResultFuncs");
+    const raw = legacy ? row.ResultFuncs : row.ConfigResultFuncs ?? {};
+    const path = root + (legacy ? ".ResultFuncs" : ".ConfigResultFuncs");
+    const hidden = hiddenStoryFields(raw, path) ?? [];
+    const branches = {};
+    for (const [key, id, name] of [
+      ["SuccessOpts", "2", "成功时"], ["FailOpts", "4", "失败时"],
+      ["GreatSuccessOpts", "1", "大成功时"], ["GreatFailOpts", "3", "大失败时"],
+    ]) if (!hidden.includes(key)) branches[legacy ? id : key] = name;
+    if (legacy) {
+      if (raw[5]) branches[5] = "困难成功时";
+      if (raw[6]) branches[6] = "极难成功时";
+    }
+    top.branches = nativeEventLists({ raw, path }, { branches }, condition, effect).branches;
+    if (legacy) top.branches.sort((a, b) => {
+      const order = ["2", "4", "1", "3", "5", "6"];
+      return order.indexOf(a.addEffect.key) - order.indexOf(b.addEffect.key);
+    });
+    if (!legacy && !row.ConfigResultFuncs)
+      for (const branch of top.branches) branch.addEffect.attach = () => { row.ConfigResultFuncs = raw; };
+  } else {
+    nativeEventLists(top, { checks: "ItemCheckList", steps: "BaseOptions" }, condition, effect);
+  }
+  return { root, title, node: top };
 }
 
 function mountItemEvents() {
   const item = doc.Data.value;
-  const field = path => main.querySelector('[data-path="' + path + '"]');
+  const name = item.ItemName?.InputText || "物品 " + item.ItemId;
   function add(parent, tag, text) {
     const el = document.createElement(tag);
     if (text) el.textContent = text;
-    if (tag === "button" || tag === "select") el.disabled = !writable;
+    if (tag === "button" || tag === "input") el.disabled = !writable;
     parent.append(el);
     return el;
   }
-  function group(parent, lists, title, help, existingOnly = false) {
-    const box = add(parent, "div");
+  function card(parent, row, root, title, help, use = false) {
+    const details = add(parent, "details");
+    details.className = "module-event";
+    details.dataset.eventRoot = root;
+    add(details, "summary", title + " · 条件与效果");
+    add(details, "small", help);
+    const readRows = () => [itemEventRow(row, root, title, eventReferences())];
+    const focus = project?.eventFocus?.path;
+    const target = focus === root || focus?.startsWith(root + ".");
+    const tools = add(details, "nav");
+    const host = add(details, "div");
     function draw() {
-      box.replaceChildren();
-      const slots = itemStorySlots(lists);
-      if (existingOnly && !slots.length) return;
-      add(box, "h3", title);
-      add(box, "small", help);
-      function card(slot, pending) {
-        const details = add(box, "details");
-        details.className = "module-event";
-        details.dataset.eventRoot = slot.path;
-        add(details, "summary", slot.title);
-        const host = add(details, "div");
-        const label = slot.single ? "删除这项条件" : "删除这组剧情";
-        if (slot.remove) {
-          const del = add(details, "button", pending ? "取消添加" : label);
-          del.className = "del";
-          del.onclick = () => {
-            if (!pending) {
-              slot.remove();
-              sync();
-            }
-            draw();
-          };
-          // A blank item condition would prevent use. Don't attach a new
-          // adapter until the player chooses a condition or adds a step.
-          if (pending) slot.edit = change => {
-            change();
-            if (pending) {
-              pending.append(slot.row);
-              pending = null;
-              del.textContent = label;
-            }
-            sync();
-          };
-        }
-        details.ontoggle = () => {
-          if (!details.open) return;
-          details.ontoggle = null;
-          mountStorySlot(host, slot);
-        };
-        const focus = project?.eventFocus?.path;
-        if (pending || focus?.startsWith(slot.path + ".") || focus === slot.path)
-          details.open = true;
-      }
-      for (const slot of slots) card(slot);
-      if (existingOnly) return;
-      const bar = add(box, "nav");
-      const when = add(bar, "select");
-      when.setAttribute("aria-label", "剧情触发时机");
-      for (const list of lists) when.add(new Option(list.name));
-      const actor = add(bar, "select");
-      actor.setAttribute("aria-label", "优先由谁触发剧情");
-      actor.add(new Option("优先使用目标角色"));
-      actor.add(new Option("优先使用物品的人"));
-      when.onchange = () => { actor.hidden = lists[when.selectedIndex].check; };
-      when.onchange();
-      add(bar, "button", "添加剧情").onclick = () => {
-        const list = lists[when.selectedIndex];
-        const row = newItemBridge(list, item.__type ?? doc.Data.__type, actor.selectedIndex === 1);
-        draw();
-        card({
-          row, path: list.path + "[" + list.items.length + "]", title: list.name,
-          ...(list.check ? { single: "Check" } : { steps: "Opts" }),
-          remove: () => list.items.splice(list.items.indexOf(row), 1),
-        }, list);
-      };
+      mountEventCard(host, {
+        name, path: root, focusPath: target && !host.eventState ? focus : undefined,
+        rows: readRows(), readRows, insert: itemInsert,
+        edit(change) { change(); sync(); },
+      });
     }
-    draw();
+    if (use) {
+      const spec = {
+        id: "BattleSkillEvent.BattleRoleFilter", k: 0, name: "筛选目标", group: "作用目标", edit: true,
+        hint: "从作用目标里再挑选符合要求的角色。例如，只选受伤的队友。",
+      };
+      add(tools, "button", "筛选目标").onclick = () =>
+        openEventParameters(spec, row.TargetFilter || { RoleFilter: [] }, next => {
+          row.TargetFilter = next;
+          sync();
+        });
+      if (row.ConfigResultFuncs != null || !row.ResultFuncs) {
+        const label = add(tools, "label");
+        const toggle = add(label, "input");
+        toggle.type = "checkbox";
+        toggle.checked = !!row.ConfigResultFuncs?.IgnoreGreatResult;
+        label.append(" 单独设置大成功和大失败");
+        toggle.onchange = () => {
+          (row.ConfigResultFuncs ??= {}).IgnoreGreatResult = toggle.checked;
+          sync();
+          draw();
+        };
+      }
+    }
+    details.ontoggle = () => {
+      if (details.open && !host.eventState) draw();
+    };
+    if (target) {
+      for (let el = details; el; el = el.parentElement)
+        if (el.tagName === "DETAILS") el.open = true;
+      delete project.eventFocus;
+    }
   }
-  for (const key of ["GetItemOpts", "ConfigData"]) {
-    const acquired = key === "GetItemOpts";
+  for (const [key, rows, title, help] of [
+    ["GetItemOpts", item.GetItemOpts, "获得物品时", "所有条件都满足时执行第一组效果。没有条件时也执行这一组。"],
+    ["ConfigData", item.ConfigData, "使用物品时", "先检查能否使用。不检定探索技能时，直接执行成功时的效果。"],
+    ["EquipmentConfigData.InfoDatas", item.EquipmentConfigData?.InfoDatas, "装备触发时", "到达上面选定的时机后，只有满足全部条件才会执行效果。"],
+    ["ReplaceChargingConfig", item.ReplaceChargingConfig, "枪械射击时", "条件满足时，执行这里的效果来代替扣除充能。"],
+  ]) {
     for (const owner of main.querySelectorAll('[data-path="' + key + '[]"]')) {
       const i = Number(owner.parentElement.dataset.index);
-      const row = item[key]?.[i];
-      if (!row) continue;
-      const lists = itemStoryLists(row, "Data.value." + key + "[" + i + "]", acquired);
-      group(owner, lists, acquired ? "获得物品时" : "使用物品时的剧情",
-        acquired ? "满足全部条件时执行第一组剧情。没有条件时也执行这一组。" :
-          "使用前先检查条件。不检定探索技能时，直接执行成功时的剧情。");
+      if (rows?.[i]) card(owner, rows[i], "Data.value." + key + "[" + i + "]", title, help, key === "ConfigData");
     }
   }
-  const use = field("ConfigData");
-  if (use && item.ConfigData?.length === 0)
+  const use = main.querySelector('[data-path="ConfigData"]');
+  if (use && Array.isArray(item.ConfigData))
     add(use, "button", "添加使用效果").onclick = () => {
-      item.ConfigData.push({
-        __type: newGameType("MOD.EmptyItemInfoData", item.__type, doc.Data.__type),
-        ExploreSkill: 0, UseTag: 1002, LimitType: 2, TargetSelect: 1,
-        UsageCheck: [], ConfigResultFuncs: { SuccessOpts: [], FailOpts: [] }, ResultFuncs: {},
-      });
+      item.ConfigData.push(newItemUse(item.__type || doc.Data.__type));
       sync();
       render();
     };
-  const throwing = field("ThrowConfigData");
-  if (throwing && item.ThrowConfigData) {
-    if (item.ItemAttrValue?.includes(5))
-      group(throwing, itemStoryLists(item.ThrowConfigData, "Data.value.ThrowConfigData"),
-        "投掷物品时的剧情", "投掷前先检查条件。投掷结果与普通使用的结果分开设置。");
-    else add(throwing, "small", "这件物品没有可投掷属性，游戏不会触发投掷剧情。");
-  }
-  const equip = field("EquipmentConfigData");
-  if (equip && item.EquipmentConfigData?.InfoDatas)
-    group(equip, [{ name: "装备效果", path: "Data.value.EquipmentConfigData.InfoDatas", items: item.EquipmentConfigData.InfoDatas }],
-      "装备触发的剧情", "在已有装备效果里修改剧情，原来的触发时机保持不变。", true);
+  const throwing = main.querySelector('[data-path="ThrowConfigData"]');
+  if (throwing && item.ThrowConfigData && item.ItemAttrValue?.includes(5))
+    card(throwing, item.ThrowConfigData, "Data.value.ThrowConfigData", "投掷物品时",
+      "先检查能否投掷。投掷和普通使用的效果分开设置。", true);
 }
 
 const mountItemSheet = sheetPanel.mount;

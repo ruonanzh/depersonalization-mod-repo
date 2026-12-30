@@ -6074,7 +6074,8 @@ function eventFields({
     item = bank.Item;
   const tag = (t) => newGameType(t, assembly);
   const defs = new Map(types.map((x) => [x.id, x]));
-  const buffEntries = typeof buffCatalog === "undefined" ? [] : buffCatalog.types;
+  const itemEntries = eventCatalog.itemTypes;
+  const buffEntries = itemEntries || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
   const skill = Object.fromEntries(enums["GamePlayEvent.EExploreSkill"]);
   const reusable = (m) =>
     m.raw?.__type?.startsWith("GamePlayEvent.") && m.par && m.kind !== "branch" && !isTalk(m);
@@ -6189,11 +6190,11 @@ function eventFields({
     );
   }
   function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...buffLegacyEntries(kind), ...buffEntries.filter((x) =>
+    const items = [...(itemEntries ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
       .filter((x) => !only || x.id === only)
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, itemEntries ? "当前物品事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -6363,6 +6364,8 @@ function eventFields({
       }
       if (buffItems) {
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
+        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "物品的剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -6968,7 +6971,9 @@ function eventFields({
                   [1, "符合"],
                   [0, "不符合"],
                 ]
-              : enums[t];
+              : owner === "MOD.Item_ChangeBattleDiceResult" && k === "ChangeType"
+                ? enums[t].filter(([id]) => id === 1 || id === 2)
+                : enums[t];
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
             if (
@@ -7275,7 +7280,7 @@ function eventFields({
             explain(row, buffModeHelp[label]);
           });
         }
-        if (t === "HeroAttrCheck") {
+        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") {
           const slots = ["EattrType", "EheroType", "EskillType"],
             slot = slots.find((q) => o[q]) || slots[0];
           select(
@@ -7414,7 +7419,7 @@ function eventFields({
             if (k === "OptLines") l = "实际执行的步骤";
           }
           if (
-            t === "HeroAttrCheck" &&
+            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") &&
             ["EattrType", "EheroType", "EskillType"].includes(k) &&
             k !== (["EattrType", "EheroType", "EskillType"].find((q) => o[q]) || "EattrType")
           )
@@ -8011,7 +8016,7 @@ function eventFields({
             () => {
               if (single) {
                 let [o, k] = getOwner(pos);
-                o[k] = n.native ? { __type: newGameType("MOD.EmptyBuffOption", n.raw?.__type) } : null;
+                o[k] = n.native ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
               } else arr.splice(idx, 1);
             },
             n.par?.path,
@@ -8392,7 +8397,8 @@ function mountEventCard(host, options) {
   const $ = (s) => shadow.querySelector(s),
     $$ = (s) => [...shadow.querySelectorAll(s)];
   const buff = !!options.buff;
-  if (buff) host.classList.add("buff-flow");
+  const native = buff || !!options.insert;
+  if (native) host.classList.add("buff-flow");
   const previous = host.eventState;
   if (!previous) {
     shadow.innerHTML =
@@ -8770,7 +8776,7 @@ function mountEventCard(host, options) {
       locationText,
       model: graph,
       role: options.role,
-      assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type,
+      assembly: component?.__type || options.document?.Room?.value?.__type || doc.Data.value.__type || doc.Data.__type,
     });
     if (options.params) {
       const { spec, value, apply } = options.params;
@@ -8901,7 +8907,7 @@ function mountEventCard(host, options) {
     );
   }
   function top() {
-    const title = buff
+    const title = native
       ? "事件流程"
       : event?.steps === "Trigger_Opt"
         ? "自动事件"
@@ -9064,7 +9070,7 @@ function mountEventCard(host, options) {
       (event.path ? tool("context:" + root.id, "更多", "ellipsis") : "");
     flow.innerHTML =
       '<div class="roomflow">' +
-      (buff
+      (native
         ? nativeNode(root)
         : (options.title && event.title === options.title && !zoom.open
             ? "" : '<div class="evname">' + head + "</div>") +
@@ -9247,7 +9253,7 @@ function mountEventCard(host, options) {
           const dest = n.path + (slot.key && slot.owner === n.raw ? "." + slot.key : "");
           const list = slot.key ? slot.owner[slot.key] : slot.owner;
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
-          commitEdit(() => buffInsert(slot, value), path);
+          commitEdit(() => (options.insert || buffInsert)(slot, value), path);
         };
         if (cmd === "buffGroup") return append([]);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
@@ -9278,6 +9284,7 @@ function mountEventCard(host, options) {
           locationText(n),
         );
       case "clearcheck":
+        if (n.native?.removeWithCheck) return fields.deleteOrMove(n, 0);
         return fields.askForm("删除条件", "<p>删除这项剧情条件？</p>", "确认删除", () =>
           commitEdit(() => (n.raw.Check = null), n.path),
         );

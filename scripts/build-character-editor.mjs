@@ -73,9 +73,26 @@ const eventEditors = ["room", "buff", "module", "role_model", "item", "career", 
 // Only ship the filter fields and their referenced enums outside the Buff editor.
 function eventCatalogFor(id, read) {
   const catalog = JSON.parse(read("event-catalog.json"));
-  if (!filterEditors.includes(id)) return catalog;
+  if (!filterEditors.includes(id) && id !== "item") return catalog;
   const buff = JSON.parse(read("buff-catalog.json"));
   const output = id === "career" ? { types: [], structs: {}, enums: {} } : catalog;
+  output.enums.ERoleTag = Object.entries(profileBook("buff").enums.buffRoleTag).map(([i, name]) => [+i, name]);
+  if (id === "item") {
+    const checks = JSON.parse(read("item-checks.json")), effects = JSON.parse(read("item-effects.json"));
+    output.itemTypes = [...checks.types, ...effects.types];
+    const fields = { ...checks.structs, ...effects.structs };
+    const pending = new Set(["BattleSkillEvent.BattleRoleFilter", ...Object.keys(fields)]);
+    for (const name of pending) {
+      const params = fields[name] ?? buff.structs[name];
+      output.structs[name] = params;
+      for (const { t } of params) {
+        if (buff.structs[t]) pending.add(t);
+        if (buff.enums[t]) output.enums[t] = buff.enums[t];
+      }
+    }
+    Object.assign(output.enums, checks.enums, effects.enums);
+    return output;
+  }
   for (const [name, fields] of Object.entries(buff.structs)) {
     if (name !== "MOD.Buff_FilterCheck" && !/^BattleSkillEvent\.Battle(RoleFallback|Role|Item|Trait)Filter/.test(name))
       continue;
@@ -89,7 +106,6 @@ function eventCatalogFor(id, read) {
         field.h = "从这个角色拥有的特质里选出符合条件的特质。";
     }
   }
-  output.enums.ERoleTag = Object.entries(profileBook("buff").enums.buffRoleTag).map(([i, name]) => [+i, name]);
   return output;
 }
 for (const [id, snapshot] of [
@@ -316,6 +332,15 @@ for (const [id, snapshot] of [
         "",
         "const eventCatalog = " + JSON.stringify(eventCatalogFor(id, sharedSource)) + ";",
         ...(filterEditors.includes(id) ? [sharedSource("buff-params.js"), sharedSource("effect-filters.js")] : []),
+        ...(id === "item" || id === "buff" ? [sharedSource("native-events.js")] : []),
+        ...(id === "item"
+          ? [
+              "const itemTypes = new Map(eventCatalog.itemTypes.map(t=>[t.id,t]));",
+              sharedSource("item-params.js"),
+              sharedSource("buff-params.js"),
+              sharedSource("buff-shows.js"),
+            ]
+          : []),
         ...(id === "buff"
           ? [
               "const buffCatalog = " + JSON.stringify(JSON.parse(sharedSource("buff-catalog.json"))) + ";",

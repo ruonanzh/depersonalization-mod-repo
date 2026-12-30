@@ -1,5 +1,9 @@
 // A Buff can use the same field name for different tables. Keep the type with the field.
 function buffReference(t, k, o) {
+  if (typeof itemEffectReference === "function") {
+    const ref = itemEffectReference(t, k, o);
+    if (ref) return ref;
+  }
   if (
     k === "Id" &&
     (t === "MOD.Buff_BattleSkillFixedResultOption" || t === "MOD.Buff_BattleSkillSkipDiceOption")
@@ -136,6 +140,10 @@ function buffTargetType(owner, field) {
 }
 
 function buffFieldVisible(t, k, o, targetType) {
+  if (typeof itemEffectVisible === "function") {
+    const visible = itemEffectVisible(t, k, o);
+    if (visible !== undefined) return visible;
+  }
   // Quick switches belong to the game's own inspector. Edit the individual settings instead.
   if (k === "ChangeAttrQuickFlags" || k === "QuickConfigFlags" || k === "EffectFlags") return false;
   if (t === "MOD.BaseBuffOption+BuffTargetAdditionalData")
@@ -301,6 +309,17 @@ function buffFieldVisible(t, k, o, targetType) {
       if (k === "BuffId") return !!o.RatioByBuffLayer;
       if (k === "MaxRatio") return !!(o.RatioByBuffLayer || o.UseAllyCount || o.RatioByCrazyTrait);
       break;
+    case "ItemEvent.UseMagicCheck":
+      if (k === "MagicId") return !o.IsAllMagic;
+      break;
+    case "ItemEvent.ItemRecordCheck":
+      if (k === "Value") return o.ContrastType >= 2;
+      break;
+    case "ItemEvent.ExploreSucCheck":
+      if (["CheckAttr", "CheckSkillId", "CheckExtraId"].includes(k)) return !o.AnyDiceCheck;
+      if (k === "TarType" || k === "CheckValue") return !!o.CheckIsValue;
+      break;
+    case "ItemEvent.Item_BattleRecordCheck":
     case "MOD.Buff_BattleRecordCheck":
     case "MOD.BuffRecordCheck":
       if (k === "Not") return !o.IsCompareValue;
@@ -311,6 +330,7 @@ function buffFieldVisible(t, k, o, targetType) {
       if (k === "Key") return !o.KeySource;
       if (k === "Count" || k === "Value") return !!o.IsAddRecord;
       break;
+    case "ItemEvent.Item_FilterCheck":
     case "MOD.Buff_FilterCheck":
       if (k.endsWith("Filter"))
         return k === ["", "RoleFilter", "SelfItemFilter", "SelfTraitFilter"][o.FilterType];

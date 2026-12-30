@@ -1,3 +1,7 @@
+function buffActionNames() {
+  return Object.entries(roleActions.names);
+}
+
 // EffectShows are timed from the start of the same show, not from the previous clip.
 const buffShowNames = {
   "MOD.PlayRoleAnimationData": "人物动作",

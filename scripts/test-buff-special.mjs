@@ -15,7 +15,7 @@ const ctx = {
   buffTypes: new Map(buffCatalog.types.map(t => [t.id, t])),
   sheetBook: { field: () => ({ templates: {} }), enums: { trigger: {} } },
 };
-const ui = runInNewContext(["buff-events", "buff-params", "event-model", "event-fields"]
+const ui = runInNewContext(["buff-events", "native-events", "buff-params", "event-model", "event-fields"]
   .map(n => read(n + ".js")).join("\n") +
   "\n({ eventModel, eventFields, buffFieldVisible, buffEventRow })", ctx);
 const bank = { Item: {} }, model = ui.eventModel([], bank, []);

@@ -10,6 +10,7 @@ const { sheetBook, row, index, eventModel, insert } = runInNewContext(
   [
     source("buff/rules.js"),
     source("shared/buff-events.js"),
+    source("shared/native-events.js"),
     source("shared/event-model.js"),
     'const sheetBook=profileBook("buff"), empty={values:{}}, buffTypes=new Map(buffCatalog.types.map(t=>[t.id,t]));createBuffPanel({});',
     "const index=sheetBook.candidates({base:empty,MDJX:empty},{});",

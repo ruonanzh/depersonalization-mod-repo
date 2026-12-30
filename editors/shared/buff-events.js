@@ -94,10 +94,6 @@ function buffLegacyCreate(id, kind) {
   });
 }
 
-function buffActionNames() {
-  return Object.entries(roleActions.names);
-}
-
 function buffSummary(type, raw, enums) {
   const compare = () => (enums.buffCheckCompareType[raw.CompareType] || "") + raw.CompareValue;
   switch (type) {
@@ -176,43 +172,7 @@ function buffEventRow(event, i = 0, fields = new Map()) {
       fields: fields.get(path),
       spec: (spec?.add || spec?.edit) && buffCatalog.structs[type]?.length ? spec : undefined,
     };
-    if (layout.checks) {
-      result.addCheck = { owner: raw, key: layout.checks, only: layout.only };
-      result.checks = list(raw, layout.checks, path, condition);
-    }
-    if (layout.steps) {
-      result.random = layout.random;
-      result.addEffect = { owner: raw, key: layout.steps };
-      result.children = list(raw, layout.steps, path, effect);
-    }
-    if (layout.groups) {
-      result.addGroup = { owner: raw, key: layout.groups };
-      result.branches = list(raw, layout.groups, path, (group, p, j) => ({
-        ...node("branch", p, group, "第 " + (j + 1) + " 组"),
-        group: true, addCheck: { owner: group },
-        checks: group.map((c, k) => condition(c, p + "[" + k + "]")),
-      }));
-    }
-    if (layout.branches) {
-      result.ordered = layout.ordered;
-      result.branches = Object.entries(layout.branches).map(([key, name]) => {
-        const p = path + "." + key, slot = raw[key];
-        return {
-          kind: "branch", path: p, label: name, raw: slot, single: layout.single,
-          addEffect: { owner: raw, key, single: layout.single },
-          children: layout.single
-            ? slot && gameTypeName(slot.__type) !== "MOD.EmptyBuffOption" ? [effect(slot, p)] : []
-            : list(raw, key, path, effect),
-        };
-      });
-    }
-    return result;
-  }
-  function list(parent, key, path, make) {
-    const rows = parent?.[key];
-    return Array.isArray(rows)
-      ? rows.map((raw, j) => make(raw, path + "." + key + "[" + j + "]", j))
-      : [];
+    return nativeEventLists(result, layout, condition, effect);
   }
   function condition(raw, path) {
     const type = gameTypeName(raw?.__type);
@@ -289,7 +249,7 @@ function buffEventRow(event, i = 0, fields = new Map()) {
     }
   }
   const top = node("root", root, event, title);
-  top.checks.push(...list(event, "DiceCheckElements", root, (raw, path) =>
+  top.checks.push(...nativeList(event, "DiceCheckElements", root, (raw, path) =>
     node("cond", path, raw, "检定结果", enums.diceCheckResult[raw?.CheckResult]),
   ));
   return { root, title, node: top };

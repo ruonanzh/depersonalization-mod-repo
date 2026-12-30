@@ -1,0 +1,148 @@
+{
+  "types": [
+    {"id":"ItemEvent.SelfCharacterIdCheck","k":0,"name":"指定使用者","group":"人物与目标","hint":"只让指定人物触发，或只排除这个人物。","add":true},
+    {"id":"ItemEvent.IsAllyCheck","k":0,"name":"使用者的阵营","group":"人物与目标","hint":"检查使用者是否属于我方。","add":true},
+    {"id":"ItemEvent.Item_SelfLifeStateCheck","k":0,"name":"使用者的生命状态","group":"人物与目标","hint":"例如只在使用者重伤时触发。","add":true},
+    {"id":"ItemEvent.BuffCheck","k":0,"name":"使用者身上的状态","group":"人物与目标","hint":"检查使用者有没有指定状态。","add":true},
+    {"id":"ItemEvent.ItemTraitCheck","k":0,"name":"使用者的特质","group":"人物与目标","hint":"检查使用者有没有指定特质。","add":true},
+    {"id":"ItemEvent.RoleAttrCheck","k":0,"name":"使用者的属性或技能值","group":"人物与目标","hint":"从三类数值中选一项，再设定数值要求。","add":true},
+    {"id":"ItemEvent.Item_VariableDataSourceCheck","k":0,"name":"来自这件物品的加成","group":"人物与目标","hint":"检查使用者的哪一项数值受这件物品影响。三项中选一项。","add":true},
+    {"id":"ItemEvent.Item_FilterCheck","k":0,"name":"筛选后按数量判断","group":"人物与目标","hint":"筛选人物、使用者的物品或特质，再检查有多少项符合。","add":true},
+    {"id":"ItemEvent.InBattleCheck","k":0,"name":"是否在战斗中","group":"战斗与行动","hint":"让物品效果只在战斗中或战斗外触发。","add":true},
+    {"id":"ItemEvent.BattleEnemyCharacterIdCheck","k":0,"name":"指定敌人仍在场","group":"战斗与行动","hint":"检查当前这波敌人中，有没有仍然存活的指定人物。","add":true},
+    {"id":"ItemEvent.TargetCountCheck","k":0,"name":"本波存活的敌人数","group":"战斗与行动","hint":"统计当前这波还活着的敌人，包括没有被选为目标的敌人。","add":true},
+    {"id":"ItemEvent.EnemyDeathCheck","k":0,"name":"本次行动的目标是否死亡","group":"战斗与行动","hint":"只检查当前行动选中的目标。","add":true},
+    {"id":"ItemEvent.ExtraAttackCountCheck","k":0,"name":"额外攻击次数","group":"战斗与行动","hint":"检查本次行动中的额外攻击次数。","add":true},
+    {"id":"ItemEvent.MainWeaponCheck","k":0,"name":"主手或副手的攻击方式","group":"战斗与行动","hint":"检查本次战技所用的主手或副手武器如何攻击。","add":true},
+    {"id":"ItemEvent.UseMagicCheck","k":0,"name":"使用法术","group":"战斗与行动","hint":"检查本次行动使用了哪个法术。","add":true},
+    {"id":"ItemEvent.UseBattleSkillCheck","k":0,"name":"使用战技","group":"战斗与行动","hint":"检查本次行动是否使用指定战技。","add":true},
+    {"id":"ItemEvent.ExploreRollCheck","k":0,"name":"探索检定的项目","group":"探索与加工","hint":"检查当前投骰用的是哪项属性或技能。三项中选一项。","add":true},
+    {"id":"ItemEvent.ExploreSucCheck","k":0,"name":"检定的项目与目标值","group":"探索与加工","hint":"可以匹配任意检定，也可以限定检定项目或目标值。","add":true},
+    {"id":"ItemEvent.ClueNumCheck","k":0,"name":"已获得的线索数量","group":"探索与加工","hint":"统计调查员的线索，包括规则模组中已经生效的线索。","add":true},
+    {"id":"ItemEvent.Item_IsInItemProcessCheck","k":0,"name":"是否在加工物品","group":"探索与加工","hint":"检查是否正在加工物品或已打开加工界面。","add":true},
+    {"id":"ItemEvent.MechanicalCoreUseCheck","k":0,"name":"机械核心能否召唤女仆","group":"战斗与行动","hint":"战斗中自动检查核心是否还有充能、使用者能否行动，以及队伍能否容纳召唤物。","add":true},
+    {"id":"ItemEvent.ItemCharingCheck","k":0,"name":"物品的当前充能","group":"记录与充能","hint":"检查这件物品还剩多少充能。物品需要有充能设置。","add":true},
+    {"id":"ItemEvent.ItemRecordCheck","k":0,"name":"物品记录是否存在或相同","group":"记录与充能","hint":"检查这件物品上有没有某条记录，也可以比较记录值。","add":true},
+    {"id":"ItemEvent.ItemRecordCompareCheck","k":0,"name":"比较物品记录的数值","group":"记录与充能","hint":"例如这件物品记录的使用次数达到三次时触发。","add":true},
+    {"id":"ItemEvent.Item_BattleRecordCheck","k":0,"name":"本场战斗的记录","group":"记录与充能","hint":"在本场战斗中查找记录，或检查它出现了几次。","add":true},
+    {"id":"ItemEvent.Item_UnionCheck","k":0,"name":"组合物品条件","group":"组合条件","hint":"只要一组符合就能通过。同一组里的条件必须全部符合。","add":true},
+    {"id":"ItemEvent.Item_ConvertToGameBranchCheck","k":0,"name":"检查剧情条件","group":"组合条件","hint":"选一个剧情条件。需要判断人物时，检查使用这件物品的人。","add":true}
+  ],
+  "structs": {
+    "ItemEvent.SelfCharacterIdCheck": [
+      {"k":"CharacterId","t":"int","l":"人物","h":"选择要检查的使用者。","ref":"Charator"},
+      {"k":"Not","t":"bool","l":"排除这个人物","h":"开启后，只有其他人物使用物品时才符合。"}
+    ],
+    "ItemEvent.IsAllyCheck": [
+      {"k":"Not","t":"bool","l":"要求使用者不属于我方","h":"关闭时，只有我方人物符合。"}
+    ],
+    "ItemEvent.Item_SelfLifeStateCheck": [
+      {"k":"LifeState","t":"ELifeState","l":"生命状态","h":"选择健康、重伤或倒下等状态。"},
+      {"k":"Not","t":"bool","l":"排除这个状态","h":"开启后，使用者处于其他生命状态时才符合。"}
+    ],
+    "ItemEvent.BuffCheck": [
+      {"k":"Id","t":"int","l":"状态","h":"选择要检查的状态。","ref":"Buff"},
+      {"k":"IsExit","t":"bool","l":"要求有这个状态","h":"关闭后，使用者没有这个状态时才符合。","def":true}
+    ],
+    "ItemEvent.ItemTraitCheck": [
+      {"k":"Id","t":"MOD.NameToId","l":"特质","h":"选择要检查的特质。","def":{"Type":4}},
+      {"k":"IsExit","t":"bool","l":"要求有这个特质","h":"关闭后，使用者没有这个特质时才符合。"}
+    ],
+    "ItemEvent.RoleAttrCheck": [
+      {"k":"EattrType","t":"ERoleExtraAttribute","l":"其他数值","h":"例如当前血量。选好后，基本属性和技能都选“无”。"},
+      {"k":"EheroType","t":"EHeroAttribute","l":"基本属性","h":"例如力量。选好后，其他两项选“无”。"},
+      {"k":"EskillType","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"例如斗殴。选好后，其他两项选“无”。"},
+      {"k":"Type","t":"MoneyCheck+EType","l":"比较方式","h":"例如选“大于等于”，达到指定数值就符合。"},
+      {"k":"TargetValue","t":"int","l":"指定数值","h":"与使用者当前的属性或技能值比较。"}
+    ],
+    "ItemEvent.Item_VariableDataSourceCheck": [
+      {"k":"Attribute","t":"EHeroAttribute","l":"基本属性","h":"检查这件物品是否影响力量等基本属性。"},
+      {"k":"Skill","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"检查这件物品是否影响指定技能。"},
+      {"k":"ExtraAttr","t":"ERoleExtraAttribute","l":"其他数值","h":"检查这件物品是否影响选中的额外属性。"}
+    ],
+    "ItemEvent.Item_FilterCheck": [
+      {"k":"FilterType","t":"MOD.Buff_FilterCheck+EFilterType","l":"筛选对象","h":"选择要统计的人物、物品或特质。","def":1},
+      {"k":"RoleFilter","t":"BattleSkillEvent.BattleRoleFilter","l":"人物条件","h":"战斗中从我方和本波敌人中筛选。战斗外包括队员和后备队员。","def":{}},
+      {"k":"SelfItemFilter","t":"BattleSkillEvent.BattleItemFilter","l":"物品条件","h":"从使用者拥有的物品中筛选。","def":{}},
+      {"k":"SelfTraitFilter","t":"BattleSkillEvent.BattleTraitFilter","l":"特质条件","h":"从使用者拥有的特质中筛选。","def":{}},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“大于等于”，达到指定数量就符合。","def":4},
+      {"k":"CompareValue","t":"int","l":"指定数量","h":"例如要找到至少一件物品，选“大于等于”并填 1。","def":1}
+    ],
+    "ItemEvent.InBattleCheck": [
+      {"k":"Not","t":"bool","l":"要求在战斗外","h":"关闭时，只有战斗中才符合。"}
+    ],
+    "ItemEvent.BattleEnemyCharacterIdCheck": [
+      {"k":"CharacterId","t":"int","l":"敌人","h":"选择这波战斗中要找的敌人。","ref":"Charator"}
+    ],
+    "ItemEvent.TargetCountCheck": [
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“等于”，只有敌人数恰好相同才符合。"},
+      {"k":"EnemyCount","t":"int","l":"敌人数","h":"例如只剩最后一个敌人时触发，选“等于”并填 1。"}
+    ],
+    "ItemEvent.EnemyDeathCheck": [
+      {"k":"IsAllDeath","t":"bool","l":"要求全部死亡","h":"关闭时，只要有一个目标死亡就符合。"},
+      {"k":"Not","t":"bool","l":"要求仍有目标存活","h":"开启后，只要有一个目标还活着就符合。"}
+    ],
+    "ItemEvent.ExtraAttackCountCheck": [
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“小于”，次数还没达到指定值时就符合。"},
+      {"k":"CompareCount","t":"int","l":"指定次数","h":"与本次行动的额外攻击次数比较。"}
+    ],
+    "ItemEvent.MainWeaponCheck": [
+      {"k":"IsMasterHandWeapon","t":"bool","l":"检查主手","h":"关闭后改为检查副手武器。","def":true},
+      {"k":"AttackType","t":"Game.SkillData.EAttackType","l":"攻击方式","h":"要与武器的攻击方式一致。“均可”代表武器同时支持近战和远程。"}
+    ],
+    "ItemEvent.UseMagicCheck": [
+      {"k":"IsAllMagic","t":"bool","l":"任意法术","h":"开启后，使用任何法术都符合。","def":true},
+      {"k":"MagicId","t":"int","l":"指定法术","h":"只有使用这个法术时才符合。","ref":"Magic"}
+    ],
+    "ItemEvent.UseBattleSkillCheck": [
+      {"k":"SkillId","t":"int","l":"战技","h":"选择要检查的战技。","ref":"BattleSkill"}
+    ],
+    "ItemEvent.ExploreRollCheck": [
+      {"k":"CheckAttr","t":"EHeroAttribute","l":"基本属性","h":"例如力量检定。选好后，另外两项选“无”。"},
+      {"k":"CheckSkillId","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"例如斗殴检定。选好后，另外两项选“无”。"},
+      {"k":"CheckExtraId","t":"ERoleExtraAttribute","l":"其他数值","h":"选择检定使用的其他数值。选好后，另外两项选“无”。"}
+    ],
+    "ItemEvent.ExploreSucCheck": [
+      {"k":"AnyDiceCheck","t":"bool","l":"任意检定","h":"开启后，不限制检定使用的属性或技能。"},
+      {"k":"CheckAttr","t":"EHeroAttribute","l":"基本属性","h":"例如力量检定。选好后，另外两项选“无”。"},
+      {"k":"CheckSkillId","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"例如斗殴检定。选好后，另外两项选“无”。"},
+      {"k":"CheckExtraId","t":"ERoleExtraAttribute","l":"其他数值","h":"选择检定使用的其他数值。选好后，另外两项选“无”。"},
+      {"k":"CheckIsValue","t":"bool","l":"限制检定目标值","h":"开启后，额外检查通过检定所需的目标值。"},
+      {"k":"TarType","t":"MoneyCheck+EType","l":"比较方式","h":"例如选“小于”，只有检定目标值低于指定值时才符合。"},
+      {"k":"CheckValue","t":"int","l":"指定数值","h":"与检定目标值比较。投出的点数不影响这项比较。"}
+    ],
+    "ItemEvent.ClueNumCheck": [
+      {"k":"TarType","t":"MoneyCheck+EType","l":"比较方式","h":"例如选“大于等于”，线索达到指定数量时就符合。"},
+      {"k":"Count","t":"int","l":"指定数量","h":"与调查员已获得的线索数量比较。"}
+    ],
+    "ItemEvent.Item_IsInItemProcessCheck": [
+      {"k":"Not","t":"bool","l":"要求未在加工","h":"开启后，只有没在加工物品时才符合。"}
+    ],
+    "ItemEvent.MechanicalCoreUseCheck": [],
+    "ItemEvent.ItemCharingCheck": [
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“大于”，充能超过指定值时就符合。"},
+      {"k":"CharingCount","t":"int","l":"指定充能值","h":"与这件物品当前的充能值比较。"}
+    ],
+    "ItemEvent.ItemRecordCheck": [
+      {"k":"RecordKey","t":"string","l":"记录名","h":"填写当初在这件物品上写入记录时使用的名字。"},
+      {"k":"ContrastType","t":"HallRecordCheck+EState","l":"检查内容","h":"选择是否有这条记录，或记录值是否与指定值相同。"},
+      {"k":"Value","t":"int","l":"指定数值","h":"与这条记录保存的数值比较。"}
+    ],
+    "ItemEvent.ItemRecordCompareCheck": [
+      {"k":"RecordKey","t":"string","l":"记录名","h":"填写当初在这件物品上写入记录时使用的名字。"},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“大于等于”，记录达到指定值时就符合。","def":4},
+      {"k":"Value","t":"int","l":"指定数值","h":"与这条记录保存的数值比较。"},
+      {"k":"MissingAsZero","t":"bool","l":"没有记录时按 0 计算","h":"关闭后，找不到记录就不符合。","def":true}
+    ],
+    "ItemEvent.Item_BattleRecordCheck": [
+      {"k":"Key","t":"string","l":"战斗记录名","h":"填写本场战斗写入记录时使用的名字。"},
+      {"k":"IsCompareValue","t":"bool","l":"比较记录次数","h":"开启后，检查这条记录出现的次数。没有记录时不符合。"},
+      {"k":"Not","t":"bool","l":"要求没有这条记录","h":"关闭时，已经有这条记录才符合。"},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选“大于等于”，次数达到指定值时就符合。"},
+      {"k":"CompareValue","t":"int","l":"指定次数","h":"与这条记录在本场战斗中出现的次数比较。"}
+    ],
+    "ItemEvent.Item_UnionCheck": [],
+    "ItemEvent.Item_ConvertToGameBranchCheck": []
+  },
+  "enums": {}
+}

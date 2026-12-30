@@ -38,7 +38,8 @@ function eventFields({
     item = bank.Item;
   const tag = (t) => newGameType(t, assembly);
   const defs = new Map(types.map((x) => [x.id, x]));
-  const buffEntries = typeof buffCatalog === "undefined" ? [] : buffCatalog.types;
+  const itemEntries = eventCatalog.itemTypes;
+  const buffEntries = itemEntries || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
   const skill = Object.fromEntries(enums["GamePlayEvent.EExploreSkill"]);
   const reusable = (m) =>
     m.raw?.__type?.startsWith("GamePlayEvent.") && m.par && m.kind !== "branch" && !isTalk(m);
@@ -153,11 +154,11 @@ function eventFields({
     );
   }
   function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...buffLegacyEntries(kind), ...buffEntries.filter((x) =>
+    const items = [...(itemEntries ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
       .filter((x) => !only || x.id === only)
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, itemEntries ? "当前物品事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -327,6 +328,8 @@ function eventFields({
       }
       if (buffItems) {
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
+        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "物品的剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -932,7 +935,9 @@ function eventFields({
                   [1, "符合"],
                   [0, "不符合"],
                 ]
-              : enums[t];
+              : owner === "MOD.Item_ChangeBattleDiceResult" && k === "ChangeType"
+                ? enums[t].filter(([id]) => id === 1 || id === 2)
+                : enums[t];
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
             if (
@@ -1239,7 +1244,7 @@ function eventFields({
             explain(row, buffModeHelp[label]);
           });
         }
-        if (t === "HeroAttrCheck") {
+        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") {
           const slots = ["EattrType", "EheroType", "EskillType"],
             slot = slots.find((q) => o[q]) || slots[0];
           select(
@@ -1378,7 +1383,7 @@ function eventFields({
             if (k === "OptLines") l = "实际执行的步骤";
           }
           if (
-            t === "HeroAttrCheck" &&
+            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") &&
             ["EattrType", "EheroType", "EskillType"].includes(k) &&
             k !== (["EattrType", "EheroType", "EskillType"].find((q) => o[q]) || "EattrType")
           )
@@ -1975,7 +1980,7 @@ function eventFields({
             () => {
               if (single) {
                 let [o, k] = getOwner(pos);
-                o[k] = n.native ? { __type: newGameType("MOD.EmptyBuffOption", n.raw?.__type) } : null;
+                o[k] = n.native ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
               } else arr.splice(idx, 1);
             },
             n.par?.path,

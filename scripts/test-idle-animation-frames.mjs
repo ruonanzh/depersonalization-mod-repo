@@ -50,6 +50,12 @@ test("source sampling uses timestamp phases and keeps the last decoded frame out
     Array.from({ length: 16 }, (_, i) => i * 6));
 });
 
+test("one-shot sampling includes both poses and holds the end without shortening the motion", () => {
+  const timestamps = [0, 1, 4, 5, 6, 11, 12];
+  assert.deepEqual(sampleIdleFrameIndices(timestamps, [100, 200, 1000], true), [0, 2, 6]);
+  assert.deepEqual(sampleIdleFrameIndices(timestamps, [100, 100], true), [0, 6]);
+});
+
 test("animation palette fits 64 foreground colors and ignores transparent padding", { skip: !supported }, async () => {
   const unfake = await findUnfake();
   const rgba = Buffer.alloc(256 * 4);
@@ -117,10 +123,11 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   const rgba = Buffer.alloc(gameWidth * gameHeight * 4);
   for (let y = 32; y < 50; y++) rgba.fill(Buffer.from([17, 24, 39, 255]),
     (y * gameWidth + 32) * 4, (y * gameWidth + 44) * 4);
-  const result = await renderIdleAnimationFrames({ decoder, unfake, videoPath, outputDir: dir,
+  const options = { decoder, unfake, videoPath, outputDir: dir,
     frameDurationsMs: [500, 750, 1250, 2500], loop: true, gameWidth, gameHeight, scale, chromaKey: "#FF00FF",
     gamePreview: writeRgbaPng({ width: gameWidth, height: gameHeight, rgba }),
-  });
+  };
+  const result = await renderIdleAnimationFrames(options);
   assert.deepEqual(result.sampledFrames, [0, 5, 12, 24]);
   assert.equal(result.tailFrame, 47);
   assert.equal(result.source.frameCount, 48);
@@ -138,6 +145,12 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   }
   assert(result.qa.uniqueFrames >= 1 && result.qa.uniqueFrames <= 4);
   assert(result.qa.tailVsStart.comparedPixels > 0);
+  const once = await renderIdleAnimationFrames({ ...options, type: "once", loop: false, outputDir: join(dir, "once") });
+  assert.deepEqual(once.sampledFrames, [0, 9, 24, 47]);
+  assert.deepEqual(apngControls(await readFile(once.apngPath)), { plays: 1, delays: options.frameDurationsMs });
+  const loop = await renderIdleAnimationFrames({ ...options, type: "loop", outputDir: join(dir, "loop") });
+  assert.deepEqual(loop.sampledFrames, result.sampledFrames);
+  assert.deepEqual(await readFile(loop.apngPath), await readFile(result.apngPath));
   await assert.rejects(inspectIdleVideo(decoder, fixture("idle-animation-audio"), { width: 240, height: 204 }), /IDLE_VIDEO_TRACKS/);
   await assert.rejects(inspectIdleVideo(decoder, videoPath, { width: 500, height: 500 }), /IDLE_VIDEO_GEOMETRY/);
 });

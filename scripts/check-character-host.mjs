@@ -1691,7 +1691,7 @@ try {
             Shadow_Size: { x: 1, y: 1 },
           },
         ],
-        DefaultName: "idle",
+        DefaultName: "walk",
       },
     ],
   ]) {
@@ -1921,6 +1921,9 @@ try {
     }
     if (id === "role_model") {
       await roleTab("动作制作");
+      assert.match(await f.locator(".role-start-tools small").textContent(), /行走/);
+      assert.equal(await f.locator(".role-start .thumbnail").count(), 1);
+      await f.locator(".role-list").getByText("待机", {exact:true}).click();
       const frameImage = f.locator('#group-2 select[aria-label="帧图片"]').first();
       assert.equal(await frameImage.inputValue(), "索托斯箱子3");
       assert.equal(await frameImage.locator("option").count(), 1, "only render the current frame until editing");
@@ -2040,6 +2043,7 @@ try {
       });
     if (id === "role_model") {
       await batch(page, f, file, true);
+      assert.match(await f.locator(".role-start-tools small").textContent(), /待机/);
       await f.getByText("＋ 添加动作", {exact:true}).click();
       await f.locator(".role-add select").selectOption("");
       await f.getByLabel("自定义动作名称").fill("挥手");
@@ -2067,6 +2071,20 @@ try {
       assert.equal(v.CreateOpts[0].Target_Role.IsUseTriggerElement, true);
       assert.deepEqual(v.ModelScale, {x:1.25,y:1,z:1});
       assert.ok(v.PointPosDatas[0].AnimKeys.includes("挥手"));
+      await roleTab("动作制作");
+      await f.locator(".role-list").getByText("挥手", {exact:true}).click();
+      await f.locator("#clipAsk").click();
+      await f.locator("#clipPick").getByText("发送到聊天", {exact:true}).click();
+      await f.locator("#clipPick").getByText(/已发送/).waitFor();
+      assert.match(await page.evaluate(() => window.sent.at(-1)), /Game\/RoleModel\/42\.txt.*「挥手」（动作键 挥手）/);
+      const spine = path.join(mod, game, table, "Spine.txt");
+      writeFileSync(spine, JSON.stringify({ Data: { value: { ...row, ModelName:"Spine", AnimType:1 } } }));
+      const skeletal = await openEditor(tool, spine);
+      const s = skeletal.frameLocator("iframe");
+      await s.locator(".role-tabs").getByText("动作制作", {exact:true}).click();
+      assert.match(await s.locator(".role-work").innerText(), /骨骼动画/);
+      assert.equal(await s.locator("#roleStartAsk, #clipAsk, .role-add").count(), 0);
+      await skeletal.close();
     }
     console.log("PASS", id, "form and save");
     if (field.includes("."))

@@ -4443,6 +4443,15 @@ function object(value         )                        {
 function defaultHead(row                          ) {
   if (Array.isArray(row?.HeadIcons)) return object(row.HeadIcons.find(head => head?.Type === 0));
 }
+function isSpineModel(model                         ) {
+  return model.AnimType === 1;
+}
+function startingClip(model                         ) {
+  const list = model.AnimationList;
+  if (!Array.isArray(list)) return;
+  const first = (key        ) => list.find(clip => clip?.Key === key && clip.SpriteDatas?.[0]);
+  return first("idle") ?? (typeof model.DefaultName === "string" ? first(model.DefaultName) : undefined);
+}
 function resourceRows(registry                                     , type        ) {
   const map = object(registry?.ResourceMap);
   const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];

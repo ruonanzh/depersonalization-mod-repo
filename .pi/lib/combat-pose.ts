@@ -8,7 +8,8 @@ import { cleanIdleAlpha, idleKeyColor } from "./idle-animation-color.ts";
 import { bottomGap, groundedFrame } from "./idle-frame.ts";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { runUnfake } from "./static-asset-unfake.ts";
-import { combatActions, combatLabels, type CombatAction } from "./movement-defaults.ts";
+import { combatActions, combatLabels, type SinglePose } from "./movement-defaults.ts";
+import { escapeHtml } from "./idle-animation-page.ts";
 import {
   animationJobName,
   checksum,
@@ -62,7 +63,7 @@ type Inputs = {
 export async function combatPose(
   workspace: string,
   mod: string,
-  type: CombatAction,
+  type: SinglePose,
   words: string,
   timing: Timing,
   inputs: Inputs,
@@ -143,12 +144,13 @@ export async function combatPose(
     }),
   );
   const page = join(mod, ".preview", name + ".modpage.html");
+  const label = timing.actionKey ? escapeHtml(timing.actionKey) : type === "pose" ? "自定义姿势" : combatLabels[type];
   const card = (label: string, bytes: Buffer) =>
     `<figure><figcaption>${label}</figcaption><img alt="${label}" src="data:image/png;base64,${bytes.toString("base64")}"></figure>`;
   const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${combatLabels[type]} · 单帧候选</title><style>body{background:#101922;color:#e6eff3;font:16px system-ui;margin:4%}
+<title>${label} · 单帧候选</title><style>body{background:#101922;color:#e6eff3;font:16px system-ui;margin:4%}
 main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px}figure{margin:0}img{display:block;width:100%;background:#475969;image-rendering:pixelated;border-bottom:2px solid #8dc7bd;margin-top:10px}</style>
-<h1>${combatLabels[type]} · 单帧候选</h1><p>${width} × ${height} px　·　${timing.durationsMs[0]} ms　·　向下平移 ${gap} px</p>
+<h1>${label} · 单帧候选</h1><p>${width} × ${height} px　·　${timing.durationsMs[0]} ms　·　向下平移 ${gap} px</p>
 <main>${card("已确认起始帧", game)}${card("Unfake 成图", reduced)}${card("贴底候选", final)}</main></html>`;
   await writeFile(page, html, { flag: "wx", signal });
   const framePath = relative("result/frame-01.png");
@@ -183,6 +185,7 @@ const common = `基于图1中的同一个角色，只改变动作姿势。
 完整保留角色及随身物件。
 背景完全透明，不要地面、阴影、文字、UI、边框或额外角色。
 只绘制一个动作瞬间。`;
-function posePrompt(type: CombatAction, words: string) {
+function posePrompt(type: SinglePose, words: string) {
+  if (type === "pose") return [words, common].join("\n\n");
   return [words, actions[combatActions.indexOf(type)], common].join("\n\n");
 }

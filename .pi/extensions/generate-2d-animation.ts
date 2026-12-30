@@ -1,4 +1,4 @@
-import { animationTypes, isCombatAction } from "../lib/movement-defaults.ts";
+import { animationMethods, isSinglePose } from "../lib/movement-defaults.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { arkDiagnosticLines, isModerationCode } from "../lib/ark-diagnostics.ts";
@@ -34,28 +34,29 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "generate_2d_animation",
     label: "Generate 2D Animation",
-    description: "Preview an animation or single-frame combat pose in the bound mod. Seedance videos and Seedream images use Ark credits.",
+    description: "Preview an animation or single pose for a standard or custom action in the bound mod. Seedance videos and Seedream images use Ark credits.",
     promptGuidelines: [
-      "Use generate_2d_animation for animation and combat pose previews. Follow 2d-animation-design.",
+      "Use generate_2d_animation for animation and pose previews. Follow 2d-animation-design.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory, absolute or relative to the workspace root." }),
-      type: Type.Union(animationTypes.map(type => Type.Literal(type)), { description: "Animation type." }),
+      type: Type.Union(animationMethods.map(type => Type.Literal(type)), { description: "Generation method. Use once for a complete action, loop for an in-place cycle, move for steady movement and pose for one still image." }),
+      actionKey: Type.Optional(Type.String({ minLength: 1, description: "Optional. Exact action key, including Chinese names. Required for once, loop and pose without a job. Otherwise defaults to type for new previews." })),
       action: Type.Union([Type.Literal("generate"), Type.Literal("check"), Type.Literal("process")], {
-        description: "Generate a preview, check a job, or process a saved video. Combat poses use generate.",
+        description: "Generate a preview, check a job, or process a saved video. Single poses use generate.",
       }),
       firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution approved starting frame PNG with a matching .gpl palette. Required for generate and for process without job." })),
       prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 12_000, description: "Optional. Motion or pose prompt. Required for generate." })),
       replacementModel: Type.Optional(Type.String({ minLength: 1, description: "Optional. Target RoleModel name for playback settings." })),
-      frameCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 256, description: "Optional. Frame count. Defaults to 18 for idle, move, or walk, 36 for run. Combat poses use 1." })),
-      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.1 for movement and idle, or the action default for combat." })),
+      frameCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 256, description: "Optional. Frame count. Defaults to 18 for videos except run (36). Single poses use 1." })),
+      frameDuration: Type.Optional(Type.Number({ minimum: 0.001, maximum: 65.535, description: "Optional. Seconds per frame. Defaults to 0.1 for videos. Single poses use the existing single frame duration or the action default." })),
       job: Type.Optional(Type.String({ minLength: 1, description: "Optional. Existing job path. Required for check. For process, replaces all generation inputs." })),
       videoPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Local MP4 path in the bound mod. Required for process without job." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await runIdleAnimationTool(ctx.cwd, ctx.sessionManager.getEntries(), params, {
         getConfig: () => loadArkConfig(pi),
-        confirm: config => isCombatAction(params.type) ? askAssetPermissionResult(ctx, config, {
+        confirm: config => isSinglePose(params.type) ? askAssetPermissionResult(ctx, config, {
           title: "Use Ark generation credits?",
           message: "Generate one static image with Seedream? This sends the prompt and any reference images to the selected Ark site and may incur a charge.",
           purposeByLanguage: {
@@ -95,7 +96,7 @@ export default function (pi: ExtensionAPI) {
       const pending = code === "ARK_VIDEO_PENDING" || code === "IDLE_JOB_BUSY";
       const prefix = pending ? "PARTIAL: Animation job is pending." : "FAIL: Animation preview unavailable.";
       const next = providerCode && isModerationCode(providerCode) ? "Explain that Ark flagged the content (" + providerCode + "). Wait for the player's direction." :
-        recovery[code] ?? (isCombatAction(params.type) ? "Check the approved frame and Ark settings. Retry paid image generation only on player request." : videoPath ?
+        recovery[code] ?? (isSinglePose(params.type) ? "Check the approved frame and Ark settings. Retry paid image generation only on player request." : videoPath ?
         "Check the reported cause and resume with action process and this job path." :
         "Check the approved first frame, job path, and local dependencies. Use action check for a submitted job.");
       return {

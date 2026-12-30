@@ -117,9 +117,12 @@ export async function inspectIdleVideo(decoder: IdleVideoDecoder, path: string, 
   return { width, height, fps, duration, frameCount: timestamps.length, timestamps };
 }
 
-export function sampleIdleFrameIndices(timestamps: readonly number[], durationsMs: readonly number[]) {
+export function sampleIdleFrameIndices(timestamps: readonly number[], durationsMs: readonly number[], includeTail = false): number[] {
   const first = timestamps[0];
   const tail = timestamps.length - 1;
+  // A one-shot reaches the final pose before its last hold starts.
+  if (includeTail && durationsMs.length > 1)
+    return sampleIdleFrameIndices(timestamps, durationsMs.slice(0, -1)).concat(tail);
   const span = timestamps[tail] - first;
   const total = durationsMs.reduce((sum, delay) => sum + delay, 0);
   let elapsed = 0;

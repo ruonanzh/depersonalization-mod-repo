@@ -38,6 +38,7 @@ import {
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
 import { defaultHead } from "../.pi/lib/role-model.ts";
+import { isSpineModel, startingClip } from "../.pi/lib/movement-defaults.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 import { skillSelectable } from "../.pi/lib/candidate-index.ts";
 import { staticArt } from "../.pi/lib/static-art.ts";
@@ -242,6 +243,7 @@ for (const [id, snapshot] of [
     "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
     String(object),
     ...(id === "room" ? [] : [String(defaultHead)]),
+    ...(id === "role_model" ? [String(isSpineModel), String(startingClip)] : []),
     String(resourceRows),
     String(itemEffectiveId),
     String(skillSelectable),

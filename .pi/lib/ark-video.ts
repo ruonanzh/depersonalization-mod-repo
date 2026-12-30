@@ -1,4 +1,5 @@
 import type { VideoAnimationType } from "./idle-animation-job.ts";
+import { usesLastFrame } from "./movement-defaults.ts";
 import type { ArkConfig } from "./ark.ts";
 import { arkDiagnostics, readArkFailure, type ArkDiagnostics } from "./ark-diagnostics.ts";
 import { MAX_DOWNLOAD_BYTES, readDownloadBody } from "./download-body.ts";
@@ -70,7 +71,7 @@ export async function submitIdleVideo(config: ArkConfig, prompt: string, png: Bu
   type: VideoAnimationType = "idle",
 ) {
   const url = "data:image/png;base64," + png.toString("base64");
-  const roles = type === "idle" ? ["first_frame", "last_frame"] : ["first_frame"];
+  const roles = usesLastFrame(type) ? ["first_frame", "last_frame"] : ["first_frame"];
   const {task, diagnostics} = await request(arkVideoEndpoint(config), config.apiKey, fetcher, signal, {
     model: config.models.video, ...idleVideoOptions(),
     content: [

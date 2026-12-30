@@ -11,15 +11,15 @@ import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
-import { animationTypes, isCombatAction } from "./movement-defaults.ts";
+import { animationMethods, isSinglePose, isSpineModel, type AnimationType } from "./movement-defaults.ts";
 import { animationJobName, boundedFile, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
-import { planNpcModel, planNpcPortrait, type NpcPortrait } from "./apply-role-model-fields";
+import { planNpcModel, planNpcPortrait, readRoleModelFile, type Model, type NpcPortrait } from "./apply-role-model-fields";
 import { readState } from "./game-paths";
 import { recordedGame } from "./native-runtime";
 import { loadTexture } from "./editor-image";
 import { fitAssetPng } from "./mod-asset-fit";
 import type { StaticAssetType } from "./static-asset-generation";
-import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent } from "./native-project";
+import { boundProjectParent, configDir, es3ConfigRelativePath, isSafeSegment, PROJECT_NAME, projectParent } from "./native-project";
 import { object } from "./room-design";
 
 // Older internal callers still pass the hash returned by preview.
@@ -267,14 +267,15 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
 }
 
 type IdleRequest = {
-  modDir: string; roleId: number; modelName: string; type: (typeof animationTypes)[number]; firstFramePath?: string; manifestPath?: string;
+  modDir: string; file?: string; roleId?: number; modelName?: string;
+  type: AnimationType; firstFramePath?: string; manifestPath?: string;
 };
 function validIdle(value: unknown): asserts value {
-  if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target NPC before retrying.");
+  if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target animation before retrying.");
 }
 
 async function idleCandidate(cwd: string, parent: string, request: IdleRequest, signal?: AbortSignal) {
-  validIdle(animationTypes.includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
+  validIdle(animationMethods.includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
   validIdle(request.type === "idle" || !!request.manifestPath);
   const read = async (file: string) => {
     const bytes = await boundedFile(parent, file, 16 * 1024 * 1024, signal);
@@ -298,22 +299,23 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   // Pre-movement jobs did not record a type and could only be idle.
   validIdle((recipe.type === undefined ? "idle" : recipe.type) === request.type &&
     (manifest.type === undefined ? "idle" : manifest.type) === request.type);
-  validIdle(timing.model === undefined || timing.model === request.modelName);
+  const actionKey = timing.actionKey;
+  validIdle(actionKey === undefined || typeof actionKey === "string" && actionKey.length);
   validIdle(typeof recipe.firstFramePath === "string");
   // Both approved and reused sources are snapshotted by the generator in the job folder.
-  if (recipe.firstFramePath === "first-frame.png") validIdle(timing.model === request.modelName);
+  if (request.file === undefined && recipe.firstFramePath === "first-frame.png") validIdle(timing.model === request.modelName);
   const gameFrame = await read(join(job, "game-frame.png"));
   const firstFrame = await read(join(job, "first-frame.png"));
   const size = pngInfo(gameFrame);
   pngInfo(firstFrame);
   validIdle(manifest.width === size.width && manifest.height === size.height);
   const files = manifest.frameFiles, durations = timing.durationsMs;
-  const combat = isCombatAction(request.type);
-  if (combat) {
+  const single = isSinglePose(request.type);
+  if (single) {
     validIdle(recipe.mode === "combat" && typeof timing.loop === "boolean");
     parseStartingPalette(await read(join(job, "palette.gpl")));
   }
-  validIdle(Array.isArray(files) && (combat ? files.length === 1 : files.length >= 2 && files.length <= 256) &&
+  validIdle(Array.isArray(files) && (single ? files.length === 1 : files.length >= 2 && files.length <= 256) &&
     Array.isArray(durations) && durations.length === files.length && durations.every(ms => Number.isFinite(ms) && ms >= 1 && ms <= 65535));
   const frames: Buffer[] = [];
   const digits = Math.max(2, String(files.length).length);
@@ -326,7 +328,7 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
     validIdle(info.width === manifest.width && info.height === manifest.height && total <= 256 * 1024 * 1024);
     frames.push(bytes);
   }
-  return { frames, durations, loop: timing.loop !== false };
+  return { frames, durations, loop: timing.loop !== false, actionKey, model: timing.model };
 }
 
 
@@ -416,17 +418,20 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
   const root = join(parent, PROJECT_NAME), lock = join(parent, ".asset-edit.lock");
   await mkdir(lock);
   try {
-    const { frames, durations, loop } = await idleCandidate(cwd, parent, request, signal);
-    const paths = await assetFiles(parent, ["Assets/" + modAssetDir(1018)], signal, npcConfig);
-    const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
+    const candidate = await idleCandidate(cwd, parent, request, signal);
+    const { frames, durations, loop } = candidate;
     const { roleId, modelName, type } = request;
-    const prefix = "NPC_" + roleId + "_" + type[0].toUpperCase() + type.slice(1) + "_" + randomUUID().slice(0,8);
+    const actionKey = candidate.actionKey ?? type;
+    const owner = request.file === undefined ? "NPC_" + roleId : "Role";
+    const prefix = owner + "_" + type[0].toUpperCase() + type.slice(1) + "_" + randomUUID().slice(0,8);
     const keys = frames.map((_, i) => prefix + "_" + String(i + 1).padStart(3,"0"));
-    const plan = await planNpcModel(parent, paths, roleId, modelName, game?.ok ? game.streamingAssets : undefined, (model, copied) => {
+    const update = (model: Model, copied: boolean) => {
+      validIdle(!isSpineModel(model.row));
+      validIdle(candidate.model === undefined || candidate.model === model.row.ModelName);
       const speed = model.row.AnimSpeed ?? 1;
       const list = model.row.AnimationList ?? [];
       validIdle(typeof speed === "number" && Number.isFinite(speed) && speed !== 0 && Array.isArray(list));
-      const matches = list.filter(row => object(row)?.Key === type);
+      const matches = list.filter(row => object(row)?.Key === actionKey);
       validIdle(matches.length <= 1);
       const sprites = keys.map((Key, index) => ({
         Sprite: null, AnimSprite: { ReferenceType: 1018, Key }, ShowCount: durations[index] * Math.abs(speed) / 100,
@@ -437,12 +442,30 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
         if (object(matches[0])?.IsUseOldMode === true) model.set(matches[0], "IsUseOldMode", "false");
         model.set(matches[0], "IsLoop", JSON.stringify(loop));
       } else {
+        // A user-selected action may have been removed while the preview was open.
+        validIdle(candidate.actionKey === undefined);
         const range = model.properties.get(model.row)?.get("AnimationList");
         const before = range && list.length ? model.source.slice(range[0], range[1] - 1) + "," : "[";
         model.set(model.row, "AnimationList", before + JSON.stringify({ Key: type, IsLoop: loop, SpriteDatas: sprites }) + "]");
       }
       return model.write(copied);
-    });
+    };
+    const textureDir = "Assets/" + modAssetDir(1018);
+    if (request.file !== undefined) {
+      const file = es3ConfigRelativePath(request.file);
+      validIdle(file && /^Game\/RoleModel\/[^/]+\.txt$/.test(file));
+      const path = configDir + "/" + file;
+      const paths = await assetFiles(parent, [textureDir, path], signal);
+      validIdle(paths.has(path));
+      const model = await readRoleModelFile(join(root, path));
+      validIdle(model);
+      await writePictures(root, 1018, keys, frames, [update(model, false)], signal);
+      return { file, modelName: String(model.row.ModelName), actionKey, frameCount: frames.length };
+    }
+    validIdle(roleId !== undefined && modelName);
+    const paths = await assetFiles(parent, [textureDir], signal, npcConfig);
+    const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
+    const plan = await planNpcModel(parent, paths, roleId, modelName, game?.ok ? game.streamingAssets : undefined, update);
     await writePictures(root, 1018, keys, frames, plan.writes, signal);
     return { roleId, modelName: plan.modelName, copied: plan.copied, frameCount: frames.length };
   } finally {

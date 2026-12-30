@@ -1,6 +1,6 @@
 ---
 name: 2d-animation-design
-description: 生成或替换《人格解体》NPC、怪物的场内待机、通用移动、行走、奔跑动画或单帧战斗动作时使用。从已确认起始帧和调色板制作可播放候选、处理已有视频，或继续查询生成任务。设计起始帧时用 animation-art-design。
+description: 为《人格解体》人物外观设计或替换动作时使用。支持中文自定义动作、单帧姿势和多帧动画。也用于处理已有视频或继续查询生成任务。设计起始帧时用 animation-art-design。
 ---
 
 # 制作场内动画
@@ -11,21 +11,35 @@ description: 生成或替换《人格解体》NPC、怪物的场内待机、通�
 
 ## 核对设计和时长
 
-从外观页的 `data-approved-starting-frame` 区域或玩家已确认的设计记录核对人物、`firstFramePath` 和 `palettePath`。每次生成都传同一张高分辨率起始帧的 `firstFramePath`。工具读取同名的 `.gpl` 调色板。沿用页面填写的帧数和每帧秒数。
+从人物外观编辑器收到请求时，先读指定文件。核对 `ModelName` 和 `AnimationList` 中的实际动作键。用玩家确认的 `firstFramePath` 和同名调色板。保留 `palettePath`。当前待机首帧可以用于提取设计。不得用它替换玩家确认过的起始帧。
 
 调整步幅、呼吸或临时动作效果时复用这套设计。更换服装、发型、体型或其他需要所有动作保持一致的外观时，先回到起始帧设计，请玩家确认新设计。保留已有动作，说明哪些可能需要重做，让玩家选择。
+
+## 选择动作
+
+`actionKey` 使用文件中的原键。中文名称保持原样。`type` 按动作表现选择。描述留空时，按动作名和角色形象设计。已有动作先看帧数和播放方式。新动作的空列表不能说明播放方式。
+
+- 查看怀表后收起，用 `once`。工具取完整动作，保留首尾帧。
+- 反复擦桌子，用 `loop`。工具用起始帧约束首尾。
+- 负伤行走，用 `move`。工具选取稳定的移动周期。
+- 保持瞄准姿势，用 `pose`。工具生成单帧。
+
+`generate_2d_animation`
+~~~json
+{"modDir":"your_mods/港口","action":"generate","type":"once","actionKey":"查看怀表","replacementModel":"HarborKeeper","firstFramePath":"<first_frame_path>","prompt":"从口袋里拿出怀表，看一眼，再把怀表收好。"}
+~~~
 
 ## 单帧战斗动作
 
 近战攻击 `attack`、远程射击 `shoot`、施法 `magic`、投掷 `throw`、徒手攻击 `brawl` 和倒地 `death` 各生成一张图。先核对当前外观和对应动作。已有多帧动作时，先说明会替换整段动作，等玩家明确同意改成单帧再生成。
 
-调用 `generate_2d_animation`，传 `modDir`、`action: "generate"`、对应的 `type` 和已确认的 `firstFramePath`。外观页和替换任务传实际外观名 `replacementModel`。`prompt` 保留玩家的动作要求。工具自动追加动作和构图提示，只将居中的起始帧发给 Seedream，再用已确认调色板和 Unfake 还原并贴底。使用默认时长时只传上述参数。
+调用 `generate_2d_animation`，传 `modDir`、`action: "generate"`、对应的 `type` 和已确认的 `firstFramePath`。已有外观的任务传实际外观名 `replacementModel`。`prompt` 保留玩家的动作要求。工具自动追加动作和构图提示，只将居中的起始帧发给 Seedream，再用已确认调色板和 Unfake 还原并贴底。使用默认时长时只传上述参数。
 
 打开 `pagePath` 对比起始帧和贴底成图，检查人物大小、朝向、姿势、道具、接地点和透明边缘。说明差异，展示候选页，按「应用候选」等待确认。生成失败时说明原因，等玩家要求重试后再付费生成。
 
 ## 待机、通用移动、行走和奔跑
 
-新建和替换都用 `frameCount` 指定帧数，用 `frameDuration` 指定每帧停留的秒数。总时长由两者相乘得到。按玩家要求选择节奏。未指定时，所有角色按下表传参。
+按玩家要求选择节奏。未指定时沿用工具默认值。
 
 | 动作 | frameCount | frameDuration | 每轮 |
 | --- | ---: | ---: | ---: |
@@ -35,12 +49,13 @@ description: 生成或替换《人格解体》NPC、怪物的场内待机、通�
 | 奔跑 run | 36 | 0.1 | 3.6 秒 |
 
 
-仅替换已有模型时传 `replacementModel`，先从 `Game/RoleModel` 核实目标的 `Data.value.ModelName`、使用者和画布。工具沿用循环方式，并根据模型播放速度换算等长的每帧停留时间。原版动作节奏可供参考。用已有 MP4 重新抽帧时，传 `videoPath`、`firstFramePath` 和新节奏参数；用 `job` 续办时沿用已保存的参数。
+制作已有外观的动作时，用 `replacementModel` 传实际外观名。工具按外观播放速度换算帧时长。用已有 MP4 重新抽帧时，传 `videoPath`、`firstFramePath` 和新节奏参数。用 `job` 继续时沿用原任务的动作键和参数。
 
 ## 提交多帧动作或处理视频
 
 用 `generate_2d_animation`，待机用 `idle`，通用移动用 `move`，行走用 `walk`，奔跑用 `run`。每次只生成一种动作。`prompt` 保留玩家指定的动作，再说明具体在动的部位和幅度。只需一套移动循环时优先用 `move`，按角色描述爬行、滑行、漂浮或迈步。需要区分走跑时分别用 `walk` 和 `run`。先核对 `MoveStates`，对应状态的 `Anim` 非空时按指定动作播放。为空时行走优先 `walk`，奔跑优先 `run`，缺少对应动作才用 `move`。已有优先动作时向玩家说明影响，保留原动作和映射。行走要求原地交替迈步，奔跑强调前倾、蹬伸和短暂腾空。通用移动、行走和奔跑从已确认起始帧立即进入稳定步态，持续到视频结束，避免停步或回到站姿。待机时，站立角色可以轻微呼吸，衣摆可随身体微动，双脚保持在原支撑点。悬浮角色维持原来的悬浮位置和画面留白。角色全程必须面向画面右侧，保持首帧的比例、取景和背景。首帧朝左时，先请玩家确认重做朝右的首帧。待机首尾姿势对齐，便于循环。
 
+`generate_2d_animation`
 ~~~json
 {
   "modDir": "your_mods/<目录名>",
@@ -67,4 +82,15 @@ description: 生成或替换《人格解体》NPC、怪物的场内待机、通�
 
 ## 应用候选
 
-展示候选后等玩家确认。确认应用时，核对外观页的 `data-role-id` 和当前外观，调用 `apply_2d_animation`，传 `modDir`、数字 `roleId`、原 `modelName`、生成时的 `type` 和本次返回的 `manifestPath`。仅当玩家明确要求将静态首帧作为单帧待机写入时，用 `firstFramePath` 代替 `manifestPath`。共用外观会自动分离。写入后回读工程，按 [角色外观页](../role-model-design/SKILL.md) 更新当前外观页，核对首帧和动画，保留玩家提示词。取消时保留原外观。
+付费确认只授权生成。展示候选后，等玩家确认应用。取消时保留原外观。确认后重读目标文件，核对外观名和动作键。目标变更时先核实。替换会改变原有帧时长或丢失子图片时，先说明影响。
+
+从人物外观编辑器发起时，用文件路径应用。共用外观的改动会影响所有使用者。无需查找 NPC。沿用生成时的 `type` 和该候选的 `manifestPath`。
+
+`apply_2d_animation`
+~~~json
+{"modDir":"your_mods/港口","file":"Game/RoleModel/Keeper.txt","type":"once","manifestPath":"<manifest_path>"}
+~~~
+
+玩家只改一个 NPC 时，改用该人物的 `roleId` 和原 `modelName`，不传 `file`。工具会分离共用外观。仅当玩家要求单帧待机时，才用 `firstFramePath` 代替 `manifestPath`。
+
+写入后回读动作和定位点。按 [角色外观](../role-model-design/SKILL.md) 检查文件。按 [mod-creator](../mod-creator/SKILL.md) 交付，提供外观文件和动画预览链接。

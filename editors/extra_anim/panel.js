@@ -428,12 +428,13 @@ const clipRules = {
     $("#clip")?.remove();
     if (!profile) return;
     if (role) {
-      roleStudio.prepare(profile, v, (i, refresh = true) => {
+      const sprites = roleStudio.prepare(profile, v, (i, refresh = true) => {
         action = i;
         defaults = false;
         pos = 0;
         if (refresh) build();
       });
+      if (!sprites) return;
       startFrame(v);
     }
     if (!Array.isArray(clips) || !clips.length) return;

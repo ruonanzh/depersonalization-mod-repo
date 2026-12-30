@@ -89,7 +89,7 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   const palette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
   let tailFrame = source.frameCount - 1;
   let sampledFrames: number[];
-  if (options.type && options.type !== "idle") {
+  if (options.type === "move" || options.type === "walk" || options.type === "run") {
     // One bounded preview decode before processing the selected full-resolution frames.
     const candidates = [...new Set(sampleIdleFrameIndices(timestamps, Array(Math.min(96, tailFrame)).fill(1)))];
     if (candidates.length < 8) {
@@ -106,7 +106,7 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
       sampledFrames = sampleMovementCycle(timestamps, frameDurationsMs, candidates[start], tailFrame);
     }
   } else {
-    sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs);
+    sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs, options.type === "once");
   }
   const used = [...new Set([...sampledFrames, tailFrame])].sort((a, b) => a - b);
   const reduced = new Map<number, Frame>();

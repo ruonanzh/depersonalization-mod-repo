@@ -63,14 +63,14 @@ async function fixture(t) {
     },
     pollMs: 1,
   };
-  async function renderFixture(options, expectedVideo = mp4) {
+  async function renderFixture(options, expectedVideo = mp4, expectedDelays = timing.durationsMs) {
       events.push("render");
       assert.deepEqual(options.gamePreview, game);
-      assert.deepEqual(options.frameDurationsMs, timing.durationsMs);
+      assert.deepEqual(options.frameDurationsMs, expectedDelays);
       assert.deepEqual(await readFile(options.videoPath), expectedVideo);
       const apngPath = join(options.outputDir, "idle.apng");
       await writeFile(apngPath, "fake APNG");
-      const framePaths = await Promise.all(timing.durationsMs.map(async (_, i) => {
+      const framePaths = await Promise.all(expectedDelays.map(async (_, i) => {
         const file = join(options.outputDir, `frame-0${i + 1}.png`);
         await writeFile(file, `fake frame ${i}`);
         return file;
@@ -81,6 +81,72 @@ async function fixture(t) {
     call: (params, overrides = {}, signal) => runIdleAnimationTool(sessionCwd, entries, params, { ...services, ...overrides }, signal),
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
+
+test("custom requests keep the player prompt, never default to running and constrain only loops at both ends", async t => {
+  const f = await fixture(t);
+  for (const [type, actionKey] of [["once","查看怀表"], ["loop","擦桌子"]]) {
+    let body;
+    const prompt = "向右，" + actionKey + "。";
+    const result = await f.call({ ...f.generate, type, actionKey, prompt }, { readTiming: undefined,
+      async fetch(_, options) {
+        body = JSON.parse(options.body);
+        return Response.json({ error: { code: "InvalidParameter" } }, { status: 400 });
+      }
+    });
+    assert.equal(result.code, "ARK_VIDEO_SUBMIT_REJECTED");
+    const request = JSON.parse(await readFile(join(f.cwd, result.job, "request.json")));
+    const roles = body.content.slice(1).map(image => image.role);
+    assert.deepEqual(roles, type === "once" ? ["first_frame"] : ["first_frame","last_frame"]);
+    assert.equal(!!request.lastFrame, type === "loop");
+    assert.ok(body.content[0].text.startsWith(prompt));
+    assert.doesNotMatch(body.content[0].text, /run in place|idle cycle|gait/i);
+    assert.match(body.content[0].text, type === "once" ? /final pose/ : /starting pose/);
+  }
+});
+
+test("saved videos use the exact action key in the preview, manifest and resumed job", async t => {
+  const f = await fixture(t);
+  const jobs = new Set();
+  for (const [type, actionKey] of [["once","查看怀表"],["once","挥手告别"],["loop","擦桌子"],["move","负伤移动"]]) {
+    const result = await f.call({ ...f.local, type, actionKey, frameCount: 3, frameDuration: 0.2 }, {
+      readTiming: undefined,
+      renderFrames(options) {
+        assert.equal(options.type, type);
+        assert.equal(options.loop, type !== "once");
+        return f.renderFixture(options, mp4, [200, 200, 200]);
+      },
+    });
+    assert.equal(result.ok, true, result.code);
+    const manifest = JSON.parse(await readFile(join(f.cwd, result.manifestPath)));
+    assert.equal(manifest.timing.actionKey, actionKey);
+    assert.equal(manifest.timing.loop, type !== "once");
+    assert.ok((await readFile(join(f.cwd, result.pagePath), "utf8")).includes(actionKey));
+    assert.equal((await f.call({modDir, type, action:"check", job: result.job})).timing.actionKey, actionKey);
+    jobs.add(result.job);
+  }
+  assert.equal(jobs.size, 4);
+  assert.ok(!f.events.includes("confirm"));
+});
+
+test("a Spine target never submits a sprite job even with an approved starting frame", async t => {
+  const f = await fixture(t);
+  const dir = join(f.mod, "Project_Depersonal/Assets/Resources/Config/Game/RoleModel");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir,"Spine.txt"), JSON.stringify({Data:{__type:"RoleModelData,Assembly-CSharp",
+    value:{ModelName:"Spine",AnimType:1,SpineAnimationList:[]}}}));
+  const result = await f.call({...f.generate, type:"once", actionKey:"挥手", replacementModel:"Spine"},
+    {readTiming:undefined,confirm:async() => "cancelled"});
+  assert.equal(result.ok, false);
+  assert.deepEqual(f.events, []);
+});
+
+test("generation methods are never used as custom action names", async t => {
+  const f = await fixture(t);
+  for (const type of ["once", "loop", "pose"]) {
+    await assert.rejects(f.call({ ...f.generate, type }, { confirm: async () => "cancelled" }), /INVALID_IDLE_REQUEST/);
+  }
+  assert.deepEqual(f.events, []);
+});
 
 test("movement requests constrain the starting frame, a continuous gait, and no idle prompt", async t => {
   const f = await fixture(t);
@@ -444,11 +510,14 @@ test("combat sends only centered transparent input and grounds a single quantize
   const game = writeRgbaPng({width:4,height:4,rgba:Buffer.alloc(64,255)});
   await writeFile(file,first);
   await writeFile(join(f.preview,"asset-generated.png"),game);
-  for (const type of ["attack","shoot","magic","throw","brawl","death"]) {
-    const result = await f.call({...f.generate,type,frameCount:1}, {
+  for (const type of ["attack","shoot","magic","throw","brawl","death","pose"]) {
+    const actionKey = type === "pose" ? "举手示意" : undefined;
+    let prompt;
+    const result = await f.call({...f.generate,type,actionKey,frameCount:1}, {
       async readInput(...args) { return {...await f.services.readInput(...args),sha256:sha256(first),gameSha256:sha256(game),gameWidth:4,gameHeight:4,scale:2}; },
-      async readTiming(){ return {durationsMs:[300],showCounts:[3],loop:false,animSpeed:1}; },
+      readTiming: undefined,
       async generateImage(route,input){
+        prompt = input.prompt;
         assert.equal(input.references.length,1);
         const b=readRgbaPng(input.references[0]).rgba;
         assert.deepEqual([...b].filter(x=>x>0),[17,34,51,255]);
@@ -465,6 +534,11 @@ test("combat sends only centered transparent input and grounds a single quantize
     });
     assert.equal(result.ok,true,result.code);
     assert.equal(result.framePaths.length,1);
+    if (type === "pose") {
+      assert.equal(result.timing.actionKey, actionKey);
+      assert.ok(prompt.startsWith(f.generate.prompt + "\n\n基于图1"));
+      assert.ok((await readFile(join(f.cwd, result.pagePath), "utf8")).includes(actionKey));
+    }
     const out=readRgbaPng(await readFile(join(f.cwd,result.framePaths[0])));
     assert.equal(out.rgba.readUInt32BE(52),0x0c2238ff);
     assert.match(await readFile(join(f.cwd,result.pagePath),"utf8"),/data:image/);

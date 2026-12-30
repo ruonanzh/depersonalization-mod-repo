@@ -615,6 +615,44 @@ test("existing model starting frame is free and includes a companion palette", a
   await assert.rejects(generateStaticAsset(root, entries, {...options,playerReference:"player.png"},{}),/ASSET_PROMPT_INVALID/);
 });
 
+test("starting frame prefers idle, falls back to the configured action and skips Spine", async t => {
+  const { root, project } = await fixture(t);
+  const { currentIdleInput } = await import("../.pi/lib/current-idle-input.ts");
+  const mod = join(root, modDir);
+  const assets = join(root, "StreamingAssets");
+  const config = join(project, "Assets/Resources/Config");
+  const dlc = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  const action = (Key, sprite) => ({ Key, SpriteDatas: sprite ? [{ AnimSprite: { Key: sprite, ReferenceType: 1018 } }] : [] });
+  async function model(path, ModelName, DefaultName, AnimationList, AnimType = 0) {
+    await mkdir(join(path, "Game/RoleModel"), { recursive: true });
+    await writeFile(join(path, "Game/RoleModel", ModelName + ".txt"), JSON.stringify({ Data: {
+      __type: "RoleModelData,Assembly-CSharp", value: { ModelName, DefaultName, AnimationList, AnimType },
+    } }));
+  }
+  for (const path of [config, dlc]) {
+    await mkdir(path, { recursive: true });
+    const key = path === dlc ? "asleep" : "standing";
+    await writeFile(join(path, "InternalConfigure.txt"), JSON.stringify({ ResourceReferenceConfigure: { value: {
+      ResourceMap: { 1018: [{ Key: key, Path: "Resources/pose", Ext: ".png" }] },
+    } } }));
+    await writeFile(join(path, "../pose.png"), png(32, 48, path === dlc ? 83 : 42));
+  }
+  const move = action("move", "unused");
+  await model(config, "Local", "move", [move, action("idle", "standing")]);
+  await model(config, "Custom", "招手", [move, action("招手", "standing")]);
+  await model(assets, "Model_NPC_009_SP01", "sp_idle", [move, action("sp_idle", "standing")]);
+  await model(dlc, "Dlc", "sleep", [action("idle"), action("sleep", "asleep")]);
+  await model(config, "Unknown", "unknown", [action("move", "standing")]);
+  await model(config, "Spine", "sleep", [action("sleep", "standing")], 1);
+  for (const [name, color, game] of [["Local", 42], ["Custom", 42], ["Model_NPC_009_SP01", 42, assets], ["Dlc", 83, assets]]) {
+    const frame = await currentIdleInput(mod, game, name);
+    assert.equal(readRgbaPng(frame.game).rgba[0], color, name);
+  }
+  for (const name of ["Unknown", "Spine"]) {
+    await assert.rejects(currentIdleInput(mod, undefined, name), /IDLE_INPUT_INVALID/);
+  }
+});
+
 test("maps and room objects require an explicit canvas before reading images", async t => {
   const {root} = await fixture(t);
   for (const type of ["map","room-object"]) {

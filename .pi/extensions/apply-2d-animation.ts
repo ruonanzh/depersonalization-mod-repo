@@ -1,28 +1,29 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { applyIdle } from "../lib/manage-mod-assets";
-import { animationTypes } from "../lib/movement-defaults";
+import { animationMethods } from "../lib/movement-defaults";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "apply_2d_animation",
-    label: "Apply NPC animation",
-    description: "Apply an approved animation, single-frame combat action, or single idle frame to one NPC in the bound project.",
+    label: "Apply 2D animation",
+    description: "Apply an approved animation or pose to a RoleModel file or one NPC. The manifest supplies the action key. Changes to a shared file affect all its users.",
     promptGuidelines: [
       "Use apply_2d_animation only after the player confirms the change.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory containing Project_Depersonal." }),
-      roleId: Type.Integer({ minimum: 0, description: "Target NPC character ID." }),
-      modelName: Type.String({ minLength: 1, description: "Current RoleModel name of the target NPC." }),
-      type: Type.Union(animationTypes.map(type => Type.Literal(type)), { description: "Animation type." }),
+      file: Type.Optional(Type.String({ minLength: 1, description: "Optional. RoleModel file relative to Config. Takes priority over roleId and modelName." })),
+      roleId: Type.Optional(Type.Integer({ minimum: 0, description: "Optional. Target NPC character ID. Required without file." })),
+      modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. Current RoleModel name of the target NPC. Required without file." })),
+      type: Type.Union(animationMethods.map(type => Type.Literal(type)), { description: "Generation method used for the approved candidate. Use idle for a single idle frame." }),
       manifestPath: Type.Optional(Type.String({ minLength: 1, description: "Optional. Animation manifest path. Required for all actions except idle. Exactly one of manifestPath and firstFramePath is required." })),
       firstFramePath: Type.Optional(Type.String({ minLength: 1, description: "Optional. High-resolution PNG path for a single-frame idle. Exactly one of manifestPath and firstFramePath is required." })),
     }),
     async execute(_id, params, signal, _update, ctx) {
       const result = await applyIdle(ctx.cwd, ctx.sessionManager.getEntries(), params, signal);
       return {
-        content: [{ type: "text", text: "PASS: NPC animation applied.\n" + JSON.stringify(result) }],
+        content: [{ type: "text", text: (params.file ? "PASS: Animation applied.\n" : "PASS: NPC animation applied.\n") + JSON.stringify(result) }],
         details: result,
       };
     },

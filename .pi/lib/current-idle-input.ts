@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { runAssetWorker } from "./asset-worker.ts";
 import { resolveEditorTexture } from "./editor-assets.ts";
 import { currentIdle } from "./idle-animation-input.ts";
+import { startingClip } from "./movement-defaults.ts";
 import { boundedFile, checksum, IdleAnimationError } from "./idle-animation-job.ts";
 import { isInvestigator, padIdleFrame, prepareIdleFrames } from "./idle-frame.ts";
 import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
@@ -15,8 +16,8 @@ export async function currentIdleInput(
   name: string,
   signal?: AbortSignal,
 ) {
-  const { anim, root } = await currentIdle(mod, assets, name);
-  const sprite = Array.isArray(anim.SpriteDatas) ? object(anim.SpriteDatas[0]) : undefined;
+  const { root, model } = await currentIdle(mod, assets, name);
+  const sprite = object(startingClip(model)?.SpriteDatas[0]);
   if (!sprite) throw new IdleAnimationError("IDLE_INPUT_INVALID");
   const texture = object(sprite.AnimSprite);
   const project = join(mod, PROJECT_NAME);

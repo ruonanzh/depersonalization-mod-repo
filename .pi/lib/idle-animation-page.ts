@@ -2,6 +2,7 @@ import type { VideoAnimationType } from "./idle-animation-job.ts";
 
 type IdleAnimationPreview = {
   type?: VideoAnimationType;
+  actionKey?: string;
   apng: Buffer;
   width: number;
   height: number;
@@ -10,12 +11,12 @@ type IdleAnimationPreview = {
   loop: boolean;
 };
 
-function escapeHtml(text: string) {
+export function escapeHtml(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-export function idleAnimationPage({ type = "idle", apng, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
-  const label = { idle: "待机", move: "通用移动", walk: "行走", run: "奔跑" }[type];
+export function idleAnimationPage({ type = "idle", actionKey, apng, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
+  const label = { idle: "待机", move: "通用移动", walk: "行走", run: "奔跑", once: "单次", loop: "原地循环" }[type];
   const seconds = (frameDurationsMs.reduce((total, delay) => total + delay, 0) / 1000).toLocaleString("zh-CN", {
     maximumFractionDigits: 3,
     useGrouping: false,
@@ -40,7 +41,7 @@ body:has(> .dp-idle-animation) {margin:0;background:#151422}
 </head>
 <body>
 <main class="dp-idle-animation">
-<h1>${label}动画预览</h1>
+<h1>${actionKey ? escapeHtml(actionKey) + " · " : ""}${label}动画预览</h1>
 <p>${target} · 尚未应用到模组</p>
 <figure>
 <div class="dp-idle-animation-stage"><img alt="${label}动画" width="${width}" height="${height}" style="--preview-width:${width * 3}px" src="data:image/png;base64,${apng.toString("base64")}"></div>

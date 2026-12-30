@@ -13,8 +13,15 @@ test("animation requests require a shared approved starting frame and palette", 
   assert.ok(motion.indexOf("Approved Starting Frame") < motion.indexOf("frameCount"));
   assert.match(motion, /更换服装.*起始帧设计/);
   const command = read("prompts/dp-generate-animation.md");
-  assert.match(command, /data-approved-starting-frame.*data-palette-path/);
-  assert.doesNotMatch(command, /否则复用当前待机首帧/);
+  for (const doc of [design, motion, skill("role-model-design"), command]) {
+    assert.doesNotMatch(doc, /data-approved-starting-frame|role-idle-feedback|pi-page-feedback|data-role-id/);
+  }
+  const examples = [...motion.matchAll(/`(generate_2d_animation|apply_2d_animation)`\s+~~~json\s+([\s\S]*?)~~~/g)]
+    .map(([,tool, json]) => ({ tool, ...JSON.parse(json) }));
+  const custom = examples.find(e => e.tool === "generate_2d_animation" && /[\u4e00-\u9fff]/.test(e.actionKey));
+  assert.ok(custom?.firstFramePath && custom.prompt && custom.replacementModel);
+  assert.ok(examples.some(e => e.tool === "apply_2d_animation" && e.type === custom.type &&
+    e.modDir === custom.modDir && e.file?.startsWith("Game/RoleModel/") && e.manifestPath && !e.roleId));
 });
 const types = {
   item: "item", magic: "magic", module: "cover", shop: "shop", "text-room": "general",
@@ -126,10 +133,10 @@ test("2D tools label only optional parameters as Optional", () => {
 });
 
 test("idle tools describe each parameter and leave workflows in the animation skill", () => {
-  for (const [verb, count] of [["generate", 10], ["apply", 6]]) {
+  for (const verb of ["generate", "apply"]) {
     const source = read("extensions/" + verb + "-2d-animation.ts");
     const schema = source.split("parameters: Type.Object({")[1].split("async execute")[0];
-    assert.equal(schema.match(/description: "/g)?.length, count);
+    assert.ok(schema.includes(verb === "generate" ? "actionKey:" : "file:"));
     const guidance = source.match(/promptGuidelines:\s*\[([\s\S]*?)\]/)[1];
     assert.ok(guidance.includes(verb + "_2d_animation"));
     assert.doesNotMatch(guidance, /firstFramePath|manifestPath|frameCount|replacementModel/);

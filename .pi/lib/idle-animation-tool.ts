@@ -1,4 +1,4 @@
-import { isCombatAction, videoActions } from "./movement-defaults.ts";
+import { animationMethods, isSinglePose, usesLastFrame } from "./movement-defaults.ts";
 import { combatPose } from "./combat-pose.ts";
 import { AssetGenerationError } from "./asset-generation-error.ts";
 import type { VideoAnimationType } from "./idle-animation-job.ts";
@@ -31,6 +31,7 @@ const activeJobs = new Set<string>();
 export type IdleAnimationParams = {
   action: "generate" | "check" | "process";
   type: AnimationType;
+  actionKey?: string;
   modDir: string;
   firstFramePath?: string;
   videoPath?: string;
@@ -80,17 +81,19 @@ type Job = { cwd: string; mod: string; path: string; trace: Trace };
 function validateParams(params: IdleAnimationParams) {
   if ("duration" in params) throw new Error("INVALID_IDLE_REQUEST: Use frameDuration in seconds per frame.");
   const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration } = params;
-  if (isCombatAction(type)) {
+  if (!job && (type === "once" || type === "loop" || type === "pose") && !params.actionKey?.trim())
+    throw new Error("INVALID_IDLE_REQUEST: Supply the exact actionKey for once, loop or pose.");
+  if (isSinglePose(type)) {
     if (action !== "generate" || !firstFramePath || !prompt?.trim() || prompt.length > 12_000 ||
         job !== undefined || videoPath !== undefined || (frameCount !== undefined && frameCount !== 1))
-      throw new Error("INVALID_IDLE_REQUEST: Combat poses require generate, firstFramePath, a prompt and one frame.");
+      throw new Error("INVALID_IDLE_REQUEST: Single poses require generate, firstFramePath, a prompt and one frame.");
     return;
   }
-  if (!videoActions.includes(type) || !["generate", "check", "process"].includes(action)) {
-    throw new Error("INVALID_IDLE_REQUEST: Select idle, move, walk, or run and an action of generate, check, or process.");
+  if (!animationMethods.includes(type) || !["generate", "check", "process"].includes(action)) {
+    throw new Error("INVALID_IDLE_REQUEST: Select a video type and an action of generate, check, or process.");
   }
   if (job !== undefined || action === "check") {
-    if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration].some(v => v !== undefined)) {
+    if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, params.actionKey, frameCount, frameDuration].some(v => v !== undefined)) {
       throw new Error("INVALID_IDLE_REQUEST: Use the returned job with check or process without generation inputs.");
     }
   } else if (!firstFramePath || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
@@ -120,8 +123,11 @@ async function approvedInput(workspace: string, mod: string, firstPath: string, 
 
 function videoPrompt(prompt: string, chromaKey: string, type: AnimationType) {
   if (type !== "idle") {
-    return `${prompt}\n\nStart from the supplied first frame. ${type === "move" ? "Move" : type === "walk" ? "Walk" : "Run"} in place immediately and maintain a steady pace through the end. ` +
-      (type === "move" ? "Repeat the described motion continuously without changing position or returning to idle. " : `Repeat the gait without pausing or returning to a standing pose. `) +
+    const motion = type === "once" ? "Start from the supplied first frame. Perform the requested action once over four seconds. Show the complete motion and hold the final pose briefly. Do not repeat the action. "
+      : type === "loop" ? "Start from the supplied first frame. Complete one cycle of the requested motion in place over four seconds and return to the exact starting pose. "
+      : `Start from the supplied first frame. ${type === "move" ? "Move" : type === "walk" ? "Walk" : "Run"} in place immediately and maintain a steady pace through the end. ` +
+        (type === "move" ? "Repeat the described motion continuously without changing position or returning to idle. " : "Repeat the gait without pausing or returning to a standing pose. ");
+    return `${prompt}\n\n${motion}` +
       `Face screen right throughout. Keep the camera, framing, character proportions, pixel scale, and costume fixed. ` +
       `Keep the entire background flat and uniformly ${chromaKey}. Preserve empty margins and sharp pixel edges. No scenery, shadows, effects, text, or additional objects.`;
   }
@@ -221,7 +227,8 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
   const stage = await mkdtemp(join(job.path, ".result-"));
   try {
     const result = await (services.renderFrames ?? renderIdleAnimationFrames)({
-      ...tools, type: recipe.stableCycle ? recipe.type : undefined, videoPath: join(job.path, "source.mp4"), outputDir: stage,
+      ...tools, type: recipe.stableCycle || recipe.type === "once" || recipe.type === "loop" ? recipe.type : undefined,
+      videoPath: join(job.path, "source.mp4"), outputDir: stage,
       frameDurationsMs: recipe.timing.durationsMs, loop: recipe.timing.loop,
       gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight, scale: recipe.scale, chromaKey: recipe.chromaKey,
       palette: recipe.paletteSha256
@@ -234,7 +241,7 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
     const { width, height, source, qa, sampledFrames, tailFrame } = result;
     const page = (services.page ?? idleAnimationPage)({
       type: recipe.type, apng, width, height, frameDurationsMs: recipe.timing.durationsMs,
-      replacementModel: recipe.timing.model, loop: recipe.timing.loop,
+      actionKey: recipe.timing.actionKey, replacementModel: recipe.timing.model, loop: recipe.timing.loop,
     });
     if (page.length > maxPreviewBytes) throw new IdleAnimationError("IDLE_FILE_TOO_LARGE");
     await writeFile(join(stage, "preview.html"), page, { signal });
@@ -260,8 +267,7 @@ async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: A
   if (!await publishJobFile(job.mod, claim, jsonBytes({
     version: 1, endpoint: arkVideoEndpoint(config), region: config.region, billing: config.billing,
     model: config.models.video, ...idleVideoOptions(), prompt: recipe.prompt,
-    ...(recipe.type && recipe.type !== "idle" ? { firstFrame: "first-frame.png" } :
-      { firstFrame: "first-frame.png", lastFrame: "first-frame.png" }),
+    firstFrame: "first-frame.png", ...(usesLastFrame(recipe.type) ? { lastFrame: "first-frame.png" } : {}),
     sha256: checksum(png),
   }))) return;
 
@@ -333,7 +339,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
         resolveIdlePath(workspace, mod, params.firstFramePath!, cwd), services, signal);
       const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
         params.replacementModel ? services.getStreamingAssets() : undefined, params);
-      if (isCombatAction(params.type)) {
+      if (isSinglePose(params.type)) {
         const command = await (services.findUnfake ?? findUnfake)();
         const config = await services.getConfig();
         const consent = await services.confirm(config);
@@ -342,7 +348,8 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
           command, config, trace, services.generateImage, services.unfake, signal);
       }
       validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
-      const input = { ...info, version: 1, type: params.type, timing, ...(params.type === "idle" ? {} : { stableCycle: true as const }) } as const;
+      const movement = params.type === "move" || params.type === "walk" || params.type === "run";
+      const input = { ...info, version: 1, type: params.type, timing, ...(movement ? { stableCycle: true as const } : {}) } as const;
       let recipe: Recipe;
       let raw: Buffer | undefined;
       if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey, params.type) };

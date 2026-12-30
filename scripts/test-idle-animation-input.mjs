@@ -30,6 +30,15 @@ test("new and replacement idles use uniform seconds per frame and preserve model
       }),
     );
   const defaultTiming = await readIdleAnimationTiming(root, root, {});
+  await save("keeper", { Key:"查看怀表", IsLoop:true, SpriteDatas:[] }, 2);
+  const once = await readIdleAnimationTiming(root, root, { type:"once", replacementModel:"keeper", actionKey:"查看怀表" });
+  assert.equal(once.loop, false);
+  assert.equal(once.actionKey, "查看怀表");
+  assert.equal(once.showCounts[0], 2);
+  await save("keeper", { Key:"瞄准", IsLoop:true, SpriteDatas:[{ShowCount:7}] }, 2);
+  const pose = await readIdleAnimationTiming(root, root, {type:"pose", replacementModel:"keeper", actionKey:"瞄准"});
+  assert.deepEqual(pose.durationsMs, [350]);
+  assert.equal(pose.loop, true);
   for (const [type, ms] of Object.entries({ attack:300, shoot:800, magic:1000, throw:300, brawl:300, death:100 })) {
     const fresh = await readIdleAnimationTiming(root, root, { type });
     assert.deepEqual(fresh.durationsMs, [ms]);

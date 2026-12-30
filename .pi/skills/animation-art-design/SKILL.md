@@ -9,7 +9,14 @@ description: 为 NPC、动物或怪物设计场内像素起始帧，或从已有
 
 ## 选择来源
 
-每个角色的各个动作共用一张已确认起始帧（Approved Starting Frame）和一份已确认调色板（Approved Palette）。新设计或改变外观时按下文绘制。玩家要沿用现有工程形象时，核对当前外观，调用 `generate_2d_asset`，只传 `modDir`、`type: "idleFrame"` 和该外观的 `modelName`，从待机首帧提取后直接进入「核对和确认」。
+每个角色的各个动作共用一张已确认起始帧（Approved Starting Frame）和一份已确认调色板（Approved Palette）。先读玩家保存的外观文件。沿用同一设计时，复用玩家确认过的 `firstFramePath` 和同名调色板。不得按文件时间猜测确认结果。
+
+玩家沿用现有形象且没有确认记录时，按外观名提取起始帧。工具优先取待机首帧。待机没有帧时，工具取默认动作的首帧。向玩家说明实际来源，按「核对和确认」展示结果。没有合适的帧时，请玩家选择已有图片或按下文设计起始帧。
+
+`generate_2d_asset`
+~~~json
+{"modDir":"your_mods/港口","type":"idleFrame","modelName":"HarborKeeper"}
+~~~
 
 ## 选择参考外观
 
@@ -69,6 +76,7 @@ description: 为 NPC、动物或怪物设计场内像素起始帧，或从已有
 
 调用 `generate_2d_asset` 时使用 `type: "idleFrame"`。下例中 `<mod_directory_name>` 填会话绑定的模组目录名，`<modelName>` 填选定的原版外观键，`<prompt>` 填组装好的提示词。
 
+`generate_2d_asset`
 ~~~json
 {
   "modDir": "your_mods/<mod_directory_name>",
@@ -88,7 +96,13 @@ description: 为 NPC、动物或怪物设计场内像素起始帧，或从已有
 
 给玩家一个「查看起始帧设计」链接，目标使用完整的 `pagePath`。说明参考来源，请玩家一起确认起始帧和调色板。确认前停在这一步，保留工程原动画。
 
-## 外观页首帧
+## 从人物外观编辑器制作
 
-从外观页生成时，核对 `data-role-id` 和 `data-role-code`。按玩家想要的形象选参考。旧首帧尺寸不作为 `size` 的默认值。只用首帧页预览，跳过 `manage_mod_assets`。
-确认前重读页面，目标、人物或反馈不符时停止。按 [角色外观页](../role-model-design/SKILL.md#动画制作) 保存已确认起始帧和调色板。只确认设计时保留工程原动画。玩家要求继续制作动作时，按 [场内动画](../2d-animation-design/SKILL.md) 复用这套设计。仅在玩家明确要把静态图作为单帧待机时调用 `apply_2d_animation`，传当前人物、外观和 `firstFramePath`，写入后刷新外观页。拒绝时只清除仍匹配的本次反馈。
+核对玩家指定的外观文件和外观名。玩家确认设计后，保留本次的 `firstFramePath`、`palettePath` 和 `pagePath`。只确认设计时，保留工程中的动画。玩家要求继续制作动作时，按 [场内动画](../2d-animation-design/SKILL.md) 复用这套设计。
+
+玩家明确要求将静态图写成单帧待机时，才用 `apply_2d_animation`。写入前重新核对外观和影响范围。玩家取消时保留原文件。
+
+`apply_2d_animation`
+~~~json
+{"modDir":"your_mods/港口","file":"Game/RoleModel/Keeper.txt","type":"idle","firstFramePath":"<first_frame_path>"}
+~~~

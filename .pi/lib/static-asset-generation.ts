@@ -114,7 +114,7 @@ async function deliverFrame(
   generated: { raw: Picture; reduced: Picture; expand: boolean; references: Buffer[] } | undefined, signal?: AbortSignal,
 ) {
   const frame = readRgbaPng(game.bytes);
-  if (!frame) throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a modelName with a readable idle frame for extraction.");
+  if (!frame) throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a sprite model with a readable first frame in idle or its default action.");
   const hires = { file: join(dir, "asset-video-" + id + ".png"), bytes: high };
   const command = await findUnfake();
   const colors = await idleVisiblePalette(command, frame, signal).catch(() => {
@@ -153,7 +153,7 @@ export async function generateStaticAsset(
       [request.size, request.background, request.floating, request.grounded, request.playerReference, request.gameReference].every(v => v === undefined)) {
     const { game, first, info } = await services.extractIdle(parent, request.modelName, signal).catch(() => {
       signal?.throwIfAborted();
-      throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a modelName with a readable idle frame for extraction.");
+      throw new AssetGenerationError("IDLE_INPUT_INVALID", "Use a sprite model with a readable first frame in idle or its default action.");
     });
     const id = randomUUID();
     const picture = { file: join(dir, "asset-expanded-" + id + ".png"), bytes: game };

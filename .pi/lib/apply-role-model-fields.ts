@@ -62,6 +62,13 @@ function* modelRoots(root: string, copyAssets?: CopyAssets) {
   if (game) yield* shippedConfigs(game);
 }
 
+export async function readRoleModelFile(file: string, local = true) {
+  const data = await document(file);
+  if (!data) return;
+  const row = roleModelData(data.doc.Data);
+  if (row) return { ...data, row, local };
+}
+
 async function lookupModel(root: string, paths: Set<string>, matches: (name: string) => boolean, copyAssets?: CopyAssets) {
   const folder = configDir + "/Game/RoleModel/";
   const projectFiles = [...paths].filter(path => path.startsWith(folder) && /^[^/]+\.txt$/.test(path.slice(folder.length)));
@@ -70,12 +77,10 @@ async function lookupModel(root: string, paths: Set<string>, matches: (name: str
     const files = local ? projectFiles.map(file => join(root, file)) : tableFiles(join(config, "Game/RoleModel"));
     let found;
     for (const file of files) {
-      const data = await document(file);
-      if (!data) continue;
-      const row = roleModelData(data.doc.Data);
-      if (!row || !matches(String(row.ModelName))) continue;
+      const model = await readRoleModelFile(file, local);
+      if (!model || !matches(String(model.row.ModelName))) continue;
       if (found) throw new Error("NPC_FIELD_CONFLICT");
-      found = { ...data, row, local };
+      found = model;
     }
     if (found) return found;
   }
@@ -87,7 +92,7 @@ async function findModel(...args: Parameters<typeof lookupModel>) {
   throw new Error("NPC_RESOURCE_NOT_FOUND");
 }
 
-type Model = Awaited<ReturnType<typeof findModel>>;
+export type Model = Awaited<ReturnType<typeof findModel>>;
 function updateDefault(model: Model, key: string, dataOnly = false) {
   const head = defaultHead(model.row);
   const ref = object(head?.IconResference);

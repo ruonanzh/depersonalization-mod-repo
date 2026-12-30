@@ -18,7 +18,8 @@ test("idle candidate inlines the supplied playback without page scripts or relat
 });
 
 test("idle candidate escapes its target and labels non-looping playback", () => {
-  const page = idleAnimationPage({ ...preview, loop: false, replacementModel: "<角色 & Model>" }).toString("utf8");
+  const page = idleAnimationPage({ ...preview, type: "once", actionKey: "举手<示意>", loop: false, replacementModel: "<角色 & Model>" }).toString("utf8");
+  assert.match(page, /举手&lt;示意&gt;/);
   assert.match(page, /替换候选 · <code>&lt;角色 &amp; Model&gt;<\/code> · 尚未应用到模组/);
   assert.match(page, /播放一次/);
   assert.doesNotMatch(page, /循环播放|<角色/);

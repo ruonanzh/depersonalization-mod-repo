@@ -56,11 +56,11 @@ test("idle commands separate candidate and application and never use generic pre
   assert.match(read("dp-generate-asset"), /animation-art-design[\s\S]*跳过/);
   const cmd = read("dp-generate-animation");
   for (const k of [
-    "frameDuration.$2",
-    "frameCount.$2",
+    "2d-animation-design",
+    "file",
     "manifestPath",
     "apply_2d_animation",
-    "data-first-frame-path",
+    "animation-art-design",
   ])
     assert.ok(cmd.includes(k));
 });

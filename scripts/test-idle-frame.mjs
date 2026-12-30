@@ -193,7 +193,10 @@ test("all eight original investigator references retain their silhouette and bas
 test("idle generation uses a dedicated type and shares the generated page", () => {
   const read = name => readFileSync(new URL("../.pi/" + name, import.meta.url), "utf8");
   const skill = read("skills/animation-art-design/SKILL.md");
-  const example = JSON.parse(skill.match(/~~~json\s*([\s\S]*?)~~~/)[1]);
+  const examples = [...skill.matchAll(/`generate_2d_asset`\s+~~~json\s*([\s\S]*?)~~~/g)].map(m => JSON.parse(m[1]));
+  const example = examples.find(e => e.type === "idleFrame" && e.prompt);
+  const extraction = examples.find(e => e.type === "idleFrame" && !e.prompt);
+  assert.ok(extraction?.modelName && extraction.modDir);
   assert.equal(example.type, "idleFrame");
   assert.equal(example.size, undefined);
   const tool = read("extensions/generate-2d-asset.ts");

@@ -7,8 +7,8 @@ import { pngInfo, readRgbaPng } from "./mod-asset-image.ts";
 import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
-import type { AnimationType } from "./idle-animation-job.ts";
-import { animationDefaults, isCombatAction } from "./movement-defaults.ts";
+import { type AnimationType, IdleAnimationError } from "./idle-animation-job.ts";
+import { animationDefaults, isSinglePose, isSpineModel } from "./movement-defaults.ts";
 
 const videoName = /^asset-video-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.png$/i;
 const keyColors = new Set(["#FF00FF", "#00FF00", "#00FFFF", "#0000FF", "#FFFF00", "#FF0000"]);
@@ -126,7 +126,7 @@ export async function readIdleAnimationInput(cwd: string, modRoot: string, first
   };
 }
 
-type TimingOptions = { type?: AnimationType; replacementModel?: string; frameCount?: number; frameDuration?: number };
+type TimingOptions = { type?: AnimationType; actionKey?: string; replacementModel?: string; frameCount?: number; frameDuration?: number };
 
 export async function readIdleAnimationTiming(
   modRoot: string,
@@ -135,31 +135,32 @@ export async function readIdleAnimationTiming(
 ) {
   const type = options.type ?? "idle";
   const current = options.replacementModel === undefined ? undefined :
-    await currentIdle(modRoot, streamingAssets, options.replacementModel, type);
+    await currentIdle(modRoot, streamingAssets, options.replacementModel, options.actionKey ?? type);
   const animSpeed = current?.animSpeed ?? 1;
   const anim = current?.anim;
   const defaults = animationDefaults(type);
   const frameCount = options.frameCount ?? defaults.frameCount;
-  const combat = isCombatAction(type);
+  const single = isSinglePose(type);
   const sprites = anim?.SpriteDatas;
-  const prior = combat && Array.isArray(sprites) && sprites.length === 1 ? object(sprites[0]) : undefined;
+  const prior = single && Array.isArray(sprites) && sprites.length === 1 ? object(sprites[0]) : undefined;
   const count = prior?.ShowCount;
   const originalDuration = typeof count === "number" && count > 0 ? count / (10 * Math.abs(animSpeed)) : undefined;
   const frameDuration = options.frameDuration ?? originalDuration ?? defaults.frameDuration;
   const ms = frameDuration * 1000;
-  if (!Number.isInteger(frameCount) || (combat ? frameCount !== 1 : frameCount < 2 || frameCount > 256) ||
+  if (!Number.isInteger(frameCount) || (single ? frameCount !== 1 : frameCount < 2 || frameCount > 256) ||
       !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)
-    throw new Error("IDLE_TIMING_INVALID: Supply one frame for combat or 2 to 256 frames for idle, move, walk, or run, and 0.001 to 65.535 seconds per frame.");
+    throw new Error("IDLE_TIMING_INVALID: Supply one frame for a pose or 2 to 256 frames for a video, and 0.001 to 65.535 seconds per frame.");
   const durationsMs = Array<number>(frameCount).fill(ms);
   // PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
   const showCounts = Array<number>(frameCount).fill(ms * Math.abs(animSpeed) / 100);
-  const loop = combat ? (typeof prior !== "undefined" && typeof anim?.IsLoop === "boolean" ? anim.IsLoop : type === "death")
-    : anim?.IsLoop !== false;
+  const loop = single ? (prior && typeof anim?.IsLoop === "boolean" ? anim.IsLoop : type === "death" || type === "pose")
+    : type === "once" ? false : type === "loop" || anim?.IsLoop !== false;
   return { durationsMs, showCounts, loop, animSpeed,
+    ...(options.actionKey ? { actionKey: options.actionKey } : {}),
     ...(options.replacementModel ? { model: options.replacementModel } : {}) };
 }
 
-export async function currentIdle(modRoot: string, streamingAssets: string | undefined, modelName: string, type: AnimationType = "idle") {
+export async function currentIdle(modRoot: string, streamingAssets: string | undefined, modelName: string, actionKey = "idle") {
   const roots = [
     join(modRoot, PROJECT_NAME, configDir),
     ...(streamingAssets ? buildInConfigs(streamingAssets) : []),
@@ -172,15 +173,16 @@ export async function currentIdle(modRoot: string, streamingAssets: string | und
     )) {
       const model = roleModelData(parseCompatibleEs3(await readFile(file, "utf8"))?.Data);
       if (model?.ModelName !== modelName) continue;
+      if (isSpineModel(model)) throw new IdleAnimationError("IDLE_INPUT_INVALID");
       // A confirmed new first frame can supply the first idle of a walk-only model.
       // Reuse still requires a real sprite in currentIdleInput.
       const list = model.AnimationList ?? [];
       const anim = Array.isArray(list) &&
-        (object(list.find((row) => object(row)?.Key === type)) ?? {} as Record<string, unknown>);
+        (object(list.find((row) => object(row)?.Key === actionKey)) ?? {} as Record<string, unknown>);
       const animSpeed = model.AnimSpeed ?? 1;
       if (!anim || typeof animSpeed !== "number" || !Number.isFinite(animSpeed) || !animSpeed)
         throw new Error("IDLE_TIMING_INVALID: Cannot read this model's animation and playback speed.");
-      return { animSpeed, anim, root };
+      return { animSpeed, anim, root, model };
     }
   }
   throw new Error("IDLE_MODEL_MISSING: Cannot find the requested RoleModel in the project or the game.");

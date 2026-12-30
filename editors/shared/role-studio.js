@@ -174,21 +174,12 @@ const roleStudio = (() => {
     const nav = node(studio, "nav", "", "role-tabs");
     const work = node(studio, "div", "", "role-work");
     const list = v.AnimationList || [];
-    const side = node(work, "aside");
-    heading(side, "起始帧", "起始帧是所有动作设计的基础。AI 会参考它，保持人物的服装和配色一致。");
-    node(side, "div", "", "role-start");
-    const start = node(side, "div", "", "role-start-tools");
-    node(start, "small", "这里展示待机的第一帧，方便核对人物造型。");
-    node(side, "div", "", "role-points");
-    const main = node(work, "div", "", "role-main");
-    const bar = node(main, "div", "", "role-list");
-    for (let i = 0; i < list.length; i++) {
-      const name = roleActions.name(list[i]?.Key) || "未命名";
-      const b = button(bar, name, () => choose(i));
-      b.dataset.clip = i;
+    const spine = isSpineModel(v);
+    if (spine) {
+      node(work, "p", "这个外观使用骨骼动画，游戏不会播放这里添加的逐帧图片。", "role-section").style.gridColumn = "1 / -1";
+    } else {
+      actionList(work, v, list, choose);
     }
-    addAction(main, v, choose);
-    if (!list.length) node(main, "p", "还没有动作。先添加「待机」，再导入动画帧。");
     const motion = node(studio, "div", "", "role-section");
     const special = node(studio, "div", "", "role-section");
     settings(motion, special, v, list);
@@ -217,7 +208,7 @@ const roleStudio = (() => {
       for (const [label, ...nodes] of sections) {
         for (const el of nodes)
           if (el) {
-            el.hidden = selectedTab !== label;
+            el.hidden = selectedTab !== label || (spine && el.id === "group-2");
             if (el.tagName === "DETAILS" && !el.hidden && el !== $("#group-2")) el.open = true;
           }
       }
@@ -227,6 +218,24 @@ const roleStudio = (() => {
     const advanced = $("#group-2 summary");
     if (advanced) advanced.textContent = "动作与帧的详细字段";
     tabs();
+    return !spine;
+  }
+  function actionList(work, v, list, choose) {
+    const side = node(work, "aside");
+    heading(side, "起始帧", "起始帧是所有动作设计的基础。AI 会参考它，保持人物的服装和配色一致。");
+    node(side, "div", "", "role-start");
+    const start = node(side, "div", "", "role-start-tools");
+    node(start, "small", "还没有可用的起始帧。");
+    node(side, "div", "", "role-points");
+    const main = node(work, "div", "", "role-main");
+    const bar = node(main, "div", "", "role-list");
+    for (let i = 0; i < list.length; i++) {
+      const name = roleActions.name(list[i]?.Key) || "未命名";
+      const b = button(bar, name, () => choose(i));
+      b.dataset.clip = i;
+    }
+    addAction(main, v, choose);
+    if (!list.length) node(main, "p", "还没有动作。先添加「待机」，再导入动画帧。");
   }
   function decorate({ box, v, a, action, group, thumbnail, commit, build }) {
     const main = $("#roleStudio .role-main");
@@ -248,9 +257,13 @@ const roleStudio = (() => {
           ? "这是供剧情或房间指定的编号动作。添加后不会自动播放。"
           : "自定义动作。可在探索房选择为初始动作，或在剧情中按这个名字调用。";
     node(q(".clipsettings"), "p", usage, "role-note");
-    const idle = v.AnimationList.find((c) => c?.Key === "idle");
+    const source = startingClip(v);
     const start = $("#roleStudio .role-start");
-    start.innerHTML = thumbnail(idle?.SpriteDatas?.[0]) || "暂无待机图片";
+    start.innerHTML = thumbnail(source?.SpriteDatas[0]) || "暂无图片";
+    if (source) {
+      const name = source.Key === "idle" ? "待机" : "默认动作「" + roleActions.name(source.Key) + "」";
+      $("#roleStudio .role-start-tools small").textContent = "这里显示" + name + "的第一帧。AI 制作新动作时，优先使用你在聊天中确认的起始帧。";
+    }
     for (const el of start.querySelectorAll(".thumbnail")) sheetArt.preload(el);
     const points = $("#roleStudio .role-points");
     const used = v.AnimationList.filter((c) => c && clipRules.group(v, c.Key) === group);

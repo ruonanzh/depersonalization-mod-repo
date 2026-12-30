@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 import { projectSheets } from "../.pi/lib/project-fields.ts";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
@@ -246,4 +248,96 @@ test("minimal event read by build 27502592 can gain a description without rewrit
     def.textChanges(def.open(source).data, def.open(saved).data)[0].field,
     "Desc",
   );
+});
+
+const randomEvent = profileBook("battle_random_event");
+const { hidden } = runInNewContext(
+  readFileSync(new URL("../editors/shared/project-panel.js", import.meta.url), "utf8") +
+    "\nsheetPanel",
+  {
+    createSheetPanel: (_book, _snapshot, config) => config,
+    sheetBook: randomEvent,
+    sheetSnapshot: { id: "battle_random_event" },
+    projectSpec: projectSheets.battle_random_event,
+  },
+);
+const detail = "CheckList[].ValueCheckList[]";
+const effect = "EventEffects[]";
+function visibleFields(path, row) {
+  return randomEvent.childKeys(path, row).filter((key) =>
+    randomEvent.field(path + "." + key) && !hidden(path + "." + key, row, key)
+  );
+}
+
+test("random event checks ignore battle skill flags without losing them on save", () => {
+  const check = randomEvent.newEntry("CheckList", undefined, { character: {} });
+  check.ValueCheckList.push({
+    ...randomEvent.newEntry("CheckList[].ValueCheckList", undefined, { character: {} }),
+    CheckBuffLayer: true, CompareWithMaxValue: true, MaxValueRatio: 0.5,
+  });
+  const raw = source("MOD.BattleRandomEventData", { Id: 206, CheckList: [check] });
+  const doc = projectDefinition("battle_random_event").open(raw);
+  const row = doc.data.Data.value.CheckList[0].ValueCheckList[0];
+  for (const [type, key] of ["Attribute", "Skill", "ExtraAttr"].entries()) {
+    row.CheckType = type;
+    assert.deepEqual(visibleFields(detail, row), ["CheckType", key, "CompareType", "CompareValue"]);
+    row.CheckType = 3;
+    assert.deepEqual(visibleFields(detail, row), ["CheckType", "BuffId", "StateType"]);
+  }
+  row.CheckBuffLayer = false;
+  assert.deepEqual(visibleFields(detail, row), ["CheckType", "BuffId", "StateType"]);
+  row.CheckBuffLayer = true;
+  row.CheckType = 0;
+  row.CompareValue = 12;
+  assert.equal(doc.encode(), raw.replace('"CompareValue":1', '"CompareValue":12'));
+});
+
+test("random event effects follow the active branch and empty item pool fallback", () => {
+  const make = (kind) => randomEvent.newEntry("EventEffects", "MOD.BattleRandomEvent_" + kind + "Option", { character: {} });
+  const item = make("ItemChange");
+  item.UseRandomPool = true;
+  assert.ok(visibleFields(effect, item).includes("ItemId"));
+  item.ItemPool.push(12);
+  assert.ok(!visibleFields(effect, item).includes("ItemId"));
+  item.ItemPool.pop();
+  assert.ok(visibleFields(effect, item).includes("ItemId"));
+  item.ChangeType = 2;
+  for (const key of ["EquipOnGet", "RemoveOnBattleEnd"])
+    assert.ok(!visibleFields(effect, item).includes(key));
+  const value = make("ChangeValue");
+  value.ChangeByPercent = true;
+  assert.ok(visibleFields(effect, value).includes("Datas"));
+  assert.ok(!visibleFields(effect, value).includes("Percent"));
+  value.ChangeByValue = false;
+  assert.ok(visibleFields(effect, value).includes("Percent"));
+  const buff = make("BuffChange");
+  assert.equal(buff.RemoveAllInstances, false);
+  delete buff.RemoveAllInstances;
+  assert.ok(!visibleFields(effect, buff).includes("RemoveAllInstances"));
+  buff.ChangeType = 2;
+  assert.ok(visibleFields(effect, buff).includes("RemoveAllInstances"));
+  assert.ok(!Object.hasOwn(buff, "RemoveAllInstances"));
+  assert.ok(visibleFields(effect, buff).includes("IgnoreCannotAdd"));
+  buff.BuffChangeType = 1;
+  assert.ok(!visibleFields(effect, buff).includes("RemoveAllInstances"));
+});
+
+test("random event percentage mode does not hide the extra attribute dice of a fixed change", () => {
+  const data = randomEvent.newEntry("EventEffects[].Datas", undefined, { character: {} });
+  const path = "EventEffects[].Datas[].ExDiceData";
+  assert.ok(visibleFields(path, data.ExDiceData).includes("ExtraAttribute"));
+  assert.ok(visibleFields(path + "s[]", data.ExDiceData).includes("ExtraAttribute"));
+});
+
+test("random event numeric comparisons, buff classes and dice expose the runtime choices", () => {
+  const catalog = randomEvent.candidates({ base: { values: {} }, MDJX: { values: {} } });
+  for (const [path, value] of [
+    [detail + ".CompareType", 5],
+    [detail + ".ExtraAttr", 109],
+    [effect + ".BuffType", 5],
+    [effect + ".DiceResult", 6],
+  ]) {
+    const choice = randomEvent.select(randomEvent.field(path), String(value), { catalog });
+    assert.equal(choice?.value, value, path);
+  }
 });

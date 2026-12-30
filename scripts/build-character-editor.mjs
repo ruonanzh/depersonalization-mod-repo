@@ -64,24 +64,22 @@ const studioTypes = {
     roleFx: { page: "Registry", label: "人物特效", resource: 10001 },
   },
 };
-const combatEditors = ["trait", "explore_skill", "magic", "battle_skill", "monster_battle_skill", "relation_skill"];
 const battleEditors = ["battle_skill", "monster_battle_skill", "magic"];
 const withBattleEvents = [...battleEditors, "item", "buff"];
-const growthEditors = ["trait", "explore_skill"];
-const filterEditors = ["career", ...growthEditors];
-for (const id of filterEditors)
-  studioTypes[id] = growthEditors.includes(id)
-    ? { person: { page: "Charator", label: "人物" } }
-    : { trait: { page: "Trait", label: "特质" } };
+const growthEditors = ["trait", "explore_skill", "career"];
+for (const id of growthEditors)
+  studioTypes[id] = id === "career"
+    ? { trait: { page: "Trait", label: "特质" } }
+    : { person: { page: "Charator", label: "人物" } };
 studioTypes.explore_skill = { ...studioTypes.explore_skill, sound: studioTypes.buff.sound, roleFx: studioTypes.buff.roleFx };
 for (const id of battleEditors)
   studioTypes[id] = { ...studioTypes.buff, ...studioTypes.room, trait: { page: "Trait", label: "特质" },
     portrait: { page: "Registry", resource: 1001, label: "头像" } };
-const eventEditors = ["room", "buff", "module", "role_model", "item", "career", ...combatEditors];
+const eventEditors = ["room", "module", "role_model", "relation_skill", ...withBattleEvents, ...growthEditors];
 // Include only the native parameters and enums used by this editor.
 function eventCatalogFor(id, read) {
   const catalog = JSON.parse(read("event-catalog.json"));
-  if (!filterEditors.includes(id) && !withBattleEvents.includes(id)) return catalog;
+  if (!growthEditors.includes(id) && !withBattleEvents.includes(id)) return catalog;
   const buff = JSON.parse(read("buff-catalog.json"));
   const output = id === "career" ? { types: [], structs: {}, enums: {} } : catalog;
   output.enums.ERoleTag = Object.entries(profileBook("buff").enums.buffRoleTag).map(([i, name]) => [+i, name]);
@@ -106,7 +104,19 @@ function eventCatalogFor(id, read) {
     Object.assign(output.enums, ...parts.map(part => part.enums));
     return output;
   }
-  if (growthEditors.includes(id)) {
+  if (id === "career") {
+    // Career has no story actions. Only include the parameter types its cards use.
+    const params = new Set(["MOD.ChangeAttrData", "MOD.Buff_BattleRecordCheck", "MOD.Buff_DamageCheck"]);
+    for (const key of params) {
+      const fields = output.structs[key] = catalog.structs[key] || buff.structs[key];
+      for (const {t} of fields) {
+        if (catalog.structs[t] || buff.structs[t]) params.add(t);
+        if (catalog.enums[t] || buff.enums[t]) output.enums[t] = catalog.enums[t] || buff.enums[t];
+      }
+    }
+    for (const key of ["EDiceResult", "MOD.EDiceType", "MOD.EAddChangeMode", "ESanState", "MOD.EBuffEffectType"])
+      output.enums[key] = catalog.enums[key] || buff.enums[key];
+  } else {
     output.structs["MOD.ImmunBuffData"] = buff.structs["MOD.ImmunBuffData"];
     for (const key of ["ESanState", "MOD.ETraitType", "ERoleType", "EItemAttr", "MOD.EBuffType", "MOD.EBuffEffectType"])
       output.enums[key] = buff.enums[key];
@@ -284,8 +294,6 @@ for (const [id, snapshot] of [
                   ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:battleEventField,hidden:battleFieldHidden}));"
                 : growthEditors.includes(id)
                   ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:growthEventField}));"
-                : filterEditors.includes(id)
-                  ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:effectFilterControl}));"
                 : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
           ],
         ]
@@ -355,7 +363,7 @@ for (const [id, snapshot] of [
         "const eventCatalog = " + JSON.stringify(eventCatalogFor(id, sharedSource)) + ";",
         ...(growthEditors.includes(id)
           ? [sharedSource("growth-types.js"), sharedSource("native-events.js"), sharedSource("buff-params.js"), sharedSource("buff-shows.js")]
-          : id === "career" ? [sharedSource("buff-params.js"), sharedSource("effect-filters.js")] : []),
+          : []),
         ...(withBattleEvents.includes(id) ? [
           sharedSource("native-events.js"),
           "const battleTypes = new Map((eventCatalog.battleTypes || eventCatalog.nativeTypes).map(t=>[t.id,t]));",
@@ -386,7 +394,7 @@ for (const [id, snapshot] of [
         ...(withBattleEvents.includes(id) ? [sharedSource("battle-events.js")] : []),
         ...(battleEditors.includes(id) ? ["mountBattlePanel();"] :
           growthEditors.includes(id) ? [sharedSource("growth-events.js")] :
-          combatEditors.includes(id) ? [sharedSource("combat-story.js")] : []),
+          id === "relation_skill" ? [sharedSource("relation-events.js")] : []),
         ...(id === "item" ? [sharedSource("item-events.js")] : []),
         ...(id === "room" ? [sharedSource("room-story.js")] : []),
         ...(id === "role_model" ? [sharedSource("story-events.js")] : []),

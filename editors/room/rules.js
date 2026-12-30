@@ -1479,109 +1479,6 @@ const actionTemplates = {
       },
     ],
   ],
-  careerCheck: [
-    [
-      "MOD.Career_ValueCheck",
-      "比较成长记录",
-      { ValueType: 1, CompareType: 4, CompareValue: 1, Id: null },
-    ],
-    [
-      "MOD.Career_InSceneCheck",
-      "检查是否战斗中",
-      { IsInBattle: true, Id: null },
-    ],
-    [
-      "MOD.Career_DiceResultCheck",
-      "检查投骰结果",
-      {
-        DiceCheckElements: [],
-        CheckDiceType: false,
-        DiceType: 0,
-        CheckIsCompare: false,
-        CompareResult: 0,
-        Id: null,
-      },
-    ],
-    [
-      "MOD.Career_ItemUsageCheck",
-      "检查使用物品",
-      {
-        CheckItemId: true,
-        Itemid: 0,
-        CheckUsageTargets: false,
-        HaveAlly: false,
-        Id: null,
-      },
-    ],
-    [
-      "MOD.Career_SanStateCheck",
-      "检查精神状态",
-      { State: 1, Not: false, Id: null },
-    ],
-    [
-      "MOD.Career_BuffChangeCheck",
-      "检查状态变化",
-      {
-        CheckBuffId: true,
-        BuffId: 0,
-        CheckBuffEffectType: false,
-        BuffEffectType: 0,
-        CheckBuffChangeType: false,
-        IsAdd: false,
-        CheckBuffLayerChangeType: false,
-        IsAddLayer: false,
-        CheckChangeTarget: false,
-        IsAlly: false,
-        Id: null,
-      },
-    ],
-    ["MOD.Career_FilterCheck", "筛选并比较数量", { ...filterDefaults, Id: null }],
-  ],
-  careerAction: [
-    [
-      "MOD.Career_BuffChangeOption",
-      "改变状态或层数",
-      { ...changeStatus, TargetType: 0, SourceKey: null },
-    ],
-    [
-      "MOD.Career_ItemChangeOption",
-      "增减或抽取物品",
-      {
-        ChangeType: 1,
-        ItemIds: [],
-        AddByRandomPool: false,
-        RandomItemIds: [],
-        RandomCount: 1,
-        SourceKey: null,
-      },
-    ],
-    [
-      "MOD.Career_RoleAttrChange",
-      "调整人物属性",
-      { TargetType: 0, Datas: [], IsRemove: false, SourceKey: null },
-    ],
-    [
-      "MOD.Career_RoleRecordOption",
-      "管理角色记录",
-      { IsAddRecord: true, Key: "", Count: 0, Value: 0, SourceKey: null },
-    ],
-    [
-      "MOD.Career_CheckOption",
-      "按条件分支",
-      {
-        Checks: [],
-        SatisfyAny: false,
-        SuccessOpts: [],
-        FailOpts: [],
-        SourceKey: null,
-      },
-    ],
-    [
-      "MOD.Career_TriggerRoleConceptTraitOption",
-      "触发信念特质",
-      { SourceKey: null },
-    ],
-  ],
   traitAction: [
     ["MOD.TraitEvent.ActiveBuffOption", "激活状态", { BuffId: 0 }],
     [
@@ -1663,36 +1560,6 @@ const actionTemplates = {
       },
     ],
   ],
-  battleCheck: [
-    [
-      "BattleSkillEvent.BuffCheck",
-      "检查状态",
-      { Id: 0, IsExit: true, IsTarget: false },
-    ],
-    ["BattleSkillEvent.ConvertToGameBranchCheck", "检查剧情条件", { Check: null }],
-    ["BattleSkillEvent.FilterCheck", "筛选并比较数量", filterDefaults],
-  ],
-  battleAction: [
-    [
-      "BattleSkillEvent.BuffChangeOption",
-      "改变状态或层数",
-      { ...changeStatus, TargetType: 1 },
-    ],
-    [
-      "BattleSkillEvent.ChangeValueOption",
-      "改变属性",
-      {
-        Attribute: 0,
-        ExtraAttribute: 101,
-        Skill: 0,
-        TargetType: 0,
-        IsTemp: false,
-        Value: "1",
-        IsTrackSource: false,
-      },
-    ],
-    ["BattleSkillEvent.ConvertToGameOption", "执行剧情步骤", { Opts: [] }],
-  ],
 };
 const heroAttrs = {
   0: "无",
@@ -1719,16 +1586,6 @@ const extraAttrs = {
   119: "速度",
   120: "月光石",
 };
-const battleTargets = [
-  "使用者",
-  "选中的目标",
-  "所有友方",
-  "所有敌方",
-  "当前检定对象",
-  "选中目标之外的随机敌人",
-  "选中目标之外的友方",
-  "被抓取的角色",
-];
 function typedEntries(list, p, n, templates, check = false) {
   const row = list(
     p,
@@ -1761,7 +1618,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
     ),
     check = family.endsWith("Check"),
     root = p + "[].";
-  const entry = typedEntries(list, p, n, templates, check);
+  typedEntries(list, p, n, templates, check);
   if (family === "traitAction") {
     typedEntries(list, root + "Checks", "分支条件", [
       ["MOD.TraitEvent.Trait_FilterCheck", "筛选并比较数量", filterDefaults],
@@ -1774,21 +1631,14 @@ function registerEffectList(ui, p, n, family, nested = false) {
     typedEntries(list, root + "SuccessOpts", "满足时执行", templates);
     typedEntries(list, root + "FailOpts", "不满足时执行", templates);
   }
-  if (family === "battleCheck" && p === "ShowCheck") {
-    entry.initial = [];
-    entry.optional = true;
-  }
-  if (family === "buffCheck" || family === "careerCheck")
+  if (family === "buffCheck")
     add(
       root + "IsInBattle",
       "战斗中",
       "开启时要求正在战斗，关闭时要求处于战斗外。",
       "toggle",
     );
-  if (
-    !check &&
-    ["buffAction", "careerAction", "traitAction"].includes(family)
-  ) {
+  if (family === "buffAction" || family === "traitAction") {
     attributeChanges(ui, root + "Datas");
     const remove = add(root + "IsRemove", "移除已有变化", "移除之前添加的调整。", "toggle");
     if (family === "traitAction") {
@@ -1796,43 +1646,25 @@ function registerEffectList(ui, p, n, family, nested = false) {
       remove.variant = "MOD.TraitEvent.ChangeRoleValueDataOption";
     }
   }
-  if (!nested && (family === "careerAction" || family === "buffAction")) {
-    const career = family === "careerAction";
+  if (!nested && family === "buffAction") {
     add(
       root + "SatisfyAny",
       "满足任意条件",
       "开启后只要一项符合就执行“满足时执行”。关闭后需要全部符合，否则执行“不满足时执行”。",
       "toggle",
     );
-    registerEffectList(
-      ui,
-      root + (career ? "Checks" : "CheckList"),
-      "分支条件",
-      career ? "careerCheck" : "buffCheck",
-      true,
-    );
-    for (const [suffix, title] of [
-      ["Success", "满足时执行"],
-      ["Fail", "不满足时执行"],
-    ])
-      registerEffectList(
-        ui,
-        root + suffix + (career ? "Opts" : "List"),
-        title,
-        family,
-        true,
-      );
+    registerEffectList(ui, root + "CheckList", "分支条件", "buffCheck", true);
+    registerEffectList(ui, root + "SuccessList", "满足时执行", family, true);
+    registerEffectList(ui, root + "FailList", "不满足时执行", family, true);
   }
   const opt = (k, name, h, values) =>
     choice(root + k, name, h, family + k, values);
   const flag = (k, name, h) => add(root + k, name, h, "toggle");
   const num = (k, name, h) => add(root + k, name, h, "integer");
-  const compare = ["小于", "不超过", "等于", "大于", "不低于"];
   if (family === "buffCheck") {
     flag("IsSelf", "检查当前状态", "关闭后可指定另一个状态。");
     opt("CompareType", "比较方式", "比较当前回合或状态层数与指定数字。", [
-      ...compare,
-      "不等于",
+      "小于", "不超过", "等于", "大于", "不低于", "不等于",
     ]);
     num(
       "Value",
@@ -1840,58 +1672,8 @@ function registerEffectList(ui, p, n, family, nested = false) {
       "例如选择等于并填 3，表示第三回合或三层。",
     ).variant = ["MOD.Buff_BattleRoundCheck", "MOD.Buff_LayerCheck"];
   }
-  if (family === "careerCheck") {
-    diceConditions(ui, root + "DiceCheckElements");
-    flag("CheckDiceType", "限定检定方式", "只检查指定方式的检定。");
-    opt("DiceType", "检定方式", "选择需要检查的投骰方式。", [
-      "无",
-      "普通",
-      "对抗",
-    ]);
-    flag("CheckIsCompare", "对抗检定", "按对抗检定结果判断。");
-    opt("CompareResult", "对抗结果", "选择对抗需要达到的结果。", diceResults);
-    flag("CheckItemId", "限定使用的物品", "仅检查下方物品。");
-    ref(root + "Itemid", "指定物品", "选择使用哪种物品时满足条件。", "item");
-    opt("ValueType", "统计内容", "选择要比较的成长记录。", [
-      "无",
-      "角色完成模组数",
-      "总完成模组数",
-      "已解锁神话投影数",
-      "已解锁伙伴数",
-      "达成结局数",
-    ]).variant = templates[0][0];
-    opt("CompareType", "比较方式", "将实际结果与填写的数字比较。", compare);
-    num("CompareValue", "比较值", "例如选择不低于并填 3，达到三次就满足。");
-    opt("State", "精神状态", "选择角色需要处于的精神状态。", [
-      "正常",
-      "充沛",
-      "衰弱",
-      "衰竭",
-    ]);
-    for (const [k, name] of Object.entries({
-      CheckBuffId: "限定状态",
-      CheckBuffEffectType: "限定增益或减益",
-      CheckBuffChangeType: "限定获得或失去",
-      IsAdd: "获得状态",
-      CheckBuffLayerChangeType: "限定层数变化",
-      IsAddLayer: "层数增加",
-      CheckChangeTarget: "限定变化对象",
-      IsAlly: "友方目标",
-    }))
-      flag(k, name, "开启后按「" + name + "」检查这次状态变化。");
-  }
   if (check) {
     flag("Not", "反向判断", "开启后，原来不满足时才算通过。");
-    if (family === "battleCheck") {
-      ref(
-        root + "Id",
-        "要检查的状态",
-        "选择施法者或目标需要携带的状态。",
-        "buff",
-      ).variant = "BattleSkillEvent.BuffCheck";
-      flag("IsExit", "需要携带", "关闭时要求没有该状态。");
-      flag("IsTarget", "检查目标", "关闭时检查使用者自身。");
-    }
     if (family === "exploreCheck") {
       flag(
         "IsExist",
@@ -1910,11 +1692,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
       );
     }
   } else {
-    if (
-      ["careerAction", "battleAction", "buffAction", "exploreAction"].includes(
-        family,
-      )
-    ) {
+    if (family === "buffAction" || family === "exploreAction") {
       opt("ChangeType", "修改方式", "获得或移除所选内容。层数只对状态有效。", [
         "无",
         "获得",
@@ -1928,56 +1706,6 @@ function registerEffectList(ui, p, n, family, nested = false) {
         "首回合忽略层数变化",
         "开启后首回合不调整层数。",
       );
-    }
-    if (family === "careerAction") {
-      flag(
-        "IsAddRecord",
-        "添加角色记录",
-        "开启后把次数和数值累加到同名记录中。关闭后会删除整条记录。",
-      );
-      add(
-        root + "Key",
-        "记录名称",
-        "使用与其他条件匹配的名称。",
-        "text",
-      ).variant = "MOD.Career_RoleRecordOption";
-      num(
-        "Count",
-        "记录次数",
-        "每次触发要增加的次数。例如原来是 2 次，填 1 后变成 3 次。",
-      );
-      add(
-        root + "Value",
-        "记录数值",
-        "每次触发要累加的数值。它和次数分开记录，例如一次任务可以增加 10 点积分。",
-        "decimal",
-      ).variant = "MOD.Career_RoleRecordOption";
-    }
-    if (family === "careerAction")
-      opt("TargetType", "影响对象", "选择谁受到这条职业效果的影响。选择所有友方或所有敌方时，按受到魅惑前的阵营判断。", [
-        "自身",
-        "所有友方",
-        "所有敌方",
-        "随机友方",
-        "随机敌方",
-      ]);
-    if (family === "battleAction") {
-      opt("TargetType", "影响对象", "选择实际受到影响的角色。", battleTargets);
-      opt("Attribute", "基础属性", "选择要改变的基础属性。", heroAttrs);
-      opt(
-        "ExtraAttribute",
-        "额外属性",
-        "选择要改变的生命、理智等数值。",
-        extraAttrs,
-      );
-      opt("Skill", "技能", "选择要改变的技能。", { 0: "无", ...explore });
-      flag("IsTemp", "临时改变", "开启后只临时调整数值。");
-      add(
-        root + "Value",
-        "变化量",
-        "按原格式填写增加或减少的数值。",
-        "text",
-      ).variant = "BattleSkillEvent.ChangeValueOption";
     }
     if (family === "buffAction") {
       flag(
@@ -2092,7 +1820,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
       );
     }
   }
-  if (["careerCheck", "exploreCheck", "exploreAction"].includes(family))
+  if (family === "exploreCheck" || family === "exploreAction")
     opt("BuffEffectType", "状态性质", "区分增益、减益和中性状态。", [
       "无",
       "增益",
@@ -2123,15 +1851,6 @@ function registerEffectList(ui, p, n, family, nested = false) {
       "LayerValue",
       "CharacterId",
     ],
-    careerCheck: ["CharacterId", "BuffId"],
-    careerAction: [
-      "BuffId",
-      "LayerValue",
-      "ItemIds",
-      "RandomItemIds",
-      "RandomCount",
-      "AddByRandomPool",
-    ],
     traitAction: ["BuffId", "RandomCount", "TraitId", "ItemId"],
     mythAction: [],
     exploreCheck: ["BuffId"],
@@ -2142,17 +1861,6 @@ function registerEffectList(ui, p, n, family, nested = false) {
       "ItemIds",
       "RandomItemIds",
       "AddByRandomPool",
-    ],
-    battleCheck: ["CharacterId"],
-    battleAction: [
-      "BuffId",
-      "LayerValue",
-      "ItemId",
-      "BattleSkillId",
-      "MonsterSkillId",
-      "MagicSkillId",
-      "DamageRatio",
-      "CharacterId",
     ],
   }[family];
   const uses = {
@@ -2208,9 +1916,7 @@ function registerEffectList(ui, p, n, family, nested = false) {
     add(
       root + "AddByRandomPool",
       "随机抽取",
-      family === "careerAction"
-        ? "开启后按抽取数量从物品池随机选择，可能重复。关闭后使用固定道具列表。"
-        : "开启后从物品池随机选一件，关闭后使用固定道具列表。",
+      "开启后从物品池随机选一件，关闭后使用固定道具列表。",
       "toggle",
     );
   // Only a matching Buff template owns the old inline controls. For example,
@@ -2830,10 +2536,14 @@ function combatFields(id, ui) {
     num("OverrideNames[].Priority", "优先级", "数值越大，游戏越先检查这一条。");
     loc("OverrideNames[].OverrideName", "显示名称", "满足这一条的条件时，战技显示这个名称。");
   }
-  effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
+  const show = list(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "决定玩家什么时候能看到这项行动。");
+  if (battle) {
+    show.optional = true;
+    show.initial = [];
+  }
   any("AnyCheckReach");
   if (magic) {
-    effects("CheckList", "施放条件", "battleCheck");
+    list("CheckList", "施放条件", "决定角色现在能否施放这个法术。");
     any("AnyLimitCheckReach");
   }
   flag(
@@ -2856,7 +2566,7 @@ function combatFields(id, ui) {
     CanChooseDeathRole: false,
   }));
   const t = "TargetSelectDatas[].";
-  effects(t + "Checks", "适用条件", "battleCheck");
+  list(t + "Checks", "适用条件", "满足条件时，按这一条的设置选择目标。");
   select(t + "TargetType", "目标范围", "选择能作用于哪些角色。", [
     "无",
     "自身",
@@ -3122,8 +2832,9 @@ function combatFields(id, ui) {
     skillTriggers,
   );
   any(p + "AnyCheckReach");
-  effects(p + "EffectChecks", "触发条件", "battleCheck");
-  effects(p + "EffectOption", "执行效果", "battleAction");
+  ui.eventTargets("battle", "skill", "magic", "item");
+  list(p + "EffectChecks", "触发条件", "在选定的触发时机检查这些条件。");
+  list(p + "EffectOption", "执行效果", "满足触发条件后执行这些效果。");
   group("角色绑定");
   flag(
     "BindingCharacter",
@@ -3453,6 +3164,13 @@ function profileBook(id, explore = {}) {
         "decimal",
       );
   }
+  // Event cards can link to records even when the sheet has no matching scalar field.
+  function eventTargets(...kinds) {
+    for (const kind of kinds) {
+      const [page, label] = profileTargets[kind];
+      types[kind] ??= { page, label };
+    }
+  }
   const ui = {
     buff: id === "buff",
     fields,
@@ -3486,7 +3204,7 @@ function profileBook(id, explore = {}) {
       spec.title + (id === "role_model" ? "名称" : "编号"),
       "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
     );
-  combatFields(id, { ...ui, effects });
+  combatFields(id, { ...ui, effects, eventTargets });
   if (id === "buff" || id === "career") {
     loc("Name", spec.title + "名称", "玩家在游戏中看到的名字。");
     loc(
@@ -3658,7 +3376,7 @@ function profileBook(id, explore = {}) {
         "开启探索技能时使用。",
         "active",
       ).zeroUnset = true;
-      block(c, "专注条件", "决定何时检查专注条件。");
+      block(c, "专注条件", "专注 1 使用本栏的职业条件。满足条件后，执行所选技能的公用效果。");
       list(c + ".Triggers", "检查时机", "选择什么时候检查条件。");
       choice(
         c + ".Triggers[]",
@@ -3691,11 +3409,12 @@ function profileBook(id, explore = {}) {
         "开启后满足一项即可，关闭时需要全部满足。",
         "toggle",
       );
-      effects(c + ".CheckData.Checks", "具体条件", "careerCheck");
+      eventTargets("buff", "person");
+      list(c + ".CheckData.Checks", "具体条件", "在选定的检查时机判断这些条件。");
       block(
         e,
         "专注效果",
-        "角色原本擅长这项技能时会执行进阶效果，否则执行普通效果。两组不会一起执行。",
+        "专注 2 使用所选技能的公用条件。满足条件后，执行本栏的职业效果。角色原本擅长这项技能时执行进阶效果，否则执行普通效果。",
       );
       for (const [key, label] of [
         ["Loc", "普通"],
@@ -3711,7 +3430,7 @@ function profileBook(id, explore = {}) {
         ["BaseOpts", "普通"],
         ["AdvanceOpts", "进阶"],
       ])
-        effects(e + "." + key, label + "效果", "careerAction");
+        list(e + "." + key, label + "效果", "按列表顺序执行" + label + "效果。");
       for (const prefix of [c + ".", e + ".", e + ".GoodAt"]) {
         const n = prefix.endsWith("GoodAt") ? "擅长时" : "";
         refs(
@@ -4099,10 +3818,7 @@ function profileBook(id, explore = {}) {
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
   if (id === "room") {
-    for (const kind of ["item", "person"]) {
-      const [page, label] = profileTargets[kind];
-      types[kind] = { page, label };
-    }
+    eventTargets("item", "person");
     types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
     types.sceneTemplate = { page: "SceneTemplate", label: "场景模板" };
     types.sceneBattle = { page: "Room", label: "战斗房" };
@@ -4527,7 +4243,9 @@ function extraFields(id, ui) {
       ],
       true,
     );
-    list(q, "检查项目", "选择属性、技能或状态，再设置要求。", "", () => ({
+    // BattleRandomEvent_SelfValueCheck reads fixed values or buff presence.
+    // Keep the shared SelfValueCheckData layout, including its unused flags.
+    list(q, "检查项目", "角色必须满足这里的全部要求。", "", () => ({
       CheckType: 0,
       Attribute: 1,
       Skill: 0,
@@ -4547,11 +4265,13 @@ function extraFields(id, ui) {
       "状态",
     ]);
     select(c + "Attribute", "基础属性", "检查哪项基础属性。", heroAttrs);
-    select(c + "ExtraAttr", "额外属性", "检查生命等数值。", extraAttrs);
+    select(c + "ExtraAttr", "额外属性", "检查生命等数值。", {
+      ...extraAttrs,
+      109: "资产",
+    });
     select(c + "Skill", "技能", "要检查的技能。", skills);
     ref(c + "BuffId", "所需状态", "检查角色是否有这个状态。", "buff");
-    flag(c + "CheckBuffLayer", "比较状态层数", "关闭时只检查是否有这个状态。");
-    select(c + "StateType", "状态要求", "不比较层数时使用。", [
+    select(c + "StateType", "状态要求", "选择角色需要持有还是未持有这个状态。", [
       "持有",
       "未持有",
     ]);
@@ -4559,15 +4279,9 @@ function extraFields(id, ui) {
       c + "CompareType",
       "比较方式",
       "实际值要怎样才算满足条件。",
-      comparison,
+      [...comparison, "不等于"],
     );
     num(c + "CompareValue", "比较值", "例如选择不低于并填写 3，表示至少为 3。");
-    flag(
-      c + "CompareWithMaxValue",
-      "按上限比例比较",
-      "对有上限的属性，可改用上限的一定比例。",
-    );
-    dec(c + "MaxValueRatio", "上限比例", "例如 0.5 表示上限的一半。");
     const p = "EventEffects[].";
     typedEntries(list, "EventEffects", "事件效果", [
       [
@@ -4581,6 +4295,7 @@ function extraFields(id, ui) {
           BuffEffectType: 0,
           IgnoreCannotAdd: false,
           TargetType: 0,
+          RemoveAllInstances: false,
         },
       ],
       [
@@ -4667,6 +4382,7 @@ function extraFields(id, ui) {
       "心理",
       "物品",
       "其他",
+      "本源",
     ]);
     select(p + "BuffEffectType", "状态效果", "根据状态的影响筛选。", [
       "无",
@@ -4675,14 +4391,25 @@ function extraFields(id, ui) {
       "中性",
     ]);
     ref(p + "BuffId", "关联状态", "选择要改变的状态。", "buff");
-    flag(p + "IgnoreCannotAdd", "跳过无法添加的目标", "不为这些角色添加状态。");
+    flag(
+      p + "IgnoreCannotAdd",
+      "跳过无法添加的目标",
+      "如果角色无法获得任何选中的状态，就跳过该角色。移除状态时也会这样筛选。",
+    );
+    const removeAll = flag(
+      p + "RemoveAllInstances",
+      "移除该状态的全部副本",
+      "如果角色身上有多份指定状态，开启后会一次移除全部。",
+    );
+    removeAll.optional = true;
+    removeAll.variant = "MOD.BattleRandomEvent_BuffChangeOption";
     flag(
       p + "UseRandomPool",
       "随机抽取",
-      "开启后为每名目标抽一种道具，再按数量增减。关闭后只处理指定的道具。",
+      "开启后为每名目标抽一种道具，再按数量增减。关闭或道具池为空时使用指定道具。",
     );
     refs(p + "ItemPool", "道具池", "可以抽到的物品。", "item");
-    ref(p + "ItemId", "道具", "不随机抽取时使用的物品。", "item");
+    ref(p + "ItemId", "道具", "不随机抽取或道具池为空时使用的物品。", "item");
     num(p + "ChangeCount", "数量", "要增减的物品数量。");
     flag(p + "EquipOnGet", "获得时装备", "获得后尝试直接装备。");
     flag(
@@ -4702,7 +4429,12 @@ function extraFields(id, ui) {
     );
     attributeChanges(ui, p + "Datas");
     select(p + "Attribute", "基础属性", "选择要改变的属性。", heroAttrs);
-    select(p + "ExtraAttribute", "额外属性", "选择生命等数值。", extraAttrs);
+    select(
+      p + "ExtraAttribute",
+      "额外属性",
+      "生命、理智、魔法值、伤害加值和幸运按各自的上限计算。其他额外属性按 2147483647 计算，建议改用数值变化。",
+      extraAttrs,
+    );
     select(p + "Skill", "技能", "选择要改变的技能。", skills);
     dec(
       p + "Percent",
@@ -4739,6 +4471,7 @@ function extraFields(id, ui) {
       "大失败",
       "失败",
       "困难成功",
+      "极难成功",
     ]);
     return;
   }

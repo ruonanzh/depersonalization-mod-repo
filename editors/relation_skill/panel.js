@@ -203,29 +203,30 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
         (key === "SummaryTriggerTurns" && parent.EnableLongTermMemory === false)
       );
     if (sheetSnapshot.id === "battle_random_event") {
-      if (path.startsWith("EventEffects[].")) {
-        if (key === "ItemId") return parent.UseRandomPool;
+      if (path === "EventEffects[]." + key) {
+        if (key === "ItemId")
+          return parent.UseRandomPool && parent.ItemPool?.length > 0;
         if (key === "ItemPool") return !parent.UseRandomPool;
+        if (key === "EquipOnGet" || key === "RemoveOnBattleEnd")
+          return parent.ChangeType !== 1;
         if (key === "BuffId") return parent.BuffChangeType === 1;
         if (key === "BuffType" || key === "BuffEffectType")
           return parent.BuffChangeType !== 1;
-        if (key === "IgnoreCannotAdd") return parent.ChangeType !== 1;
+        if (key === "RemoveAllInstances")
+          return parent.ChangeType !== 2 || parent.BuffChangeType !== 0;
         if (key === "Datas") return !parent.ChangeByValue;
         if (["Attribute", "ExtraAttribute", "Skill", "Percent"].includes(key))
-          return !parent.ChangeByPercent;
+          return parent.ChangeByValue || !parent.ChangeByPercent;
         if (key === "ChangeByPercent") return parent.ChangeByValue;
         if (key === "ChangeByValue")
           return !parent.ChangeByValue && parent.ChangeByPercent;
       }
       if (path.startsWith("CheckList[].ValueCheckList[].")) {
-        const type = parent.CheckType;
-        if (["Attribute", "Skill", "ExtraAttr", "BuffId"].includes(key))
-          return ["Attribute", "Skill", "ExtraAttr", "BuffId"][type] !== key;
-        if (key === "CheckBuffLayer") return type !== 3;
-        if (key === "StateType") return type !== 3 || parent.CheckBuffLayer;
-        if (type === 3 && !parent.CheckBuffLayer) return true;
-        if (key === "MaxValueRatio") return !parent.CompareWithMaxValue;
-        if (key === "CompareValue") return parent.CompareWithMaxValue;
+        const type = parent.CheckType ?? 0;
+        const sources = ["Attribute", "Skill", "ExtraAttr", "BuffId"];
+        if (sources.includes(key)) return sources[type] !== key;
+        if (key === "StateType") return type !== 3;
+        if (key === "CompareType" || key === "CompareValue") return type === 3;
       }
     }
     if (
@@ -2220,6 +2221,10 @@ function eventFields({
         }
         if (fields[t] || /^Vector|^Color|Quaternion/.test(t)) {
           const nestedType = typeId(v) || polymorph[t] || t;
+          if (v && !fields[nestedType] && fields[t]) {
+            el(p, "p", "phelp", name + "暂不支持编辑，保存时会保留原值。");
+            return;
+          }
           if ((t === "MOD.NameToId" || t === "MOD.NameToIdList") && tableMap[f.def?.Type] && v) {
             const child = t === "MOD.NameToId" ? "Id" : "Ids";
             return control(
@@ -2255,7 +2260,7 @@ function eventFields({
           if (Array.isArray(o) && fields[nestedType]) return render(p, v, nestedType, loc);
           nested(
             p,
-            name + (t === "BattleSkillEvent.BattleSkillBaseOption" ? " · 战斗状态栏" : ""),
+            name + (nestedType === "BattleSkillEvent.ActiveHUDElementsOption" ? " · 战斗状态栏" : ""),
             loc,
             (body) => {
               if (fields[nestedType]) render(body, v, nestedType, loc, o, k);
@@ -2291,7 +2296,7 @@ function eventFields({
                     }[key],
                   );
                 }
-              if (!Array.isArray(o) && !["Data", "ConfigResultFuncs", "AudioReference"].includes(k))
+              if (!Array.isArray(o) && owner !== "MOD.ExDiceData" && !["Data", "ConfigResultFuncs", "AudioReference"].includes(k))
                 b(
                   body,
                   "取消设置",
@@ -4514,79 +4519,16 @@ function mountEventCard(host, options) {
   }
 }
 
-// Only the game's conversion nodes contain ordinary story events. Keep the
-// enclosing combat effect, target selection and dice results in their own lists.
-function combatStorySlots(data) {
-  const kinds = {
-    "MOD.TraitEvent.TraitToGameOption": "steps",
-    "Initiative_ConvertToGameOption": "steps",
-    "BattleSkillEvent.ConvertToGameOption": "steps",
-    "Initiative_ConvertToGameBranchCheck": "single",
-    "BattleSkillEvent.ConvertToGameBranchCheck": "single",
-  };
-  const labels = {
-    OverrideNames: "更换技能名", Check: "判断", Checks: "条件",
-    Opts: "执行效果", SuccessOptions: "成功", FailOptions: "失败",
-    GreatSuccessOptions: "大成功", GreatFailOptions: "大失败",
-  };
-  const slots = [];
-  function visit(row, path, field, label) {
-    if (!row || typeof row !== "object") return;
-    const kind = kinds[gameTypeName(row.__type)];
-    if (kind) {
-      slots.push({ row, path, title: label, [kind]: kind === "single" ? "Check" : "Opts" });
-      return;
-    }
-    if (Array.isArray(row)) {
-      row.forEach((v, i) => visit(v, path + "[" + i + "]", field + "[]", label + " " + (i + 1)));
-      return;
-    }
-    for (const [key, child] of Object.entries(row)) {
-      if (!child || typeof child !== "object") continue;
-      const next = field ? field + "." + key : key;
-      const name = key === "Opts" && row.Check ? "满足条件时"
-        : key === "FailOpts" && row.Check ? "不满足条件时"
-        : sheetBook.field(next)?.name || labels[key];
-      visit(child, path + "." + key, next, [label, name].filter(Boolean).join(" › "));
-    }
-  }
-  visit(data, "Data.value", "", "");
-  if (data.RuleModuleActionCostLimit)
-    slots.push({ row: data.RuleModuleActionCostLimit, path: "Data.value.RuleModuleActionCostLimit",
-      title: "免消耗条件", check: "NoCostChecks" });
-  return slots;
-}
-
-const mountCombatSheet = sheetPanel.mount;
+const mountRelationSheet = sheetPanel.mount;
 sheetPanel.mount = () => {
-  mountCombatSheet();
-  if (!main.querySelector("nav.jump")) return;
-  const slots = combatStorySlots(doc.Data.value);
-  if (!slots.length) return;
-  // The same field can occur in several effects. Match the actual list
-  // indices and attach nested conversions to the nearest displayed row.
-  const fields = new Map();
-  for (const el of main.querySelectorAll("[data-path]")) {
-    const indices = [];
-    for (let p = el.closest(".entry[data-index]"); p; p = p.parentElement.closest(".entry[data-index]"))
-      indices.push(p.dataset.index);
-    const key = el.dataset.path.replaceAll("[]", () => "[" + indices.pop() + "]");
-    fields.set("Data.value." + key, el);
-  }
-  for (const slot of slots) {
-    let path = slot.path;
-    while (!fields.has(path) && path.includes(".")) path = path.slice(0, path.lastIndexOf("."));
-    const parent = fields.get(path) || fields.get("Data.value.ShowCheck") || main.querySelector(".chapter");
-    if (!parent) continue;
-    const host = document.createElement("div");
-    host.dataset.story = slot.path;
-    if (path === slot.path && !slot.check) parent.replaceChildren();
-    if (slot.check) {
-      const hint = document.createElement("small");
-      hint.textContent = "同时满足下列条件时不扣行动力。留空时照常扣除。";
-      parent.append(hint);
-    }
-    parent.append(host);
-    mountStorySlot(host, slot);
-  }
+  mountRelationSheet();
+  const parent = main.querySelector('[data-path="RuleModuleActionCostLimit"]');
+  const row = doc.Data.value.RuleModuleActionCostLimit;
+  if (!parent || !row) return;
+  const hint = document.createElement("small");
+  hint.textContent = "同时满足下列条件时不扣行动力。留空时照常扣除。";
+  const host = document.createElement("div");
+  host.dataset.story = "Data.value.RuleModuleActionCostLimit";
+  parent.append(hint, host);
+  mountStorySlot(host, { row, path: host.dataset.story, title: "免消耗条件", check: "NoCostChecks" });
 };

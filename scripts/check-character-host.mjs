@@ -1573,7 +1573,10 @@ try {
         Name: { InputText: "旧名" },
         BaseItems: [906001],
         FocusSkillCheckData1: { CheckData: { Checks: [] } },
-        FocusSkillEffectData1: { BaseOpts: [], AdvanceOpts: [] },
+        FocusSkillEffectData1: { BaseOpts: [], AdvanceOpts: [{
+          __type:"MOD.Career_RoleAttrChange,Assembly-CSharp",
+          Datas:[{ __type:"UnknownAttribute,Assembly-CSharp", unknown:7 }],
+        }] },
       },
     ],
     [
@@ -1766,16 +1769,34 @@ try {
       await f
         .getByRole("button", { name: "第 1 栏 · 解锁与专注", exact: true })
         .click();
+      const add = async (path, kind, name) => {
+        const card = fieldAt(path).locator("details[data-event-root]").first();
+        if (!(await card.evaluate(el => el.open))) await card.locator("summary").first().click();
+        await card.locator('[data-act^="buff' + kind + ':"]').first().click();
+        await card.locator("#typeQuery").fill(name);
+        await card.locator(".dselect").getByText(name, { exact: true }).first().click();
+        if (name === "增减或抽取物品") {
+          const list = card.locator('#pop details').filter({ hasText: "物品列表" }).first();
+          await list.locator("summary").first().click();
+          await list.locator("button").last().click();
+          await list.locator("select").first().selectOption("906001");
+        }
+        await card.locator('[data-act="accept"]').click();
+      };
       const root = "FocusSkillEffectData1.BaseOpts";
-      await choose(root, "MOD.Career_CheckOption");
-      await addRow(root);
-      await choose(root + "[].Checks", "MOD.Career_InSceneCheck");
-      await addRow(root + "[].Checks");
-      await choose(root + "[].SuccessOpts", "MOD.Career_ItemChangeOption");
-      await addRow(root + "[].SuccessOpts");
-      await addRow(root + "[].SuccessOpts[].ItemIds");
-      await choose(root + "[].SuccessOpts[].ItemIds", "906001");
-      await addRow("FocusSkillCheckData1.CheckData.Checks");
+      await add(root, "Effect", "按条件分支");
+      await add(root, "Check", "检查是否战斗中");
+      await add(root, "Effect", "增减或抽取物品");
+      await add("FocusSkillCheckData1.CheckData.Checks", "Check", "比较成长记录");
+      const card = fieldAt("FocusSkillEffectData1.AdvanceOpts").locator("details[data-event-root]").first();
+      await card.locator("summary").first().click();
+      await card.getByText("编辑效果", {exact:true}).first().click();
+      const params = card.locator("#pop[open]");
+      await params.locator("details").filter({hasText:"数值调整"}).first().evaluate(el => el.open = true);
+      await params.locator(".pitem").first().waitFor();
+      assert.doesNotMatch(await params.innerText(), /横向|纵向/);
+      assert.match(await params.innerText(), /保留原值/);
+      await card.locator('[data-act="accept"]').click();
     }
     if (id === "trait" || id === "explore_skill") {
       const trait = id === "trait";
@@ -1915,6 +1936,8 @@ try {
       assert.match(branch.Checks[0].__type, /InSceneCheck/);
       assert.deepEqual(branch.SuccessOpts[0].ItemIds, [906001]);
       assert.equal(saved.FocusSkillCheckData1.CheckData.Checks[0].ValueType, 1);
+      assert.deepEqual(saved.FocusSkillEffectData1.AdvanceOpts[0].Datas,
+        [{ __type:"UnknownAttribute,Assembly-CSharp", unknown:7 }]);
     }
     if (id === "item_process")
       assert.deepEqual(saved.ItemProcessSchemes[0].ItemCosta, [
@@ -3108,7 +3131,14 @@ try {
         Id: 206,
         Name: { InputText: "战斗" },
         DisposableInBattle: true,
-        CheckList: [],
+        CheckList: [{
+          __type: "MOD.BattleRandomEvent_SelfValueCheck,Project.Scripts.Runtime",
+          ValueCheckList: [{
+            CheckType: 3, Attribute: 1, Skill: 0, ExtraAttr: 0, BuffId: 2,
+            CheckBuffLayer: true, StateType: 0, CompareType: 4, CompareValue: 7,
+            CompareWithMaxValue: true, MaxValueRatio: 0.5,
+          }],
+        }],
         EventEffects: [],
       },
     ],
@@ -3284,6 +3314,16 @@ try {
       );
     }
     if (id === "battle_random_event") {
+      const condition = key => at("CheckList[].ValueCheckList[]." + key);
+      const kind = condition("CheckType").locator("select");
+      assert.ok(await condition("StateType").isVisible());
+      assert.ok(await condition("CompareValue").isHidden());
+      await kind.selectOption("0");
+      assert.ok(await condition("StateType").isHidden());
+      assert.ok(await condition("Attribute").isVisible());
+      assert.ok(await condition("CompareValue").isVisible());
+      await kind.selectOption("3");
+      assert.ok(await condition("BuffId").isVisible());
       const effects = at("EventEffects");
       await effects
         .locator("select")
@@ -3295,6 +3335,9 @@ try {
         .selectOption("906001");
       const toggle = at("EventEffects[].UseRandomPool").locator("input");
       await keptControl(toggle, () => toggle.check());
+      assert.ok(await at("EventEffects[].ItemId").isVisible());
+      await at("EventEffects[].ItemPool").getByText("＋ 添加", { exact: true }).first().click();
+      await at("EventEffects[].ItemPool").locator("select").first().selectOption("906001");
       assert.ok(await at("EventEffects[].ItemId").isHidden());
       await keptControl(toggle, () => toggle.uncheck());
       assert.ok(await at("EventEffects[].ItemId").isVisible());
@@ -3330,8 +3373,11 @@ try {
         saved.Config.All[0].InterludeOptions[0].Opts[0].TarKey,
         "02",
       );
-    if (id === "battle_random_event")
+    if (id === "battle_random_event") {
       assert.equal(saved.EventEffects[0].ItemId, 906001);
+      assert.deepEqual(saved.EventEffects[0].ItemPool, [906001]);
+      assert.deepEqual(saved.CheckList, row.CheckList);
+    }
     if (id === "battle_enhance") assert.equal(saved.BaseOpts[0].TargetType, 1);
     if (id === "interlude_vacat") assert.equal(saved.Checks[0].CheckValue, 30);
     await f

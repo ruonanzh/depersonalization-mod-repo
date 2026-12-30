@@ -203,29 +203,30 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
         (key === "SummaryTriggerTurns" && parent.EnableLongTermMemory === false)
       );
     if (sheetSnapshot.id === "battle_random_event") {
-      if (path.startsWith("EventEffects[].")) {
-        if (key === "ItemId") return parent.UseRandomPool;
+      if (path === "EventEffects[]." + key) {
+        if (key === "ItemId")
+          return parent.UseRandomPool && parent.ItemPool?.length > 0;
         if (key === "ItemPool") return !parent.UseRandomPool;
+        if (key === "EquipOnGet" || key === "RemoveOnBattleEnd")
+          return parent.ChangeType !== 1;
         if (key === "BuffId") return parent.BuffChangeType === 1;
         if (key === "BuffType" || key === "BuffEffectType")
           return parent.BuffChangeType !== 1;
-        if (key === "IgnoreCannotAdd") return parent.ChangeType !== 1;
+        if (key === "RemoveAllInstances")
+          return parent.ChangeType !== 2 || parent.BuffChangeType !== 0;
         if (key === "Datas") return !parent.ChangeByValue;
         if (["Attribute", "ExtraAttribute", "Skill", "Percent"].includes(key))
-          return !parent.ChangeByPercent;
+          return parent.ChangeByValue || !parent.ChangeByPercent;
         if (key === "ChangeByPercent") return parent.ChangeByValue;
         if (key === "ChangeByValue")
           return !parent.ChangeByValue && parent.ChangeByPercent;
       }
       if (path.startsWith("CheckList[].ValueCheckList[].")) {
-        const type = parent.CheckType;
-        if (["Attribute", "Skill", "ExtraAttr", "BuffId"].includes(key))
-          return ["Attribute", "Skill", "ExtraAttr", "BuffId"][type] !== key;
-        if (key === "CheckBuffLayer") return type !== 3;
-        if (key === "StateType") return type !== 3 || parent.CheckBuffLayer;
-        if (type === 3 && !parent.CheckBuffLayer) return true;
-        if (key === "MaxValueRatio") return !parent.CompareWithMaxValue;
-        if (key === "CompareValue") return parent.CompareWithMaxValue;
+        const type = parent.CheckType ?? 0;
+        const sources = ["Attribute", "Skill", "ExtraAttr", "BuffId"];
+        if (sources.includes(key)) return sources[type] !== key;
+        if (key === "StateType") return type !== 3;
+        if (key === "CompareType" || key === "CompareValue") return type === 3;
       }
     }
     if (
@@ -7150,6 +7151,10 @@ function eventFields({
         }
         if (fields[t] || /^Vector|^Color|Quaternion/.test(t)) {
           const nestedType = typeId(v) || polymorph[t] || t;
+          if (v && !fields[nestedType] && fields[t]) {
+            el(p, "p", "phelp", name + "暂不支持编辑，保存时会保留原值。");
+            return;
+          }
           if ((t === "MOD.NameToId" || t === "MOD.NameToIdList") && tableMap[f.def?.Type] && v) {
             const child = t === "MOD.NameToId" ? "Id" : "Ids";
             return control(
@@ -7185,7 +7190,7 @@ function eventFields({
           if (Array.isArray(o) && fields[nestedType]) return render(p, v, nestedType, loc);
           nested(
             p,
-            name + (t === "BattleSkillEvent.BattleSkillBaseOption" ? " · 战斗状态栏" : ""),
+            name + (nestedType === "BattleSkillEvent.ActiveHUDElementsOption" ? " · 战斗状态栏" : ""),
             loc,
             (body) => {
               if (fields[nestedType]) render(body, v, nestedType, loc, o, k);
@@ -7221,7 +7226,7 @@ function eventFields({
                     }[key],
                   );
                 }
-              if (!Array.isArray(o) && !["Data", "ConfigResultFuncs", "AudioReference"].includes(k))
+              if (!Array.isArray(o) && owner !== "MOD.ExDiceData" && !["Data", "ConfigResultFuncs", "AudioReference"].includes(k))
                 b(
                   body,
                   "取消设置",

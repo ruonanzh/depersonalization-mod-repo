@@ -596,10 +596,14 @@ export function combatFields(id, ui) {
     num("OverrideNames[].Priority", "优先级", "数值越大，游戏越先检查这一条。");
     loc("OverrideNames[].OverrideName", "显示名称", "满足这一条的条件时，战技显示这个名称。");
   }
-  effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
+  const show = list(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "决定玩家什么时候能看到这项行动。");
+  if (battle) {
+    show.optional = true;
+    show.initial = [];
+  }
   any("AnyCheckReach");
   if (magic) {
-    effects("CheckList", "施放条件", "battleCheck");
+    list("CheckList", "施放条件", "决定角色现在能否施放这个法术。");
     any("AnyLimitCheckReach");
   }
   flag(
@@ -622,7 +626,7 @@ export function combatFields(id, ui) {
     CanChooseDeathRole: false,
   }));
   const t = "TargetSelectDatas[].";
-  effects(t + "Checks", "适用条件", "battleCheck");
+  list(t + "Checks", "适用条件", "满足条件时，按这一条的设置选择目标。");
   select(t + "TargetType", "目标范围", "选择能作用于哪些角色。", [
     "无",
     "自身",
@@ -888,8 +892,9 @@ export function combatFields(id, ui) {
     skillTriggers,
   );
   any(p + "AnyCheckReach");
-  effects(p + "EffectChecks", "触发条件", "battleCheck");
-  effects(p + "EffectOption", "执行效果", "battleAction");
+  ui.eventTargets("battle", "skill", "magic", "item");
+  list(p + "EffectChecks", "触发条件", "在选定的触发时机检查这些条件。");
+  list(p + "EffectOption", "执行效果", "满足触发条件后执行这些效果。");
   group("角色绑定");
   flag(
     "BindingCharacter",

@@ -1,5 +1,4 @@
-// Traits and initiative skills both nest native effects and occasionally
-// hand off to the regular story engine. Leave inactive result data intact.
+// Career, trait and exploration cards share nested native checks and effects.
 const growthTypes = new Map(eventCatalog.nativeTypes.map(t => [t.id, t]));
 const growthTargetChecks = eventCatalog.nativeTypes.filter(t => t.id.startsWith("ChooseRole_")).map(t => t.id);
 const growthChecks = eventCatalog.nativeTypes.filter(t => !t.k && !growthTargetChecks.includes(t.id)).map(t => t.id);
@@ -42,6 +41,11 @@ function growthEventRow(row, path, title, key) {
         n.scenario = "steps"; break;
       case "Initiative_ConvertToGameBranchCheck":
         n.scenario = "check"; n.removeWithCheck = true; break;
+      case "MOD.Career_CheckListCheck":
+      case "MOD.Career_CheckOption":
+        n.detail = raw.SatisfyAny ? "满足任意一项即可" : "需要满足全部条件";
+        if (kind === "cond") return lists(n,{checks:"Checks"});
+        // Both career and trait branches use the same native arrays.
       case "MOD.TraitEvent.CheckOption":
         return lists(n,{checks:"Checks",branches:{SuccessOpts:"满足时",FailOpts:"不满足时"}});
       case "CheckInitiativeOption":
@@ -69,7 +73,7 @@ function growthEventRow(row, path, title, key) {
   }
   const root = path + "." + key;
   const nodeRoot = lists({kind:"root",raw:row,path,label:title},
-    key === "DisplayChecks" ? {checks:key} : {steps:key});
+    key === "DisplayChecks" || key === "Checks" ? {checks:key} : {steps:key});
   nodeRoot.path = root;
   nodeRoot.raw = row[key];
   return { root, title, node:nodeRoot };
@@ -79,6 +83,8 @@ function growthInsert(slot, value) {
   slot.attach?.();
   const type = gameTypeName(value.__type);
   const children = {
+    "MOD.Career_CheckListCheck": ["Checks"],
+    "MOD.Career_CheckOption": ["Checks","SuccessOpts","FailOpts"],
     "MOD.TraitEvent.CheckOption": ["Checks","SuccessOpts","FailOpts"],
     "MOD.TraitEvent.GrowUpOption": ["SuccessOptions","FailureOptions"],
     "MOD.TraitEvent.RoleAttrResultOption": ["Funcs"],
@@ -100,6 +106,7 @@ function growthInsert(slot, value) {
 }
 
 const growthList = path => path === "DisplayChecks" || path === "Opts" ||
+  /^FocusSkill(CheckData\d+\.CheckData\.Checks|EffectData\d+\.(BaseOpts|AdvanceOpts))$/.test(path) ||
   path.endsWith(".Inherent") || path.endsWith(".Triggers[].Options");
 
 function growthEventField({path, parent, r, optionList, listOptions}) {

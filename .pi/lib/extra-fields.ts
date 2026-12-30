@@ -302,7 +302,9 @@ export function extraFields(id, ui) {
       ],
       true,
     );
-    list(q, "检查项目", "选择属性、技能或状态，再设置要求。", "", () => ({
+    // BattleRandomEvent_SelfValueCheck reads fixed values or buff presence.
+    // Keep the shared SelfValueCheckData layout, including its unused flags.
+    list(q, "检查项目", "角色必须满足这里的全部要求。", "", () => ({
       CheckType: 0,
       Attribute: 1,
       Skill: 0,
@@ -322,11 +324,13 @@ export function extraFields(id, ui) {
       "状态",
     ]);
     select(c + "Attribute", "基础属性", "检查哪项基础属性。", heroAttrs);
-    select(c + "ExtraAttr", "额外属性", "检查生命等数值。", extraAttrs);
+    select(c + "ExtraAttr", "额外属性", "检查生命等数值。", {
+      ...extraAttrs,
+      109: "资产",
+    });
     select(c + "Skill", "技能", "要检查的技能。", skills);
     ref(c + "BuffId", "所需状态", "检查角色是否有这个状态。", "buff");
-    flag(c + "CheckBuffLayer", "比较状态层数", "关闭时只检查是否有这个状态。");
-    select(c + "StateType", "状态要求", "不比较层数时使用。", [
+    select(c + "StateType", "状态要求", "选择角色需要持有还是未持有这个状态。", [
       "持有",
       "未持有",
     ]);
@@ -334,15 +338,9 @@ export function extraFields(id, ui) {
       c + "CompareType",
       "比较方式",
       "实际值要怎样才算满足条件。",
-      comparison,
+      [...comparison, "不等于"],
     );
     num(c + "CompareValue", "比较值", "例如选择不低于并填写 3，表示至少为 3。");
-    flag(
-      c + "CompareWithMaxValue",
-      "按上限比例比较",
-      "对有上限的属性，可改用上限的一定比例。",
-    );
-    dec(c + "MaxValueRatio", "上限比例", "例如 0.5 表示上限的一半。");
     const p = "EventEffects[].";
     typedEntries(list, "EventEffects", "事件效果", [
       [
@@ -356,6 +354,7 @@ export function extraFields(id, ui) {
           BuffEffectType: 0,
           IgnoreCannotAdd: false,
           TargetType: 0,
+          RemoveAllInstances: false,
         },
       ],
       [
@@ -442,6 +441,7 @@ export function extraFields(id, ui) {
       "心理",
       "物品",
       "其他",
+      "本源",
     ]);
     select(p + "BuffEffectType", "状态效果", "根据状态的影响筛选。", [
       "无",
@@ -450,14 +450,25 @@ export function extraFields(id, ui) {
       "中性",
     ]);
     ref(p + "BuffId", "关联状态", "选择要改变的状态。", "buff");
-    flag(p + "IgnoreCannotAdd", "跳过无法添加的目标", "不为这些角色添加状态。");
+    flag(
+      p + "IgnoreCannotAdd",
+      "跳过无法添加的目标",
+      "如果角色无法获得任何选中的状态，就跳过该角色。移除状态时也会这样筛选。",
+    );
+    const removeAll = flag(
+      p + "RemoveAllInstances",
+      "移除该状态的全部副本",
+      "如果角色身上有多份指定状态，开启后会一次移除全部。",
+    );
+    removeAll.optional = true;
+    removeAll.variant = "MOD.BattleRandomEvent_BuffChangeOption";
     flag(
       p + "UseRandomPool",
       "随机抽取",
-      "开启后为每名目标抽一种道具，再按数量增减。关闭后只处理指定的道具。",
+      "开启后为每名目标抽一种道具，再按数量增减。关闭或道具池为空时使用指定道具。",
     );
     refs(p + "ItemPool", "道具池", "可以抽到的物品。", "item");
-    ref(p + "ItemId", "道具", "不随机抽取时使用的物品。", "item");
+    ref(p + "ItemId", "道具", "不随机抽取或道具池为空时使用的物品。", "item");
     num(p + "ChangeCount", "数量", "要增减的物品数量。");
     flag(p + "EquipOnGet", "获得时装备", "获得后尝试直接装备。");
     flag(
@@ -477,7 +488,12 @@ export function extraFields(id, ui) {
     );
     attributeChanges(ui, p + "Datas");
     select(p + "Attribute", "基础属性", "选择要改变的属性。", heroAttrs);
-    select(p + "ExtraAttribute", "额外属性", "选择生命等数值。", extraAttrs);
+    select(
+      p + "ExtraAttribute",
+      "额外属性",
+      "生命、理智、魔法值、伤害加值和幸运按各自的上限计算。其他额外属性按 2147483647 计算，建议改用数值变化。",
+      extraAttrs,
+    );
     select(p + "Skill", "技能", "选择要改变的技能。", skills);
     dec(
       p + "Percent",
@@ -514,6 +530,7 @@ export function extraFields(id, ui) {
       "大失败",
       "失败",
       "困难成功",
+      "极难成功",
     ]);
     return;
   }

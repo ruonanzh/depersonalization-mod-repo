@@ -27,9 +27,8 @@ const make = (id, path, key) =>
     owner: {},
     character: { __type: "X,Project.Scripts.Runtime" },
   });
-test("native attribute changes use the same lists and extra dice in careers, traits and statuses", () => {
+test("traits and statuses share lists of attribute changes and extra dice", () => {
   for (const [id, path] of [
-    ["career", "FocusSkillEffectData1.BaseOpts[].SuccessOpts[].Datas"],
     ["trait", "CreateEvent.Inherent[].Datas"],
     ["trait", "CreateEvent.Triggers[].Options[].SuccessOpts[].FailOpts[].Datas"],
     ["buff", "Arrts"],
@@ -56,7 +55,6 @@ test("trait branches preserve their own targets and nested results", () => {
   assert.deepEqual(branch.FailOpts, []);
   assert.equal(branch.AnyReach, false);
   assert.equal(make("trait", path + "[].SuccessOpts", "MOD.TraitEvent.ChangeRoleValueDataOption").TargetType, 1);
-  assert.equal(make("career", "FocusSkillEffectData1.BaseOpts", "MOD.Career_RoleAttrChange").TargetType, 0);
   assert.equal(b.field(path + "[].FailOpts[].SuccessOpts[].TargetType").control, "enum");
   assert.equal(b.field(path + "[].FailOpts[].AnyReach").control, "toggle");
   const p = path + "[].FailOpts[]";
@@ -82,16 +80,6 @@ test("only offer types accepted by each condition and action list", () => {
   for (const [id, path, kind] of [
     ["buff", "Events[].Checks", "MOD.Buff_SelfBuffCheck"],
     ["buff", "Events[].Funcs", "MOD.Buff_BuffChangeOption"],
-    [
-      "career",
-      "FocusSkillCheckData2.CheckData.Checks",
-      "MOD.Career_ValueCheck",
-    ],
-    [
-      "career",
-      "FocusSkillEffectData3.AdvanceOpts",
-      "MOD.Career_BuffChangeOption",
-    ],
     ["trait", "CreateEvent.Inherent", "MOD.TraitEvent.ActiveBuffOption"],
     [
       "mythical_item",
@@ -99,13 +87,6 @@ test("only offer types accepted by each condition and action list", () => {
       "MOD.MythicalItemEven.AddExtraOption",
     ],
     ["explore_skill", "DisplayChecks", "Initiative_BuffCheck"],
-    ["magic", "MagicEffectList[].EffectChecks", "BattleSkillEvent.BuffCheck"],
-    [
-      "battle_skill",
-      "EffectList[].EffectOption",
-      "BattleSkillEvent.BuffChangeOption",
-    ],
-    ["monster_battle_skill", "ShowCheck", "BattleSkillEvent.BuffCheck"],
   ]) {
     assert.equal(
       make(id, path, kind)?.__type,
@@ -125,25 +106,8 @@ test("alternate icons and absent damage settings use the correct controls", () =
   );
   assert.equal(skill.field("CustomDamage").initial.Value, "1");
   assert.equal(skill.field("DiceConfig").initial.SelfDiceData.CheckType, 1);
-  assert.equal(
-    profileBook("career").field(
-      "FocusSkillEffectData1.BaseOpts[].MonsterSkillId",
-    ),
-    undefined,
-  );
 });
-test("branches keep family-specific fields and numeric damage survives a reorder", () => {
-  const path = "FocusSkillEffectData1.BaseOpts";
-  const branch = make("career", path, "MOD.Career_CheckOption");
-  assert.deepEqual(branch.SuccessOpts, []);
-  assert.equal(
-    make("career", path + "[].Checks", "MOD.Career_InSceneCheck").IsInBattle,
-    true,
-  );
-  assert.deepEqual(
-    make("career", path + "[].FailOpts", "MOD.Career_ItemChangeOption").ItemIds,
-    [],
-  );
+test("numeric buff damage survives a reorder", () => {
   const def = profileDefinition("buff");
   const doc = def.open(
     JSON.stringify({
@@ -172,22 +136,24 @@ test("branches keep family-specific fields and numeric damage survives a reorder
     5,
   );
 });
-test("career and buff list entries are independent and keep opaque actions", () => {
-  const b = profileDefinition("career");
-  const doc = b.open(
-    '{"Data":{"value":{"Id":7,"FocusSkillEffectData2":{"BaseOpts":[{"__type":"Unknown,Assembly-CSharp","value":9223372036854775807}]}}}}',
-  );
-  const add = () =>
-    make(
-      "career",
-      "FocusSkillEffectData2.BaseOpts",
-      "MOD.Career_ItemChangeOption",
-    );
-  const first = add();
-  first.ItemIds.push(11);
-  assert.deepEqual(add().ItemIds, []);
-  doc.data.Data.value.FocusSkillEffectData2.BaseOpts.unshift(first);
-  assert.match(doc.encode(), /9223372036854775807/);
+test("career and combat event links still resolve to their own reference tables", () => {
+  for (const id of ["career", "battle_skill", "monster_battle_skill", "magic"]) {
+    const book = profileBook(id);
+    const targets = { person: "Charator", buff: "Buff", item: "Item", battle: "BattleSkill" };
+    if (id !== "career") Object.assign(targets, { skill: "MonsterBattleSkill", magic: "Magic" });
+    for (const [lookup, table] of Object.entries(targets))
+      assert.equal(book.target({ lookup })?.page, table, id + "." + lookup);
+  }
+});
+test("each career unlock slot distinguishes the two sources of focus checks and effects", () => {
+  const book = profileBook("career");
+  for (const i of [1, 2, 3]) {
+    const check = "FocusSkillCheckData" + i, effect = "FocusSkillEffectData" + i;
+    assert.match(book.field(check).help, /专注 1.*技能.*效果/);
+    assert.match(book.field(effect).help, /专注 2.*技能.*条件/);
+    for (const path of [check + ".CheckData.Checks", effect + ".BaseOpts", effect + ".AdvanceOpts"])
+      assert.equal(book.field(path)?.control, "list", path);
+  }
 });
 for (const [id, type, key, field] of [
   ["trait", "MOD.TraitData", "Id", "Localization_Name"],

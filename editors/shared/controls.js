@@ -360,7 +360,8 @@ ${config.intro(badge)}${summary()}
       if (!Object.hasOwn(parent, key) && !rules.field(path)?.optional) continue;
       if (!visible(path)) continue;
       const hidden = config.hidden?.(path, parent, key);
-      if (hidden && parent[key] == null) continue;
+      // updateSiblings can reveal an optional control before ES3 has a value.
+      if (hidden && parent[key] == null && !rules.field(path)?.optional) continue;
       const variant = rules.field(path)?.variant;
       if (variant && ![variant].flat().includes(gameTypeName(parent.__type)))
         continue;

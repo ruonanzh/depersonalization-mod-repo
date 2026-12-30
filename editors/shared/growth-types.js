@@ -1,10 +1,12 @@
 // The native catalog and parameter editor are shared. Each page offers only
 // conditions and actions accepted by its own base types.
-function registerGrowthTypes(catalog, trait) {
+function registerGrowthTypes(catalog, editor) {
+  const trait = editor === "trait";
   const fields = catalog.structs;
   catalog.nativeTypes = [];
   function add(k, id, name, hint, params, group) {
     if (trait) id = "MOD.TraitEvent." + id;
+    if (editor === "career") id = "MOD.Career_" + id;
     fields[id] = params;
     catalog.nativeTypes.push({id, k, name, hint, add:true, group});
   }
@@ -27,7 +29,69 @@ function registerGrowthTypes(catalog, trait) {
   const act = (id,name,hint,...params) => add(1,id,name,hint,params,"角色变化");
   const branch = (id,name,hint,...params) => add(1,id,name,hint,params,"检定与分支");
   const loot = (id,name,hint,...params) => add(1,id,name,hint,params,"物品与奖励");
-  if (trait) {
+  if (editor === "career") {
+    const any = flag("SatisfyAny","满足任意一项","开启后，一项符合就通过。关闭时，每一项都要符合。");
+    const target = f("TargetType","ECareerTargetType","影响对象","选择所有友方或所有敌方时，按受到魅惑前的阵营判断。");
+    const side = [flag("CheckChangeTarget","限定阵营","只检查所选阵营的角色。"),flag("IsAlly","友方","关闭时检查敌人。")];
+    catalog.enums.ECareerTargetType = [[0,"自身"],[1,"所有友方"],[2,"所有敌方"],[3,"随机友方"],[4,"随机敌方"]];
+    catalog.enums.careerValue = [[0,"无"],[1,"角色完成模组数"],[2,"总完成模组数"],[3,"已解锁神话投影数"],[4,"已解锁伙伴数"],[5,"达成结局数"]];
+    catalog.enums.careerItemChange = [[1,"获得"],[2,"移除"]];
+    // The game reads all three dice sources when converting an old adjustment.
+    for (const field of fields["MOD.ExDiceData"]) field.def = {};
+    check("CheckListCheck","组合条件","把几项条件放进一组。组内可以再添加条件组。",any);
+    branch("CheckOption","按条件分支","根据判断结果，只执行其中一条分支。",any);
+    check("InSceneCheck","检查是否战斗中","区分战斗和探索。",flag("IsInBattle","战斗中","关闭时要求处于战斗外。",true));
+    check("SanStateCheck","检查精神状态","按角色当前的精神状态判断。",f("State","ESanState","精神状态","选择触发专注所需的精神状态。",1),not);
+    check("ValueCheck","比较成长记录","按完成模组或解锁内容的数量判断。",f("ValueType","careerValue","统计内容","选择要比较的记录。",1),
+      compare(),num("CompareValue","比较值","例如选大于等于，填 1 表示至少一次。",1));
+    check("FilterCheck","筛选并比较数量","筛选人物、物品或特质，检查数量是否符合要求。",
+      ...fields["MOD.Buff_FilterCheck"].map(field => field.k === "CompareType" ? {...field,def:4} :
+        field.k === "CompareValue" ? {...field,def:1} : field));
+    for (const [prefix,name] of [["Role","角色"],["Battle","战斗"]]) {
+      check(prefix+"RecordCheck","检查"+name+"记录","检查记录是否存在，也可以比较记录的次数。",...fields["MOD.Buff_BattleRecordCheck"]);
+      act(prefix+"RecordOption","管理"+name+"记录","添加或删除一条"+name+"记录，供其他条件检查。",
+        flag("IsAddRecord","添加记录","开启后累加次数和数值。关闭后删除这条记录。",true),
+        text("Key","记录名称","与检查这条记录时填写的名称一致。"),num("Count","增加次数","填 1 代表多记录一次。"),
+        f("Value","float","增加数值","数值和次数分开记录。例如一次增加 10 点。",0));
+    }
+    fields["BuffEventData.DiceCheckElement"] = [attr("Attr"),flag("IncludeAllAttr","所有基础属性","接受任一基础属性的检定。"),
+      skill("CheckSkill","检定技能"),flag("IncludeAllSkill","所有技能","接受任一技能的检定。"),
+      extra(),flag("IncludeAllExtraAttr","所有额外属性","接受任一额外属性的检定。"),
+      flag("IncludeCustomSkill","自定义技能","也接受自定义技能的检定。"),
+      f("CheckResult","EDiceResult","所需结果","成功包含更好的结果，失败包含更差的结果。选无时只检查项目。只选结果、没指定具体属性或技能时，所有项目都能触发。",2)];
+    check("DiceResultCheck","检查投骰结果","在检定后判断是否符合要求。",
+      flag("CheckDiceType","限定检定方式","只接受指定方式的检定。"),f("DiceType","MOD.EDiceType","检定方式","选择通常检定或对抗检定。"),
+      flag("CheckIsCompare","只看对抗结果","开启后，必须是对抗检定，且结果完全一致。"),
+      f("CompareResult","EDiceResult","对抗结果","选择需要的对抗结果。"),
+      list(f("DiceCheckElements","BuffEventData.DiceCheckElement","检定项目","任意一项符合即可。只选结果时，接受任意项目。")));
+    check("ItemUsageCheck","检查使用物品","在使用物品时检查物品和使用目标。",flag("CheckItemId","限定物品","只在使用指定物品时通过。",true),
+      ref("Itemid","Item","指定物品","选择要检查的物品。"),flag("CheckUsageTargets","检查使用目标","有使用目标时，检查其中是否有指定阵营的角色。"),
+      flag("HaveAlly","包含友方","关闭时要求目标中有敌人。"));
+    check("RoleAttrResultCheck","检查属性变化","在属性变化时，判断变化的项目和方向。",attr("CheckAttr"),skill("CheckSkill"),extra("CheckEx"),
+      flag("IsAdd","数值增加","关闭时检查数值减少。"),...side);
+    check("BuffChangeCheck","检查状态变化","判断谁获得或失去状态，也可以检查层数。",flag("CheckBuffId","限定状态","只检查指定的状态。",true),buff(),
+      flag("CheckBuffEffectType","限定状态性质","例如只看负面状态。"),f("BuffEffectType","MOD.EBuffEffectType","状态性质","选择需要的性质。"),
+      flag("CheckBuffChangeType","检查获得或失去","区分添加和移除。"),flag("IsAdd","获得状态","关闭时检查失去状态。"),
+      flag("CheckBuffLayerChangeType","检查层数变化","只在状态层数改变时检查。"),flag("IsAddLayer","层数增加","关闭时检查层数减少。"),...side);
+    check("CheckNotActionEmeny","敌人尚未行动","检查本轮是否还有排在后面、准备使用战技或法术的敌人。");
+    check("DamageCheck","检查伤害","在造成伤害时判断。检查伤害量时，游戏直接比较数值。",
+      ...fields["MOD.Buff_DamageCheck"].filter(x=>x.k!=="MonsterSkillId").map(x=>{
+        if (x.k==="SkillID") return list(ref("SkillIDs","BattleSkill","限定战技","非空时，只检查这些我方战技造成的伤害。"));
+        if (x.k==="WeaponId") return {...x,ref:"Item"};
+        if (x.k==="IsMonsterSkill") return {...x,h:"开启时要求敌方战技，关闭时要求我方战技。"};
+        return x;
+      }));
+    act("RoleAttrChange","调整人物属性","修改角色的属性、技能或额外骰。",target,
+      list(f("Datas","MOD.ChangeAttrData","数值调整","每项指定要修改的数值和调整量。")),flag("IsRemove","移除已有变化","撤销之前添加的调整。"));
+    act("BuffChangeOption","改变状态或层数","让角色获得或失去状态，也可以调整已有状态的层数。",target,
+      f("ChangeType","MOD.EAddChangeMode","修改方式","选择添加、移除或改变层数。",1),buff(),
+      num("LayerValue","层数变化","正数增加层数，负数减少层数。",1),flag("IgnoreLayerChangeOnFirstRound","首回合不改变层数","从下一回合开始改变层数。"),
+      flag("RemoveAllInstances","全部移除","移除目标身上所有同名状态。"));
+    loot("ItemChangeOption","增减或抽取物品","选择固定物品，或从列表中随机抽取。",f("ChangeType","careerItemChange","修改方式","选择获得或移除物品。",1),
+      flag("AddByRandomPool","随机抽取","从物品池随机抽取，可能重复。"),list(ref("ItemIds","Item","物品列表","选择要获得或移除的物品。")),
+      list(ref("RandomItemIds","Item","物品池","添加可以抽到的物品。")),num("RandomCount","抽取数量","每次触发抽几件物品。",1));
+    act("TriggerRoleConceptTraitOption","触发信念特质","执行角色的信念特质效果。");
+  } else if (trait) {
     const target = f("TargetType","ETraitTargetType","影响对象","选择只有自己生效，还是也影响队友。",1);
     catalog.enums.ETraitTargetType = [[0,"无"],[1,"自身"],[2,"所有友方"],[3,"自身以外的友方"]];
     catalog.enums.EFightResult = [[0,"无"],[1,"我方获胜"],[2,"敌方获胜"]];
@@ -190,12 +254,58 @@ function registerGrowthTypes(catalog, trait) {
       num("ChangeCount","变化量","增加或减少几次充能。",1),num("ChargeLimit","充能上限","限制充能能达到的最大值。"));
   }
 }
-registerGrowthTypes(eventCatalog, sheetDefinition.id === "trait");
+registerGrowthTypes(eventCatalog, sheetDefinition.id);
 
 // Keep inactive fields on disk. These switches only change the controls shown.
 function growthFieldVisible(type, key, o) {
   const oneOf = (...keys) => !keys.includes(key) || !!o[key] || !keys.some(k => o[k]);
   switch (type) {
+    case "MOD.ChangeAttrData":
+      if (key === "ExDiceData") return Object.values(o[key] || {}).some(x => x?.Type);
+      if (["RoleAttr","RoleExAttr","RoleSkill","RoleSystemAttr"].includes(key)) return !!o[key]?.Type;
+      break;
+    case "MOD.Career_DiceResultCheck":
+      if (key === "CheckIsCompare") return !!o.CheckIsCompare || !o.CheckDiceType || o.DiceType !== 1;
+      if (key === "CheckDiceType") return !!o.CheckDiceType || !o.CheckIsCompare;
+      if (key === "DiceType") return !!o.CheckDiceType && !o.CheckIsCompare;
+      if (key === "CompareResult") return !!o.CheckIsCompare;
+      if (key === "DiceCheckElements") return !o.CheckIsCompare;
+      break;
+    case "MOD.Career_ItemUsageCheck":
+      if (key === "Itemid") return !!o.CheckItemId;
+      if (key === "HaveAlly") return !!o.CheckUsageTargets;
+      break;
+    case "MOD.Career_BuffChangeCheck":
+      if (key === "BuffId") return !!o.CheckBuffId;
+      if (key === "BuffEffectType") return !!o.CheckBuffEffectType;
+      if (key === "IsAdd") return !!o.CheckBuffChangeType;
+      if (key === "IsAddLayer") return !!o.CheckBuffLayerChangeType;
+      return key !== "IsAlly" || !!o.CheckChangeTarget;
+    case "MOD.Career_RoleAttrResultCheck":
+      if (key === "IsAlly") return !!o.CheckChangeTarget;
+      return oneOf("CheckAttr","CheckSkill","CheckEx");
+    case "MOD.Career_DamageCheck": {
+      if (key === "IgnoreDamageValue") return !!o.IgnoreDamageValue || !o.CheckDamageValue;
+      if (!o.IgnoreDamageValue && o.CheckDamageValue && !/DamageValue|Compare/.test(key)) return false;
+      const sources = ["SkillIDs","CheckDamageType","DamageAttr","CheckWeapon","CheckMonsterSkill","CheckAttacker","CheckTarget","CheckAllySide"];
+      const source = sources.find(k => k === "SkillIDs" ? o.SkillIDs?.length : o[k]);
+      if (source && sources.includes(key)) return key === source;
+      return buffFieldVisible("MOD.Buff_DamageCheck",key,o);
+    }
+    case "MOD.Career_RoleRecordCheck":
+    case "MOD.Career_BattleRecordCheck":
+      return buffFieldVisible("MOD.Buff_BattleRecordCheck",key,o);
+    case "MOD.Career_RoleRecordOption":
+    case "MOD.Career_BattleRecordOption":
+      return buffFieldVisible("MOD.Buff_BattleRecordOption",key,o);
+    case "MOD.Career_BuffChangeOption":
+      if (key === "RemoveAllInstances") return o.ChangeType === 2;
+      if (key === "LayerValue" || key === "IgnoreLayerChangeOnFirstRound") return o.ChangeType === 3;
+      break;
+    case "MOD.Career_ItemChangeOption":
+      if (key === "ItemIds") return !o.AddByRandomPool;
+      if (key === "RandomItemIds" || key === "RandomCount") return !!o.AddByRandomPool;
+      break;
     case "MOD.TraitEvent.ChangeRoleValueDataOption":
       if (key === "TargetType") return !o.UseCrazyTraitCount;
       if (key === "LimitMinimum") return !!o.UseCrazyTraitCount;
@@ -230,6 +340,7 @@ function growthFieldVisible(type, key, o) {
       if (key === "CountCheck") return !o.TimesCheck || !!o.CountCheck;
       if (key === "CompareTimes") return !!o.TimesCheck && !o.CountCheck;
       return !!o.CountCheck;
+    case "MOD.Career_FilterCheck":
     case "MOD.TraitEvent.Trait_FilterCheck":
       return buffFieldVisible("MOD.Buff_FilterCheck",key,o);
     case "MOD.TraitEvent.DiceResultCheckOption":

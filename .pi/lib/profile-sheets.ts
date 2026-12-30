@@ -287,6 +287,13 @@ export function profileBook(id, explore = {}) {
         "decimal",
       );
   }
+  // Event cards can link to records even when the sheet has no matching scalar field.
+  function eventTargets(...kinds) {
+    for (const kind of kinds) {
+      const [page, label] = profileTargets[kind];
+      types[kind] ??= { page, label };
+    }
+  }
   const ui = {
     buff: id === "buff",
     fields,
@@ -320,7 +327,7 @@ export function profileBook(id, explore = {}) {
       spec.title + (id === "role_model" ? "名称" : "编号"),
       "其他文件通过它找到这条记录。改名或改号可能让引用失效。",
     );
-  combatFields(id, { ...ui, effects });
+  combatFields(id, { ...ui, effects, eventTargets });
   if (id === "buff" || id === "career") {
     loc("Name", spec.title + "名称", "玩家在游戏中看到的名字。");
     loc(
@@ -492,7 +499,7 @@ export function profileBook(id, explore = {}) {
         "开启探索技能时使用。",
         "active",
       ).zeroUnset = true;
-      block(c, "专注条件", "决定何时检查专注条件。");
+      block(c, "专注条件", "专注 1 使用本栏的职业条件。满足条件后，执行所选技能的公用效果。");
       list(c + ".Triggers", "检查时机", "选择什么时候检查条件。");
       choice(
         c + ".Triggers[]",
@@ -525,11 +532,12 @@ export function profileBook(id, explore = {}) {
         "开启后满足一项即可，关闭时需要全部满足。",
         "toggle",
       );
-      effects(c + ".CheckData.Checks", "具体条件", "careerCheck");
+      eventTargets("buff", "person");
+      list(c + ".CheckData.Checks", "具体条件", "在选定的检查时机判断这些条件。");
       block(
         e,
         "专注效果",
-        "角色原本擅长这项技能时会执行进阶效果，否则执行普通效果。两组不会一起执行。",
+        "专注 2 使用所选技能的公用条件。满足条件后，执行本栏的职业效果。角色原本擅长这项技能时执行进阶效果，否则执行普通效果。",
       );
       for (const [key, label] of [
         ["Loc", "普通"],
@@ -545,7 +553,7 @@ export function profileBook(id, explore = {}) {
         ["BaseOpts", "普通"],
         ["AdvanceOpts", "进阶"],
       ])
-        effects(e + "." + key, label + "效果", "careerAction");
+        list(e + "." + key, label + "效果", "按列表顺序执行" + label + "效果。");
       for (const prefix of [c + ".", e + ".", e + ".GoodAt"]) {
         const n = prefix.endsWith("GoodAt") ? "擅长时" : "";
         refs(
@@ -933,10 +941,7 @@ export function profileBook(id, explore = {}) {
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
   if (id === "room") {
-    for (const kind of ["item", "person"]) {
-      const [page, label] = profileTargets[kind];
-      types[kind] = { page, label };
-    }
+    eventTargets("item", "person");
     types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
     types.sceneTemplate = { page: "SceneTemplate", label: "场景模板" };
     types.sceneBattle = { page: "Room", label: "战斗房" };

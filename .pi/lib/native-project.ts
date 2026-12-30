@@ -2,7 +2,7 @@ import { unchecked, type PartialFindings } from "./unchecked-finding";
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { runtimeHierarchy } from "./runtime-hierarchy";
-import { readerBuild, type ReaderBuild } from "./game-build";
+import { readerBuild, usesSnapshotRules, type ReaderBuild } from "./game-build";
 import { boundedText } from "./tool-output";
 import { object, parseEs3, referenceRangeErrors, roomReferenceErrors } from "./room-design";
 import { fieldText, parseCompatibleEs3, readEs3Int32, type Es3FieldText, type Es3PropertyRanges } from "./es3";
@@ -186,7 +186,7 @@ function parseFileEs3(text: string, path: string, report: FileFindings, build: R
   // Shipped ChatParam prose contains literal curly quotes inside ASCII strings.
   const es3 = path.startsWith(configDir + "/Game/ChatParam/")
     ? parseCompatibleEs3(text, onError, undefined, properties)
-    : parseEs3(text, onError, undefined, properties, build === "27439983",
+    : parseEs3(text, onError, undefined, properties, usesSnapshotRules(build),
         path === resourceRegistry ? checkResourceKey : undefined);
   if (stringError) {
     report.errors.push(`${path}: ${stringError}`);
@@ -238,7 +238,7 @@ function checkRoomRecord(es3: Es3Object, path: string, report: FileFindings) {
 function moduleRecordKey(form: Es3Object, path: string, report: FileFindings, build: ReaderBuild) {
   const module = payload(form, "Module");
   // MOD_Pack_MainHall.GetFolderName uses a constant independent of ModuleKey.
-  if (build === "27439983" && /^MOD_Pack_MainHall,\s*(Assembly-CSharp|Project\.Scripts\.Runtime)$/.test(string(module?.__type))) {
+  if (usesSnapshotRules(build) && /^MOD_Pack_MainHall,\s*(Assembly-CSharp|Project\.Scripts\.Runtime)$/.test(string(module?.__type))) {
     return "主神空间";
   }
   const moduleKey = string(module?.ModuleKey);

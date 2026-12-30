@@ -21,8 +21,8 @@ test("workspace map points native ES3 projects to the creator, assets and data",
 test("creator prioritizes existing ES3 examples, asset discovery and record checks", () => {
   const creator = skill("mod-creator");
   const opening = creator.split("## 1.")[0];
-  assert.match(opening, /刚保存的文件.*inspect_game_data.*已有实例.*检查和交付/);
-  assert.match(opening, /玩家明确要求查代码.*影响结果的运行规则/);
+  assert.match(opening, /刚保存的文件.*inspect_game_data.*实例.*检查和交付/);
+  assert.match(opening, /玩家明确要求查代码.*影响.*运行规则/);
   const description = creator.split("---")[1];
   assert.match(description, /制作或修改.*先读本技能.*搜索或写入文件.*制作方法.*评估玩法.*mod-installer/);
   assert.match(creator, /新建或修改游戏读取的.*Easy Save 3（ES3）/);

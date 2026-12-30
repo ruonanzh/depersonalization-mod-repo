@@ -9,7 +9,7 @@ import { characterSources } from "./npc-model-check";
 import { candidateIndex } from "./candidate-index.ts";
 import { ModIndex, modRecordKey } from "./mod-index.ts";
 import { additionalSlots } from "./es3-27439983";
-import type { ReaderBuild } from "./game-build";
+import { usesSnapshotRules, type ReaderBuild } from "./game-build";
 import { readerChildFields } from "./native-reader-fields";
 import {
   actionSlotReader,
@@ -117,7 +117,7 @@ export function visitRecords(
     // Lists this row type's own reader reads as List<BaseBuffCheck> or
     // List<BattleSkillBaseCheck>, keyed the same way.
     const nestedCheck = rowType ? nestedCheckListSchemas.get(rowType) : undefined;
-    const extra = rowType && (build === "27439983" || hierarchy) ? additionalSlots.get(rowType) : undefined;
+    const extra = rowType && (usesSnapshotRules(build) || hierarchy) ? additionalSlots.get(rowType) : undefined;
     for (const [key, child] of Object.entries(row)) {
       const field = extra?.get(key);
       if (hierarchy && rowType && child != null) {

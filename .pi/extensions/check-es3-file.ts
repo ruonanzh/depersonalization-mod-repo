@@ -1,7 +1,6 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { recordedGame } from "../lib/native-runtime";
 import { Type } from "typebox";
 import {
   boundProjectParent,
@@ -64,8 +63,7 @@ export default function (pi: ExtensionAPI) {
       const configFile = configDir + "/" + file;
       const source = await readBoundFile(parent, candidate ?? PROJECT_NAME + "/" + configFile, signal);
       if (source === undefined) throw new Error(invalidPath);
-      const game = recordedGame(ctx.cwd);
-      const report = checkEs3File(configFile, source, game.ok ? game.managedDir : undefined);
+      const report = checkEs3File(configFile, source);
       const ok = !report.errors.length && !report.partial;
       const text = es3FileReportText(report);
       return {

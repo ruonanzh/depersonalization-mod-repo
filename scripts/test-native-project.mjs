@@ -50,7 +50,7 @@ const hooks = registerHooks({
 });
 const tools = new Map();
 try {
-  for (const source of ["mod-lint.ts", "mod-install.ts"]) {
+  for (const source of ["mod-lint.ts", "mod-install.ts", "check-es3-file.ts"]) {
     const { default: register } = await import(new URL(source, extensionDir));
     register({ on() {}, registerTool: (tool) => tools.set(tool.name, tool) });
   }
@@ -545,8 +545,30 @@ test("ending collection leaves conflicting workbooks in one folder group unverif
   assert.match(errors[0], /collection title "共同结局"/);
 });
 
-test("action and condition slots follow the two ES3 readers", async (t) => {
+test("single-file, CLI and project checks use the same offline event types", async t => {
   const { cwd, parent } = fixture(t);
+  const file = "GameModules/Station/Room/WaitingRoom.txt";
+  const cli = fileURLToPath(new URL("../tools/check-es3-file.mjs", import.meta.url));
+  const ctx = { cwd, sessionManager: { getEntries: () => [{ type: "custom", customType: "mod", data: { modPath: parent } }] } };
+  // No game directory, runtime or workspace config is required for file-local checks.
+  for (const [type, expected] of [
+    ["GamePlayEvent.Drop.AddItemToEachPlayerOption,Project.Scripts.Runtime", "PASS"],
+    ["RecordCheck,Assembly-CSharp", "FAIL"],
+    ["GamePlayEvent.FutureOption,Assembly-CSharp", "PARTIAL"],
+  ]) {
+    const event = { __type: "ActionCostBaseTriggerData,Project.Scripts.Runtime", Opts: [{ __type: type }] };
+    write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: { event } } }));
+    const single = await tools.get("check_es3_file").execute("check", { modDir: parent, file }, undefined, undefined, ctx);
+    const whole = await run("validate_mod", cwd, parent);
+    const result = spawnSync(process.execPath, [cli, join(parent, room)], { encoding: "utf8" });
+    for (const text of [output(single), output(whole), result.stdout])
+      assert.match(text, new RegExp("^" + expected + ":", "m"), type + ": " + text);
+    assert.equal(result.status, { PASS: 0, FAIL: 1, PARTIAL: 2 }[expected], result.stderr);
+  }
+});
+
+installTest("action and condition slots follow the installed Mono ES3 readers", async (t) => {
+  const { cwd, parent } = installFixture(t);
   write(parent, join(config, "Game/Item/777.txt"), JSON.stringify({ Data: { value: { ItemId: 777 } } }));
   const check = { __type: "RecordCheck,Assembly-CSharp", Type: 1 };
   const show = { __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp" };
@@ -563,7 +585,7 @@ test("action and condition slots follow the two ES3 readers", async (t) => {
     const design = { name: "Root", Touch: touch(), Check: option() };
     make?.(design);
     write(parent, room, JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: design } }));
-    return run("validate_mod", cwd, parent);
+    return validateInstallation(cwd, parent);
   };
 
   // Nested actions stay reachable, and an element without __type reads the
@@ -2264,8 +2286,9 @@ test("equipment trigger actions read their elements as ItemBaseOption", async (t
 
   action.__type = "MOD.UnknownAction,Assembly-CSharp";
   const unknown = await validate();
-  assert.equal(unknown.errors.length, 1, unknown.errors.join("\n"));
-  assert.match(unknown.errors[0], /\.InfoDatas\[0\]\.BaseOptions\[0\]: unknown element __type "MOD\.UnknownAction,Assembly-CSharp"/);
+  assert.deepEqual(unknown.errors, []);
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.warnings.join("\n"), /\.InfoDatas\[0\]\.BaseOptions\[0\]: Element type "MOD\.UnknownAction,Assembly-CSharp" could not be verified/);
   action.__type = correctType;
   assert.deepEqual(await validate(), original);
 
@@ -3520,7 +3543,7 @@ test("ES3 writer and reader preserve the game's escape rules for keys, values an
   }
 });
 
-installTest("invalid ES3 dialogue fails validation and reinstall with a source location", async (t) => {
+installTest("invalid ES3 dialogue fails Mono validation and reinstall with a source location", async (t) => {
   const { cwd, parent, targetDir } = installFixture(t);
   const dialogue = "你捏着保险丝，对准卡座按下去。机箱里“啪”地轻响一声，指示灯亮起一点橙红。";
   const field = (text) => '{\n"Room":{"value":{"RoomKey":"WaitingRoom","InputText":' + text +
@@ -3530,7 +3553,7 @@ installTest("invalid ES3 dialogue fails validation and reinstall with a source l
   assert.equal((await run("install_mod", cwd, parent, parent)).details.ok, true);
   for (const bad of [field(JSON.stringify(dialogue)), '{\n"text":"unfinished', '{\n"text":"escape at end\\']) {
     write(parent, room, bad);
-    const result = await run("validate_mod", cwd, parent);
+    const result = await validateInstallation(cwd, parent);
     assert.match(output(result), /FAIL: .*WaitingRoom\.txt: ES3 string at line 2, column \d+/);
     const failed = await run("install_mod", cwd, parent, parent);
     assert.equal(failed.details.reason, "INVALID_PROJECT");
@@ -3539,9 +3562,9 @@ installTest("invalid ES3 dialogue fails validation and reinstall with a source l
   write(parent, room, validRoom);
   const table = join(config, "Game", "Item", "910001.txt");
   write(parent, table, '{"Data":{"value":{"InputText":' + JSON.stringify(dialogue) + '}}}');
-  assert.match(output(await run("validate_mod", cwd, parent)), /FAIL: .*910001\.txt: ES3 string at line 1/);
+  assert.match(output(await validateInstallation(cwd, parent)), /FAIL: .*910001\.txt: ES3 string at line 1/);
   write(parent, table, '{"Data":{"value":{"InputText":' + quoteEs3String(dialogue) + '}}}');
-  assert.equal((await run("validate_mod", cwd, parent)).details.ok, true);
+  assert.equal((await validateInstallation(cwd, parent)).details.ok, true);
 });
 
 test("validate_mod checks an existing project without rewriting ES3 or requiring an uploader", async (t) => {

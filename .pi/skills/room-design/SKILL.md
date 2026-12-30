@@ -9,40 +9,58 @@ description: 修改探索房的事件、互动条件、对话或任务推进时�
 
 ## 修改事件
 
-剧情流程给出房间文件和事件位置时，直接用 `edit_mod_room` 读取目标字段。按消息中的实际路径和下标定位。`Design` 与 `Room` 同级。核对事件名称和目标内容。证据足够时停止查询。玩家明确要求查代码，或仍缺少影响改法的运行规则时，再按 `mod-creator` 核对游戏代码。
+剧情流程给出房间文件和事件位置时，按消息中的路径和下标定位。`Design` 与 `Room` 同级。互动名称先看 `Config.Localization_ButtonName.InputText`，为空时看 `TipTitle`。对照玩家要求核对目标。已有数据能确定改法时，跳过查例和代码查询。否则按 [mod-creator](../mod-creator/SKILL.md) 的「先用已有实例」处理。
 
-在 `codemode` 中保留读出的列表。只改玩家指定的一项，保留其他项和顺序。下例使用示例房间和下标。写入前核对当前值。目标不符时重新定位。
+在 `codemode` 中保留完整列表。按下标提取条件、步骤类型和相关键。不要截取整段数据的开头，长对白可能挡住后面的步骤。目标明确时，在同一次调用中修改并回读一次。分轮处理时，写入前重新读取最新列表。目标不符时停止写入，按摘要重新定位。
 
-**删除一个条件。** 取消「看过告示」的要求，保留其他条件。
+**删除一个条件。** 取消「看过告示」的要求。保留其他条件和所需物品。
 
 `edit_mod_room`
 
 ```js
 const room = { modDir: "your_mods/Harbor", file: "GameModules/Harbor/Room/Dock.txt" }
-const path = ["Design","value","children",0,"children",2,"components",1,"EventData","Tags","Tags",0,"Config","TagChecks"]
+const path = ["Design","value","children",0,"children",2,"components",1,"EventData","Tags","Tags",0,"Config"]
 const { value } = await tools.edit_mod_room({ ...room, path })
-if (value[0]?.CustomWorldKey === "看过告示") {
-  value.splice(0, 1)
-  console.log((await tools.edit_mod_room({ ...room, operations: [{ op: "set", path, value }] })).text)
+const checks = value.TagChecks
+const summary = c => c.TagChecks.map((x,i) => [i, x.__type, x.CustomWorldKey || x.WorldKey, x.State])
+console.log(value.Localization_ButtonName?.InputText, summary(value), value.NeedItems?.Ids)
+if (checks[0]?.CustomWorldKey === "看过告示") {
+  checks.splice(0, 1)
+  const op = { op: "set", path: [...path,"TagChecks"], value: checks }
+  const saved = await tools.edit_mod_room({ ...room, operations: [op] })
+  console.log(saved.text)
+  if (saved.text.startsWith("PASS")) {
+    const { value: after } = await tools.edit_mod_room({ ...room, path })
+    console.log(summary(after), after.NeedItems?.Ids)
+  }
 }
 ```
 
-**删除一个步骤。** 取消这段对话后的任务推进，保留对白。若同一步还更新其他任务，只删 `taskList` 中的目标项。
+**删除一个步骤。** 取消对白后的任务推进。保留对白。若同一步还更新其他任务，只删 `taskList` 中的目标项。
 
 `edit_mod_room`
 
 ```js
 const room = { modDir: "your_mods/Harbor", file: "GameModules/Harbor/Room/Dock.txt" }
-const path = ["Design","value","children",0,"children",4,"components",1,"EventData","Tags","Tags",1,"Config","Opts"]
+const path = ["Design","value","children",0,"children",4,"components",1,"EventData","Tags","Tags",1,"Config"]
 const { value } = await tools.edit_mod_room({ ...room, path })
-const tasks = value[1]?.taskList
+const steps = value.Opts
+const summary = list => list.map((x,i) => [i, x.__type, x.taskList?.map(t => t.SubTaskDataNodeKey)])
+console.log(value.Localization_ButtonName?.InputText, summary(steps))
+const tasks = steps[1]?.taskList
 if (tasks?.length === 1 && tasks[0].SubTaskDataNodeKey === "港口来信——离港") {
-  value.splice(1, 1)
-  console.log((await tools.edit_mod_room({ ...room, operations: [{ op: "set", path, value }] })).text)
+  steps.splice(1, 1)
+  const op = { op: "set", path: [...path,"Opts"], value: steps }
+  const saved = await tools.edit_mod_room({ ...room, operations: [op] })
+  console.log(saved.text)
+  if (saved.text.startsWith("PASS")) {
+    const { value: after } = await tools.edit_mod_room({ ...room, path })
+    console.log(summary(after.Opts))
+  }
 }
 ```
 
-写入后回读目标列表。核对其他条件、步骤和玩家指定保留的分支。
+用这次回读核对改动和保留项。玩家要求其他地点仍能推进时，按任务节点键查找并核对对应分支。
 
 **先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
 

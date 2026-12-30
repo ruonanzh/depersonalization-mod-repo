@@ -120,24 +120,41 @@ test("room skills start with mod-creator and delivery includes both page and fil
 test("room event examples remove just the requested condition or step from the saved list", async () => {
   const examples = [...read("room-design").matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
   const other = { CustomWorldKey: "收到回信" };
-  const dialogue = { Dialogs: [{ text: "船到了。" }] };
-  for (const [field, original, expected] of [
-    ["TagChecks", [{ CustomWorldKey: "看过告示" }, other], [other]],
-    ["Opts", [dialogue, { taskList: [{ SubTaskDataNodeKey: "港口来信——离港" }] }, other], [dialogue, other]],
+  const dialogue = { __type: "DialogOption", Dialogs: [{ text: "船到了。".repeat(2000) }] };
+  for (const [field, original, expected, target] of [
+    ["TagChecks", [{ CustomWorldKey: "看过告示" }, other], [other], "看过告示"],
+    ["Opts", [dialogue, { taskList: [{ SubTaskDataNodeKey: "港口来信——离港" }] }, other], [dialogue, other], "港口来信——离港"],
   ]) {
     const example = examples.find((code) => code.includes("tools.edit_mod_room") && code.includes(field));
     assert.ok(example, field);
-    const calls = [];
+    const calls = [], output = [];
+    const config = { Localization_ButtonName: { InputText: "问船期" }, NeedItems: { Ids: [42] }, [field]: original };
     const tools = {
       async edit_mod_room(params) {
         calls.push(structuredClone(params));
-        return { value: structuredClone(original) };
+        if (params.operations) {
+          config[field] = structuredClone(params.operations[0].value);
+          return { text: "PASS: Room saved." };
+        }
+        return { value: structuredClone(params.path.at(-1) === field ? config[field] : config) };
       },
     };
-    await runInNewContext("(async () => {\n" + example + "\n})()", { tools });
-    const [{ modDir, file, path }] = calls;
-    assert.equal(path.at(-1), field);
-    assert.deepEqual(calls.slice(1), [{ modDir, file, operations: [{ op: "set", path, value: expected }] }]);
+    const run = () => runInNewContext("(async () => {\n" + example + "\n})()", {
+      tools, console: { log: (...args) => output.push(JSON.stringify(args)) },
+    });
+    await run();
+    const [read, write, verify] = calls;
+    assert.equal(read.path.at(-1), "Config");
+    assert.deepEqual(write, { modDir: read.modDir, file: read.file,
+      operations: [{ op: "set", path: [...read.path, field], value: expected }] });
+    assert.deepEqual(verify, read);
+    assert.equal(calls.length, 3);
+    assert.ok(output[0].includes("问船期") && output[0].includes(target));
+    assert.ok(!output.at(-1).includes(target));
+    assert.ok(!output.join("").includes("船到了。"));
+    calls.length = 0;
+    await run();
+    assert.deepEqual(calls, [read], "do not remove an adjacent entry when the target has changed");
   }
 });
 

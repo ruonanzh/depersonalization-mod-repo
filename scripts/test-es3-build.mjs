@@ -64,6 +64,21 @@ test("required ES3 roots are checked at both entry points without requiring opti
   assert.equal(updated.references.length, 0);
 });
 
+test("offline checks recognize migrated actions without overriding installed reader selection", () => {
+  const file = configDir + "/GameModules/Station/Room/WaitingRoom.txt";
+  const source = JSON.stringify({ Room: { value: { RoomKey: "WaitingRoom" } }, Design: { value: {
+    __type: "GamePlayTag.TouchTriggerConfig,Assembly-CSharp",
+    Opts: [{ __type: "GamePlayEvent.Drop.AddItemToEachPlayerOption,Assembly-CSharp" }],
+  } } });
+  const offline = checkEs3File(file, source);
+  assert.deepEqual(offline.errors, []);
+  assert.equal(offline.partial, false);
+  const mono = checkEs3File(file, source, resolve("missing/Managed"));
+  assert.equal(mono.errors.length, 1);
+  const unknown = checkEs3File(file, source, resolve("missing/HotfixBaseline/pc"));
+  assert.equal(unknown.partial, true);
+});
+
 test("project type migration preserves base checks and isolates legacy and unknown builds", () => {
   const issue = (tag, build = current) => slotElementIssue({ __type: tag }, { field: "Opts", base: "BaseOption" }, "test", build);
   const type = "GamePlayEvent.Drop.AddItemToEachPlayerOption";
@@ -103,6 +118,17 @@ test("reader quoting remains build specific", () => {
   assert.equal(parseEs3(text), undefined);
   assert.equal(parseEs3(text, undefined, undefined, undefined, true).text, "他说“你好”");
   assert.equal(parseEs3('{"text":"bad"string"}', undefined, undefined, undefined, true), undefined);
+});
+
+test("the offline reader preserves curly punctuation and the main hall's fixed key", () => {
+  const file = configDir + "/GameModules/ZHUSHENKONGJIAN/ModuleForm.txt";
+  const hall = JSON.stringify({ Module: { value: { __type: "MOD_Pack_MainHall,Assembly-CSharp", Name: "他说“你好”" } } });
+  assert.deepEqual(checkEs3File(file, hall), { errors: [], warnings: [], partial: false });
+  assert.equal(checkEs3File(file, hall.replace("MOD_Pack_MainHall", "ModuleConfig")).errors.length, 1);
+  assert.match(checkEs3File(file, hall.replace("“你好”", "你好"), resolve("missing/Managed")).errors[0], /ModuleKey/);
+  const legacy = '{“Module”:{“value”:{“ModuleKey”:“Station”}}}';
+  assert.equal(checkEs3File(file, legacy, resolve("missing/Managed")).partial, false);
+  assert.equal(checkEs3File(file, legacy).partial, true);
 });
 
 const assets = process.env.DP_OFFLINE_27439983;

@@ -29,13 +29,19 @@ export function knownRuntime(dir: string, view = gameAssemblies(dir)): boolean {
   return !view.codeIncomplete && matches(join(view.codeRoot, "Project.Scripts.Runtime.dll.bytes"), runtime);
 }
 
-export type ReaderBuild = "legacy" | "27439983" | "unverified";
+export type ReaderBuild = "snapshot" | "legacy" | "27439983" | "unverified";
+
+// The bundled rules also match the checked 27670744 baseline and code update 621.
+export function usesSnapshotRules(build: ReaderBuild) {
+  return build === "snapshot" || build === "27439983";
+}
 
 export function readerBuild(dir?: string): ReaderBuild {
+  if (!dir) return "snapshot";
   // A physical patch folder without its baseline does not identify the AOT
   // dependency set. Never apply the Mono schema to those assemblies.
-  if (dir && /(?:^|[\\/])HotfixUpdate[\\/]code[\\/]pc[\\/]?$/i.test(dir)) return "unverified";
-  if (!dir || !isBaseline(dir)) return "legacy";
+  if (/(?:^|[\\/])HotfixUpdate[\\/]code[\\/]pc[\\/]?$/i.test(dir)) return "unverified";
+  if (!isBaseline(dir)) return "legacy";
   const view = gameAssemblies(dir);
   return knownRuntime(dir, view)
     && matches(join(view.codeRoot, "Project.ES3.Generated.dll.bytes"), readers)

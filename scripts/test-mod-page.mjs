@@ -150,7 +150,10 @@ const follow = href => get("page").listeners.get("click")({
 });
 const config = "Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/博物馆1.txt";
 const template = config.replace(".txt", "_txt");
+const example = read(".pi/skills/mod-page/SKILL.md").match(/<a href="([^"]+\.txt)">([^<]+)<\/a>/);
+assert.ok(example, "the delivery example needs a clickable HTML link to the ES3 file");
 for (const [href, path] of [
+  [example[1], "Project_Depersonal/Assets/Resources/Config/GameModules/Harbor/Room/Dock.txt"],
   ["summary.modpage.html", ".preview/summary.modpage.html"],
   ["../" + config, config],
   ["../" + encodeURI(template), template],

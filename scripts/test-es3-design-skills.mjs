@@ -117,6 +117,26 @@ test("room skills start with mod-creator and delivery includes both page and fil
   assert.match(creator, /## 5\. 交付[\s\S]*相对链接[\s\S]*最终回复中链接成品小结和每个改动的 ES3 文件/);
 });
 
+test("the creator example prints both codemode validation results without repeating checks", async () => {
+  const example = [...read("mod-creator").matchAll(/```js\n([\s\S]*?)\n```/g)]
+    .find(([, code]) => code.includes("tools.check_es3_file"));
+  assert.ok(example, "missing codemode validation example");
+  const file = "GameModules/Harbor/Room/Dock.txt";
+  const modDir = "your_mods/Harbor";
+  const single = 'PASS: Single-file ES3 checks passed.\nMod Page HTML: <a href="../Dock.txt">Dock.txt</a>';
+  const whole = "WARN: Missing translation.\nPARTIAL: Some ES3 keys could not be checked.";
+  const calls = [], output = [];
+  const tools = {
+    async check_es3_file(args) { calls.push(structuredClone(args)); return single; },
+    async validate_mod(args) { calls.push(structuredClone(args)); return whole; },
+  };
+  await runInNewContext("(async () => {\n" + example[1] + "\n})()", {
+    tools, console: { log: (...args) => output.push(...args) },
+  });
+  assert.deepEqual(calls, [{ modDir, file }, { modDir }]);
+  assert.deepEqual(output, [single, whole]);
+});
+
 test("room event examples remove just the requested condition or step from the saved list", async () => {
   const examples = [...read("room-design").matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
   const other = { CustomWorldKey: "收到回信" };

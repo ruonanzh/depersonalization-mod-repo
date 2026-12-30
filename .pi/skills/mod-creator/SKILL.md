@@ -167,6 +167,17 @@ description: 制作或修改《人格解体》模组时，先读本技能，再�
 
 直接编辑 ES3 文件时，用 `check_es3_file` 检查。`file` 填相对 `Assets/Resources/Config` 的路径。写回前检查候选稿时，另传相对于绑定模组目录的 `candidate`。交付前对整个工程运行 `validate_mod`。
 
+在 `codemode` 中，`check_es3_file` 和 `validate_mod` 直接返回文本。直接输出返回值，不要取 `.text`。已拿到结果时，复用这次结果。
+
+`check_es3_file`、`validate_mod`
+
+```js
+const modDir = "your_mods/Harbor"
+const file = "GameModules/Harbor/Room/Dock.txt"
+console.log(await tools.check_es3_file({ modDir, file }))
+console.log(await tools.validate_mod({ modDir }))
+```
+
 ### 验收结局
 
 新建 `GameModules` 下的剧情模块，或修改已有模块的互动条件、道具来源、世界记录或结局时，从工作区根目录运行下列命令。把 `<模组目录>` 换成本会话绑定的实际目录。 只改任务推进步骤，且不影响上述内容时，跳过这项审计。
@@ -183,7 +194,7 @@ node tools/audit-module-endings.mjs "<模组目录>/Project_Depersonal/Assets/Re
 
 `validate_mod` 只检查工程。修改后，即使只改一个文件，也要读 [mod-page 的「成品交付」](../mod-page/SKILL.md#成品交付)，创建或更新成品小结。
 
-1. 在小结中说明改动、影响范围、验证结果和未验证项。为每个改动的 ES3 文件添加相对链接。
+1. 在小结中说明改动、影响范围、验证结果和未验证项。为每个改动的 ES3 文件添加 HTML 相对链接，复用 `check_es3_file` 返回的 `Mod Page HTML`。Markdown 链接只用于聊天。
 2. 回读小结，核对链接和图片。
 3. 在最终回复中链接成品小结和每个改动的 ES3 文件。用玩家能看懂的名称标明每个链接的用途。候选稿不交付。
 

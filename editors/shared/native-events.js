@@ -1,9 +1,12 @@
-// The two native event systems store typed conditions and effects in the same list shapes.
+// Native events share list shapes. A single slot stores an object instead of an array.
 function nativeEventLists(result, layout, condition, effect) {
   const { path, raw } = result;
   if (layout.checks) {
-    result.addCheck = { owner: raw, key: layout.checks, only: layout.only };
-    result.checks = nativeList(raw, layout.checks, path, condition);
+    const key = layout.checks;
+    result.addCheck = { owner: raw, key, only: layout.only, single: layout.singleCheck };
+    result.checks = layout.singleCheck
+      ? raw[key]?.__type ? [condition(raw[key], path + "." + key)] : []
+      : nativeList(raw, key, path, condition);
   }
   if (layout.steps) {
     result.random = layout.random;
@@ -23,7 +26,7 @@ function nativeEventLists(result, layout, condition, effect) {
     result.branches = Object.entries(layout.branches).map(([key, name]) => {
       const p = path + "." + key, slot = raw[key];
       const singleType = layout.single && gameTypeName(slot?.__type);
-      const empty = layout.empty || "MOD.EmptyBuffOption";
+      const empty = layout.empty === undefined ? "MOD.EmptyBuffOption" : layout.empty;
       return {
         kind: "branch", path: p, label: name, raw: slot, single: layout.single, empty,
         addEffect: { owner: raw, key, single: layout.single },

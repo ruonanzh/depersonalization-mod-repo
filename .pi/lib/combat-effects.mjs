@@ -599,7 +599,10 @@ export function registerEffectList(ui, p, n, family, nested = false) {
     typedEntries(list, root + "SuccessOpts", "满足时执行", templates);
     typedEntries(list, root + "FailOpts", "不满足时执行", templates);
   }
-  if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
+  if (family === "battleCheck" && p === "ShowCheck") {
+    entry.initial = [];
+    entry.optional = true;
+  }
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",

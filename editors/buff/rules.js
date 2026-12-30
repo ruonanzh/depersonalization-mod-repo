@@ -327,6 +327,7 @@ function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
+    battle = kind === "battle_skill" || kind === "monster_battle_skill" || kind === "magic",
     story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
     events = buff || !!story || kind === "room";
   if (rules || events) {
@@ -340,7 +341,7 @@ function sheetTextChanges(kind, before, after, rules) {
       const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if ((buff && x.__type) || battle) buffEventTextSlots(x, path, add);
         if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
@@ -677,7 +678,9 @@ function buffEventTextSlots(
   add                                        ,
 ) {
   const type = typeof row.__type === "string" && row.__type.split(",")[0];
+  if (/^\.?Data\.value\.OverrideNames\[\d+\]$/.test(path)) add(path + ".OverrideName", row.OverrideName);
   switch (type) {
+    case "BattleSkillEvent.DialogOption":
     case "MOD.Buff_ShowDialogOption": {
       const data = row.DialogData                                       ;
       for (const key of ["Localization_DesKey", "Override_Localization_Name"])
@@ -1615,7 +1618,10 @@ function registerEffectList(ui, p, n, family, nested = false) {
     typedEntries(list, root + "SuccessOpts", "满足时执行", templates);
     typedEntries(list, root + "FailOpts", "不满足时执行", templates);
   }
-  if (family === "battleCheck" && p === "ShowCheck") entry.initial = [];
+  if (family === "battleCheck" && p === "ShowCheck") {
+    entry.initial = [];
+    entry.optional = true;
+  }
   if (family === "buffCheck" || family === "careerCheck")
     add(
       root + "IsInBattle",
@@ -2643,6 +2649,16 @@ function combatFields(id, ui) {
     add("MonsterSkillIcon", "旧版敌方图标", "原文件使用的敌人战技图片路径。");
   }
   group("条件与目标");
+  if (battle) {
+    flag("IsOverrideName", "按条件更换战技名称", "启用后，游戏会根据战斗情况显示下方设置的名称。").optional = true;
+    const overrides = list("OverrideNames", "战技名称规则", "优先使用符合条件且优先级最高的名称。没有条件时始终符合。", "", () => ({
+      Priority: 0, Check: null, OverrideName: { InputText: "", TarKey: null, SheetKey: "", Characteristic: null },
+    }));
+    overrides.optional = true;
+    overrides.initial = [];
+    num("OverrideNames[].Priority", "优先级", "数值越大，游戏越先检查这一条。");
+    loc("OverrideNames[].OverrideName", "显示名称", "满足这一条的条件时，战技显示这个名称。");
+  }
   effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
   any("AnyCheckReach");
   if (magic) {
@@ -2904,6 +2920,9 @@ function combatFields(id, ui) {
     "string|null",
   );
   flag("CustomDamage.WithSuckBlood", "吸血", "按造成的伤害回复生命。");
+  flag("CustomDamage.UseCommonEffect", "使用通用伤害演出", "开启后播放指定的通用演出。关闭后，可以单独编辑这次伤害的演出。");
+  num("CustomDamage.CommonEffectId", "通用演出编号", "填写要播放的通用演出编号。其他战技的演出不会改变。");
+  block("CustomDamage.EffectShow", "伤害演出", "设置造成伤害时播放的动作、特效和声音。");
   add(
     "CustomDamage.SuckBloodRatio",
     "吸血比例",

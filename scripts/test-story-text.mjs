@@ -120,6 +120,24 @@ test("Both native enemy skill types expose their HUD lines", () => {
   }
 });
 
+test("Skill names, combat dialogue and the active HUD lines share the event text save path", async t => {
+  const file = "Game/BattleSkill/1018.txt";
+  const value = { __type: "MOD.BattleSkillTableData,Assembly-CSharp", Id: 1018 };
+  const previous = JSON.stringify({ Data: { value } });
+  value.OverrideNames = [{ Priority: 1, OverrideName: text("鼓舞西蒙") }];
+  value.EffectList = [{ EffectOption: [
+    { __type: "BattleSkillEvent.DialogOption,Assembly-CSharp", DialogData: { Localization_DesKey: text("站起来！") } },
+    { __type: "BattleSkillEvent.ShowHUDTextOption,Assembly-CSharp", LocData: text("保留"), UseRandomPool: true, RandomPool: [text("振作")] },
+  ] }];
+  const changes = sheetTextChanges("battle_skill", {}, value);
+  assert.equal(changes.length, 3);
+  const { data } = await save(t, file, previous, JSON.stringify({ Data: { value } }));
+  const lines = [...eventTextFields(data, file).values()].map(x => x.slot);
+  assert.deepEqual(lines.map(x => x.InputText).sort(), ["鼓舞西蒙", "站起来！", "振作"].sort());
+  for (const line of lines) assert.ok(line.TarKey);
+  assert.equal(data.Data.value.EffectList[0].EffectOption[1].LocData.TarKey, "");
+});
+
 test("RoleModel saves creation and death dialogue, keeping a moved line and external keys", async t => {
   const file = "Game/RoleModel/Model_NPC_057.txt";
   const external = say("外部");

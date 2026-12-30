@@ -1,0 +1,220 @@
+{
+  "types": [
+    {"id":"BattleSkillEvent.BuffCheck","k":0,"name":"是否带有状态","group":"使用者","hint":"检查使用者或本次行动的目标有没有指定状态。","add":true},
+    {"id":"BattleSkillEvent.BattleRoleImmuneBuffCheck","k":0,"name":"是否免疫状态","group":"使用者","hint":"判断使用者能否免疫某种状态。","add":true},
+    {"id":"BattleSkillEvent.SelfHeroCheck","k":0,"name":"使用者是主角","group":"使用者","hint":"检查使用者在这场战斗中是否算作主角。","add":true},
+    {"id":"BattleSkillEvent.SelfAllyCheck","k":0,"name":"使用者是我方角色","group":"使用者","hint":"按使用者所属的一方判断。","add":true},
+    {"id":"BattleSkillEvent.SelfHaveGrabRoleCheck","k":0,"name":"使用者正抓住其他人","group":"使用者","hint":"检查使用者当前是否抓住了另一个角色。","add":true},
+    {"id":"BattleSkillEvent.SelfInStateCheck","k":0,"name":"是否在战斗中","group":"使用者","hint":"只在战斗中或只在战斗外执行效果。","add":true},
+    {"id":"BattleSkillEvent.TargetSanStateCheck","k":0,"name":"使用者的精神状态","group":"使用者","hint":"游戏读取使用者当前的精神状态。","add":true},
+    {"id":"BattleSkillEvent.RoleHitTypeCheck","k":0,"name":"使用者受到的伤害类型","group":"使用者","hint":"检查使用者的受击记录中有没有指定伤害。","add":true},
+    {"id":"BattleSkillEvent.EncourageTeamCheck","k":0,"name":"能否鼓舞队友","group":"使用者","hint":"需要有鼓舞能力且本场还没用过。至少有一位在场的存活队友，每位队友需要 1000 金钱。","add":true},
+    {"id":"BattleSkillEvent.TargetLifeStateCheck","k":0,"name":"目标的生命状态","group":"行动目标","hint":"结算时检查是否有目标处于指定状态。","add":true},
+    {"id":"BattleSkillEvent.TargetRoleSideCheck","k":0,"name":"第一个目标的阵营","group":"行动目标","hint":"结算时只比较第一个目标与使用者的阵营。","add":true},
+    {"id":"BattleSkillEvent.TargetRoleTypeCheck","k":0,"name":"目标的角色类别","group":"行动目标","hint":"结算时，有一位目标属于下列任一类别就符合。","add":true},
+    {"id":"BattleSkillEvent.Buff_RoleBehaviourCheck","k":0,"name":"目标是否尚未行动","group":"行动目标","hint":"检查本次行动的目标有没有要执行的行动，或行动是否还未结束。","add":true},
+    {"id":"BattleSkillEvent.TargetBehaviorCheck","k":0,"name":"目标准备攻击几人","group":"行动目标","hint":"结算时检查目标选择的攻击范围。","add":true},
+    {"id":"BattleSkillEvent.SkillTargetTypeCheck","k":0,"name":"本次行动的目标范围","group":"行动目标","hint":"检查正在执行的行动采用哪种选择目标的方式。","add":true},
+    {"id":"BattleSkillEvent.TargetRoleCheck","k":0,"name":"敌方有指定人物","group":"行动目标","hint":"从这场战斗的所有敌人中查找指定人物。","add":true},
+    {"id":"BattleSkillEvent.RedRiteNoAliveCharacterCheck","k":0,"name":"指定人物未出场或已死亡","group":"行动目标","hint":"检查战场双方。只要还有一名符合条件的人物存活，就不会通过。","add":true},
+    {"id":"BattleSkillEvent.AIStrategyKeyCheck","k":0,"name":"人物当前的战斗策略","group":"行动目标","hint":"在战场双方查找存活的人物，比较其当前策略。","add":true},
+    {"id":"BattleSkillEvent.BattleCanEscapeCheck","k":0,"name":"可以逃跑","group":"战斗与记录","hint":"只有这场战斗允许逃跑时才符合。","add":true},
+    {"id":"BattleSkillEvent.HaveSuccessBattleInModel","k":0,"name":"在当前模组赢过战斗","group":"战斗与记录","hint":"检查主角在当前模组有没有获胜的战斗记录。","add":true},
+    {"id":"BattleSkillEvent.TeammatesCountCheck","k":0,"name":"队伍还有空位","group":"战斗与记录","hint":"使用者所在队伍的人数还没达到上限时才符合。","add":true},
+    {"id":"BattleSkillEvent.BattleTriggerKeyCheck","k":0,"name":"进入战斗时带有指定标记","group":"战斗与记录","hint":"检查开始这场战斗时传入的标记。","add":true},
+    {"id":"BattleSkillEvent.BattleRecordCheck","k":0,"name":"检查战斗记录","group":"战斗与记录","hint":"检查本场战斗有没有指定记录，也可以比较记录的次数。","add":true},
+    {"id":"BattleSkillEvent.HaveNotInTeamUnlockPartnerCheck","k":0,"name":"还有可以入队的伙伴","group":"战斗与记录","hint":"检查是否有已解锁、未入队、可以加入的其他模组伙伴。","add":true},
+    {"id":"BattleSkillEvent.RuleModuleStageCheck","k":0,"name":"检查当前阶段","group":"战斗与记录","hint":"检查当前规则模组进行到了哪个阶段。","add":true},
+    {"id":"BattleSkillEvent.CareerSpecialSkillUnlockCheck","k":0,"name":"职业已解锁指定战技","group":"物品与技能","hint":"检查使用者通过当前职业解锁的特殊战技。","add":true},
+    {"id":"BattleSkillEvent.BulletOrChargeCheck","k":0,"name":"弹药或充能足够","group":"物品与技能","hint":"使用者要有可用的远程武器，子弹或充能次数要够用。","add":true},
+    {"id":"BattleSkillEvent.ItemChargingCheck","k":0,"name":"物品剩余充能","group":"物品与技能","hint":"检查主手、副手或指定物品剩余的充能次数。","add":true},
+    {"id":"BattleSkillEvent.ItemToAbominationCheck","k":0,"name":"所选物品可以治疗或移除状态","group":"物品与技能","hint":"根据这次检定的结果，检查所选物品能否恢复生命或移除指定状态。","add":true},
+    {"id":"BattleSkillEvent.WeaponThrowTypeCheck","k":0,"name":"投掷的武器类型","group":"物品与技能","hint":"使用物品战技且只选了一件武器时，检查它的类型。","add":true},
+    {"id":"BattleSkillEvent.GoodSkillFilterCheck","k":0,"name":"已精通指定技能","group":"物品与技能","hint":"检查使用者的技能值是否都达到游戏的精通标准。","add":true},
+    {"id":"BattleSkillEvent.CheckBattleActionOption","k":0,"name":"检查本次或上次行动","group":"物品与技能","hint":"检查使用者所用的战技、法术或行动类型。","add":true},
+    {"id":"BattleSkillEvent.CheckListOption","k":0,"name":"组合多个条件","group":"组合与剧情","hint":"把多个条件放在一起，决定要全部符合还是只需符合一个。","add":true},
+    {"id":"BattleSkillEvent.ConvertToGameBranchCheck","k":0,"name":"检查剧情条件","group":"组合与剧情","hint":"使用剧情中的条件判断能否触发效果。请在下方选择要检查的条件。","add":true},
+    {"id":"BattleSkillEvent.FilterCheck","k":0,"name":"筛选并统计数量","group":"筛选与数值","hint":"筛选人物，或从使用者的物品、特质中筛选，再比较数量。","add":true},
+    {"id":"MOD.Skill_ExtraDiceCountCheck","k":0,"name":"奖励骰和惩罚骰的数量","group":"筛选与数值","hint":"先让奖励骰与惩罚骰互相抵消，再看剩下多少。","add":true},
+    {"id":"BattleSkillEvent.TargetAttrCheck","k":0,"name":"目标的属性或技能","group":"筛选与数值","hint":"有一个目标的数值符合要求就通过。","add":true},
+    {"id":"BattleSkillEvent.SelfValueCheck","k":0,"name":"多项属性与状态检查","group":"筛选与数值","hint":"逐人检查下面的所有要求。每个人都要同时满足这些要求，才算符合。","add":true}
+  ],
+  "structs": {
+    "BattleSkillEvent.BuffCheck": [
+      {"k":"IsTarget","t":"bool","l":"检查行动目标","h":"开启后，任意一个目标符合即可。关闭后检查使用者。"},
+      {"k":"Id","t":"int","l":"状态","h":"选择要检查的状态。","ref":"Buff"},
+      {"k":"IsExit","t":"bool","l":"要求有这个状态","h":"关闭后，角色没有这个状态时才符合。","def":true}
+    ],
+    "BattleSkillEvent.BattleRoleImmuneBuffCheck": [
+      {"k":"Id","t":"int","l":"状态","h":"选择要检查的状态。","ref":"Buff"},
+      {"k":"IsExist","t":"bool","l":"要求免疫","h":"关闭后，使用者没有免疫这个状态时才符合。","def":true}
+    ],
+    "BattleSkillEvent.SelfHeroCheck": [
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，只有主角以外的角色符合。"}
+    ],
+    "BattleSkillEvent.SelfAllyCheck": [
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，改为检查使用者是否属于敌方。"}
+    ],
+    "BattleSkillEvent.SelfHaveGrabRoleCheck": [
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，使用者没有抓住任何人时才符合。"}
+    ],
+    "BattleSkillEvent.SelfInStateCheck": [
+      {"k":"InBattle","t":"bool","l":"要求在战斗中","h":"关闭后，只有战斗外才符合。","def":true}
+    ],
+    "BattleSkillEvent.TargetSanStateCheck": [
+      {"k":"SanState","t":"ESanState","l":"精神状态","h":"选择正常、充沛、衰弱或衰竭。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，使用者处于其他精神状态时才符合。"}
+    ],
+    "BattleSkillEvent.RoleHitTypeCheck": [
+      {"k":"DamageTyp","t":"Game.SkillData.EDamageType","l":"伤害类型","h":"选择普通、爆炸或法术伤害。"}
+    ],
+    "BattleSkillEvent.EncourageTeamCheck": [],
+    "BattleSkillEvent.TargetLifeStateCheck": [
+      {"k":"State","t":"ELifeState","l":"生命状态","h":"例如选“健康”，有一位目标健康就符合。","def":1},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，没有目标处于指定状态时才符合。"}
+    ],
+    "BattleSkillEvent.TargetRoleSideCheck": [
+      {"k":"IsEnemy","t":"bool","l":"目标是敌人","h":"关闭后，目标与使用者在同一方时才符合。","def":true}
+    ],
+    "BattleSkillEvent.TargetRoleTypeCheck": [
+      {"k":"RoleTypes","t":"ERoleType","l":"角色类别","h":"可添加多类，例如人类和怪物。","list":true},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，所有目标都不属于这些类别时才符合。"}
+    ],
+    "BattleSkillEvent.Buff_RoleBehaviourCheck": [
+      {"k":"ActionNull","t":"bool","l":"目标没有行动","h":"目标没有选定战技或法术时也算没有行动。","def":true},
+      {"k":"ActionNotFinish","t":"bool","l":"目标的行动还未结束","h":"目标已经选择行动时，检查行动是否尚未完成。","def":true}
+    ],
+    "BattleSkillEvent.TargetBehaviorCheck": [
+      {"k":"CheckType","t":"BattleSkillEvent.TargetBehaviorCheck+ETaretCheckType","l":"检查内容","h":"选择检查攻击范围。“无”不会通过。","def":1},
+      {"k":"IsSingleEnemyTarget","t":"bool","l":"要求攻击单个敌人","h":"随机攻击一名敌人也符合。关闭后要求攻击敌方全体。","def":true}
+    ],
+    "BattleSkillEvent.SkillTargetTypeCheck": [
+      {"k":"TargetType","t":"ETargetSelect","l":"目标范围","h":"例如“敌方单体”或“我方全体”。","def":2},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，选择目标的方式与这里不同才符合。"}
+    ],
+    "BattleSkillEvent.TargetRoleCheck": [
+      {"k":"Target","t":"int","l":"敌方人物","h":"选择要查找的人物或敌人。","ref":"Charator"},
+      {"k":"CanSelectDeath","t":"bool","l":"包括已经死亡的敌人","h":"关闭后只统计仍然存活的敌人。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，找不到符合要求的敌人时才通过。"}
+    ],
+    "BattleSkillEvent.RedRiteNoAliveCharacterCheck": [
+      {"k":"CharacterId","t":"int","l":"指定人物","h":"角色仍在场上存活时不会通过。","ref":"Charator","def":748}
+    ],
+    "BattleSkillEvent.AIStrategyKeyCheck": [
+      {"k":"CharacterId","t":"int","l":"人物","h":"选择要检查战斗策略的人物。","ref":"Charator"},
+      {"k":"StrategyKeys","t":"string","l":"策略名称","h":"每一项填写一个策略的完整名称。符合其中一项即可。","list":true},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，没有找到符合要求的策略才通过。"}
+    ],
+    "BattleSkillEvent.BattleCanEscapeCheck": [],
+    "BattleSkillEvent.HaveSuccessBattleInModel": [],
+    "BattleSkillEvent.TeammatesCountCheck": [],
+    "BattleSkillEvent.BattleTriggerKeyCheck": [
+      {"k":"Key","t":"string","l":"触发标记","h":"填写进入战斗时设置的标记名称。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，尚未出现这个标记时才符合。"}
+    ],
+    "BattleSkillEvent.BattleRecordCheck": [
+      {"k":"Key","t":"string","l":"记录名称","h":"填写写入战斗记录时使用的名称。"},
+      {"k":"IsCompareValue","t":"bool","l":"比较次数","h":"开启后，必须有这条记录，且次数符合要求。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，找不到这条记录时才符合。"},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选择“大于等于”，达到指定数值就符合。"},
+      {"k":"CompareValue","t":"int","l":"比较数值","h":"填要比较的次数。"}
+    ],
+    "BattleSkillEvent.HaveNotInTeamUnlockPartnerCheck": [
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，没有这样的伙伴时才符合。"}
+    ],
+    "BattleSkillEvent.RuleModuleStageCheck": [
+      {"k":"StageKey","t":"string","l":"阶段名称","h":"填写要检查的阶段在模组里使用的名称。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，当前处于其他阶段时才符合。"}
+    ],
+    "BattleSkillEvent.CareerSpecialSkillUnlockCheck": [
+      {"k":"SkillId","t":"int","l":"职业战技","h":"选择职业提供的战技。","ref":"BattleSkill"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，使用者还没有解锁这项战技时才符合。"}
+    ],
+    "BattleSkillEvent.BulletOrChargeCheck": [
+      {"k":"CheckByAllEnemyCount","t":"bool","l":"按敌人数计算","h":"开启后，每个敌人需要一发子弹或一次充能。"},
+      {"k":"LeastBulletOrCharge","t":"int","l":"至少需要多少","h":"填所需的子弹数或充能次数。","def":1}
+    ],
+    "BattleSkillEvent.ItemChargingCheck": [
+      {"k":"CheckMasterWeapon","t":"bool","l":"检查主手武器","h":"开启后只检查主手武器。"},
+      {"k":"CheckOffhandWeapon","t":"bool","l":"检查副手武器","h":"关闭后改为指定要检查的物品。"},
+      {"k":"ItemId","t":"int","l":"指定物品","h":"同一种物品中，有一件符合要求即可。","ref":"Item"},
+      {"k":"EquipOnly","t":"bool","l":"只检查已装备的物品","h":"开启后不检查背包里的物品。"},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选择“大于等于”，达到指定数值就符合。"},
+      {"k":"CompareValue","t":"int","l":"比较数值","h":"填要比较的剩余充能次数。"}
+    ],
+    "BattleSkillEvent.ItemToAbominationCheck": [
+      {"k":"BuffId","t":"int","l":"可以移除的状态","h":"物品可以直接恢复生命时，不需要同时移除这个状态。","ref":"Buff"}
+    ],
+    "BattleSkillEvent.WeaponThrowTypeCheck": [
+      {"k":"WeaponType","t":"MOD.EWeaponType","l":"武器类型","h":"武器属于所选类型时就符合。"},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，检查武器是否属于其他类型。"}
+    ],
+    "BattleSkillEvent.GoodSkillFilterCheck": [
+      {"k":"Skills","t":"GamePlayEvent.EExploreSkill","l":"要检查的技能","h":"每项选择一种技能。","list":true},
+      {"k":"isUnqualified","t":"bool","l":"有技能尚未精通","h":"开启后，只要有一项技能没有达到标准就通过。"}
+    ],
+    "BattleSkillEvent.CheckBattleActionOption": [
+      {"k":"CheckLastUseRecord","t":"bool","l":"检查上次行动","h":"关闭后检查当前行动。"},
+      {"k":"CheckHaveLastRecord","t":"bool","l":"只看有没有上次行动","h":"开启后，上次使用过战技或法术就符合。"},
+      {"k":"CheckId","t":"bool","l":"指定一项战技或法术","h":"开启后选择具体的战技或法术。"},
+      {"k":"CheckMagicSkill","t":"bool","l":"选择法术","h":"关闭后从战技中选择。"},
+      {"k":"CheckMonsterSkill","t":"bool","l":"选择敌方战技","h":"关闭后从我方战技中选择。"},
+      {"k":"SkillId","t":"int","l":"战技或法术","h":"选择要检查的战技或法术。"},
+      {"k":"CheckBattleSkillType","t":"bool","l":"检查行动类型","h":"选择攻击、技艺、法术等具体类型。"},
+      {"k":"BattleSkillType","t":"EBattleActionType","l":"行动类型","h":"行动属于这个类型时符合。","def":1},
+      {"k":"IsBattleSkill","t":"bool","l":"要求使用战技","h":"只检查是否使用战技，不限具体战技。"},
+      {"k":"IsMagicSkill","t":"bool","l":"要求使用法术","h":"只检查是否使用法术，不限具体法术。"},
+      {"k":"IsAttackSkill","t":"bool","l":"要求攻击","h":"攻击类的战技和法术都符合。","def":true},
+      {"k":"Not","t":"bool","l":"反过来判断","h":"开启后，行动不符合上面的要求时才通过。"}
+    ],
+    "BattleSkillEvent.CheckListOption": [
+      {"k":"AnyReach","t":"bool","l":"任意一个符合即可","h":"关闭后，下面的条件要全部符合。"}
+    ],
+    "BattleSkillEvent.ConvertToGameBranchCheck": [],
+    "BattleSkillEvent.FilterCheck": [
+      {"k":"FilterType","t":"MOD.Buff_FilterCheck+EFilterType","l":"筛选对象","h":"选择要统计的人物、物品或特质。","def":1},
+      {"k":"RoleFilter","t":"BattleSkillEvent.BattleRoleFilter","l":"人物条件","h":"战斗中查看我方和本波敌人。战斗外查看使用者，主角还会检查队员与后备队员。","def":{}},
+      {"k":"SelfItemFilter","t":"BattleSkillEvent.BattleItemFilter","l":"物品条件","h":"从使用者拥有的物品中筛选。","def":{}},
+      {"k":"SelfTraitFilter","t":"BattleSkillEvent.BattleTraitFilter","l":"特质条件","h":"从使用者拥有的特质中筛选。","def":{}},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选择“大于等于”，达到指定数值就符合。","def":4},
+      {"k":"CompareValue","t":"int","l":"指定数量","h":"例如要找到至少一件物品，选“大于等于”并填 1。","def":1}
+    ],
+    "MOD.Skill_ExtraDiceCountCheck": [
+      {"k":"Condition","t":"MOD.ExtraDiceCountCondition","l":"骰子条件","h":"选择要检查的属性或技能，再设置骰子的种类和数量。","def":{}}
+    ],
+    "BattleSkillEvent.TargetAttrCheck": [
+      {"k":"CheckCurDiceTarget","t":"bool","l":"只看本次检定的目标","h":"关闭后检查本次行动的所有目标。"},
+      {"k":"EattrType","t":"ERoleExtraAttribute","l":"额外属性","h":"例如生命、精神或护甲。","def":101},
+      {"k":"EheroType","t":"EHeroAttribute","l":"基础属性","h":"例如力量或体质。"},
+      {"k":"EskillType","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"选择要检查的技能。"},
+      {"k":"Type","t":"MoneyCheck+EType","l":"比较方式","h":"选择目标的数值应当小于、等于还是大于指定值。"},
+      {"k":"CompareWithMaxValue","t":"bool","l":"按上限比例比较","h":"开启后，按所选数值的上限计算比较标准。"},
+      {"k":"MaxValueRatio","t":"float","l":"上限比例","h":"填 1 表示上限，填 0.5 表示上限的一半。","def":1},
+      {"k":"CompareWithSource","t":"bool","l":"与目标自身比较","h":"当前游戏在这里再次读取同一目标的数值。比较固定数值时请关闭。"},
+      {"k":"TargetValue","t":"int","l":"比较数值","h":"例如要找出生命低于 5 的目标，选“小于”并填 5。"}
+    ],
+    "BattleSkillEvent.SelfValueCheck": [
+      {"k":"CheckTargets","t":"bool","l":"检查行动目标","h":"开启后检查本次行动的目标，关闭后只检查使用者。"},
+      {"k":"AnyReach","t":"bool","l":"有一人符合即可","h":"关闭后，所有目标都要符合。"},
+      {"k":"ValueCheckList","t":"BattleSkillEvent.SelfValueCheck+SelfValueCheckData","l":"检查项目","h":"每项可以检查一个属性、技能或状态。","list":true}
+    ],
+    "BattleSkillEvent.SelfValueCheck+SelfValueCheckData": [
+      {"k":"CheckType","t":"BattleSkillEvent.SelfValueCheck+ECheckType","l":"检查内容","h":"决定这项要求检查哪种数值或状态。"},
+      {"k":"Attribute","t":"EHeroAttribute","l":"基础属性","h":"例如力量或体质。"},
+      {"k":"Skill","t":"GamePlayEvent.EExploreSkill","l":"技能","h":"选择要比较数值的技能。"},
+      {"k":"ExtraAttr","t":"ERoleExtraAttribute","l":"额外属性","h":"例如生命、精神或护甲。"},
+      {"k":"BuffId","t":"int","l":"状态","h":"选择要检查的状态。","ref":"Buff"},
+      {"k":"CheckBuffLayer","t":"bool","l":"比较状态层数","h":"开启后，角色必须有这个状态，且层数符合要求。"},
+      {"k":"StateType","t":"BattleSkillEvent.SelfValueCheck+ECheckStateType","l":"是否持有","h":"选择角色要有这个状态，还是不能有这个状态。"},
+      {"k":"CompareType","t":"MOD.ECompareType","l":"比较方式","h":"例如选择“大于等于”，达到指定数值就符合。"},
+      {"k":"CompareWithMaxValue","t":"bool","l":"按上限比例比较","h":"开启后，按所选数值的上限计算比较标准。"},
+      {"k":"MaxValueRatio","t":"float","l":"上限比例","h":"填 1 表示上限，填 0.5 表示上限的一半。","def":1},
+      {"k":"CompareValue","t":"int","l":"比较数值","h":"填要比较的属性值、技能值或状态层数。"}
+    ]
+  },
+  "enums": {
+    "BattleSkillEvent.TargetBehaviorCheck+ETaretCheckType": [[0,"无"],[1,"检查攻击范围"]],
+    "BattleSkillEvent.SelfValueCheck+ECheckType": [[0,"基础属性"],[1,"技能"],[2,"额外属性"],[3,"状态"]],
+    "BattleSkillEvent.SelfValueCheck+ECheckStateType": [[0,"持有"],[1,"没有"]]
+  }
+}

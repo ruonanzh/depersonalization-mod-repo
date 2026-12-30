@@ -760,6 +760,10 @@ function eventModel(rows, bank, tasks) {
     let t = type(o),
       r = p.r;
     const spec = meta(o);
+    if (t === "ConvertToBattleSkillOption" && typeof battleEventRow === "function") {
+      const entry = battleEventRow(o, path, spec.name, null, bank).node;
+      return attach(r, p, { ...entry, kind: "action", spec });
+    }
     if (t === "TextParserOption") {
       const script = make(
         r,
@@ -1147,8 +1151,8 @@ function eventFields({
     item = bank.Item;
   const tag = (t) => newGameType(t, assembly);
   const defs = new Map(types.map((x) => [x.id, x]));
-  const itemEntries = eventCatalog.itemTypes;
-  const buffEntries = itemEntries || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
+  const nativeTypes = eventCatalog.nativeTypes;
+  const buffEntries = nativeTypes || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
   const skill = Object.fromEntries(enums["GamePlayEvent.EExploreSkill"]);
   const reusable = (m) =>
     m.raw?.__type?.startsWith("GamePlayEvent.") && m.par && m.kind !== "branch" && !isTalk(m);
@@ -1263,11 +1267,11 @@ function eventFields({
     );
   }
   function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...(itemEntries ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
+    const items = [...(nativeTypes ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
       .filter((x) => !only || x.id === only)
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, itemEntries ? "当前物品事件" : "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, nativeTypes ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -1437,8 +1441,8 @@ function eventFields({
       }
       if (buffItems) {
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
-        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck")
-          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "物品的剧情条件", again);
+        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck" || x.id === "BattleSkillEvent.ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -1935,7 +1939,7 @@ function eventFields({
         const t = f.t,
           v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
         if (buff && t === "MOD.EffectShowBaseData")
-          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag });
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages: draft.Stages });
         if (buff && k === "StableAnimationEffectShow") {
           const clip = v?.EffectShows?.[0], target = clip || o;
           plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
@@ -1952,12 +1956,16 @@ function eventFields({
         if (role && k === "SpriteAnimName" && o.Target_Role?.IsUseTriggerElement && role.AnimationList?.length)
           return select(p, "播放动作", k, v, role.AnimationList.filter(x => x?.Key)
             .map(x => [x.Key, roleActions.name(x.Key)]), value => (o[k] = value));
-        if (role && k === "FxReference" && !o.UseFrameEffect) {
+        if ((role || owner === "BattleSkillEvent.RemoveBattleRoleOption") && k === "FxReference" && !o.UseFrameEffect) {
           const input = plain(p, { Key: v?.Key || "" }, "Key", { t: "string" }, "播放特效",
             sheetPanel.listOptions("roleFx"));
           input.oninput = () => { o[k] = { ReferenceType: 10001, ...o[k], Key: input.value || null }; };
           return;
         }
+        if (owner === "BattleSkillEvent.PlayRoleAnimationOption" && k === "SpriteAnim")
+          return plain(p, o, k, f, name, buffActionNames());
+        if (owner === "BattleSkillEvent.SwitchRoleModelOption" && k === "RoleModelName")
+          return plain(p, o, k, f, name, sheetPanel.listOptions("model"));
         if (buff && t === "string" && f.ref === "roleFx")
           return plain(p, o, k, f, name, sheetPanel.listOptions(f.ref));
         if (buff && (k === "AudioReference" || k === "OverHeadReferenece" || k === "CloseupReference")) {
@@ -2013,6 +2021,7 @@ function eventFields({
           a.checked = !!v;
           a.onchange = () => {
             o[k] = a.checked;
+            if (typeof changeBattleSwitch === "function") changeBattleSwitch(owner, k, o);
             if (
               buff ||
               [
@@ -2049,6 +2058,8 @@ function eventFields({
                 : enums[t];
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
+            if (typeof battleCheckChange === "function") battleCheckChange(owner, k, o);
+            if (typeof changeStageAdjustment === "function") changeStageAdjustment(owner, k, o);
             if (
               buff ||
               [
@@ -2353,7 +2364,7 @@ function eventFields({
             explain(row, buffModeHelp[label]);
           });
         }
-        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") {
+        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck" || t === "BattleSkillEvent.TargetAttrCheck") {
           const slots = ["EattrType", "EheroType", "EskillType"],
             slot = slots.find((q) => o[q]) || slots[0];
           select(
@@ -2392,6 +2403,7 @@ function eventFields({
         for (const f of defs) {
           const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (t === "GamePlayEvent.Battle.ConvertToBattleSkillOption" && k === "List" && typeof battleEventRow === "function") continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
             {
@@ -2492,7 +2504,7 @@ function eventFields({
             if (k === "OptLines") l = "实际执行的步骤";
           }
           if (
-            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") &&
+            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck" || t === "BattleSkillEvent.TargetAttrCheck") &&
             ["EattrType", "EheroType", "EskillType"].includes(k) &&
             k !== (["EattrType", "EheroType", "EskillType"].find((q) => o[q]) || "EattrType")
           )
@@ -3045,7 +3057,7 @@ function eventFields({
   function deleteOrMove(n, delta) {
     const pos = isTalk(n) ? n.rowPath : n.kind === "root" ? n.r.path : n.path;
     const match = pos.match(/^(.*)\[(\d+)\]$/),
-      single = n.par?.single;
+      single = n.par?.single || (n.kind === "cond" && n.par?.native?.addCheck?.single);
     const arr = match && resolve(match[1]),
       idx = match ? +match[2] : 0;
     const text = isTalk(n)
@@ -3089,7 +3101,7 @@ function eventFields({
             () => {
               if (single) {
                 let [o, k] = getOwner(pos);
-                o[k] = n.native ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
+                o[k] = n.native && n.par.native.empty ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
               } else arr.splice(idx, 1);
             },
             n.par?.path,
@@ -3745,6 +3757,7 @@ function mountEventCard(host, options) {
     );
   }
   function roomNode(n, i) {
+    if (n.native) return nativeNode(n, i);
     if (isTalk(n)) return rowLine(n, i);
     let closed = fold.has(n.path),
       special = n.branches.length || isVar(n);
@@ -3919,10 +3932,10 @@ function mountEventCard(host, options) {
         : "";
     const head =
       '<div class="nodebar">' +
-      (condition || i == null || n.par.native.random || n.par.single ? "" : '<span class="ordinal">' + (i + 1) + "</span>") +
+      (condition || i == null || n.par.native?.random || n.par.single ? "" : '<span class="ordinal">' + (i + 1) + "</span>") +
       target(n, n.label, n.detail) +
       scenarios +
-      (n.spec ? tool("params:" + n.id, condition ? "编辑条件" : "编辑效果", "subtle") : "") +
+      (n.spec ? tool("params:" + n.id, condition ? "编辑条件" : n.native.group ? "编辑设置" : "编辑效果", "subtle") : "") +
       (canFold ? tool("toggle:" + n.id, fold.has(n.path) ? "展开" : "收起", "subtle") : "") +
       (managed ? tool("context:" + n.id, "更多", "ellipsis") : "") +
       nativeControls(n) +
@@ -3942,9 +3955,9 @@ function mountEventCard(host, options) {
     const { addCheck, addGroup, addEffect, ordered, random } = n.native;
     const checks = n.checks.length || addCheck
       ? '<div class="gates"><div class="gatehead"><b>' +
-        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" ? "触发条件" : "判断条件") +
+        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件") +
         "</b>" +
-        (addCheck ? tool("buffCheck:" + n.id, "＋ 添加条件", "subtle") : "") +
+        (addCheck ? tool("buffCheck:" + n.id, addCheck.single && n.checks.length ? "更换条件" : "＋ 添加条件", "subtle") : "") +
         "</div>" +
         n.checks.map((c) => nativeNode(c)).join("") +
         "</div>"
@@ -3956,7 +3969,7 @@ function mountEventCard(host, options) {
           n.branches.map(m => '<div class="walk">' + nativeNode(m) + "</div>").join("") + "</div>"
         : '<div class="brbox"><div class="brhelp">' +
         ic("choice") +
-        (addGroup ? "任一组通过即可" : "按结果走一条分支") + '</div><div class="routes">' +
+        (addGroup ? addGroup.hint || "任一组通过即可" : "按结果走一条分支") + '</div><div class="routes">' +
         n.branches.map((m) => btn("pick:" + m.id, esc(m.label), "route" + on(m === b))).join("") +
         "</div>" +
         n.branches
@@ -3968,7 +3981,7 @@ function mountEventCard(host, options) {
     return (
       checks +
       fork +
-      (addGroup ? tool("buffGroup:" + n.id, "＋ 添加条件组") : "") +
+      (addGroup ? tool("buffGroup:" + n.id, addGroup.label || "＋ 添加条件组") : "") +
       (addEffect && !n.single ? '<div class="gatehead"><b>' +
         (random ? "从以下效果中随机选一项" : "按顺序执行") + "</b></div>" : "") +
       (n.children.length
@@ -4328,9 +4341,9 @@ function mountEventCard(host, options) {
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
           commitEdit(() => (options.insert || buffInsert)(slot, value), path);
         };
-        if (cmd === "buffGroup") return append([]);
+        if (cmd === "buffGroup") return append(slot.type ? fields.fresh(slot.type, [], true) : slot.label ? {} : []);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
-          n.kind === "root", event.node.raw.EBuffTrigger);
+          n.kind === "root", event.node.raw?.EBuffTrigger);
       }
       case "jump": {
         const t = sel.raw[arg];

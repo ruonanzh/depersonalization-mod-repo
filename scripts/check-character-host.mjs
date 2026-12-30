@@ -1810,21 +1810,33 @@ try {
       await f.getByRole("button", { name: "触发效果", exact: true }).click();
       await addRow(path);
       await choose(path, "5");
-      await addRow(path + "[].EffectChecks");
-      await addRow(path + "[].EffectOption");
-      await choose(path + "[].EffectOption[].BuffId", "2");
-      const effects = fieldAt(path + "[].EffectOption");
-      await effects.getByText("删除", { exact: true }).first().click();
-      await effects.getByText("撤销删除", { exact: true }).first().click();
-      await addStory(path + "[].EffectOption", "BattleSkillEvent.ConvertToGameOption");
+      const card = fieldAt(path).locator("details[data-event-root]").first();
+      await card.locator("summary").first().click();
+      const addNative = async (kind, title) => {
+        await card.locator('[data-act^="buff' + kind + ':"]').first().click();
+        await card.locator("#typeQuery").fill(title);
+        await card.locator(".dselect").getByText(title, { exact: true }).first().click();
+      };
+      const accept = () => card.locator('[data-act="accept"]').click();
+      await addNative("Check", "是否带有状态");
+      await accept();
+      await addNative("Effect", "改变状态");
+      await card.locator('[data-key="BuffId"] select').selectOption("2");
+      await accept();
+      await addNative("Effect", "执行剧情步骤");
+      await accept();
+      await card.locator('[data-act^="words:"]').first().click();
+      await card.locator("#pop textarea").first().fill("继续调查。");
+      await accept();
     }
     if (id === "magic") {
       await f.getByRole("button", { name: "施法演出", exact: true }).click();
-      await choose("EffectShow.EffectShows", "MOD.PlaySoundData");
-      await addRow("EffectShow.EffectShows");
-      await fieldAt("EffectShow.EffectShows[].DelayTime")
-        .locator("input")
-        .fill("0.25");
+      await fieldAt("EffectShow").getByText("编辑法术演出", { exact: true }).click();
+      const form = f.locator("#pop[open]");
+      await form.locator('[data-key="clip"] select').selectOption("MOD.PlaySoundData");
+      await form.locator('[data-key="clip"] button').click();
+      await form.getByLabel("开始时间（秒）").fill("0.25");
+      await form.locator('[data-act="accept"]').click();
     }
     if (id === "role_model") {
       await roleTab("动作制作");

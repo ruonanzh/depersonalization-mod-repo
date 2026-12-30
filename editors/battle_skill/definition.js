@@ -64,4 +64,4 @@ function profileOptions(base = {}) {
   };
 }
 
-Object.assign(sheetBook.types, {"trait":{"page":"Trait","label":"特质"}});
+Object.assign(sheetBook.types, {"sound":{"page":"Registry","label":"音效","resource":2},"roleFx":{"page":"Registry","label":"人物特效","resource":10001},"closeup":{"page":"Registry","label":"特写","resource":1003},"model":{"page":"RoleModel","label":"人物外观"},"trait":{"page":"Trait","label":"特质"},"portrait":{"page":"Registry","resource":1001,"label":"头像"}});

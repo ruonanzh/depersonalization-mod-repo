@@ -471,6 +471,10 @@ function eventModel(rows, bank, tasks) {
     let t = type(o),
       r = p.r;
     const spec = meta(o);
+    if (t === "ConvertToBattleSkillOption" && typeof battleEventRow === "function") {
+      const entry = battleEventRow(o, path, spec.name, null, bank).node;
+      return attach(r, p, { ...entry, kind: "action", spec });
+    }
     if (t === "TextParserOption") {
       const script = make(
         r,

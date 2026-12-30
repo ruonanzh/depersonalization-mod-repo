@@ -42,6 +42,7 @@ export function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
+    battle = kind === "battle_skill" || kind === "monster_battle_skill" || kind === "magic",
     story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
     events = buff || !!story || kind === "room";
   if (rules || events) {
@@ -55,7 +56,7 @@ export function sheetTextChanges(kind, before, after, rules) {
       const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if ((buff && x.__type) || battle) buffEventTextSlots(x, path, add);
         if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&

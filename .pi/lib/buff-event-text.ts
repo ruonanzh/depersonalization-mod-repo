@@ -5,7 +5,9 @@ export function buffEventTextSlots(
   add: (path: string, value: unknown) => void,
 ) {
   const type = typeof row.__type === "string" && row.__type.split(",")[0];
+  if (/^\.?Data\.value\.OverrideNames\[\d+\]$/.test(path)) add(path + ".OverrideName", row.OverrideName);
   switch (type) {
+    case "BattleSkillEvent.DialogOption":
     case "MOD.Buff_ShowDialogOption": {
       const data = row.DialogData as Record<string, unknown> | undefined;
       for (const key of ["Localization_DesKey", "Override_Localization_Name"])

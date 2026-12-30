@@ -291,9 +291,9 @@ const storyEventRoots = {
   item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData", "ReplaceChargingConfig"],
   explore_skill: ["Opts"],
   trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
-  battle_skill: ["EffectList"],
-  monster_battle_skill: ["EffectList"],
-  magic: ["MagicEffectList", "EffectShow"],
+  battle_skill: ["EffectList", "OverrideNames", "CustomDamage.EffectShow"],
+  monster_battle_skill: ["EffectList", "OverrideNames", "CustomDamage.EffectShow"],
+  magic: ["MagicEffectList", "EffectShow", "CustomDamage.EffectShow"],
 };
 
 // Skip dormant price branches and the old item results cache.
@@ -478,6 +478,7 @@ function sheetTextChanges(kind, before, after, rules) {
     });
   }
   const buff = kind === "buff",
+    battle = kind === "battle_skill" || kind === "monster_battle_skill" || kind === "magic",
     story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
     events = buff || !!story || kind === "room";
   if (rules || events) {
@@ -491,7 +492,7 @@ function sheetTextChanges(kind, before, after, rules) {
       const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if (buff && x.__type) buffEventTextSlots(x, path, add);
+        if ((buff && x.__type) || battle) buffEventTextSlots(x, path, add);
         if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&

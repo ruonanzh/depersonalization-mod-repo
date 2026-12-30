@@ -6,9 +6,9 @@ export const storyEventRoots = {
   item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData", "ReplaceChargingConfig"],
   explore_skill: ["Opts"],
   trait: ["CreateEvent", "WakeEvent", "SleepyEvent"],
-  battle_skill: ["EffectList"],
-  monster_battle_skill: ["EffectList"],
-  magic: ["MagicEffectList", "EffectShow"],
+  battle_skill: ["EffectList", "OverrideNames", "CustomDamage.EffectShow"],
+  monster_battle_skill: ["EffectList", "OverrideNames", "CustomDamage.EffectShow"],
+  magic: ["MagicEffectList", "EffectShow", "CustomDamage.EffectShow"],
 };
 
 // Skip dormant price branches and the old item results cache.

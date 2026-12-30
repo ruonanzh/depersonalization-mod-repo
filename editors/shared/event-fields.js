@@ -38,8 +38,8 @@ function eventFields({
     item = bank.Item;
   const tag = (t) => newGameType(t, assembly);
   const defs = new Map(types.map((x) => [x.id, x]));
-  const itemEntries = eventCatalog.itemTypes;
-  const buffEntries = itemEntries || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
+  const nativeTypes = eventCatalog.nativeTypes;
+  const buffEntries = nativeTypes || (typeof buffCatalog === "undefined" ? [] : buffCatalog.types);
   const skill = Object.fromEntries(enums["GamePlayEvent.EExploreSkill"]);
   const reusable = (m) =>
     m.raw?.__type?.startsWith("GamePlayEvent.") && m.par && m.kind !== "branch" && !isTalk(m);
@@ -154,11 +154,11 @@ function eventFields({
     );
   }
   function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...(itemEntries ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
+    const items = [...(nativeTypes ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
       .filter((x) => !only || x.id === only)
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, itemEntries ? "当前物品事件" : "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, nativeTypes ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -328,8 +328,8 @@ function eventFields({
       }
       if (buffItems) {
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
-        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck")
-          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "物品的剧情条件", again);
+        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck" || x.id === "BattleSkillEvent.ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -826,7 +826,7 @@ function eventFields({
         const t = f.t,
           v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
         if (buff && t === "MOD.EffectShowBaseData")
-          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag });
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages: draft.Stages });
         if (buff && k === "StableAnimationEffectShow") {
           const clip = v?.EffectShows?.[0], target = clip || o;
           plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
@@ -843,12 +843,16 @@ function eventFields({
         if (role && k === "SpriteAnimName" && o.Target_Role?.IsUseTriggerElement && role.AnimationList?.length)
           return select(p, "播放动作", k, v, role.AnimationList.filter(x => x?.Key)
             .map(x => [x.Key, roleActions.name(x.Key)]), value => (o[k] = value));
-        if (role && k === "FxReference" && !o.UseFrameEffect) {
+        if ((role || owner === "BattleSkillEvent.RemoveBattleRoleOption") && k === "FxReference" && !o.UseFrameEffect) {
           const input = plain(p, { Key: v?.Key || "" }, "Key", { t: "string" }, "播放特效",
             sheetPanel.listOptions("roleFx"));
           input.oninput = () => { o[k] = { ReferenceType: 10001, ...o[k], Key: input.value || null }; };
           return;
         }
+        if (owner === "BattleSkillEvent.PlayRoleAnimationOption" && k === "SpriteAnim")
+          return plain(p, o, k, f, name, buffActionNames());
+        if (owner === "BattleSkillEvent.SwitchRoleModelOption" && k === "RoleModelName")
+          return plain(p, o, k, f, name, sheetPanel.listOptions("model"));
         if (buff && t === "string" && f.ref === "roleFx")
           return plain(p, o, k, f, name, sheetPanel.listOptions(f.ref));
         if (buff && (k === "AudioReference" || k === "OverHeadReferenece" || k === "CloseupReference")) {
@@ -904,6 +908,7 @@ function eventFields({
           a.checked = !!v;
           a.onchange = () => {
             o[k] = a.checked;
+            if (typeof changeBattleSwitch === "function") changeBattleSwitch(owner, k, o);
             if (
               buff ||
               [
@@ -940,6 +945,8 @@ function eventFields({
                 : enums[t];
           return select(p, name, k, v ?? choices[0]?.[0], choices, (z) => {
             o[k] = z;
+            if (typeof battleCheckChange === "function") battleCheckChange(owner, k, o);
+            if (typeof changeStageAdjustment === "function") changeStageAdjustment(owner, k, o);
             if (
               buff ||
               [
@@ -1244,7 +1251,7 @@ function eventFields({
             explain(row, buffModeHelp[label]);
           });
         }
-        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") {
+        if (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck" || t === "BattleSkillEvent.TargetAttrCheck") {
           const slots = ["EattrType", "EheroType", "EskillType"],
             slot = slots.find((q) => o[q]) || slots[0];
           select(
@@ -1283,6 +1290,7 @@ function eventFields({
         for (const f of defs) {
           const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (t === "GamePlayEvent.Battle.ConvertToBattleSkillOption" && k === "List" && typeof battleEventRow === "function") continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
             {
@@ -1383,7 +1391,7 @@ function eventFields({
             if (k === "OptLines") l = "实际执行的步骤";
           }
           if (
-            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck") &&
+            (t === "HeroAttrCheck" || t === "ItemEvent.RoleAttrCheck" || t === "BattleSkillEvent.TargetAttrCheck") &&
             ["EattrType", "EheroType", "EskillType"].includes(k) &&
             k !== (["EattrType", "EheroType", "EskillType"].find((q) => o[q]) || "EattrType")
           )
@@ -1936,7 +1944,7 @@ function eventFields({
   function deleteOrMove(n, delta) {
     const pos = isTalk(n) ? n.rowPath : n.kind === "root" ? n.r.path : n.path;
     const match = pos.match(/^(.*)\[(\d+)\]$/),
-      single = n.par?.single;
+      single = n.par?.single || (n.kind === "cond" && n.par?.native?.addCheck?.single);
     const arr = match && resolve(match[1]),
       idx = match ? +match[2] : 0;
     const text = isTalk(n)
@@ -1980,7 +1988,7 @@ function eventFields({
             () => {
               if (single) {
                 let [o, k] = getOwner(pos);
-                o[k] = n.native ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
+                o[k] = n.native && n.par.native.empty ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
               } else arr.splice(idx, 1);
             },
             n.par?.path,

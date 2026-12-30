@@ -423,6 +423,7 @@ function mountEventCard(host, options) {
     );
   }
   function roomNode(n, i) {
+    if (n.native) return nativeNode(n, i);
     if (isTalk(n)) return rowLine(n, i);
     let closed = fold.has(n.path),
       special = n.branches.length || isVar(n);
@@ -597,10 +598,10 @@ function mountEventCard(host, options) {
         : "";
     const head =
       '<div class="nodebar">' +
-      (condition || i == null || n.par.native.random || n.par.single ? "" : '<span class="ordinal">' + (i + 1) + "</span>") +
+      (condition || i == null || n.par.native?.random || n.par.single ? "" : '<span class="ordinal">' + (i + 1) + "</span>") +
       target(n, n.label, n.detail) +
       scenarios +
-      (n.spec ? tool("params:" + n.id, condition ? "编辑条件" : "编辑效果", "subtle") : "") +
+      (n.spec ? tool("params:" + n.id, condition ? "编辑条件" : n.native.group ? "编辑设置" : "编辑效果", "subtle") : "") +
       (canFold ? tool("toggle:" + n.id, fold.has(n.path) ? "展开" : "收起", "subtle") : "") +
       (managed ? tool("context:" + n.id, "更多", "ellipsis") : "") +
       nativeControls(n) +
@@ -620,9 +621,9 @@ function mountEventCard(host, options) {
     const { addCheck, addGroup, addEffect, ordered, random } = n.native;
     const checks = n.checks.length || addCheck
       ? '<div class="gates"><div class="gatehead"><b>' +
-        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" ? "触发条件" : "判断条件") +
+        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件") +
         "</b>" +
-        (addCheck ? tool("buffCheck:" + n.id, "＋ 添加条件", "subtle") : "") +
+        (addCheck ? tool("buffCheck:" + n.id, addCheck.single && n.checks.length ? "更换条件" : "＋ 添加条件", "subtle") : "") +
         "</div>" +
         n.checks.map((c) => nativeNode(c)).join("") +
         "</div>"
@@ -634,7 +635,7 @@ function mountEventCard(host, options) {
           n.branches.map(m => '<div class="walk">' + nativeNode(m) + "</div>").join("") + "</div>"
         : '<div class="brbox"><div class="brhelp">' +
         ic("choice") +
-        (addGroup ? "任一组通过即可" : "按结果走一条分支") + '</div><div class="routes">' +
+        (addGroup ? addGroup.hint || "任一组通过即可" : "按结果走一条分支") + '</div><div class="routes">' +
         n.branches.map((m) => btn("pick:" + m.id, esc(m.label), "route" + on(m === b))).join("") +
         "</div>" +
         n.branches
@@ -646,7 +647,7 @@ function mountEventCard(host, options) {
     return (
       checks +
       fork +
-      (addGroup ? tool("buffGroup:" + n.id, "＋ 添加条件组") : "") +
+      (addGroup ? tool("buffGroup:" + n.id, addGroup.label || "＋ 添加条件组") : "") +
       (addEffect && !n.single ? '<div class="gatehead"><b>' +
         (random ? "从以下效果中随机选一项" : "按顺序执行") + "</b></div>" : "") +
       (n.children.length
@@ -1006,9 +1007,9 @@ function mountEventCard(host, options) {
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
           commitEdit(() => (options.insert || buffInsert)(slot, value), path);
         };
-        if (cmd === "buffGroup") return append([]);
+        if (cmd === "buffGroup") return append(slot.type ? fields.fresh(slot.type, [], true) : slot.label ? {} : []);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
-          n.kind === "root", event.node.raw.EBuffTrigger);
+          n.kind === "root", event.node.raw?.EBuffTrigger);
       }
       case "jump": {
         const t = sel.raw[arg];

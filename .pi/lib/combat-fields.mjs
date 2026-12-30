@@ -571,6 +571,16 @@ export function combatFields(id, ui) {
     add("MonsterSkillIcon", "旧版敌方图标", "原文件使用的敌人战技图片路径。");
   }
   group("条件与目标");
+  if (battle) {
+    flag("IsOverrideName", "按条件更换战技名称", "启用后，游戏会根据战斗情况显示下方设置的名称。").optional = true;
+    const overrides = list("OverrideNames", "战技名称规则", "优先使用符合条件且优先级最高的名称。没有条件时始终符合。", "", () => ({
+      Priority: 0, Check: null, OverrideName: { InputText: "", TarKey: null, SheetKey: "", Characteristic: null },
+    }));
+    overrides.optional = true;
+    overrides.initial = [];
+    num("OverrideNames[].Priority", "优先级", "数值越大，游戏越先检查这一条。");
+    loc("OverrideNames[].OverrideName", "显示名称", "满足这一条的条件时，战技显示这个名称。");
+  }
   effects(magic ? "ShowCheckList" : "ShowCheck", "显示条件", "battleCheck");
   any("AnyCheckReach");
   if (magic) {
@@ -832,6 +842,9 @@ export function combatFields(id, ui) {
     "string|null",
   );
   flag("CustomDamage.WithSuckBlood", "吸血", "按造成的伤害回复生命。");
+  flag("CustomDamage.UseCommonEffect", "使用通用伤害演出", "开启后播放指定的通用演出。关闭后，可以单独编辑这次伤害的演出。");
+  num("CustomDamage.CommonEffectId", "通用演出编号", "填写要播放的通用演出编号。其他战技的演出不会改变。");
+  block("CustomDamage.EffectShow", "伤害演出", "设置造成伤害时播放的动作、特效和声音。");
   add(
     "CustomDamage.SuckBloodRatio",
     "吸血比例",

@@ -9,7 +9,7 @@ function buffReference(t, k, o) {
     (t === "MOD.Buff_BattleSkillFixedResultOption" || t === "MOD.Buff_BattleSkillSkipDiceOption")
   )
     return o.IsMagic ? "Magic" : o.IsMonsterSkill ? "MonsterBattleSkill" : "BattleSkill";
-  if (t === "MOD.Buff_CheckBattleActionOption" && k === "SkillId")
+  if ((t === "MOD.Buff_CheckBattleActionOption" || t === "BattleSkillEvent.CheckBattleActionOption") && k === "SkillId")
     return o.CheckMagicSkill ? "Magic" : o.CheckMonsterSkill ? "MonsterBattleSkill" : "BattleSkill";
   if (k === "SkillId" && t === "MOD.Buff_AddBattleSkillOption")
     return o.IsMonsterSkill ? "MonsterBattleSkill" : "BattleSkill";
@@ -140,6 +140,10 @@ function buffTargetType(owner, field) {
 }
 
 function buffFieldVisible(t, k, o, targetType) {
+  if (typeof battleCheckVisible === "function") {
+    const visible = battleCheckVisible(t, k, o) ?? battleEffectVisible(t, k, o);
+    if (visible !== undefined) return visible;
+  }
   if (typeof itemEffectVisible === "function") {
     const visible = itemEffectVisible(t, k, o);
     if (visible !== undefined) return visible;
@@ -319,6 +323,7 @@ function buffFieldVisible(t, k, o, targetType) {
       if (["CheckAttr", "CheckSkillId", "CheckExtraId"].includes(k)) return !o.AnyDiceCheck;
       if (k === "TarType" || k === "CheckValue") return !!o.CheckIsValue;
       break;
+    case "BattleSkillEvent.BattleRecordCheck":
     case "ItemEvent.Item_BattleRecordCheck":
     case "MOD.Buff_BattleRecordCheck":
     case "MOD.BuffRecordCheck":
@@ -331,6 +336,7 @@ function buffFieldVisible(t, k, o, targetType) {
       if (k === "Count" || k === "Value") return !!o.IsAddRecord;
       break;
     case "ItemEvent.Item_FilterCheck":
+    case "BattleSkillEvent.FilterCheck":
     case "MOD.Buff_FilterCheck":
       if (k.endsWith("Filter"))
         return k === ["", "RoleFilter", "SelfItemFilter", "SelfTraitFilter"][o.FilterType];

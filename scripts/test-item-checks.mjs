@@ -19,7 +19,7 @@ function editor(assembly) {
   const checks = JSON.parse(read("item-checks.json"));
   const catalog = {
     types: game.types,
-    itemTypes: checks.types,
+    nativeTypes: checks.types,
     structs: { ...game.structs, ...buff.structs, ...checks.structs },
     enums: { ...game.enums, ...buff.enums, ...checks.enums },
   };

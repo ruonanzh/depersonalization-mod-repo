@@ -21,8 +21,24 @@ function buffShowOrder(clips) {
     .sort((a, b) => (a.clip?.DelayTime ?? 0) - (b.clip?.DelayTime ?? 0));
 }
 
-function buffShowClip(id, tag) {
+function battleShowChoices(stages) {
+  const names = { ...buffShowNames,
+    "MOD.PlayHitData": "命中时机",
+    "MOD.PlayScreenEffectData": "屏幕特效",
+    "MOD.SendVisualEffectEvent": "触发特效事件",
+    "MOD.MoveSourceRolePresentationData": "移动发起者",
+  };
+  if (stages?.length) names["MOD.PlayBatchDiceStageData"] = "执行检定阶段结果";
+  return names;
+}
+
+function buffShowClip(id, tag, stages) {
   const defaults = {
+    "MOD.PlayHitData": {},
+    "MOD.PlayBatchDiceStageData": { StageKey: stages?.[0]?.StageKey },
+    "MOD.PlayScreenEffectData": { FxPathReference: { ReferenceType: 10001, Key: null }, Duration: 1 },
+    "MOD.SendVisualEffectEvent": { FxPathReference: { ReferenceType: 10001, Key: null } },
+    "MOD.MoveSourceRolePresentationData": { Mode: 0, Position: 0, Offset: { x: 0, y: 0, z: 0 }, MaxTargetCount: 3 },
     "MOD.PlayRoleAnimationData": { IsSelf: true, Speed: 1, BackToDefault: true },
     "MOD.PlayRoleEffectData": { IsSelf: true, UseSameFx: true, Duration: 1, PointType: 2 },
     "MOD.PlaySoundData": {
@@ -68,14 +84,15 @@ function buffShowReference(clip, center = false) {
   };
 }
 
-function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag }) {
+function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages }) {
   const clips = o[k] || [];
+  const names = typeof battleEventRow === "function" ? battleShowChoices(stages) : buffShowNames;
   nested(
     p,
     "演出内容　" + clips.length + " 项",
     loc,
     (body) => {
-      const choices = Object.entries(buffShowNames);
+      const choices = Object.entries(names);
       let id = choices[0][0];
       const row = select(body, "添加演出内容", "clip", id, choices, (key) => (id = key)),
         wrap = el(row, "div", "pref");
@@ -83,7 +100,7 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
       b(wrap, "＋ 添加", () => {
         const root = p.getRootNode(),
           path = loc + "[" + clips.length + "]";
-        (o[k] ??= clips).push(buffShowClip(id, tag));
+        (o[k] ??= clips).push(buffShowClip(id, tag, stages));
         update();
         const added = [...root.querySelectorAll(".pform details")].find((it) => it.dataset.loc === path);
         if (added) {
@@ -96,7 +113,7 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
         rows = [];
       for (const { clip, index } of buffShowOrder(clips)) {
         const type = gameTypeName(clip?.__type),
-          name = buffShowNames[type],
+          name = names[type],
           path = loc + "[" + index + "]",
           title = () => (clip?.DelayTime ?? 0) + " 秒 · " + name;
         if (!name) {
@@ -192,6 +209,33 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
     };
 
     switch (type) {
+      case "MOD.PlayHitData":
+        el(panel, "p", "phelp", "在这个时间点通知游戏处理命中。只有这段演出带有命中处理时才生效。");
+        break;
+      case "MOD.PlayBatchDiceStageData":
+        choice("StageKey", "检定阶段", stages.map(s => [s.StageKey, s.DisplayName || s.StageKey]),
+          "在这个时间点执行所选阶段的检定结果，不会重新掷骰。");
+        break;
+      case "MOD.PlayScreenEffectData":
+      case "MOD.SendVisualEffectEvent":
+        control(panel, buffShowReference(c), "Key",
+          { k: "Key", t: "string", ref: "roleFx", h: "选择要播放或控制的特效。" },
+          path + ".FxPathReference.Key", type, "特效资源");
+        if (type === "MOD.PlayScreenEffectData") duration();
+        else {
+          field("EventName", "string", "事件名称", "填写这个特效支持的事件，例如停止播放的指令。");
+          toggle("DestroyAfterTriggerEvent", "触发后移除特效", "触发事件后，让这个特效从画面中消失。");
+          if (c.DestroyAfterTriggerEvent) amount("WaitTimeBeforeDestroy", "延迟移除（秒）", "触发后等待多久才移除。");
+        }
+        break;
+      case "MOD.MoveSourceRolePresentationData":
+        choice("Mode", "移动方式", [[0, "移到首个目标身边"], [1, "移到多个目标的中间"], [2, "回到原位"]],
+          "移动发动行动的人。可以在演出结尾再加一项，让他回到原位。");
+        if (c.Mode === 2) break;
+        if (c.Mode === 1) field("MaxTargetCount", "int", "最多参考几人", "按前几名目标计算中间位置，最多取 3 人。", { def: 3 });
+        point("Position");
+        field("Offset", "Vector3", "位置偏移", "调整发起者和目标定位点之间的距离。");
+        break;
       case "MOD.PlayRoleAnimationData":
       case "MOD.PlayPerformanceAnimData":
         who();

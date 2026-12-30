@@ -71,6 +71,40 @@ function fixture(t) {
   );
   return { file, root: dir, sceneFile, branch: 1 };
 }
+test("project scene previews only probe selected PNGs and leave resource search intact", async t => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const { renderProjectRoom } = await import("../tools/project-room-preview.ts");
+  const { previewCatalog } = await import("../tools/asset-previews.ts");
+  const { root: dir } = fixture(t);
+  const config = join(dir, "Config"), assets = join(dir, "StreamingAssets");
+  const textures = join(dir, "Texture/SceneTexture"), file = join(config, "r.txt");
+  mkdirSync(config);
+  mkdirSync(textures, { recursive: true });
+  const desk = picture("desk", 0);
+  desk.components.push({ Config: { SpriteTexture: { Key: "desk", ReferenceType: 1021 } } });
+  writeFileSync(file, JSON.stringify({ Room: room.Room, Design: root(desk) }));
+  const entries = ["unused", "desk"].map(key => ({ Key: key, Path: "Resources/Texture/SceneTexture/" + key, Ext: ".png" }));
+  writeFileSync(join(config, "InternalConfigure.txt"), JSON.stringify({ ResourceReferenceConfigure: { value: { SceneTextureDatas: entries } } }));
+  writeFileSync(join(textures, "desk.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS14AAAAASUVORK5CYII=", "base64"));
+  writeFileSync(join(textures, "shelf.txt.rtview"), "");
+  const probes = [];
+  const spies = ["readdirSync", "existsSync"].map(method => {
+    const read = fs[method];
+    return t.mock.method(fs, method, function(path, ...args) {
+      if (path === textures || path === join(textures, "unused.png")) probes.push(path);
+      return read(path, ...args);
+    });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { for (const spy of spies) spy.mock.restore(); syncBuiltinESMExports(); });
+  const view = await editorScene({ root: config, assets, file, branch: 2 });
+  assert.equal(view.layers[0].textureKey, "desk");
+  const preview = await renderProjectRoom({ root: config, assets, file: "r.txt", branchId: 2 });
+  assert.equal(preview.rendered, 1);
+  assert.deepEqual(probes, []);
+  const catalog = previewCatalog([assets, config], path => JSON.parse(readFileSync(path, "utf8")), [1021]);
+  assert.deepEqual(catalog.resources.map(r => r.key), ["shelf", "desk"]);
+});
 test("branch switches reuse a resolved template, reread it and honor changes in higher-priority roots", async t => {
   const { editorScene } = await import("../tools/editor-scene.ts");
   const c = fixture(t);

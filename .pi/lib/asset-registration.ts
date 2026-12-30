@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { boundedFile } from "./idle-animation-job.ts";
-import { join, dirname } from "node:path";
+import { join, dirname, posix } from "node:path";
 import { applyWrites, type Write } from "./copy-room.ts";
 import { es3Document } from "./es3-document.ts";
 import { legacyResourceLists } from "./editor-assets.ts";
@@ -9,6 +9,7 @@ import { configDir, PROJECT_NAME, projectTree } from "./native-project.ts";
 import { object } from "./room-design.ts";
 
 export const registryFile = `${configDir}/InternalConfigure.txt`;
+export const modAssetDir = (type: number) => `Resources/Texture/ModAssets/${type}`;
 
 export function readRegistry(previous?: Buffer) {
   const document = es3Document(previous?.toString() ?? blankResourceRegistry(), true);
@@ -31,19 +32,31 @@ export function addRegistration(registry: ReturnType<typeof readRegistry>, type:
   const raw = (useMap ? map : value)[property];
   if (raw != null && !Array.isArray(raw)) throw new Error("ASSET_REGISTRY_INVALID: The resource list is not an array.");
   const list = Array.isArray(raw) ? raw : [];
-  const path = `Resources/Texture/ModAssets/${type}/${key}`;
   if (list.some(row => object(row)?.Key === key)) throw new Error("ASSET_EXISTS: The resource key is already registered.");
-  const entries = [key, ...more].map(Key => ({ Key, Path: "Resources/Texture/ModAssets/" + type + "/" + Key, Ext: ".png" }));
+  const entries = [key, ...more].map(Key => ({ Key, Path: modAssetDir(type) + "/" + Key, Ext: ".png" }));
   if (more.length && list.some(row => more.includes(String(object(row)?.Key)))) throw new Error("ASSET_EXISTS");
   const updated = document.reviseArray(list, [...list, ...entries]);
   const changes = useMap ? { ResourceMap: document.revise(map, { [property]: updated }) } : { [property]: updated };
   const next = document.revise(wrapper, { value: document.revise(value, changes) });
-  return { file: `Assets/${path}.png`, bytes: Buffer.from(document.encode(document.revise(document.data, { ResourceReferenceConfigure: next }))) };
+  return { file: `Assets/${entries[0].Path}.png`, bytes: Buffer.from(document.encode(document.revise(document.data, { ResourceReferenceConfigure: next }))) };
+}
+
+export async function assetFiles(modRoot: string, targets: string[], signal?: AbortSignal, includeConfig?: (path: string) => boolean) {
+  // Check each ancestor, including aliases on case-insensitive volumes.
+  const needed = new Set<string>();
+  for (const target of [registryFile, ...targets]) {
+    for (let p = target.toLowerCase(); p !== "." && !needed.has(p); p = posix.dirname(p)) needed.add(p);
+  }
+  const prefix = configDir.toLowerCase() + "/";
+  const entries = await projectTree(modRoot, signal, path => {
+    const name = path.toLowerCase();
+    return needed.has(name) || !!(includeConfig && name.startsWith(prefix) && includeConfig(name.slice(prefix.length)));
+  });
+  return new Set(entries.filter(entry => !entry.directory).map(entry => entry.path));
 }
 
 export async function checkImagePaths(modRoot: string, path: string, type: number) {
-  const dir = "Assets/Resources/Texture/ModAssets/" + type;
-  await projectTree(modRoot, undefined, p => [path, registryFile, dir].some(t => t === p || t.startsWith(p + "/")));
+  await assetFiles(modRoot, [path, "Assets/" + modAssetDir(type)]);
 }
 
 export async function checkSceneLibrary(modRoot: string) {

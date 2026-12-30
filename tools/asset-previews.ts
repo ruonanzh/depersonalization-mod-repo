@@ -49,7 +49,9 @@ function previewPng(file: string) {
   }
 }
 
-export function previewCatalog(roots: string[], read: (file: string) => Record<string, any> | undefined, types = [1001, 1004, 1006, 1018, 10002]) {
+export function previewCatalog(roots: string[], read: (file: string) => Record<string, any> | undefined, types: number[] | "scene" = [1001, 1004, 1006, 1018, 10002]) {
+  // Project scenes use the effective registrations. roomSprites checks the selected PNGs.
+  const sceneOnly = types === "scene";
   const shipped = new Map<string, string>();
   const registered = new Map<string, string>();
   const effective = new Map<string, string>();
@@ -60,9 +62,9 @@ export function previewCatalog(roots: string[], read: (file: string) => Record<s
     const data = existsSync(reg) ? read(reg)?.ResourceReferenceConfigure?.value : undefined;
     const usesResourceMap = Object.keys(data?.ResourceMap ?? {}).length > 0;
     for (const [type, folder] of folders) {
-      if (!types.includes(type)) continue;
+      if (!sceneOnly && !types.includes(type)) continue;
       const directory = join(owner, folder);
-      for (const f of existsSync(directory) ? readdirSync(directory) : []) {
+      for (const f of !sceneOnly && existsSync(directory) ? readdirSync(directory) : []) {
         if (!f.endsWith(".txt.rtview") && !f.endsWith(".rtprefab.rtview")) continue;
         const key = f.replace(/\.(txt|rtprefab)\.rtview$/, "");
         const id = type + ":" + key;
@@ -79,7 +81,7 @@ export function previewCatalog(roots: string[], read: (file: string) => Record<s
         if (!file.startsWith(owner + sep)) continue;
         if (!usesResourceMap || data.ResourceMap[type])
           effective.set(type + ":" + entry.Key, file);
-        if (!existsSync(file)) continue;
+        if (sceneOnly || !existsSync(file)) continue;
         const id = root + ":" + type + ":" + entry.Key;
         if (!registered.has(id)) resources.push({ root, type, key: entry.Key, file });
         registered.set(id, file);

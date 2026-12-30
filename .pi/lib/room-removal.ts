@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseCompatibleEs3 } from "./es3";
-import { configDir, PROJECT_NAME } from "./native-project";
+import { configDir, PROJECT_NAME, projectTree, type ProjectEntry } from "./native-project";
 import { independentGuide, sceneRef } from "../../tools/room-layout";
 import { roomStructure } from "../../tools/room-structure";
 
@@ -47,13 +47,15 @@ function overlappingInteractions(room: Data, structure: ReturnType<typeof roomSt
 // Scene instance IDs belong to one serialized room. NPC keys can also occur
 // in module events and shared gameplay configurations.
 export async function otherRemovalRecords(parent: string, current: string, cwd: string,
-  entries: {path: string; directory: boolean}[], signal?: AbortSignal, allModules = false): Promise<RecordFile[]> {
+  allModules: boolean, entries?: ProjectEntry[], signal?: AbortSignal): Promise<RecordFile[]> {
   const root = join(parent, PROJECT_NAME);
   const moduleDir = allModules ? configDir + "/GameModules/" : relative(root, dirname(dirname(current))).split("\\").join("/") + "/";
+  const dirs = [moduleDir, configDir + "/Game/"];
+  const inScope = (path: string) => dirs.some(dir => path.startsWith(dir));
+  entries ??= await projectTree(parent, signal, path => inScope(path) || dirs.some(dir => dir.startsWith(path + "/")));
   const result: RecordFile[] = [];
   for (const entry of entries) {
-    if (entry.directory || !/[._]txt$/i.test(entry.path) ||
-      !(entry.path.startsWith(moduleDir) || entry.path.startsWith(configDir + "/Game/"))) continue;
+    if (entry.directory || !/[._]txt$/i.test(entry.path) || !inScope(entry.path)) continue;
     const absolute = join(root, entry.path);
     if (absolute === current) continue;
     signal?.throwIfAborted();

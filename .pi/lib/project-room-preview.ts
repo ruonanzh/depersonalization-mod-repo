@@ -74,14 +74,14 @@ export function roomTarget(request: RoomTarget) {
 }
 
 export async function roomProjectTree(
-  parent: string, file?: string, signal?: AbortSignal, scope: "room" | "preview" | "config" | "project" = "preview",
+  parent: string, file?: string, signal?: AbortSignal, scope: "room" | "preview" | "npc" | "project" = "preview",
 ) {
   if (!file) return projectTree(parent, signal);
   const path = configDir + "/" + file;
-  // readProjectRoomFile also reads the module key. Prune unrelated branches before lstat.
+  // readProjectRoomFile also reads the module key.
   const form = posix.join(posix.dirname(path), "../ModuleForm.txt");
   const needed = [path, form];
-  if (scope === "config") needed.push(configDir);
+  if (scope === "npc") needed.push(configDir + "/Game/Charator");
   if (scope === "preview") {
     needed.push(configDir + "/InternalConfigure.txt");
     for (const table of ["SceneTemplate", "Charator", "PartnerData", "RoleModel"]) needed.push(configDir + "/Game/" + table);

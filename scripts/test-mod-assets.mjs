@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
+import fs from "node:fs/promises";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -26,6 +27,14 @@ async function write(root, path, bytes) {
   const file = join(root, path);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
+}
+
+async function linkedFolder(cwd, resources, path) {
+  const link = join(resources, path);
+  const outside = join(cwd, "outside");
+  await mkdir(outside, { recursive: true });
+  await mkdir(dirname(link), { recursive: true });
+  await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
 }
 
 test("direct PNG keeps a shared original, rejects invalid images, keys and stale edits", async t => {
@@ -83,6 +92,7 @@ test("register a portrait for one NPC and roll back stale targets without touchi
   const game = base + "/Config/Game";
   const model = game + "/RoleModel/town.txt";
   await write(parent, model, JSON.stringify(original));
+  await linkedFolder(cwd, join(parent, base), "Config/Game/Item");
   await write(parent, game + "/RoleModel/Unfinished.txt", "{");
   const person = id => game + "/Charator/" + id + ".txt";
   for (const id of [101, 102]) await write(parent, person(id), JSON.stringify({
@@ -323,6 +333,51 @@ async function projectFixture(t) {
   return { cwd, parent, registry, target, run, register };
 }
 
+test("asset writes inspect only the registry and destination, including case conflicts and linked parents", async t => {
+  const { cwd, parent, run, register } = await projectFixture(t);
+  const resources = join(parent, base);
+  await linkedFolder(cwd, resources, "Config/Game");
+  await write(resources, "Texture/ModAssets/1001/conflict.PNG", cover);
+  await assert.rejects(run({ ...register, key: "Conflict" }), /ASSET_EXISTS/);
+  await run(register);
+  await run({ ...register, action: "replace" });
+  assert.deepEqual(await run({ action: "list", key: "Missing" }), { assets: [] });
+  await linkedFolder(cwd, resources, "Texture/ModAssets/1002");
+  await assert.rejects(run({ ...register, type: 1002 }), /Link or special file/);
+});
+
+test("filtered lists skip unrelated folders and read one PNG for all aliases without losing references", async t => {
+  const { cwd, parent, registry, run, register } = await projectFixture(t);
+  await run(register);
+  const resources = join(parent, base);
+  await linkedFolder(cwd, resources, "Config/Voice");
+  await linkedFolder(cwd, resources, "Texture/Unused");
+  const data = parseEs3(await readFile(registry, "utf8"));
+  const map = data.ResourceReferenceConfigure.value.ResourceMap;
+  map[1001].push({ ...map[1001][0], Key: "Alias" });
+  map[1002] = [{ Key: "Ignored", Path: "Resources/Texture/Unused/a", Ext: ".png" }];
+  await writeFile(registry, JSON.stringify(data));
+  for (const [file, Key] of [["Game/RoleModel/A.txt", register.key], ["Game/SceneTemplate/B_txt", "Alias"], ["GameModules/Module/Room/C.txt", "Alias"]])
+    await write(resources, "Config/" + file, JSON.stringify({ Icon: { ReferenceType: 1001, Key } }));
+  let reads = 0;
+  const readFileOriginal = readFile;
+  const spy = t.mock.method(fs, "readFile", (file, ...options) => {
+    if (String(file).endsWith(register.key + ".png")) reads++;
+    return readFileOriginal(file, ...options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+  const { assets } = await run({ action: "list", type: 1001 });
+  assert.equal(reads, 1);
+  assert.equal(assets.length, 2);
+  assert.equal(assets[0].hash, digest(cover));
+  assert.equal(assets[0].hash, assets[1].hash);
+  assert.equal(assets[0].uses.length, 1);
+  assert.equal(assets[0].sharedWith[0].uses.length, 2);
+  const byKey = await run({ action: "list", key: register.key });
+  assert.deepEqual(byKey.assets, [assets[0]]);
+});
+
 test("direct registration and replacement need no preview and keep the target path and registry", async t => {
   const { cwd, parent, registry, target, run, register } = await projectFixture(t);
   const result = await run(register);
@@ -401,6 +456,7 @@ test("new modules reuse the checked-in default cover and keep a supplied cover",
   const newForm = "Config/GameModules/New/ModuleForm.txt";
   await write(resources, newForm, form(""));
   await write(resources, "Config/GameModules/Existing/ModuleForm.txt", form("PlayerCover"));
+  await linkedFolder(cwd, resources, "Config/GameModules/New/Room");
   const action = moduleKey => manageAssets(cwd, entries, { modDir, action: "default-cover", moduleKey });
   await action("New");
   const saved = parseEs3(await readFile(join(resources, newForm), "utf8"));
@@ -423,6 +479,7 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
     ModelName: modelName, AnimationList: [{ Key: "walk", SpriteDatas: [] }, { Key: "idle", IsUseOldMode: true, IsLoop: true, SpriteDatas: [] }],
   } } });
   await write(parent, config + "/RoleModel/town.txt", original);
+  await linkedFolder(cwd, join(parent, base), "Config/Game/Item");
   for (const id of [101, 102]) await write(parent, config + "/Charator/" + id + ".txt", JSON.stringify({
     Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: id, RoleModeName: modelName } },
   }));

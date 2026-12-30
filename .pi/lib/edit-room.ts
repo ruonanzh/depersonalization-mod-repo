@@ -18,7 +18,6 @@ import {
   configDir,
   projectParent,
   PROJECT_NAME,
-  projectTree,
 } from "./native-project";
 import { roomReferenceErrors, roomSections as roots } from "./room-design";
 import { checkRemoval, otherRemovalRecords } from "./room-removal";
@@ -453,6 +452,10 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
   return { room, changes };
 }
 
+function removesInteractions(op: RoomOperation) {
+  return op.op === "remove" && !!op.removeInteractionRefs?.length;
+}
+
 // Editor actions edit the supplied draft only. Use the same identity allocator,
  // removal checks and NPC registration as the Agent, without its disk writes.
 export async function draftScene({cwd,modRoot,filePath,params}:{cwd:string;modRoot:string;filePath:string;params:{source:string;branch:number;operation:RoomOperation}}) {
@@ -469,8 +472,8 @@ export async function draftScene({cwd,modRoot,filePath,params}:{cwd:string;modRo
     const game=recordedGame(cwd);
     characters.set(operation.roleConfigId,await characterRecord(game.ok?roomConfigRoots(game.streamingAssets,root).reverse():[root],operation.roleConfigId)??{});
   }
-  const patched=await patchRoom(doc,[operation],branch,new Map(),characters,filePath,async()=>
-    otherRemovalRecords(modRoot,filePath,cwd,await projectTree(modRoot)),true);
+  const patched=await patchRoom(doc,[operation],branch,new Map(),characters,filePath,()=>
+    otherRemovalRecords(modRoot,filePath,cwd,removesInteractions(operation)),true);
   if(patched.blockedRef)return {blocked:true, references:patched.references, interactions:patched.samePositionInteractions};
   if(!patched.room)throw Error("INVALID_SCENE");
   const change=patched.changes?.[0];
@@ -483,10 +486,10 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
   if (!target || !Number.isSafeInteger(branchId) || (path && operations))
     throw new Error("INVALID_ROOM: Use valid keys and choose either a read path or edit operations.");
   const parent = await boundProjectParent(cwd, await projectParent(cwd, request.modDir), entries);
-  // Only a prop import can write outside Config. Removal checks references in other ES3 files.
-  const imports = operations?.some(op => op.op === "place_prop" && op.sourceRoomId !== undefined);
-  const config = operations?.some(op => op.op === "remove" || op.op === "place_npc");
-  const entriesInProject = await roomProjectTree(parent, target.file, signal, imports ? "project" : config ? "config" : "room");
+  // Only a prop import can write outside Config. Check external references lazily on removal.
+  const project = !target.file || operations?.some(op => op.op === "place_prop" && op.sourceRoomId !== undefined);
+  const npc = operations?.some(op => op.op === "place_npc");
+  const entriesInProject = await roomProjectTree(parent, target.file, signal, project ? "project" : npc ? "npc" : "room");
   const root = join(parent, PROJECT_NAME, configDir);
   const location = target.file !== undefined
     ? await readProjectRoomFile(root, target.file)
@@ -559,9 +562,9 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     const original = await readFile(location.file, "utf8");
     const doc = es3Document(original, true);
     let other: ReturnType<typeof otherRemovalRecords> | undefined;
-    const jointRemoval = operations.some(op => op.op === "remove" && op.removeInteractionRefs?.length);
+    const jointRemoval = operations.some(removesInteractions);
     const patched = await patchRoom(doc, operations, branchId, sources, characters, file,
-      () => other ??= otherRemovalRecords(parent, location.file, cwd, entriesInProject, signal, jointRemoval));
+      () => other ??= otherRemovalRecords(parent, location.file, cwd, jointRemoval, project ? entriesInProject : undefined, signal));
     if (patched.blockedRef !== undefined) return {file, errors: [], blockedRef: patched.blockedRef,
       references: patched.references, samePositionInteractions: patched.samePositionInteractions};
     const { room, changes } = patched;

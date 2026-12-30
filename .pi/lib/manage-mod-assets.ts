@@ -6,7 +6,7 @@ import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room
 import { es3Document } from "./es3-document";
 import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
-import { registryFile, readRegistry, optionalBytes, addRegistration, checkImagePaths, registerSceneLibrary, pictureWrites, writePictures } from "./asset-registration.ts";
+import { registryFile, readRegistry, optionalBytes, addRegistration, modAssetDir, assetFiles, checkImagePaths, registerSceneLibrary, pictureWrites, writePictures } from "./asset-registration.ts";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { parseStartingPalette } from "./starting-palette.ts";
@@ -19,7 +19,7 @@ import { recordedGame } from "./native-runtime";
 import { loadTexture } from "./editor-image";
 import { fitAssetPng } from "./mod-asset-fit";
 import type { StaticAssetType } from "./static-asset-generation";
-import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent, projectTree } from "./native-project";
+import { boundProjectParent, configDir, isSafeSegment, PROJECT_NAME, projectParent } from "./native-project";
 import { object } from "./room-design";
 
 // Older internal callers still pass the hash returned by preview.
@@ -73,11 +73,18 @@ function registeredPngs(registry: ReturnType<typeof readRegistry>) {
   return { entries: [...entries.values()], repeated };
 }
 
+// A shared appearance may require copying the model and updating room NPCs.
+function npcConfig(path: string) {
+  const [folder, table, section] = path.split("/");
+  if (folder === "game") return !table || table === "charator" || table === "rolemodel";
+  return folder === "gamemodules" && (!section || section === "room");
+}
+
 async function readUsages(root: string, paths: Set<string>, assets: Asset[]) {
   const usages = new Map(assets.map(({ type, key }) => [assetId(type, key), [] as Usage[]]));
   if (!usages.size) return usages;
   for (const file of paths) {
-    if (!file.startsWith(configDir + "/Game") || !file.endsWith(".txt")) continue;
+    if (!file.startsWith(configDir + "/Game") || !/[._]txt$/i.test(file)) continue;
     const data = parseCompatibleEs3(await readFile(join(root, file), "utf8"));
     function visit(value: unknown, field: string) {
       if (Array.isArray(value)) {
@@ -135,7 +142,9 @@ async function imageForWrite(cwd: string, parent: string, source: ImageSource, s
 
 async function applyDefaultCover(root: string, moduleKey: string, signal?: AbortSignal) {
   if (!isSafeSegment(moduleKey)) throw new Error("MODULE_KEY_INVALID: Select a module directory in this project.");
-  const file = join(root, configDir, "GameModules", moduleKey, "ModuleForm.txt");
+  const form = `${configDir}/GameModules/${moduleKey}/ModuleForm.txt`;
+  await assetFiles(dirname(root), [form, `Assets/Resources/Texture/ModuleFrontBg/${defaultCover.Key}.png`], signal);
+  const file = join(root, form);
   const previous = await readFile(file);
   const doc = es3Document(previous.toString(), true);
   const module = object(doc.data.Module), value = object(module?.value), introduction = object(value?.IntroduceConfig);
@@ -189,38 +198,51 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
   const lock = join(parent, ".asset-edit.lock");
   if (request.action !== "list") await mkdir(lock);
   try {
-    const paths = new Set((await projectTree(parent, signal)).filter(entry => !entry.directory).map(entry => entry.path));
     if (request.action === "default-cover") return await applyDefaultCover(root, request.moduleKey, signal);
+    if (request.action !== "list" && !textureTypes.includes(request.type))
+      throw new Error("ASSET_TYPE_INVALID: Use a supported texture resource type.");
+    if (request.action === "register" && !isSafeSegment(request.key))
+      throw new Error("ASSET_KEY_INVALID: Select a key that can also be used as a file name.");
+    const targets = request.action === "register" ? [`Assets/${modAssetDir(request.type)}/${request.key}.png`] : [];
+    const paths = await assetFiles(parent, targets, signal, portrait ? npcConfig : undefined);
     const registryPath = join(root, registryFile);
     const previous = await optionalBytes(registryPath);
     const registry = readRegistry(previous);
-    const { entries: all, repeated } = registeredPngs(registry);
     if (request.action === "list") {
+      const { entries: all, repeated } = registeredPngs(registry);
       const selected = all.filter(row => (request.type === undefined || row.type === request.type) && (request.key === undefined || row.key === request.key));
-      const owners = new Set(selected.map(row => row.file.toLowerCase()));
-      const usages = await readUsages(root, paths, all.filter(row => owners.has(row.file.toLowerCase())));
-      const assets = await Promise.all(selected.map(async row => {
-        const bytes = paths.has(row.file) ? await readFile(join(root, row.file)) : undefined;
-        const aliases = all.filter(other => other !== row && other.file.toLowerCase() === row.file.toLowerCase());
-        return { ...row, hash: bytes && digest(bytes), previewPath: bytes && modRelative(cwd, join(root, row.file)),
+      if (!selected.length) return { assets: [] };
+      const files = [...new Set(selected.map(row => row.file))];
+      const listedPaths = await assetFiles(parent, files, signal, path => /^game(modules)?(\/|$)/.test(path));
+      const owners = new Map<string, Asset[]>(files.map(file => [file.toLowerCase(), []]));
+      for (const row of all) owners.get(row.file.toLowerCase())?.push(row);
+      const usages = await readUsages(root, listedPaths, [...owners.values()].flat());
+      const hashes = new Map<string, string>();
+      await Promise.all(files.map(async file => {
+        if (listedPaths.has(file)) hashes.set(file, digest(await readFile(join(root, file))));
+      }));
+      const assets = selected.map(row => {
+        const hash = hashes.get(row.file);
+        const aliases = owners.get(row.file.toLowerCase())!.filter(other => other !== row);
+        return { ...row, hash, previewPath: hash && modRelative(cwd, join(root, row.file)),
           uses: usages.get(assetId(row.type, row.key)) ?? [],
           sharedWith: aliases.map(({ type, key }) => ({ type, key, uses: usages.get(assetId(type, key)) ?? [] })),
           ambiguous: repeated.has(assetId(row.type, row.key)) };
-      }));
+      });
       return { assets };
     }
-    if (!textureTypes.includes(request.type)) throw new Error("ASSET_TYPE_INVALID: Use a supported texture resource type.");
     let target: string, original: Buffer | undefined, registration: Write | undefined;
     if (request.action === "replace") {
+      const { entries: all, repeated } = registeredPngs(registry);
       const row = all.find(row => row.type === request.type && row.key === request.key);
-      if (!row || !paths.has(row.file)) throw new Error("ASSET_NOT_FOUND: No local registered PNG was found for the requested type and key.");
+      if (!row || !(await assetFiles(parent, [row.file], signal)).has(row.file))
+        throw new Error("ASSET_NOT_FOUND: No local registered PNG was found for the requested type and key.");
       if (repeated.has(assetId(row.type, row.key))) throw new Error("ASSET_REGISTRY_INVALID: The resource key has duplicate registrations.");
       target = row.file;
       original = await readFile(join(root, target));
       if (request.expectedHash !== undefined && digest(original) !== request.expectedHash)
         throw new Error("ASSET_CHANGED: The target PNG changed since it was inspected.");
     } else {
-      if (!isSafeSegment(request.key)) throw new Error("ASSET_KEY_INVALID: Select a key that can also be used as a file name.");
       const added = addRegistration(registry, request.type, request.key);
       target = added.file;
       if ([...paths].some(file => file.toLowerCase() === target.toLowerCase()))
@@ -395,7 +417,7 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
   await mkdir(lock);
   try {
     const { frames, durations, loop } = await idleCandidate(cwd, parent, request, signal);
-    const paths = new Set((await projectTree(parent, signal)).filter(entry => !entry.directory).map(entry => entry.path));
+    const paths = await assetFiles(parent, ["Assets/" + modAssetDir(1018)], signal, npcConfig);
     const game = readState(cwd).gameDir ? recordedGame(cwd) : undefined;
     const { roleId, modelName, type } = request;
     const prefix = "NPC_" + roleId + "_" + type[0].toUpperCase() + type.slice(1) + "_" + randomUUID().slice(0,8);

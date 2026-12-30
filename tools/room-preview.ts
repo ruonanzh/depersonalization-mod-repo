@@ -276,7 +276,7 @@ export async function buildRoomPreviews(
   const inactiveNpcs: InactiveNpc[] = [];
   const roots = projectConfig ? roomConfigRoots(assets, projectConfig) : shippedConfigs(assets);
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
-  const projectCatalog = projectConfig ? previewCatalog(roots, read, [1001, 1004, 1006, 1018, 1020, 1021, 10002]) : undefined;
+  const projectCatalog = projectConfig ? previewCatalog(roots, read, "scene") : undefined;
   const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
   let oldLayers: SceneLayer[] = [];
   const tracked = edits && {refs:new Set(edits.objects.map(o => o.ref))};

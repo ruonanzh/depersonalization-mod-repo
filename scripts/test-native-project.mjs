@@ -212,6 +212,25 @@ function output(result) {
   return result.content[0].text;
 }
 
+test("project validation walks asset directories without statting every media file", async t => {
+  const { cwd, parent } = fixture(t);
+  const voice = join(config, "Voice");
+  write(parent, join(voice, "line.ogg"), "audio");
+  const stat = t.mock.method(fs.promises, "lstat");
+  syncBuiltinESMExports();
+  try {
+    const result = await run("validate_mod", cwd, parent);
+    assert.equal(result.details.ok, true, output(result));
+    assert.ok(!stat.mock.calls.some(call => call.arguments[0] === join(parent, voice, "line.ogg")));
+    symlinkSync(join(parent, project, "Values"), join(parent, voice, "link"), process.platform === "win32" ? "junction" : "dir");
+    const blocked = await run("validate_mod", cwd, parent);
+    assert.match(output(blocked), /Link or special file.*Voice\/link/);
+  } finally {
+    stat.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test("snapshot dependencies distinguish named MDJX models, typed textures and local overrides", async t => {
   const {cwd,parent} = fixture(t,{populate:false});
   const check = () => run("validate_mod",cwd,parent);

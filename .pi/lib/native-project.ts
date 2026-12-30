@@ -123,19 +123,18 @@ export async function projectTree(parent: string, signal?: AbortSignal, include?
   }
   const files: ProjectEntry[] = [];
   async function walk(path: string, prefix: string) {
-    for (const name of await readdir(path)) {
+    for (const entry of await readdir(path, { withFileTypes: true })) {
       signal?.throwIfAborted();
+      const name = entry.name;
       const relativePath = prefix ? `${prefix}/${name}` : name;
       if (include && !include(relativePath)) continue;
       if (!isSafeSegment(name)) {
         throw new InvalidProject(`Unsupported path segment: ${JSON.stringify(relativePath)}.`);
       }
-      const absolutePath = join(path, name);
-      const stat = await lstat(absolutePath);
-      if (stat.isDirectory()) {
+      if (entry.isDirectory()) {
         files.push({ path: relativePath, directory: true });
-        await walk(absolutePath, relativePath);
-      } else if (stat.isFile()) {
+        await walk(join(path, name), relativePath);
+      } else if (entry.isFile()) {
         files.push({ path: relativePath, directory: false });
       } else {
         throw new InvalidProject(`Link or special file in project: ${relativePath}.`);

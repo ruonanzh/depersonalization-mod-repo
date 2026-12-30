@@ -1177,12 +1177,22 @@ test("place_npc registers an active character in design coordinates and preserve
       {__type:"MapRoomDesignRoot,Assembly-CSharp",_ES3Ref:"5",goID:"1",Common:{_ES3Ref:"4"}}],children:[common]}}}));
   const edit = await loadTool("edit-mod-room");
   const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}]}};
-  const run = operations => edit.execute("qa",{modDir:parent,moduleKey:"Shop",roomKey:"Front",operations},undefined,undefined,ctx);
+  const run = (operations,target={moduleKey:"Shop",roomKey:"Front"}) =>
+    edit.execute("qa",{modDir:parent,...target,operations},undefined,undefined,ctx);
   const op = {op:"place_npc",roleKey:"Tailor",roleConfigId:345,position:{x:1,y:2,z:0}};
   const old = readFileSync(roomFile,"utf8");
   await assert.rejects(run([op,{...op,roleConfigId:2147483648}]),/INVALID_NPC/);
   assert.equal(readFileSync(roomFile,"utf8"),old);
-  const saved = (await run([op,op])).structuredContent;
+  const target = {file:"GameModules/Shop/Room/Front.txt"};
+  const linkType = process.platform==="win32"?"junction":"dir";
+  const linked = join(config,"Game/Charator/linked");
+  symlinkSync(f.gameDir,linked,linkType);
+  await assert.rejects(run([op],target),/Link or special file/);
+  rmSync(linked);
+  const unrelated = join(config,"Game/OtherTable");
+  symlinkSync(f.gameDir,unrelated,linkType);
+  const saved = (await run([op,op],target)).structuredContent;
+  rmSync(unrelated);
   assert.deepEqual(saved.text.split("\n").slice(0,3),['PASS: Room saved.','Added "Tailor" at (1, 2).','Updated "Tailor" at (1, 2).']);
   assert.match(saved.text,/PARTIAL: Room preview unavailable\./);
   assert.equal(saved.changes[0].nodeRef,saved.changes[1].nodeRef);
@@ -1239,6 +1249,21 @@ test("remove checks bindings and scene references before saving any part of a ba
   assert.ok(blocked.references[1].file.endsWith("/ModuleForm.txt"));
   assert.equal(blocked.preview,undefined);
   assert.equal(readFileSync(file,"utf8"),JSON.stringify(doc));
+  await t.test("known room and Editor draft check only this module and shared records for NPC references", async t => {
+    const {draftScene} = await jiti.import(join(root,".pi/lib/edit-room.ts"));
+    const other = join(directory,"../Other");
+    const shared = join(directory,"../../Game/Buff/global.txt");
+    f.put(shared,JSON.stringify({Data:{value:{TargetNpcKey:"ShopTailor"}}}));
+    symlinkSync(f.gameDir,other,process.platform==="win32"?"junction":"dir");
+    t.after(()=>{ rmSync(other); rmSync(shared); });
+    const result = (await edit.execute("qa",{modDir:mod,file:"GameModules/Shop/Room/Shop.txt",
+      operations:[keepTalk]},undefined,undefined,ctx)).structuredContent;
+    const draft = await draftScene({cwd:f.cwd,modRoot:mod,filePath:file,params:{source:JSON.stringify(doc),branch:0,operation:keepTalk}});
+    for (const check of [result,draft]) {
+      assert.ok(check.references.some(r=>r.file.endsWith("/Game/Buff/global.txt")));
+      assert.ok(check.references.some(r=>r.file.endsWith("/Shop/ModuleForm.txt")));
+    }
+  });
   const reference = (await run([remove("6")])).references[0];
   assert.equal(reference.value,"7"); // Points at the Transform rather than the GameObject.
   assert.equal(reference.node,"Talk");
@@ -1299,7 +1324,7 @@ test("remove finds separate interactions by room coordinates across visible layo
     f.put(join(modules,"M/ModuleForm.txt"),JSON.stringify({Module:{value:{ModuleKey:"M"}}}));
     const tool = await loadTool("edit-mod-room");
     const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:mod}}]}};
-    symlinkSync(modules, join(mod, "Project_Depersonal/Assets/Resources/Voice"), process.platform === "win32" ? "junction" : "dir");
+    symlinkSync(modules, join(modules, "../Voice"), process.platform === "win32" ? "junction" : "dir");
     const run = async (options, earlier=[]) => (await tool.execute("edit",{modDir:mod,file:"GameModules/M/Room/R.txt",
       operations:[...earlier,{op:"remove",nodeRef:box._ES3Ref,...options}]},undefined,undefined,ctx)).structuredContent;
     const removeInteractionRefs = common.map(p=>p.ref);
@@ -1315,6 +1340,10 @@ test("remove finds separate interactions by room coordinates across visible layo
     assert.match(blocked.text,/^FAIL:/);
     assert.deepEqual(blocked.references.map(r=>[r.kind,r.targetRef]),[["TargetNodeKey",click._ES3Ref]]);
     assert.ok(blocked.references[0].file.endsWith("/Other/ModuleForm.txt"));
+    const {draftScene} = await jiti.import(join(root,".pi/lib/edit-room.ts"));
+    const draft = await draftScene({cwd:f.cwd,modRoot:mod,filePath:file,params:{source:JSON.stringify(room),branch:0,
+      operation:{op:"remove",nodeRef:box._ES3Ref,removeInteractionRefs}}});
+    assert.ok(draft.references.some(r=>r.file.endsWith("/Other/ModuleForm.txt")));
     assert.equal(blocked.preview,undefined);
     assert.equal(readFileSync(file,"utf8"),JSON.stringify(room));
     externalForm.Module.value.Target_Node.TargetNodeKey = "";

@@ -150,11 +150,7 @@ export async function editorScene({
       ),
     ),
   ].filter(Number.isSafeInteger);
-  const catalog = previewCatalog(
-    roots,
-    read,
-    [1001, 1003, 1004, 1006, 1018, 1020, 1021, 10002],
-  );
+  const catalog = previewCatalog(roots, read, "scene");
   const shared = sceneFile ? read(sceneFile) : undefined;
   const { objects, lightSprites } = previewObjects(data, shared, branch, root);
   const byTrail = new Map(objects.map(o => [o.trail, o]));

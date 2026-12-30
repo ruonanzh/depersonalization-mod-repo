@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
 import { taskUses } from "../.pi/lib/task-uses.ts";
 
 const source = file => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");

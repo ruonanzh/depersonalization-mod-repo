@@ -1,5 +1,5 @@
 import { legacyResourceLists } from "./editor-assets.ts";
-import { extraSheets, shopFields } from "./extra-fields.mjs";
+import { extraSheets, shopFields } from "./extra-fields.ts";
 export const projectSheets = {
   ...extraSheets,
   speaker: {

@@ -4,9 +4,9 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
-import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
+import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {

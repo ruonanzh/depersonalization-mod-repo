@@ -140,8 +140,16 @@ export function backupLight(root: RoomNode) {
   return root.children?.find(n => n.name === "DefaultGlobalLight")?.components?.find(isLight);
 }
 
+// Church hall doors store the same local pose on a RectTransform.
+export function findSceneTransform(parts: RoomComponent[]) {
+  return parts.find(c => {
+    const type = c.__type?.split(",")[0];
+    return type === "Transform" || type === "UnityEngine.RectTransform";
+  });
+}
+
 export function sceneRef(node: { _ES3Ref?:string;components?:RoomComponent[] }) {
-  return node._ES3Ref ?? node.components?.find(c=>c.__type?.split(",")[0]==="Transform")?._ES3Ref;
+  return node._ES3Ref ?? findSceneTransform(node.components ?? [])?._ES3Ref;
 }
 export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[] | undefined, branchId:number) {
   return branches?.find(b=>b.BranchId===branchId)?.BranchSceneKey || branches?.[0]?.BranchSceneKey;
@@ -228,7 +236,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const ref=sceneRef(n);
       if (!template && ref !== undefined && edit?.refs.has(ref)) editRefs = [...(editRefs ?? []), ref];
       const parts = n.components ?? [];
-      const transform = parts.find((c) => c.__type?.split(",")[0] === "Transform");
+      const transform = findSceneTransform(parts);
       const branch = transform?._ES3Ref ? activeBranch.get(transform._ES3Ref)?.selected : undefined;
       if (branch === false) return;
       const hierarchy = [...ancestors, transform],

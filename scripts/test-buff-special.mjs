@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { gameTypeName, newGameType } from "../.pi/lib/editor-types.ts";
-import { buffTargetFields } from "../.pi/lib/combat-effects.mjs";
+import { buffTargetFields } from "../.pi/lib/combat-effects.ts";
 
 const read = (name) => readFileSync(new URL("../editors/shared/" + name, import.meta.url), "utf8");
 const buffCatalog = JSON.parse(read("buff-catalog.json"));

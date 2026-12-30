@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ModIndex, configRoot } from "../.pi/lib/mod-index.ts";
-import { openCharacter } from "../.pi/lib/character-document.mjs";
-import { createCharacterBook } from "../.pi/lib/character-fields.mjs";
+import { openCharacter } from "../.pi/lib/character-document.ts";
+import { createCharacterBook } from "../.pi/lib/character-fields.ts";
 
 test("new structured entries require eligible choices and never inherit another row", () => {
   const book = createCharacterBook({ 101: "斗殴" });

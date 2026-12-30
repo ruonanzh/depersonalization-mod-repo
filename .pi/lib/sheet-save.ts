@@ -1,4 +1,5 @@
-import { projectDefinition, projectSheets } from "./project-sheets.mjs";
+import { projectDefinition } from "./project-sheets.ts";
+import { projectSheets } from "./project-fields.ts";
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -11,10 +12,10 @@ import {
   profileTextKey,
 } from "./localized-page-workbooks";
 import { modRecordKey } from "./mod-index";
-import { openCharacter } from "./character-document.mjs";
-import { profileDefinition } from "./profile-sheets.mjs";
-import { openItem } from "./item-document.mjs";
-import { sheetTextChanges } from "./sheet-document.mjs";
+import { openCharacter } from "./character-document.ts";
+import { profileDefinition } from "./profile-sheets.ts";
+import { openItem } from "./item-document.ts";
+import { sheetTextChanges } from "./sheet-document.ts";
 
 type Request = {
   modRoot: string;

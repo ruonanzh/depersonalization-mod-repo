@@ -377,6 +377,18 @@ function roomEventRows(component, path) {
       check: "Checks",
       steps: "Opts",
     });
+  const inspect = data?.Tags?.BaseContent;
+  if (inspect) {
+    const row = {
+      root: path + ".EventData.Tags.BaseContent",
+      group: "inspect",
+      title: "查看物件" + (inspect.Localization_ButtonName?.InputText ? " · " + inspect.Localization_ButtonName.InputText : ""),
+      r: inspect,
+      steps: "ConfigOpts",
+    };
+    if (inspect.ConfigOpts) rows.unshift(row);
+    else rows.push(row);
+  }
   return rows;
 }
 function eventFocus(nodes, path) {
@@ -397,6 +409,7 @@ function eventModel(rows, bank, tasks) {
     DiceCheckOption: "掷骰检定",
     SaveTaskChainOption: "任务",
     CheckOption: "条件判断",
+    SkillCompareOption: "技能对抗检定",
     CheckSwitchOption: "分支判断",
     CustomRandomOption: "随机选择",
     ListOption: "操作组",
@@ -601,6 +614,16 @@ function eventModel(rows, bank, tasks) {
     n.stepsPath = path;
     (a || []).forEach((v, i) => op(n, v, path + "[" + i + "]"));
   }
+  function oneStep(n, path, step) {
+    n.stepsPath = path;
+    if (type(step) === "ListOption") {
+      const k = step.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
+      seq(n, path + "." + k, step[k]);
+    } else {
+      n.single = true;
+      if (step) op(n, step, path);
+    }
+  }
   function parseBox(root, o) {
     const before = make(
       root.r,
@@ -611,16 +634,7 @@ function eventModel(rows, bank, tasks) {
       "",
       "开箱前",
     );
-    before.single = true;
-    before.stepsPath = before.path;
-    if (o.ConfigFirstOpt) {
-      const s = o.ConfigFirstOpt;
-      if (type(s) === "ListOption") {
-        const k = s.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
-        before.single = false;
-        seq(before, before.path + "." + k, s[k]);
-      } else op(before, s, before.path);
-    }
+    oneStep(before, before.path, o.ConfigFirstOpt);
     const store = make(
       root.r,
       root,
@@ -762,7 +776,7 @@ function eventModel(rows, bank, tasks) {
     const spec = meta(o);
     if (t === "ConvertToBattleSkillOption" && typeof battleEventRow === "function") {
       const entry = battleEventRow(o, path, spec.name, null, bank).node;
-      return attach(r, p, { ...entry, kind: "action", spec });
+      return attach(r, p, { ...entry, kind: "action", spec, battle: true });
     }
     if (t === "TextParserOption") {
       const script = make(
@@ -852,10 +866,14 @@ function eventModel(rows, bank, tasks) {
         }
         return;
       }
+      case "SkillCompareOption":
       case "CheckOption": {
-        let n = newN("test", "检查条件");
-        chk(n, o, "ConfigChecks");
-        for (let [k, title] of [
+        const compare = t === "SkillCompareOption";
+        const n = newN(compare ? "action" : "test", compare ? names[t] : "检查条件");
+        if (!compare) chk(n, o, "ConfigChecks");
+        for (const [k, title] of compare ? [
+          ["ConfigSucOpt", "成功"], ["ConfigFailOpt", "失败"],
+        ] : [
           ["ConfigSuccessOpts", "满足"],
           ["ConfigFailOpts", "不满足"],
         ]) {
@@ -1002,6 +1020,7 @@ function eventModel(rows, bank, tasks) {
   function attach(r, p, entry) {
     const n = make(r, p, entry.path, entry.kind, entry.label, entry.detail, "状态效果", entry.raw);
     n.native = entry;
+    n.battle = entry.battle || p?.battle;
     n.spec = entry.spec;
     n.single = entry.single;
     n.fields = entry.fields;
@@ -1054,7 +1073,8 @@ function eventModel(rows, bank, tasks) {
     if (type(o) === "MultipleAreaTagConfig") chk(root, o, "Checks");
     if ((r.group === "area" || type(o) === "MultipleAreaTagConfig") && o.Check?.__type)
       make(r, root, r.root + ".Check", "cond", condition(o.Check), "", "条件", o.Check);
-    if (isBox(root) && o.DefaultStorage) parseBox(root, o);
+    if (r.group === "inspect") oneStep(root, r.root + ".ConfigOpts", o.ConfigOpts);
+    else if (isBox(root) && o.DefaultStorage) parseBox(root, o);
     else if (type(o) === "ItemTagConfig") {
       for (const [index, option] of (o.CanUseItems || []).entries()) {
         const route = make(
@@ -1266,12 +1286,13 @@ function eventFields({
       locationText(n),
     );
   }
-  function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...(nativeTypes ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
+  function chooseBuff(kind, apply, only, root, trigger, battle) {
+    const directory = battle ? eventCatalog.battleTypes || nativeTypes : nativeTypes;
+    const items = [...(directory ? [] : buffLegacyEntries(kind)), ...(directory || buffEntries).filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
-      .filter((x) => !only || x.id === only)
+      .filter((x) => !only || (Array.isArray(only) ? only.includes(x.id) : x.id === only))
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, nativeTypes ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, directory ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -1440,9 +1461,10 @@ function eventFields({
         $(".dlist").scrollTop = scroll;
       }
       if (buffItems) {
+        if (x.id === "MOD.Buff_ConvertToGameBranchCheck" || x.id === "ItemEvent.Item_ConvertToGameBranchCheck" ||
+            x.id === "BattleSkillEvent.ConvertToGameBranchCheck" || x.id === "Initiative_ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...(x.add ? fresh(x.id) : buffLegacyCreate(x.id, kind)), Check }), "剧情条件", again);
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
-        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck" || x.id === "BattleSkillEvent.ConvertToGameBranchCheck")
-          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -1507,7 +1529,8 @@ function eventFields({
     BaseSelectData: "ItemAttrSelectPassSelectData",
     "BattleSkillEvent.BattleSkillBaseOption": "BattleSkillEvent.ActiveHUDElementsOption",
   };
-  function fresh(t, seen = [], buff = buffEntries.some((x) => x.id === t)) {
+  const nativeIds = new Set([...buffEntries, ...(eventCatalog.battleTypes || [])].map(x => x.id));
+  function fresh(t, seen = [], buff = nativeIds.has(t)) {
     if (t.startsWith("list:")) return [];
     if (polymorph[t]) return { ...fresh(polymorph[t], seen), __type: tag(polymorph[t]) };
     if (t === "BaseOption" || t === "BaseBranchCheck") return null;
@@ -1520,7 +1543,7 @@ function eventFields({
     if (!fields[t]) return 0;
     if (seen.includes(t)) return null;
     const o = {};
-    if (defs.has(t) || (buff && buffEntries.some((x) => x.id === t))) o.__type = tag(t);
+    if (defs.has(t) || (buff && nativeIds.has(t))) o.__type = tag(t);
     for (const v of fields[t]) {
       if (v.list) o[v.k] = [];
       else if (v.def !== undefined && typeof v.def !== "object") o[v.k] = v.def;
@@ -1598,13 +1621,32 @@ function eventFields({
     if (n.kind === "talk") return;
     const x = n.spec || meta(n.raw);
     if (!x) return;
-    editParams(x, n.raw, (o) => commitEdit(() => Object.assign(n.raw, o), n.path));
+    editParams(x, n.raw, (o) => {
+      const sequence = x.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw;
+      const previous = n.raw.StageKey;
+      if (sequence && o.StageKey !== previous &&
+          (!o.StageKey?.trim() || sequence.Stages.some(s => s.StageKey === o.StageKey))) {
+        const input = $('.pform [data-key="StageKey"] input');
+        input.setCustomValidity("请填写一个和其他阶段不同的标识。");
+        input.reportValidity();
+        input.setCustomValidity("");
+        return;
+      }
+      commitEdit(() => {
+        if (x.id === "BattleSkillEvent.BatchDiceSequenceOption" && o.ResolutionMode !== 2) syncBattleCues(o);
+        Object.assign(n.raw, o);
+        if (sequence?.ResolutionMode === 2 && previous !== o.StageKey)
+          syncBattleCues(sequence, previous, o.StageKey);
+      }, n.path);
+    });
   }
   function editParams(x, source, apply, back) {
     const editing = !!source,
       draft = source ? structuredClone(source) : fresh(x.id),
       readonly = !!x.reason && !editing;
     const buff = !!(x.add || x.edit);
+    const batch = x.id === "BattleSkillEvent.BatchDiceSequenceOption";
+    if (batch && draft.ResolutionMode === 2) syncBattleCues(draft);
     const noun = x.k ? (buff ? "效果" : "步骤") : "条件",
       caption = titleOverride[shortId(x.id)] || x.name;
     let itemMode = draft.NeedItems?.Ids?.length
@@ -1939,7 +1981,11 @@ function eventFields({
         const t = f.t,
           v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
         if (buff && t === "MOD.EffectShowBaseData")
-          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages: draft.Stages });
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag,
+            battle: x.id.startsWith("BattleSkillEvent.") || x.id === "MOD.EffectShowData",
+            batch: batch || x.id === "BattleSkillEvent.BatchDiceStageData",
+            stages: batch && draft.ResolutionMode === 2 && draft.Presentation?.AfterDicePresented?.EffectShow === o
+              ? draft.Stages : undefined });
         if (buff && k === "StableAnimationEffectShow") {
           const clip = v?.EffectShows?.[0], target = clip || o;
           plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
@@ -2060,6 +2106,7 @@ function eventFields({
             o[k] = z;
             if (typeof battleCheckChange === "function") battleCheckChange(owner, k, o);
             if (typeof changeStageAdjustment === "function") changeStageAdjustment(owner, k, o);
+            if (batch && k === "ResolutionMode" && z === 2) syncBattleCues(draft);
             if (
               buff ||
               [
@@ -2403,6 +2450,8 @@ function eventFields({
         for (const f of defs) {
           const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (buff && typeof growthFieldVisible === "function" && !growthFieldVisible(t, k, o)) continue;
+          if (o === draft && t === "GamePlayEvent.Skill.SkillCompareOption" && ["ConfigSucOpt", "ConfigFailOpt"].includes(k)) continue;
           if (t === "GamePlayEvent.Battle.ConvertToBattleSkillOption" && k === "List" && typeof battleEventRow === "function") continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
@@ -3102,7 +3151,13 @@ function eventFields({
               if (single) {
                 let [o, k] = getOwner(pos);
                 o[k] = n.native && n.par.native.empty ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
-              } else arr.splice(idx, 1);
+              } else {
+                arr.splice(idx, 1);
+                if (!arr.length && n.par?.kind === "root" && n.r.group === "inspect")
+                  n.par.raw.ConfigOpts = null;
+                if (n.spec?.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw.ResolutionMode === 2)
+                  syncBattleCues(n.par.raw);
+              }
             },
             n.par?.path,
             n.kind === "root",
@@ -3702,6 +3757,7 @@ function mountEventCard(host, options) {
       ShowSelectPanelOption: "玩家选择一项，执行对应回答下的步骤。",
       CheckSwitchOption: "从上到下判断，执行第一条满足条件的分支。",
       CheckOption: "根据条件是否满足，执行其中一条。",
+      SkillCompareOption: "根据技能对抗的结果，执行成功或失败的步骤。",
       CustomRandomOption: "按权重抽取一条。",
       DiceCheckOption: n.raw.IgnoreGreatResult
         ? "按检定结果执行。这里不区分大成功和大失败。"
@@ -3955,7 +4011,7 @@ function mountEventCard(host, options) {
     const { addCheck, addGroup, addEffect, ordered, random } = n.native;
     const checks = n.checks.length || addCheck
       ? '<div class="gates"><div class="gatehead"><b>' +
-        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件") +
+        (addCheck?.title || (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件")) +
         "</b>" +
         (addCheck ? tool("buffCheck:" + n.id, addCheck.single && n.checks.length ? "更换条件" : "＋ 添加条件", "subtle") : "") +
         "</div>" +
@@ -3965,7 +4021,7 @@ function mountEventCard(host, options) {
     const b = n.branches.find(m => m.path === pick[n.path]) || n.branches[0];
     const fork = n.branches.length
       ? ordered || (n.branches.length === 1 && !addGroup)
-        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">按以下顺序分别执行</div>' : "") +
+        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">' + (n.native.orderHint || "按以下顺序分别执行") + '</div>' : "") +
           n.branches.map(m => '<div class="walk">' + nativeNode(m) + "</div>").join("") + "</div>"
         : '<div class="brbox"><div class="brhelp">' +
         ic("choice") +
@@ -4153,6 +4209,8 @@ function mountEventCard(host, options) {
     const head =
       target(root, event.title) +
       (tag ? tool("settings", "互动设置", "subtle") : "") +
+      (event.relation ? tool("relation:new", "＋ 添加关系分支", "subtle") +
+        (event.list ? tool("relation:edit", "分支设置", "subtle") + tool("relation:delete", "删除分支", "danger") : "") : "") +
       (event.path ? tool("context:" + root.id, "更多", "ellipsis") : "");
     flow.innerHTML =
       '<div class="roomflow">' +
@@ -4162,6 +4220,7 @@ function mountEventCard(host, options) {
             ? "" : '<div class="evname">' + head + "</div>") +
           (tag && root.detail ? "<p>" + esc(root.detail) + "</p>" : "") +
           (tag && root.raw.IsCloseEnter ? "<small>由剧情调用，玩家不能直接点击。</small>" : "") +
+          (event.group === "inspect" ? "<small>玩家查看这里时执行。删空后不再显示查看入口。</small>" : "") +
           (trigger ? '<slot name="trigger"></slot>' : "") +
           iconSlot(root) +
           (event.steps === "Dialogs"
@@ -4306,6 +4365,8 @@ function mountEventCard(host, options) {
         return dialog.close();
       case "accept":
         return fields.accept();
+      case "relation":
+        return options.relationForm(event, arg, { $, fields, bank, commitEdit });
       case "make":
         return fields.entryForm(arg);
       case "sel":
@@ -4339,11 +4400,12 @@ function mountEventCard(host, options) {
           const dest = n.path + (slot.key && slot.owner === n.raw ? "." + slot.key : "");
           const list = slot.key ? slot.owner[slot.key] : slot.owner;
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
-          commitEdit(() => (options.insert || buffInsert)(slot, value), path);
+          const insert = n.battle ? battleInsert : options.insert || buffInsert;
+          commitEdit(() => insert(slot, value), path);
         };
         if (cmd === "buffGroup") return append(slot.type ? fields.fresh(slot.type, [], true) : slot.label ? {} : []);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
-          n.kind === "root", event.node.raw?.EBuffTrigger);
+          n.kind === "root", event.node.raw?.EBuffTrigger, n.battle);
       }
       case "jump": {
         const t = sel.raw[arg];

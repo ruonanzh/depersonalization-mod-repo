@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 
 const source = (file) => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");
 const eventCatalog = JSON.parse(source("event-catalog.json"));

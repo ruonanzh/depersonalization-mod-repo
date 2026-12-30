@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.ts";
 
 const ctx = { character: { __type: "Example,Assembly-CSharp" } };
 for (const [id, root, passType] of [

@@ -1,4 +1,4 @@
-import { profileBook } from "./profile-sheets.mjs";
+import { profileBook } from "./profile-sheets.ts";
 import { gameTypeName, newGameType } from "./editor-types.ts";
 import { collectRoomText, mapRoute } from "./room-text-fields.ts";
 import { roomEventReader } from "./story-event-text.ts";
@@ -6,9 +6,8 @@ import {
   openSheet,
   checkSheetChanges,
   sheetTextChanges,
-} from "./sheet-document.mjs";
-export { projectSheets };
-import { projectSheets } from "./project-fields.mjs";
+} from "./sheet-document.ts";
+import { projectSheets } from "./project-fields.ts";
 
 export const roomTitles = {
   ExploreRoomConfig: "探索房",

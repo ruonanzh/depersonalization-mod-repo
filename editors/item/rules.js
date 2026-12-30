@@ -286,6 +286,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 const storyEventRoots = {
+  buff: ["Events"],
   module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
   role_model: ["CreateOpts", "DeathOpts"],
   item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData", "ReplaceChargingConfig"],
@@ -296,11 +297,12 @@ const storyEventRoots = {
   magic: ["MagicEffectList", "EffectShow", "CustomDamage.EffectShow"],
 };
 
-// Skip dormant price branches and the old item results cache.
+// Skip dormant price branches and the old item/relationship result caches.
 function hiddenStoryFields(row          , path        ) {
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
     return ["PriceSucOpt", "PriceFailOpt"];
-  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+  if (row.ConfigResultFuncs != null && (/^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path)
+      || /\.RelationEvent\.SkillOverrideNodes\[\d+\]$/.test(path)))
     return ["ResultFuncs"];
   if (row.IgnoreGreatResult !== true &&
       /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
@@ -340,6 +342,12 @@ function storyTextReader(add                                        , room = fal
       slots(row, path, "TriggerLoc");
     const className = typeof row.__type === "string" && row.__type.split(",")[0];
     switch (className) {
+      case "ShowTipOption":
+        slots(row, path, "Loc");
+        break;
+      case "MOD.TraitEvent.AddConceptTraitOverrideEffectOption":
+        slots(row, path, "OverrideData.Localization_Functin");
+        break;
       case "MOD_Data_Door":
         for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
         break;
@@ -434,6 +442,47 @@ function roomEventReader() {
   };
 }
 
+// The Editor and event text command use the same native text slots.
+function buffEventTextSlots(
+  row                         ,
+  path        ,
+  add                                        ,
+) {
+  const type = typeof row.__type === "string" && row.__type.split(",")[0];
+  if (/^\.?Data\.value\.OverrideNames\[\d+\]$/.test(path)) add(path + ".OverrideName", row.OverrideName);
+  switch (type) {
+    case "BattleSkillEvent.DialogOption":
+    case "MOD.Buff_ShowDialogOption": {
+      const data = row.DialogData                                       ;
+      for (const key of ["Localization_DesKey", "Override_Localization_Name"])
+        add(path + ".DialogData." + key, data?.[key]);
+      break;
+    }
+    case "MOD.Buff_ShowConfirmPopup":
+      add(path + ".ContentLoc", row.ContentLoc);
+      if (row.ShowConfirmButtons === true) {
+        add(path + ".ConfirmLoc", row.ConfirmLoc);
+        add(path + ".CancelLoc", row.CancelLoc);
+      }
+      break;
+    case "MOD.Buff_ShowHUDTextOption":
+      add(path + ".LocData", row.LocData);
+      break;
+    case "MOD.PlayHudData":
+    case "BattleSkillEvent.ShowHUDTextOption": {
+      const clip = type === "MOD.PlayHudData";
+      const hud = (clip ? row.HudOption : row)                                       ;
+      // A typed child is visited separately.
+      if (!hud || (clip && hud.__type)) break;
+      if (clip) path += ".HudOption";
+      if (hud.UseRandomPool !== true) add(path + ".LocData", hud.LocData);
+      else if (Array.isArray(hud.RandomPool))
+        hud.RandomPool.forEach((v, i) => add(path + ".RandomPool[" + i + "]", v));
+      break;
+    }
+  }
+}
+
 
 
 
@@ -477,10 +526,8 @@ function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  const buff = kind === "buff",
-    battle = kind === "battle_skill" || kind === "monster_battle_skill" || kind === "magic",
-    story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
-    events = buff || !!story || kind === "room";
+  const story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
+    events = !!story || kind === "room";
   if (rules || events) {
     const roomEvents = kind === "room" && new Set(after.EventLines?.map(x => x.slot));
     // Only registered localization slots. A story jump also uses TarKey.
@@ -492,7 +539,7 @@ function sheetTextChanges(kind, before, after, rules) {
       const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if ((buff && x.__type) || battle) buffEventTextSlots(x, path, add);
+        if (story) buffEventTextSlots(x, path, add);
         if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
@@ -511,8 +558,7 @@ function sheetTextChanges(kind, before, after, rules) {
           );
         }
       }
-      if (buff) walk(root?.Events, "Data.value.Events");
-      else if (kind === "room") {
+      if (kind === "room") {
         for (const { location, slot } of root.Lines) add(location, slot);
         for (const { location, slot } of root.EventLines ?? []) add(location, slot);
       } else if (story) {

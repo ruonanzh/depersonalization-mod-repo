@@ -3,7 +3,7 @@ import {
   attributeChanges,
   heroAttrs,
   extraAttrs,
-} from "./combat-effects.mjs";
+} from "./combat-effects.ts";
 import { checkSelectFields } from "./check-select.ts";
 function extraSpec(table, title, type, key = "Id") {
   return {

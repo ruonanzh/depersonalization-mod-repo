@@ -63,3 +63,5 @@ function profileOptions(base = {}) {
     },
   };
 }
+
+Object.assign(sheetBook.types, {"person":{"page":"Charator","label":"人物"},"sound":{"page":"Registry","label":"音效","resource":2},"roleFx":{"page":"Registry","label":"人物特效","resource":10001}});

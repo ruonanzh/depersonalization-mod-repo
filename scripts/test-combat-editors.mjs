@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.mjs";
-import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.ts";
+import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
 test("shared effects explain multipliers and what the referenced record does", () => {
   const event = profileBook("battle_random_event");
   assert.match(event.field("EventEffects[].Percent").help, /上限.*向上取整/);

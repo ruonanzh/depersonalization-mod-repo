@@ -1777,27 +1777,25 @@ try {
       await choose(root + "[].SuccessOpts[].ItemIds", "906001");
       await addRow("FocusSkillCheckData1.CheckData.Checks");
     }
-    const addStory = async (path, type) => {
-      await choose(path, type);
-      await addRow(path);
-      const card = fieldAt(path).locator("[data-story]").last();
-      if (type.endsWith("Check")) {
-        await card.locator('[data-act^="newcheck:"]').first().click();
-        await card.locator("#typeQuery").fill("任务链进度");
-        await card.locator(".dselect").first().click();
-      } else {
+    if (id === "trait" || id === "explore_skill") {
+      const trait = id === "trait";
+      const card = fieldAt(trait ? "CreateEvent.Inherent" : "DisplayChecks").locator("details[data-event-root]").first();
+      await card.locator("summary").first().click();
+      const pickEntry = async title => {
+        await card.locator("#typeQuery").fill(title);
+        await card.locator(".dselect").getByText(title, { exact: true }).first().click();
+      };
+      const add = card.locator(trait ? '[data-act^="buffEffect:"]' : '[data-act^="buffCheck:"]').first();
+      await add.click();
+      await pickEntry(trait ? "获得状态" : "角色携带状态");
+      await card.locator('[data-act="accept"]').click();
+      await add.click();
+      await pickEntry(trait ? "执行剧情步骤" : "检查剧情条件");
+      if (trait) {
         await card.locator('[data-act^="words:"]').first().click();
         await card.locator("#pop textarea").first().fill("继续调查。");
-      }
+      } else await pickEntry("任务链进度");
       await card.locator('[data-act="accept"]').click();
-    };
-    if (id === "trait") {
-      await addRow("CreateEvent.Inherent");
-      await addStory("CreateEvent.Inherent", "MOD.TraitEvent.TraitToGameOption");
-    }
-    if (id === "explore_skill") {
-      await addRow("DisplayChecks");
-      await addStory("DisplayChecks", "Initiative_ConvertToGameBranchCheck");
     }
     if (id === "mythical_item") await addRow("TriggerEven.Opts");
     if (id === "item_process") {

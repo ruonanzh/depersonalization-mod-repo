@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 
 test("ExtraAnim accepts fractional holds and saves original atlas metadata", () => {
   const path = "AnimationList[].ExtraAnims[].ShowCount";

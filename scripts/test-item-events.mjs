@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { createItemBook } from "../.pi/lib/item-fields.mjs";
-import { openItem } from "../.pi/lib/item-document.mjs";
+import { createItemBook } from "../.pi/lib/item-fields.ts";
+import { openItem } from "../.pi/lib/item-document.ts";
 import { gameTypeName, newGameType } from "../.pi/lib/editor-types.ts";
 import { hiddenStoryFields } from "../.pi/lib/story-event-text.ts";
 

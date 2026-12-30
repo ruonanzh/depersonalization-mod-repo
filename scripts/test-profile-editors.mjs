@@ -4,8 +4,8 @@ import {
   profileSheets,
   profileBook,
   profileDefinition,
-} from "../.pi/lib/profile-sheets.mjs";
-import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+} from "../.pi/lib/profile-sheets.ts";
+import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
 import { modRecordKey } from "../.pi/lib/mod-index.ts";
 const source = (v) => JSON.stringify({ Data: { value: v } });
 

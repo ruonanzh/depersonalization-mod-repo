@@ -86,14 +86,28 @@ test("updating a shared TypeScript dependency twice changes the running workspac
   const host = ".pi/lib/inspector-host.ts";
   const entrySource = readFileSync(join(origin, entry), "utf8");
   const hostSource = readFileSync(join(origin, host), "utf8");
-  async function checkInspector(current, marker) {
+  const sheet = ".pi/lib/sheet-document.ts";
+  const sheetSource = readFileSync(join(origin, sheet), "utf8");
+  const parseError = "无法解析 ES3，请在源码中检查引号和括号。";
+  const modName = "night_train";
+  const parent = join(workspace, "your_mods", modName);
+  const asset = join("Project_Depersonal", "Assets", "Resources", "Config", "Game", "Charator", "888001.txt");
+  const previous = '{"Data":{"value":{"CharacterId":888001}}}';
+  const filePath = join(parent, asset);
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, previous);
+  async function checkCommands(current, marker) {
     const { extensions } = current.inner.resourceLoader.getExtensions();
     const api = extensions.map(ext => ext.tools.get("inspect_game_api")).find(Boolean).definition;
     assert.equal(api.label, "Inspect Game API" + marker);
     await assert.rejects(api.execute("reload", { action: "search", offset: -1 }, undefined, undefined, { cwd: workspace }),
       error => error.message === "INVALID_API_PARAMETER: offset" + marker);
+    const command = extensions.map(ext => ext.commands.get("dp-apply-fields")).find(Boolean);
+    await assert.rejects(command.editorActions.save_document.run({modRoot: parent, filePath, previous, content: "{"}),
+      error => error.message === parseError + marker);
+    assert.equal(readFileSync(filePath, "utf8"), previous);
   }
-  await checkInspector(session, "");
+  await checkCommands(session, "");
   const dependency = join(origin, ".pi", "lib", "game-paths.ts");
   const original = readFileSync(dependency, "utf8");
   const changed = original.replace('join(streamingAssets, "Game")', 'join(streamingAssets, "Fixture-Missing")');
@@ -103,25 +117,21 @@ test("updating a shared TypeScript dependency twice changes the running workspac
     const marker = expected ? "" : " fixture";
     writeFileSync(join(origin, entry), entrySource.replace("Inspect Game API", "Inspect Game API" + marker));
     writeFileSync(join(origin, host), hostSource.replace("INVALID_API_PARAMETER: offset", "INVALID_API_PARAMETER: offset" + marker));
+    writeFileSync(join(origin, sheet), sheetSource.replace(parseError, parseError + marker));
     commit("sentinel " + expected);
     const result = await syncWorkspaceFromRepo(workspace, async (args, cwd) => git(args, cwd), {});
-    assert.deepEqual([...result.changed].sort(), [entry, ".pi/lib/game-paths.ts", host].sort());
+    assert.deepEqual([...result.changed].sort(), [entry, ".pi/lib/game-paths.ts", host, sheet].sort());
     assert.deepEqual(await reloadExtensionsForWorkspace(workspace), {reloaded: 1, failed: 0});
     assert.equal(await check(), expected);
-    await checkInspector(session, marker);
+    await checkCommands(session, marker);
     const fresh = await startRpcSession("inspector-reload-" + expected, "", workspace);
-    try { await checkInspector(fresh.session, marker); }
+    try { await checkCommands(fresh.session, marker); }
     finally { fresh.session.dispose(); }
   }
 
   // The desktop folder picker records gameDir alone. The registered installer
   // must leave the same installed location that the workspace panel reports.
   writeWorkspacePath(workspace, "gameDir", game);
-  const modName = "night_train";
-  const parent = join(workspace, "your_mods", modName);
-  const asset = join("Project_Depersonal", "Assets", "Resources", "Config", "Game", "Charator", "888001.txt");
-  mkdirSync(dirname(join(parent, asset)), { recursive: true });
-  writeFileSync(join(parent, asset), '{"Data":{"value":{"CharacterId":888001}}}');
   session.inner.sessionManager.appendCustomEntry("mod", { modPath: parent });
   const { extensions } = session.inner.resourceLoader.getExtensions();
   const search = extensions.map(extension => extension.tools.get("find_game_asset")).find(Boolean);

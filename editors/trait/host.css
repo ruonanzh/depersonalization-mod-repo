@@ -99,3 +99,17 @@ button:disabled {
     gap: 5px;
   }
 }
+
+.module-event, .room-story, .task-references {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+:is(.module-event, .room-story, .task-references) > summary {
+  cursor: pointer;
+  font-weight: bold;
+  color: var(--teal);
+}

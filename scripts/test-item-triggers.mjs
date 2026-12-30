@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { createItemBook, itemGroups } from "../.pi/lib/item-fields.mjs";
-import { openItem } from "../.pi/lib/item-document.mjs";
+import { createItemBook, itemGroups } from "../.pi/lib/item-fields.ts";
+import { openItem } from "../.pi/lib/item-document.ts";
 import { newGameType } from "../.pi/lib/editor-types.ts";
-import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
 
 const book = createItemBook();
 const source = readFileSync(new URL("../editors/shared/item-panel.js", import.meta.url), "utf8");

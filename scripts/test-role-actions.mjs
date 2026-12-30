@@ -2,7 +2,7 @@ import { npcFirstFrame } from "../tools/room-npc-model.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { roleActions as actions } from "../.pi/lib/role-actions.mjs";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
 
 test("create original and custom actions with the idle points, detach without sharing coordinates", () => {
   const role = {

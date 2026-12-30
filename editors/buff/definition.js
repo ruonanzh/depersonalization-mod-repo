@@ -179,7 +179,7 @@ function buffEventRow(event, i = 0, fields = new Map()) {
     const type = gameTypeName(raw?.__type);
     const label = sheetBook.field("Events[].Checks").templates[type];
     if (type === "MOD.Buff_ConvertToGameBranchCheck")
-      return { ...node("cond", path, raw, "检查剧情条件"), scenario: "check" };
+      return { ...node("cond", path, raw, "检查剧情条件"), scenario: "check", removeWithCheck: true };
     let detail;
     if (type === "MOD.Buff_InSceneCheck")
       detail = raw.IsInBattle ? "战斗中" : "战斗外";

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gameTypeName, newGameType } from "../.pi/lib/editor-types.ts";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
 
 const read = name => readFileSync(new URL("../editors/shared/" + name, import.meta.url), "utf8");
 const op = (name, fields = {}) => ({ __type: "BattleSkillEvent." + name + ",Project.Scripts.Runtime", ...fields });
@@ -110,6 +110,66 @@ test("Battle presentations offer stage cues only for a sequence with stages and 
   assert.equal(clip("MOD.PlayScreenEffectData", s => s).FxPathReference.ReferenceType, 10001);
   assert.equal(clip("MOD.SendVisualEffectEvent", s => s).DelayTime, 0);
   assert.equal(clip("MOD.MoveSourceRolePresentationData", s => s).MaxTargetCount, 3);
+});
+
+function timelineFixture() {
+  const context = { gameTypeName, newGameType, sheetPanel: {}, battleTypes: new Map() };
+  runInNewContext(["native-events.js", "buff-shows.js", "battle-events.js"].map(read).join("\n"), context);
+  const Stages = ["normal", "difficult", "extreme"].map(StageKey => ({ StageKey }));
+  const sound = { __type: "MOD.PlaySoundData,Project.Scripts.Runtime", DelayTime: 1 };
+  const cues = Stages.map(({ StageKey }, i) => ({
+    __type: "MOD.PlayBatchDiceStageData,Project.Scripts.Runtime", StageKey, DelayTime: [1.8, 2, 2.4][i],
+  }));
+  const show = { Duration: 4.61, EffectShows: [sound, ...cues] };
+  const sequence = op("BatchDiceSequenceOption", {
+    Stages, ResolutionMode: 2, Presentation: { AfterDicePresented: { EffectShow: show } },
+  });
+  const node = () => context.battleEventRow({ EffectOption: [sequence] }, skill, "检定").node.children[0];
+  return { ...context, node, sequence, show, sound, cues };
+}
+
+test("Skill 115 keeps its timed outcomes when stages are added, renamed, reordered and removed", () => {
+  const { node, sequence, show, sound, cues, battleInsert, syncBattleCues } = timelineFixture();
+  const before = structuredClone(sequence);
+  const group = node().addGroup;
+  assert.deepEqual(sequence, before);
+  battleInsert(group, {});
+  const added = sequence.Stages[3];
+  assert.equal(show.EffectShows.length, 5);
+  assert.equal(show.EffectShows[4].StageKey, added.StageKey);
+  assert.equal(show.EffectShows[4].__type, cues[0].__type);
+  sequence.Stages[0].StageKey = "renamed";
+  syncBattleCues(sequence, "normal", "renamed");
+  assert.equal(cues[0].StageKey, "renamed");
+  assert.equal(cues[0].DelayTime, 1.8);
+  sequence.Stages.splice(1, 1);
+  sequence.Stages.reverse();
+  syncBattleCues(sequence);
+  assert.deepEqual(show.EffectShows.map(c => c.StageKey), [undefined, "renamed", "extreme", added.StageKey]);
+  assert.equal(show.EffectShows[0], sound);
+});
+
+test("Choosing a stage already on the timeline swaps the two markers, not the other clips", () => {
+  const { show, cues, sound, changeBattleCue } = timelineFixture();
+  changeBattleCue(show.EffectShows, cues[0], "difficult");
+  assert.deepEqual(cues.map(c => [c.StageKey, c.DelayTime]), [["difficult", 1.8], ["normal", 2], ["extreme", 2.4]]);
+  assert.equal(show.EffectShows[0], sound);
+});
+
+test("Only the after-roll timeline accepts stage markers, and leaving that mode keeps other effects", () => {
+  const { show, sequence, sound, syncBattleCues, battleInsert, node } = timelineFixture();
+  sequence.ResolutionMode = 0;
+  syncBattleCues(sequence);
+  assert.deepEqual(show.EffectShows, [sound]);
+  sequence.ResolutionMode = 1;
+  battleInsert(node().addGroup, {});
+  assert.deepEqual(show.EffectShows, [sound]);
+  const before = sequence.Presentation.BeforeBatch = { EffectShow: { EffectShows: [] } };
+  sequence.ResolutionMode = 2;
+  syncBattleCues(sequence);
+  syncBattleCues(sequence);
+  assert.deepEqual(show.EffectShows.slice(1).map(c => c.StageKey), sequence.Stages.map(s => s.StageKey));
+  assert.deepEqual(before.EffectShow.EffectShows, []);
 });
 
 test("Sequential, random, weighted and single-effect slots keep their original ES3 shapes", () => {

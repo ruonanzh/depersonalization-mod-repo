@@ -1,4 +1,4 @@
-import { createSheetRules } from "./sheet-fields.mjs";
+import { createSheetRules } from "./sheet-fields.ts";
 
 // Resource types observed on Item.IconPathReference in the 27502592 snapshot.
 export const itemTargets = {

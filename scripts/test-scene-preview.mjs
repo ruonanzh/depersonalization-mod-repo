@@ -17,7 +17,7 @@ import {
   positionInRoot,
   positionInParent,
 } from "../tools/room-layout.ts";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 
 const tr = (x = 0) => ({
   __type: "Transform",
@@ -266,6 +266,52 @@ test("inspect disabled room roots without activating hidden children or writing 
   );
   assert.ok(preview.disabledRoots);
   assert.deepEqual(preview.branches, [0, 1]);
+  assert.equal(readFileSync(c.file, "utf8"), source);
+});
+test("church doors with a RectTransform keep their event and position in the editor", async t => {
+  const c = fixture(t);
+  const door = {
+    name: "去往准备室",
+    components: [
+      { ...tr(2.517), __type: "UnityEngine.RectTransform,UnityEngine.CoreModule" },
+      { __type: "MOD_Data_Door,Assembly-CSharp", EventData: {
+        Tags: { BaseContent: { ConfigOpts: { __type: "GamePlayEvent.Check.CheckOption" } } },
+      } },
+    ],
+  };
+  const record = { Room: { value: { __type: room.Room.value.__type } }, Design: root(door) };
+  writeFileSync(c.file, JSON.stringify(record));
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const { sceneObjects } = await import("../tools/scene-objects.mjs");
+  const { layers } = await editorScene({ root: c.root, file: c.file, branch: 0 });
+  const layer = layers.find(l => l.group === "交互点");
+  assert.equal(layer?.x, 2.517);
+  const object = sceneObjects(record, 0).find(o => o.trail === layer.trail);
+  assert.equal(object.position.x, layer.x);
+  assert.equal(object.transform, door.components[0]);
+});
+test("inactive events stay in the current branch tree even without a node key", async t => {
+  const c = fixture(t);
+  const branch = id => ({
+    name: id, components: [{ ...tr(), _ES3Ref: id }],
+    children: ["Node", "Npc"].map(type => ({
+      name: type + id, active: false,
+      components: [tr(), { __type: "MOD_Data_" + type, EventData: {
+        Tags: { BaseContent: { ConfigOpts: [{ __type: "ListOption" }] } },
+      } }],
+    })),
+  });
+  const design = root(branch("201"), branch("202"));
+  design.value.components.push({
+    __type: "MapRoomDesignRoot,Assembly-CSharp",
+    Branchs: [{ _ES3Ref: "201" }, { _ES3Ref: "202" }],
+  });
+  const source = JSON.stringify({ Room: { value: { __type: room.Room.value.__type } }, Design: design });
+  writeFileSync(c.file, source);
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const { layers } = await editorScene({ root: c.root, file: c.file, branch: 1 });
+  assert.deepEqual(layers.map(l => l.name).sort(), ["Node202", "Npc202"]);
+  assert.ok(layers.every(l => l.inactive && !l.image));
   assert.equal(readFileSync(c.file, "utf8"), source);
 });
 test("image placement preserves pivot and flips while keeping the original transform", async () => {

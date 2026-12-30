@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { sheetTextChanges } from "../.pi/lib/sheet-document.mjs";
+import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -27,6 +27,45 @@ const hud = { __type: "MOD.Buff_ShowHUDTextOption,Project.Scripts.Runtime", LocD
 const row = (Funcs) => ({
   __type: "MOD.BuffTableData,Project.Scripts.Runtime",
   Id: 304, Name: text("提示"), Events: [{ Funcs }],
+});
+
+test("Story dialogue inside a Buff and HUD text inside an Item save to the event workbook", async (t) => {
+  const modRoot = await mkdtemp(join(tmpdir(), "nested-text-"));
+  t.after(() => rm(modRoot, { recursive: true, force: true }));
+  const config = join(modRoot, "Project_Depersonal/Assets/Resources/Config");
+  await mkdir(join(config, "GameModules"), { recursive: true });
+  const story = { __type: "GamePlayEvent.TimeLine.NpcEachDialogOption,Project.Scripts.Runtime",
+    Dialogs: [{ Data: { Localization_DesKey: text("对白") } }] };
+  const show = { __type: "MOD.PlayHudData,Project.Scripts.Runtime", HudOption: { LocData: text("提示") } };
+  const result = { SuccessOpts: [{ EffectShow: { EffectShows: [show] } }] };
+  const cases = [
+    ["Buff", row([{ __type: "MOD.Buff_ConvertToGameOption", Opts: [story] }]), story.Dialogs[0].Data.Localization_DesKey],
+    ["Item", { ItemId: 304, ConfigData: [{ ConfigResultFuncs: result, ResultFuncs: { 2: structuredClone(result.SuccessOpts) } }] }, show.HudOption.LocData],
+  ];
+  for (const [kind, value, slot] of cases) {
+    await mkdir(join(config, "Game", kind), { recursive: true });
+    const filePath = join(config, "Game", kind, "304.txt");
+    const previous = JSON.stringify({ Data: { value } });
+    await writeFile(filePath, previous);
+    slot.InputText += "改";
+    const content = JSON.stringify({ Data: { value } });
+    const saved = await saveDocument({ modRoot, filePath, previous, content });
+    const lines = await readEndingWorkbook(join(config, "GameModules/Localization_EventText.xlsx"));
+    const entry = lines.find(r => r[1] === slot.InputText);
+    assert.ok(entry?.[0] && saved.includes(entry[0]), kind);
+  }
+});
+
+test("Exploration hints and trait overrides use the event text slots", () => {
+  const Loc = text("零件不足");
+  const skill = { Opts: [{ ResultData: { FailOpts: [{ __type: "ShowTipOption", Loc }] } }] };
+  const trait = { WakeEvent: { Inherent: [{ __type: "MOD.TraitEvent.AddConceptTraitOverrideEffectOption",
+    OverrideData: { Localization_Functin: Loc } }] } };
+  for (const [kind, data] of [["explore_skill", skill], ["trait", trait]]) {
+    const changes = sheetTextChanges(kind, {}, data);
+    assert.equal(changes[0]?.current, Loc);
+    assert.equal(changes[0].event, true);
+  }
 });
 
 test("Editing a moved Buff line keeps its translation source, moving only does nothing", () => {

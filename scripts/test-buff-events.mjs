@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { profileDefinition } from "../.pi/lib/profile-sheets.mjs";
+import { profileDefinition } from "../.pi/lib/profile-sheets.ts";
 
 const source = (file) =>
   readFileSync(new URL("../editors/" + file, import.meta.url), "utf8");
@@ -163,6 +163,15 @@ const buff = (key, props = {}) => ({
 function graph(event) {
   return eventModel([row(event)], { Item: {}, Buff: {}, Trait: {} }, []).nodes;
 }
+
+test("Deleting a Buff story condition removes its wrapper, including in a nested check", () => {
+  const condition = () => buff("ConvertToGameBranchCheck", { Check: { __type: "HeroAttrCheck" } });
+  const branch = buff("CheckOption", { CheckList: [condition()] });
+  const nodes = graph({ Checks: [condition()], Funcs: [branch] });
+  const checks = nodes.filter(n => n.scenario === "check");
+  assert.equal(checks.length, 2);
+  for (const n of checks) assert.equal(n.native.removeWithCheck, true);
+});
 
 test("Random attribute effects identify each alternative by its actual attribute", () => {
   const choices = [

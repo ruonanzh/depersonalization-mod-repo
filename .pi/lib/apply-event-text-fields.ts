@@ -27,7 +27,7 @@ const gameRoots = {
   Magic: { type: "MOD.MagicData", paths: storyEventRoots.magic },
   ExploreInitiativeSkill: { type: "MOD.ExploreInitiativeSkillData", paths: storyEventRoots.explore_skill },
   Trait: { type: "MOD.TraitData", paths: storyEventRoots.trait },
-  Buff: { type: "MOD.BuffTableData", paths: ["Events"] },
+  Buff: { type: "MOD.BuffTableData", paths: storyEventRoots.buff },
   BattleSkill: { type: "MOD.BattleSkillTableData", paths: storyEventRoots.battle_skill },
   MonsterBattleSkill: { type: "MOD.BattleSkillTableData", paths: storyEventRoots.monster_battle_skill },
   RoleModel: { type: "RoleModelData", paths: storyEventRoots.role_model },

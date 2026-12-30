@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCharacterBook } from "../.pi/lib/character-fields.mjs";
-import { createItemBook } from "../.pi/lib/item-fields.mjs";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { createCharacterBook } from "../.pi/lib/character-fields.ts";
+import { createItemBook } from "../.pi/lib/item-fields.ts";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
 
 const character = createCharacterBook(),
   item = createItemBook();

@@ -1,6 +1,7 @@
 type EventRow = Record<string, unknown>;
 
 export const storyEventRoots = {
+  buff: ["Events"],
   module: ["IntroduceConfig.BeforeStartConfig", "MeshMap.ActionCostTriggerEvents", "MeshMap.RuleModuleStageTriggers", "Shop"],
   role_model: ["CreateOpts", "DeathOpts"],
   item: ["ConfigData", "GetItemOpts", "ThrowConfigData", "EquipmentConfigData", "ReplaceChargingConfig"],
@@ -11,11 +12,12 @@ export const storyEventRoots = {
   magic: ["MagicEffectList", "EffectShow", "CustomDamage.EffectShow"],
 };
 
-// Skip dormant price branches and the old item results cache.
+// Skip dormant price branches and the old item/relationship result caches.
 export function hiddenStoryFields(row: EventRow, path: string) {
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
     return ["PriceSucOpt", "PriceFailOpt"];
-  if (row.ConfigResultFuncs != null && /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path))
+  if (row.ConfigResultFuncs != null && (/^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path)
+      || /\.RelationEvent\.SkillOverrideNodes\[\d+\]$/.test(path)))
     return ["ResultFuncs"];
   if (row.IgnoreGreatResult !== true &&
       /^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)\.ConfigResultFuncs$/.test(path))
@@ -55,6 +57,12 @@ export function storyTextReader(add: (path: string, value: unknown) => void, roo
       slots(row, path, "TriggerLoc");
     const className = typeof row.__type === "string" && row.__type.split(",")[0];
     switch (className) {
+      case "ShowTipOption":
+        slots(row, path, "Loc");
+        break;
+      case "MOD.TraitEvent.AddConceptTraitOverrideEffectOption":
+        slots(row, path, "OverrideData.Localization_Functin");
+        break;
       case "MOD_Data_Door":
         for (const key of ["Localization_ButtonName", "Localization_ButtonDes"]) slots(row, path, key);
         break;

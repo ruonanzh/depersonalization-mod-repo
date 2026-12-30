@@ -1,6 +1,6 @@
 import { sheetCandidates, exploreNames } from "./sheet-candidates.mjs";
 import { candidateIndex } from "./candidate-index.ts";
-import { createCharacterBook } from "./character-fields.mjs";
+import { createCharacterBook } from "./character-fields.ts";
 
 // Project only character-relevant fields. No installed game or third-party Mod scan.
 const { types } = createCharacterBook();

@@ -1,5 +1,5 @@
-import { createCharacterBook } from "./character-fields.mjs";
-import { checkSheetChanges, openSheet } from "./sheet-document.mjs";
+import { createCharacterBook } from "./character-fields.ts";
+import { checkSheetChanges, openSheet } from "./sheet-document.ts";
 let rules;
 export function checkCharacterChanges(data, previous) {
   checkSheetChanges(data, previous, (rules ??= createCharacterBook()));

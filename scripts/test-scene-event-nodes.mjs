@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { designBranches } from "../tools/room-layout.ts";
 import { sceneObjects, sceneOverlays } from "../tools/scene-objects.mjs";
+import { hiddenStoryFields } from "../.pi/lib/story-event-text.ts";
 
-const ui = { sheetPanel: {}, designBranches };
+const ui = { sheetPanel: {}, designBranches, hiddenStoryFields };
 runInNewContext(readFileSync("editors/shared/scene.js", "utf8"), ui);
 const node = (name, components = [], children = []) => ({
   name, children,
@@ -14,6 +15,23 @@ const node = (name, components = [], children = []) => ({
 const event = Key => ({
   __type: "MOD_Data_Node, Assembly-CSharp", Key,
   EventData: { Tags: { Tags: [] }, Triggers: [] },
+});
+
+test("Inspect enables interaction and only live skill outcomes contribute object references", () => {
+  const source = event("橱窗");
+  const point = key => ({ __type: "GamePlayEvent.ActiveNodeOption,Assembly-CSharp", Target: { TargetNodeKey: key } });
+  source.EventData.Tags.BaseContent = { ConfigOpts: point("海报") };
+  source.EventData.RelationEvent = { SkillOverrideNodes: [{
+    ConfigResultFuncs: { SuccessOpts: [point("当前目标")] }, ResultFuncs: { 2: [point("旧目标")] },
+  }] };
+  const owner = node("店门口", [source]);
+  assert.equal(ui.sceneNodeType(owner, source, []), "互动");
+  const refs = ui.sceneEventUses(owner);
+  assert.equal(refs.get("海报")[0].path, "Design.value.components[1].EventData.Tags.BaseContent.ConfigOpts");
+  assert.ok(refs.has("当前目标"));
+  assert.equal(refs.has("旧目标"), false);
+  source.EventData.Tags.BaseContent.ConfigOpts = null;
+  assert.equal(ui.sceneNodeType(owner, source, []), "节点");
 });
 
 test("classify an actual movement destination by its use, even from another branch", () => {

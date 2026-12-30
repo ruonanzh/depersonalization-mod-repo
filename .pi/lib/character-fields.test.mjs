@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCharacterBook } from "./character-fields.mjs";
+import { createCharacterBook } from "./character-fields.ts";
 
 const { columns, fields, field, validate, candidates, target, locked } =
   createCharacterBook({ 101: "测试" });

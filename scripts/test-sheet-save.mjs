@@ -141,7 +141,7 @@ extension.default({
   },
 });
 test("source changes preserve array bindings when reordered and never replace custom keys", async () => {
-  const { sheetTextChanges } = await import("../.pi/lib/sheet-document.mjs");
+  const { sheetTextChanges } = await import("../.pi/lib/sheet-document.ts");
   const a = { TarKey: "a", InputText: "甲" },
     b = { TarKey: "b", InputText: "乙" };
   const prior = { CharacterNamePool: [a, b] };

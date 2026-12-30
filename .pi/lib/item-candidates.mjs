@@ -1,6 +1,6 @@
 import { candidateIndex } from "./candidate-index.ts";
 import { sheetCandidates, exploreNames, storyCandidates } from "./sheet-candidates.mjs";
-import { itemTargets } from "./item-fields.mjs";
+import { itemTargets } from "./item-fields.ts";
 
 function itemChoices(source) {
   const data = sheetCandidates(itemTargets, source);

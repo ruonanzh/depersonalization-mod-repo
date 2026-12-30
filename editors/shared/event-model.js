@@ -88,6 +88,18 @@ function roomEventRows(component, path) {
       check: "Checks",
       steps: "Opts",
     });
+  const inspect = data?.Tags?.BaseContent;
+  if (inspect) {
+    const row = {
+      root: path + ".EventData.Tags.BaseContent",
+      group: "inspect",
+      title: "查看物件" + (inspect.Localization_ButtonName?.InputText ? " · " + inspect.Localization_ButtonName.InputText : ""),
+      r: inspect,
+      steps: "ConfigOpts",
+    };
+    if (inspect.ConfigOpts) rows.unshift(row);
+    else rows.push(row);
+  }
   return rows;
 }
 function eventFocus(nodes, path) {
@@ -108,6 +120,7 @@ function eventModel(rows, bank, tasks) {
     DiceCheckOption: "掷骰检定",
     SaveTaskChainOption: "任务",
     CheckOption: "条件判断",
+    SkillCompareOption: "技能对抗检定",
     CheckSwitchOption: "分支判断",
     CustomRandomOption: "随机选择",
     ListOption: "操作组",
@@ -312,6 +325,16 @@ function eventModel(rows, bank, tasks) {
     n.stepsPath = path;
     (a || []).forEach((v, i) => op(n, v, path + "[" + i + "]"));
   }
+  function oneStep(n, path, step) {
+    n.stepsPath = path;
+    if (type(step) === "ListOption") {
+      const k = step.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
+      seq(n, path + "." + k, step[k]);
+    } else {
+      n.single = true;
+      if (step) op(n, step, path);
+    }
+  }
   function parseBox(root, o) {
     const before = make(
       root.r,
@@ -322,16 +345,7 @@ function eventModel(rows, bank, tasks) {
       "",
       "开箱前",
     );
-    before.single = true;
-    before.stepsPath = before.path;
-    if (o.ConfigFirstOpt) {
-      const s = o.ConfigFirstOpt;
-      if (type(s) === "ListOption") {
-        const k = s.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
-        before.single = false;
-        seq(before, before.path + "." + k, s[k]);
-      } else op(before, s, before.path);
-    }
+    oneStep(before, before.path, o.ConfigFirstOpt);
     const store = make(
       root.r,
       root,
@@ -473,7 +487,7 @@ function eventModel(rows, bank, tasks) {
     const spec = meta(o);
     if (t === "ConvertToBattleSkillOption" && typeof battleEventRow === "function") {
       const entry = battleEventRow(o, path, spec.name, null, bank).node;
-      return attach(r, p, { ...entry, kind: "action", spec });
+      return attach(r, p, { ...entry, kind: "action", spec, battle: true });
     }
     if (t === "TextParserOption") {
       const script = make(
@@ -563,10 +577,14 @@ function eventModel(rows, bank, tasks) {
         }
         return;
       }
+      case "SkillCompareOption":
       case "CheckOption": {
-        let n = newN("test", "检查条件");
-        chk(n, o, "ConfigChecks");
-        for (let [k, title] of [
+        const compare = t === "SkillCompareOption";
+        const n = newN(compare ? "action" : "test", compare ? names[t] : "检查条件");
+        if (!compare) chk(n, o, "ConfigChecks");
+        for (const [k, title] of compare ? [
+          ["ConfigSucOpt", "成功"], ["ConfigFailOpt", "失败"],
+        ] : [
           ["ConfigSuccessOpts", "满足"],
           ["ConfigFailOpts", "不满足"],
         ]) {
@@ -713,6 +731,7 @@ function eventModel(rows, bank, tasks) {
   function attach(r, p, entry) {
     const n = make(r, p, entry.path, entry.kind, entry.label, entry.detail, "状态效果", entry.raw);
     n.native = entry;
+    n.battle = entry.battle || p?.battle;
     n.spec = entry.spec;
     n.single = entry.single;
     n.fields = entry.fields;
@@ -765,7 +784,8 @@ function eventModel(rows, bank, tasks) {
     if (type(o) === "MultipleAreaTagConfig") chk(root, o, "Checks");
     if ((r.group === "area" || type(o) === "MultipleAreaTagConfig") && o.Check?.__type)
       make(r, root, r.root + ".Check", "cond", condition(o.Check), "", "条件", o.Check);
-    if (isBox(root) && o.DefaultStorage) parseBox(root, o);
+    if (r.group === "inspect") oneStep(root, r.root + ".ConfigOpts", o.ConfigOpts);
+    else if (isBox(root) && o.DefaultStorage) parseBox(root, o);
     else if (type(o) === "ItemTagConfig") {
       for (const [index, option] of (o.CanUseItems || []).entries()) {
         const route = make(

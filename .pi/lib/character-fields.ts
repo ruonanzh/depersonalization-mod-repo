@@ -1,4 +1,4 @@
-import { createSheetRules } from "./sheet-fields.mjs";
+import { createSheetRules } from "./sheet-fields.ts";
 import { int32 } from "./character-battle-fields.ts";
 
 // Windows Steam 27502592. Normalized path, Mod file count, base file count, observed JSON shapes.

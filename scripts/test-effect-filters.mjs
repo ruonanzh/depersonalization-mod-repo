@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.ts";
 
 const career = "MOD.Career_FilterCheck";
 const skill = "BattleSkillEvent.FilterCheck";

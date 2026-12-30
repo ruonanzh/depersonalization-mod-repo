@@ -2713,20 +2713,20 @@ function sceneInspector(
     const slot = element("div", "", group);
     const path = sceneComponentPath(object.trail, parts.indexOf(c));
     const extras = roomExtraRows(c, path);
-    const extraTarget = extras.find(r => focusPath?.startsWith(r.root + "." + (r.steps || r.check)));
+    const extraTarget = roomExtraTarget(extras, focusPath);
     const mounted = mountRoomEvents(slot, {
       component: c, object, objects, room, branch, name: l.name, path,
       edit, focusPath: extraTarget ? undefined : focusPath, jump, back, renderTrigger, renderIcon,
     });
     if (!hint && !mounted) group.remove();
     if (extras.length) {
-      const aux = section(npc ? "警戒、战斗与关系事件" : "通行分支", !!extraTarget);
+      const aux = section(roomExtraTitle(c, extras), !!extraTarget);
       aux.className = "group-events";
       const host = element("div", "", aux);
       aux.ontoggle = () => {
         if (!aux.open || host.shadowRoot) return;
-        mountEventCard(host, {
-          title: "事件流程", name: l.name, rows: extras, path, objects,
+        mountRoomExtras(host, c, {
+          name: l.name, path, objects, jump, back,
           focusPath: extraTarget ? focusPath : undefined, document: model.scene,
           edit: change => edit(change, undefined, "events"),
         });
@@ -2813,6 +2813,8 @@ function sceneNodeActions(c) {
   const options = [], triggers = c?.EventData?.Triggers ?? [];
   let area = c?.__type?.split(",")[0] === "MOD_Data_MultipleAreaNode";
   let automatic = triggers.length + Number(area), calls = 0;
+  const inspect = c?.EventData?.Tags?.BaseContent;
+  if (inspect?.ConfigOpts) options.push({ Config: inspect });
   for (const tag of c?.EventData?.Tags?.Tags ?? []) {
     const cfg = tag?.Config;
     if (!cfg) continue;
@@ -2879,8 +2881,9 @@ function sceneEventUses(root) {
         rows.push({ ...source, path: at, actor, destination, text });
       result.set(o.TargetNodeKey, rows);
     }
+    const hidden = o.ConfigResultFuncs && hiddenStoryFields(o, path);
     for (const [key, v] of Object.entries(o)) {
-      if (o.NOptions && key === "Options") continue;
+      if ((o.NOptions && key === "Options") || hidden?.includes(key)) continue;
       if (v && typeof v === "object")
         scan(v, path + (Array.isArray(o) ? "[" + key + "]" : "." + key), source, action, at);
     }
@@ -3039,7 +3042,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
+    !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -3980,7 +3983,7 @@ function mountScene(el, room, view) {
       )
         continue;
       const r = nodes.get(l.object);
-      const title = (l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
+      const title = (l.inactive ? "未启用 · " : l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
       if (!r) {
         const group =
           scene.scene &&
@@ -5304,6 +5307,18 @@ function roomEventRows(component, path) {
       check: "Checks",
       steps: "Opts",
     });
+  const inspect = data?.Tags?.BaseContent;
+  if (inspect) {
+    const row = {
+      root: path + ".EventData.Tags.BaseContent",
+      group: "inspect",
+      title: "查看物件" + (inspect.Localization_ButtonName?.InputText ? " · " + inspect.Localization_ButtonName.InputText : ""),
+      r: inspect,
+      steps: "ConfigOpts",
+    };
+    if (inspect.ConfigOpts) rows.unshift(row);
+    else rows.push(row);
+  }
   return rows;
 }
 function eventFocus(nodes, path) {
@@ -5324,6 +5339,7 @@ function eventModel(rows, bank, tasks) {
     DiceCheckOption: "掷骰检定",
     SaveTaskChainOption: "任务",
     CheckOption: "条件判断",
+    SkillCompareOption: "技能对抗检定",
     CheckSwitchOption: "分支判断",
     CustomRandomOption: "随机选择",
     ListOption: "操作组",
@@ -5528,6 +5544,16 @@ function eventModel(rows, bank, tasks) {
     n.stepsPath = path;
     (a || []).forEach((v, i) => op(n, v, path + "[" + i + "]"));
   }
+  function oneStep(n, path, step) {
+    n.stepsPath = path;
+    if (type(step) === "ListOption") {
+      const k = step.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
+      seq(n, path + "." + k, step[k]);
+    } else {
+      n.single = true;
+      if (step) op(n, step, path);
+    }
+  }
   function parseBox(root, o) {
     const before = make(
       root.r,
@@ -5538,16 +5564,7 @@ function eventModel(rows, bank, tasks) {
       "",
       "开箱前",
     );
-    before.single = true;
-    before.stepsPath = before.path;
-    if (o.ConfigFirstOpt) {
-      const s = o.ConfigFirstOpt;
-      if (type(s) === "ListOption") {
-        const k = s.ConfigOpts?.length ? "ConfigOpts" : "ConfigBaseOpts";
-        before.single = false;
-        seq(before, before.path + "." + k, s[k]);
-      } else op(before, s, before.path);
-    }
+    oneStep(before, before.path, o.ConfigFirstOpt);
     const store = make(
       root.r,
       root,
@@ -5689,7 +5706,7 @@ function eventModel(rows, bank, tasks) {
     const spec = meta(o);
     if (t === "ConvertToBattleSkillOption" && typeof battleEventRow === "function") {
       const entry = battleEventRow(o, path, spec.name, null, bank).node;
-      return attach(r, p, { ...entry, kind: "action", spec });
+      return attach(r, p, { ...entry, kind: "action", spec, battle: true });
     }
     if (t === "TextParserOption") {
       const script = make(
@@ -5779,10 +5796,14 @@ function eventModel(rows, bank, tasks) {
         }
         return;
       }
+      case "SkillCompareOption":
       case "CheckOption": {
-        let n = newN("test", "检查条件");
-        chk(n, o, "ConfigChecks");
-        for (let [k, title] of [
+        const compare = t === "SkillCompareOption";
+        const n = newN(compare ? "action" : "test", compare ? names[t] : "检查条件");
+        if (!compare) chk(n, o, "ConfigChecks");
+        for (const [k, title] of compare ? [
+          ["ConfigSucOpt", "成功"], ["ConfigFailOpt", "失败"],
+        ] : [
           ["ConfigSuccessOpts", "满足"],
           ["ConfigFailOpts", "不满足"],
         ]) {
@@ -5929,6 +5950,7 @@ function eventModel(rows, bank, tasks) {
   function attach(r, p, entry) {
     const n = make(r, p, entry.path, entry.kind, entry.label, entry.detail, "状态效果", entry.raw);
     n.native = entry;
+    n.battle = entry.battle || p?.battle;
     n.spec = entry.spec;
     n.single = entry.single;
     n.fields = entry.fields;
@@ -5981,7 +6003,8 @@ function eventModel(rows, bank, tasks) {
     if (type(o) === "MultipleAreaTagConfig") chk(root, o, "Checks");
     if ((r.group === "area" || type(o) === "MultipleAreaTagConfig") && o.Check?.__type)
       make(r, root, r.root + ".Check", "cond", condition(o.Check), "", "条件", o.Check);
-    if (isBox(root) && o.DefaultStorage) parseBox(root, o);
+    if (r.group === "inspect") oneStep(root, r.root + ".ConfigOpts", o.ConfigOpts);
+    else if (isBox(root) && o.DefaultStorage) parseBox(root, o);
     else if (type(o) === "ItemTagConfig") {
       for (const [index, option] of (o.CanUseItems || []).entries()) {
         const route = make(
@@ -6193,12 +6216,13 @@ function eventFields({
       locationText(n),
     );
   }
-  function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...(nativeTypes ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
+  function chooseBuff(kind, apply, only, root, trigger, battle) {
+    const directory = battle ? eventCatalog.battleTypes || nativeTypes : nativeTypes;
+    const items = [...(directory ? [] : buffLegacyEntries(kind)), ...(directory || buffEntries).filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
-      .filter((x) => !only || x.id === only)
+      .filter((x) => !only || (Array.isArray(only) ? only.includes(x.id) : x.id === only))
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, nativeTypes ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, directory ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -6367,9 +6391,10 @@ function eventFields({
         $(".dlist").scrollTop = scroll;
       }
       if (buffItems) {
+        if (x.id === "MOD.Buff_ConvertToGameBranchCheck" || x.id === "ItemEvent.Item_ConvertToGameBranchCheck" ||
+            x.id === "BattleSkillEvent.ConvertToGameBranchCheck" || x.id === "Initiative_ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...(x.add ? fresh(x.id) : buffLegacyCreate(x.id, kind)), Check }), "剧情条件", again);
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
-        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck" || x.id === "BattleSkillEvent.ConvertToGameBranchCheck")
-          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -6434,7 +6459,8 @@ function eventFields({
     BaseSelectData: "ItemAttrSelectPassSelectData",
     "BattleSkillEvent.BattleSkillBaseOption": "BattleSkillEvent.ActiveHUDElementsOption",
   };
-  function fresh(t, seen = [], buff = buffEntries.some((x) => x.id === t)) {
+  const nativeIds = new Set([...buffEntries, ...(eventCatalog.battleTypes || [])].map(x => x.id));
+  function fresh(t, seen = [], buff = nativeIds.has(t)) {
     if (t.startsWith("list:")) return [];
     if (polymorph[t]) return { ...fresh(polymorph[t], seen), __type: tag(polymorph[t]) };
     if (t === "BaseOption" || t === "BaseBranchCheck") return null;
@@ -6447,7 +6473,7 @@ function eventFields({
     if (!fields[t]) return 0;
     if (seen.includes(t)) return null;
     const o = {};
-    if (defs.has(t) || (buff && buffEntries.some((x) => x.id === t))) o.__type = tag(t);
+    if (defs.has(t) || (buff && nativeIds.has(t))) o.__type = tag(t);
     for (const v of fields[t]) {
       if (v.list) o[v.k] = [];
       else if (v.def !== undefined && typeof v.def !== "object") o[v.k] = v.def;
@@ -6525,13 +6551,32 @@ function eventFields({
     if (n.kind === "talk") return;
     const x = n.spec || meta(n.raw);
     if (!x) return;
-    editParams(x, n.raw, (o) => commitEdit(() => Object.assign(n.raw, o), n.path));
+    editParams(x, n.raw, (o) => {
+      const sequence = x.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw;
+      const previous = n.raw.StageKey;
+      if (sequence && o.StageKey !== previous &&
+          (!o.StageKey?.trim() || sequence.Stages.some(s => s.StageKey === o.StageKey))) {
+        const input = $('.pform [data-key="StageKey"] input');
+        input.setCustomValidity("请填写一个和其他阶段不同的标识。");
+        input.reportValidity();
+        input.setCustomValidity("");
+        return;
+      }
+      commitEdit(() => {
+        if (x.id === "BattleSkillEvent.BatchDiceSequenceOption" && o.ResolutionMode !== 2) syncBattleCues(o);
+        Object.assign(n.raw, o);
+        if (sequence?.ResolutionMode === 2 && previous !== o.StageKey)
+          syncBattleCues(sequence, previous, o.StageKey);
+      }, n.path);
+    });
   }
   function editParams(x, source, apply, back) {
     const editing = !!source,
       draft = source ? structuredClone(source) : fresh(x.id),
       readonly = !!x.reason && !editing;
     const buff = !!(x.add || x.edit);
+    const batch = x.id === "BattleSkillEvent.BatchDiceSequenceOption";
+    if (batch && draft.ResolutionMode === 2) syncBattleCues(draft);
     const noun = x.k ? (buff ? "效果" : "步骤") : "条件",
       caption = titleOverride[shortId(x.id)] || x.name;
     let itemMode = draft.NeedItems?.Ids?.length
@@ -6866,7 +6911,11 @@ function eventFields({
         const t = f.t,
           v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
         if (buff && t === "MOD.EffectShowBaseData")
-          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages: draft.Stages });
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag,
+            battle: x.id.startsWith("BattleSkillEvent.") || x.id === "MOD.EffectShowData",
+            batch: batch || x.id === "BattleSkillEvent.BatchDiceStageData",
+            stages: batch && draft.ResolutionMode === 2 && draft.Presentation?.AfterDicePresented?.EffectShow === o
+              ? draft.Stages : undefined });
         if (buff && k === "StableAnimationEffectShow") {
           const clip = v?.EffectShows?.[0], target = clip || o;
           plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
@@ -6987,6 +7036,7 @@ function eventFields({
             o[k] = z;
             if (typeof battleCheckChange === "function") battleCheckChange(owner, k, o);
             if (typeof changeStageAdjustment === "function") changeStageAdjustment(owner, k, o);
+            if (batch && k === "ResolutionMode" && z === 2) syncBattleCues(draft);
             if (
               buff ||
               [
@@ -7330,6 +7380,8 @@ function eventFields({
         for (const f of defs) {
           const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (buff && typeof growthFieldVisible === "function" && !growthFieldVisible(t, k, o)) continue;
+          if (o === draft && t === "GamePlayEvent.Skill.SkillCompareOption" && ["ConfigSucOpt", "ConfigFailOpt"].includes(k)) continue;
           if (t === "GamePlayEvent.Battle.ConvertToBattleSkillOption" && k === "List" && typeof battleEventRow === "function") continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
@@ -8029,7 +8081,13 @@ function eventFields({
               if (single) {
                 let [o, k] = getOwner(pos);
                 o[k] = n.native && n.par.native.empty ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
-              } else arr.splice(idx, 1);
+              } else {
+                arr.splice(idx, 1);
+                if (!arr.length && n.par?.kind === "root" && n.r.group === "inspect")
+                  n.par.raw.ConfigOpts = null;
+                if (n.spec?.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw.ResolutionMode === 2)
+                  syncBattleCues(n.par.raw);
+              }
             },
             n.par?.path,
             n.kind === "root",
@@ -8629,6 +8687,7 @@ function mountEventCard(host, options) {
       ShowSelectPanelOption: "玩家选择一项，执行对应回答下的步骤。",
       CheckSwitchOption: "从上到下判断，执行第一条满足条件的分支。",
       CheckOption: "根据条件是否满足，执行其中一条。",
+      SkillCompareOption: "根据技能对抗的结果，执行成功或失败的步骤。",
       CustomRandomOption: "按权重抽取一条。",
       DiceCheckOption: n.raw.IgnoreGreatResult
         ? "按检定结果执行。这里不区分大成功和大失败。"
@@ -8882,7 +8941,7 @@ function mountEventCard(host, options) {
     const { addCheck, addGroup, addEffect, ordered, random } = n.native;
     const checks = n.checks.length || addCheck
       ? '<div class="gates"><div class="gatehead"><b>' +
-        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件") +
+        (addCheck?.title || (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件")) +
         "</b>" +
         (addCheck ? tool("buffCheck:" + n.id, addCheck.single && n.checks.length ? "更换条件" : "＋ 添加条件", "subtle") : "") +
         "</div>" +
@@ -8892,7 +8951,7 @@ function mountEventCard(host, options) {
     const b = n.branches.find(m => m.path === pick[n.path]) || n.branches[0];
     const fork = n.branches.length
       ? ordered || (n.branches.length === 1 && !addGroup)
-        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">按以下顺序分别执行</div>' : "") +
+        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">' + (n.native.orderHint || "按以下顺序分别执行") + '</div>' : "") +
           n.branches.map(m => '<div class="walk">' + nativeNode(m) + "</div>").join("") + "</div>"
         : '<div class="brbox"><div class="brhelp">' +
         ic("choice") +
@@ -9080,6 +9139,8 @@ function mountEventCard(host, options) {
     const head =
       target(root, event.title) +
       (tag ? tool("settings", "互动设置", "subtle") : "") +
+      (event.relation ? tool("relation:new", "＋ 添加关系分支", "subtle") +
+        (event.list ? tool("relation:edit", "分支设置", "subtle") + tool("relation:delete", "删除分支", "danger") : "") : "") +
       (event.path ? tool("context:" + root.id, "更多", "ellipsis") : "");
     flow.innerHTML =
       '<div class="roomflow">' +
@@ -9089,6 +9150,7 @@ function mountEventCard(host, options) {
             ? "" : '<div class="evname">' + head + "</div>") +
           (tag && root.detail ? "<p>" + esc(root.detail) + "</p>" : "") +
           (tag && root.raw.IsCloseEnter ? "<small>由剧情调用，玩家不能直接点击。</small>" : "") +
+          (event.group === "inspect" ? "<small>玩家查看这里时执行。删空后不再显示查看入口。</small>" : "") +
           (trigger ? '<slot name="trigger"></slot>' : "") +
           iconSlot(root) +
           (event.steps === "Dialogs"
@@ -9233,6 +9295,8 @@ function mountEventCard(host, options) {
         return dialog.close();
       case "accept":
         return fields.accept();
+      case "relation":
+        return options.relationForm(event, arg, { $, fields, bank, commitEdit });
       case "make":
         return fields.entryForm(arg);
       case "sel":
@@ -9266,11 +9330,12 @@ function mountEventCard(host, options) {
           const dest = n.path + (slot.key && slot.owner === n.raw ? "." + slot.key : "");
           const list = slot.key ? slot.owner[slot.key] : slot.owner;
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
-          commitEdit(() => (options.insert || buffInsert)(slot, value), path);
+          const insert = n.battle ? battleInsert : options.insert || buffInsert;
+          commitEdit(() => insert(slot, value), path);
         };
         if (cmd === "buffGroup") return append(slot.type ? fields.fresh(slot.type, [], true) : slot.label ? {} : []);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
-          n.kind === "root", event.node.raw?.EBuffTrigger);
+          n.kind === "root", event.node.raw?.EBuffTrigger, n.battle);
       }
       case "jump": {
         const t = sel.raw[arg];
@@ -9410,7 +9475,8 @@ function roomStoryLines(lines, nodes) {
   const owned = [];
   for (const { c, path } of nodes)
     for (const r of [...roomEventRows(c, path), ...roomExtraRows(c, path)])
-      if (r.steps) owned.push(r.root + (r.group === "Tags.Tags" ? "." : "." + r.steps + "["));
+      if (r.steps) owned.push(r.skill ? r.root.slice(0, r.root.lastIndexOf(".")) + "." :
+        r.root + (r.group === "Tags.Tags" || r.group === "inspect" ? "." : "." + r.steps + "["));
   return lines.filter(line => !owned.some(prefix => line.location.startsWith(prefix)));
 }
 
@@ -9428,10 +9494,10 @@ function editMapEvent(point, view, change) {
     link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
 }
 
-function roomExtraRows(c, path) {
+function roomExtraRows(c, path, skills = {}) {
   const rows = [];
-  function row(suffix, r, title, steps, check) {
-    rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule" });
+  function row(suffix, r, title, steps, check, config) {
+    rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule", ...config });
   }
   if (Array.isArray(c.AlertChecks))
     row("", c, "触发警戒的条件", undefined, "AlertChecks");
@@ -9444,12 +9510,128 @@ function roomExtraRows(c, path) {
     ])
       if (Array.isArray(fight[steps])) row(".OverrideFight", fight, name, steps);
   }
-  const relation = c.EventData?.RelationEvent;
-  if (relation?.Opts?.length) row(".EventData.RelationEvent", relation, "人物关系事件", "Opts");
-  for (const [i, item] of (relation?.CommonSkillOverrideNodes ?? []).entries())
-    if (Array.isArray(item.Opts)) row(".EventData.RelationEvent.CommonSkillOverrideNodes[" + i + "]",
-      item, "通用技能事件 " + (i + 1), "Opts");
+  const person = c.EventData && (c.BindNpc || c.__type?.startsWith("MOD_Data_Npc,"));
+  const relation = c.EventData?.RelationEvent ?? (person ? { Opts: [] } : null);
+  if (!relation) return rows;
+  const base = ".EventData.RelationEvent", names = list =>
+    list?.map(id => eventCatalog.enums.ERelationState.find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
+  const skill = item => skills[item.RelationId] || "关系技能 " + item.RelationId;
+  if (relation.Opts?.length || person)
+    row(base, relation, "人物关系事件 · 获得信赖", "Opts", undefined, { relation });
+  for (const [i, item] of (relation.RelationNodes ?? []).entries()) {
+    const root = base + ".RelationNodes[" + i + "]", name = names(item.TriggerStates);
+    const branch = { relation, list: "RelationNodes", index: i };
+    row(root, item, name + " · 互动时", "TouchOpts", undefined, branch);
+    row(root, item, name + " · 替代默认反应", "OverrideOpts", undefined, branch);
+  }
+  for (const [i, item] of (relation.RelationTransitions ?? []).entries())
+    row(base + ".RelationTransitions[" + i + "]", item,
+      names(item.FromStates) + " → " + names(item.ToStates), "Funcs", "Checks",
+      { relation, list: "RelationTransitions", index: i });
+  for (const [i, item] of (relation.CommonSkillOverrideNodes ?? []).entries())
+    row(base + ".CommonSkillOverrideNodes[" + i + "]", item, "通用互动 · " + skill(item), "Opts",
+      undefined, { relation, list: "CommonSkillOverrideNodes", index: i });
+  for (const [i, item] of (relation.SkillOverrideNodes ?? []).entries()) {
+    // RoleSkillOverrideNode reads the numbered dictionary only on older records.
+    const key = item.ConfigResultFuncs ? "ConfigResultFuncs" : "ResultFuncs";
+    if (!item[key]) continue;
+    const root = base + ".SkillOverrideNodes[" + i + "]." + key;
+    const results = [["2", "SuccessOpts", "成功"], ["4", "FailOpts", "失败"]];
+    // Only MedicalRelation uses separate critical outcomes.
+    if (item.RelationId === 2) results.push(["1", "GreatSuccessOpts", "大成功"], ["3", "GreatFailOpts", "大失败"]);
+    for (const [id, field, label] of results)
+      row(root, item[key], skill(item) + " · " + label, item.ConfigResultFuncs ? field : id,
+        undefined, { relation, list: "SkillOverrideNodes", index: i, skill: item });
+  }
   return rows;
+}
+
+function roomExtraTarget(rows, destination) {
+  if (!destination) return;
+  for (const row of rows)
+    for (const key of [row.steps, row.check])
+      if (key && destination.startsWith(row.root + "." + key)) return row.root + "." + key;
+}
+
+function roomExtraTitle(c, rows) {
+  if (c.OverrideFight || c.AlertChecks) return "警戒、战斗与关系事件";
+  return rows.some(row => row.relation) ? "人物关系事件" : "通行分支";
+}
+
+function mountRoomExtras(host, component, options) {
+  const skills = eventReferences().RelationSkill;
+  let draft;
+  const readRows = () => {
+    const rows = roomExtraRows(component, options.path, skills);
+    draft = rows.find(row => row.relation)?.relation;
+    return rows;
+  };
+  return mountEventCard(host, {
+    ...options, title: "事件流程", rows: readRows(), readRows, relationForm: roomRelationForm,
+    edit(change) {
+      options.edit(() => {
+        change();
+        // A new NPC can have no relationship record until the first edit.
+        if (draft && !component.EventData.RelationEvent && Object.values(draft).some(list => list?.length))
+          component.EventData.RelationEvent = draft;
+      });
+    },
+  });
+}
+
+function roomRelationForm(row, action, { $, fields, bank, commitEdit }) {
+  const { askForm, selectBox, val } = fields;
+  const names = { RelationNodes: "按当前关系互动", RelationTransitions: "关系变化",
+    CommonSkillOverrideNodes: "通用互动", SkillOverrideNodes: "技能检定" };
+  const base = row.root.split(".RelationEvent")[0] + ".RelationEvent";
+  const relation = row.relation;
+  if (action === "delete") {
+    const detail = row.skill ? "这项技能的所有检定结果" : row.list === "RelationNodes" ? "互动和默认反应两组步骤" : "分支内的所有步骤";
+    return askForm("删除关系分支", "<p>将一起删除" + detail + "。</p>", "删除分支",
+      () => commitEdit(() => relation[row.list].splice(row.index, 1), base));
+  }
+  if (action === "new")
+    return askForm("添加关系分支", selectBox("branch", "何时执行", Object.entries(names)), "下一步", () => show(val("branch")));
+  show(row.list);
+
+  function show(list) {
+    const add = action === "new", old = add ? {} : row.r;
+    const states = list === "RelationNodes" ? [["TriggerStates", "当前关系", 0]] :
+      list === "RelationTransitions" ? [["FromStates", "变化前", 0], ["ToStates", "变化后", -1]] : [];
+    const checkbox = (id, name, on) => '<label><input type="checkbox" id="' + id + '" ' +
+      (on ? "checked" : "") + ">" + name + "</label>";
+    const skill = list === "SkillOverrideNodes";
+    const current = add ? undefined : (row.skill || old).RelationId;
+    // Steal, Medical, Appease, Bribe and Please call GetSkillOverrideNode.
+    const choices = Object.entries(bank.RelationSkill || {}).filter(([id]) =>
+      !skill || [1, 2, 3, 7, 8, current].includes(Number(id)));
+    if (current != null && !bank.RelationSkill?.[current]) choices.push([current, "关系技能 " + current]);
+    let form = states.map(([key, label, initial]) => "<b>" + label + "（可多选）</b>" +
+      '<div class="row">' + eventCatalog.enums.ERelationState.map(([id, name]) =>
+        checkbox(key + id, name, (old[key] ?? [initial]).includes(id))).join("") + "</div>").join("");
+    if (form) form += "<small>同一关系符合多条分支时，游戏使用第一条。</small>";
+    else {
+      form = selectBox("skill", "关系技能", choices, current);
+      if (skill) form += selectBox("defaultEffect", "游戏原有的技能效果", [[0, "保留"], [1, "关闭"]],
+        Number(!!row.skill?.IsUnableDefaultEffect && !add)) + "<small>按成功或失败分别添加步骤。救治还可以单独设置大成功和大失败。</small>";
+      else form += "<small>这些步骤会代替原来的互动。即使留空，原来的互动也不会执行。</small>";
+    }
+    askForm(names[list], form, add ? "添加分支" : "保存设置", () => {
+      const item = add ? { RelationNodes: { TouchOpts: [], OverrideOpts: [] },
+        RelationTransitions: { Checks: [], Funcs: [] }, CommonSkillOverrideNodes: { Opts: [] },
+        SkillOverrideNodes: { ConfigResultFuncs: { SuccessOpts: [], GreatSuccessOpts: [], FailOpts: [], GreatFailOpts: [] } },
+      }[list] : row.skill || row.r;
+      const index = add ? relation[list]?.length || 0 : row.index;
+      const path = base + "." + list + "[" + index + "]";
+      commitEdit(() => {
+        for (const [key] of states)
+          item[key] = eventCatalog.enums.ERelationState.map(([id]) => id).filter(id => $("#" + key + id).checked);
+        if (!states.length) item.RelationId = Number(val("skill"));
+        if (skill) item.IsUnableDefaultEffect = val("defaultEffect") === "1";
+        if (add) (relation[list] ??= []).push(item);
+      }, add ? path + (skill ? ".ConfigResultFuncs" : "") : row.root);
+    });
+  }
 }
 
 function roomStoryTrigger(parent, tr, edit, field) {
@@ -9593,9 +9775,12 @@ function mountRoomStory() {
       });
     const extras = roomExtraRows(c, path);
     if (extras.length) {
-      const target = extras.find(r => destination?.startsWith(r.root + "." + (r.steps || r.check))) ?? extras[0];
-      rows(parent, name + (c.OverrideFight ? " · 战斗与关系事件" : " · 通行分支"),
-        target.root + "." + (target.steps || target.check), extras);
+      const target = roomExtraTarget(extras, destination) ?? extras[0].root + "." + (extras[0].steps || extras[0].check);
+      card(parent, name + " · " + roomExtraTitle(c, extras), target, (host, focusPath) =>
+        mountRoomExtras(host, c, {
+          name, path, focusPath, objects: nodes, document: model.scene,
+          edit(change) { change(); sync(); },
+        }));
     }
   }
   const byPath = new Map(nodes.map(n => [n.path, n]));

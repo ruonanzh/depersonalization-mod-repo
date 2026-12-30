@@ -1909,20 +1909,20 @@ function sceneInspector(
     const slot = element("div", "", group);
     const path = sceneComponentPath(object.trail, parts.indexOf(c));
     const extras = roomExtraRows(c, path);
-    const extraTarget = extras.find(r => focusPath?.startsWith(r.root + "." + (r.steps || r.check)));
+    const extraTarget = roomExtraTarget(extras, focusPath);
     const mounted = mountRoomEvents(slot, {
       component: c, object, objects, room, branch, name: l.name, path,
       edit, focusPath: extraTarget ? undefined : focusPath, jump, back, renderTrigger, renderIcon,
     });
     if (!hint && !mounted) group.remove();
     if (extras.length) {
-      const aux = section(npc ? "警戒、战斗与关系事件" : "通行分支", !!extraTarget);
+      const aux = section(roomExtraTitle(c, extras), !!extraTarget);
       aux.className = "group-events";
       const host = element("div", "", aux);
       aux.ontoggle = () => {
         if (!aux.open || host.shadowRoot) return;
-        mountEventCard(host, {
-          title: "事件流程", name: l.name, rows: extras, path, objects,
+        mountRoomExtras(host, c, {
+          name: l.name, path, objects, jump, back,
           focusPath: extraTarget ? focusPath : undefined, document: model.scene,
           edit: change => edit(change, undefined, "events"),
         });

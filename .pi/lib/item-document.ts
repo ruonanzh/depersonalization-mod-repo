@@ -1,5 +1,5 @@
-import { checkSheetChanges, openSheet } from "./sheet-document.mjs";
-import { createItemBook } from "./item-fields.mjs";
+import { checkSheetChanges, openSheet } from "./sheet-document.ts";
+import { createItemBook } from "./item-fields.ts";
 import { itemEffectiveId } from "./item-id.ts";
 import { int32 } from "./character-battle-fields.ts";
 import { isGameType } from "./editor-types.ts";

@@ -27,6 +27,8 @@ function sceneNodeActions(c) {
   const options = [], triggers = c?.EventData?.Triggers ?? [];
   let area = c?.__type?.split(",")[0] === "MOD_Data_MultipleAreaNode";
   let automatic = triggers.length + Number(area), calls = 0;
+  const inspect = c?.EventData?.Tags?.BaseContent;
+  if (inspect?.ConfigOpts) options.push({ Config: inspect });
   for (const tag of c?.EventData?.Tags?.Tags ?? []) {
     const cfg = tag?.Config;
     if (!cfg) continue;
@@ -93,8 +95,9 @@ function sceneEventUses(root) {
         rows.push({ ...source, path: at, actor, destination, text });
       result.set(o.TargetNodeKey, rows);
     }
+    const hidden = o.ConfigResultFuncs && hiddenStoryFields(o, path);
     for (const [key, v] of Object.entries(o)) {
-      if (o.NOptions && key === "Options") continue;
+      if ((o.NOptions && key === "Options") || hidden?.includes(key)) continue;
       if (v && typeof v === "object")
         scan(v, path + (Array.isArray(o) ? "[" + key + "]" : "." + key), source, action, at);
     }
@@ -253,7 +256,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
+    !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -1194,7 +1197,7 @@ function mountScene(el, room, view) {
       )
         continue;
       const r = nodes.get(l.object);
-      const title = (l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
+      const title = (l.inactive ? "未启用 · " : l.alpha === 0 ? "透明 · " : "") + (labelOf(l) || "未命名");
       if (!r) {
         const group =
           scene.scene &&

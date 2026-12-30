@@ -1,21 +1,21 @@
-import { createSheetRules } from "./sheet-fields.mjs";
-import { createCharacterBook } from "./character-fields.mjs";
-import { openSheet, checkSheetChanges } from "./sheet-document.mjs";
+import { createSheetRules } from "./sheet-fields.ts";
+import { createCharacterBook } from "./character-fields.ts";
+import { openSheet, checkSheetChanges } from "./sheet-document.ts";
 import { int32 } from "./character-battle-fields.ts";
 import {
   registerEffectList,
   diceConditions,
   attributeChanges,
-} from "./combat-effects.mjs";
-import { combatFields } from "./combat-fields.mjs";
+} from "./combat-effects.ts";
+import { combatFields } from "./combat-fields.ts";
 import { isGameType } from "./editor-types.ts";
 
 import {
   projectFields,
   projectSheets,
   projectTargets,
-} from "./project-fields.mjs";
-import { extraFields } from "./extra-fields.mjs";
+} from "./project-fields.ts";
+import { extraFields } from "./extra-fields.ts";
 export const profileSheets = {
   trait: { table: "Trait", title: "特质", type: "MOD.TraitData", key: "Id" },
   item_process: {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { newGameType } from "../.pi/lib/editor-types.ts";
-import { buffTargetFields } from "../.pi/lib/combat-effects.mjs";
+import { buffTargetFields } from "../.pi/lib/combat-effects.ts";
 
 const source = (file) => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");
 const eventCatalog = JSON.parse(source("event-catalog.json"));

@@ -29,7 +29,8 @@ function roomStoryLines(lines, nodes) {
   const owned = [];
   for (const { c, path } of nodes)
     for (const r of [...roomEventRows(c, path), ...roomExtraRows(c, path)])
-      if (r.steps) owned.push(r.root + (r.group === "Tags.Tags" ? "." : "." + r.steps + "["));
+      if (r.steps) owned.push(r.skill ? r.root.slice(0, r.root.lastIndexOf(".")) + "." :
+        r.root + (r.group === "Tags.Tags" || r.group === "inspect" ? "." : "." + r.steps + "["));
   return lines.filter(line => !owned.some(prefix => line.location.startsWith(prefix)));
 }
 
@@ -47,10 +48,10 @@ function editMapEvent(point, view, change) {
     link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
 }
 
-function roomExtraRows(c, path) {
+function roomExtraRows(c, path, skills = {}) {
   const rows = [];
-  function row(suffix, r, title, steps, check) {
-    rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule" });
+  function row(suffix, r, title, steps, check, config) {
+    rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule", ...config });
   }
   if (Array.isArray(c.AlertChecks))
     row("", c, "触发警戒的条件", undefined, "AlertChecks");
@@ -63,12 +64,128 @@ function roomExtraRows(c, path) {
     ])
       if (Array.isArray(fight[steps])) row(".OverrideFight", fight, name, steps);
   }
-  const relation = c.EventData?.RelationEvent;
-  if (relation?.Opts?.length) row(".EventData.RelationEvent", relation, "人物关系事件", "Opts");
-  for (const [i, item] of (relation?.CommonSkillOverrideNodes ?? []).entries())
-    if (Array.isArray(item.Opts)) row(".EventData.RelationEvent.CommonSkillOverrideNodes[" + i + "]",
-      item, "通用技能事件 " + (i + 1), "Opts");
+  const person = c.EventData && (c.BindNpc || c.__type?.startsWith("MOD_Data_Npc,"));
+  const relation = c.EventData?.RelationEvent ?? (person ? { Opts: [] } : null);
+  if (!relation) return rows;
+  const base = ".EventData.RelationEvent", names = list =>
+    list?.map(id => eventCatalog.enums.ERelationState.find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
+  const skill = item => skills[item.RelationId] || "关系技能 " + item.RelationId;
+  if (relation.Opts?.length || person)
+    row(base, relation, "人物关系事件 · 获得信赖", "Opts", undefined, { relation });
+  for (const [i, item] of (relation.RelationNodes ?? []).entries()) {
+    const root = base + ".RelationNodes[" + i + "]", name = names(item.TriggerStates);
+    const branch = { relation, list: "RelationNodes", index: i };
+    row(root, item, name + " · 互动时", "TouchOpts", undefined, branch);
+    row(root, item, name + " · 替代默认反应", "OverrideOpts", undefined, branch);
+  }
+  for (const [i, item] of (relation.RelationTransitions ?? []).entries())
+    row(base + ".RelationTransitions[" + i + "]", item,
+      names(item.FromStates) + " → " + names(item.ToStates), "Funcs", "Checks",
+      { relation, list: "RelationTransitions", index: i });
+  for (const [i, item] of (relation.CommonSkillOverrideNodes ?? []).entries())
+    row(base + ".CommonSkillOverrideNodes[" + i + "]", item, "通用互动 · " + skill(item), "Opts",
+      undefined, { relation, list: "CommonSkillOverrideNodes", index: i });
+  for (const [i, item] of (relation.SkillOverrideNodes ?? []).entries()) {
+    // RoleSkillOverrideNode reads the numbered dictionary only on older records.
+    const key = item.ConfigResultFuncs ? "ConfigResultFuncs" : "ResultFuncs";
+    if (!item[key]) continue;
+    const root = base + ".SkillOverrideNodes[" + i + "]." + key;
+    const results = [["2", "SuccessOpts", "成功"], ["4", "FailOpts", "失败"]];
+    // Only MedicalRelation uses separate critical outcomes.
+    if (item.RelationId === 2) results.push(["1", "GreatSuccessOpts", "大成功"], ["3", "GreatFailOpts", "大失败"]);
+    for (const [id, field, label] of results)
+      row(root, item[key], skill(item) + " · " + label, item.ConfigResultFuncs ? field : id,
+        undefined, { relation, list: "SkillOverrideNodes", index: i, skill: item });
+  }
   return rows;
+}
+
+function roomExtraTarget(rows, destination) {
+  if (!destination) return;
+  for (const row of rows)
+    for (const key of [row.steps, row.check])
+      if (key && destination.startsWith(row.root + "." + key)) return row.root + "." + key;
+}
+
+function roomExtraTitle(c, rows) {
+  if (c.OverrideFight || c.AlertChecks) return "警戒、战斗与关系事件";
+  return rows.some(row => row.relation) ? "人物关系事件" : "通行分支";
+}
+
+function mountRoomExtras(host, component, options) {
+  const skills = eventReferences().RelationSkill;
+  let draft;
+  const readRows = () => {
+    const rows = roomExtraRows(component, options.path, skills);
+    draft = rows.find(row => row.relation)?.relation;
+    return rows;
+  };
+  return mountEventCard(host, {
+    ...options, title: "事件流程", rows: readRows(), readRows, relationForm: roomRelationForm,
+    edit(change) {
+      options.edit(() => {
+        change();
+        // A new NPC can have no relationship record until the first edit.
+        if (draft && !component.EventData.RelationEvent && Object.values(draft).some(list => list?.length))
+          component.EventData.RelationEvent = draft;
+      });
+    },
+  });
+}
+
+function roomRelationForm(row, action, { $, fields, bank, commitEdit }) {
+  const { askForm, selectBox, val } = fields;
+  const names = { RelationNodes: "按当前关系互动", RelationTransitions: "关系变化",
+    CommonSkillOverrideNodes: "通用互动", SkillOverrideNodes: "技能检定" };
+  const base = row.root.split(".RelationEvent")[0] + ".RelationEvent";
+  const relation = row.relation;
+  if (action === "delete") {
+    const detail = row.skill ? "这项技能的所有检定结果" : row.list === "RelationNodes" ? "互动和默认反应两组步骤" : "分支内的所有步骤";
+    return askForm("删除关系分支", "<p>将一起删除" + detail + "。</p>", "删除分支",
+      () => commitEdit(() => relation[row.list].splice(row.index, 1), base));
+  }
+  if (action === "new")
+    return askForm("添加关系分支", selectBox("branch", "何时执行", Object.entries(names)), "下一步", () => show(val("branch")));
+  show(row.list);
+
+  function show(list) {
+    const add = action === "new", old = add ? {} : row.r;
+    const states = list === "RelationNodes" ? [["TriggerStates", "当前关系", 0]] :
+      list === "RelationTransitions" ? [["FromStates", "变化前", 0], ["ToStates", "变化后", -1]] : [];
+    const checkbox = (id, name, on) => '<label><input type="checkbox" id="' + id + '" ' +
+      (on ? "checked" : "") + ">" + name + "</label>";
+    const skill = list === "SkillOverrideNodes";
+    const current = add ? undefined : (row.skill || old).RelationId;
+    // Steal, Medical, Appease, Bribe and Please call GetSkillOverrideNode.
+    const choices = Object.entries(bank.RelationSkill || {}).filter(([id]) =>
+      !skill || [1, 2, 3, 7, 8, current].includes(Number(id)));
+    if (current != null && !bank.RelationSkill?.[current]) choices.push([current, "关系技能 " + current]);
+    let form = states.map(([key, label, initial]) => "<b>" + label + "（可多选）</b>" +
+      '<div class="row">' + eventCatalog.enums.ERelationState.map(([id, name]) =>
+        checkbox(key + id, name, (old[key] ?? [initial]).includes(id))).join("") + "</div>").join("");
+    if (form) form += "<small>同一关系符合多条分支时，游戏使用第一条。</small>";
+    else {
+      form = selectBox("skill", "关系技能", choices, current);
+      if (skill) form += selectBox("defaultEffect", "游戏原有的技能效果", [[0, "保留"], [1, "关闭"]],
+        Number(!!row.skill?.IsUnableDefaultEffect && !add)) + "<small>按成功或失败分别添加步骤。救治还可以单独设置大成功和大失败。</small>";
+      else form += "<small>这些步骤会代替原来的互动。即使留空，原来的互动也不会执行。</small>";
+    }
+    askForm(names[list], form, add ? "添加分支" : "保存设置", () => {
+      const item = add ? { RelationNodes: { TouchOpts: [], OverrideOpts: [] },
+        RelationTransitions: { Checks: [], Funcs: [] }, CommonSkillOverrideNodes: { Opts: [] },
+        SkillOverrideNodes: { ConfigResultFuncs: { SuccessOpts: [], GreatSuccessOpts: [], FailOpts: [], GreatFailOpts: [] } },
+      }[list] : row.skill || row.r;
+      const index = add ? relation[list]?.length || 0 : row.index;
+      const path = base + "." + list + "[" + index + "]";
+      commitEdit(() => {
+        for (const [key] of states)
+          item[key] = eventCatalog.enums.ERelationState.map(([id]) => id).filter(id => $("#" + key + id).checked);
+        if (!states.length) item.RelationId = Number(val("skill"));
+        if (skill) item.IsUnableDefaultEffect = val("defaultEffect") === "1";
+        if (add) (relation[list] ??= []).push(item);
+      }, add ? path + (skill ? ".ConfigResultFuncs" : "") : row.root);
+    });
+  }
 }
 
 function roomStoryTrigger(parent, tr, edit, field) {
@@ -212,9 +329,12 @@ function mountRoomStory() {
       });
     const extras = roomExtraRows(c, path);
     if (extras.length) {
-      const target = extras.find(r => destination?.startsWith(r.root + "." + (r.steps || r.check))) ?? extras[0];
-      rows(parent, name + (c.OverrideFight ? " · 战斗与关系事件" : " · 通行分支"),
-        target.root + "." + (target.steps || target.check), extras);
+      const target = roomExtraTarget(extras, destination) ?? extras[0].root + "." + (extras[0].steps || extras[0].check);
+      card(parent, name + " · " + roomExtraTitle(c, extras), target, (host, focusPath) =>
+        mountRoomExtras(host, c, {
+          name, path, focusPath, objects: nodes, document: model.scene,
+          edit(change) { change(); sync(); },
+        }));
     }
   }
   const byPath = new Map(nodes.map(n => [n.path, n]));

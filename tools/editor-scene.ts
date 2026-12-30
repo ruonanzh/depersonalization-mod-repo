@@ -287,15 +287,14 @@ export async function editorScene({
       }),
     };
   });
-  for (const n of [
-    ...npcs,
-    ...structure.interactions.filter((n) => n.active && n.position),
-  ]) {
-    if (npcIds.has(n)) continue;
+  for (const n of [...structure.npcs, ...structure.interactions]) {
+    if (!n.inPreviewBranch || !n.position || npcIds.has(n)) continue;
     const unit = n.path.reduce(
       (item: any, key: string | number) => item?.[key],
       data,
     );
+    // Dormant events remain editable in the tree, without activating the node.
+    if (!n.active && !unit?.EventData) continue;
     layers.push({
       id: nextId++,
       trail: objectTrail(n),
@@ -305,7 +304,8 @@ export async function editorScene({
         unit?.SelfKey ||
         n.key ||
         n.node.split("/").at(-1),
-      group: npcs.includes(n) ? "人物" : "交互点",
+      group: n.type === "MOD_Data_Npc" ? "人物" : "交互点",
+      ...(!n.active && { inactive: true }),
       npc: undefined,
       x: n.position.x,
       y: n.position.y,

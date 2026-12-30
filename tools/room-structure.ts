@@ -1,4 +1,4 @@
-import { sceneRef, designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
+import { sceneRef, findSceneTransform, designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 import { sceneSprite } from "./scene-sprite-references.ts";
 
 type Data = Record<string, any>;
@@ -23,7 +23,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
       gameplay ||= parts.some(c => c.IsBornNode || (sourceRoom
         ? /^(MOD_Data_Npc|MOD_Data_Door)(,|$)/.test(c.__type ?? "")
         : /^(MOD_Data_|MOD_Extend_|GamePlayEvent\.|GamePlayTag\.)/.test(c.__type ?? "") || c.EventData));
-      const transform = parts.find(c => c.__type?.split(",")[0] === "Transform");
+      const transform = findSceneTransform(parts);
       const scope = transform?._ES3Ref ? branches.get(transform._ES3Ref) : undefined;
       branchId = scope?.index ?? branchId;
       inPreviewBranch = inPreviewBranch && scope?.selected !== false;

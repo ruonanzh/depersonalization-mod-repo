@@ -41,10 +41,8 @@ export function sheetTextChanges(kind, before, after, rules) {
       slot(prefix + "." + i, prev, next);
     });
   }
-  const buff = kind === "buff",
-    battle = kind === "battle_skill" || kind === "monster_battle_skill" || kind === "magic",
-    story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
-    events = buff || !!story || kind === "room";
+  const story = typeof storyEventRoots !== "undefined" && storyEventRoots[kind],
+    events = !!story || kind === "room";
   if (rules || events) {
     const roomEvents = kind === "room" && new Set(after.EventLines?.map(x => x.slot));
     // Only registered localization slots. A story jump also uses TarKey.
@@ -56,7 +54,7 @@ export function sheetTextChanges(kind, before, after, rules) {
       const reader = story && storyTextReader(add);
       function walk(x, path) {
         if (!x || typeof x !== "object") return;
-        if ((buff && x.__type) || battle) buffEventTextSlots(x, path, add);
+        if (story) buffEventTextSlots(x, path, add);
         if (reader && (x.__type || x.TriggerLoc)) reader.story(x, path);
         if (
           rules &&
@@ -75,8 +73,7 @@ export function sheetTextChanges(kind, before, after, rules) {
           );
         }
       }
-      if (buff) walk(root?.Events, "Data.value.Events");
-      else if (kind === "room") {
+      if (kind === "room") {
         for (const { location, slot } of root.Lines) add(location, slot);
         for (const { location, slot } of root.EventLines ?? []) add(location, slot);
       } else if (story) {

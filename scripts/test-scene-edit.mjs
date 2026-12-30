@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 const tr = (id, x = 0) => ({
   __type: "Transform",
   _ES3Ref: id,

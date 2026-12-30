@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 
 const source = readFileSync(new URL("../editors/shared/module-tasks.js", import.meta.url), "utf8");
 const { moduleTasks, moduleTaskRooms } = vm.runInNewContext(source + "\n({ moduleTasks, moduleTaskRooms })");

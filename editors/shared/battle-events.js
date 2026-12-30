@@ -38,6 +38,29 @@ function battleLayout(type, row) {
   }
 }
 
+// BatchDiceSequenceOption accepts exactly one marker per stage in this slot only.
+function syncBattleCues(sequence, oldKey, newKey) {
+  const pending = new Set(sequence.ResolutionMode === 2 ? sequence.Stages?.map(s => s.StageKey) : []);
+  let show = sequence.Presentation?.AfterDicePresented?.EffectShow;
+  if (!pending.size && !show?.EffectShows?.length) return;
+  if (!show) {
+    const slot = (sequence.Presentation ??= {}).AfterDicePresented ??= {};
+    show = slot.EffectShow = { Duration: 0 };
+  }
+  const clips = show.EffectShows ??= [];
+  for (let i = 0; i < clips.length; i++) {
+    const clip = clips[i];
+    if (gameTypeName(clip?.__type) !== "MOD.PlayBatchDiceStageData") continue;
+    if (oldKey && clip.StageKey === oldKey) clip.StageKey = newKey;
+    if (!pending.delete(clip.StageKey)) clips.splice(i--, 1);
+  }
+  for (const StageKey of pending)
+    clips.push({
+      __type: newGameType("MOD.PlayBatchDiceStageData", sequence.__type),
+      StageKey, DelayTime: show.Duration ?? 0,
+    });
+}
+
 function battleInsert(slot, value) {
   const type = gameTypeName(value.__type);
   const layout = battleLayout(type, value);
@@ -50,12 +73,13 @@ function battleInsert(slot, value) {
     const used = new Set(slot.owner.Stages?.map(s => s.StageKey));
     let i = 1;
     while (used.has("stage_" + i)) i++;
-    value.StageKey ||= "stage_" + i;
+    if (!value.StageKey || used.has(value.StageKey)) value.StageKey = "stage_" + i;
     value.ResultRouting ??= { Mode: 0 };
   }
   slot.attach?.();
   if (slot.single) slot.owner[slot.key] = value;
   else (slot.owner[slot.key] ??= []).push(value);
+  if (slot.key === "Stages" && slot.owner.ResolutionMode === 2) syncBattleCues(slot.owner);
 }
 
 function battleEventRow(row, path, title, checkKey, names = {}) {
@@ -64,6 +88,8 @@ function battleEventRow(row, path, title, checkKey, names = {}) {
   function parts(parent, layout) {
     const { parts: key, type, name, stepsInPart: steps } = layout;
     parent.ordered = key !== "ConfigData";
+    const timed = key === "Stages" && parent.raw.ResolutionMode === 2;
+    if (timed) parent.orderHint = "按演出时间结算。要调整时间，请编辑整组效果，展开「整组演出」里的「投骰展示后」。";
     parent.addGroup = { owner: parent.raw, key, type, steps, label: "＋ 添加" + name, hint: "按权重随机抽取一组" };
     parent.branches = nativeList(parent.raw, key, parent.path, (raw, p, index) => {
       const label = name + " " + (index + 1);
@@ -76,6 +102,12 @@ function battleEventRow(row, path, title, checkKey, names = {}) {
       const route = raw.ResultRouting ?? { Mode: 0 };
       const branches = route.Mode === 1 ? stageOutcomes : { OnPass: "通过", OnFail: "未通过" };
       part.detail = raw.DisplayName || raw.StageKey;
+      if (timed) {
+        const cue = parent.raw.Presentation?.AfterDicePresented?.EffectShow?.EffectShows?.find(c =>
+          gameTypeName(c?.__type) === "MOD.PlayBatchDiceStageData" && c.StageKey === raw.StageKey);
+        part.detail += cue ? " · " + (cue.DelayTime ?? 0) + " 秒结算" : " · 尚未安排结算时间";
+        part.spec.hint = parent.orderHint;
+      }
       part.branches = nativeEventLists({ raw: route, path: p + ".ResultRouting" },
         { branches }, condition, effect).branches;
       if (!raw.ResultRouting)
@@ -198,8 +230,10 @@ function mountBattleEvents() {
   }
 }
 
-const mountBattleSheet = sheetPanel.mount;
-sheetPanel.mount = () => {
-  mountBattleSheet();
-  if (main.querySelector("nav.jump")) mountBattleEvents();
-};
+function mountBattlePanel() {
+  const mountBattleSheet = sheetPanel.mount;
+  sheetPanel.mount = () => {
+    mountBattleSheet();
+    if (main.querySelector("nav.jump")) mountBattleEvents();
+  };
+}

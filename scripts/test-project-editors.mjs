@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  projectDefinition,
-  projectSheets,
-} from "../.pi/lib/project-sheets.mjs";
-import { profileBook } from "../.pi/lib/profile-sheets.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
+import { projectSheets } from "../.pi/lib/project-fields.ts";
+import { profileBook } from "../.pi/lib/profile-sheets.ts";
 const wrap = (type, value) => ({ __type: type + ",Assembly-CSharp", value });
 const loc = (InputText) => ({ InputText, TarKey: "" });
 const voice = { ModuleName: "序章", DubbingForm: [{ Content: "你好" }] };

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { openItem } from "../.pi/lib/item-document.mjs";
+import { openItem } from "../.pi/lib/item-document.ts";
 import { newGameType } from "../.pi/lib/editor-types.ts";
 
 const read = name => readFileSync(new URL("../editors/shared/" + name, import.meta.url), "utf8");

@@ -21,7 +21,7 @@ function buffShowOrder(clips) {
     .sort((a, b) => (a.clip?.DelayTime ?? 0) - (b.clip?.DelayTime ?? 0));
 }
 
-function battleShowChoices(stages) {
+function battleShowChoices(stages, batch) {
   const names = { ...buffShowNames,
     "MOD.PlayHitData": "命中时机",
     "MOD.PlayScreenEffectData": "屏幕特效",
@@ -29,7 +29,18 @@ function battleShowChoices(stages) {
     "MOD.MoveSourceRolePresentationData": "移动发起者",
   };
   if (stages?.length) names["MOD.PlayBatchDiceStageData"] = "执行检定阶段结果";
+  // Batch presentations only support visual and sound clips.
+  if (batch) {
+    delete names["MOD.PlayHitData"];
+    delete names["MOD.PlayHudData"];
+  }
   return names;
+}
+
+function changeBattleCue(clips, cue, key) {
+  const other = clips.find(c => gameTypeName(c?.__type) === "MOD.PlayBatchDiceStageData" && c.StageKey === key);
+  if (other) other.StageKey = cue.StageKey;
+  cue.StageKey = key;
 }
 
 function buffShowClip(id, tag, stages) {
@@ -84,15 +95,16 @@ function buffShowReference(clip, center = false) {
   };
 }
 
-function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages }) {
+function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages, battle, batch }) {
   const clips = o[k] || [];
-  const names = typeof battleEventRow === "function" ? battleShowChoices(stages) : buffShowNames;
+  const names = battle ? battleShowChoices(stages, batch) : buffShowNames;
   nested(
     p,
     "演出内容　" + clips.length + " 项",
     loc,
     (body) => {
-      const choices = Object.entries(names);
+      // Stage markers follow the stage list. Players only edit their timing here.
+      const choices = Object.entries(names).filter(([id]) => id !== "MOD.PlayBatchDiceStageData");
       let id = choices[0][0];
       const row = select(body, "添加演出内容", "clip", id, choices, (key) => (id = key)),
         wrap = el(row, "div", "pref");
@@ -114,8 +126,9 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
       for (const { clip, index } of buffShowOrder(clips)) {
         const type = gameTypeName(clip?.__type),
           name = names[type],
+          stage = type === "MOD.PlayBatchDiceStageData" && stages?.find(s => s.StageKey === clip.StageKey),
           path = loc + "[" + index + "]",
-          title = () => (clip?.DelayTime ?? 0) + " 秒 · " + name;
+          title = () => (clip?.DelayTime ?? 0) + " 秒 · " + (stage ? "结算「" + (stage.DisplayName || stage.StageKey) + "」" : name);
         if (!name) {
           const note = type === "MOD.PlayHitData" ? "命中时机" : "其他演出";
           rows[index] = el(list, "p", "phelp", (clip?.DelayTime ?? 0) + " 秒 · " + note + "（保留原设置）");
@@ -142,6 +155,7 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
               });
             });
             settings(panel, clip, type, path);
+            if (stage) return;
             b(
               panel,
               "移除这项",
@@ -212,10 +226,15 @@ function buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, e
       case "MOD.PlayHitData":
         el(panel, "p", "phelp", "在这个时间点通知游戏处理命中。只有这段演出带有命中处理时才生效。");
         break;
-      case "MOD.PlayBatchDiceStageData":
-        choice("StageKey", "检定阶段", stages.map(s => [s.StageKey, s.DisplayName || s.StageKey]),
-          "在这个时间点执行所选阶段的检定结果，不会重新掷骰。");
+      case "MOD.PlayBatchDiceStageData": {
+        const row = select(panel, "检定阶段", "StageKey", c.StageKey,
+          stages.map(s => [s.StageKey, s.DisplayName || s.StageKey]), key => {
+            changeBattleCue(clips, c, key);
+            update();
+          });
+        explain(row, "选另一个阶段，两者会交换结算时间。删除检定阶段时，对应的结算时间也会移除。");
         break;
+      }
       case "MOD.PlayScreenEffectData":
       case "MOD.SendVisualEffectEvent":
         control(panel, buffShowReference(c), "Key",

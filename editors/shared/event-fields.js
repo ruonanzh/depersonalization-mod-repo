@@ -153,12 +153,13 @@ function eventFields({
       locationText(n),
     );
   }
-  function chooseBuff(kind, apply, only, root, trigger) {
-    const items = [...(nativeTypes ? [] : buffLegacyEntries(kind)), ...buffEntries.filter((x) =>
+  function chooseBuff(kind, apply, only, root, trigger, battle) {
+    const directory = battle ? eventCatalog.battleTypes || nativeTypes : nativeTypes;
+    const items = [...(directory ? [] : buffLegacyEntries(kind)), ...(directory || buffEntries).filter((x) =>
       x.add && x.k === kind && (!x.root || root) && (x.trigger == null || x.trigger === trigger))]
-      .filter((x) => !only || x.id === only)
+      .filter((x) => !only || (Array.isArray(only) ? only.includes(x.id) : x.id === only))
       .map((x, i) => ({ ...x, i }));
-    chooseType(kind, apply, nativeTypes ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
+    chooseType(kind, apply, directory ? "当前事件" : "当前状态事件", null, "全部类型", "", items);
   }
   function chooseType(kind, apply, dest, back, mode = "常用", word = "", buffItems) {
     const noun = kind ? (buffItems ? "效果" : "步骤") : "条件",
@@ -327,9 +328,10 @@ function eventFields({
         $(".dlist").scrollTop = scroll;
       }
       if (buffItems) {
+        if (x.id === "MOD.Buff_ConvertToGameBranchCheck" || x.id === "ItemEvent.Item_ConvertToGameBranchCheck" ||
+            x.id === "BattleSkillEvent.ConvertToGameBranchCheck" || x.id === "Initiative_ConvertToGameBranchCheck")
+          return chooseType(0, Check => apply({ ...(x.add ? fresh(x.id) : buffLegacyCreate(x.id, kind)), Check }), "剧情条件", again);
         if (!x.add) return apply(buffLegacyCreate(x.id, kind));
-        if (x.id === "ItemEvent.Item_ConvertToGameBranchCheck" || x.id === "BattleSkillEvent.ConvertToGameBranchCheck")
-          return chooseType(0, Check => apply({ ...fresh(x.id), Check }), "剧情条件", again);
         if (!fields[x.id]?.length) return apply(fresh(x.id));
         return editParams(x, null, apply, again);
       }
@@ -394,7 +396,8 @@ function eventFields({
     BaseSelectData: "ItemAttrSelectPassSelectData",
     "BattleSkillEvent.BattleSkillBaseOption": "BattleSkillEvent.ActiveHUDElementsOption",
   };
-  function fresh(t, seen = [], buff = buffEntries.some((x) => x.id === t)) {
+  const nativeIds = new Set([...buffEntries, ...(eventCatalog.battleTypes || [])].map(x => x.id));
+  function fresh(t, seen = [], buff = nativeIds.has(t)) {
     if (t.startsWith("list:")) return [];
     if (polymorph[t]) return { ...fresh(polymorph[t], seen), __type: tag(polymorph[t]) };
     if (t === "BaseOption" || t === "BaseBranchCheck") return null;
@@ -407,7 +410,7 @@ function eventFields({
     if (!fields[t]) return 0;
     if (seen.includes(t)) return null;
     const o = {};
-    if (defs.has(t) || (buff && buffEntries.some((x) => x.id === t))) o.__type = tag(t);
+    if (defs.has(t) || (buff && nativeIds.has(t))) o.__type = tag(t);
     for (const v of fields[t]) {
       if (v.list) o[v.k] = [];
       else if (v.def !== undefined && typeof v.def !== "object") o[v.k] = v.def;
@@ -485,13 +488,32 @@ function eventFields({
     if (n.kind === "talk") return;
     const x = n.spec || meta(n.raw);
     if (!x) return;
-    editParams(x, n.raw, (o) => commitEdit(() => Object.assign(n.raw, o), n.path));
+    editParams(x, n.raw, (o) => {
+      const sequence = x.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw;
+      const previous = n.raw.StageKey;
+      if (sequence && o.StageKey !== previous &&
+          (!o.StageKey?.trim() || sequence.Stages.some(s => s.StageKey === o.StageKey))) {
+        const input = $('.pform [data-key="StageKey"] input');
+        input.setCustomValidity("请填写一个和其他阶段不同的标识。");
+        input.reportValidity();
+        input.setCustomValidity("");
+        return;
+      }
+      commitEdit(() => {
+        if (x.id === "BattleSkillEvent.BatchDiceSequenceOption" && o.ResolutionMode !== 2) syncBattleCues(o);
+        Object.assign(n.raw, o);
+        if (sequence?.ResolutionMode === 2 && previous !== o.StageKey)
+          syncBattleCues(sequence, previous, o.StageKey);
+      }, n.path);
+    });
   }
   function editParams(x, source, apply, back) {
     const editing = !!source,
       draft = source ? structuredClone(source) : fresh(x.id),
       readonly = !!x.reason && !editing;
     const buff = !!(x.add || x.edit);
+    const batch = x.id === "BattleSkillEvent.BatchDiceSequenceOption";
+    if (batch && draft.ResolutionMode === 2) syncBattleCues(draft);
     const noun = x.k ? (buff ? "效果" : "步骤") : "条件",
       caption = titleOverride[shortId(x.id)] || x.name;
     let itemMode = draft.NeedItems?.Ids?.length
@@ -826,7 +848,11 @@ function eventFields({
         const t = f.t,
           v = o[k] ?? (buff && typeof f.def !== "object" ? f.def : undefined);
         if (buff && t === "MOD.EffectShowBaseData")
-          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag, stages: draft.Stages });
+          return buffShowFields({ p, o, k, loc, el, b, nested, control, plain, select, explain, update, tag,
+            battle: x.id.startsWith("BattleSkillEvent.") || x.id === "MOD.EffectShowData",
+            batch: batch || x.id === "BattleSkillEvent.BatchDiceStageData",
+            stages: batch && draft.ResolutionMode === 2 && draft.Presentation?.AfterDicePresented?.EffectShow === o
+              ? draft.Stages : undefined });
         if (buff && k === "StableAnimationEffectShow") {
           const clip = v?.EffectShows?.[0], target = clip || o;
           plain(p, target, clip ? "SpriteAnimName" : "AnimationName", { t: "string" }, name, buffActionNames());
@@ -947,6 +973,7 @@ function eventFields({
             o[k] = z;
             if (typeof battleCheckChange === "function") battleCheckChange(owner, k, o);
             if (typeof changeStageAdjustment === "function") changeStageAdjustment(owner, k, o);
+            if (batch && k === "ResolutionMode" && z === 2) syncBattleCues(draft);
             if (
               buff ||
               [
@@ -1290,6 +1317,8 @@ function eventFields({
         for (const f of defs) {
           const k = t === "GamePlayEvent.OptionData" && f.k === "ConfigFuncs" ? eventStepsField(o) : f.k;
           if (buff && (hidden.has(k) || !buffFieldVisible(t, k, o, targetType))) continue;
+          if (buff && typeof growthFieldVisible === "function" && !growthFieldVisible(t, k, o)) continue;
+          if (o === draft && t === "GamePlayEvent.Skill.SkillCompareOption" && ["ConfigSucOpt", "ConfigFailOpt"].includes(k)) continue;
           if (t === "GamePlayEvent.Battle.ConvertToBattleSkillOption" && k === "List" && typeof battleEventRow === "function") continue;
           if (k === "IgnoreTextModuleLimit" && t.endsWith(".NpcEachDialogOption")) continue;
           let l =
@@ -1989,7 +2018,13 @@ function eventFields({
               if (single) {
                 let [o, k] = getOwner(pos);
                 o[k] = n.native && n.par.native.empty ? { __type: newGameType(n.par.native.empty, n.raw?.__type) } : null;
-              } else arr.splice(idx, 1);
+              } else {
+                arr.splice(idx, 1);
+                if (!arr.length && n.par?.kind === "root" && n.r.group === "inspect")
+                  n.par.raw.ConfigOpts = null;
+                if (n.spec?.id === "BattleSkillEvent.BatchDiceStageData" && n.par.raw.ResolutionMode === 2)
+                  syncBattleCues(n.par.raw);
+              }
             },
             n.par?.path,
             n.kind === "root",

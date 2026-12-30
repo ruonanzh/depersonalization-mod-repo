@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { projectDefinition } from "../.pi/lib/project-sheets.mjs";
+import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 
 const read = file => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");
 const { eventModel, eventFocus, eventFields, roomEventRows, roomExtraRows } = runInNewContext(

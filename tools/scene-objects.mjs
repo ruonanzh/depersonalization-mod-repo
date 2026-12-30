@@ -1,5 +1,6 @@
 import {
   backupLight,
+  findSceneTransform,
   positionInRoot,
   positionInParent,
   designBranches,
@@ -22,9 +23,7 @@ export function sceneObjects(data, branch) {
     function walk(node, parent, scopes, trail) {
       if (!node) return;
       const parts = node.components ?? [];
-      const transform = parts.find(
-        (c) => c.__type?.split(",")[0] === "Transform",
-      );
+      const transform = findSceneTransform(parts);
       const scope = scopes.get(transform?._ES3Ref);
       if (scope && !scope.selected) return;
       const ancestors = [...(parent?.ancestors ?? []), transform];

@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { createItemBook } from "../.pi/lib/item-fields.mjs";
-import { openItem, checkItemChanges } from "../.pi/lib/item-document.mjs";
+import { createItemBook } from "../.pi/lib/item-fields.ts";
+import { openItem, checkItemChanges } from "../.pi/lib/item-document.ts";
 import { itemSnapshot } from "../.pi/lib/item-candidates.mjs";
-import { createCharacterBook } from "../.pi/lib/character-fields.mjs";
+import { createCharacterBook } from "../.pi/lib/character-fields.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
 const source = readFileSync(
   new URL(

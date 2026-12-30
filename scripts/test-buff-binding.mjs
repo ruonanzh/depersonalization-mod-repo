@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.mjs";
+import { profileBook, profileDefinition } from "../.pi/lib/profile-sheets.ts";
 
 const book = profileBook("buff");
 const action = "Events[].Funcs[]";

@@ -368,6 +368,7 @@ function mountEventCard(host, options) {
       ShowSelectPanelOption: "玩家选择一项，执行对应回答下的步骤。",
       CheckSwitchOption: "从上到下判断，执行第一条满足条件的分支。",
       CheckOption: "根据条件是否满足，执行其中一条。",
+      SkillCompareOption: "根据技能对抗的结果，执行成功或失败的步骤。",
       CustomRandomOption: "按权重抽取一条。",
       DiceCheckOption: n.raw.IgnoreGreatResult
         ? "按检定结果执行。这里不区分大成功和大失败。"
@@ -621,7 +622,7 @@ function mountEventCard(host, options) {
     const { addCheck, addGroup, addEffect, ordered, random } = n.native;
     const checks = n.checks.length || addCheck
       ? '<div class="gates"><div class="gatehead"><b>' +
-        (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件") +
+        (addCheck?.title || (addCheck?.only ? "不免疫的伤害" : n.kind === "root" && addEffect ? "触发条件" : "判断条件")) +
         "</b>" +
         (addCheck ? tool("buffCheck:" + n.id, addCheck.single && n.checks.length ? "更换条件" : "＋ 添加条件", "subtle") : "") +
         "</div>" +
@@ -631,7 +632,7 @@ function mountEventCard(host, options) {
     const b = n.branches.find(m => m.path === pick[n.path]) || n.branches[0];
     const fork = n.branches.length
       ? ordered || (n.branches.length === 1 && !addGroup)
-        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">按以下顺序分别执行</div>' : "") +
+        ? '<div class="brbox">' + (ordered ? '<div class="brhelp">' + (n.native.orderHint || "按以下顺序分别执行") + '</div>' : "") +
           n.branches.map(m => '<div class="walk">' + nativeNode(m) + "</div>").join("") + "</div>"
         : '<div class="brbox"><div class="brhelp">' +
         ic("choice") +
@@ -819,6 +820,8 @@ function mountEventCard(host, options) {
     const head =
       target(root, event.title) +
       (tag ? tool("settings", "互动设置", "subtle") : "") +
+      (event.relation ? tool("relation:new", "＋ 添加关系分支", "subtle") +
+        (event.list ? tool("relation:edit", "分支设置", "subtle") + tool("relation:delete", "删除分支", "danger") : "") : "") +
       (event.path ? tool("context:" + root.id, "更多", "ellipsis") : "");
     flow.innerHTML =
       '<div class="roomflow">' +
@@ -828,6 +831,7 @@ function mountEventCard(host, options) {
             ? "" : '<div class="evname">' + head + "</div>") +
           (tag && root.detail ? "<p>" + esc(root.detail) + "</p>" : "") +
           (tag && root.raw.IsCloseEnter ? "<small>由剧情调用，玩家不能直接点击。</small>" : "") +
+          (event.group === "inspect" ? "<small>玩家查看这里时执行。删空后不再显示查看入口。</small>" : "") +
           (trigger ? '<slot name="trigger"></slot>' : "") +
           iconSlot(root) +
           (event.steps === "Dialogs"
@@ -972,6 +976,8 @@ function mountEventCard(host, options) {
         return dialog.close();
       case "accept":
         return fields.accept();
+      case "relation":
+        return options.relationForm(event, arg, { $, fields, bank, commitEdit });
       case "make":
         return fields.entryForm(arg);
       case "sel":
@@ -1005,11 +1011,12 @@ function mountEventCard(host, options) {
           const dest = n.path + (slot.key && slot.owner === n.raw ? "." + slot.key : "");
           const list = slot.key ? slot.owner[slot.key] : slot.owner;
           const path = slot.single ? dest : dest + "[" + (list?.length || 0) + "]";
-          commitEdit(() => (options.insert || buffInsert)(slot, value), path);
+          const insert = n.battle ? battleInsert : options.insert || buffInsert;
+          commitEdit(() => insert(slot, value), path);
         };
         if (cmd === "buffGroup") return append(slot.type ? fields.fresh(slot.type, [], true) : slot.label ? {} : []);
         return fields.chooseBuff(cmd === "buffCheck" ? 0 : 1, append, slot.only,
-          n.kind === "root", event.node.raw?.EBuffTrigger);
+          n.kind === "root", event.node.raw?.EBuffTrigger, n.battle);
       }
       case "jump": {
         const t = sel.raw[arg];

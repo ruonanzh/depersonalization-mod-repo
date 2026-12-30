@@ -3,6 +3,7 @@
 import {
   compareSceneDepth,
   independentGuide,
+  findSceneTransform,
   sceneRef,
   backupLight,
   positionInRoot,
@@ -23,8 +24,8 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
-import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.mjs";
-import { projectSheets } from "../.pi/lib/project-fields.mjs";
+import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.ts";
+import { projectSheets } from "../.pi/lib/project-fields.ts";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 import { exploreNames, sheetCandidates, storyCandidates } from "../.pi/lib/sheet-candidates.mjs";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
@@ -65,11 +66,14 @@ const studioTypes = {
 };
 const combatEditors = ["trait", "explore_skill", "magic", "battle_skill", "monster_battle_skill", "relation_skill"];
 const battleEditors = ["battle_skill", "monster_battle_skill", "magic"];
-const filterEditors = ["career", "trait"];
+const withBattleEvents = [...battleEditors, "item", "buff"];
+const growthEditors = ["trait", "explore_skill"];
+const filterEditors = ["career", ...growthEditors];
 for (const id of filterEditors)
-  studioTypes[id] = id === "trait"
+  studioTypes[id] = growthEditors.includes(id)
     ? { person: { page: "Charator", label: "人物" } }
     : { trait: { page: "Trait", label: "特质" } };
+studioTypes.explore_skill = { ...studioTypes.explore_skill, sound: studioTypes.buff.sound, roleFx: studioTypes.buff.roleFx };
 for (const id of battleEditors)
   studioTypes[id] = { ...studioTypes.buff, ...studioTypes.room, trait: { page: "Trait", label: "特质" },
     portrait: { page: "Registry", resource: 1001, label: "头像" } };
@@ -77,14 +81,18 @@ const eventEditors = ["room", "buff", "module", "role_model", "item", "career", 
 // Include only the native parameters and enums used by this editor.
 function eventCatalogFor(id, read) {
   const catalog = JSON.parse(read("event-catalog.json"));
-  if (!filterEditors.includes(id) && !battleEditors.includes(id) && id !== "item") return catalog;
+  if (!filterEditors.includes(id) && !withBattleEvents.includes(id)) return catalog;
   const buff = JSON.parse(read("buff-catalog.json"));
   const output = id === "career" ? { types: [], structs: {}, enums: {} } : catalog;
   output.enums.ERoleTag = Object.entries(profileBook("buff").enums.buffRoleTag).map(([i, name]) => [+i, name]);
-  if (id === "item" || battleEditors.includes(id)) {
-    const prefix = id === "item" ? "item" : "battle";
-    const parts = ["checks", "effects"].map(name => JSON.parse(read(prefix + "-" + name + ".json")));
-    output.nativeTypes = parts.flatMap(part => part.types);
+  if (withBattleEvents.includes(id)) {
+    const parts = [];
+    for (const prefix of id === "item" ? ["item", "battle"] : ["battle"]) {
+      const pair = ["checks", "effects"].map(name => JSON.parse(read(prefix + "-" + name + ".json")));
+      const nested = prefix === "battle" && !battleEditors.includes(id);
+      output[nested ? "battleTypes" : "nativeTypes"] = pair.flatMap(part => part.types);
+      parts.push(...pair);
+    }
     const fields = Object.assign({}, ...parts.map(part => part.structs));
     const pending = new Set(["BattleSkillEvent.BattleRoleFilter", ...Object.keys(fields)]);
     for (const name of pending) {
@@ -97,6 +105,12 @@ function eventCatalogFor(id, read) {
     }
     Object.assign(output.enums, ...parts.map(part => part.enums));
     return output;
+  }
+  if (growthEditors.includes(id)) {
+    output.structs["MOD.ImmunBuffData"] = buff.structs["MOD.ImmunBuffData"];
+    for (const key of ["ESanState", "MOD.ETraitType", "ERoleType", "EItemAttr", "MOD.EBuffType", "MOD.EBuffEffectType"])
+      output.enums[key] = buff.enums[key];
+    output.enums.EBuffTriggerType = Object.entries(profileBook("buff").enums.trigger).map(([i,n]) => [+i,n]);
   }
   for (const [name, fields] of Object.entries(buff.structs)) {
     if (name !== "MOD.Buff_FilterCheck" && !/^BattleSkillEvent\.Battle(RoleFallback|Role|Item|Trait)Filter/.test(name))
@@ -156,28 +170,27 @@ for (const [id, snapshot] of [
   const parts = [
     "es3.ts",
     "character-battle-fields.ts",
-    ...(eventEditors.includes(id) && id !== "buff" ? ["story-event-text.ts"] : []),
+    ...(eventEditors.includes(id) ? ["story-event-text.ts", "buff-event-text.ts"] : []),
     ...(id === "module" ? ["task-uses.ts"] : []),
-    "sheet-document.mjs",
-    ...(id === "buff" || battleEditors.includes(id) ? ["buff-event-text.ts"] : []),
-    "sheet-fields.mjs",
+    "sheet-document.ts",
+    "sheet-fields.ts",
     ...(profile
       ? [
-          ...(id === "partner" ? ["character-fields.mjs"] : []),
+          ...(id === "partner" ? ["character-fields.ts"] : []),
           "check-select.ts",
-          "combat-effects.mjs",
-          "combat-fields.mjs",
-          "profile-sheets.mjs",
+          "combat-effects.ts",
+          "combat-fields.ts",
+          "profile-sheets.ts",
           ...(project
             ? [
-                "extra-fields.mjs",
-                "project-fields.mjs",
+                "extra-fields.ts",
+                "project-fields.ts",
                 "room-text-fields.ts",
-                "project-sheets.mjs",
+                "project-sheets.ts",
               ]
             : []),
         ]
-      : [id + "-document.mjs", id + "-fields.mjs"]),
+      : [id + "-document.ts", id + "-fields.ts"]),
     ...(eventEditors.includes(id) ? ["role-actions.mjs"] : []),
     ...(id === "room" ? ["role-model.ts"] : []),
     "sheet-image.ts",
@@ -186,7 +199,6 @@ for (const [id, snapshot] of [
     const src = lib(name);
     return (name.endsWith(".ts") ? stripTypeScriptTypes(src) : src)
       .replace(/^import \{[^}]+\} from "\.\/[^"]+";$/gm, "")
-      .replace(/^export \{\s*projectSheets\s*\};$/gm, "")
       .replace(/^export /gm, "")
       .replace(/[ \t]+$/gm, "");
   });
@@ -195,6 +207,7 @@ for (const [id, snapshot] of [
       ...[
         compareSceneDepth,
         independentGuide,
+        findSceneTransform,
         sceneRef,
         backupLight,
         positionInRoot,
@@ -269,6 +282,8 @@ for (const [id, snapshot] of [
                   ? "const sheetPanel=createBuffPanel(createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:buffInlineFields})));"
                 : battleEditors.includes(id)
                   ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:battleEventField,hidden:battleFieldHidden}));"
+                : growthEditors.includes(id)
+                  ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:growthEventField}));"
                 : filterEditors.includes(id)
                   ? "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions({custom:effectFilterControl}));"
                 : "const sheetPanel=createSheetPanel(sheetBook,sheetSnapshot,profileOptions());",
@@ -329,7 +344,7 @@ for (const [id, snapshot] of [
         ? "\n" + readFileSync(new URL("../shared/myth-projection.js", dir), "utf8")
         : "";
     let eventPart = "";
-    if (file === "host.css" && ["module", "room", "item"].includes(id))
+    if (file === "host.css" && ["module", "room", "item", ...growthEditors].includes(id))
       eventPart = "\n" + readFileSync(new URL("../shared/story.css", dir), "utf8");
     if (file === "host.css" && id === "module")
       eventPart += "\n" + readFileSync(new URL("../shared/module-tasks.css", dir), "utf8");
@@ -338,10 +353,12 @@ for (const [id, snapshot] of [
       eventPart = [
         "",
         "const eventCatalog = " + JSON.stringify(eventCatalogFor(id, sharedSource)) + ";",
-        ...(filterEditors.includes(id) ? [sharedSource("buff-params.js"), sharedSource("effect-filters.js")] : []),
-        ...(id === "item" || id === "buff" || battleEditors.includes(id) ? [sharedSource("native-events.js")] : []),
-        ...(battleEditors.includes(id) ? [
-          "const battleTypes = new Map(eventCatalog.nativeTypes.map(t=>[t.id,t]));",
+        ...(growthEditors.includes(id)
+          ? [sharedSource("growth-types.js"), sharedSource("native-events.js"), sharedSource("buff-params.js"), sharedSource("buff-shows.js")]
+          : id === "career" ? [sharedSource("buff-params.js"), sharedSource("effect-filters.js")] : []),
+        ...(withBattleEvents.includes(id) ? [
+          sharedSource("native-events.js"),
+          "const battleTypes = new Map((eventCatalog.battleTypes || eventCatalog.nativeTypes).map(t=>[t.id,t]));",
           sharedSource("battle-check-params.js"),
           sharedSource("battle-params.js"),
           sharedSource("buff-params.js"),
@@ -351,8 +368,6 @@ for (const [id, snapshot] of [
           ? [
               "const itemTypes = new Map(eventCatalog.nativeTypes.map(t=>[t.id,t]));",
               sharedSource("item-params.js"),
-              sharedSource("buff-params.js"),
-              sharedSource("buff-shows.js"),
             ]
           : []),
         ...(id === "buff"
@@ -362,15 +377,15 @@ for (const [id, snapshot] of [
               "Object.assign(eventCatalog.structs, buffCatalog.structs);",
               "Object.assign(eventCatalog.enums, buffCatalog.enums);",
               'for (const [key,src] of [["MOD.BaseBuffOption+EBuffOptionTargetType","buffActionTargetType"],["EBuffTriggerType","trigger"],["ERoleTag","buffRoleTag"]]) eventCatalog.enums[key]=Object.entries(sheetBook.enums[src]).map(([i,n])=>[+i,n]);',
-              sharedSource("buff-params.js"),
-              sharedSource("buff-shows.js"),
             ]
           : []),
         "const eventStyle = " + JSON.stringify(sharedSource("events.css")) + ";",
         sharedSource("event-model.js"),
         sharedSource("event-fields.js"),
         sharedSource("events.js"),
-        ...(battleEditors.includes(id) ? [sharedSource("battle-events.js")] :
+        ...(withBattleEvents.includes(id) ? [sharedSource("battle-events.js")] : []),
+        ...(battleEditors.includes(id) ? ["mountBattlePanel();"] :
+          growthEditors.includes(id) ? [sharedSource("growth-events.js")] :
           combatEditors.includes(id) ? [sharedSource("combat-story.js")] : []),
         ...(id === "item" ? [sharedSource("item-events.js")] : []),
         ...(id === "room" ? [sharedSource("room-story.js")] : []),

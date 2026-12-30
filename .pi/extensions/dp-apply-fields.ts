@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
@@ -143,6 +143,8 @@ export default function (pi: ExtensionAPI) {
         get_candidates: {
           mode: "read",
           async run({ modRoot, filePath }: { modRoot: string; filePath: string }) {
+            // EditorHost resolves the mod root, but the open file can still use a Windows short path.
+            if (filePath && relative(modRoot, filePath).startsWith("..")) filePath = await realpath(filePath);
             const file = filePath && relative(modRoot, filePath).replaceAll("\\", "/");
             const moduleDir = file?.match(/^(.*\/GameModules\/[^/]+\/)ModuleForm[._]txt$/i)?.[1];
             const uses: (ReturnType<typeof taskUses>[number] & { file: string })[] = [];

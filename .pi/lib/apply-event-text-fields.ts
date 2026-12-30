@@ -6,6 +6,7 @@ import { es3Document } from "./es3-document";
 import { eventTextWorkbook, localizedPageWorkbooks } from "./localized-page-workbooks";
 import { buffEventTextSlots } from "./buff-event-text";
 import { hiddenStoryFields, storyEventRoots, storyTextReader } from "./story-event-text";
+import { roomTextTypes } from "./room-text-fields";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
 import { generatedDialogues, rewriteGeneratedDialogue, type GeneratedDialogue, type TextParserConfigData } from "./native-text-parser";
@@ -20,8 +21,6 @@ const modules = /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]+)\.txt)$/
 const game = /^Game\/([^/]+)\/([^/]+)\.txt$/u;
 const locationPattern = /^[A-Za-z_][A-Za-z_0-9]*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|-?\d+)|\[\d+\])*$/u;
 const generatedPattern = /\.List\[\d+\]\.Text$/u;
-const roomTypes = new Set(["TextRoomConfig", "ExploreRoomConfig", "BattleRoomConfig", "MapRoomConfig", "TransferMapConfig"]);
-const terrainTypes = new Set(["MOD_Data_BaseUnit", "MOD_Data_Node", "MOD_Data_Npc", "MOD_Data_Door"]);
 const gameRoots = {
   Item: { type: "MOD.ItemData", paths: storyEventRoots.item },
   Magic: { type: "MOD.MagicData", paths: storyEventRoots.magic },
@@ -84,7 +83,7 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
   const roots: string[] = [];
   const hidden: string[] = [];
   if (source.kind === "room") {
-    if (!roomTypes.has(roomType ?? "")) return fields;
+    if (!roomTextTypes.has(roomType ?? "")) return fields;
     roots.push(".Design.value");
   } else if (source.kind === "module") {
     const module = object(object(data.Module)?.value);
@@ -113,10 +112,6 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
   visitRecords(data, "", (row, path) => {
     if (!roots.some(root => within(path, root)) || hidden.some(parent => within(path, parent))) return;
     const className = type(row);
-    if (source.kind === "room" && terrainTypes.has(className ?? "")) {
-      slots(row, path, "EventData.Scenario.Data.ScenarioTitle");
-      slots(row, path, "EventData.Scenario.Data.ScenarioDescriptions[].Value");
-    }
     for (const key of hiddenStoryFields(row, path) ?? []) hidden.push(`${path}.${key}`);
     // The native wrapper runs TextParser, while Options only regenerate it in the editor.
     if (className === "GamePlayEvent.OptionsToCommandLine") {

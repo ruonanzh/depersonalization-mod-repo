@@ -330,10 +330,9 @@ for (const [id, snapshot] of [
           readFileSync(
             new URL("../shared/scene." + file.split(".").at(-1), dir),
             "utf8",
-          ) + "\n" + readFileSync(
-            new URL("../shared/scene-library." + file.split(".").at(-1), dir),
-            "utf8",
-          )
+          ) + "\n" + ["scene-library", "mesh-map", "visual-room", "special-room"]
+            .map(name => readFileSync(new URL("../shared/" + name + "." + file.split(".").at(-1), dir), "utf8"))
+            .join("\n")
         : "";
     const studioPart = id === "role_model" && ["panel.js", "host.css"].includes(file)
       ? "\n" + readFileSync(new URL("../shared/role-studio." + file.split(".").at(-1), dir), "utf8")

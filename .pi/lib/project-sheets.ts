@@ -13,6 +13,8 @@ export const roomTitles = {
   ExploreRoomConfig: "探索房",
   BattleRoomConfig: "战斗房",
   TextRoomConfig: "文字房",
+  MeshRoomConfig: "规则地图房",
+  VisualRoomConfig: "视角房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
 };

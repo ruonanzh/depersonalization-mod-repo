@@ -299,6 +299,8 @@ const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 function hiddenStoryFields(row          , path        ) {
+  if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
+    return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
     return ["PriceSucOpt", "PriceFailOpt"];
   if (row.ConfigResultFuncs != null && (/^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path)
@@ -341,6 +343,12 @@ function storyTextReader(add                                        , room = fal
     if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
       slots(row, path, "TriggerLoc");
     const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    if (className && /^MOD_Data_(BaseUnit|Node|Npc|Door)$/.test(className)) {
+      slots(row, path, "EventData.Scenario.Data.ScenarioTitle");
+      slots(row, path, "EventData.Scenario.Data.ScenarioDescriptions[].Value");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonName");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonDes");
+    }
     switch (className) {
       case "ShowTipOption":
         slots(row, path, "Loc");
@@ -433,7 +441,7 @@ function roomEventReader() {
   });
   return {
     story(row          , path        ) {
-      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+      if (row.__type && path.startsWith(".Design.value.") && !path.includes(".NodeList[")) reader.story(row, path);
     },
     remaining(fields                                           ) {
       for (const field of fields.values()) extra.delete(field.location);
@@ -4968,7 +4976,7 @@ const projectSheets = {
     paths: ["TestConfig.txt"],
   },
   room: {
-    title: "文字房、区域地图或传送地图",
+    title: "房间、地图与场景模板",
     root: "Room",
     type: "BaseRoomConfig",
     paths: ["GameModules/*/Room/*.txt"],
@@ -5592,10 +5600,26 @@ function projectFields(
 
 
 
-const textRoom = "TextRoomConfig";
-const explorationRoom = "ExploreRoomConfig";
 const areaMapRoom = "MapRoomConfig";
+const roomTextTypes = new Set([
+  "TextRoomConfig", "ExploreRoomConfig", "BattleRoomConfig", "VisualRoomConfig",
+  "MeshRoomConfig", areaMapRoom, "TransferMapConfig",
+]);
 const npcOverride = "Localization_OverrideName";
+
+// Visual rooms serialize a bound event twice. Use the edited component's
+// data so ES3 tokens on untouched steps survive in both copies.
+function syncVisualRoomEvents(root     , node     ) {
+  if (!node?._ES3Ref || !node.EventData) return;
+  const components = object(object(root.Design)?.value)?.components;
+  if (!Array.isArray(components)) return;
+  for (const bind of components) {
+    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
+    for (const copy of bind.NodeList)
+      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
+  }
+}
+
 function collectRoomText(
   data     ,
   module        ,
@@ -5609,13 +5633,7 @@ function collectRoomText(
 ) {
   const config = object(object(data.Room)?.value);
   const roomType = gameTypeName(config?.__type);
-  if (
-    roomType !== textRoom &&
-    roomType !== explorationRoom &&
-    roomType !== "BattleRoomConfig" &&
-    roomType !== areaMapRoom &&
-    roomType !== "TransferMapConfig"
-  )
+  if (!roomTextTypes.has(roomType ?? ""))
     throw new Error(
       "TEXT_ROOM_REQUIRED: This file must define a text, exploration, or area-map room.",
     );
@@ -5683,6 +5701,7 @@ function collectRoomText(
   visitRecords(data, "", (row, path) => {
     if (
       !path.startsWith(".Design.value.") ||
+      (roomType === "VisualRoomConfig" && path.includes(".NodeList[")) ||
       path.includes(".OptLines[") ||
       path.includes(".List[") ||
       editorOnly.some(
@@ -5887,6 +5906,8 @@ const roomTitles = {
   ExploreRoomConfig: "探索房",
   BattleRoomConfig: "战斗房",
   TextRoomConfig: "文字房",
+  MeshRoomConfig: "规则地图房",
+  VisualRoomConfig: "视角房",
   MapRoomConfig: "区域地图",
   TransferMapConfig: "传送地图",
 };
@@ -6311,6 +6332,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -6369,6 +6391,19 @@ function inheritedSceneBranches(data     ) {
     if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
   for (const b of rows) ids.delete(b?.BranchId);
   return ids;
+}
+// DoorKeys lists the exits, but only the design components pair them with destinations.
+function meshRoomMap(room     , root      ) {
+  const links                                           = [];
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components)
+      if (c?.__type?.split(",")[0] === "MOD_Data_Door")
+        links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
+  }
+  return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
 }
 class ModIndex {
   rows          = [];
@@ -6473,6 +6508,9 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+          ? { mesh: meshRoomMap(room, data.Design?.value) }
+          : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
           ? { doors: room.DoorKeys }
           : {}),

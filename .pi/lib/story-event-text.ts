@@ -14,6 +14,8 @@ export const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 export function hiddenStoryFields(row: EventRow, path: string) {
+  if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
+    return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
     return ["PriceSucOpt", "PriceFailOpt"];
   if (row.ConfigResultFuncs != null && (/^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path)
@@ -56,6 +58,12 @@ export function storyTextReader(add: (path: string, value: unknown) => void, roo
     if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
       slots(row, path, "TriggerLoc");
     const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    if (className && /^MOD_Data_(BaseUnit|Node|Npc|Door)$/.test(className)) {
+      slots(row, path, "EventData.Scenario.Data.ScenarioTitle");
+      slots(row, path, "EventData.Scenario.Data.ScenarioDescriptions[].Value");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonName");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonDes");
+    }
     switch (className) {
       case "ShowTipOption":
         slots(row, path, "Loc");
@@ -148,7 +156,7 @@ export function roomEventReader() {
   });
   return {
     story(row: EventRow, path: string) {
-      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+      if (row.__type && path.startsWith(".Design.value.") && !path.includes(".NodeList[")) reader.story(row, path);
     },
     remaining(fields: ReadonlyMap<string, { location: string }>) {
       for (const field of fields.values()) extra.delete(field.location);

@@ -232,6 +232,26 @@ for (const [id, root, path, value] of fixtures)
       assert.throws(() => model.encode());
     }
   });
+for (const type of ["MeshRoomConfig", "VisualRoomConfig"])
+  test(type + " opens in the room editor and edits only the selected native data", () => {
+    const source = JSON.stringify({
+      Room: wrap("BaseRoomConfig", { __type: type + ",Project.Scripts.Runtime", RoomKey: "Park", ModuleKey: "Test",
+        Position: { x: 3, y: 4 }, CameraSize: 2.74 }),
+      Design: { value: { children: [{ components: [{ __type: "MOD_Data_Node,Assembly-CSharp",
+        _ES3Ref: "9200239640033445655", EventData: { Triggers: [{ Type: 3, ConfigFuncs: [] }] } }] }] } },
+    });
+    const editor = projectDefinition("room");
+    const model = editor.open(source);
+    assert.equal(model.encode(), source);
+    const after = JSON.parse(source);
+    if (type === "MeshRoomConfig")
+      after.Room.value.Position.x = model.scene.Room.value.Position.x = -6;
+    else
+      after.Room.value.CameraSize = model.scene.Room.value.CameraSize = 3;
+    const encoded = model.encode();
+    assert.deepEqual(JSON.parse(encoded), after);
+    assert.equal(editor.open(encoded, true).encode(), encoded);
+  });
 test("wrong types never get a map form", () => {
   assert.throws(() =>
     projectDefinition("room").open(

@@ -160,59 +160,12 @@ function sceneTransform(localPosition) {
     localScale: { x: 1, y: 1, z: 1 },
   };
 }
-function sceneInspector(
-  panel,
-  {
-    mode,
-    asset,
-    inspect,
-    labelOf,
-    redraw,
-    selected: l,
-    nodeType,
-    usesOf,
-    jump,
-    focusPath,
-    back,
-    relations,
-    navigate,
-    objects,
-    scene,
-    trial,
-    branch,
-    edit,
-    operation,
-    center,
-  },
-) {
-  panel.replaceChildren();
-  panel.scenePicture = null;
-  panel.useAsset = null;
-  panel.pivot = null;
-
-  const data = model.scene,
-    room = data.Room?.value,
-    template = data.SceneTemplate?.value,
-    object = l?.object;
-  let container = panel;
-  function section(name, open = true, parent = panel, hint) {
-    container = element("details", "", parent);
-    container.open = open;
-    const summary = element("summary", name, container);
-    if (hint) element("span", hint, summary).className = "scene-hint";
-    return container;
-  }
-  function element(tag, text, parent = container) {
+function scenePropertyControls(container, edit, l) {
+  function element(tag, text, parent = container()) {
     const e = document.createElement(tag);
     e.textContent = text ?? "";
     parent.append(e);
     return e;
-  }
-  function note(text) {
-    element("small", text);
-  }
-  function title(text) {
-    element("h3", text);
   }
   function button(text, fn, read = false) {
     const b = element("button", text);
@@ -346,7 +299,7 @@ function sceneInspector(
   function link(text, path, kind, key) {
     if (path) button(text + " ↗", () => go(kind, key, path), true);
   }
-  function choices(name, table, kind, value, set) {
+  function choices(name, table, kind, value, set, hint) {
     const numeric = table === "Charator" || table === "Item";
     const field = {
       name,
@@ -367,8 +320,8 @@ function sceneInspector(
         : kind === "music" && name !== "背景音乐"
           ? "满足下方条件时，房间会切换到这段音乐。"
           : name.startsWith("获得物品") ? sceneFieldHelp.获得物品 : sceneFieldHelp[name];
-    describe(select, help);
-    if (help)
+    describe(select, hint || help);
+    if (hint || help)
       box.setAttribute(
         "aria-describedby",
         select.getAttribute("aria-describedby"),
@@ -473,18 +426,18 @@ function sceneInspector(
     }
     return select;
   }
-  function enumeration(name, obj, key, names) {
+  function enumeration(name, obj, key, names, hint) {
     if (!Number.isInteger(obj?.[key])) return;
     const label = element("label", name),
       box = element("select", "", label);
-    for (const [i, text] of names.entries()) box.add(new Option(text, i));
+    for (const [i, text] of names.entries()) if (text) box.add(new Option(text, i));
     describe(
       box,
       key === "State"
         ? "选择怎样检查这条记录，例如是否存在，或数值是否达到要求。"
         : key === "Type"
           ? "选择玩家需要持有这些物品，还是需要缺少这些物品。"
-          : sceneFieldHelp[name],
+          : hint || sceneFieldHelp[name],
     );
     if (!names[obj[key]]) box.add(new Option("保留原设置", obj[key]));
     box.disabled = !writable;
@@ -495,13 +448,6 @@ function sceneInspector(
         undefined,
         key === "State" ? "panel" : "data",
       );
-  }
-  function roomConditions(row, path, name) {
-    const host = element("div");
-    host.className = "room-conditions";
-    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
-    if (target) container.open = true;
-    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function audioFields(audio, number) {
     if (audio?.AudioReference)
@@ -515,6 +461,66 @@ function sceneInspector(
     field(number ? "音乐音量 " + number : "音乐音量", audio, "Volume", {
       min: 0, max: 1, help: sceneFieldHelp.音乐音量,
     });
+  }
+  return { element, button, describe, input, field, color, link, choices, enumeration, audioFields };
+}
+
+function sceneInspector(
+  panel,
+  {
+    mode,
+    asset,
+    inspect,
+    labelOf,
+    redraw,
+    selected: l,
+    nodeType,
+    usesOf,
+    jump,
+    focusPath,
+    back,
+    relations,
+    navigate,
+    objects,
+    scene,
+    trial,
+    branch,
+    edit,
+    operation,
+    center,
+  },
+) {
+  panel.replaceChildren();
+  panel.scenePicture = null;
+  panel.useAsset = null;
+  panel.pivot = null;
+
+  const data = model.scene,
+    room = data.Room?.value,
+    template = data.SceneTemplate?.value,
+    object = l?.object;
+  let container = panel;
+  function section(name, open = true, parent = panel, hint) {
+    container = element("details", "", parent);
+    container.open = open;
+    const summary = element("summary", name, container);
+    if (hint) element("span", hint, summary).className = "scene-hint";
+    return container;
+  }
+  const { element, button, describe, input, field, color, link, choices, enumeration, audioFields } =
+    scenePropertyControls(() => container, edit, l);
+  function note(text) {
+    element("small", text);
+  }
+  function title(text) {
+    element("h3", text);
+  }
+  function roomConditions(row, path, name) {
+    const host = element("div");
+    host.className = "room-conditions";
+    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
+    if (target) container.open = true;
+    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function templateControls() {
     if (!scene.scene) return;

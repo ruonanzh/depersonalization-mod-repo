@@ -41,7 +41,7 @@ export const projectSheets = {
     paths: ["TestConfig.txt"],
   },
   room: {
-    title: "文字房、区域地图或传送地图",
+    title: "房间、地图与场景模板",
     root: "Room",
     type: "BaseRoomConfig",
     paths: ["GameModules/*/Room/*.txt"],

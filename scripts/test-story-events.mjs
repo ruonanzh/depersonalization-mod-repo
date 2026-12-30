@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { scanMod, configRoot } from "../.pi/lib/mod-index.ts";
 
 const read = (name) => readFileSync(new URL("../editors/shared/" + name, import.meta.url), "utf8");
@@ -79,16 +79,18 @@ test("An editor jump survives different path separators, stays in the module and
   const ext = await jiti.import(join(root, ".pi/extensions/dp-apply-fields.ts"));
   let actions;
   ext.default({ registerCommand(name, opts) { actions = opts.editorActions; } });
-  const modRoot = mkdtempSync(join(tmpdir(), "dp-event-target-"));
+  const openedRoot = mkdtempSync(join(tmpdir(), "dp-event-target-"));
+  const modRoot = realpathSync.native(openedRoot);
   t.after(async () => (await import("node:fs/promises")).rm(modRoot, {recursive: true, force: true}));
   for (const folder of ["A", "B"]) {
     const path = join(modRoot, configRoot, "GameModules", folder, "Room");
     mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "..", "ModuleForm.txt"), JSON.stringify({Module:{value:{ModuleKey:folder}}}));
     writeFileSync(join(path, "Museum.txt"), JSON.stringify(room));
   }
   const file = configRoot + "GameModules/A/ModuleForm.txt";
   const focus = { chain: task.ChainKey, node: task.NodeKey };
-  const load = (path) => actions.get_candidates.run({modRoot, filePath: join(modRoot, path).replaceAll("\\", "/")});
+  const load = (path) => actions.get_candidates.run({modRoot, filePath: join(openedRoot, path).replaceAll("\\", "/")});
   await actions.event_target.run({ modRoot, params: { file, focus } });
   assert.equal((await load(file.replace("/A/", "/B/"))).focus, undefined);
   const result = await load(file);
@@ -96,4 +98,7 @@ test("An editor jump survives different path separators, stays in the module and
   assert.equal(result.uses.length, 2);
   assert.ok(result.uses.every(x => x.file.includes("/A/Room/")));
   assert.equal((await load(file)).focus, undefined);
+  const hit = result.uses[1];
+  await actions.event_target.run({modRoot, params:{file:hit.file, focus:{path:hit.path}}});
+  assert.equal((await load(hit.file)).focus.path,hit.path);
 });

@@ -1,3 +1,9 @@
+function rememberRoomEdit(stack, entry) {
+  stack.push(entry);
+  while (stack.length > 1 &&
+    (stack.length > 32 || stack.reduce((s, t) => s + t.raw.length, 0) > 24000000))
+    stack.shift();
+}
 const scenePictures = new Map();
 sheetPanel.clearPictures = () => scenePictures.clear();
 sheetPanel.pendingPictures = () =>
@@ -12,11 +18,18 @@ sheetPanel.pendingPictures = () =>
     ["ExploreRoomConfig", "BattleRoomConfig"].includes(
       gameTypeName(doc.Data.value?.__type),
     );
+  const special = () => ["VisualRoomConfig", "MeshRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
   let dispose, view;
-  sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : roomStoryForm(form));
+  sheetPanel.form = () => special() ? '<div class="special-room"></div>'
+    : explore() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
     view = dispose?.() ?? view;
+    if (special()) {
+      dispose = mountSpecialRoom($(".special-room"), view);
+      return;
+    }
     if (!explore()) {
+      dispose = undefined;
       mount();
       return mountRoomStory();
     }
@@ -140,6 +153,34 @@ function sceneTaskTarget(root, path) {
     node = node.children?.[index];
     if (!node) return;
     trail += "/" + index;
+  }
+}
+
+async function fetchScenePictures(source, images, alive) {
+  for (const l of source)
+    if (scenePictures.has(l.image))
+      images.set(l.image, scenePictures.get(l.image));
+  const keys = [
+    ...new Set(source.map((l) => l.image).filter((k) => k && !images.has(k))),
+  ];
+  for (let i = 0; i < keys.length; i += 8) {
+    const batch = keys.slice(i, i + 8);
+    const cached = batch.filter((k) => !k.includes("/"));
+    const files = cached.length
+      ? await query("scene_images", cached).catch(() => ({}))
+      : {};
+    if (!alive()) return;
+    await Promise.allSettled(batch.map(async key => {
+      const data = key.includes("/")
+        ? (await request("readFile", { path: key })).data
+        : files[key];
+      if (!data) return;
+      const img = new Image();
+      img.src = "data:image/png;base64," + data;
+      await img.decode();
+      if (alive()) images.set(key, img);
+    }));
+    if (!alive()) return;
   }
 }
 
@@ -429,12 +470,7 @@ function mountScene(el, room, view) {
       raw = text;
       if (next) parse();
       dirty();
-      undo.push({raw: previous, update, trail: selected?.object?.trail, branch: select.value});
-      while (
-        undo.length > 1 &&
-        (undo.length > 32 || undo.reduce((s, t) => s + t.raw.length, 0) > 24000000)
-      )
-        undo.shift();
+      rememberRoomEdit(undo, {raw: previous, update, trail: selected?.object?.trail, branch: select.value});
       redo.length = 0;
       history();
       if (before) return geometry(before, update === "flip");
@@ -1638,14 +1674,6 @@ function mountScene(el, room, view) {
     ctx.restore();
     return best;
   }
-  async function decode(key, data, v) {
-    if (!data) return;
-    const img = new Image();
-    img.src = "data:image/png;base64," + data;
-    await img.decode();
-    if (!alive(v)) return;
-    images.set(key, img);
-  }
   function paint(l) {
     const img = images.get(l.image);
     if (!img) return;
@@ -1675,34 +1703,6 @@ function mountScene(el, room, view) {
       for (let j = 0; j < 3; j++) pixels.data[i + j] *= l.tint[j];
     g.putImageData(pixels, 0, 0);
     l.bitmap = c;
-  }
-  async function fetchImages(source, v) {
-    for (const l of source)
-      if (scenePictures.has(l.image))
-        images.set(l.image, scenePictures.get(l.image));
-    const keys = [
-      ...new Set(source.map((l) => l.image).filter((k) => k && !images.has(k))),
-    ];
-    for (let i = 0; i < keys.length; i += 8) {
-      const batch = keys.slice(i, i + 8);
-      const cached = batch.filter((k) => !k.includes("/"));
-      const files = cached.length
-        ? await query("scene_images", cached).catch(() => ({}))
-        : {};
-      if (!alive(v)) return;
-      await Promise.allSettled(
-        batch.map(async (k) =>
-          decode(
-            k,
-            k.includes("/")
-              ? (await request("readFile", { path: k })).data
-              : files[k],
-            v,
-          ),
-        ),
-      );
-      if (!alive(v)) return;
-    }
   }
   async function loadBranch(keep = false, update) {
     const asset = update === "asset" || update === "pose";
@@ -1736,7 +1736,7 @@ function mountScene(el, room, view) {
       });
       if (!alive(v)) return;
       const pictures = [...result.layers, ...(result.lightImages ?? []), ...(result.masks ?? [])];
-      if (keep) await fetchImages(pictures, v);
+      if (keep) await fetchScenePictures(pictures, images, () => alive(v));
       if (!alive(v)) return;
       if (keep && selected) pendingSelection = selection();
       const previous = selected;
@@ -1849,7 +1849,7 @@ function mountScene(el, room, view) {
         (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");
       q(".message").textContent = message + note + " · 正在载入图片…";
       if (!keep) {
-        await fetchImages(pictures, v);
+        await fetchScenePictures(pictures, images, () => alive(v));
         if (!alive(v)) return;
         for (const l of layers) if (images.has(l.image)) paint(l);
       }

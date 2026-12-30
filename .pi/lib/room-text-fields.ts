@@ -23,10 +23,26 @@ type RoomTextField = {
   newOverrideOn?: Row;
   generated?: GeneratedDialogue & { option: Row };
 };
-const textRoom = "TextRoomConfig";
-const explorationRoom = "ExploreRoomConfig";
 const areaMapRoom = "MapRoomConfig";
+export const roomTextTypes = new Set([
+  "TextRoomConfig", "ExploreRoomConfig", "BattleRoomConfig", "VisualRoomConfig",
+  "MeshRoomConfig", areaMapRoom, "TransferMapConfig",
+]);
 export const npcOverride = "Localization_OverrideName";
+
+// Visual rooms serialize a bound event twice. Use the edited component's
+// data so ES3 tokens on untouched steps survive in both copies.
+export function syncVisualRoomEvents(root: Row, node: Row) {
+  if (!node?._ES3Ref || !node.EventData) return;
+  const components = object(object(root.Design)?.value)?.components;
+  if (!Array.isArray(components)) return;
+  for (const bind of components) {
+    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
+    for (const copy of bind.NodeList)
+      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
+  }
+}
+
 export function collectRoomText(
   data: Row,
   module: string,
@@ -40,13 +56,7 @@ export function collectRoomText(
 ) {
   const config = object(object(data.Room)?.value);
   const roomType = gameTypeName(config?.__type);
-  if (
-    roomType !== textRoom &&
-    roomType !== explorationRoom &&
-    roomType !== "BattleRoomConfig" &&
-    roomType !== areaMapRoom &&
-    roomType !== "TransferMapConfig"
-  )
+  if (!roomTextTypes.has(roomType ?? ""))
     throw new Error(
       "TEXT_ROOM_REQUIRED: This file must define a text, exploration, or area-map room.",
     );
@@ -114,6 +124,7 @@ export function collectRoomText(
   visitRecords(data, "", (row, path) => {
     if (
       !path.startsWith(".Design.value.") ||
+      (roomType === "VisualRoomConfig" && path.includes(".NodeList[")) ||
       path.includes(".OptLines[") ||
       path.includes(".List[") ||
       editorOnly.some(

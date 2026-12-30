@@ -113,7 +113,7 @@ export async function editorScene({
   if (
     !data ||
     (!template &&
-      !["ExploreRoomConfig", "BattleRoomConfig"].includes(
+      !["ExploreRoomConfig", "BattleRoomConfig", "VisualRoomConfig"].includes(
         room?.__type?.split(",")[0],
       ))
   )

@@ -299,6 +299,8 @@ const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 function hiddenStoryFields(row          , path        ) {
+  if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
+    return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
     return ["PriceSucOpt", "PriceFailOpt"];
   if (row.ConfigResultFuncs != null && (/^\.?Data\.value\.(ConfigData\[\d+\]|ThrowConfigData)$/.test(path)
@@ -341,6 +343,12 @@ function storyTextReader(add                                        , room = fal
     if (row.TriggerLoc && /^\.?Module\.value\.MeshMap\.(ActionCostTriggerEvents|RuleModuleStageTriggers)\[\d+\]$/.test(path))
       slots(row, path, "TriggerLoc");
     const className = typeof row.__type === "string" && row.__type.split(",")[0];
+    if (className && /^MOD_Data_(BaseUnit|Node|Npc|Door)$/.test(className)) {
+      slots(row, path, "EventData.Scenario.Data.ScenarioTitle");
+      slots(row, path, "EventData.Scenario.Data.ScenarioDescriptions[].Value");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonName");
+      slots(row, path, "EventData.Search.SearchTags[].Localization_ButtonDes");
+    }
     switch (className) {
       case "ShowTipOption":
         slots(row, path, "Loc");
@@ -433,7 +441,7 @@ function roomEventReader() {
   });
   return {
     story(row          , path        ) {
-      if (row.__type && path.startsWith(".Design.value.")) reader.story(row, path);
+      if (row.__type && path.startsWith(".Design.value.") && !path.includes(".NodeList[")) reader.story(row, path);
     },
     remaining(fields                                           ) {
       for (const field of fields.values()) extra.delete(field.location);
@@ -2017,6 +2025,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -2075,6 +2084,19 @@ function inheritedSceneBranches(data     ) {
     if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
   for (const b of rows) ids.delete(b?.BranchId);
   return ids;
+}
+// DoorKeys lists the exits, but only the design components pair them with destinations.
+function meshRoomMap(room     , root      ) {
+  const links                                           = [];
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components)
+      if (c?.__type?.split(",")[0] === "MOD_Data_Door")
+        links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
+  }
+  return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
 }
 class ModIndex {
   rows          = [];
@@ -2179,6 +2201,9 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+          ? { mesh: meshRoomMap(room, data.Design?.value) }
+          : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
           ? { doors: room.DoorKeys }
           : {}),

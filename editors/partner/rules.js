@@ -5101,6 +5101,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -5159,6 +5160,19 @@ function inheritedSceneBranches(data     ) {
     if (b?.Node?._ES3Ref && Number.isSafeInteger(b.Index)) ids.add(b.Index);
   for (const b of rows) ids.delete(b?.BranchId);
   return ids;
+}
+// DoorKeys lists the exits, but only the design components pair them with destinations.
+function meshRoomMap(room     , root      ) {
+  const links                                           = [];
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components)
+      if (c?.__type?.split(",")[0] === "MOD_Data_Door")
+        links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
+  }
+  return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
 }
 class ModIndex {
   rows          = [];
@@ -5263,6 +5277,9 @@ class ModIndex {
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
+        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+          ? { mesh: meshRoomMap(room, data.Design?.value) }
+          : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length
           ? { doors: room.DoorKeys }
           : {}),

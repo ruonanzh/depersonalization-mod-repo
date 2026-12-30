@@ -581,6 +581,68 @@ try {
     return page;
   }
   {
+    const root = path.join(mod, game, "../GameModules/Park/Room");
+    mkdirSync(root, { recursive: true });
+    const square = path.join(root, "Square.txt");
+    const tag = { Localization_ButtonName: { InputText: "调查游客" }, Localization_ButtonDes: { InputText: null },
+      ActionCostLimit: { ActionCost: 1, LimitCount: 1, NoCostChecks: [] }, TagChecks: [], Opts: [] };
+    const original = JSON.stringify({
+      Room: { value: { __type: "MeshRoomConfig,Assembly-CSharp", RoomKey: "Square", ModuleKey: "Park", Position: { x: 1, y: 2 } } },
+      Design: { value: { components: [{ __type: "MOD_Data_Node,Assembly-CSharp", Key: "search",
+        EventData: { Search: { SearchTags: [tag] } } }] } },
+    });
+    writeFileSync(square, original);
+    const tool = tools.loadEditorTools(cwd, square).find(t => t.id === "room");
+    const page = await openEditor(tool, square), f = page.frameLocator("iframe");
+    await f.locator(".special-room .search-pick").click();
+    await f.getByText("按钮与消耗", { exact: true }).click();
+    await keptControl(f.getByLabel("每次消耗", { exact: true }), async () => {
+      const value = f.getByLabel("每次消耗", { exact: true });
+      await value.fill("3");
+      await value.blur();
+    });
+    await f.locator("#save").click();
+    await f.locator("#status").filter({hasText:"已保存"}).waitFor();
+    assert.equal(load(square), original.replace('"ActionCost":1', '"ActionCost":3'));
+    await f.getByText("添加搜索选项", {exact:true}).click();
+    await f.getByLabel("新选项名称").fill("查看告示");
+    await f.getByRole("button", {name:"添加",exact:true}).click();
+    await f.locator(".search-pick").filter({hasText:"查看告示"}).waitFor();
+    await f.locator(".special-room [data-act='append:0']").first().click();
+    await f.locator("[data-act='make:wait']").click();
+    await f.locator("[data-act=accept]").click();
+    await f.locator("#code").click();
+    const saved = JSON.parse(await f.locator("#source").inputValue());
+    assert.equal(saved.Design.value.components[0].EventData.Search.SearchTags[1].Opts.length, 1);
+    await page.close();
+    const booth = path.join(root, "Booth.txt");
+    const trigger = (State, InputText) => ({
+      Type:3, ConfigChecks:[{__type:"RecordCheck,Assembly-CSharp",Type:1,WorldKey:"投币成功",State}],
+      ConfigFuncs:[{ __type:"GamePlayEvent.ShowNarratorOption,Assembly-CSharp", Localization_Des:{InputText} }],
+    });
+    const bound = { _ES3Ref:"32556999010000011", Key:"转盘", EventData:{Triggers:[trigger(1,"请投币"),trigger(0,"可以拨号")]} };
+    const source = JSON.stringify({
+      Room:{value:{__type:"VisualRoomConfig,Assembly-CSharp",RoomKey:"Booth",ModuleKey:"Park",CameraSize:3}},
+      Design:{value:{components:[{__type:"SceneObjectBindComponent,Assembly-CSharp",NodeList:[bound],SceneList:[]}],
+        children:[{components:[{...bound,__type:"MOD_Data_Node,Assembly-CSharp"}]}]}},
+    });
+    writeFileSync(booth,source);
+    const visual = await openEditor(tool,booth);
+    const viewer = visual.frameLocator("iframe");
+    await viewer.locator(".visual-variant").filter({hasText:"已投币"}).click();
+    await viewer.locator("#flow").filter({hasText:"可以拨号"}).waitFor();
+    assert.equal(await viewer.locator("#save").isDisabled(),true);
+    await viewer.locator("#flow [data-act^='params:']").first().click();
+    await viewer.locator("#pop textarea").first().fill("请拨号");
+    await viewer.locator("#pop [data-act=accept]").click();
+    await viewer.locator("#code").click();
+    const {components,children} = JSON.parse(await viewer.locator("#source").inputValue()).Design.value;
+    assert.deepEqual(components[0].NodeList[0].EventData, children[0].components[0].EventData);
+    assert.equal(components[0].NodeList[0].EventData.Triggers[1].ConfigFuncs[0].Localization_Des.InputText,"请拨号");
+    assert.equal(load(booth),source);
+    await visual.close();
+  }
+  {
     async function stays(page, control, change) {
       const node = await control.elementHandle(),
         reads = page.sceneReads;

@@ -7,6 +7,7 @@ import test from "node:test";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
 import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
+import { syncVisualRoomEvents } from "../.pi/lib/room-text-fields.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -269,7 +270,77 @@ test("Moving a room line preserves its own translation when inserting another li
   ]);
 });
 
-for (const type of ["TextRoomConfig", "MapRoomConfig", "TransferMapConfig", "ExploreRoomConfig", "BattleRoomConfig"]) {
+test("Mesh room saves the current searches, scenario, door and NPC after moving and removing searches", async t => {
+  const file = "GameModules/Park/Room/Square.txt";
+  const SearchTags = [
+    { Localization_ButtonName: text("旧按钮", "key1") },
+    { Localization_ButtonName: text("已移除", "key2") },
+    { Localization_ButtonName: text("保留", "key3") },
+  ];
+  const event = { Search: { SearchTags }, Scenario: { Data: {
+    ScenarioTitle: text("旧标题"), ScenarioDescriptions: [{ Value: text("旧描述") }],
+  } } };
+  const components = [
+    { __type: "MOD_Data_Node,Project.Scripts.Runtime", EventData: event },
+    { __type: "MOD_Data_Door,Project.Scripts.Runtime", Localization_ButtonName: text("旧门") },
+    { __type: "MOD_Data_Npc,Project.Scripts.Runtime", Localization_OverrideName: text("旧人") },
+  ];
+  const room = { Room: { value: { __type: "MeshRoomConfig,Project.Scripts.Runtime", RoomKey: "Square",
+    Localization_RoomName: text("旧广场") } }, Design: { value: { children: [{ components }] } } };
+  const previous = JSON.stringify(room);
+  SearchTags.splice(1, 1);
+  SearchTags.reverse();
+  SearchTags[1].Localization_ButtonName.InputText = "调查游客";
+  SearchTags.push({ Localization_ButtonName: text("检查喷泉"), Localization_ButtonDes: text("需要行动力"), Opts: [say("水面很安静。")] });
+  event.Scenario.Data.ScenarioTitle.InputText = "标题";
+  event.Scenario.Data.ScenarioDescriptions[0].Value.InputText = "描述";
+  components[1].Localization_ButtonName.InputText = "前往大门";
+  components[2].Localization_OverrideName.InputText = "小丑";
+  room.Room.value.Localization_RoomName.InputText = "广场";
+  const { data, rows } = await save(t, file, previous, JSON.stringify(room));
+  const labels = data.Design.value.children[0].components[0].EventData.Search.SearchTags;
+  assert.deepEqual(labels[0].Localization_ButtonName, text("保留", "key3"));
+  const events = await rows("EventText");
+  const books = [...await rows("TextRoom_Park"), ...events];
+  assert.deepEqual(books.map(r => r[1]).sort(),
+    ["调查游客", "检查喷泉", "需要行动力", "水面很安静。", "标题", "描述", "前往大门", "小丑", "广场"].sort());
+  const fields = [...eventTextFields(data, file).values()].map(({ slot }) => [slot.TarKey, slot.InputText]);
+  assert.deepEqual(events.sort(), fields.filter(([key]) => key !== "key3").sort());
+});
+
+test("Visual room keeps a bound node and its script steps on one localization key", async t => {
+  const file = "GameModules/School/Room/Phone.txt";
+  const script = { __type: "GamePlayEvent.TextParserOption,Assembly-CSharp", Content: "旁白:\n请投币",
+    List: [{ Text: "请投币" }], OptLines: [say("请投币")] };
+  const node = { __type: "MOD_Data_Node,Assembly-CSharp", _ES3Ref: "1234567890123456789",
+    EventData: { Triggers: [{ ConfigFuncs: [script] }] } };
+  const mirror = { _ES3Ref: node._ES3Ref, EventData: structuredClone(node.EventData) };
+  const binding = { __type: "SceneObjectBindComponent,Assembly-CSharp", NodeList: [
+    { _ES3Ref: "other", EventData: { Triggers: [] } }, mirror,
+  ] };
+  const room = { Room: { value: { __type: "VisualRoomConfig,Assembly-CSharp", RoomKey: "Phone" } },
+    Design: { value: { components: [binding], children: [{ components: [node] }] } } };
+  const previous = JSON.stringify(room);
+  const edit = projectDefinition("room").open(previous);
+  assert.equal(edit.encode(), previous);
+  const source = edit.scene.Design.value.children[0].components[0];
+  source.EventData.Triggers[0].ConfigFuncs[0].OptLines[0].Localization_Des.InputText = "先投币，再拨号。";
+  syncVisualRoomEvents(edit.scene, source);
+  const content = edit.encode();
+  assert.deepEqual(JSON.parse(content).Design.value.components[0].NodeList[1].EventData, source.EventData);
+  const { data, rows } = await save(t, file, previous, content);
+  const root = data.Design.value;
+  const saved = root.children[0].components[0].EventData, copy = root.components[0].NodeList;
+  const step = saved.Triggers[0].ConfigFuncs[0];
+  assert.deepEqual(copy[1].EventData, saved);
+  assert.deepEqual(copy[0], binding.NodeList[0]);
+  assert.deepEqual(step.List, script.List);
+  assert.equal(step.Content, script.Content);
+  const line = step.OptLines[0].Localization_Des;
+  assert.deepEqual(await rows("EventText"), [[line.TarKey, "先投币，再拨号。"]]);
+});
+
+for (const type of ["TextRoomConfig", "MapRoomConfig", "TransferMapConfig", "ExploreRoomConfig", "BattleRoomConfig", "MeshRoomConfig", "VisualRoomConfig"]) {
   test(type + " saves new event lines once, preserving existing room text routes", async t => {
     const file = "GameModules/Test/Room/Store.txt";
     const room = { Room: { value: { __type: type + ",Assembly-CSharp", RoomKey: "Store" } },

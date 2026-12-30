@@ -712,6 +712,7 @@ function mountEventCard(host, options) {
       select.onchange = () => {
         event = rows[+select.value];
         sel = event.node;
+        options.onRow?.(event.id);
         render();
         $("#flow").scrollTop = 0;
       };
@@ -1093,6 +1094,14 @@ function mountEventCard(host, options) {
   host.revealEvent = path => {
     rebuild(path, true);
     expand(true);
+  };
+  host.selectAnswer = option => {
+    const answer = nodes.find(n => n.r === event && n.kind === "branch" && n.raw === option);
+    if (!answer) return;
+    sel = answer;
+    showPath(sel);
+    render();
+    seeSel();
   };
   if (buff && options.enlarged) expand(true);
   if (focusPath && sel !== event?.node && focusPath.startsWith(options.path + ".")) {

@@ -16,6 +16,7 @@ import { openCharacter } from "./character-document.ts";
 import { profileDefinition } from "./profile-sheets.ts";
 import { openItem } from "./item-document.ts";
 import { sheetTextChanges } from "./sheet-document.ts";
+import { syncVisualRoomEvents } from "./room-text-fields.ts";
 
 type Request = {
   modRoot: string;
@@ -71,6 +72,11 @@ export async function saveDocument(
       keyFor?.(field, text, originalKey),
     );
     if (!keyFor || originalKey) current.TarKey = key;
+    // The editor has already synchronized the text. Mirror the new key too.
+    if (document.scene?.Room?.value?.__type?.startsWith("VisualRoomConfig,") && field.includes(".EventData.")) {
+      const owner = field.split(".EventData.")[0].split(/[.\[\]]/).filter(Boolean);
+      syncVisualRoomEvents(document.scene, owner.reduce((v, part) => v?.[part], document.scene));
+    }
   }
   const saved = document.encode();
   if (Buffer.byteLength(saved) > 8 * 1024 * 1024)

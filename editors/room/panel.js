@@ -965,59 +965,12 @@ function sceneTransform(localPosition) {
     localScale: { x: 1, y: 1, z: 1 },
   };
 }
-function sceneInspector(
-  panel,
-  {
-    mode,
-    asset,
-    inspect,
-    labelOf,
-    redraw,
-    selected: l,
-    nodeType,
-    usesOf,
-    jump,
-    focusPath,
-    back,
-    relations,
-    navigate,
-    objects,
-    scene,
-    trial,
-    branch,
-    edit,
-    operation,
-    center,
-  },
-) {
-  panel.replaceChildren();
-  panel.scenePicture = null;
-  panel.useAsset = null;
-  panel.pivot = null;
-
-  const data = model.scene,
-    room = data.Room?.value,
-    template = data.SceneTemplate?.value,
-    object = l?.object;
-  let container = panel;
-  function section(name, open = true, parent = panel, hint) {
-    container = element("details", "", parent);
-    container.open = open;
-    const summary = element("summary", name, container);
-    if (hint) element("span", hint, summary).className = "scene-hint";
-    return container;
-  }
-  function element(tag, text, parent = container) {
+function scenePropertyControls(container, edit, l) {
+  function element(tag, text, parent = container()) {
     const e = document.createElement(tag);
     e.textContent = text ?? "";
     parent.append(e);
     return e;
-  }
-  function note(text) {
-    element("small", text);
-  }
-  function title(text) {
-    element("h3", text);
   }
   function button(text, fn, read = false) {
     const b = element("button", text);
@@ -1151,7 +1104,7 @@ function sceneInspector(
   function link(text, path, kind, key) {
     if (path) button(text + " ↗", () => go(kind, key, path), true);
   }
-  function choices(name, table, kind, value, set) {
+  function choices(name, table, kind, value, set, hint) {
     const numeric = table === "Charator" || table === "Item";
     const field = {
       name,
@@ -1172,8 +1125,8 @@ function sceneInspector(
         : kind === "music" && name !== "背景音乐"
           ? "满足下方条件时，房间会切换到这段音乐。"
           : name.startsWith("获得物品") ? sceneFieldHelp.获得物品 : sceneFieldHelp[name];
-    describe(select, help);
-    if (help)
+    describe(select, hint || help);
+    if (hint || help)
       box.setAttribute(
         "aria-describedby",
         select.getAttribute("aria-describedby"),
@@ -1278,18 +1231,18 @@ function sceneInspector(
     }
     return select;
   }
-  function enumeration(name, obj, key, names) {
+  function enumeration(name, obj, key, names, hint) {
     if (!Number.isInteger(obj?.[key])) return;
     const label = element("label", name),
       box = element("select", "", label);
-    for (const [i, text] of names.entries()) box.add(new Option(text, i));
+    for (const [i, text] of names.entries()) if (text) box.add(new Option(text, i));
     describe(
       box,
       key === "State"
         ? "选择怎样检查这条记录，例如是否存在，或数值是否达到要求。"
         : key === "Type"
           ? "选择玩家需要持有这些物品，还是需要缺少这些物品。"
-          : sceneFieldHelp[name],
+          : hint || sceneFieldHelp[name],
     );
     if (!names[obj[key]]) box.add(new Option("保留原设置", obj[key]));
     box.disabled = !writable;
@@ -1300,13 +1253,6 @@ function sceneInspector(
         undefined,
         key === "State" ? "panel" : "data",
       );
-  }
-  function roomConditions(row, path, name) {
-    const host = element("div");
-    host.className = "room-conditions";
-    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
-    if (target) container.open = true;
-    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function audioFields(audio, number) {
     if (audio?.AudioReference)
@@ -1320,6 +1266,66 @@ function sceneInspector(
     field(number ? "音乐音量 " + number : "音乐音量", audio, "Volume", {
       min: 0, max: 1, help: sceneFieldHelp.音乐音量,
     });
+  }
+  return { element, button, describe, input, field, color, link, choices, enumeration, audioFields };
+}
+
+function sceneInspector(
+  panel,
+  {
+    mode,
+    asset,
+    inspect,
+    labelOf,
+    redraw,
+    selected: l,
+    nodeType,
+    usesOf,
+    jump,
+    focusPath,
+    back,
+    relations,
+    navigate,
+    objects,
+    scene,
+    trial,
+    branch,
+    edit,
+    operation,
+    center,
+  },
+) {
+  panel.replaceChildren();
+  panel.scenePicture = null;
+  panel.useAsset = null;
+  panel.pivot = null;
+
+  const data = model.scene,
+    room = data.Room?.value,
+    template = data.SceneTemplate?.value,
+    object = l?.object;
+  let container = panel;
+  function section(name, open = true, parent = panel, hint) {
+    container = element("details", "", parent);
+    container.open = open;
+    const summary = element("summary", name, container);
+    if (hint) element("span", hint, summary).className = "scene-hint";
+    return container;
+  }
+  const { element, button, describe, input, field, color, link, choices, enumeration, audioFields } =
+    scenePropertyControls(() => container, edit, l);
+  function note(text) {
+    element("small", text);
+  }
+  function title(text) {
+    element("h3", text);
+  }
+  function roomConditions(row, path, name) {
+    const host = element("div");
+    host.className = "room-conditions";
+    const target = focusPath?.startsWith(path + ".") ? focusPath : undefined;
+    if (target) container.open = true;
+    mountRoomConditions(host, { row, path, name, edit, objects, focusPath: target });
   }
   function templateControls() {
     if (!scene.scene) return;
@@ -2785,6 +2791,12 @@ function sceneInspector(
   }
 }
 
+function rememberRoomEdit(stack, entry) {
+  stack.push(entry);
+  while (stack.length > 1 &&
+    (stack.length > 32 || stack.reduce((s, t) => s + t.raw.length, 0) > 24000000))
+    stack.shift();
+}
 const scenePictures = new Map();
 sheetPanel.clearPictures = () => scenePictures.clear();
 sheetPanel.pendingPictures = () =>
@@ -2799,11 +2811,18 @@ sheetPanel.pendingPictures = () =>
     ["ExploreRoomConfig", "BattleRoomConfig"].includes(
       gameTypeName(doc.Data.value?.__type),
     );
+  const special = () => ["VisualRoomConfig", "MeshRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
   let dispose, view;
-  sheetPanel.form = () => (explore() ? '<div class="scene"></div>' : roomStoryForm(form));
+  sheetPanel.form = () => special() ? '<div class="special-room"></div>'
+    : explore() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
     view = dispose?.() ?? view;
+    if (special()) {
+      dispose = mountSpecialRoom($(".special-room"), view);
+      return;
+    }
     if (!explore()) {
+      dispose = undefined;
       mount();
       return mountRoomStory();
     }
@@ -2927,6 +2946,34 @@ function sceneTaskTarget(root, path) {
     node = node.children?.[index];
     if (!node) return;
     trail += "/" + index;
+  }
+}
+
+async function fetchScenePictures(source, images, alive) {
+  for (const l of source)
+    if (scenePictures.has(l.image))
+      images.set(l.image, scenePictures.get(l.image));
+  const keys = [
+    ...new Set(source.map((l) => l.image).filter((k) => k && !images.has(k))),
+  ];
+  for (let i = 0; i < keys.length; i += 8) {
+    const batch = keys.slice(i, i + 8);
+    const cached = batch.filter((k) => !k.includes("/"));
+    const files = cached.length
+      ? await query("scene_images", cached).catch(() => ({}))
+      : {};
+    if (!alive()) return;
+    await Promise.allSettled(batch.map(async key => {
+      const data = key.includes("/")
+        ? (await request("readFile", { path: key })).data
+        : files[key];
+      if (!data) return;
+      const img = new Image();
+      img.src = "data:image/png;base64," + data;
+      await img.decode();
+      if (alive()) images.set(key, img);
+    }));
+    if (!alive()) return;
   }
 }
 
@@ -3216,12 +3263,7 @@ function mountScene(el, room, view) {
       raw = text;
       if (next) parse();
       dirty();
-      undo.push({raw: previous, update, trail: selected?.object?.trail, branch: select.value});
-      while (
-        undo.length > 1 &&
-        (undo.length > 32 || undo.reduce((s, t) => s + t.raw.length, 0) > 24000000)
-      )
-        undo.shift();
+      rememberRoomEdit(undo, {raw: previous, update, trail: selected?.object?.trail, branch: select.value});
       redo.length = 0;
       history();
       if (before) return geometry(before, update === "flip");
@@ -4425,14 +4467,6 @@ function mountScene(el, room, view) {
     ctx.restore();
     return best;
   }
-  async function decode(key, data, v) {
-    if (!data) return;
-    const img = new Image();
-    img.src = "data:image/png;base64," + data;
-    await img.decode();
-    if (!alive(v)) return;
-    images.set(key, img);
-  }
   function paint(l) {
     const img = images.get(l.image);
     if (!img) return;
@@ -4462,34 +4496,6 @@ function mountScene(el, room, view) {
       for (let j = 0; j < 3; j++) pixels.data[i + j] *= l.tint[j];
     g.putImageData(pixels, 0, 0);
     l.bitmap = c;
-  }
-  async function fetchImages(source, v) {
-    for (const l of source)
-      if (scenePictures.has(l.image))
-        images.set(l.image, scenePictures.get(l.image));
-    const keys = [
-      ...new Set(source.map((l) => l.image).filter((k) => k && !images.has(k))),
-    ];
-    for (let i = 0; i < keys.length; i += 8) {
-      const batch = keys.slice(i, i + 8);
-      const cached = batch.filter((k) => !k.includes("/"));
-      const files = cached.length
-        ? await query("scene_images", cached).catch(() => ({}))
-        : {};
-      if (!alive(v)) return;
-      await Promise.allSettled(
-        batch.map(async (k) =>
-          decode(
-            k,
-            k.includes("/")
-              ? (await request("readFile", { path: k })).data
-              : files[k],
-            v,
-          ),
-        ),
-      );
-      if (!alive(v)) return;
-    }
   }
   async function loadBranch(keep = false, update) {
     const asset = update === "asset" || update === "pose";
@@ -4523,7 +4529,7 @@ function mountScene(el, room, view) {
       });
       if (!alive(v)) return;
       const pictures = [...result.layers, ...(result.lightImages ?? []), ...(result.masks ?? [])];
-      if (keep) await fetchImages(pictures, v);
+      if (keep) await fetchScenePictures(pictures, images, () => alive(v));
       if (!alive(v)) return;
       if (keep && selected) pendingSelection = selection();
       const previous = selected;
@@ -4636,7 +4642,7 @@ function mountScene(el, room, view) {
         (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");
       q(".message").textContent = message + note + " · 正在载入图片…";
       if (!keep) {
-        await fetchImages(pictures, v);
+        await fetchScenePictures(pictures, images, () => alive(v));
         if (!alive(v)) return;
         for (const l of layers) if (images.has(l.image)) paint(l);
       }
@@ -5213,6 +5219,987 @@ function materialShelf(el, canvas, inspector, place, open) {
       generation++;
       ob.disconnect();
     },
+  };
+}
+
+// Resolve doors by their own keys. The current room can have unsaved changes.
+function meshGraph(rows, room, nodes) {
+  const current = {
+    key: room.RoomKey,
+    position: room.Position,
+    links: nodes.filter(n => n.c.__type?.split(",")[0] === "MOD_Data_Door").map(n => n.c),
+  };
+  const places = [current];
+  for (const row of rows)
+    if (row.mesh && row.module === room.ModuleKey && row.key !== room.RoomKey)
+      places.push({ ...row.mesh, key: row.key, name: row.name || row.key, file: row.file });
+
+  const doors = new Map(), edges = [];
+  for (const place of places)
+    for (const { SelfKey } of place.links) {
+      if (!SelfKey) continue;
+      const other = doors.get(SelfKey);
+      doors.set(SelfKey, other === undefined || other === place ? place : null);
+    }
+  for (const from of places)
+    for (const link of from.links) {
+      const to = doors.get(link.TargetKey);
+      if (!to || from === to) continue;
+      const back = edges.find(edge => edge.from === to && edge.to === from);
+      if (back) back.both = true;
+      else if (!edges.some(edge => edge.from === from && edge.to === to))
+        edges.push({ from, to, both: false });
+    }
+  return { places, current, edges, dest: node => doors.get(node?.c.TargetKey) || undefined };
+}
+
+// Use the room field's existing local file lookup, game preview and image queue.
+async function meshPicture(element, ref, type = 1012) {
+  if (!ref?.Key) return;
+  const path = type === 1013 ? "ResTrigger.DefaultRoomCover.Key" : "ResTrigger.DefaultIcon.Key";
+  const box = document.createElement("div");
+  box.innerHTML = sheetArt.slot(path, sheetBook, ref, ref.Key);
+  const thumb = box.querySelector(".thumbnail");
+  if (!thumb) return;
+  thumb.hidden = true;
+  element.append(thumb);
+  await sheetArt.preload(thumb);
+  const image = thumb.querySelector("img");
+  if (image && thumb.parentNode === element) element.replaceChildren(image);
+  else thumb.remove();
+}
+
+function mountMeshMap(host, { room, nodes, edit, select }) {
+  const { places, current, edges, dest } = meshGraph(project?.rows ?? [], room, nodes);
+  host.classList.add("mesh-map");
+  host.innerHTML = `<div class="mesh-tools"><strong>地图关系</strong>
+    <button data-mesh="all" aria-pressed="true">全部地点</button>
+    <button data-mesh="hidden" aria-pressed="false">开局可见</button>
+    <button data-mesh="minus" title="缩小">−</button>
+    <button data-mesh="fit" title="复位">100%</button>
+    <button data-mesh="plus" title="放大">＋</button>
+    <button data-mesh="expand" title="放大地图" aria-pressed="false">放大</button></div>
+    <div class="mesh-board"><svg class="mesh-edges" width="100%" height="100%">
+      <defs><marker id="mesh-arrow" orient="auto" markerWidth="7" markerHeight="7" refX="3" refY="3">
+        <path d="M0,0 L6,3 L0,6 Z" fill="#f8cc81"/></marker></defs>
+    </svg></div><small></small>`;
+  const board = host.querySelector(".mesh-board"), svg = board.querySelector("svg");
+  const button = id => host.querySelector('[data-mesh="' + id + '"]');
+  const open = place => go("room", place.key, place.file);
+  const links = edges.map(({ from, to, both }) => {
+    const line = document.createElementNS(svg.namespaceURI, "polyline");
+    if (from === current || to === current) line.classList.add("near");
+    if (!both) line.setAttribute("marker-mid", "url(#mesh-arrow)");
+    svg.append(line);
+    return { from, to, line };
+  });
+  let drag, moved, initial = false, zoom = 1, panX = 0, panY = 0;
+  const spots = places.map(place => {
+    const el = document.createElement("button");
+    el.className = place === current ? "mesh-place current" : "mesh-place";
+    el.innerHTML = "<span></span><b></b>";
+    el.onclick = e => {
+      if (moved && e.detail && place === current) return;
+      if (place === current) select("room");
+      else open(place);
+    };
+    board.append(el);
+    return { place, el };
+  });
+  function updateLabels() {
+    for (const { place, el } of spots) {
+      const name = place.name || place.key || "当前地点";
+      el.title = name + (place.hidden ? " · 初始隐藏" : " · 初始可见");
+      el.setAttribute("aria-label", name);
+      el.classList.toggle("dim", initial && !!place.hidden);
+      el.lastElementChild.textContent = name;
+      const icon = el.firstElementChild;
+      if (icon.dataset.key !== (place.icon?.Key ?? "")) {
+        icon.dataset.key = place.icon?.Key ?? "";
+        icon.textContent = name.slice(0, 1);
+        meshPicture(icon, place.icon);
+      }
+      if (!place.icon?.Key) icon.textContent = name.slice(0, 1);
+    }
+    button("all").setAttribute("aria-pressed", String(!initial));
+    button("hidden").setAttribute("aria-pressed", String(initial));
+    host.querySelector("small").textContent = initial ? "暗色地点在开局时隐藏。"
+      : "点击地点打开房间。" + (writable ? "拖动当前地点调整位置。" : "") + "连线表示门的连接。";
+  }
+
+  // Keep the coordinate frame stable while dragging. Only reset refits the map.
+  let left, right, top, bottom, sx, sy;
+  function fit() {
+    zoom = 1;
+    panX = panY = 0;
+    const xs = places.map(p => p.position?.x ?? 0), ys = places.map(p => p.position?.y ?? 0);
+    left = Math.min(...xs);
+    right = Math.max(...xs);
+    top = Math.max(...ys);
+    bottom = Math.min(...ys);
+    draw();
+  }
+  function draw() {
+    const width = board.clientWidth, height = board.clientHeight;
+    sx = zoom * Math.max(1, width - 106) / (right - left || width || 1);
+    sy = zoom * Math.max(1, height - 96) / (top - bottom || height || 1);
+    button("fit").textContent = Math.round(zoom * 100) + "%";
+    for (const { place, el } of spots) {
+      const pos = place === current && drag?.position || place.position;
+      place.x = width / 2 + panX + ((pos?.x ?? 0) - (left + right) / 2) * sx;
+      place.y = height / 2 - 8 + panY - ((pos?.y ?? 0) - (top + bottom) / 2) * sy;
+      el.style.left = place.x + "px";
+      el.style.top = place.y + "px";
+    }
+    for (const { from: a, to: b, line } of links)
+      line.setAttribute("points", `${a.x},${a.y} ${(a.x+b.x)/2},${(a.y+b.y)/2} ${b.x},${b.y}`);
+  }
+  function refresh(icon) {
+    current.position = room.Position;
+    current.name = room.Localization_RoomName?.InputText;
+    current.hidden = room.InitHide;
+    current.icon = icon?.Key ? icon : room.ResTrigger?.DefaultIcon;
+    updateLabels();
+    draw();
+  }
+  function toggleSize() {
+    const expanded = host.classList.toggle("expanded");
+    button("expand").textContent = expanded ? "还原" : "放大";
+    button("expand").setAttribute("aria-pressed", String(expanded));
+  }
+  function scale(step) {
+    zoom = Math.min(4, Math.max(.5, zoom + step));
+    draw();
+  }
+  for (const id of ["all", "hidden"]) button(id).onclick = () => {
+    initial = id === "hidden";
+    updateLabels();
+  };
+  button("expand").onclick = toggleSize;
+  host.onkeydown = e => {
+    if (e.key === "Escape" && host.classList.contains("expanded")) toggleSize();
+  };
+  button("fit").onclick = fit;
+  button("minus").onclick = () => scale(-.15);
+  button("plus").onclick = () => scale(.15);
+  board.onwheel = e => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      scale(e.deltaY > 0 ? -.1 : .1);
+    }
+  };
+  board.onpointerdown = e => {
+    const hit = e.target.closest(".mesh-place");
+    if (e.button || (hit && (hit !== spots[0].el || !writable))) return;
+    moved = false;
+    drag = { x: e.clientX, y: e.clientY, panX, panY, position: hit && { ...room.Position } };
+    (hit || board).setPointerCapture(e.pointerId);
+  };
+  board.onpointermove = e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = true;
+    if (drag.position) {
+      drag.position.x = Math.round((room.Position?.x ?? 0) + dx / sx);
+      drag.position.y = Math.round((room.Position?.y ?? 0) - dy / sy);
+    } else {
+      panX = drag.panX + dx;
+      panY = drag.panY + dy;
+    }
+    draw();
+  };
+  board.onpointerup = board.onpointercancel = e => {
+    const pos = drag?.position;
+    drag = undefined;
+    if (moved && pos && e.type === "pointerup") {
+      edit(() => Object.assign(room.Position ??= {}, pos));
+      current.position = room.Position;
+    }
+    draw();
+  };
+  const observer = new ResizeObserver(draw);
+  observer.observe(board);
+  fit();
+  refresh();
+  return {
+    refresh,
+    dest(node) {
+      const place = dest(node);
+      if (place && place !== current)
+        return { key: place.key, name: place.name, open: () => open(place) };
+    },
+    dispose: () => observer.disconnect(),
+  };
+}
+
+// Pair by slot, then follow the reference into the editable tree. SceneList and
+// NodeList can both contain embedded copies with different names.
+function visualRoomButtons(scene, nodes) {
+  const objects = sceneObjects(scene, 0);
+  const byId = new Map(objects.filter(o => o.node._ES3Ref).map(o => [o.node._ES3Ref, o]));
+  const controls = [];
+  for (const {parts} of objects) for (const link of parts) {
+    if (!link.__type?.startsWith("SceneObjectBindComponent,")) continue;
+    for (const [i, ref] of (link.NodeList || []).entries()) {
+      const node = ref?._ES3Ref && nodes.find(n => n.c._ES3Ref === ref._ES3Ref);
+      if (!node) continue;
+      const frame = byId.get(link.SceneList?.[i]?._ES3Ref);
+      const object = objects.find(o => o.parts.includes(node.c));
+      const sprite = frame?.parts.find(p => p.__type?.startsWith("UnityEngine.SpriteRenderer,"));
+      const collider = node.parts.find(p => p.__type?.startsWith("UnityEngine.BoxCollider,"));
+      const rowIndex = roomEventRows(node.c, node.path).findIndex(r => r.group === "Triggers" && r.r.Type === 3);
+      controls.push({
+        ...node, label:node.name, binding:frame?.node.name || link.SceneList?.[i]?.name || "未找到绑定框",
+        rowIndex:Math.max(0,rowIndex), box:visualBounds(frame,sprite) || visualBounds(object,collider),
+      });
+    }
+  }
+  return controls;
+}
+
+function visualBounds(object, shape) {
+  if (!object || !shape?.size) return;
+  const size = shape.size, center = shape.center || {x:0,y:0};
+  const corners = [-1,1].flatMap(dx => [-1,1].map(dy => positionInRoot({
+    x:center.x + dx*size.x/2, y:center.y + dy*size.y/2, z:0,
+  }, object.ancestors)));
+  if (corners.some(p => !p)) return;
+  const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+  return {x:(Math.max(...xs)+Math.min(...xs))/2, y:(Math.max(...ys)+Math.min(...ys))/2,
+    width:Math.max(...xs)-Math.min(...xs), height:Math.max(...ys)-Math.min(...ys)};
+}
+
+function visualRecord(row) {
+  if (row.group !== "Triggers" || row.r.Type !== 3) return;
+  const check = row.r[row.check]?.find(c=>c.__type?.startsWith("RecordCheck,") && [0,1].includes(c.State));
+  if (!check) return;
+  const key = check.Type===0 ? check.ElementKey : check.Type===2 ? check.PlayerRecordKey :
+    (check.UseCustomWorldKey && check.CustomWorldKey) || check.WorldKey;
+  if (!key) return;
+  const action = key.endsWith("成功") ? key.slice(0,-2) : "";
+  return {key,state:check.State,label:action ? (check.State?"未":"已")+action : key+(check.State?"未记录":"已记录")};
+}
+
+function visualTriggerTitle(row) {
+  if (row.group!=="Triggers" || row.r.Type!==3) return row.title;
+  const record=visualRecord(row);
+  return "点击按钮时" + (record ? " · " + record.label : "");
+}
+
+function visualRoomPreview(node,rowIndex) {
+  const rows = roomEventRows(node.c,node.path);
+  const row = rows[rowIndex];
+  if (!row) return {choices:[],conditions:[],variants:[]};
+  const {nodes} = eventModel([row],eventReferences(),[]);
+  const conditions = nodes.filter(n => n.kind==="cond" && n.par.kind==="root").map(n=>n.label);
+  const choices = nodes.filter(n=>n.kind==="branch" && n.par.kind==="choice");
+  // Only offer a preview toggle for real click triggers with complementary record checks.
+  const variants = rows.flatMap((r,i)=>{
+    const record=visualRecord(r);
+    return record?[{i,...record}]:[];
+  });
+  const pair = variants.length===2 && variants[0].key===variants[1].key && variants[0].state!==variants[1].state;
+  const first = nodes.find(n=>["line","test","choice","dice"].includes(n.kind));
+  const line = first?.kind === "line" ? first.detail : undefined;
+  return {line,choices,conditions,variants:pair?variants:[]};
+}
+
+// A visual room may switch between two pictures through Trans_Nodes.
+// Include the dormant sprite in a private preview, never enable it in the ES3.
+function visualSceneDraft(scene, buttons) {
+  const objects=sceneObjects(scene,0);
+  const at=ref=>ref?._ES3Ref && objects.find(o=>o.node._ES3Ref===ref._ES3Ref);
+  for(const {c} of buttons){
+    if(c.Trans_Nodes?.length!==2) continue;
+    const pictures=c.Trans_Nodes.map(at);
+    if(!pictures.every(o=>o?.parts.some(p=>p.__type?.startsWith("UnityEngine.SpriteRenderer,")))) continue;
+    const base=pictures.find(o=>o.on), alt=pictures.find(o=>o.node.active===false);
+    if(!base||!alt) continue;
+    const copy=structuredClone(scene);
+    sceneObjects(copy,0).find(o=>o.trail===alt.trail).node.active=true;
+    return {source:JSON.stringify(copy),base:base.trail,alt:alt.trail};
+  }
+  return {};
+}
+
+function mountVisualRoom(host,{scene,buttons,select,state,route}) {
+  const room=scene.Room.value;
+  const targets=buttons.slice();
+  // An exit can have its own click trigger and collider without a frame binding.
+  for(const node of roomStoryNodes(scene.Design?.value)){
+    if(buttons.some(b=>b.c===node.c))continue;
+    const rowIndex=roomEventRows(node.c,node.path).findIndex(r=>r.group==="Triggers" && r.r.Type===3);
+    if(rowIndex<0)continue;
+    const obj=sceneObjects(scene,0).find(o=>o.parts.includes(node.c));
+    const box=visualBounds(obj,node.parts.find(c=>c.__type?.startsWith("UnityEngine.BoxCollider,")));
+    if(box)targets.push({...node,rowIndex,box,label:node.name.replace(/^Node_/,"")});
+  }
+  host.innerHTML=`<section class="visual-room">
+    <div class="visual-title"><strong>互动预览</strong><button class="visual-mark" aria-pressed="true">显示范围</button>
+    <button class="visual-picture" title="查看互动切换的另一张图片。只改变预览。" hidden>切换画面</button><button class="visual-zoom">放大</button></div>
+    <div class="visual-frame"><canvas width="1280" height="720" aria-label="房间画面"></canvas>
+      <span class="visual-status">正在读取房间画面…</span>
+      ${targets.map((b,i)=>b.box?`<button class="visual-hit" data-target="${i}" title="${esc(b.label)}" aria-label="${esc(b.label)}"><span>${i<buttons.length?i+1:esc(b.label)}</span></button>`:"").join("")}
+    </div>
+    <nav>${buttons.map((b,i)=>`<button data-target="${i}"><span>${i+1}</span>${esc(b.label)}</button>`).join("")}</nav>
+    </section><section class="visual-condition"></section><dialog class="visual-large"></dialog>`;
+  const q=s=>host.querySelector(s), frame=q(".visual-frame"), dialog=q(".visual-large"),
+    canvas=q("canvas"), status=q(".visual-status"), panel=q(".visual-condition"),
+    mark=q(".visual-mark"), picture=q(".visual-picture"), section=q(".visual-room");
+  const images=new Map(), draft=visualSceneDraft(scene,buttons);
+  let sprites=[], alternate=false, disposed=false, activeVariant;
+  const alive=()=>!disposed && host.isConnected;
+  const controls=Array.from(host.querySelectorAll("[data-target]"));
+  for(const el of controls)el.onclick=()=>{
+    const b=targets[el.dataset.target];
+    select(b,activeVariant?.c===b.c ? activeVariant.index : b.rowIndex);
+  };
+  mark.onclick=()=>{
+    const hidden=frame.classList.toggle("visual-clear");
+    mark.setAttribute("aria-pressed",String(!hidden));
+  };
+  picture.onclick=()=>{
+    alternate=!alternate;
+    picture.setAttribute("aria-pressed",String(alternate));
+    picture.textContent=alternate?"还原画面":"切换画面";
+    draw();
+  };
+  const zoom=q(".visual-zoom");
+  zoom.onclick=()=>{
+    if(dialog.open)return dialog.close();
+    dialog.append(section);
+    zoom.textContent="缩小";
+    dialog.showModal();
+  };
+  dialog.onclose=()=>{host.prepend(section);zoom.textContent="放大"};
+  function draw(){
+    const ctx=canvas.getContext("2d");
+    const w=canvas.width,h=canvas.height,scale=h/((room.CameraSize>0?room.CameraSize:3)*2);
+    const x=w/2-(room.CameraPos?.x||0)*scale, y=h/2+(room.CameraPos?.y||0)*scale;
+    ctx.clearRect(0,0,w,h);
+    for(const l of sprites){
+      if(l.trail===(alternate?draft.base:draft.alt) && draft.alt)continue;
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.scale(scale,-scale);
+      ctx.transform(...l.matrix);
+      ctx.globalAlpha=l.alpha;
+      ctx.imageSmoothingEnabled=false;
+      ctx.drawImage(images.get(l.image),0,0,l.width,l.height);
+      ctx.restore();
+    }
+    for(const el of frame.querySelectorAll("[data-target]")){
+      const b=targets[el.dataset.target].box;
+      Object.assign(el.style,{left:(x+b.x*scale)*100/w+"%",top:(y-b.y*scale)*100/h+"%",
+        width:b.width*scale*100/w+"%",height:b.height*scale*100/h+"%"});
+    }
+  }
+  async function load(){
+    try{
+      if(!canApply)return;
+      const result=await query("room_scene",{branch:0,source:draft.source??raw});
+      if(!alive()||!result)return;
+      const layers=result.layers.filter(l=>l.image && l.matrix);
+      await fetchScenePictures(layers,images,alive);
+      if(!alive())return;
+      sprites=layers.filter(l=>images.has(l.image)).sort((a,b)=>compareSceneDepth(a.depth,b.depth,a.y,b.y));
+      picture.hidden=!draft.alt || !sprites.some(l=>l.trail===draft.alt);
+      draw();
+    }catch{
+      // Button bindings and events are still available offline.
+    }finally{
+      status.hidden=sprites.length>0;
+      status.textContent="暂无房间画面，可继续查看节点和事件。";
+    }
+  }
+  function refresh(){
+    const {node,rowIndex=0}=state();
+    for(const el of controls)
+      el.setAttribute("aria-pressed",String(targets[el.dataset.target].c===node?.c));
+    draw();
+    if(!node?.c?.EventData){
+      panel.textContent=buttons.length?"点选画面中的按钮，查看触发条件和剧情。":"这间房没有绑定互动按钮。可在左侧选择已有事件。";
+      return;
+    }
+    const {line,choices,conditions,variants}=visualRoomPreview(node,rowIndex);
+    if(variants.length)activeVariant={c:node.c,index:rowIndex};
+    const label=node.label||node.name;
+    const summary=line || (choices.length ? "点击回答可定位到对应分支。" : "在右侧查看完整事件。");
+    const branches=choices.map(({label,par},i)=>{
+      const parent=par.par;
+      let title="";
+      if(parent.kind==="branch" && choices[i-1]?.par!==par){
+        const checks=parent.par?.checks??[];
+        title="<small>"+esc([parent.label,...checks.map(n=>n.label)].join(" · "))+"</small>";
+      }
+      return title+'<button class="visual-option">'+esc(label)+'</button>';
+    }).join("");
+    panel.innerHTML=`<div><strong>条件预览</strong>${variants.map(v=>`<button class="visual-variant" data-row="${v.i}" aria-pressed="${rowIndex===v.i}">${esc(v.label)}</button>`).join("")}</div>
+      <article><b>${esc(label)}</b>${conditions.length?`<small>${esc(conditions.join("、"))}</small>`:""}
+      <p>${esc(summary)}</p>${branches}</article>
+      <small>只预览事件内容，不执行步骤，也不改变游戏记录。</small>`;
+    for(const el of panel.querySelectorAll(".visual-variant"))
+      el.onclick=()=>select(node,Number(el.dataset.row));
+    panel.querySelectorAll(".visual-option").forEach((el,i)=>{el.onclick=()=>route(choices[i].raw)});
+  }
+  refresh();
+  load();
+  return {refresh,dispose(){disposed=true;images.clear();}};
+}
+
+// Keep the original component and its path together. A search button is a
+// SearchTags entry, not a room trigger or a second copy of a scene node.
+function specialRoomData(scene, nodes = roomStoryNodes(scene.Design?.value), hot = []) {
+  const search = [], npc = [], doors = [], texts = [], events = [], branches = [];
+  const bound = new Set(hot.map(n => n.c));
+  let owner, scenario;
+  for (const node of nodes) {
+    const { c, path } = node, data = c.EventData;
+    const type = gameTypeName(c.__type);
+    for (const [i, entry] of (c.BranchDatas ?? []).entries())
+      branches.push({ ...node, item: entry, path: path + ".BranchDatas[" + i + "]" });
+    if (type === "MOD_Data_Door") doors.push(node);
+    else if (type === "MOD_Data_Npc") npc.push(node);
+    else if (!bound.has(c) && (roomEventRows(c,path).length || data?.RelationEvent?.Opts?.length))
+      events.push(node);
+    const content = data?.Scenario?.Data;
+    if (content?.ScenarioTitle?.InputText || content?.ScenarioDescriptions?.length) texts.push(node);
+    if (data?.Scenario?.IsRoomScenario) scenario ??= node;
+    const list = data?.Search?.SearchTags;
+    if (!Array.isArray(list)) continue;
+    if (!owner || (list.length && !search.length)) owner = node;
+    for (const [i, item] of list.entries())
+      search.push({ ...node, item, i, list, path: path + ".EventData.Search.SearchTags[" + i + "]" });
+  }
+  return { nodes, hot, search, npc, doors, texts, events, branches, scenario,
+    owner: owner || scenario || nodes.find(n => gameTypeName(n.c.__type) === "MOD_Data_Node" && n.c.EventData) };
+}
+
+function addRoomSearch(node, name) {
+  const data = node.c.EventData;
+  const item = {
+    _baseKey: crypto.randomUUID(), Localization_ButtonName: { InputText: name, TarKey: null },
+    Localization_ButtonDes: { InputText: null, TarKey: null },
+    TagChecks: [], Opts: [], NeedItems: { Type: 0, Ids: [] },
+    ActionCostLimit: { ActionCost: 1, LimitCount: 1, NoCostChecks: [] },
+  };
+  const search = data.Search ??= {};
+  (search.SearchTags ??= []).push(item);
+  return item;
+}
+
+function specialRoomTarget(data, path) {
+  // A node can have a description, regular triggers and several search buttons.
+  for (const mode of ["search","branches","texts","hot","doors","npc","events"]) {
+    const node = data[mode].find(n => path.startsWith(n.path +
+      (mode === "texts" ? ".EventData.Scenario." : ".")));
+    if (node) return { mode, node, tab: path.startsWith(node.path + ".ActionCostLimit.") ? "props" : "events" };
+  }
+}
+
+function mountSpecialRoom(root, previous) {
+  const scene = model.scene, room = scene.Room.value;
+  const visual = gameTypeName(room.__type) === "VisualRoomConfig";
+  const nodes = roomStoryNodes(scene.Design?.value);
+  const hot = visual ? visualRoomButtons(scene, nodes) : [];
+  const state = previous?.room === room.RoomKey ? previous : { room: room.RoomKey };
+  const groups = {
+    hot: "互动按钮", search: "搜索场景", doors: visual ? "关联门" : "相邻地点",
+    npc: "人物", events: visual ? "房间事件" : "节点事件", texts: "场景描述", branches: "分支条件",
+  };
+  const moduleFile = project?.rows.find(r => r.table === "Module" && r.key === room.ModuleKey)?.file;
+  const {undo = [], redo = []} = state;
+  let restoring;
+  let data = specialRoomData(scene, nodes, hot);
+  let mode, node, rowIndex, tab, map, preview, card, layer = 0;
+  const value = slot => (slot?.InputText || "").replace(/<\/?(?:color|b|i|size)(?:=[^>]*)?>/gi,"");
+  const branchName = entry => scene.Design.value.children?.find(o =>
+    entry.Node?._ES3Ref && o.components?.some(c => c?._ES3Ref === entry.Node._ES3Ref))?.name?.replace(/^Branch_/,"");
+  const label = (group, n) => {
+    if (group === "search") return value(n.item.Localization_ButtonName) || "未命名搜索";
+    if (group === "doors") {
+      const dest = map?.dest(n);
+      return dest ? "前往" + (dest.name || dest.key) : n.c.SelfKey || n.name;
+    }
+    if (group === "texts") return value(n.c.EventData.Scenario.Data.ScenarioTitle) || n.name.replace(/^Node_/,"");
+    if (group === "branches") return branchName(n.item) || "分支 " + n.item.Index;
+    return n?.label || value(n?.c.NodeName) || value(n?.c.Localization_OverrideName) ||
+      n?.name?.replace(/^(?:Node|Npc|Door)_/i,"") || ({room: visual ? "镜头与房间" : "地点设置", image:"场景画面", music:"背景音乐", bind:"绑定关系"})[group];
+  };
+  const q = s => root.querySelector(s);
+  function button(parent, text, fn, selected) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    if (selected != null) b.setAttribute("aria-pressed", selected);
+    b.onclick = fn;
+    parent.append(b);
+    return b;
+  }
+  root.innerHTML = `<div class="special-rail">
+    <small>${esc(room.ModuleKey || "")} · ${visual ? "视角房" : "规则地图房"}</small>
+    <div class="special-title"><strong>${esc(room.RoomKey || "房间")}</strong>
+    <button title="撤销" disabled>↶</button><button title="重做" disabled>↷</button></div>
+    <input type="search" placeholder="查找物件、人物或事件" aria-label="筛选房间内容">
+    <div class="special-tree"></div></div>
+    <div class="special-stage">${visual ? "" : '<div class="map-host"></div><div class="special-place"><div class="special-cover"></div><div class="special-content"></div></div>'}</div>
+    <div class="special-inspect"><div class="special-caption"></div><div class="special-content"></div></div>`;
+  const tree = q(".special-tree"), filter = q("input"), panel = q(".special-inspect .special-content");
+  const undoBtn = q('[title="撤销"]'), redoBtn = q('[title="重做"]');
+  undoBtn.disabled = !undo.length;
+  redoBtn.disabled = !redo.length;
+  const saved = () => ({ room:room.RoomKey, mode, path:node?.path, rowIndex, tab, layer, scroll:tree.scrollTop });
+  function history(from, to) {
+    const entry = from.pop();
+    to.push({ raw, state:saved() });
+    raw = entry.raw;
+    parse();
+    dirty();
+    restoring = {...entry.state,undo,redo};
+    render();
+  }
+  undoBtn.onclick = () => history(undo, redo);
+  redoBtn.onclick = () => history(redo, undo);
+  function edit(change) {
+    if (!writable || !root.isConnected) return;
+    const before = raw;
+    change();
+    if (visual && node?.c) syncVisualRoomEvents(scene, node.c);
+    sync();
+    if (before !== raw) {
+      rememberRoomEdit(undo, { raw:before, state:saved() });
+      redo.length = 0;
+      undoBtn.disabled = false;
+      redoBtn.disabled = true;
+    }
+    refresh();
+  }
+  function select(group, n, index, nextTab, focusPath) {
+    mode = group;
+    node = n;
+    tab = nextTab || (["search","hot","npc","events","branches"].includes(mode) ? "events" : "props");
+    rowIndex = index ?? n?.rowIndex ?? 0;
+    if (focusPath) {
+      const row = rows().findIndex(r => focusPath.startsWith(r.root+"."));
+      if (row >= 0) rowIndex = row;
+    }
+    refresh();
+    showPanel(focusPath);
+    const active = tree.querySelector('[aria-pressed=true]');
+    if (active && !filter.value) {
+      const folder = active.closest("details");
+      if (folder) folder.open = true;
+      active.scrollIntoView({block:"nearest"});
+    }
+  }
+  function locate(n, index) {
+    for (const k of Object.keys(groups)) {
+      const entry = data[k].find(x => x.c === n.c);
+      if (entry) return select(k,entry,index);
+    }
+    notice("当前房间未找到这个对象。");
+  }
+  function refresh() {
+    drawTree();
+    if (node || mode) caption();
+    if (visual) preview?.refresh();
+    else {
+      map?.refresh(trigger()?.IconRes || room.ResTrigger?.DefaultIcon);
+      drawPlace();
+    }
+  }
+  function drawTree() {
+    const scroll = tree.scrollTop;
+    const closed = new Set(Array.from(tree.querySelectorAll("details:not([open])"), x => x.dataset.group));
+    tree.replaceChildren();
+    const leaf = (target, group, n) => {
+      const b = button(target, label(group,n), () => select(group,n), mode === group && n === node);
+      b.dataset.group = group;
+      if (group === "search") cost(b,n.item);
+    };
+    leaf(tree,"room");
+    if (room.ResTrigger && !visual) leaf(tree,"image");
+    if (room.Auido) leaf(tree,"music");
+    for (const [group,title] of Object.entries(groups)) {
+      const list = data[group];
+      if (!list.length && !(group === "search" && !visual && data.owner)) continue;
+      const section = document.createElement("details");
+      section.dataset.group = group;
+      section.open = !closed.has(group);
+      section.innerHTML = `<summary>${title} <small>${list.length}</small></summary>`;
+      tree.append(section);
+      let branch;
+      for (const n of list) {
+        const i = n.path.match(/^Design\.value\.children\[(\d+)\]/)?.[1];
+        const folder = scene.Design.value.children?.[i]?.name;
+        if (folder !== branch && folder?.startsWith("Branch_")) {
+          const header = document.createElement("small");
+          header.className = "special-branch";
+          header.textContent = folder.slice(7);
+          section.append(header);
+        }
+        branch = folder;
+        leaf(section,group,n);
+      }
+      if (group === "search" && writable && !visual) {
+        const add = button(section,"添加搜索选项", () => promptSearch());
+        add.className = "special-add";
+        add.setAttribute("aria-label","添加搜索选项");
+      }
+    }
+    if (hot.length) leaf(tree,"bind");
+    applyFilter();
+    tree.scrollTop = scroll;
+  }
+  function applyFilter() {
+    const term = filter.value.trim().toLowerCase();
+    for (const b of tree.querySelectorAll("button")) b.hidden = !b.textContent.toLowerCase().includes(term);
+    for (const d of tree.querySelectorAll("details")) {
+      d.hidden = !d.querySelector("button:not([hidden])");
+      if (term && !d.hidden) d.open = true;
+    }
+  }
+  filter.oninput = applyFilter;
+  function cost(parent,item) {
+    const count = item?.ActionCostLimit?.ActionCost;
+    if (count == null) return;
+    const badge = document.createElement("small");
+    badge.textContent = count + " 点";
+    badge.title = "行动力消耗";
+    parent.append(badge);
+  }
+
+  function trigger() {
+    return room.ResTrigger?.TriggerDatas?.[layer - 1];
+  }
+  function switchImage(i) {
+    layer = i;
+    map.refresh(trigger()?.IconRes || room.ResTrigger.DefaultIcon);
+    drawPlace();
+    if (mode === "image") showPanel();
+  }
+  function drawPlace() {
+    const target = q(".special-place .special-content"), cover = q(".special-cover");
+    const active = trigger(), images = room.ResTrigger;
+    const ref = active?.RoomCoverRes?.Key ? active.RoomCoverRes : images?.DefaultRoomCover;
+    if (cover.dataset.key !== (ref?.Key || "")) {
+      cover.dataset.key = ref?.Key || "";
+      cover.innerHTML = '<button class="show-background">正在读取背景…</button><div></div>';
+      const image = cover.firstChild;
+      image.title = "放大背景";
+      meshPicture(image,ref,1013).then(()=>{
+        if (!image.querySelector("img")) image.textContent = "暂无背景预览";
+      });
+      image.onclick = () => {
+        const picture = image.querySelector("img");
+        if (!picture) return;
+        const dialog = document.createElement("dialog");
+        dialog.className = "special-dialog";
+        dialog.append(picture.cloneNode());
+        button(dialog,"关闭",()=>dialog.close());
+        root.append(dialog);
+        dialog.onclose = () => dialog.remove();
+        dialog.showModal();
+      };
+    }
+    const versions = cover.lastChild;
+    versions.replaceChildren();
+    if (images?.TriggerDatas?.length) {
+      button(versions,"默认画面",()=>switchImage(0),!layer);
+      images.TriggerDatas.forEach((row,i)=>button(versions,row.ConfigChecks?.[0]?.ClueKey || "条件 " + (i+1),
+        ()=>switchImage(i+1),layer === i+1));
+    }
+    const descriptions = data.scenario?.c.EventData.Scenario.Data.ScenarioDescriptions || [];
+    const clue = active?.ConfigChecks?.[0]?.ClueKey;
+    const line = (clue && descriptions.find(x => x.Checks?.length === 1 && x.Checks[0]?.ClueKey === clue))
+      || descriptions.find(x => !x.Checks?.length) || descriptions[0];
+    const scroll = target.scrollTop;
+    target.innerHTML = `<div class="special-title"><strong>${esc(value(room.Localization_RoomName)||room.RoomKey)}</strong>
+      <small>${room.InitHide ? "初始隐藏" : "初始可见"}</small></div>
+      <p>${esc(value(line?.Value))}</p><h4>搜索场景 · ${data.search.length}</h4><div class="search-grid"></div>`;
+    const grid = target.lastChild;
+    for (const n of data.search) {
+      const b = button(grid,label("search",n),()=>select("search",n),mode === "search" && node === n);
+      b.className = "search-pick";
+      cost(b,n.item);
+    }
+    if (!data.search.length)
+      grid.textContent = data.owner ? "可在左侧添加搜索选项。" : "房间中还没有可设置搜索的节点。";
+    if (data.doors.length) {
+      target.insertAdjacentHTML("beforeend","<h4>相邻地点</h4>");
+      for (const n of data.doors) button(target,label("doors",n),()=>select("doors",n),mode==="doors" && node===n);
+    }
+    target.scrollTop = scroll;
+  }
+
+  function promptSearch(remove = false) {
+    const modal = document.createElement("dialog");
+    modal.className = "special-dialog";
+    modal.innerHTML = remove
+      ? `<h3>删除“${esc(label(mode,node))}”和它的事件？</h3>`
+      : '<h3>添加搜索选项</h3><label>新选项名称<input placeholder="例如，调查长椅"></label><p>默认消耗 1 点行动力，只扣一次。可以在“按钮与消耗”里修改。</p>';
+    const input = modal.querySelector("input");
+    button(modal,"取消",()=>modal.close());
+    const submit = button(modal,remove?"删除":"添加",()=>{
+      const owner = mode==="search" ? node : data.owner;
+      let item;
+      edit(()=>{
+        if (remove) node.list.splice(node.i,1);
+        else item = addRoomSearch(owner,input.value.trim() || "新搜索选项");
+      });
+      modal.close();
+      data = specialRoomData(scene,nodes,hot);
+      const next = remove ? data.search[0] : data.search.find(n=>n.item===item);
+      filter.value = "";
+      if (next) select("search",next);
+      else select("room");
+    });
+    if (input) input.onkeydown = e => { if(e.key==="Enter" && !e.isComposing) submit.click() };
+    root.append(modal);
+    modal.onclose = () => modal.remove();
+    modal.showModal();
+  }
+  function move(by) {
+    const {list,i,item} = node;
+    edit(()=>{ list.splice(i,1); list.splice(i+by,0,item) });
+    data = specialRoomData(scene,nodes,hot);
+    select("search",data.search.find(n=>n.item===item),0,"props");
+  }
+  function caption() {
+    const heading = q(".special-caption");
+    heading.innerHTML = `<small>${esc(room.RoomKey)}　›　${groups[mode] || "房间"}</small>
+      <div class="special-title"><strong>${esc(label(mode,node))}</strong></div>`;
+    cost(heading.lastChild,node?.item || node?.c);
+    if (!["image","hot","search","events","npc","doors","texts","music","room"].includes(mode)) return;
+    if (!rows().length && !(mode === "npc" && roomExtraRows(node.c,node.path).length)) return;
+    const propTitle = ({search:"按钮与消耗",hot:"物件绑定",doors:"通行设置"})[mode] || "属性";
+    button(heading, ["image","texts","room","music"].includes(mode) ? "条件" : "事件",
+      ()=>{tab="events";showPanel()},tab==="events");
+    button(heading,propTitle,()=>{tab="props";showPanel()},tab==="props");
+  }
+  function rows() {
+    const condition = (list,base,title,check) => (list??[]).map((r,i)=>({
+      group:"rule", root:base+"["+i+"]", r, title:title+(i+1), check,
+    }));
+    const path = node?.path;
+    switch (mode) {
+      case "image": {
+        const row=trigger();
+        return row ? [{r:row,root:"Room.value.ResTrigger.TriggerDatas["+(layer-1)+"]",check:"ConfigChecks",title:"切换画面的条件",group:"rule"}] : [];
+      }
+      case "room": return condition(room.RoomTipConfigData?.SwitchDatas,"Room.value.RoomTipConfigData.SwitchDatas","地点提示 ","Checks");
+      case "music": return condition(room.Auido?.AudioTriggers,"Room.value.Auido.AudioTriggers","切换音乐 ","ConfigChecks");
+      case "texts": return condition(node.c.EventData.Scenario.Data.ScenarioDescriptions,path+".EventData.Scenario.Data.ScenarioDescriptions","描述 ","Checks");
+      case "search": return [{root:path,r:node.item,title:label(mode,node),steps:"Opts",check:"TagChecks",group:"story"}];
+      case "branches": return [{root:path,r:node.item,title:label(mode,node),check:"Checks",group:"rule"}];
+      case "bind": return [];
+    }
+    if (!node) return [];
+    const list = roomEventRows(node.c,path);
+    // The current button or trigger owns its event. Its steps are editable
+    // here, but removing the root would leave a dangling interaction.
+    for (const row of list) delete row.path;
+    for (const row of list) if (row.group === "Triggers") {
+      if (visual) row.title = visualTriggerTitle(row);
+      else row.title = ({19:"点击大厅场景时",21:"消耗行动力时",22:"关闭地图时",23:"打开地图时",
+        24:"到达这个地点时",25:"规则阶段切换后",26:"玩家切换房间时"})[row.r.Type] || row.title;
+    }
+    return list;
+  }
+
+  function showPanel(focusPath) {
+    panel.replaceChildren();
+    panel.scrollTop = 0;
+    card = undefined;
+    const entries = rows(), path = node?.path || "Room.value";
+    const extras = ["npc","events","doors"].includes(mode) && roomExtraRows(node.c,path);
+    if (!entries.length && !extras?.length) tab = "props";
+    if (!entries[rowIndex]) rowIndex = 0;
+    caption();
+    const name = label(mode,node);
+    const options = {
+      path, name, objects:nodes, document:scene, focusPath, edit,
+      jump(key, kind) {
+        const found = nodes.find(n => kind === "npc" ? n.c.RoleKey === key : n.c.Key === key);
+        if (found) locate(found);
+        else notice("当前房间中没有找到这个对象。");
+      },
+    };
+    function mount(list, focus) {
+      card = document.createElement("div");
+      panel.append(card);
+      mountEventCard(card, {
+        ...options, rows:list, readRows:list === entries ? rows : undefined,
+        title:"事件流程", focusPath:focus || list[rowIndex]?.root,
+        onRow(i) { rowIndex = i; preview?.refresh() },
+      });
+    }
+    if (tab === "events") {
+      if (entries.length) mount(entries, focusPath);
+      if (extras?.length) {
+        const box = document.createElement("details"), host = document.createElement("div");
+        box.innerHTML = "<summary>" + roomExtraTitle(node.c, extras) + "</summary>";
+        box.open = !entries.length || !!roomExtraTarget(extras,focusPath);
+        panel.append(box);
+        box.append(host);
+        box.ontoggle = () => {
+          if (box.open && !host.shadowRoot) mountRoomExtras(host,node.c,options);
+        };
+      }
+      return;
+    }
+
+    const {element,field,enumeration,button:action,choices,audioFields} = scenePropertyControls(()=>panel,edit);
+    const hint = text => element("small",text);
+    const text = (label,slot,help) => field(label,slot,"InputText",{ help });
+    const position = target => {
+      field("横向位置",target,"x",{help:"数值越大，位置越靠右。"});
+      field("纵向位置",target,"y",{help:"数值越大，位置越靠上。"});
+    };
+    if (mode === "room") {
+      text("房间名称",room.Localization_RoomName,"玩家看到的名称。修改后，其他房间仍用原来的标识找到这里。");
+      if (visual) {
+        field("镜头大小",room,"CameraSize",{help:"数值越小，镜头离物件越近，看到的范围越小。"});
+        position(room.CameraPos);
+        field("不跟随目标",room,"IsNotSetCamTarget",{help:"开启后，进入房间时不为镜头设置跟随目标。"});
+        if (room.PersonDialogKey) hint("引用的角色对话 · " + room.PersonDialogKey);
+      } else {
+        position(room.Position);
+        field("初始隐藏",room,"InitHide",{help:"开局时隐藏这个地点，之后可以用剧情事件开放。"});
+        field("未到访时显示图标",room,"ShowOnNotVisit",{help:"地点开放后，还没去过的玩家也能看到它的图标。"});
+        enumeration("地点类型",room,"RoomType",[null,"小型场景","重要场景"],"重要地点在地图上会突出显示名称。");
+        const tips = room.RoomTipConfigData, types = ["无","怪物","危险","重要","未知"];
+        enumeration("默认提示",tips,"DefaultTipType",types,"没有满足其他条件时，地图上显示的提示。");
+        tips?.SwitchDatas?.forEach((r,i)=>enumeration("条件提示 "+(i+1),r,"TipType",types,"在“条件”中查看这条提示何时出现。"));
+      }
+      field("允许从这里快速旅行",room,"IsActiveTransferMap",{help:sheetBook.field("IsActiveTransferMap")?.help});
+    }
+    if (mode === "music") {
+      audioFields(room.Auido.DefaultAudio);
+      room.Auido.AudioTriggers?.forEach((r,i)=>audioFields(r.Audio,i+1));
+    }
+    if (mode === "image") {
+      hint("选择要预览的画面。游戏根据事件条件切换背景。");
+      const r = room.ResTrigger;
+      [null,...r.TriggerDatas || []].forEach((item,i) => {
+        const b = button(panel,i ? "条件画面 "+i : "默认画面",()=>switchImage(i),i===layer);
+        b.className = "special-layer";
+        meshPicture(element("span","",b),item?.RoomCoverRes || r.DefaultRoomCover,1013);
+      });
+      const row = trigger() || r;
+      const picture = (name,key,kind,help) => {
+        const ref = row[key];
+        if (ref) choices(name,"resource:"+ref.ReferenceType,kind,ref.Key,v=>edit(()=>{ref.Key=v}),help);
+      };
+      picture("房间背景",layer?"RoomCoverRes":"DefaultRoomCover","scene","这幅画面使用的背景。");
+      picture("地点图标",layer?"IconRes":"DefaultIcon","marker","这个地点在地图上显示的图标。");
+      field("背景上下偏移",r,"CoverYOffest",{help:"在游戏中上下移动背景，图片大小不变。"});
+    }
+    if (mode === "bind") {
+      hint("左边是场景中的点击范围，右边是它触发的事件节点。");
+      for (const b of hot) action(b.binding+" → "+b.label,()=>select("hot",b),true);
+    }
+    if (mode === "hot") {
+      element("h4",node.binding+" → "+node.label);
+      hint("玩家点击这个范围时，游戏检查绑定节点的事件条件。修改步骤不会移动点击范围。");
+      action("查看全部绑定",()=>select("bind"),true);
+    }
+    const c = node?.c;
+    if (mode === "doors") {
+      const dest = map?.dest(node);
+      if (dest) action("前往"+(dest.name || dest.key)+" ↗",dest.open,true);
+      else if (c.TargetKey) hint("另一侧的门 · "+c.TargetKey);
+      field("初始关闭",c,"IsDefaultClose",{help:"开启后，玩家需要等事件打开门才能通过。"});
+      text("通行按钮名称",c.Localization_ButtonName,"从这里离开时看到的按钮名称。");
+      text("通行说明",c.Localization_ButtonDes,"说明这个出口通向哪里。");
+    }
+    if (mode === "search") {
+      text("按钮名称",node.item.Localization_ButtonName,"在“搜索场景”里看到的选项。");
+      text("按钮说明",node.item.Localization_ButtonDes,"解释调查这个目标会做什么。");
+      const bar = element("div");
+      actionMove("上移",-1);
+      actionMove("下移",1);
+      button(bar,"删除",()=>promptSearch(true)).disabled = !writable;
+      function actionMove(name,by) {
+        button(bar,name,()=>move(by)).disabled = !writable || !node.list[node.i+by];
+      }
+    }
+    if (mode === "texts") {
+      const s = c.EventData.Scenario.Data;
+      text("场景标题",s.ScenarioTitle,"进入这段场景时显示的标题。");
+      s.ScenarioDescriptions?.forEach((r,i)=>text("描述 "+(i+1),r.Value,r.Checks?.length?"满足对应条件时显示这段文字。":"这段文字没有额外的显示条件。"));
+    }
+    if (mode === "npc") {
+      text("显示名称",c.Localization_OverrideName,"留空时使用原名。");
+      field("初次进入时隐藏",c,"IsHideCreate",{help:"进入房间时先隐藏这个人物。"});
+      field("在规则模组中隐藏",c,"IsNoVisibleInRuleModule",{help:"在规则模组里不显示这个人物。"});
+      if (c.RoleKey) hint("人物标识 · "+c.RoleKey);
+    }
+    if (mode === "events") {
+      text("节点名称",c.NodeName,"方便在编辑时辨认这个事件。");
+      if (c.Key) hint("事件标识 · "+c.Key);
+    }
+    const limit = (node?.item || c)?.ActionCostLimit;
+    if (limit) {
+      element("h4","行动力");
+      field("每次消耗",limit,"ActionCost",{integer:true,help:"每次操作要扣除多少点行动力。"});
+      field("最多扣费次数",limit,"LimitCount",{integer:true,help:"达到次数后不再扣费。填 0 表示每次都可以扣费。"});
+      mount([{group:"rule",root:path+".ActionCostLimit",r:limit,title:"满足条件时不消耗行动力",check:"NoCostChecks"}],focusPath);
+    }
+    sheetArt.mount(panel);
+  }
+
+  if (moduleFile)
+    button(q(".special-rail"), visual ? "模组总览 ↗" : "模组规则 ↗", () => openStoryFile(moduleFile));
+  if (visual) {
+    preview = mountVisualRoom(q(".special-stage"),{
+      scene, buttons:hot, select:locate, state:()=>({node,rowIndex,mode}),
+      route(option) {
+        if (tab !== "events") { tab="events";showPanel() }
+        card?.selectAnswer(option);
+      },
+    });
+  } else {
+    map = mountMeshMap(q(".map-host"),{
+      room,nodes,select,
+      edit(change) {
+        edit(change);
+        if (mode === "room") showPanel();
+      },
+    });
+  }
+  function initial() {
+    const target = project?.eventFocus?.path;
+    if (target) {
+      for (const [base,key] of [["Auido.AudioTriggers","music"],["RoomTipConfigData.SwitchDatas","room"],
+        ["ResTrigger.TriggerDatas","image"]]) {
+        if (target.startsWith("Room.value."+base+"[")) {
+          if (key === "image") layer = Number(target.match(/\[(\d+)\]/)?.[1]) + 1;
+          delete project.eventFocus;
+          return select(key,undefined,0,"events",target);
+        }
+      }
+      const match = specialRoomTarget(data,target);
+      if (match) {
+        delete project.eventFocus;
+        return select(match.mode,match.node,0,match.tab,target);
+      }
+    }
+    const restored = data[state.mode]?.find(n=>n.path===state.path);
+    if (restored || state.mode === "room" || (state.mode === "image" && room.ResTrigger) ||
+      (state.mode === "music" && room.Auido) || (state.mode === "bind" && hot.length)) {
+      layer = room.ResTrigger?.TriggerDatas?.[state.layer-1] ? state.layer : 0;
+      select(state.mode,restored,state.rowIndex,state.tab);
+      tree.scrollTop = state.scroll;
+    } else if (hot.length) select("hot",hot[0]);
+    else if (!visual && data.search.length) select("search",data.search[0]);
+    else select("room");
+  }
+  initial();
+  return () => {
+    map?.dispose();
+    preview?.dispose?.();
+    return restoring || saved();
   };
 }
 
@@ -9036,6 +10023,7 @@ function mountEventCard(host, options) {
       select.onchange = () => {
         event = rows[+select.value];
         sel = event.node;
+        options.onRow?.(event.id);
         render();
         $("#flow").scrollTop = 0;
       };
@@ -9417,6 +10405,14 @@ function mountEventCard(host, options) {
   host.revealEvent = path => {
     rebuild(path, true);
     expand(true);
+  };
+  host.selectAnswer = option => {
+    const answer = nodes.find(n => n.r === event && n.kind === "branch" && n.raw === option);
+    if (!answer) return;
+    sel = answer;
+    showPath(sel);
+    render();
+    seeSel();
   };
   if (buff && options.enlarged) expand(true);
   if (focusPath && sel !== event?.node && focusPath.startsWith(options.path + ".")) {

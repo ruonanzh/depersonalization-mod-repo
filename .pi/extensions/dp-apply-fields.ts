@@ -5,6 +5,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
+import { storyFlow } from "../lib/story-flow";
+import { roomProjectTree, roomTarget } from "../lib/project-room-preview";
 import { taskUses } from "../lib/task-uses";
 import { draftScene } from "../lib/edit-room";
 import { sceneLayouts } from "../lib/asset-registration";
@@ -138,6 +140,28 @@ export default function (pi: ExtensionAPI) {
           run({ modRoot, params }: { modRoot: string; params: { file: string; focus: unknown } }) {
             jump = params?.file ? { filePath: join(modRoot, params.file), focus: params.focus } : undefined;
             return true;
+          },
+        },
+        get_story_flow: { mode: "read", run: storyFlow },
+        get_story_picture: {
+          mode: "read",
+          async run({ cwd, modRoot, params }: {
+            cwd: string; modRoot: string; params: { file: string; branch: number };
+          }) {
+            if (!params?.file || !Number.isSafeInteger(params.branch)) return null;
+            try {
+              const file = roomTarget({ file: params.file })?.file;
+              if (!file) return null;
+              await roomProjectTree(modRoot, file);
+              const game = recordedGame(cwd), root = join(modRoot, PROJECT_NAME, configDir);
+              const { image } = await runAssetWorker<{ image?: string }>({
+                kind: "project-room", assets: game.ok ? game.streamingAssets : undefined,
+                file, root, branchId: params.branch,
+              });
+              return image ? { mime: "image/png", data: (await readFile(image)).toString("base64") } : null;
+            } catch {
+              return null;
+            }
           },
         },
         get_candidates: {

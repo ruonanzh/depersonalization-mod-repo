@@ -19,7 +19,8 @@ export function taskUses(data: Record<string, any>) {
     if (o.DisplayChecks && path.includes(".GuideRooms[")) title = (o.RoomKey || "房间引导") + " · 显示条件";
     if (o.TaskChainKey)
       uses.push({ chain: o.TaskChainKey, node: o.TaskNodeKey, path, title });
-    if (o.__type?.split?.(",")[0] === "GamePlayEvent.Record.SaveTaskChainOption" && Array.isArray(o.taskList))
+    const type = o.__type?.split?.(",")[0];
+    if (type === "GamePlayEvent.Record.SaveTaskChainOption" && Array.isArray(o.taskList))
       for (const t of o.taskList)
         if (t?.ChainKey)
           uses.push({ chain: t.ChainKey, node: t.NodeKey, next: t.SubTaskDataNodeKey, action: t.TaskDataType, path, title });
@@ -28,7 +29,8 @@ export function taskUses(data: Record<string, any>) {
     } else {
       const hidden = hiddenStoryFields(o, path);
       for (const key in o) {
-        if ((key === "Options" && o.NOptions) || hidden?.includes(key)) continue;
+        // Command wrappers execute TextParser. Options holds the editor's source copy.
+        if ((key === "Options" && (o.NOptions || type === "GamePlayEvent.OptionsToCommandLine")) || hidden?.includes(key)) continue;
         if (typeof o[key] === "object")
           walk(o[key], path ? path + "." + key : key,
             Object.hasOwn(routes, key) ? [title, routes[key]].filter(Boolean).join(" › ") : title);

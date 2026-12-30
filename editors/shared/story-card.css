@@ -1,0 +1,153 @@
+:host {
+  display: block;
+  font: inherit;
+  line-height: 1.65;
+  color: #233f36;
+  --green: #157466;
+  --line: #d9e5dd;
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+#base,
+#base #widget,
+#base #body,
+#base #flow {
+  display: block;
+  overflow: visible;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+#widget .etop {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  display: block;
+}
+#widget .tiny {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0 0 10px;
+}
+#widget .tiny:empty {
+  display: none;
+}
+#widget .link {
+  color: var(--green);
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 6px;
+  font-size: 12px;
+}
+#widget .link:hover,
+#widget .link.active {
+  background: #e4f4eb;
+  border-color: #94c2b6;
+}
+#widget .roomflow {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  gap: 7px;
+}
+#widget .roomflow .hit {
+  color: #173f38;
+  font-size: 13px;
+  text-align: left;
+}
+#widget .roomflow .hit small {
+  white-space: pre-line;
+  line-height: 1.65;
+  font-size: 13px;
+  margin-top: 3px;
+  color: #546d67;
+}
+#widget .roomflow .hit.selected {
+  color: #0f6458;
+  background: #d7efe6 !important;
+  border-radius: 6px;
+}
+#widget .seqtitle {
+  margin: 2px 0;
+  color: #60766e;
+  font-weight: 500;
+}
+#widget .roomflow .gates {
+  margin-top: 2px;
+  background: #f2f7f3;
+}
+#widget .roomflow .brhelp {
+  margin: 4px 4px 5px;
+  color: #70508e;
+}
+#widget .roomflow .routes {
+  gap: 5px;
+  padding: 3px;
+}
+#widget .roomflow .route {
+  max-width: 100%;
+  line-height: 1.5;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+#widget .roomflow .walk {
+  padding-left: 7px;
+  margin-left: 3px;
+  padding-right: 1px;
+}
+#widget .roomflow .story,
+#widget .roomflow .sequence,
+#widget .roomflow .turns,
+#widget .roomflow .saying {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#widget .roomflow .sequence,
+#widget .roomflow .turns {
+  grid-template-columns: minmax(0, 1fr);
+}
+#widget .roomflow .nodebar {
+  gap: 5px;
+}
+#widget .roomflow .smallno {
+  display: block;
+}
+#widget .roomflow .brbox {
+  padding: 0 7px 9px;
+}
+#widget .roomflow .turns {
+  margin: 0 8px 9px;
+}
+#widget .roomflow .spoken {
+  font-size: 13px;
+}
+@container (min-width:600px) {
+  #widget .roomflow .hit,
+  #widget .roomflow .spoken,
+  #widget .roomflow .hit small {
+    font-size: 14px;
+  }
+  #widget .roomflow .brbox {
+    padding: 0 14px 14px;
+  }
+  #widget .roomflow .walk {
+    padding-left: 14px;
+    margin-left: 8px;
+  }
+  #widget .roomflow .nodebar {
+    padding: 9px 12px;
+  }
+}

@@ -22,7 +22,8 @@ function mountModuleStory() {
   function locate(path) {
     const match = path.match(/^ModuleRecord\.value\.TaskChainConfigs\[(\d+)\](?:\.Nodes\[(\d+)\])?/);
     if (match) {
-      const chain = value.Records.TaskChainConfigs[match[1]];
+      const chain = value.Records?.TaskChainConfigs?.[match[1]];
+      if (!chain) return notice("没有找到这条任务链。");
       openTask(chain.ChainKey, chain.Nodes?.[match[2]]?.NodeKey);
     }
     const target = [...main.querySelectorAll("[data-event-root]")]
@@ -68,10 +69,11 @@ function mountModuleStory() {
   }
   mountModuleEvents(attach);
   jump = mountModuleTasks({ conditions, references });
+  main.openStoryTarget = target => target.chain ? openTask(target.chain, target.node) : locate(target.path);
   const focus = project.eventFocus;
-  if (focus?.chain) {
+  if (focus?.chain || focus?.path) {
     delete project.eventFocus;
-    openTask(focus.chain, focus.node);
+    main.openStoryTarget(focus);
   }
 }
 const mountModuleSheet = sheetPanel.mount;

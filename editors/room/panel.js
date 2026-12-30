@@ -2816,6 +2816,7 @@ sheetPanel.pendingPictures = () =>
   sheetPanel.form = () => special() ? '<div class="special-room"></div>'
     : explore() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
+    main.openStoryTarget = undefined;
     view = dispose?.() ?? view;
     if (special()) {
       dispose = mountSpecialRoom($(".special-room"), view);
@@ -4691,6 +4692,12 @@ function mountScene(el, room, view) {
   if (focus?.branch != null && branches.some(b => b.BranchId === focus.branch))
     select.value = String(focus.branch);
   let switching = loadBranch(!!view);
+  main.openStoryTarget = ({path}) => {
+    if (path.startsWith("Room.value."))
+      return inspect(undefined, undefined, undefined, { focusPath: path });
+    const target = sceneTaskTarget(model.scene.Design?.value, path);
+    if (target) jump(target);
+  };
   if (focus) {
     delete project.eventFocus;
     switching.then(() => {
@@ -6696,7 +6703,8 @@ function eventModel(rows, bank, tasks) {
       const entry = battleEventRow(o, path, spec.name, null, bank).node;
       return attach(r, p, { ...entry, kind: "action", spec, battle: true });
     }
-    if (t === "TextParserOption") {
+    const wrappedScript = t === "OptionsToCommandLine" && o.TextParser;
+    if (t === "TextParserOption" || wrappedScript) {
       const script = make(
         r,
         p,
@@ -6707,7 +6715,9 @@ function eventModel(rows, bank, tasks) {
         "脚本",
         o,
       );
-      list(script, o, "OptLines");
+      // Options is the editor's conversion input. Only TextParser runs.
+      if (wrappedScript) list(script, o.TextParser, "OptLines", ".TextParser");
+      else list(script, o, "OptLines");
       return;
     }
     if (!names[t])
@@ -7048,6 +7058,7 @@ function eventModel(rows, bank, tasks) {
     pretty,
   };
 }
+
 
 // The same directory and parameter sheet are used for root and nested operations.
 function eventFields({
@@ -9454,6 +9465,7 @@ function openEventParameters(spec, value, apply) {
 }
 
 function mountEventCard(host, options) {
+  const preview = options.preview;
   const { name, component, renderTrigger, renderIcon, focusPath, jump, back } = options;
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
   const $ = (s) => shadow.querySelector(s),
@@ -9465,7 +9477,7 @@ function mountEventCard(host, options) {
   if (!previous) {
     shadow.innerHTML =
       "<style>" +
-      eventStyle +
+      eventStyle + (preview?.style || "") +
       '</style><div id="base"><div id="widget"><div class="etop"></div><div id="body"><div id="flow"></div><div id="quick"></div></div><div id="right"></div></div></div><dialog id="zoom"></dialog><dialog id="pop"><div id="modal"></div></dialog>';
   }
   const zoom = $("#zoom"),
@@ -9542,6 +9554,7 @@ function mountEventCard(host, options) {
       '<button class="' + cls + '" data-act="' + a + '" ' + att + ">" + c + "</button>",
     on = (b) => (b ? " active" : "");
   function tool(a, label, cl = "") {
+    if (preview) return "";
     return btn(a, label, "opctl " + cl);
   }
   function target(n, caption, sub = "") {
@@ -9553,7 +9566,7 @@ function mountEventCard(host, options) {
     );
   }
   function addBar(n) {
-    if (!n.stepsPath) return "";
+    if (preview || !n.stepsPath) return "";
     const place =
       n.kind === "root"
         ? "整个事件"
@@ -9663,7 +9676,7 @@ function mountEventCard(host, options) {
       tool("afterline:" + n.id, "＋ 句后步骤", "subtle") +
       tool("removeNow:" + n.id, "删除", "danger") +
       "</div>" +
-      btn("editline:" + n.id, esc(n.detail), "spoken") +
+      btn((preview ? "sel:" : "editline:") + n.id, esc(n.detail), "spoken") +
       (n.children.length ? '<div class="afterline"><b>这句的附加步骤</b>' + seqView(n) + "</div>" : "") +
       "</div>"
     );
@@ -9823,7 +9836,7 @@ function mountEventCard(host, options) {
     if (options.taskChoices) tasks.splice(0, tasks.length, ...options.taskChoices());
     graph = eventModel(rows, bank, tasks);
     ({ nodes, meta, slotCheck, type, isTalk, isBox, branchName, isVar, token, taskText } = graph);
-    fields = eventFields({
+    if (!preview) fields = eventFields({
       $,
       modal,
       dialog,
@@ -9971,6 +9984,13 @@ function mountEventCard(host, options) {
     );
   }
   function top() {
+    if (preview) {
+      $(".etop").innerHTML = '<div class="tiny">' +
+        (nodes.some(n => n.branches.length) ? btn("all", all ? "只看一个分支" : "对照分支", "link") : "") +
+        (nodes.some(n => n.branches.length || n.kind === "talk" || n.kind === "group") ?
+          btn("unfold", "全部展开", "link") + btn("collapse", "收起步骤", "link") : "") + "</div>";
+      return;
+    }
     const title = native
       ? "事件流程"
       : event?.steps === "Trigger_Opt"
@@ -10043,6 +10063,7 @@ function mountEventCard(host, options) {
     state.path = sel.path;
     state.row = event.id;
     const where = locationText(sel);
+    if (preview) return preview.select({path: sel.path, label: sel.label, location: where});
     $("#quick").innerHTML =
       "<span>" + esc(sel.label) + "</span>" + btn("ask", "让 Agent 修改", "primary");
     const actions = [];
@@ -10404,8 +10425,9 @@ function mountEventCard(host, options) {
   rebuild(focusPath || previous?.path, !!focusPath);
   host.revealEvent = path => {
     rebuild(path, true);
-    expand(true);
+    if (!preview) expand(true);
   };
+  if (preview) return;
   host.selectAnswer = option => {
     const answer = nodes.find(n => n.r === event && n.kind === "branch" && n.raw === option);
     if (!answer) return;
@@ -10443,6 +10465,1213 @@ function mountEventCard(host, options) {
       });
     }
   }
+}
+
+// Read the same steps and branches as the event card. Keep each action at
+// its own ES3 location, including repeated actions in different answers.
+function storyGraph({ rooms = [], chains = [], events = [] }, bank = {}) {
+  const nodes = [],
+    byId = new Map(),
+    edges = [],
+    incoming = new Map(),
+    outgoing = new Map();
+  const places = new Map(),
+    doors = new Map(),
+    stages = new Map(),
+    resources = new Map();
+  const localChains = new Map(),
+    globalChains = new Map();
+  const names = { Item: {}, Trait: {}, Buff: {}, ...bank };
+  // Copied modules can retain both the original ModuleKey and the room keys.
+  const scope = (src) => src.file.match(/GameModules\/([^/]+)\//)?.[1] || src.module || "";
+  const key = (src, ...parts) => JSON.stringify([scope(src), ...parts]);
+  function unique(map, id, n) {
+    map.set(id, map.has(id) && map.get(id) !== n ? null : n);
+  }
+  function add(src, path, type, title, sub, extra = {}, qualifier = "") {
+    const { file, module, room, branch } = src;
+    const id = encodeURIComponent([file, path, qualifier].join("#"));
+    const n = { id, type, title, sub, module, room, branch, file, path, ...extra };
+    nodes.push(n);
+    byId.set(id, n);
+    incoming.set(id, []);
+    outgoing.set(id, []);
+    return n;
+  }
+  function link(a, b, kind, text) {
+    if (!a || !b || a === b) return;
+    const out = outgoing.get(a.id);
+    if (out.some((edge) => edge.to === b.id && edge.kind === kind)) return;
+    const edge = { from: a.id, to: b.id, kind, text };
+    edges.push(edge);
+    out.push(edge);
+    incoming.get(b.id).push(edge);
+  }
+  const adjacent = (id, dir) =>
+    ((dir === "in" ? incoming : outgoing).get(id) || []).map((edge) => ({
+      ...edge,
+      node: byId.get(dir === "in" ? edge.from : edge.to),
+    }));
+  function walk(id, dir, depth = Infinity) {
+    const reach = new Map([[id, 0]]);
+    for (const [from, distance] of reach) {
+      // Entering a room doesn't trigger every event that it contains.
+      if (distance >= depth || (distance && byId.get(from).type === "room")) continue;
+      for (const { node } of adjacent(from, dir)) if (!reach.has(node.id)) reach.set(node.id, distance + 1);
+    }
+    return reach;
+  }
+
+  const roomNode = (r) => places.get(key(r, r.room));
+  for (const r of rooms) {
+    const n = add(r, "Room.value", "room", r.title || r.room, r.start ? "起始房间" : "房间", { start: !!r.start });
+    unique(places, key(r, r.room), n);
+    for (const door of r.doors || []) if (door.SelfKey) unique(doors, key(r, door.SelfKey), n);
+  }
+  for (const r of rooms) {
+    for (const door of r.doors || [])
+      if (door.TargetKey)
+        link(roomNode(r), doors.get(key(r, door.TargetKey)), "related", "通往另一扇门 · " + door.TargetKey);
+    for (const dest of r.links || [])
+      link(roomNode(r), places.get(key(r, dest.room)), dest.kind || "related", dest.title || "关联房间");
+  }
+  for (const c of chains) {
+    const chain = c.chain.ChainKey,
+      chainName = c.chain.ChainName?.InputText || chain;
+    unique(localChains, key(c, chain), c);
+    unique(globalChains, chain, c);
+    for (const [index, task] of (c.chain.Nodes || []).entries()) {
+      const n = add(
+        c,
+        c.path + ".Nodes[" + index + "]",
+        "task",
+        task.NodeName?.InputText || task.NodeKey,
+        "阶段 " + (index + 1) + (task.IsEndpoint ? " · 终点" : ""),
+        { task, chain, chainName, index },
+      );
+      unique(stages, key(c, chain, task.NodeKey), n);
+      for (const guide of task.GuideRooms || [])
+        link(n, places.get(key(c, guide.RoomKey)), "related", "任务引导指向这个房间");
+    }
+  }
+  const advances = new Set();
+  function taskLinks(e, use, n, raw) {
+    const c = scope(e) ? localChains.get(key(e, use.chain)) : globalChains.get(use.chain);
+    if (!c) return;
+    (n.chainRefs ??= []).push({ file: c.file, chain: use.chain });
+    const stage = (k) => k && stages.get(key(c, use.chain, k));
+    const from = stage(use.node),
+      next = stage(use.next);
+    if (use.action == null) {
+      if (raw?.CheckType >= 2) link(from, n, "dep", n.title);
+    } else if (use.action === 1) {
+      link(from, n, "related", "此处完成这个阶段");
+      link(n, next, "run", "完成后进入这个阶段");
+      if (from && next) advances.add(from.id + ":" + next.id);
+    } else if (use.action === 0 || use.action === 2) link(n, from, "run", use.action === 0 ? "接取任务" : "切换阶段");
+  }
+
+  function resource(n, kind, id) {
+    const k = kind === "record0" ? key(n, kind, id, n.file, n.e.row.root.split(".EventData.")[0]) : key(n, kind, id);
+    if (!resources.has(k)) resources.set(k, { kind, id, changes: new Set(), needs: new Map() });
+    return resources.get(k);
+  }
+  function writes(n, kind, id) {
+    if (id) resource(n, kind, id).changes.add(n);
+  }
+  function requires(n, kind, id, text) {
+    if (id) resource(n, kind, id).needs.set(n, text);
+  }
+  function record(o) {
+    const t = o.RecordType ?? o.Type;
+    if (t === 0) return o.ElementKey;
+    if (t === 1) return (o.UseCustomWorldKey && o.CustomWorldKey) || o.WorldKey;
+    if (t === 2) return o.PlayerRecordKey;
+  }
+  function conditions(step, n) {
+    const v = step.raw || {};
+    for (const id of v.NeedItems?.Ids || []) requires(n, "item", id, "需要持有" + (names.Item[id] || "物品 " + id));
+    if (step.kind === "root" && v.ClueKey) requires(n, "clue", v.ClueKey, "需要线索 · " + v.ClueKey);
+    for (const check of step.checks) {
+      const o = check.raw || {},
+        t = o.__type?.split(",")[0];
+      if (t === "RecordCheck" && o.State !== 1) requires(n, "record" + o.Type, record(o), check.label);
+      if (t === "ClueCheck" && o.Type === 0) requires(n, "clue", o.ClueKey, check.label);
+      if ((t === "N_ItemCheck" || t === "ItemCheck") && o.Type === 0 && !o.RoleKey) {
+        const need = o.NeedItems?.Ids || o.NeedItems,
+          any = o.OneOfItems?.Ids || o.OneOfItems;
+        for (const id of need?.length ? need : any?.length ? any : [o.Id?.Id ?? o.Id])
+          requires(n, "item", id, check.label);
+      }
+    }
+  }
+
+  function stepType(step, type) {
+    if (step.kind === "root") return;
+    if (step.kind === "branch" || step.kind === "choice") return "choice";
+    if (step.branches.length || step.kind === "test" || step.kind === "dice") return "test";
+    if (step.kind === "task") return "step";
+    switch (type) {
+      case "EnterRoomOption":
+        return "move";
+      case "ModuleClearOption":
+        return "end";
+      case "AddItemOption":
+        return "item";
+      case "SaveRecordOption":
+      case "SetClueStateOption":
+        return "record";
+      case "ChangeRoleValueOption":
+        if (step.raw.ChangeDatas?.some((d) => d.EattrType === 106 && d.ChangeValue < 0)) return "payment";
+    }
+  }
+  for (const e of events) {
+    const row = { ...e.row };
+    const root = add(
+      e,
+      row.root,
+      "event",
+      e.title,
+      e.owner || e.room || "事件",
+      { e, main: true },
+      row.steps || row.check || row.single,
+    );
+    if (e.room) link(roomNode(e), root, "related", "房间中的事件");
+    const uses = new Map();
+    for (const use of e.uses || []) {
+      if (!uses.has(use.path)) uses.set(use.path, []);
+      uses.get(use.path).push(use);
+    }
+    const { type } = eventModel([row], names, []);
+    const detail = (step, kind, title, sub, extra) => add(e, step.path, kind, title, sub, { e, ...extra });
+    function visit(step, previous) {
+      const o = step.raw || {},
+        t = type(o),
+        kind = stepType(step, t);
+      let n = root;
+      if (kind) {
+        let title = step.label,
+          sub = step.tag;
+        if (step.kind === "task") sub = e.room || e.owner || e.title;
+        const ids = o.Ids?.length ? o.Ids : [o.Id];
+        if (kind === "move") title = (o.Target_Role?.IsHero ? "主角" : o.Target_Role?.TargetNpcKey || "人物") + title;
+        if (kind === "payment")
+          title = "支付 " + Math.abs(o.ChangeDatas.find((d) => d.EattrType === 106 && d.ChangeValue < 0).ChangeValue);
+        if (kind === "end") title = o.Localization_Name?.InputText || o.EndingKey || "模组结局";
+        if (kind === "item" && ids.length === 1) title = names.Item[ids[0]] || title;
+        if (step.kind === "branch") sub = step.par.label;
+        n = detail(step, kind, title, sub, kind === "item" ? { item: ids[0] } : {});
+        const answers = [];
+        for (let p = step.par; p; p = p.par) if (p.kind === "branch") answers.unshift(p.label);
+        n.route = answers.join(" › ");
+        for (const before of previous)
+          link(before, n, "run", step.kind === "branch" ? "分支 · " + title : "执行 · " + title);
+        previous = [n];
+        if (kind === "item" && !o.Target_Role?.TargetNpcKey) for (const id of ids) writes(n, "item", id);
+        if (t === "SaveRecordOption") writes(n, "record" + o.RecordType, record(o));
+        if (t === "SetClueStateOption")
+          for (const c of o.SetMultiple ? o.data || [] : [o]) writes(n, "clue", c.ClueKey);
+        if (kind === "move") {
+          const dest = places.get(key(e, o.RoomKey));
+          link(n, dest, o.Target_Role?.IsHero ? "run" : "related", title);
+          if (o.Target_Role?.IsHero && e.room) link(roomNode(e), dest, "related", e.title + " · 主角前往这里");
+        }
+      }
+      conditions(step, n);
+      for (const use of uses.get(step.path) || []) taskLinks(e, use, n, o);
+      for (const check of step.checks) {
+        if (!uses.has(check.path)) continue;
+        const gate = detail(check, "condition", check.label, "任务条件");
+        for (const use of uses.get(check.path)) taskLinks(e, use, gate, check.raw);
+        link(gate, n, "dep", check.label);
+      }
+      for (const child of step.children) previous = visit(child, previous);
+      if (step.branches.length) return step.branches.flatMap((b) => visit(b, previous));
+      return previous;
+    }
+    visit(row.node, [root]);
+  }
+  // A shared counter can have hundreds of writers and readers in one room.
+  // Show one junction instead of multiplying every source by every check.
+  for (const [k, { kind, id, changes, needs }] of resources) {
+    let sources = [...changes];
+    if (sources.length > 1 && needs.size > 1) {
+      const item = kind === "item",
+        label = item ? "物品" : kind === "clue" ? "线索" : "剧情记录";
+      const shared = add(
+        sources[0],
+        "",
+        item ? "item" : "record",
+        item ? names.Item[id] || "物品 " + id : id,
+        label + " · " + sources.length + " 处来源",
+        { aggregate: true, room: undefined, branch: undefined },
+        k,
+      );
+      for (const src of changes) link(src, shared, "related", label + "来源");
+      sources = [shared];
+    }
+    for (const [n, text] of needs) for (const src of sources) link(src, n, "dep", text);
+  }
+  for (const n of nodes) {
+    for (const target of n.task?.TargetNodeKeys || []) {
+      const next = stages.get(key(n, n.chain, target));
+      if (next && !advances.has(n.id + ":" + next.id)) link(n, next, "related", "任务定义中的后继阶段");
+    }
+  }
+  return { nodes, edges, byId, adjacent, walk };
+}
+
+// A scope only controls the initial view. Traces always use the whole project.
+function storyScope(graph, scope) {
+  if (!scope) return new Set(graph.nodes.map((n) => n.id));
+  if (scope.type !== "task")
+    return new Set(graph.nodes.filter((n) => n.file === scope.file && !n.task).map((n) => n.id));
+  const ids = new Set(
+    graph.nodes.filter((n) => n.task && n.file === scope.file && n.chain === scope.chain).map((n) => n.id),
+  );
+  const refs = new Set();
+  for (const { from, to } of graph.edges) {
+    if (ids.has(from)) refs.add(to);
+    if (ids.has(to)) refs.add(from);
+  }
+  const events = new Set(graph.nodes.filter((n) => refs.has(n.id) && n.e).map((n) => n.e));
+  for (const n of graph.nodes)
+    if (n.chainRefs?.some((r) => r.chain === scope.chain && r.file === scope.file)) events.add(n.e);
+  for (const n of graph.nodes) if (n.e && events.has(n.e)) ids.add(n.id);
+  return ids;
+}
+
+function storyTarget(n, path) {
+  if (n.task) return { chain: n.chain, node: n.task.NodeKey };
+  const row = n.e?.row;
+  const field = row?.steps || row?.check || row?.single;
+  if (field && path === row.root && !["Tags.Tags", "Triggers", "search"].includes(row.group))
+    return { path: path + "." + field };
+  return { path: path || n.path };
+}
+
+function storyView(graph, scope, anchor, direction, depth, compact) {
+  const ids = anchor
+    ? new Set(graph.walk(anchor.id, direction, depth || Infinity).keys())
+    : scope
+      ? storyScope(graph, scope)
+      : new Set(graph.nodes.filter((n) => n.type === "room").map((n) => n.id));
+  const nodes = graph.nodes.filter((n) => ids.has(n.id));
+  const edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+  const canFold = scope && !anchor && nodes.some((n) => n.e && !n.main);
+  let list = nodes;
+  if (canFold && (compact ?? nodes.length > 45)) {
+    if (scope.task) {
+      const keys = new Set(nodes.filter((n) => n.task).map((n) => n.id));
+      const actions = new Set();
+      for (const e of edges) {
+        if (keys.has(e.from)) actions.add(e.to);
+        if (keys.has(e.to)) actions.add(e.from);
+      }
+      list = nodes.filter(
+        (n) =>
+          n.task || actions.has(n.id) || n.chainRefs?.some((r) => r.file === scope.file && r.chain === scope.chain),
+      );
+    } else list = nodes.filter((n) => n.main || n.type === "room");
+  }
+  const visible = new Set(list.map((n) => n.id));
+  // The room is also listed in the inspector. Do not draw a second line
+  // over an event's prerequisites when they are already in the same view.
+  const targets = new Set(edges.filter((e) => visible.has(e.from) && e.kind === "dep").map((e) => e.to));
+  const rooms = new Set(list.filter((n) => n.type === "room").map((n) => n.id));
+  const shown = edges.filter(
+    (e) =>
+      visible.has(e.from) && visible.has(e.to) && !(rooms.has(e.from) && e.kind === "related" && targets.has(e.to)),
+  );
+  return { list, edges: shown, canFold: canFold && list.length > 0, folded: list.length < nodes.length };
+}
+
+// Keep a branch together, draw returns and loops separately from forward steps.
+// Only break cycles for placement. The graph and the player's data stay intact.
+function storyLayout(nodes, edges, width = 720) {
+  const rows = new Map(),
+    layout = new Map();
+  const info = new Map(nodes.map((n) => [n.id, { id: n.id, parents: 0, level: 0, next: [] }]));
+  for (const { from, to } of edges) {
+    if (from === to) continue;
+    info.get(from).next.push(info.get(to));
+    info.get(to).parents++;
+  }
+  const queue = Array.from(info.values()).filter((n) => !n.parents);
+  let first = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (!queue[i]) {
+      while (info.get(nodes[first].id).seen) first++;
+      queue.push(info.get(nodes[first].id));
+    }
+    const n = queue[i];
+    n.seen = true;
+    if (!rows.has(n.level)) rows.set(n.level, []);
+    rows.get(n.level).push(n.id);
+    for (const next of n.next) {
+      if (next.seen) continue;
+      next.level = Math.max(n.level + 1, next.level);
+      if (!--next.parents) queue.push(next);
+    }
+  }
+  let y = 0;
+  for (const [, ids] of [...rows].sort(([a], [b]) => a - b)) {
+    const cols = Math.min(ids.length, Math.max(3, Math.floor(width / 210)));
+    ids.forEach((id, i) => {
+      const count = Math.min(cols, ids.length - i + (i % cols));
+      layout.set(id, { x: ((i % cols) - (count - 1) / 2) * 240, y: y + Math.floor(i / cols) * 114, w: 208, h: 70 });
+    });
+    y += Math.ceil(ids.length / cols) * 114;
+  }
+  return layout;
+}
+
+const storyMarkup = "<style>* {\n  box-sizing: border-box;\n}\n:host {\n  --ink: #1c3634;\n  --muted: #677975;\n  --teal: #11695f;\n  --dark: #123b39;\n  --line: #dbe3df;\n  --paper: #fffefa;\n  --sea: #e5f3ed;\n  --gold: #b17430;\n  --hot: #167563;\n  --bg: #f2f4ee;\n  --side: clamp(220px, 16.7vw, 280px);\n  --detail: clamp(385px, 30vw, 520px);\n  font-family: \"Microsoft YaHei UI\", \"Microsoft Yahei\", \"PingFang SC\", system-ui, sans-serif;\n  color: var(--ink);\n  font-size: 14px;\n}\n:host {\n  margin: 0;\n  height: 100%;\n  overflow: hidden;\n  background: var(--bg);\n  display: grid;\n  grid-template-rows: 64px minmax(0, 1fr);\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\nbutton {\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n  background: transparent;\n  border: 0;\n  padding: 7px 10px;\n  border-radius: 7px;\n  line-height: 1.45;\n  transition:\n    background 0.13s,\n    border-color 0.13s,\n    color 0.13s;\n}\nbutton:hover {\n  background: #e8efea;\n  color: var(--teal);\n}\nbutton:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\nbutton:focus-visible,\nsummary:focus-visible,\ntextarea:focus-visible {\n  outline: 3px solid #e1a151;\n  outline-offset: 1px;\n}\n[hidden] {\n  display: none !important;\n}\nsmall {\n  font-size: 12px;\n}\nsvg {\n  flex: none;\n  vertical-align: middle;\n}\ninput,\ntextarea,\nselect {\n  outline-color: var(--teal);\n}\n* {\n  scrollbar-width: thin;\n  scrollbar-color: #cdd9d4 transparent;\n}\n*::-webkit-scrollbar {\n  width: 6px;\n  height: 6px;\n}\n*::-webkit-scrollbar-thumb {\n  background: #cedbd5;\n  border-radius: 10px;\n}\nh2,\nh3,\nh4,\np {\n  margin: 0;\n}\n.top {\n  background: #113b39;\n  color: #eff7ef;\n  display: flex;\n  align-items: center;\n  gap: 0;\n  padding-right: 20px;\n  z-index: 10;\n}\n.wordmark {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  width: var(--side);\n  padding-left: 24px;\n  font-weight: 680;\n  letter-spacing: 0.08em;\n  font-size: 19px;\n}\n.wordmark svg {\n  color: #ebc78b;\n  stroke-width: 1.9;\n}\n.top nav,\n.right,\n.tools,\n.history,\n#modes,\n.zoom,\n.legend,\n.pair,\n.pathline,\n.headline,\n#tabs,\n.jumpLine {\n  display: flex;\n  align-items: center;\n}\n.top nav {\n  gap: 5px;\n  border-left: 1px solid #ffffff28;\n  padding-left: 18px;\n}\n.top button {\n  color: #d6e7e1;\n  white-space: nowrap;\n  min-height: 36px;\n  border-radius: 7px;\n}\n.right {\n  margin-left: auto;\n  gap: 7px;\n}\n.right button {\n  font-size: 13px;\n}\n.right #update {\n  border: 1px solid #ffffff3d;\n  padding-inline: 13px;\n}\n.workspace {\n  position: relative;\n  display: grid;\n  grid-template-columns: var(--side) minmax(0, 1fr) var(--detail);\n  height: 100%;\n  min-height: 0;\n}\naside {\n  background: var(--paper);\n  min-height: 0;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n#index {\n  border-right: 1px solid var(--line);\n}\n.scene {\n  padding: 17px 15px 14px;\n}\n#cover {\n  position: relative;\n  display: block;\n  width: 100%;\n  height: 104px;\n  color: #fff;\n  overflow: hidden;\n  text-align: left;\n  background: linear-gradient(135deg, #154f48, #173538);\n  border-radius: 9px;\n  isolation: isolate;\n}\n#cover > div {\n  position: absolute;\n  left: 15px;\n  right: 5px;\n  bottom: 13px;\n  text-shadow: 0 1px 3px #0008;\n}\n#cover strong {\n  display: block;\n  font-size: 19px;\n  font-family: \"Noto Serif SC\", SimSun, serif;\n  letter-spacing: 0.07em;\n}\n#cover small {\n  display: block;\n  margin-top: 3px;\n  color: #edf3ed;\n}\n.find {\n  display: flex;\n  gap: 7px;\n  align-items: center;\n  margin: 0 15px;\n  padding: 10px 11px;\n  background: #f5f6f3;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  color: #778781;\n}\n.find:focus-within {\n  border-color: var(--hot);\n}\n.find input {\n  border: 0;\n  background: none;\n  font-size: 13px;\n  width: 100%;\n  outline: none;\n  color: var(--ink);\n}\n.find input::placeholder {\n  color: #76857f;\n}\n#entries {\n  flex: 1;\n  overflow: auto;\n  padding: 10px 11px 32px;\n}\nsummary {\n  cursor: pointer;\n}\ndetails > summary::-webkit-details-marker {\n  display: none;\n}\n#entries details {\n  padding: 4px 0 9px;\n}\n#entries details + details {\n  border-top: 1px solid #e7ebe7;\n  padding-top: 9px;\n}\n#entries summary {\n  list-style: none;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 13px;\n  line-height: 32px;\n  padding: 2px 9px 4px;\n}\n#entries summary > svg:first-child {\n  color: #526f66;\n}\n#entries summary small {\n  color: #778882;\n  margin-left: auto;\n  font-weight: 400;\n}\n#entries summary svg:last-child {\n  color: #879a93;\n}\n#entries details[open] summary svg:last-child {\n  transform: rotate(90deg);\n}\n#entries button {\n  font-size: 13px;\n  color: #405552;\n  padding: 9px 12px 9px 14px;\n  display: flex;\n  width: 100%;\n  text-align: left;\n  justify-content: start;\n  gap: 10px;\n}\n#entries button > span:last-of-type {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n#entries button small {\n  margin-left: auto;\n}\n#entries button[aria-pressed=\"true\"] {\n  background: #dff0e8;\n  color: #125f54;\n  font-weight: 650;\n}\n#entries em,\n.num {\n  font: 11px/1.6 system-ui;\n  color: #81928c;\n  font-variant-numeric: tabular-nums;\n}\n#entries [aria-pressed=\"true\"] em {\n  color: var(--teal);\n}\nmain {\n  min-width: 0;\n  min-height: 0;\n  display: grid;\n  grid-template-rows: 57px minmax(0, 1fr);\n  position: relative;\n}\n.tools {\n  background: #fcfdf9;\n  border-bottom: 1px solid var(--line);\n  padding: 0 13px;\n  gap: 8px;\n  justify-content: space-between;\n}\n#menu,\n#dockClose {\n  display: none;\n}\n.history {\n  gap: 1px;\n}\n.history button,\n#widen,\n#menu,\n.iconbtn {\n  padding: 8px;\n  color: #526761;\n}\n#modes {\n  background: #eef1ec;\n  border-radius: 8px;\n  padding: 3px;\n  gap: 2px;\n  border: 1px solid #e4e9e4;\n}\n#modes button {\n  padding: 6px 12px;\n  color: #56665e;\n  font-size: 13px;\n  white-space: nowrap;\n  gap: 6px;\n}\n#modes svg {\n  width: 15px;\n  height: 15px;\n}\n#modes button[aria-pressed=\"true\"] {\n  color: #155c50;\n  background: white;\n  box-shadow: 0 1px 3px #253a3426;\n  font-weight: 700;\n}\n#stage {\n  position: relative;\n  overflow: hidden;\n  background-color: #f2f4ef;\n  background-image: radial-gradient(#a3b3a65c 1px, transparent 1.15px);\n  background-size: 19px 19px;\n  cursor: grab;\n  touch-action: none;\n  user-select: none;\n  isolation: isolate;\n  outline: 0;\n}\n#stage.drag,\n#stage.drag button {\n  cursor: grabbing;\n}\n#world {\n  transform-origin: 0 0;\n  position: absolute;\n  top: 0;\n  left: 0;\n  will-change: transform;\n}\n#lines {\n  position: absolute;\n  inset: 0;\n  width: 1px;\n  height: 1px;\n  overflow: visible;\n}\n.line > path {\n  fill: none;\n  stroke: var(--teal);\n  stroke-width: 1.9;\n  stroke-linejoin: round;\n}\n.line.dep > path {\n  stroke: #bb823d;\n  stroke-dasharray: 6 4;\n}\n.line.related > path {\n  stroke: #849799;\n  stroke-dasharray: 2 5;\n  stroke-linecap: round;\n}\n.line.hot > path,\n.line:hover > path {\n  stroke-width: 2.6;\n}\n.line > path.hitline,\n.line:hover > path.hitline {\n  stroke-width: 15;\n  stroke: transparent;\n  cursor: help;\n  pointer-events: stroke;\n}\n.arrow {\n  fill: var(--teal);\n}\n.arrow.dep {\n  fill: #bb823d;\n}\n.arrow.related {\n  fill: #849799;\n}\n.event,\n.step,\n.move {\n  --accent: #1d7563;\n  --faint: #e2f1e8;\n}\n.task {\n  --accent: #65529a;\n  --faint: #eeebf7;\n}\n.item,\n.payment {\n  --accent: #a76d2a;\n  --faint: #fcf0d7;\n}\n.record,\n.condition {\n  --accent: #4d7398;\n  --faint: #e6eef7;\n}\n.choice,\n.test {\n  --accent: #93603a;\n  --faint: #f6ecdc;\n}\n.end {\n  --accent: #b05b46;\n  --faint: #ffebe4;\n}\n.room {\n  --accent: #4b6a61;\n  --faint: #e1ede8;\n}\n.dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: var(--accent);\n  opacity: 0.8;\n  flex: none;\n  margin: 0 4px;\n}\n.symbol {\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  background: var(--faint);\n  color: var(--accent);\n  flex: none;\n  border-radius: 9px;\n  overflow: hidden;\n}\n.symbol img {\n  width: 29px;\n  height: 29px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n.symbol.room img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n.node {\n  display: flex;\n  position: absolute;\n  justify-content: flex-start;\n  gap: 11px;\n  align-items: center;\n  text-align: left;\n  background: #fffefa;\n  border-radius: 11px;\n  border: 1.4px solid #c6d4ca;\n  box-shadow:\n    0 2px 4px #16332f0d,\n    0 4px 11px #16332f05;\n  padding: 9px 13px;\n  transform-origin: center;\n}\n.node .words {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  flex-direction: column;\n  gap: 3px;\n}\n.node small,\n.node strong {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.node small {\n  font-size: 12px;\n  line-height: 1.4;\n  color: var(--accent);\n  letter-spacing: 0.015em;\n}\n.node strong {\n  font-size: 15px;\n  font-weight: 650;\n  line-height: 1.4;\n  letter-spacing: 0.01em;\n}\n.node:hover,\n.node.matched {\n  border-color: var(--accent);\n  box-shadow: 0 3px 8px #172c2a19;\n  color: var(--ink);\n  background: #fff;\n}\n.node.matched {\n  outline: 2px solid #d79e4e;\n}\n.node[aria-pressed=\"true\"] {\n  background: #155e52;\n  border-color: #105849;\n  color: white;\n  box-shadow:\n    0 0 0 4px #11776720,\n    0 4px 9px #124d4429;\n}\n.node[aria-pressed=\"true\"] small {\n  color: #c2e7d9;\n}\n.node[aria-pressed=\"true\"] .symbol {\n  background: #ffffff21;\n  color: #ecf5e9;\n}\n.node.anchored:after {\n  content: \"\";\n  position: absolute;\n  right: 7px;\n  top: 6px;\n  border-radius: 50%;\n  width: 7px;\n  height: 7px;\n  background: #d9a951;\n}\n#graphBottom {\n  position: absolute;\n  bottom: 14px;\n  left: 14px;\n  right: 14px;\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  pointer-events: none;\n}\n#graphBottom > * {\n  pointer-events: auto;\n}\n.legend,\n.zoom,\n#trace {\n  font-size: 12px;\n  box-shadow: 0 2px 8px #2440390c;\n  background: #fffffff7;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  color: #435b54;\n  gap: 13px;\n  cursor: default;\n}\n.legend {\n  padding: 10px 12px;\n  cursor: help;\n}\n.legend span {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.legend i,\n.keyrow i {\n  width: 19px;\n  border-top: 2px solid var(--teal);\n  display: inline-block;\n  flex: none;\n}\ni.dep {\n  border-top: 2px dashed #b37528;\n}\ni.related {\n  border-top: 2px dotted #758c8b;\n}\n.zoom {\n  padding: 3px;\n  gap: 1px;\n}\n.zoom button {\n  min-width: 30px;\n  padding: 6px 7px;\n}\n.zoom span {\n  height: 16px;\n  border-left: 1px solid #dfe6dc;\n  margin: 0 3px;\n}\n#scale {\n  min-width: 44px;\n}\n#trace {\n  position: absolute;\n  top: 11px;\n  left: 50%;\n  transform: translateX(-50%);\n  display: flex;\n  max-width: 94%;\n  width: max-content;\n  align-items: center;\n  background: #174c45;\n  color: #f7fbf9;\n  padding: 5px 6px 5px 14px;\n  font-size: 13px;\n}\n#trace span {\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n#trace select {\n  font-size: 12px;\n  color: white;\n  background: #34655e;\n  border: none;\n  border-radius: 5px;\n  padding: 5px;\n}\n#trace button {\n  padding: 5px;\n}\n#trace button:hover {\n  color: white;\n  background: #ffffff22;\n}\n#panel {\n  border-left: 1px solid var(--line);\n}\n#heading {\n  padding: 15px 20px 0;\n  border-bottom: 1px solid var(--line);\n}\n.pathline {\n  gap: 9px;\n  color: #627770;\n  flex-wrap: wrap;\n  font-size: 12px;\n}\n.pathline > span,\n.stageFlag {\n  color: var(--teal);\n  background: var(--sea);\n  padding: 4px 8px;\n  border-radius: 5px;\n  font-size: 12px;\n  white-space: nowrap;\n}\n.pathline button {\n  padding: 6px 3px;\n  gap: 4px;\n  font-size: 12px;\n}\n.spacer {\n  flex: 1;\n}\n.headline {\n  padding: 12px 0 10px;\n  gap: 11px;\n}\n.headline .symbol {\n  width: 41px;\n  height: 41px;\n}\n.headline h2 {\n  font-size: 19px;\n  line-height: 1.45;\n  letter-spacing: 0.015em;\n  overflow-wrap: anywhere;\n}\n.headline small {\n  display: block;\n  color: var(--muted);\n  font-size: 13px;\n  margin-top: 4px;\n}\n#tabs {\n  gap: 18px;\n}\n#tabs button {\n  padding: 9px 1px 11px;\n  font-size: 13px;\n  gap: 3px;\n  border-bottom: 2px solid transparent;\n  border-radius: 0;\n  color: var(--muted);\n}\n#tabs button:hover {\n  background: none;\n  color: var(--teal);\n}\n#tabs button[aria-pressed=\"true\"] {\n  color: var(--teal);\n  border-color: var(--teal);\n  font-weight: bold;\n}\n#tabs button:last-child {\n  margin-left: auto;\n}\n#panelScroll {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n#content {\n  padding: 14px 18px 24px;\n}\n.desc,\n.hint,\n.guide p,\n.empty {\n  font-size: 13px;\n  line-height: 1.8;\n  color: #5d716b;\n  margin: 0 0 14px;\n  white-space: pre-line;\n  overflow-wrap: anywhere;\n}\n.desc {\n  color: #425e56;\n  padding: 10px 13px;\n  background: #f0f5ee;\n  border-radius: 7px;\n}\n.desc.notice {\n  background: #fff4dc;\n  color: #8d5f20;\n}\n.hint {\n  font-size: 12px;\n}\n#target {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  align-items: start;\n}\n#target small {\n  color: var(--muted);\n}\n#target button {\n  display: block;\n  padding: 3px 0;\n  max-width: 100%;\n  font-weight: 650;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n  text-align: left;\n  color: var(--teal);\n  font-size: 13px;\n}\n#target svg {\n  margin-left: 5px;\n}\n#panelFooter {\n  display: flex;\n  padding: 13px 18px;\n  gap: 12px;\n  align-items: center;\n  background: var(--paper);\n  border-top: 1px solid var(--line);\n}\n.primary {\n  color: #fff;\n  background: var(--teal);\n  padding: 11px 17px;\n  font-weight: 650;\n  box-shadow: 0 1px 2px #18403826;\n  flex: none;\n}\n.primary:hover {\n  color: #fff;\n  background: #0e534c;\n}\n.primary:disabled {\n  color: white;\n  background: #7b8985;\n}\n.jumpLine {\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 10px 0;\n}\n.smallbtn,\n.pair button {\n  border: 1px solid #c9ddd5;\n  color: var(--teal);\n  font-size: 12px;\n  background: #fff;\n  padding: 6px 9px;\n  gap: 4px;\n}\n.smallbtn:hover,\n.pair button:hover {\n  background: #e2f1e9;\n}\n.pair {\n  gap: 8px;\n  margin: 10px 0 14px;\n}\n.pair button {\n  flex: 1;\n  padding: 10px 6px;\n  font-size: 13px;\n}\n.rel {\n  padding: 12px 10px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  width: 100%;\n  display: flex;\n  gap: 10px;\n  justify-content: flex-start;\n  text-align: left;\n  margin: 8px 0;\n  color: #2a4943;\n}\n.rel .symbol {\n  width: 32px;\n  height: 32px;\n}\n.rel > span + span {\n  flex: 1;\n  line-height: 1.5;\n}\n.rel small {\n  display: block;\n  font-size: 12px;\n  color: #6d7f79;\n  margin-top: 3px;\n}\n.rel > svg {\n  color: #739387;\n}\n.sectionHead {\n  margin: 20px 0 10px;\n}\n.sectionHead h3 {\n  font-size: 14px;\n}\n.stageFlag {\n  display: inline-flex;\n  gap: 7px;\n  align-items: center;\n  margin: 2px 0 10px;\n  background: #f0edf8;\n  color: #66558c;\n}\ndialog {\n  border: none;\n  color: var(--ink);\n  padding: 0;\n  border-radius: 14px;\n  box-shadow: 0 18px 88px #061a1857;\n  background: #fffefa;\n  max-height: 90dvh;\n  max-width: 94vw;\n  width: 570px;\n  overflow: hidden;\n}\ndialog[open] {\n  display: flex;\n  flex-direction: column;\n}\ndialog::backdrop {\n  background: #0a232396;\n  backdrop-filter: blur(2px);\n}\n.dialog-head,\n.dialog-actions {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 13px;\n  padding: 16px 22px;\n  border-bottom: 1px solid var(--line);\n  flex: none;\n}\n.dialog-head h2 {\n  font-size: 18px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.dialog-head button {\n  padding: 7px;\n}\n.dialog-actions {\n  border-bottom: 0;\n  border-top: 1px solid var(--line);\n  padding-block: 14px;\n}\n.dialog-body {\n  overflow: auto;\n  padding: 20px 23px;\n}\n.provenance,\npre {\n  font:\n    12px/1.7 Consolas,\n    \"Microsoft Yahei\",\n    monospace;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  background: #f1f5ee;\n  padding: 14px;\n  border-radius: 8px;\n  color: #29524c;\n  margin: 10px 0;\n}\n.provenance {\n  margin-top: 0;\n}\npre {\n  max-height: 39vh;\n  overflow: auto;\n  color: #3c534d;\n}\n.compose label {\n  display: block;\n  margin: 12px 0 8px;\n  font-weight: bold;\n}\n.compose textarea {\n  resize: vertical;\n  min-height: 96px;\n  width: 100%;\n  border: 1px solid #bcd0c5;\n  border-radius: 8px;\n  padding: 12px;\n  background: white;\n  line-height: 1.75;\n}\n.compose textarea::placeholder {\n  color: #889791;\n}\n.request-target {\n  padding: 12px 14px;\n  border-left: 3px solid var(--teal);\n  background: #edf5ef;\n  border-radius: 3px 8px 8px 3px;\n  max-height: 145px;\n  overflow: auto;\n}\n.request-target small {\n  display: block;\n  color: var(--muted);\n  margin-bottom: 5px;\n}\n.request-target strong {\n  font-size: 13px;\n  line-height: 1.75;\n}\n.dialog-body details {\n  margin: 14px 0;\n  font-size: 13px;\n}\n.dialog-body summary {\n  color: var(--teal);\n}\n.local {\n  display: flex;\n  gap: 8px;\n  margin: 13px 0 0;\n  color: #767055;\n  align-items: start;\n}\n.local svg {\n  margin-top: 3px;\n}\n.guide h3 {\n  font-size: 15px;\n  margin: 0 0 7px;\n}\n.guide p {\n  margin-bottom: 18px;\n}\n.keyrow {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  margin: 10px 0;\n  font-size: 13px;\n  line-height: 1.7;\n}\n.keyrow + h3 {\n  padding-top: 13px;\n}\n.empty {\n  padding: 24px 8px;\n}\n.empty button {\n  color: var(--teal);\n}\n#toast {\n  position: fixed;\n  bottom: 22px;\n  z-index: 100;\n  left: 50%;\n  transform: translateX(-50%);\n  color: white;\n  background: #174c45;\n  padding: 12px 20px;\n  border-radius: 9px;\n  font-size: 13px;\n  text-align: center;\n  pointer-events: none;\n  box-shadow: 0 4px 12px #1113;\n}\n.workspace.full {\n  grid-template-columns: minmax(0, 1fr);\n}\n.full #index,\n.full #panel {\n  display: none;\n}\n.workspace.expanded {\n  grid-template-columns: minmax(0, 1fr) min(58vw, 900px);\n}\n.expanded #index {\n  display: none;\n}\n.expanded #content {\n  max-width: 925px;\n  margin: auto;\n}\n#shade {\n  display: none;\n}\n#traceEnd {\n  margin: 0 14px 10px;\n  flex: none;\n  border: 1px solid #cedfd7;\n  background: #f2f7f3;\n  gap: 8px;\n  color: #155c50;\n  min-height: 37px;\n  font-size: 13px;\n  font-weight: 600;\n}\n#traceEnd:hover {\n  background: #e2f0e8;\n}\n.jumpLine {\n  position: sticky;\n  top: 0;\n  padding: 6px 0;\n  background: #fffefb;\n  z-index: 3;\n}\n#panelScroll {\n  scroll-padding: 54px 0 25px;\n}\n@media (max-width: 420px) {\n  #widen {\n    display: none !important;\n  }\n  .wordmark {\n    display: none !important;\n  }\n}\n@media (max-width: 1280px) {\n  :host {\n    --side: 210px;\n    --detail: 366px;\n  }\n  .tools {\n    padding: 0 8px;\n  }\n  #modes button {\n    padding-inline: 10px;\n  }\n  .legend {\n    gap: 9px;\n  }\n  .scene {\n    padding: 14px 12px;\n  }\n  #cover {\n    height: 96px;\n  }\n  .wordmark {\n    padding-left: 16px;\n  }\n  #content {\n    padding-inline: 14px;\n  }\n  #heading {\n    padding: 12px 15px 0;\n  }\n}\n@media (max-width: 1179px) {\n  :host {\n    --detail: clamp(350px, 37vw, 409px);\n  }\n  .workspace {\n    grid-template-columns: minmax(0, 1fr) var(--detail);\n  }\n  #menu {\n    display: flex;\n  }\n  .history {\n    margin-right: auto;\n  }\n  #widen {\n    margin-left: auto;\n  }\n  #modes button {\n    padding-inline: 9px;\n  }\n  #index {\n    position: absolute;\n    left: 0;\n    top: 0;\n    bottom: 0;\n    z-index: 14;\n    width: 263px;\n    display: none;\n  }\n  .left-open #index {\n    display: flex;\n  }\n  #shade {\n    display: block;\n    position: fixed;\n    inset: 64px 0 0;\n    background: #13292466;\n    z-index: 12;\n  }\n  .top nav button {\n    padding: 8px 10px;\n  }\n  .wordmark {\n    width: auto;\n    padding-right: 15px;\n  }\n  .top nav {\n    padding-left: 12px;\n  }\n  .workspace.expanded {\n    grid-template-columns: minmax(0, 1fr) 60vw;\n  }\n  .expanded .legend,\n  .expanded .history,\n  .expanded #menu,\n  .expanded #widen {\n    display: none;\n  }\n  .expanded .zoom {\n    margin-left: auto;\n  }\n  .expanded .tools {\n    justify-content: center;\n  }\n  .expanded #modes svg {\n    display: none;\n  }\n  .expanded #trace {\n    font-size: 12px;\n  }\n}\n@media (max-width: 950px) {\n  .wordmark {\n    font-size: 16px;\n  }\n  .top nav button span,\n  .right #update span {\n    display: none;\n  }\n  .history {\n    display: none;\n  }\n  .legend {\n    gap: 8px;\n  }\n  .legend i {\n    width: 12px;\n  }\n  .top {\n    padding-right: 10px;\n  }\n}\n@media (max-width: 840px) {\n  .workspace,\n  .workspace.expanded {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  #panel {\n    display: none;\n    position: absolute;\n    right: 0;\n    top: 0;\n    bottom: 0;\n    width: min(440px, 95vw);\n    z-index: 15;\n  }\n  .right-open #panel {\n    display: flex;\n  }\n  #dockClose {\n    display: flex;\n  }\n  #big {\n    display: none;\n  }\n  #widen {\n    visibility: hidden;\n  }\n  #modes {\n    margin: 0 auto;\n  }\n}\n@media (max-width: 660px) {\n  :host {\n    grid-template-rows: 55px minmax(0, 1fr);\n  }\n  .wordmark {\n    font-size: 0;\n    gap: 0;\n    padding: 0 8px 0 10px;\n  }\n  .wordmark svg {\n    width: 22px;\n  }\n  .top nav {\n    gap: 1px;\n    border: none;\n    padding: 0;\n  }\n  .top nav button {\n    font-size: 12px;\n    padding: 6px 7px;\n    min-height: 31px;\n  }\n  .right {\n    gap: 1px;\n  }\n  .right button,\n  .right #update {\n    padding: 4px;\n    border: 0;\n  }\n  .right #update {\n    position: relative;\n  }\n  .right #update #count {\n    position: absolute;\n    top: -3px;\n    right: -4px;\n    transform: scale(0.8);\n  }\n  .top {\n    padding-right: 6px;\n  }\n  main {\n    grid-template-rows: 52px minmax(0, 1fr);\n  }\n  .history {\n    display: none;\n  }\n  .legend span {\n    font-size: 10px;\n    gap: 3px;\n  }\n  .legend {\n    padding: 9px 6px;\n    gap: 5px;\n  }\n  .legend i {\n    width: 12px;\n  }\n  .zoom button {\n    min-width: 24px;\n    padding-inline: 4px;\n  }\n  .zoom span {\n    display: none;\n  }\n  #graphBottom {\n    left: 7px;\n    right: 7px;\n  }\n  #modes button {\n    font-size: 12px;\n    padding: 6px 8px;\n  }\n  #modes svg {\n    display: none;\n  }\n  #shade {\n    top: 55px;\n  }\n  .dialog-head,\n  .dialog-actions,\n  .dialog-body {\n    padding: 14px;\n  }\n  #trace {\n    font-size: 12px;\n  }\n}\n\n:host {\n  line-height: 1.5;\n  text-align: left;\n}\ndialog:has(#art) {\n  width: min(1050px, 90vw);\n}\n#art {\n  margin-top: 12px;\n}\n#art img {\n  display: block;\n  width: 100%;\n  max-height: 70vh;\n  object-fit: contain;\n}\n#feedback {\n  margin-top: 10px;\n  color: #a04b2f;\n}\n#foldSteps {\n  margin: 4px 12px;\n  color: var(--teal);\n  font-size: 13px;\n}\n.jumpLine {\n  max-height: 110px;\n  overflow: auto;\n}\n.jumpLine .smallbtn {\n  max-width: 100%;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n.node strong {\n  white-space: normal;\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  line-height: 1.2;\n  font-size: 14px;\n  overflow-wrap: anywhere;\n}\n.top nav {\n  min-width: 0;\n  flex: 1;\n}\n#scope {\n  padding: 7px 9px;\n  color: var(--ink);\n  border: 0;\n  border-radius: 7px;\n  max-width: min(37vw, 390px);\n  font-size: 14px;\n  background: var(--paper);\n}\n#cover {\n  cursor: default;\n  white-space: normal;\n}\n#cover > div {\n  bottom: 12px;\n  right: 12px;\n  left: 12px;\n}\n#cover strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  overflow-wrap: anywhere;\n  font-size: 17px;\n}\n#cover small {\n  font-size: 12px;\n}\n#summary {\n  font-size: 12px;\n  color: #57716b;\n  text-align: left;\n  justify-content: start;\n  border-top: 1px solid var(--line);\n  border-radius: 0;\n  padding: 12px 16px;\n}\n#summary.warn {\n  color: #a35322;\n  background: #fff7ec;\n}\n.headline > div,\n.rel b,\n.pathline button,\n.pathline {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.headline h2,\n.headline small {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n#empty {\n  margin: 16vh auto;\n  text-align: center;\n  max-width: 370px;\n  line-height: 1.9;\n  color: var(--muted);\n  padding: 0 22px;\n}\n#tabs {\n  gap: 12px;\n}\n#tabs button {\n  white-space: nowrap;\n}\n#update {\n  border: 1px solid #ffffff3d;\n}\n#scope option {\n  color: var(--ink);\n}\n@media (max-width: 660px) {\n  #scope {\n    max-width: 42vw;\n  }\n  .wordmark {\n    display: none;\n  }\n  .top nav {\n    padding-left: 10px;\n  }\n}\n@media (max-width: 420px) {\n  #scope {\n    max-width: 54vw;\n  }\n}\n</style><header class=\"top\">\n <div class=\"wordmark\"><i data-icon=\"Waypoints\"></i>剧情流程</div>\n <nav><select id=\"scope\" aria-label=\"选择任务链或房间\"></select></nav>\n <div class=\"right\"><button id=\"update\" title=\"重新读取已保存的文件\"><i data-icon=\"RotateCcw\"></i><span>刷新流程</span></button><button id=\"help\" title=\"使用说明\" aria-label=\"使用说明\"><i data-icon=\"CircleHelp\"></i></button><button id=\"exit\" aria-label=\"关闭剧情流程\" title=\"关闭剧情流程\"><i data-icon=\"X\"></i></button></div>\n</header>\n<div class=\"workspace\">\n <aside id=\"index\">\n  <section class=\"scene\"><div id=\"cover\"></div></section>\n  <div class=\"find\"><i data-icon=\"Search\"></i><input type=\"search\" id=\"find\" placeholder=\"查任务、房间或事件\" aria-label=\"搜索当前模组\"></div>\n  <div id=\"entries\"></div>\n  <button id=\"foldSteps\" hidden></button>\n  <button id=\"traceEnd\"></button>\n  <button id=\"summary\"></button>\n </aside>\n <main>\n  <div class=\"tools\">\n    <button id=\"menu\" aria-label=\"剧情目录\" title=\"剧情目录\"><i data-icon=\"PanelLeft\"></i></button>\n    <div class=\"history\"><button id=\"back\" title=\"上一次选择\" aria-label=\"后退\"><i data-icon=\"ArrowLeft\"></i></button><button id=\"forward\" aria-label=\"前进\" title=\"下一次选择\"><i data-icon=\"ArrowRight\"></i></button></div>\n    <div id=\"modes\"><button data-mode=\"all\"><i data-icon=\"Network\"></i>关系图</button><button data-mode=\"in\"><i data-icon=\"GitMerge\"></i>反向追溯</button><button data-mode=\"out\"><i data-icon=\"GitFork\"></i>后续影响</button></div>\n    <button id=\"widen\" title=\"展开画布\" aria-label=\"展开画布\"><i data-icon=\"Maximize2\"></i></button>\n  </div>\n  <div id=\"stage\" tabindex=\"0\" aria-label=\"剧情关系图。拖动画布移动，按住 Ctrl 滚动鼠标滚轮缩放\">\n    <div id=\"world\"><svg id=\"lines\" aria-hidden=\"true\"></svg><div id=\"nodes\"></div></div>\n    <div id=\"empty\" role=\"status\"></div><div id=\"trace\" hidden></div>\n    <div id=\"graphBottom\">\n     <button class=\"legend\" id=\"legend\" title=\"查看连线说明\"><span><i></i>执行</span><span><i class=\"dep\"></i>条件</span><span><i class=\"related\"></i>关联</span></button>\n     <div class=\"zoom\"><button id=\"minus\" aria-label=\"缩小\"><i data-icon=\"Minus\"></i></button><button id=\"scale\" title=\"恢复 100%\">100%</button><button id=\"plus\" aria-label=\"放大\"><i data-icon=\"Plus\"></i></button><span></span><button id=\"fit\" aria-label=\"适应画布\" title=\"显示全部节点\"><i data-icon=\"Maximize\"></i></button><button id=\"center\" title=\"定位到当前选择\" aria-label=\"定位到当前选择\"><i data-icon=\"LocateFixed\"></i></button></div>\n    </div>\n  </div>\n </main>\n <aside id=\"panel\">\n  <div id=\"heading\"></div>\n  <div id=\"panelScroll\"><section id=\"content\"></section></div>\n  <div id=\"panelFooter\"><div id=\"target\"></div><button class=\"primary\" id=\"ask\"><i data-icon=\"MessageSquareText\"></i>让 Agent 修改</button></div>\n </aside>\n</div>\n<div id=\"shade\" hidden></div><dialog id=\"modal\"></dialog><div id=\"toast\" role=\"status\" hidden></div>\n\n<!-- ISC License\n\nCopyright (c) for portions of Lucide are held by Cole Bemis 2013-2023 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2025.\n\nPermission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted, provided that the above\ncopyright notice and this permission notice appear in all copies.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\nWITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\nMERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\nANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\nWHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\nACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\nOR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n\n—\n\nThe MIT License (MIT) (for portions derived from Feather)\n\nCopyright (c) 2013-2023 Cole Bemis\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n -->\n<svg style=\"display:none\"><symbol id=\"iWaypoints\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"4.5\" r=\"2.5\"/><path d=\"m10.2 6.3-3.9 3.9\"/><circle cx=\"4.5\" cy=\"12\" r=\"2.5\"/><path d=\"M7 12h10\"/><circle cx=\"19.5\" cy=\"12\" r=\"2.5\"/><path d=\"m13.8 17.7 3.9-3.9\"/><circle cx=\"12\" cy=\"19.5\" r=\"2.5\"/></symbol>\n<symbol id=\"iRotateCcw\" viewBox=\"0 0 24 24\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/></symbol>\n<symbol id=\"iCircleHelp\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\"/><path d=\"M12 17h.01\"/></symbol>\n<symbol id=\"iX\" viewBox=\"0 0 24 24\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></symbol>\n<symbol id=\"iSearch\" viewBox=\"0 0 24 24\"><path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/></symbol>\n<symbol id=\"iPanelLeft\" viewBox=\"0 0 24 24\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/></symbol>\n<symbol id=\"iArrowLeft\" viewBox=\"0 0 24 24\"><path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/></symbol>\n<symbol id=\"iArrowRight\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></symbol>\n<symbol id=\"iNetwork\" viewBox=\"0 0 24 24\"><rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/></symbol>\n<symbol id=\"iGitMerge\" viewBox=\"0 0 24 24\"><circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M6 21V9a9 9 0 0 0 9 9\"/></symbol>\n<symbol id=\"iGitFork\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\"/><path d=\"M12 12v3\"/></symbol>\n<symbol id=\"iMaximize2\" viewBox=\"0 0 24 24\"><path d=\"M15 3h6v6\"/><path d=\"m21 3-7 7\"/><path d=\"m3 21 7-7\"/><path d=\"M9 21H3v-6\"/></symbol>\n<symbol id=\"iMinus\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14\"/></symbol>\n<symbol id=\"iPlus\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></symbol>\n<symbol id=\"iMaximize\" viewBox=\"0 0 24 24\"><path d=\"M8 3H5a2 2 0 0 0-2 2v3\"/><path d=\"M21 8V5a2 2 0 0 0-2-2h-3\"/><path d=\"M3 16v3a2 2 0 0 0 2 2h3\"/><path d=\"M16 21h3a2 2 0 0 0 2-2v-3\"/></symbol>\n<symbol id=\"iLocateFixed\" viewBox=\"0 0 24 24\"><line x1=\"2\" x2=\"5\" y1=\"12\" y2=\"12\"/><line x1=\"19\" x2=\"22\" y1=\"12\" y2=\"12\"/><line x1=\"12\" x2=\"12\" y1=\"2\" y2=\"5\"/><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"/><circle cx=\"12\" cy=\"12\" r=\"7\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></symbol>\n<symbol id=\"iMessageSquareText\" viewBox=\"0 0 24 24\"><path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/><path d=\"M7 11h10\"/><path d=\"M7 15h6\"/><path d=\"M7 7h8\"/></symbol>\n<symbol id=\"iBookOpen\" viewBox=\"0 0 24 24\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></symbol>\n<symbol id=\"iFlag\" viewBox=\"0 0 24 24\"><path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\"/></symbol>\n<symbol id=\"iBox\" viewBox=\"0 0 24 24\"><path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/></symbol>\n<symbol id=\"iArrowUpRight\" viewBox=\"0 0 24 24\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></symbol>\n<symbol id=\"iChevronRight\" viewBox=\"0 0 24 24\"><path d=\"m9 18 6-6-6-6\"/></symbol>\n<symbol id=\"iDoorOpen\" viewBox=\"0 0 24 24\"><path d=\"M11 20H2\"/><path d=\"M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z\"/><path d=\"M11 4H8a2 2 0 0 0-2 2v14\"/><path d=\"M14 12h.01\"/><path d=\"M22 20h-3\"/></symbol>\n<symbol id=\"iZap\" viewBox=\"0 0 24 24\"><path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/></symbol>\n<symbol id=\"iKeyRound\" viewBox=\"0 0 24 24\"><path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/></symbol>\n<symbol id=\"iUser\" viewBox=\"0 0 24 24\"><path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\"/><circle cx=\"12\" cy=\"7\" r=\"4\"/></symbol>\n<symbol id=\"iMapPin\" viewBox=\"0 0 24 24\"><path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/></symbol>\n<symbol id=\"iBookmark\" viewBox=\"0 0 24 24\"><path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\"/></symbol>\n<symbol id=\"iRoute\" viewBox=\"0 0 24 24\"><circle cx=\"6\" cy=\"19\" r=\"3\"/><path d=\"M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15\"/><circle cx=\"18\" cy=\"5\" r=\"3\"/></symbol>\n<symbol id=\"iSplit\" viewBox=\"0 0 24 24\"><path d=\"M16 3h5v5\"/><path d=\"M8 3H3v5\"/><path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\"/><path d=\"m15 9 6-6\"/></symbol>\n<symbol id=\"iCoins\" viewBox=\"0 0 24 24\"><circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\"/><path d=\"M7 6h1v4\"/><path d=\"m16.71 13.88.7.71-2.82 2.82\"/></symbol>\n<symbol id=\"iMinimize2\" viewBox=\"0 0 24 24\"><path d=\"m14 10 7-7\"/><path d=\"M20 10h-6V4\"/><path d=\"m3 21 7-7\"/><path d=\"M4 14h6v6\"/></symbol>\n<symbol id=\"iSend\" viewBox=\"0 0 24 24\"><path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/></symbol>\n<symbol id=\"iScrollText\" viewBox=\"0 0 24 24\"><path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/></symbol>\n<symbol id=\"iFileSearch\" viewBox=\"0 0 24 24\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><circle cx=\"11.5\" cy=\"14.5\" r=\"2.5\"/><path d=\"M13.3 16.3 15 18\"/></symbol>\n<symbol id=\"iCircleDot\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/></symbol>\n<symbol id=\"iInfo\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4\"/><path d=\"M12 8h.01\"/></symbol></svg>\n";
+const storyCardStyle = ":host {\n  display: block;\n  font: inherit;\n  line-height: 1.65;\n  color: #233f36;\n  --green: #157466;\n  --line: #d9e5dd;\n  background: transparent;\n  width: 100%;\n  min-width: 0;\n  container-type: inline-size;\n}\n#base,\n#base #widget,\n#base #body,\n#base #flow {\n  display: block;\n  overflow: visible;\n  height: auto;\n  max-height: none;\n  min-height: 0;\n  min-width: 0;\n  width: 100%;\n  max-width: 100%;\n  padding: 0;\n  border: none;\n  background: transparent;\n  box-shadow: none;\n}\n#widget .etop {\n  padding: 0;\n  background: none;\n  box-shadow: none;\n  border: 0;\n  display: block;\n}\n#widget .tiny {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  padding: 0;\n  margin: 0 0 10px;\n}\n#widget .tiny:empty {\n  display: none;\n}\n#widget .link {\n  color: var(--green);\n  padding: 4px 9px;\n  border: 1px solid var(--line);\n  background: white;\n  border-radius: 6px;\n  font-size: 12px;\n}\n#widget .link:hover,\n#widget .link.active {\n  background: #e4f4eb;\n  border-color: #94c2b6;\n}\n#widget .roomflow {\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.6;\n  gap: 7px;\n}\n#widget .roomflow .hit {\n  color: #173f38;\n  font-size: 13px;\n  text-align: left;\n}\n#widget .roomflow .hit small {\n  white-space: pre-line;\n  line-height: 1.65;\n  font-size: 13px;\n  margin-top: 3px;\n  color: #546d67;\n}\n#widget .roomflow .hit.selected {\n  color: #0f6458;\n  background: #d7efe6 !important;\n  border-radius: 6px;\n}\n#widget .seqtitle {\n  margin: 2px 0;\n  color: #60766e;\n  font-weight: 500;\n}\n#widget .roomflow .gates {\n  margin-top: 2px;\n  background: #f2f7f3;\n}\n#widget .roomflow .brhelp {\n  margin: 4px 4px 5px;\n  color: #70508e;\n}\n#widget .roomflow .routes {\n  gap: 5px;\n  padding: 3px;\n}\n#widget .roomflow .route {\n  max-width: 100%;\n  line-height: 1.5;\n  padding: 6px 8px;\n  font-size: 13px;\n}\n#widget .roomflow .walk {\n  padding-left: 7px;\n  margin-left: 3px;\n  padding-right: 1px;\n}\n#widget .roomflow .story,\n#widget .roomflow .sequence,\n#widget .roomflow .turns,\n#widget .roomflow .saying {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n#widget .roomflow .sequence,\n#widget .roomflow .turns {\n  grid-template-columns: minmax(0, 1fr);\n}\n#widget .roomflow .nodebar {\n  gap: 5px;\n}\n#widget .roomflow .smallno {\n  display: block;\n}\n#widget .roomflow .brbox {\n  padding: 0 7px 9px;\n}\n#widget .roomflow .turns {\n  margin: 0 8px 9px;\n}\n#widget .roomflow .spoken {\n  font-size: 13px;\n}\n@container (min-width:600px) {\n  #widget .roomflow .hit,\n  #widget .roomflow .spoken,\n  #widget .roomflow .hit small {\n    font-size: 14px;\n  }\n  #widget .roomflow .brbox {\n    padding: 0 14px 14px;\n  }\n  #widget .roomflow .walk {\n    padding-left: 14px;\n    margin-left: 8px;\n  }\n  #widget .roomflow .nodebar {\n    padding: 9px 12px;\n  }\n}\n";
+// Full-project view over saved files. All editing stays in the source editors.
+function openStoryFlow() {
+  const container = document.createElement("dialog");
+  container.setAttribute("aria-label", "剧情流程");
+  container.style.cssText =
+    "padding:0;margin:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;border-radius:0";
+  const host = document.createElement("div");
+  container.append(host);
+  document.body.append(container);
+  const ui = host.attachShadow({ mode: "open" });
+  ui.innerHTML = storyMarkup;
+  const $ = (s) => ui.querySelector(s),
+    $$ = (s) => [...ui.querySelectorAll(s)];
+  const ic = (name, size = 17) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i${name}"/></svg>`;
+  $$("[data-icon]").forEach(
+    (t) => (t.outerHTML = ic(t.dataset.icon, t.parentElement.className === "wordmark" ? 28 : 17)),
+  );
+  const labels = {
+    room: ["房间", "MapPin"],
+    event: ["事件", "MessageSquareText"],
+    step: ["步骤", "Route"],
+    item: ["物品", "Box"],
+    record: ["剧情记录", "Bookmark"],
+    end: ["结局", "Flag"],
+    task: ["任务阶段", "BookOpen"],
+    choice: ["选择", "Split"],
+    test: ["检定", "GitFork"],
+    condition: ["条件", "KeyRound"],
+    move: ["移动", "User"],
+    payment: ["金钱", "Coins"],
+  };
+  const stage = $("#stage"),
+    world = $("#world"),
+    view = $(".workspace"),
+    modal = $("#modal");
+  const file = document.querySelector("#filename").dataset.modPath;
+  const past = [],
+    future = [];
+  let graph, data, scopes, selected, anchor, scope, depth, direction, active, layout, visibleEdges, tab, timer;
+  let x = 0,
+    y = 0,
+    z = 1,
+    compact;
+  const entry = (id) => graph.byId.get(id);
+  const format = (n) => [n.module, n.room, n.branch != null ? "分支 " + n.branch : null].filter(Boolean).join(" · ");
+  const chip = (n) =>
+    `<span class="symbol ${n.type}" ${n.item != null ? 'data-item="' + esc(n.item) + '"' : ""}>${ic(labels[n.type][1], 20)}</span>`;
+  function images() {
+    for (const el of $$("[data-item]:not([data-preview])")) {
+      const id = Number(el.dataset.item);
+      const local = project?.first?.("Item", id);
+      const src =
+        local?.icon ||
+        (!local &&
+          ["base", "MDJX"]
+            .map((source) => ({ source, id, table: "Item" }))
+            .find((ref) => sheetSnapshot[ref.source].eventNames?.Item?.some(([key]) => key === id)));
+      if (!src) continue;
+      el.dataset.preview = JSON.stringify(src);
+      sheetArt.preload(el);
+    }
+  }
+  const row = (n, title, sub) =>
+    `<button class="rel" data-pick="${esc(n.id)}">${chip(n)}<span><b>${esc(title)}</b><small>${esc(sub || "")}</small></span>${ic("ChevronRight", 14)}</button>`;
+  function toast(message) {
+    clearTimeout(timer);
+    $("#toast").hidden = false;
+    $("#toast").textContent = message;
+    timer = setTimeout(() => ($("#toast").hidden = true), 3000);
+  }
+  function dialog(title, body) {
+    modal.innerHTML =
+      `<div class="dialog-head"><h2>${esc(title)}</h2><button id="cancel" aria-label="关闭">${ic("X")}</button></div>` +
+      body;
+    $("#cancel").onclick = () => modal.close();
+    modal.showModal();
+  }
+  function history() {
+    $("#back").disabled = !past.length;
+    $("#forward").disabled = !future.length;
+  }
+  function position() {
+    return { scope, selected, anchor, direction, depth, path: active?.path, x, y, z, compact, term: $("#find").value };
+  }
+  function remember() {
+    if (!selected) return;
+    past.push(position());
+    future.length = 0;
+    history();
+  }
+  function back(from, to) {
+    if (!from.length) return;
+    to.push(position());
+    const old = from.pop();
+    ({ scope, selected, anchor, direction, depth, x, y, z, compact } = old);
+    $("#find").value = old.term;
+    draw(false);
+    inspect(old.path);
+    history();
+  }
+
+  function makeScopes() {
+    scopes = new Map();
+    const list = $("#scope");
+    list.replaceChildren();
+    const rooms = graph.nodes.filter((n) => n.type === "room");
+    const chains = new Map(),
+      files = new Map();
+    for (const n of graph.nodes) {
+      if (n.task && !n.index) chains.set(n.id, n);
+      if (n.main && !n.room && !files.has(n.file)) files.set(n.file, n);
+    }
+    const options = (title, entries, name) => {
+      if (!entries.length) return;
+      const group = document.createElement("optgroup");
+      group.label = title;
+      for (const n of entries) {
+        scopes.set(n.id, n);
+        group.append(new Option(name(n), n.id));
+      }
+      list.append(group);
+    };
+    if (rooms.length) list.append(new Option("全部房间 · " + rooms.length, ""));
+    options("任务链", [...chains.values()], (n) => n.chainName + " · " + n.module);
+    options("房间", rooms, (n) => (n.start ? "起点 · " : "") + n.title + " · " + n.module);
+    options("其他文件", [...files.values()], (n) => (n.module || n.sub) + " · " + n.file.split("/").pop());
+    const current =
+      rooms.find((n) => n.file === file) ||
+      [...chains.values()].find((n) => n.file === file) ||
+      rooms.find((n) => n.start) ||
+      scopes.values().next().value;
+    return current;
+  }
+  function scopeOf(n) {
+    if (!n) return;
+    return [...scopes.values()].find((a) =>
+      n.task ? a.file === n.file && a.chain === n.chain : !a.task && a.file === n.file,
+    );
+  }
+  function setScope(n, focus = n) {
+    scope = n;
+    direction = "all";
+    anchor = null;
+    depth = 0;
+    compact = focus !== n || (!n?.task && n?.main) ? false : undefined;
+    selected = focus || graph.nodes.find((k) => k.type === "room" && k.start) || graph.nodes[0];
+    $("#find").value = "";
+    $("#entries").scrollTop = 0;
+    draw();
+    inspect();
+  }
+  async function loadFlow() {
+    const btn = $("#update");
+    btn.disabled = true;
+    $("#empty").textContent = graph ? "正在刷新…" : "正在读取当前模组的剧情…";
+    $("#empty").hidden = false;
+    $("#scope").disabled = true;
+    view.inert = true;
+    try {
+      const raw = await query("get_story_flow");
+      if (!container.open) return;
+      const next = storyGraph(raw, eventReferences());
+      if (!container.open) return;
+      const old = selected?.id,
+        oldScope = scope?.id,
+        oldAnchor = anchor?.id;
+      graph = next;
+      data = raw;
+      const start = makeScopes();
+      past.length = future.length = 0;
+      history();
+      const summary = $("#summary"),
+        bad = data.unreadable.length;
+      summary.classList.toggle("warn", bad > 0);
+      summary.textContent = bad
+        ? bad + " 处未读取，查看详情"
+        : data.events.length + " 个事件和条件 · " + data.chains.length + " 条任务链";
+      summary.onclick = () =>
+        bad
+          ? dialog(
+              "未读取的内容",
+              '<section class="dialog-body"><pre>' + esc(data.unreadable.join("\n")) + "</pre></section>",
+            )
+          : help();
+      $("#scope").disabled = !start;
+      if (!graph.nodes.length) {
+        selected = null;
+        $("#nodes").replaceChildren();
+        $("#lines").replaceChildren();
+        $("#entries").replaceChildren();
+        $("#heading").replaceChildren();
+        $("#content").replaceChildren();
+        $("#cover").replaceChildren();
+        layout = null;
+        $("#panelFooter").hidden = $("#trace").hidden = $("#traceEnd").hidden = $("#foldSteps").hidden = true;
+        $("#empty").textContent = bad
+          ? "部分文件未读取。请检查文件后刷新流程。"
+          : "当前模组还没有房间、任务阶段或剧情事件。";
+        return;
+      }
+      $("#panelFooter").hidden = $("#empty").hidden = true;
+      if (entry(old) && (!oldScope || scopes.has(oldScope)) && (!oldAnchor || entry(oldAnchor))) {
+        selected = entry(old);
+        scope = scopes.get(oldScope);
+        anchor = entry(oldAnchor);
+        draw(false);
+        if (!onScreen(selected)) center(selected);
+        inspect(active?.path);
+        toast("已从保存的文件刷新流程。");
+      } else setScope(start);
+    } catch (err) {
+      console.error(err);
+      if (graph) {
+        $("#empty").hidden = true;
+        toast("刷新失败，仍显示上次读取的内容。");
+      } else $("#empty").textContent = "无法读取当前模组。请检查文件后点击刷新流程。";
+    } finally {
+      btn.disabled = false;
+      view.inert = false;
+      $("#scope").disabled = !scopes?.size;
+    }
+  }
+  function nav() {
+    const term = $("#find").value.trim().toLowerCase();
+    if (!layout) return;
+    const nodes = term
+      ? graph.nodes.filter((n) =>
+          [n.title, n.sub, n.route, n.chainName, n.room, n.module, n.e?.owner, n.e?.title, n.file]
+            .join(" ")
+            .toLowerCase()
+            .includes(term),
+        )
+      : [...layout.keys()].map(entry);
+    const parts = [];
+    function part(label, icon, items) {
+      if (!items.length) return;
+      parts.push(
+        `<details open><summary>${ic(icon, 16)}<strong>${label}</strong><small>${items.length}</small>${ic("ChevronRight", 14)}</summary>` +
+          items
+            .map((n) => {
+              const label = n.type === "step" ? route(n) || n.e.title : n.title;
+              const desc = term ? [n.chainName || n.room || n.e?.owner, n.title].filter(Boolean).join(" · ") : label;
+              return `<button data-pick="${esc(n.id)}" title="${esc([format(n), n.sub, n.title].filter(Boolean).join(" · "))}">${n.task ? "<em>" + String(n.index + 1).padStart(2, "0") + "</em>" : '<span class="dot ' + n.type + '"></span>'}<span>${esc(desc)}</span></button>`;
+            })
+            .join("") +
+          "</details>",
+      );
+    }
+    part(
+      "任务阶段",
+      "BookOpen",
+      nodes.filter((n) => n.task),
+    );
+    part(
+      "房间",
+      "MapPin",
+      nodes.filter((n) => n.type === "room"),
+    );
+    part(
+      "互动与触发",
+      "Zap",
+      nodes.filter((n) => n.main),
+    );
+    part(
+      "选择与检定",
+      "GitFork",
+      nodes.filter((n) => ["test", "choice", "payment"].includes(n.type)),
+    );
+    part(
+      "操作与条件",
+      "Bookmark",
+      nodes.filter((n) => ["step", "condition", "move", "item", "record"].includes(n.type)),
+    );
+    part(
+      "结局",
+      "Flag",
+      nodes.filter((n) => n.type === "end"),
+    );
+    $("#entries").innerHTML =
+      parts.join("") || '<p class="empty">没有找到匹配项。<button id="clear">清空搜索</button></p>';
+    if ($("#clear"))
+      $("#clear").onclick = () => {
+        $("#find").value = "";
+        nav();
+      };
+    mark();
+  }
+  function mark() {
+    for (const el of $$("[data-pick]")) el.setAttribute("aria-pressed", String(el.dataset.pick === selected?.id));
+    for (const el of $$(".line"))
+      el.classList.toggle("hot", el.dataset.from === selected?.id || el.dataset.to === selected?.id);
+    for (const el of $$("[data-mode]")) el.setAttribute("aria-pressed", el.dataset.mode === direction);
+  }
+  function choose(n) {
+    if (!n) return;
+    remember();
+    drawers();
+    if (view.classList.contains("full")) fullscreen();
+    if (!layout.has(n.id)) setScope(scopeOf(n), n);
+    else {
+      selected = n;
+      mark();
+      inspect();
+    }
+    if (!onScreen(n)) center(n);
+    if (innerWidth <= 840) drawers("right");
+  }
+  function trace(dir, n = selected, limit) {
+    if (!n) return;
+    remember();
+    drawers();
+    if (dir === "all") {
+      const target =
+        (scope && !storyScope(graph, scope).has(n.id)) || (!scope && n.type !== "room") ? scopeOf(n) : scope;
+      return setScope(target, n);
+    }
+    direction = dir;
+    anchor = n;
+    depth = limit ?? (graph.walk(n.id, dir).size > 70 ? 2 : 0);
+    const old = selected;
+    selected = n;
+    draw();
+    if (old !== selected) inspect();
+  }
+
+  function connector(edge, i, side) {
+    const a = layout.get(edge.from),
+      b = layout.get(edge.to);
+    const left = a.x,
+      right = b.x,
+      start = a.y + a.h,
+      end = b.y - 2;
+    const mid = start + 21;
+    let path = `M${left} ${start} V${mid} H${right} V${end}`;
+    if (end - start > 50 || end < start) {
+      const lane = left + right < 0 ? -side : side;
+      path = `M${left} ${start} V${mid} H${lane} V${end - 13} H${right} V${end}`;
+    }
+    return `<g class="line ${edge.kind}" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}" data-edge="${i}"><title>${esc(edge.text)}</title><path d="${path}" marker-end="url(#arrow-${edge.kind})"/><path class="hitline" d="${path}"/></g>`;
+  }
+  function draw(reset = true) {
+    const tr = $("#trace");
+    tr.hidden = !anchor;
+    if (anchor) {
+      tr.innerHTML = `<span>${direction === "in" ? "追溯" : "从"} <b>${esc(anchor.title)}</b> ${direction === "in" ? "的来源" : "出发"}</span><select id="depth" aria-label="展开范围"><option value="0">全部层级</option><option value="1">直接关联</option><option value="2">向外两层</option></select><button title="返回关系图" data-mode="all">${ic("X", 15)}</button>`;
+      $("#depth").value = depth;
+      $("#depth").onchange = (e) => trace(direction, anchor, Number(e.target.value));
+    }
+    const { list, edges, canFold, folded } = storyView(graph, scope, anchor, direction, depth, compact);
+    visibleEdges = edges;
+    $("#foldSteps").hidden = !canFold;
+    $("#foldSteps").textContent = folded ? "展开关联事件的步骤" : "只看主要关系";
+    $("#foldSteps").onclick = () => {
+      remember();
+      compact = !folded;
+      if (compact) selected = scope;
+      draw();
+      inspect();
+      drawers();
+    };
+    layout = storyLayout(list, visibleEdges, stage.clientWidth);
+    const side = Math.max(0, ...[...layout.values()].map((p) => Math.abs(p.x))) + 120;
+    $("#lines").innerHTML =
+      "<defs>" +
+      ["run", "related", "dep"]
+        .map(
+          (t) =>
+            `<marker id="arrow-${t}" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="arrow ${t}" d="M0 0L8 4L0 8L2 4Z"/></marker>`,
+        )
+        .join("") +
+      "</defs>" +
+      visibleEdges.map((edge, i) => connector(edge, i, side)).join("");
+    $("#nodes").innerHTML = list
+      .map((n) => {
+        const p = layout.get(n.id);
+        let sub = n.sub || labels[n.type][0],
+          title = n.title || sub;
+        if (folded && scope.task && n.e) {
+          sub = n.room || n.e.owner;
+          title = route(n) || n.e.title;
+        } else if (n.type === "record" && title.startsWith(sub + " · ")) title = title.slice(sub.length + 3);
+        else if (n.type === "payment") sub = route(n) || sub;
+        else if (n.type === "step" && n.e) title = route(n) || n.e.title;
+        return `<button class="node ${n.type} ${n === anchor ? "anchored" : ""}" data-pick="${esc(n.id)}" style="left:${p.x - p.w / 2}px;top:${p.y}px;width:${p.w}px;height:${p.h}px" title="${esc([format(n), sub, title].filter(Boolean).join(" · "))}">${chip(n)}<span class="words"><small>${esc(sub)}</small><strong>${esc(title)}</strong></span></button>`;
+      })
+      .join("");
+    $("#scope").value = scope?.id || "";
+    const caption = scope?.chainName || scope?.title || "全部房间";
+    $("#cover").innerHTML =
+      `<div><strong>${esc(caption)}</strong><small>${list.length} 个节点 · ${visibleEdges.length} 条关系</small></div>`;
+    const ends = list.filter((n) => n.type === "end" || n.task?.IsEndpoint);
+    const end = $("#traceEnd");
+    end.hidden = !!anchor || !ends.length;
+    end.innerHTML = ic("GitMerge", 16) + (scope?.task ? "从最后阶段反向追溯" : "从结局反向追溯");
+    end.onclick = () => {
+      if (ends.length === 1) trace("in", ends[0]);
+      else
+        dialog(
+          "选择追溯起点",
+          '<div class="dialog-body">' +
+            ends
+              .map(
+                (n) =>
+                  `<button class="rel" data-end="${esc(n.id)}">${chip(n)}${esc(n.e?.title || n.chainName)} · ${esc(n.title)}</button>`,
+              )
+              .join("") +
+            "</div>",
+        );
+    };
+    nav();
+    images();
+    if (reset) fit(false);
+    else move();
+  }
+  function move() {
+    world.style.transform = `translate(${x}px,${y}px) scale(${z})`;
+    $("#scale").textContent = Math.round(z * 100) + "%";
+    stage.style.backgroundPosition = x + "px " + y + "px";
+  }
+  function fit(full = true) {
+    if (!layout?.size) return;
+    const items = [...layout.values()],
+      w = stage.clientWidth,
+      h = stage.clientHeight,
+      top = anchor ? 69 : 22;
+    const l = Math.min(...items.map((p) => p.x - p.w / 2)),
+      r = Math.max(...items.map((p) => p.x + p.w / 2));
+    const b = Math.max(...items.map((p) => p.y + p.h));
+    const natural = Math.min(1.08, (w - 44) / (r - l));
+    z = full
+      ? Math.min(natural, (h - 68 - top) / b)
+      : Math.max(0.81, Math.min(natural, items.length > 18 ? 1 : (h - 68 - top) / b));
+    z = Math.max(0.01, z);
+    x = (w - (r + l) * z) / 2;
+    y = top + Math.max(0, (h - 68 - top - b * z) / 2);
+    const p = layout.get(selected?.id);
+    if (!full && p) {
+      if (p.y * z + y > h - 150) y = Math.max(h - 68 - b * z, h / 2 - (p.y + 35) * z);
+      if (!onScreen(selected)) x = w / 2 - p.x * z;
+    }
+    move();
+  }
+  function onScreen(n) {
+    const p = layout.get(n?.id);
+    return (
+      p &&
+      z > 0.6 &&
+      x + (p.x - 104) * z > 0 &&
+      x + (p.x + 104) * z < stage.clientWidth &&
+      y + p.y * z > (anchor ? 52 : 0) &&
+      y + (p.y + 70) * z < stage.clientHeight - 48
+    );
+  }
+  function center(n) {
+    const p = layout?.get(n?.id);
+    if (!p) return;
+    z = 1;
+    x = stage.clientWidth / 2 - p.x;
+    y = stage.clientHeight / 2 - p.y - 35;
+    move();
+  }
+  function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+    const next = Math.max(0.03, Math.min(2.5, z * factor));
+    x = cx - ((cx - x) * next) / z;
+    y = cy - ((cy - y) * next) / z;
+    z = next;
+    move();
+  }
+  let drag,
+    blocked = false;
+  stage.onpointerdown = (e) => {
+    if (e.button !== 0 || e.target.closest("#graphBottom,#trace")) return;
+    blocked = false;
+    drag = { x, y, s: e.clientX, t: e.clientY };
+  };
+  stage.onpointermove = (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.s,
+      dy = e.clientY - drag.t;
+    if (!blocked && Math.hypot(dx, dy) < 4) return;
+    stage.setPointerCapture(e.pointerId);
+    blocked = true;
+    stage.classList.add("drag");
+    x = drag.x + dx;
+    y = drag.y + dy;
+    move();
+  };
+  stage.onpointerup = stage.onpointercancel = () => {
+    drag = null;
+    stage.classList.remove("drag");
+    setTimeout(() => (blocked = false), 0);
+  };
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.target.closest("select")) return;
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top);
+      else {
+        x -= e.shiftKey ? e.deltaY : e.deltaX;
+        y -= e.shiftKey ? 0 : e.deltaY;
+        move();
+      }
+    },
+    { passive: false },
+  );
+  function drawers(side) {
+    view.classList.toggle("left-open", side === "left");
+    view.classList.toggle("right-open", side === "right");
+    $("#shade").hidden = !side;
+  }
+  function fullscreen() {
+    view.classList.remove("expanded");
+    syncDetail();
+    const large = view.classList.toggle("full");
+    $("#widen").innerHTML = ic(large ? "Minimize2" : "Maximize2");
+    $("#widen").title = large ? "还原布局" : "展开画布";
+  }
+  function syncDetail() {
+    const wider = view.classList.contains("expanded"),
+      btn = $("#big");
+    if (!btn) return;
+    btn.title = wider ? "还原详情" : "放大详情";
+    btn.setAttribute("aria-label", btn.title);
+    btn.innerHTML = ic(wider ? "Minimize2" : "Maximize2", 16);
+  }
+
+  function route(n) {
+    return n.route?.split(" › ").slice(-2).join(" › ") || "";
+  }
+  function selectedStep() {
+    return (selected?.e && graph.nodes.find((n) => n.e === selected.e && n.path === active?.path)) || selected;
+  }
+  function links(n, dir, title) {
+    const links = graph.adjacent(n.id, dir);
+    if (!links.length) return "";
+    return (
+      `<div class="sectionHead"><h3>${title} · ${links.length}</h3></div>` +
+      links
+        .map(({ node: m, text }) =>
+          row(
+            m,
+            m.type === "step" ? route(m) || m.e.title : m.title,
+            [m.room || m.chainName, m.e?.owner, text].filter(Boolean).join(" · "),
+          ),
+        )
+        .join("")
+    );
+  }
+  function setActive(o) {
+    active = o;
+    $("#target").innerHTML =
+      `<small>当前选择</small><button id="selected" title="${esc(o.location)}">${esc(o.label)}${ic("LocateFixed", 14)}</button>`;
+    $("#selected").onclick = () => {
+      if (tab === "relations" && !selected.aggregate) openSection("info");
+      if (selected.e) $("#card").revealEvent(active.path);
+      else center(selected);
+    };
+    $$(".node.matched").forEach((el) => el.classList.remove("matched"));
+    if (selected.e) {
+      const found = graph.nodes.find((n) => n.e === selected.e && n.path === o.path);
+      if (found && found !== selected) {
+        const el = $$("#nodes .node").find((el) => el.dataset.pick === found.id);
+        el?.classList.add("matched");
+      }
+    }
+  }
+  function inspect(path) {
+    const n = selected,
+      e = n.e;
+    active = null;
+    const label = e?.row.group === "Triggers" ? "触发事件" : labels[n.type][0];
+    const context = [n.chainName || n.e?.owner, n.e?.title !== n.title ? n.e?.title : ""].filter(Boolean).join(" › ");
+    $("#heading").innerHTML = `<div class="pathline"><span>${label}</span>
+      ${n.room ? '<button id="picture" title="预览房间">' + ic("MapPin", 14) + esc(n.room) + (n.branch != null ? " · 分支 " + n.branch : "") + "</button>" : esc(n.module || n.sub || "")}
+      <div class="spacer"></div><button class="iconbtn" id="big"></button>
+      <button class="iconbtn" id="dockClose" aria-label="关闭详情">${ic("X")}</button></div>
+      <div class="headline">${chip(n)}<div><h2>${esc(n.title)}</h2><small>${esc(context || n.sub || "")}</small></div></div>
+      <div id="tabs">${n.aggregate ? "" : `<button data-tab="info">${e ? "事件步骤" : n.task ? "阶段详情" : "房间详情"}</button>`}
+      <button data-tab="relations">前因后果</button>
+      ${n.aggregate ? "" : `<button id="sourceFile" title="${esc(n.file)}">打开源文件 ${ic("ArrowUpRight", 14)}</button>`}</div>`;
+    syncDetail();
+    $("#big").onclick = () => {
+      view.classList.toggle("expanded");
+      syncDetail();
+    };
+    $("#dockClose").onclick = () => drawers();
+    if ($("#sourceFile")) $("#sourceFile").onclick = openFile;
+    if ($("#picture")) $("#picture").onclick = picture;
+    $("#panelFooter").hidden = !!n.aggregate;
+    if (!e) setActive({ path: n.path, label: n.title, location: n.title });
+    openSection(n.aggregate ? "relations" : "info", path);
+  }
+  function openSection(name, path) {
+    const n = selected,
+      e = n.e,
+      body = $("#content");
+    tab = name;
+    $("#panelScroll").scrollTop = 0;
+    $$("[data-tab]").forEach((el) => el.setAttribute("aria-pressed", el.dataset.tab === tab));
+    const controls = `<div class="pair"><button data-mode="in">${ic("GitMerge", 16)}反向追溯</button><button data-mode="out">${ic("GitFork", 16)}后续影响</button></div>`;
+    if (tab === "relations") {
+      const at = selectedStep();
+      body.innerHTML =
+        (n.aggregate ? '<p class="desc">这里汇总了多处来源。选择具体的事件后，就能让 Agent 修改那一步。</p>' : "") +
+        controls +
+        (at !== n ? '<p class="desc">' + esc(at.title) + "</p>" : "") +
+        (links(at, "in", "直接来源") + links(at, "out", "后续关联") || '<p class="hint">没有找到其他直接关联。</p>');
+    } else if (e) {
+      const steps = graph.nodes.filter((k) => k.e === e);
+      const jumps = steps.some((k) => k.type === "payment")
+        ? steps.filter((k) => k.type === "payment")
+        : steps.filter((k) => k.type === "step" || k.type === "condition");
+      body.innerHTML =
+        (jumps.length
+          ? '<div class="jumpLine"><button class="smallbtn" data-jump="">事件开头</button>' +
+            jumps
+              .map(
+                (k) =>
+                  `<button class="smallbtn" title="${esc(k.sub || k.title)}" data-jump="${esc(k.path)}">${esc((route(k) ? route(k) + " · " : "") + k.title)}</button>`,
+              )
+              .join("") +
+            "</div>"
+          : "") + '<div id="card"></div>';
+      const card = $("#card");
+      mountEventCard(card, {
+        rows: [{ ...e.row }],
+        focusPath: path || active?.path || n.path,
+        preview: { select: setActive, style: storyCardStyle },
+        taskChoices: () =>
+          eventTaskChoices({ TaskChainConfigs: data.chains.filter((c) => c.module === e.module).map((c) => c.chain) }),
+      });
+      for (const el of $$("[data-jump]"))
+        el.onclick = () => {
+          card.revealEvent(el.dataset.jump || e.row.root);
+          if (!el.dataset.jump) $("#panelScroll").scrollTop = 0;
+        };
+    } else if (n.task) {
+      const guide = n.task.GuideRooms?.map((g) => g.Localization_Tip?.InputText || g.RoomKey).filter(Boolean);
+      body.innerHTML =
+        `<div class="stageFlag">${ic("BookOpen", 16)}${esc(n.chainName)} · ${esc(n.sub)}</div>
+        <p class="desc">${esc(n.task.Description?.InputText || "这个阶段没有额外说明。")}</p>` +
+        (guide?.length ? `<p class="hint">任务引导 · ${esc(guide.join(" / "))}</p>` : "") +
+        controls +
+        links(n, "in", "如何到达这个阶段") +
+        links(n, "out", "哪些地方会检查或推进这个阶段");
+    } else {
+      const events = graph.nodes.filter((k) => k.main && k.file === n.file);
+      body.innerHTML =
+        `<div class="pair"><button id="viewRoom">${ic("MapPin", 15)}房间预览</button><button id="showRoom">查看房间流程</button></div>
+        <div class="sectionHead"><h3>房间内的事件 · ${events.length}</h3></div>` +
+        events
+          .map((k) => row(k, k.title, [k.sub, k.branch != null ? "分支 " + k.branch : ""].filter(Boolean).join(" · ")))
+          .join("");
+      $("#viewRoom").onclick = picture;
+      $("#showRoom").onclick = () => {
+        remember();
+        drawers();
+        setScope(n);
+      };
+    }
+    images();
+  }
+  async function picture() {
+    const n = selected;
+    const branches = [
+      ...new Set([
+        ...(data.rooms.find((r) => r.file === n.file)?.branches || []),
+        ...data.events.filter((e) => e.file === n.file && e.branch != null).map((e) => e.branch),
+      ]),
+    ];
+    if (!branches.length) branches.push(0);
+    const name = n.room;
+    dialog(
+      name + " · 房间预览",
+      `<section class="dialog-body"><select id="branch" aria-label="房间分支" ${branches.length === 1 ? "hidden" : ""}>
+      ${branches.map((v) => '<option value="' + v + '">分支 ' + v + "</option>").join("")}</select><div id="art"></div></section>`,
+    );
+    const select = $("#branch"),
+      content = $("#art");
+    select.value = n.branch ?? branches[0];
+    async function show() {
+      const branch = +select.value;
+      content.textContent = "正在读取房间画面…";
+      const result = await query("get_story_picture", { file: n.file, branch }).catch(() => null);
+      if (!modal.open || !content.isConnected || +select.value !== branch) return;
+      if (!result?.data) {
+        content.textContent = "没有可用的房间画面。可以打开源文件查看。";
+        return;
+      }
+      const image = new Image();
+      image.alt = name;
+      image.src = "data:image/png;base64," + result.data;
+      content.replaceChildren(image);
+    }
+    select.onchange = show;
+    show();
+  }
+  function openFile() {
+    const n = selected;
+    const target = storyTarget(n, active?.path);
+    container.close();
+    if (n.file !== file) return openStoryFile(n.file, target);
+    if (n.type === "room") return;
+    if (main.openStoryTarget) main.openStoryTarget(target);
+    else {
+      project.eventFocus = target;
+      render();
+    }
+  }
+  function ask() {
+    if (!active?.path || selected.aggregate) return;
+    const n = selected,
+      step = active;
+    const context = [format(n), n.e?.owner || n.chainName].filter(Boolean).join(" · ");
+    dialog(
+      "让 Agent 修改",
+      `<div class="dialog-body compose"><div class="request-target"><small>${esc(context)}</small>
+      <strong>${esc(step.location)}</strong></div><label for="wish">你想怎么改？</label>
+      <textarea id="wish" rows="4" placeholder="说说你想修改的内容"></textarea>
+      <details><summary>预览完整消息</summary><pre id="outgoing"></pre></details><div id="feedback" role="status"></div></div>
+      <div class="dialog-actions"><button id="discard">取消</button><button class="primary" id="send">${ic("Send")}发送到聊天</button></div>`,
+    );
+    const input = $("#wish"),
+      send = $("#send"),
+      status = $("#feedback"),
+      out = $("#outgoing");
+    $("#discard").onclick = () => modal.close();
+    input.oninput = () => {
+      send.disabled = !input.value.trim();
+      out.textContent = eventMessage(
+        n.file,
+        context,
+        step.location,
+        storyTarget(n, step.path).path || step.path,
+        input.value.trim(),
+      );
+    };
+    input.oninput();
+    input.focus();
+    send.onclick = async () => {
+      if (changed || busy) {
+        status.textContent = "请先保存，再发送修改要求。";
+        return;
+      }
+      send.disabled = true;
+      try {
+        await request("sendPrompt", { text: out.textContent });
+        if (send.isConnected) modal.close();
+        toast("已发送到当前模组的聊天。");
+      } catch {
+        status.textContent = "发送失败，请检查当前模组是否已绑定聊天。";
+        send.disabled = false;
+      }
+    };
+  }
+  function help() {
+    dialog(
+      "怎么看剧情流程？",
+      `<section class="dialog-body guide">
+      <h3>从房间、任务或某一步开始</h3><p>上方切换任务链和房间。搜索会查找整个模组。点击事件中的一句对白或一个步骤，就能让 Agent 修改选中的位置。</p>
+      <div class="keyrow"><i></i>实线 · 事件执行的操作，或玩家选择的分支。</div>
+      <div class="keyrow"><i class="dep"></i>虚线 · 需要检查的条件。满足条件后还可能需要其他操作。</div>
+      <div class="keyrow"><i class="related"></i>点线 · 关联的房间、事件或阶段，不代表会自动触发。</div>
+      <h3>追溯来源，查看后续影响</h3><p>点击节点，再选“反向追溯”或“后续影响”。遇到房间时会停在这个房间，点它可继续追查。复杂关系可以切换层数。图中仅展示从已保存的配置里找到的关联，实际走法取决于玩家选择和存档。</p>
+      <h3>浏览和刷新</h3><p>拖动平移，按住 Ctrl 滚动鼠标滚轮缩放。按 0 查看全图，按 / 搜索。保存修改后点“刷新流程”，可重新读取所有文件。</p></section>`,
+    );
+  }
+
+  $("#exit").onclick = () => container.close();
+  $("#update").onclick = loadFlow;
+  $("#menu").onclick = () => drawers("left");
+  $("#shade").onclick = () => drawers();
+  $("#ask").onclick = ask;
+  $("#legend").onclick = $("#help").onclick = help;
+  $("#scope").onchange = (e) => {
+    remember();
+    drawers();
+    setScope(scopes.get(e.target.value));
+  };
+  $("#find").oninput = nav;
+  $("#find").onkeydown = (e) => {
+    if (e.key === "Enter") $("#entries [data-pick]")?.click();
+  };
+  $("#back").onclick = () => back(past, future);
+  $("#forward").onclick = () => back(future, past);
+  $("#widen").onclick = fullscreen;
+  $("#plus").onclick = () => zoom(1.18);
+  $("#minus").onclick = () => zoom(1 / 1.18);
+  $("#scale").onclick = $("#center").onclick = () => center(selected);
+  $("#fit").onclick = () => fit();
+  ui.addEventListener("click", (e) => {
+    if (!graph || blocked) return;
+    const el = e.target.closest("button,[data-edge]");
+    if (!el) return;
+    const d = el.dataset;
+    if (d.pick) choose(entry(d.pick));
+    else if (d.mode) {
+      trace(d.mode, d.mode === "all" ? selected : selectedStep());
+    } else if (d.end) {
+      modal.close();
+      trace("in", entry(d.end));
+    } else if (d.tab) openSection(d.tab);
+    else if (d.edge) toast(visibleEdges[d.edge].text);
+  });
+  ui.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (modal.open) return;
+    if (e.key === "Escape") {
+      if (view.matches(".left-open,.right-open")) drawers();
+      else if (view.classList.contains("full")) fullscreen();
+      else if (view.classList.contains("expanded")) $("#big").click();
+      else if (anchor) trace("all");
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.target.closest("input,select,textarea")) return;
+    if (e.key === "/") {
+      e.preventDefault();
+      if (innerWidth < 1180) drawers("left");
+      $("#find").focus();
+    }
+    if (e.key === "0") fit();
+  });
+  const observer = new ResizeObserver(() => fit(false));
+  observer.observe(stage);
+  container.onclose = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    container.remove();
+  };
+  container.showModal();
+  $("#panelFooter").hidden = $("#traceEnd").hidden = true;
+  history();
+  loadFlow();
+}
+if (typeof document !== "undefined" && document.querySelector("#story-flow")) {
+  document.querySelector("#story-flow").onclick = () => {
+    if (changed || busy) return notice("请先保存当前修改，再查看剧情流程。");
+    openStoryFlow();
+  };
 }
 
 // Flat room sheets and the scene inspector both edit the original components.
@@ -10495,7 +11724,7 @@ function editMapEvent(point, view, change) {
     link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
 }
 
-function roomExtraRows(c, path, skills = {}) {
+function roomExtraRows(c, path, skills = {}, states) {
   const rows = [];
   function row(suffix, r, title, steps, check, config) {
     rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule", ...config });
@@ -10515,7 +11744,7 @@ function roomExtraRows(c, path, skills = {}) {
   const relation = c.EventData?.RelationEvent ?? (person ? { Opts: [] } : null);
   if (!relation) return rows;
   const base = ".EventData.RelationEvent", names = list =>
-    list?.map(id => eventCatalog.enums.ERelationState.find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
+    list?.map(id => (states ?? eventCatalog.enums.ERelationState).find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
   const skill = item => skills[item.RelationId] || "关系技能 " + item.RelationId;
   if (relation.Opts?.length || person)
     row(base, relation, "人物关系事件 · 获得信赖", "Opts", undefined, { relation });

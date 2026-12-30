@@ -489,7 +489,8 @@ function eventModel(rows, bank, tasks) {
       const entry = battleEventRow(o, path, spec.name, null, bank).node;
       return attach(r, p, { ...entry, kind: "action", spec, battle: true });
     }
-    if (t === "TextParserOption") {
+    const wrappedScript = t === "OptionsToCommandLine" && o.TextParser;
+    if (t === "TextParserOption" || wrappedScript) {
       const script = make(
         r,
         p,
@@ -500,7 +501,9 @@ function eventModel(rows, bank, tasks) {
         "脚本",
         o,
       );
-      list(script, o, "OptLines");
+      // Options is the editor's conversion input. Only TextParser runs.
+      if (wrappedScript) list(script, o.TextParser, "OptLines", ".TextParser");
+      else list(script, o, "OptLines");
       return;
     }
     if (!names[t])
@@ -841,3 +844,5 @@ function eventModel(rows, bank, tasks) {
     pretty,
   };
 }
+
+if (typeof module !== "undefined") module.exports = { roomEventRows };

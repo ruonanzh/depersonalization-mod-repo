@@ -1,0 +1,178 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, existsSync } from "node:fs";
+import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { configRoot } from "../.pi/lib/mod-index.ts";
+import { taskUses } from "../.pi/lib/task-uses.ts";
+
+const root = resolve(import.meta.dirname, "..");
+const require = createRequire(join(process.env.PI_DESKTOP_DIR ?? resolve(root, "../pi-desktop"), "package.json"));
+const jiti = require("jiti").createJiti(import.meta.url);
+const extension = await jiti.import(join(root, ".pi/extensions/dp-apply-fields.ts"));
+let actions;
+extension.default({
+  registerCommand(name, options) {
+    actions = options.editorActions;
+  },
+});
+
+test("A generated command is indexed only at its playable TextParser step", () => {
+  const op = {
+    __type: "GamePlayEvent.Record.SaveTaskChainOption,Assembly-CSharp",
+    taskList: [{ ChainKey: "梦", NodeKey: "线索", TaskDataType: 0 }],
+  };
+  const step = {
+    __type: "GamePlayEvent.OptionsToCommandLine,Assembly-CSharp",
+    Options: { ConfigBaseOpts: [op] },
+    TextParser: { OptLines: [op] },
+  };
+  assert.deepEqual(
+    taskUses({ Opts: [step] }).map((v) => v.path),
+    ["Opts[0].TextParser.OptLines[0]"],
+  );
+});
+
+test("The read action indexes the tailor shop without a game directory or a session", async () => {
+  const action = actions.get_story_flow;
+  assert.equal(action?.mode, "read");
+  const result = await action.run({ modRoot: join(root, "reference/old_tailor_shop") });
+  assert.deepEqual(result.unreadable, []);
+  const [room] = result.rooms;
+  assert.equal(room.room, "TailorShop");
+  assert.equal(room.start, true);
+  const interactions = result.events.filter((e) => e.row.group === "Tags.Tags");
+  assert.equal(interactions.length, 5);
+  assert.equal(interactions.find((e) => e.title === "把银顶针还给她").owner, "老太太");
+  const basket = interactions.find((e) => e.title === "翻找针线篮");
+  assert.equal(basket.file, configRoot + "GameModules/OldTailorShop/Room/TailorShop.txt");
+  assert.match(basket.row.root, /\.EventData\.Tags\.Tags\[0\]\.Config$/);
+  assert.equal(basket.row.r.Opts[0].Dialogs.length, 3);
+});
+
+test("Scan preserves the owning module, branch, distinct task paths and non-room events", async (t) => {
+  const modRoot = mkdtempSync(join(tmpdir(), "dp-story-"));
+  t.after(() => rmSync(modRoot, { recursive: true, force: true }));
+  function put(rel, data) {
+    const file = join(modRoot, configRoot, rel);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data));
+  }
+  const op = {
+    __type: "GamePlayEvent.Record.SaveTaskChainOption, Assembly-CSharp",
+    taskList: [{ ChainKey: "寻找", NodeKey: "线索", TaskDataType: 0 }],
+  };
+  const chain = { ChainKey: "寻找", Nodes: [{ NodeKey: "线索" }] };
+  for (const [dir, module] of [
+    ["A", "旧梦"],
+    ["B", "新梦"],
+  ]) {
+    put("GameModules/" + dir + "/ModuleForm.txt", {
+      Module: { value: { ModuleKey: module, IntroduceConfig: { BeforeStartConfig: { ConfigOpts: [op] } } } },
+      ModuleRecord: { value: { TaskChainConfigs: [chain] } },
+    });
+    put("GameModules/" + dir + "/Room/corridor_txt", {
+      Room: {
+        value: { __type: "MeshRoomConfig", RoomKey: "走廊", ModuleKey: module, ArtBranchConfig: [{ BranchId: 0 }, { BranchId: 2 }] },
+      },
+      Design: {
+        value: {
+          components: [{ __type: "MapRoomDesignRoot", BranchDatas: [{ Index: 2, Node: { _ES3Ref: "32" } }] }],
+          children: [
+            {
+              components: [
+                { __type: "UnityEngine.Transform, UnityEngine.CoreModule", _ES3Ref: "32" },
+                { __type: "MOD_Data_Door, Assembly-CSharp", SelfKey: "入口", TargetKey: "出口" },
+                {
+                  __type: "MOD_Data_Node, Assembly-CSharp",
+                  EventData: {
+                    Search: { SearchTags: [{ Localization_ButtonName: { InputText: "搜柜子" }, Opts: [op, op] }] },
+                    Triggers: [{ Type: 3, ConfigFuncs: [op] }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+  }
+  put("Game/Buff/100.txt", {
+    Data: {
+      value: {
+        Name: { InputText: "察觉" },
+        Events: [{ Funcs: [{ __type: "MOD.Buff_ConvertToGameOption, Assembly-CSharp", Opts: [op] }] }],
+      },
+    },
+  });
+  put("GameModules/A/Room/bad.txt", "{");
+  const result = await actions.get_story_flow.run({ modRoot });
+  assert.equal(result.unreadable.length, 1);
+  assert.deepEqual(
+    result.rooms.map((r) => r.module),
+    ["旧梦", "新梦"],
+  );
+  assert.equal(result.rooms[0].doors[0].TargetKey, "出口");
+  assert.deepEqual(result.rooms[0].branches, [0, 2]);
+  assert.equal(result.chains[1].path, "ModuleRecord.value.TaskChainConfigs[0]");
+  assert.equal(result.chains[1].module, "新梦");
+  const matches = result.events.filter((e) => e.module === "新梦");
+  assert.equal(matches.find((e) => e.row.steps === "ConfigOpts").uses.length, 1);
+  assert.equal(matches.find((e) => e.row.group === "Triggers").uses.length, 1);
+  const search = matches.find((e) => e.title === "搜柜子");
+  assert.equal(search.branch, 2);
+  assert.deepEqual(
+    search.uses.map((use) => use.path),
+    [0, 1].map((i) => search.row.root + ".Opts[" + i + "]"),
+  );
+  assert.equal(result.events.find((e) => e.file.endsWith("/100.txt")).uses[0].path, "Data.value.Events[0].Funcs[0].Opts[0]");
+});
+
+test("On-demand preview reads the room's own picture without creating a Mod Page or a preview file", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "dp-story-preview-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  copyFileSync(join(root, "mod-repo.json"), join(cwd, "mod-repo.json"));
+  const modRoot = join(cwd, "your_mods", "sample");
+  const file = configRoot + "GameModules/M/Room/Book.txt";
+  const png = Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(192, 55, 30, 255) }));
+  for (const [path, data] of [
+    [
+      file,
+      {
+        Room: {
+          value: {
+            __type: "TextRoomConfig,Assembly-CSharp",
+            RoomKey: "书房",
+            ModuleKey: "M",
+            ResTrigger: { DefaultRoomCover: { Key: "book", ReferenceType: 1013 } },
+          },
+        },
+      },
+    ],
+    [
+      configRoot + "InternalConfigure.txt",
+      {
+        ResourceReferenceConfigure: {
+          value: {
+            ResourceMap: {
+              1013: [{ Key: "book", Path: "Resources/Texture/book", Ext: ".png" }],
+            },
+          },
+        },
+      },
+    ],
+    ["Project_Depersonal/Assets/Resources/Texture/book.png", png],
+  ]) {
+    mkdirSync(dirname(join(modRoot, path)), { recursive: true });
+    writeFileSync(join(modRoot, path), Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  }
+  const action = actions.get_story_picture;
+  assert.equal(action?.mode, "read");
+  const read = (file) => action.run({ cwd, modRoot, params: { file, branch: 0 } });
+  assert.equal(await read("../another/" + file), null);
+  assert.equal(await read(configRoot + "InternalConfigure.txt"), null);
+  assert.deepEqual(await read(file), { mime: "image/png", data: png.toString("base64") });
+  assert.equal(existsSync(join(modRoot, ".preview")), false);
+});

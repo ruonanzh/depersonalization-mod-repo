@@ -143,6 +143,7 @@ function openEventParameters(spec, value, apply) {
 }
 
 function mountEventCard(host, options) {
+  const preview = options.preview;
   const { name, component, renderTrigger, renderIcon, focusPath, jump, back } = options;
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
   const $ = (s) => shadow.querySelector(s),
@@ -154,7 +155,7 @@ function mountEventCard(host, options) {
   if (!previous) {
     shadow.innerHTML =
       "<style>" +
-      eventStyle +
+      eventStyle + (preview?.style || "") +
       '</style><div id="base"><div id="widget"><div class="etop"></div><div id="body"><div id="flow"></div><div id="quick"></div></div><div id="right"></div></div></div><dialog id="zoom"></dialog><dialog id="pop"><div id="modal"></div></dialog>';
   }
   const zoom = $("#zoom"),
@@ -231,6 +232,7 @@ function mountEventCard(host, options) {
       '<button class="' + cls + '" data-act="' + a + '" ' + att + ">" + c + "</button>",
     on = (b) => (b ? " active" : "");
   function tool(a, label, cl = "") {
+    if (preview) return "";
     return btn(a, label, "opctl " + cl);
   }
   function target(n, caption, sub = "") {
@@ -242,7 +244,7 @@ function mountEventCard(host, options) {
     );
   }
   function addBar(n) {
-    if (!n.stepsPath) return "";
+    if (preview || !n.stepsPath) return "";
     const place =
       n.kind === "root"
         ? "整个事件"
@@ -352,7 +354,7 @@ function mountEventCard(host, options) {
       tool("afterline:" + n.id, "＋ 句后步骤", "subtle") +
       tool("removeNow:" + n.id, "删除", "danger") +
       "</div>" +
-      btn("editline:" + n.id, esc(n.detail), "spoken") +
+      btn((preview ? "sel:" : "editline:") + n.id, esc(n.detail), "spoken") +
       (n.children.length ? '<div class="afterline"><b>这句的附加步骤</b>' + seqView(n) + "</div>" : "") +
       "</div>"
     );
@@ -512,7 +514,7 @@ function mountEventCard(host, options) {
     if (options.taskChoices) tasks.splice(0, tasks.length, ...options.taskChoices());
     graph = eventModel(rows, bank, tasks);
     ({ nodes, meta, slotCheck, type, isTalk, isBox, branchName, isVar, token, taskText } = graph);
-    fields = eventFields({
+    if (!preview) fields = eventFields({
       $,
       modal,
       dialog,
@@ -660,6 +662,13 @@ function mountEventCard(host, options) {
     );
   }
   function top() {
+    if (preview) {
+      $(".etop").innerHTML = '<div class="tiny">' +
+        (nodes.some(n => n.branches.length) ? btn("all", all ? "只看一个分支" : "对照分支", "link") : "") +
+        (nodes.some(n => n.branches.length || n.kind === "talk" || n.kind === "group") ?
+          btn("unfold", "全部展开", "link") + btn("collapse", "收起步骤", "link") : "") + "</div>";
+      return;
+    }
     const title = native
       ? "事件流程"
       : event?.steps === "Trigger_Opt"
@@ -732,6 +741,7 @@ function mountEventCard(host, options) {
     state.path = sel.path;
     state.row = event.id;
     const where = locationText(sel);
+    if (preview) return preview.select({path: sel.path, label: sel.label, location: where});
     $("#quick").innerHTML =
       "<span>" + esc(sel.label) + "</span>" + btn("ask", "让 Agent 修改", "primary");
     const actions = [];
@@ -1093,8 +1103,9 @@ function mountEventCard(host, options) {
   rebuild(focusPath || previous?.path, !!focusPath);
   host.revealEvent = path => {
     rebuild(path, true);
-    expand(true);
+    if (!preview) expand(true);
   };
+  if (preview) return;
   host.selectAnswer = option => {
     const answer = nodes.find(n => n.r === event && n.kind === "branch" && n.raw === option);
     if (!answer) return;

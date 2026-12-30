@@ -48,7 +48,7 @@ function editMapEvent(point, view, change) {
     link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
 }
 
-function roomExtraRows(c, path, skills = {}) {
+function roomExtraRows(c, path, skills = {}, states) {
   const rows = [];
   function row(suffix, r, title, steps, check, config) {
     rows.push({ root: path + suffix, r, title, steps, check, group: steps ? "room" : "rule", ...config });
@@ -68,7 +68,7 @@ function roomExtraRows(c, path, skills = {}) {
   const relation = c.EventData?.RelationEvent ?? (person ? { Opts: [] } : null);
   if (!relation) return rows;
   const base = ".EventData.RelationEvent", names = list =>
-    list?.map(id => eventCatalog.enums.ERelationState.find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
+    list?.map(id => (states ?? eventCatalog.enums.ERelationState).find(s => s[0] === id)?.[1] ?? id).join("、") || "未选择";
   const skill = item => skills[item.RelationId] || "关系技能 " + item.RelationId;
   if (relation.Opts?.length || person)
     row(base, relation, "人物关系事件 · 获得信赖", "Opts", undefined, { relation });
@@ -375,3 +375,5 @@ function mountRoomStory() {
     focus.scrollIntoView({ block: "center" });
   }
 }
+
+if (typeof module !== "undefined") module.exports = { roomStoryNodes, roomExtraRows };

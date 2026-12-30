@@ -23,6 +23,7 @@ sheetPanel.pendingPictures = () =>
   sheetPanel.form = () => special() ? '<div class="special-room"></div>'
     : explore() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
+    main.openStoryTarget = undefined;
     view = dispose?.() ?? view;
     if (special()) {
       dispose = mountSpecialRoom($(".special-room"), view);
@@ -1898,6 +1899,12 @@ function mountScene(el, room, view) {
   if (focus?.branch != null && branches.some(b => b.BranchId === focus.branch))
     select.value = String(focus.branch);
   let switching = loadBranch(!!view);
+  main.openStoryTarget = ({path}) => {
+    if (path.startsWith("Room.value."))
+      return inspect(undefined, undefined, undefined, { focusPath: path });
+    const target = sceneTaskTarget(model.scene.Design?.value, path);
+    if (target) jump(target);
+  };
   if (focus) {
     delete project.eventFocus;
     switching.then(() => {

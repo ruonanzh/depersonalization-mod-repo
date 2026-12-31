@@ -375,14 +375,15 @@ const roleStudio = (() => {
     reader.drawImage(img, 0, 0);
     const original = { width: source.width, height: source.height,
       rgba: reader.getImageData(0, 0, source.width, source.height).data };
-    let pixels, bounds, x, y, dx, dy, drag;
+    let pixels, bounds, x, y, dx, dy, shownX, shownY, drag;
     function draw() {
       const [left, top] = placeRoleFrame(width, height, bounds, x + dx, y + dy, ground.checked);
-      dx = left - x;
-      dy = top - y;
+      // Clipping and grounding affect this rendering, not the requested offset.
+      shownX = left - x;
+      shownY = top - y;
       ctx.clearRect(0, 0, width, height);
       ctx.putImageData(pixels, left, top);
-      apply.disabled = !bounds.right || (+scale.value === 100 && !dx && !dy);
+      apply.disabled = !bounds.right || (+scale.value === 100 && !shownX && !shownY);
       q("p").textContent = ground.checked
         ? "拖动人物或按方向键左右移动。取消自动贴地后，可以上下移动。"
         : "拖动人物或按方向键移动。开启自动贴地，让图片最低处落到地面。";
@@ -414,23 +415,28 @@ const roleStudio = (() => {
     }
     scale.oninput = () => resize();
     ground.onchange = draw;
+    function moved(requested, shown, delta) {
+      // Moving back from an edge should take effect on the first pixel.
+      const step = Math.round(delta);
+      return (step * (requested - shown) < 0 ? shown : requested) + step;
+    }
     canvas.onpointerdown = e => {
       canvas.setPointerCapture(e.pointerId);
-      drag = { dx, dy, x: e.clientX, y: e.clientY };
+      drag = { dx, dy, shownX, shownY, x: e.clientX, y: e.clientY };
     };
     canvas.onpointermove = e => {
       if (!drag || !canvas.hasPointerCapture(e.pointerId)) return;
       const r = canvas.getBoundingClientRect();
-      dx = drag.dx + (e.clientX - drag.x) * width / r.width;
-      dy = drag.dy + (e.clientY - drag.y) * height / r.height;
+      dx = moved(drag.dx, drag.shownX, (e.clientX - drag.x) * width / r.width);
+      if (!ground.checked) dy = moved(drag.dy, drag.shownY, (e.clientY - drag.y) * height / r.height);
       draw();
     };
     canvas.onlostpointercapture = () => drag = null;
     canvas.onkeydown = e => {
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
       e.preventDefault();
-      dx += (e.key === "ArrowRight") - (e.key === "ArrowLeft");
-      dy += (e.key === "ArrowDown") - (e.key === "ArrowUp");
+      dx = moved(dx, shownX, (e.key === "ArrowRight") - (e.key === "ArrowLeft"));
+      if (!ground.checked) dy = moved(dy, shownY, (e.key === "ArrowDown") - (e.key === "ArrowUp"));
       draw();
     };
     reset.onclick = () => {

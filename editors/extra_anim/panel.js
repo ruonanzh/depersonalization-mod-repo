@@ -498,7 +498,10 @@ const clipRules = {
       svg = q("svg"),
       time = q("#clipTime"),
       say = (t) => (q("#clipStatus").textContent = t);
-    for (const el of rail.querySelectorAll(".thumbnail")) sheetArt.preload(el);
+    const loading = buttons.map(b => {
+      const el = b.querySelector(".thumbnail");
+      if (el) return sheetArt.preload(el);
+    });
     const loop = q("#clipLoop");
     loop.disabled = !!edit;
     const rate = q("#clipSpeed");
@@ -683,7 +686,26 @@ const clipRules = {
     q("#clipAll").onmousedown = (e) => e.preventDefault();
     q("#clipAll").onclick = () => setTime(true);
     timing();
-    if (role) roleStudio.decorate({ box, v, a, action, group, thumbnail, commit, build });
+    if (role) {
+      const idleReady = roleStudio.decorate({ box, v, a, action, group, thumbnail, commit, build });
+      if (!legacy) {
+        const adjust = document.createElement("button");
+        adjust.id = "clipAdjust";
+        adjust.textContent = "调整大小和位置";
+        q("#clipSwap").after(adjust);
+        adjust.onclick = async () => {
+          pause();
+          q("#clipPick").hidden = true;
+          const i = pos;
+          await Promise.all([loading[i], idleReady]);
+          if (!box.isConnected || i !== pos || playing || q("#frameAdjust")) return;
+          const img = buttons[i]?.querySelector("img");
+          const savePng = sheetArt.pictureWriter(frameAddress());
+          if (!img || !savePng) return say("这帧没有可用的图片，请先更换帧图片。");
+          roleStudio.adjustFrame(box, img, a.Key, i, savePng);
+        };
+      }
+    }
     show(pos);
     if (legacy) return;
     function move(i, j) {
@@ -718,6 +740,9 @@ const clipRules = {
         pos++;
       });
     q("#clipDelete").onclick = () => commit(() => frames.splice(pos, 1));
+    function frameAddress() {
+      return `AnimationList[${action}].${listKey}[${pos}].AnimSprite.Key`;
+    }
     function replaceSprite(f, sprite) {
       Object.assign((f.AnimSprite ??= {}), sprite);
       if (!role) {
@@ -751,12 +776,7 @@ const clipRules = {
       input.oninput();
       input.focus();
       picker.lastElementChild.onclick = () => (picker.hidden = true);
-      if (!add)
-        sheetArt.local(
-          picker,
-          `AnimationList[${action}].${listKey}[${pos}].AnimSprite.Key`,
-          replaceSprite,
-        );
+      if (!add) sheetArt.local(picker, frameAddress(), replaceSprite);
       ok.onclick = () => {
         const fresh = sheetBook.newEntry(path, select.value, {
           owner: a,

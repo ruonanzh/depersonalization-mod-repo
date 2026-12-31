@@ -61,18 +61,28 @@ async function fit(input: Prepared, {width, height}: {width:number; height:numbe
 }
 
 export function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, height: number, w = width, h = height) {
-  const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
   const rgba = Buffer.alloc(width * height * 4);
+  copyNearest(source, rgba, width, height, w, h);
+  return rgba;
+}
+
+// Shared by PNG imports and the frame editor's ImageData preview.
+export function copyNearest(
+  source: {width: number; height: number; rgba: Uint8Array | Uint8ClampedArray},
+  rgba: Uint8Array | Uint8ClampedArray, width: number, height: number, w = width, h = height,
+) {
+  const src = new DataView(source.rgba.buffer, source.rgba.byteOffset, source.rgba.byteLength);
+  const dst = new DataView(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
   // Sample pixel centers like static-icon-framing, without trimming the original margins.
   for (let y = 0; y < h; y++) {
     const sy = Math.floor((y + 0.5) * source.height / h);
     for (let x = 0; x < w; x++) {
       const sx = Math.floor((x + 0.5) * source.width / w);
-      const pixel = source.rgba.readUInt32BE((sy * source.width + sx) * 4);
-      rgba.writeUInt32BE(pixel, ((top + y) * width + left + x) * 4);
+      const pixel = src.getUint32((sy * source.width + sx) * 4);
+      dst.setUint32(((top + y) * width + left + x) * 4, pixel);
     }
   }
-  return rgba;
 }
 
 // Keep the input pixel grid intact. This does not change the output canvas.

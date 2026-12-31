@@ -235,6 +235,35 @@ try {
         SpriteName: null,
       });
     assert.deepEqual(result.saved, result.old);
+    assert.equal(await clip.locator("#clipAdjust").count(), role ? 1 : 0);
+    if (role) {
+      const beforeAdjust = load(file);
+      await clip.locator("#clipAdjust").click();
+      const dialog = clip.locator("#frameAdjust");
+      const pixels = () => dialog.locator("canvas").evaluate(c => c.toDataURL());
+      const initial = await pixels();
+      const scale = dialog.getByLabel("人物大小");
+      await scale.fill("75");
+      const small = await pixels();
+      assert.notEqual(small, initial);
+      await dialog.getByLabel("显示待机姿势").uncheck();
+      assert.equal(await pixels(), small, "reference never becomes part of the PNG");
+      await dialog.getByText("重置", {exact:true}).click();
+      assert.equal(await pixels(), initial);
+      await dialog.getByText("取消", {exact:true}).click();
+      assert.equal(load(file), beforeAdjust);
+      await clip.locator("#clipAdjust").click();
+      await scale.fill("75");
+      await dialog.getByText("确认调整并保存").click();
+      await dialog.waitFor({state:"detached",timeout:5000});
+      const expected = JSON.parse(beforeAdjust), actual = JSON.parse(load(file));
+      const ref = row => row.Data.value.AnimationList[0].SpriteDatas[0].AnimSprite;
+      assert.notEqual(ref(expected).Key, ref(actual).Key);
+      ref(expected).Key = ref(actual).Key;
+      assert.deepEqual(actual, expected);
+      assert.deepEqual(readFileSync(path.join(mod, "Project_Depersonal/Assets/Resources/Texture/ModAssets/1018",
+        ref(actual).Key + ".png")), Buffer.from(small.split(",")[1], "base64"));
+    }
     const before = load(file),
       assets = load(registry);
     const open = clip.getByText("批量导入", { exact: true });

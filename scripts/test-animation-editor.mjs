@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
+import * as fit from "../.pi/lib/mod-asset-fit.ts";
 
 test("ExtraAnim accepts fractional holds and saves original atlas metadata", () => {
   const path = "AnimationList[].ExtraAnims[].ShowCount";
@@ -68,6 +69,27 @@ function rules() {
     { sheetPanel: {} },
   );
 }
+test("frame resize samples the original pixels at 75% and resets without losing any colors", () => {
+  const rgba = Uint8ClampedArray.from({ length: 4 * 4 * 4 }, (_, i) => i);
+  const source = { width: 4, height: 4, rgba };
+  const output = new Uint8ClampedArray(3 * 3 * 4);
+  fit.copyNearest(source, output, 3, 3);
+  assert.deepEqual([...output.filter((_, i) => i % 4 === 0)], [0, 8, 12, 32, 40, 44, 48, 56, 60]);
+  const reset = new Uint8ClampedArray(rgba.length);
+  fit.copyNearest(source, reset, 4, 4);
+  assert.deepEqual([...reset], Array.from({length: 64}, (_, i) => i));
+});
+test("a dragged frame stays on its canvas and grounding ignores transparent padding", () => {
+  const place = runInNewContext(
+    readFileSync(new URL("../editors/shared/role-studio.js", import.meta.url), "utf8") + "\nplaceRoleFrame",
+  );
+  const limits = { left: 2, right: 22, top: 3, bottom: 30 };
+  const xy = (x, y, ground) => Array.from(place(128, 96, limits, x, y, ground));
+  assert.deepEqual(xy(48.7, 24.3, false), [49, 24]);
+  assert.deepEqual(xy(48.7, 24.3, true), [49, 66]);
+  assert.deepEqual(xy(-90, 99, false), [-2, 66]);
+  assert.deepEqual(xy(110, -44, false), [106, -3]);
+});
 test("frame seconds round-trip at fractional and reverse speeds without changing playback rate", () => {
   const r = rules();
   assert.equal(r.seconds(0.8, 1), 0.08);

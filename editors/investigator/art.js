@@ -777,16 +777,12 @@ const sheetArt = (() => {
   }
 
   function local(panel, address, patch) {
-    const ref = address.slice(0, -4);
-    const field = address.replace(/\[\d+\]/g, "[]");
-    const rule = sheetBook.field(field);
-    const type =
-      rule && sheetBook.target(rule, read(doc.Data.value, ref) ?? {})?.resource;
-    if (!type) return;
+    const savePng = pictureWriter(address, patch);
+    if (!savePng) return;
     const box = document.createElement("div");
     box.dataset.localPng = "";
     if (!patch) {
-      const spec = pictureSpec(field);
+      const spec = pictureSpec(address.replace(/\[\d+\]/g, "[]"));
       const size = spec?.projection ? projectionSize : pictureSizes[spec?.size];
       panel.prepend(box);
       pngPicker(box, "选择本地 PNG", "确认换图并保存", size, savePng);
@@ -826,6 +822,15 @@ const sheetArt = (() => {
       }
     };
     apply.onclick = () => savePng(img, null, status);
+  }
+  function pictureWriter(address, patch) {
+    const ref = address.slice(0, -4);
+    const rule = sheetBook.field(address.replace(/\[\d+\]/g, "[]"));
+    const type =
+      rule && sheetBook.target(rule, read(doc.Data.value, ref) ?? {})?.resource;
+    if (!type) return;
+    return savePng;
+
     async function savePng(img, _file, status) {
       if (busy || !writable || showInvalidRow()) return;
       if (changed && !(await save())) return;
@@ -1146,6 +1151,7 @@ const sheetArt = (() => {
     mountFields,
     preload,
     local,
+    pictureWriter,
     pngPicker,
     pngKey,
     imageData,

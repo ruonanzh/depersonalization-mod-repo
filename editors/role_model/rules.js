@@ -4452,6 +4452,23 @@ function startingClip(model                         ) {
   const first = (key        ) => list.find(clip => clip?.Key === key && clip.SpriteDatas?.[0]);
   return first("idle") ?? (typeof model.DefaultName === "string" ? first(model.DefaultName) : undefined);
 }
+function copyNearest(
+  source                                                                       ,
+  rgba                                , width        , height        , w = width, h = height,
+) {
+  const src = new DataView(source.rgba.buffer, source.rgba.byteOffset, source.rgba.byteLength);
+  const dst = new DataView(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
+  // Sample pixel centers like static-icon-framing, without trimming the original margins.
+  for (let y = 0; y < h; y++) {
+    const sy = Math.floor((y + 0.5) * source.height / h);
+    for (let x = 0; x < w; x++) {
+      const sx = Math.floor((x + 0.5) * source.width / w);
+      const pixel = src.getUint32((sy * source.width + sx) * 4);
+      dst.setUint32(((top + y) * width + left + x) * 4, pixel);
+    }
+  }
+}
 function resourceRows(registry                                     , type        ) {
   const map = object(registry?.ResourceMap);
   const list = map && Object.keys(map).length ? map[type] : registry?.[legacyResourceLists[type]];

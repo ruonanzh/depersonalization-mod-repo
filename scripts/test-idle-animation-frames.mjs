@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { cleanIdleAlpha, despillIdleEdges, idleKeyColor, idleVisiblePalette } from "../.pi/lib/idle-animation-color.ts";
+import { cleanIdleAlpha, despillIdleEdges, idleActionPalette, idleKeyColor, idleVisiblePalette } from "../.pi/lib/idle-animation-color.ts";
 import { inspectIdleVideo, sampleIdleFrameIndices } from "../.pi/lib/idle-animation-decode.ts";
 import { findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "../.pi/lib/idle-animation-frames.ts";
 import { readRgbaPng, writeRgbaApng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
@@ -64,6 +64,23 @@ test("animation palette fits 64 foreground colors and ignores transparent paddin
   assert.equal(new Set(palette.map(c => c.join(","))).size, 64);
   const padded = Buffer.concat([rgba, Buffer.alloc(rgba.length, Buffer.from([255, 0, 255, 0]))]);
   assert.deepEqual(await idleVisiblePalette(unfake, { width: 16, height: 32, rgba: padded }), palette);
+});
+
+test("one action shares up to eight new colors without changing the starting palette", { skip: !supported }, async () => {
+  const unfake = await findUnfake();
+  const base = Array.from({ length: 64 }, (_, i) => [i, i, i]);
+  const sample = (...pixels) => ({ width: pixels.length, height: 1, rgba: Buffer.from(pixels.flat()) });
+  const unchanged = sample([255, 0, 255, 0], [63, 63, 63, 255], [133, 63, 63, 255]);
+  const gold = sample([211, 175, 77, 255]);
+  const colors = await idleActionPalette(unfake, base, [unchanged, gold]);
+  assert.deepEqual(colors, [...base, [211, 175, 77]]);
+  const many = Array.from({ length: 3 }, (_, i) => sample(...Array.from({ length: 6 }, (_, j) =>
+    [255, j * 40, i * 80, 255])));
+  const shared = await idleActionPalette(unfake, base, many);
+  assert.equal(shared.length, 72);
+  assert.deepEqual(shared.slice(0, 64), base);
+  assert.equal(base.length, 64);
+  assert.deepEqual(await idleActionPalette(unfake, base, [unchanged]), base);
 });
 
 test("identical magenta fringe pixels follow the adjacent fabric on each side of a gap", () => {
@@ -151,6 +168,14 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   const loop = await renderIdleAnimationFrames({ ...options, type: "loop", outputDir: join(dir, "loop") });
   assert.deepEqual(loop.sampledFrames, result.sampledFrames);
   assert.deepEqual(await readFile(loop.apngPath), await readFile(result.apngPath));
+  // This clip has a dark blue foreground. A pale starting palette alone would erase it.
+  const action = await renderIdleAnimationFrames({ ...options, type: "once", palette: [[240, 240, 240]],
+    frameDurationsMs: [1, 999, 100], loop: false, outputDir: join(dir, "action") });
+  assert.deepEqual(action.sampledFrames, [0, 0, 47]);
+  for (const { rgba } of action.frames) {
+    const i = rgba.findIndex((value, offset) => offset % 4 === 3 && value) - 3;
+    assert.ok(i >= 0 && rgba[i] < 40 && rgba[i + 2] > rgba[i], "preserve the blue foreground");
+  }
   await assert.rejects(inspectIdleVideo(decoder, fixture("idle-animation-audio"), { width: 240, height: 204 }), /IDLE_VIDEO_TRACKS/);
   await assert.rejects(inspectIdleVideo(decoder, videoPath, { width: 500, height: 500 }), /IDLE_VIDEO_GEOMETRY/);
 });

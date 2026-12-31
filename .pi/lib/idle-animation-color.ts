@@ -53,13 +53,33 @@ export async function idleVisiblePalette(unfake: string, approved: RgbaFrame, si
     length += 4;
   }
   if (!length) throw new Error("IDLE_VIDEO_PALETTE: The approved game preview has no visible pixels.");
+  return fitPalette(unfake, visible.subarray(0, length), 64, signal);
+}
+
+// Reserve the starting colors. Only pixels well outside that palette compete for the eight action colors.
+export async function idleActionPalette(unfake: string, base: readonly Rgb[], frames: readonly RgbaFrame[], signal?: AbortSignal) {
+  const pixels = Buffer.alloc(frames.reduce((sum, frame) => sum + frame.rgba.length, 0));
+  let length = 0;
+  for (const { rgba } of frames) {
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (!rgba[i + 3]) continue;
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      if (base.some(([x, y, z]) => (r - x) ** 2 + (g - y) ** 2 + (b - z) ** 2 <= 70 ** 2)) continue;
+      rgba.copy(pixels, length, i, i + 4);
+      length += 4;
+    }
+  }
+  if (!length) return base;
+  return base.concat(await fitPalette(unfake, pixels.subarray(0, length), 8, signal));
+}
+
+async function fitPalette(unfake: string, pixels: Buffer, maxColors: number, signal?: AbortSignal) {
   try {
-    // Fit one shared palette from the approved foreground in original pixel order.
-    const width = Math.min(length / 4, 32768);
-    const height = Math.ceil(length / 4 / width);
+    const width = Math.min(pixels.length / 4, 32768);
+    const height = Math.ceil(pixels.length / 4 / width);
     const rgba = Buffer.alloc(width * height * 4);
-    visible.copy(rgba, 0, 0, length);
-    const palette = await runUnfakePalette(unfake, writeRgbaPng({ width, height, rgba }), signal, 64);
+    pixels.copy(rgba);
+    const palette = await runUnfakePalette(unfake, writeRgbaPng({ width, height, rgba }), signal, maxColors);
     return palette.map(rgb);
   } catch {
     signal?.throwIfAborted();

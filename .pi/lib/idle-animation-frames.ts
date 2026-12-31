@@ -2,7 +2,7 @@ import type { VideoAnimationType } from "./idle-animation-job.ts";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { cleanIdleAlpha, despillIdleEdges, idleKeyColor, idleVisiblePalette } from "./idle-animation-color.ts";
+import { cleanIdleAlpha, despillIdleEdges, idleActionPalette, idleKeyColor, idleVisiblePalette } from "./idle-animation-color.ts";
 import { decodeIdleFrameGroup, inspectIdleVideo, sampleIdleFrameIndices, type IdleVideoDecoder } from "./idle-animation-decode.ts";
 import { imageLimit, readRgbaPng, writeRgbaApng, writeRgbaPng } from "./mod-asset-image.ts";
 import { runUnfake } from "./static-asset-unfake.ts";
@@ -86,18 +86,18 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   const { key, isBackground } = idleKeyColor(chromaKey, approved);
   const { timestamps, ...source } = await inspectIdleVideo(decoder, videoPath, { width, height }, signal);
   // Only resumed jobs created before starting palettes shipped lack a snapshot.
-  const palette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
+  const basePalette = options.palette ?? await idleVisiblePalette(unfake, approved, signal);
+  const factor = Math.min(1, 160 / Math.max(gameWidth, gameHeight));
+  const previewWidth = Math.max(1, Math.round(gameWidth * factor));
+  const previewHeight = Math.max(1, Math.round(gameHeight * factor));
   let tailFrame = source.frameCount - 1;
   let sampledFrames: number[];
   if (options.type === "move" || options.type === "walk" || options.type === "run") {
-    // One bounded preview decode before processing the selected full-resolution frames.
     const candidates = [...new Set(sampleIdleFrameIndices(timestamps, Array(Math.min(96, tailFrame)).fill(1)))];
     if (candidates.length < 8) {
       sampledFrames = sampleMovementCycle(timestamps, frameDurationsMs, 1, tailFrame);
     } else {
-      const factor = Math.min(1, 160 / Math.max(gameWidth, gameHeight));
-      const previews = await decodeIdleFrameGroup(decoder, videoPath, candidates,
-        Math.max(1, Math.round(gameWidth * factor)), Math.max(1, Math.round(gameHeight * factor)), signal);
+      const previews = await decodeIdleFrameGroup(decoder, videoPath, candidates, previewWidth, previewHeight, signal);
       const [start, end] = selectMovementCycle(previews.map(image => {
         cleanIdleAlpha(image, isBackground);
         return image.rgba;
@@ -108,7 +108,15 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   } else {
     sampledFrames = sampleIdleFrameIndices(timestamps, frameDurationsMs, options.type === "once");
   }
-  const used = [...new Set([...sampledFrames, tailFrame])].sort((a, b) => a - b);
+  // Fit once across the selected poses. A diagnostic loop tail must not add colors.
+  const selected = [...new Set(sampledFrames)];
+  const samples = await decodeIdleFrameGroup(decoder, videoPath, selected, previewWidth, previewHeight, signal, { ...source, key });
+  for (const image of samples) {
+    cleanIdleAlpha(image, isBackground);
+    despillIdleEdges(image, basePalette, key, 1);
+  }
+  const palette = await idleActionPalette(unfake, basePalette, samples, signal);
+  const used = selected.includes(tailFrame) ? selected : [...selected, tailFrame];
   const reduced = new Map<number, Frame>();
   const batchSize = Math.min(5, Math.floor(decodeBatchBytes / (width * height * 4)));
   const radius = Math.ceil(3 * width / source.width);

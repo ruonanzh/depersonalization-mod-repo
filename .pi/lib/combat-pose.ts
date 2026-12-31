@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { ArkConfig } from "./ark.ts";
 import { requestArkImage } from "./ark-image.ts";
 import { readRgbaPng, writeRgbaPng } from "./mod-asset-image.ts";
-import { cleanIdleAlpha, idleKeyColor } from "./idle-animation-color.ts";
+import { nearest } from "./mod-asset-fit.ts";
+import { cleanIdleAlpha, idleActionPalette, idleKeyColor } from "./idle-animation-color.ts";
 import { bottomGap, groundedFrame } from "./idle-frame.ts";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { runUnfake } from "./static-asset-unfake.ts";
@@ -115,10 +116,14 @@ export async function combatPose(
   const original = readRgbaPng(raw);
   if (!original || original.width !== centered.width || original.height !== centered.height)
     throw new IdleAnimationError("ARK_IMAGE_SIZE_MISMATCH");
+  // Sample the pixels Unfake will keep. A transparent pose can use the video key color for effects.
+  const sample = { width, height, rgba: nearest(original, width, height) };
+  cleanIdleAlpha(sample);
+  const actionPalette = await idleActionPalette(command, parseStartingPalette(palette), [sample], signal);
   const reduced = await unfake(
     command,
     raw,
-    { factor, palette: parseStartingPalette(palette), maxOutputBytes: 16 * 1024 * 1024 },
+    { factor, palette: actionPalette, maxOutputBytes: 16 * 1024 * 1024 },
     signal,
   );
   await save("unfake.png", reduced);

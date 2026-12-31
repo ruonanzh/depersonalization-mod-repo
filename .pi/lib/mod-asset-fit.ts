@@ -60,7 +60,7 @@ async function fit(input: Prepared, {width, height}: {width:number; height:numbe
   return { ...input, bytes, width, height, originalSize, resized, hasTransparency: transparent(rgba) };
 }
 
-function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, height: number, w = width, h = height) {
+export function nearest(source: Awaited<ReturnType<typeof decode>>, width: number, height: number, w = width, h = height) {
   const left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2);
   const rgba = Buffer.alloc(width * height * 4);
   // Sample pixel centers like static-icon-framing, without trimming the original margins.

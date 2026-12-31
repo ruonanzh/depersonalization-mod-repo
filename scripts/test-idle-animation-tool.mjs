@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
+import { readRgbaPng, writeRgbaPng } from "../.pi/lib/mod-asset-image.ts";
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts")
@@ -500,9 +500,41 @@ test("existing tight investigator keeps pixel colors on a bottom aligned game ca
   assert.deepEqual([narrow.info.gameWidth, narrow.info.gameHeight], [23,56]);
 });
 
+test("single poses retain gold and magenta effects without changing the approved palette", {
+  skip: !process.env.UNFAKE_BIN && !(process.platform === "win32" && process.arch === "x64") &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+}, async t => {
+  const f = await fixture(t);
+  const palette = await readFile(join(f.preview, "asset-video.gpl"));
+  const body = 0x0c2238ff, gold = 0xeea121ff, magic = 0xf874edff;
+  const rgba = Buffer.alloc(8 * 8 * 4);
+  const pixel = (x, color) => rgba.writeUInt32BE(color, (3 * 8 + x) * 4);
+  pixel(1, body);
+  await writeFile(f.generate.firstFramePath, writeRgbaPng({ width: 8, height: 8, rgba }));
+  const game = Buffer.alloc(4 * 4 * 4);
+  game.writeUInt32BE(body, 4 * 4);
+  await writeFile(join(f.preview, "asset-generated.png"), writeRgbaPng({ width: 4, height: 4, rgba: game }));
+  pixel(3, gold);
+  pixel(5, magic);
+  pixel(7, 0x00ff007f);
+  const raw = writeRgbaPng({ width: 8, height: 8, rgba });
+  for (const type of ["shoot", "pose"]) {
+    const result = await f.call({ ...f.generate, type, actionKey: type === "pose" ? "举手示意" : undefined }, {
+      async readInput(...args) {
+        return { ...await f.services.readInput(...args), gameWidth: 4, gameHeight: 4, scale: 2 };
+      },
+      readTiming: undefined, findUnfake: undefined, generateImage: async () => raw,
+    });
+    assert.equal(result.ok, true, result.code);
+    const out = readRgbaPng(await readFile(join(f.cwd, result.framePaths[0])));
+    const bottomRow = out.rgba.subarray(-4 * out.width);
+    assert.deepEqual([0, 4, 8, 12].map(i => bottomRow.readUInt32BE(i)), [body, gold, magic, 0]);
+    assert.deepEqual(await readFile(join(f.cwd, result.job, "palette.gpl")), palette);
+  }
+});
+
 test("combat sends only centered transparent input and grounds a single quantized frame", async t => {
   const f = await fixture(t);
-  const { readRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
   const file = f.generate.firstFramePath;
   const raw = Buffer.alloc(8*8*4, Buffer.from([255,0,255,255]));
   raw.writeUInt32BE(0x112233ff, 56*4);

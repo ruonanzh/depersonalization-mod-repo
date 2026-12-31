@@ -1,4 +1,14 @@
 const clipRules = {
+  clock() {
+    // Accumulate fractional frame times. After a stall, restart instead of rushing through frames.
+    let due;
+    return (ms) => {
+      const now = performance.now();
+      due = (due ?? now) + ms;
+      if (due <= now) due = now + ms;
+      return Math.max(1, Math.round(due - now));
+    };
+  },
   seconds(count, speed) {
     return Math.abs(speed)
       ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))

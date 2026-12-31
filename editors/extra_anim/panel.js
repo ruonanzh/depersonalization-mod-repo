@@ -290,6 +290,16 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
 });
 
 const clipRules = {
+  clock() {
+    // Accumulate fractional frame times. After a stall, restart instead of rushing through frames.
+    let due;
+    return (ms) => {
+      const now = performance.now();
+      due = (due ?? now) + ms;
+      if (due <= now) due = now + ms;
+      return Math.max(1, Math.round(due - now));
+    };
+  },
   seconds(count, speed) {
     return Math.abs(speed)
       ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))
@@ -933,18 +943,22 @@ function extraStudio(profile, v, selected, choose) {
       }
       stage();
     }
-    function tick() {
-      if (!box.isConnected) return stop();
-      const next = pos + (speed() < 0 ? -1 : 1);
-      if (!a.IsLoop && (next < 0 || next >= n)) return pause();
-      show(next);
-      timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
-    }
     function start() {
       const reverse = speed() < 0;
       if (!a.IsLoop && pos === (reverse ? 0 : n - 1)) show(reverse ? n - 1 : 0);
       q("#clipPlay").textContent = "暂停";
-      timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
+      const delay = clipRules.clock();
+      function schedule() {
+        timer = setTimeout(tick, delay(duration(frames[pos]) * 1000));
+      }
+      function tick() {
+        if (!box.isConnected) return stop();
+        const next = pos + (reverse ? -1 : 1);
+        if (!a.IsLoop && (next < 0 || next >= n)) return pause();
+        show(next);
+        schedule();
+      }
+      schedule();
     }
     q("#clipPlay").onclick = () => {
       if (playing) return pause();

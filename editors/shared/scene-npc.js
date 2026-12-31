@@ -64,6 +64,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
       next = sequence(after);
     let repeat = mode === "repeat" || (mode === "inherit" && clip.IsLoop);
     const speed = init.AnimSpeed ?? 1;
+    const delay = clipRules.clock();
     if (speed < 0) frames.reverse();
     trigger.textContent = "停止预览";
     const status = document.createTextNode("正在加载动画…");
@@ -93,7 +94,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
             tick(0);
           }
         },
-        Math.max(16, (100 * hold) / Math.abs(speed)),
+        delay(1000 * clipRules.seconds(hold, speed)),
       );
     }
     tick(0);

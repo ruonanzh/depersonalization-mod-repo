@@ -60,13 +60,13 @@ test("cropped sprites keep the Unity origin while local role frames stand on the
   assert.equal(local.y, -1);
   assert.equal(local.x, -0.375);
 });
-function rules() {
+function rules(globals = {}) {
   return runInNewContext(
     readFileSync(
       new URL("../editors/shared/clip-frames.js", import.meta.url),
       "utf8",
     ) + "\nclipRules",
-    { sheetPanel: {} },
+    { sheetPanel: {}, ...globals },
   );
 }
 test("frame resize samples the original pixels at 75% and resets without losing any colors", () => {
@@ -135,6 +135,32 @@ test("frame seconds round-trip at fractional and reverse speeds without changing
   assert.equal(r.hold(0.2, 2), 4);
   assert.equal(r.hold(0.2, 0), null);
   assert.equal(r.hold(-1, 1), null);
+});
+test("48 road frames keep a two-second cycle despite late callbacks and drawing time", () => {
+  let now = 0;
+  const r = rules({ performance: { now: () => now } });
+  const delay = r.clock();
+  const frameMs = r.seconds(5 / 3, 4) * 1000;
+  for (let cycle = 1; cycle <= 4; cycle++) {
+    for (let i = 0; i < 48; i++) {
+      const wait = delay(frameMs);
+      now += wait + 4;
+    }
+    assert.ok(Math.abs(now - 2000 * cycle) <= 5, now);
+  }
+});
+test("short delays are compensated, but a stalled image or a restart gets a full frame", () => {
+  let now = 0;
+  const r = rules({ performance: { now: () => now } });
+  const delay = r.clock();
+  now = 500; // Wait for the first image before starting playback.
+  assert.equal(delay(60), 60);
+  now += 65;
+  assert.equal(delay(90), 85);
+  now += 500;
+  assert.equal(delay(60), 60);
+  now += 10;
+  assert.equal(r.clock()(60), 60);
 });
 test("first matching point group overrides defaults, unassigned actions keep defaults", () => {
   const r = rules(),

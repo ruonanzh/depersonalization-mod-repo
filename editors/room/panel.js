@@ -290,6 +290,16 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
 });
 
 const clipRules = {
+  clock() {
+    // Accumulate fractional frame times. After a stall, restart instead of rushing through frames.
+    let due;
+    return (ms) => {
+      const now = performance.now();
+      due = (due ?? now) + ms;
+      if (due <= now) due = now + ms;
+      return Math.max(1, Math.round(due - now));
+    };
+  },
   seconds(count, speed) {
     return Math.abs(speed)
       ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))
@@ -667,6 +677,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
       next = sequence(after);
     let repeat = mode === "repeat" || (mode === "inherit" && clip.IsLoop);
     const speed = init.AnimSpeed ?? 1;
+    const delay = clipRules.clock();
     if (speed < 0) frames.reverse();
     trigger.textContent = "停止预览";
     const status = document.createTextNode("正在加载动画…");
@@ -696,7 +707,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
             tick(0);
           }
         },
-        Math.max(16, (100 * hold) / Math.abs(speed)),
+        delay(1000 * clipRules.seconds(hold, speed)),
       );
     }
     tick(0);
@@ -970,6 +981,7 @@ function sceneAnimations(el, redraw, paint) {
       body.insertBefore(play, status);
       play.onclick = () => {
         if (cancel) return stop();
+        const delay = clipRules.clock();
         let timer;
         const reset = () => {
           clearTimeout(timer);
@@ -996,7 +1008,7 @@ function sceneAnimations(el, redraw, paint) {
             next = first;
           }
           frame(next);
-          timer = setTimeout(() => tick(next), 1000 * clipRules.seconds(frames[i].ShowCount, speed));
+          timer = setTimeout(() => tick(next), delay(1000 * clipRules.seconds(frames[i].ShowCount, speed)));
         }
         tick(first);
       };

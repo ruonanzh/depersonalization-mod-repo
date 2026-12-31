@@ -110,6 +110,7 @@ function sceneAnimations(el, redraw, paint) {
       body.insertBefore(play, status);
       play.onclick = () => {
         if (cancel) return stop();
+        const delay = clipRules.clock();
         let timer;
         const reset = () => {
           clearTimeout(timer);
@@ -136,7 +137,7 @@ function sceneAnimations(el, redraw, paint) {
             next = first;
           }
           frame(next);
-          timer = setTimeout(() => tick(next), 1000 * clipRules.seconds(frames[i].ShowCount, speed));
+          timer = setTimeout(() => tick(next), delay(1000 * clipRules.seconds(frames[i].ShowCount, speed)));
         }
         tick(first);
       };

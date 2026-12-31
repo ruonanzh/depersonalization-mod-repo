@@ -112,6 +112,7 @@ export type SceneLayer = {
   masked: boolean;
   maskSource?: boolean;
   clip?: boolean;
+  inactive?: boolean;
 };
 
 // Whole-object operations must not copy or remove other components with a guide.
@@ -224,7 +225,7 @@ export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
 }
 
 export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[],
-  edit?: {refs: Set<string>; record?: Record<string, any>; shared?: Record<string, any>},
+  edit?: {refs: Set<string>; record?: Record<string, any>; shared?: Record<string, any>; animations?: Map<string, boolean>},
   records: Pick<NonNullable<typeof edit>, "record" | "shared"> | undefined = edit) {
   const layers: SceneLayer[] = [],
     missing: string[] = [];
@@ -240,7 +241,10 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const transform = findSceneTransform(parts);
       const branch = transform?._ES3Ref ? activeBranch.get(transform._ES3Ref)?.selected : undefined;
       if (branch === false) return;
-      const hierarchy = [...ancestors, transform],
+      const animated = edit?.animations?.has(trail);
+      // With scene sorting off the animation replaces the object's local scale.
+      const hierarchy = [...ancestors, animated && !edit?.animations?.get(trail)
+        ? { ...transform, localScale: { x: 1, y: 1, z: 1 } } : transform],
         names = [...path, n.name];
       const node = names.join("/");
       const npc = parts.find(c => c.__type?.startsWith("MOD_Data_Npc,"));
@@ -255,8 +259,9 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const direct = reference.unitySprite || reference.bundleSprite;
       if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !direct)
         reference.resourcePath = pathKey;
-      const key = reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
-      if (!inactiveNode && r && key && r.enabled !== false && !r.forceRenderingOff) {
+      const key = animated ? n.name || "Custom_FrameAnim" :
+        reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
+      if ((!inactiveNode || animated) && r && key && r.enabled !== false && !r.forceRenderingOff) {
         const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
         const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
         const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
@@ -271,6 +276,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             root: choice.root,
             ref,
             ...(edit?.record && {trail}),
+            ...(inactiveNode && {inactive: true}),
             ...(editRefs && {editRefs}),
             matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y],
             z: o.z,

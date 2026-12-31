@@ -1,32 +1,4 @@
 "use strict";
-const clipRules = {
-  seconds(count, speed) {
-    return Math.abs(speed)
-      ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))
-      : null;
-  },
-  hold(seconds, speed) {
-    const n = Number((seconds * 10 * Math.abs(speed)).toFixed(6));
-    return Number.isFinite(n) && n > 0 ? n : null;
-  },
-  // Restore the cropped sprite relative to its original Unity pivot, in game units.
-  rect(img, role) {
-    const g = img.geometry;
-    const ppu = g?.ppu || (role ? 64 : 100);
-    const w = img.naturalWidth / ppu,
-      h = img.naturalHeight / ppu;
-    if (!g) return { x: -w / 2, y: role ? -h : -h / 2, w, h };
-    return {
-      x: (g.offsetX - g.pivotX * g.rectWidth) / ppu,
-      y: (g.pivotY * g.rectHeight - g.offsetY - img.naturalHeight) / ppu,
-      w,
-      h,
-    };
-  },
-  group(v, key) {
-    return v.PointPosDatas?.find((g) => g?.AnimKeys?.includes(key)) ?? v;
-  },
-};
 // Only the two frame editors include this module. Keep the ordinary fields available.
 (() => {
   const role =
@@ -66,19 +38,7 @@ const clipRules = {
     report();
     if (!editing && !(role && roleStudio.syncing) && ($("#clip") || $("#extraStudio"))) build();
   };
-  function thumbnail(f) {
-    const ref = f?.AnimSprite;
-    if (ref?.Key)
-      return sheetArt.slot(path + "[].AnimSprite.Key", sheetBook, ref, ref.Key);
-    if (!role && canApply && f?.ResLoadPath && (!f.UseAtals || f.SpriteName)) {
-      const request = {
-        animation: f.ResLoadPath,
-        sprite: f.UseAtals ? f.SpriteName : undefined,
-      };
-      return `<span class="thumbnail" data-image="" data-preview="${esc(JSON.stringify(request))}">暂无预览</span>`;
-    }
-    return "";
-  }
+  const thumbnail = f => frameThumbnail(f, role, sheetBook);
   function showSavedPanel(panel, button) {
     panel.hidden = false;
     if (changed) {
@@ -221,17 +181,7 @@ const clipRules = {
       svg = q("svg"),
       time = q("#clipTime"),
       say = (t) => (q("#clipStatus").textContent = t);
-    const loading = buttons.map(async (b, i) => {
-      const el = b.querySelector(".thumbnail");
-      if (!el) return;
-      await sheetArt.preload(el);
-      const img = el.querySelector("img");
-      if (!role && img && !img.geometry && frames[i]?.AnimSprite?.ReferenceType === 1021) {
-        img.geometry = { ppu: 64, pivotX: 0.5, pivotY: 0.5, rectWidth: img.naturalWidth,
-          rectHeight: img.naturalHeight, offsetX: 0, offsetY: 0 };
-        stage();
-      }
-    });
+    const loading = buttons.map((b, i) => loadFrame(b.querySelector(".thumbnail"), frames[i]));
     const ref = q("#clipRef");
     const reference = () => ref?.value ? Number(ref.value) : pos ? pos - 1 : n - 1;
     if (ref) {

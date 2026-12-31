@@ -14,7 +14,7 @@ import { sceneLayouts } from "../lib/asset-registration";
 import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
 import { previewPicture } from "../lib/mod-asset-fit";
-import { previewImage } from "../lib/editor-image";
+import { previewImage, sceneAnimation } from "../lib/editor-image";
 import { join, relative } from "node:path";
 import { recordedGame } from "../lib/native-runtime";
 import { configDir, PROJECT_NAME } from "../lib/native-project";
@@ -55,6 +55,7 @@ export default function (pi: ExtensionAPI) {
         import_picture: { mode: "write", run: importPicture },
         import_frames: { mode: "write", run: importFrames },
         fork_scene: { mode: "write", run: forkScene },
+        scene_animation: { mode: "read", run: sceneAnimation },
         room_scene: {
           mode: "read",
           async run({

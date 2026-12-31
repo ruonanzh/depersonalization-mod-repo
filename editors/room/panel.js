@@ -289,6 +289,58 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   },
 });
 
+const clipRules = {
+  seconds(count, speed) {
+    return Math.abs(speed)
+      ? Number(((count ?? 1) / 10 / Math.abs(speed)).toFixed(6))
+      : null;
+  },
+  hold(seconds, speed) {
+    const n = Number((seconds * 10 * Math.abs(speed)).toFixed(6));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  },
+  // Restore the cropped sprite relative to its original Unity pivot, in game units.
+  rect(img, role) {
+    const g = img.geometry;
+    const ppu = g?.ppu || (role ? 64 : 100);
+    const w = img.naturalWidth / ppu,
+      h = img.naturalHeight / ppu;
+    if (!g) return { x: -w / 2, y: role ? -h : -h / 2, w, h };
+    return {
+      x: (g.offsetX - g.pivotX * g.rectWidth) / ppu,
+      y: (g.pivotY * g.rectHeight - g.offsetY - img.naturalHeight) / ppu,
+      w,
+      h,
+    };
+  },
+  group(v, key) {
+    return v.PointPosDatas?.find((g) => g?.AnimKeys?.includes(key)) ?? v;
+  },
+};
+function frameThumbnail(f, role, book) {
+  const ref = f?.AnimSprite;
+  if (ref?.Key)
+    return sheetArt.slot("AnimationList[]." + (role ? "SpriteDatas" : "ExtraAnims") + "[].AnimSprite.Key", book, ref, ref.Key);
+  if (!role && canApply && f?.ResLoadPath && (!f.UseAtals || f.SpriteName)) {
+    const request = {
+      animation: f.ResLoadPath,
+      sprite: f.UseAtals ? f.SpriteName : undefined,
+    };
+    return `<span class="thumbnail" data-image="" data-preview="${esc(JSON.stringify(request))}">暂无预览</span>`;
+  }
+  return "";
+}
+async function loadFrame(el, frame) {
+  if (!el) return;
+  await sheetArt.preload(el);
+  const img = el.querySelector("img");
+  if (img && !img.geometry && frame?.AnimSprite?.ReferenceType === 1021) {
+    img.geometry = { ppu: 64, pivotX: 0.5, pivotY: 0.5, rectWidth: img.naturalWidth,
+      rectHeight: img.naturalHeight, offsetX: 0, offsetY: 0 };
+  }
+  return img;
+}
+
 const sceneLightLayers = {
   Default: 0,
   BG: 1679819639,
@@ -806,6 +858,153 @@ window.addEventListener("focus", () => {
   document.querySelector("[data-npc-refresh]")?.click();
 });
 
+// A scene owns the placement and clip selection. Frames belong to ExtraAnim.
+function sceneAnimations(el, redraw, paint) {
+  let book, cancel;
+  async function config(name) {
+    if (!name) return;
+    const local = project?.first("ExtraAnim", name);
+    const row = local ? parseCompatibleEs3((await read(local.file)).data)?.Data?.value
+      : await query("scene_animation", {name});
+    if (row?.EffectName === name) return row;
+  }
+  async function decode(frame) {
+    const item = document.createElement("div");
+    item.hidden = true;
+    item.innerHTML = frameThumbnail(frame, false, book ??= profileBook("extra_anim"));
+    el.append(item);
+    try {
+      return await loadFrame(item.querySelector(".thumbnail"), frame);
+    } finally {
+      item.remove();
+    }
+  }
+  function display(l, img) {
+    if (!img) return;
+    const width = img.naturalWidth, height = img.naturalHeight;
+    const geometry = {width, height, ppu:100, rectWidth:width, rectHeight:height,
+      pivotX:0.5, pivotY:0.5, offsetX:0, offsetY:0, ...img.geometry};
+    const matrix = [...l.basis];
+    if (!l.animation.UseSpriteSortConfig) {
+      const {AnimSize, SortName, SortOrder} = l.sequence.row;
+      matrix[0] *= AnimSize?.x ?? 1;
+      matrix[1] *= AnimSize?.x ?? 1;
+      matrix[2] *= AnimSize?.y ?? 1;
+      matrix[3] *= AnimSize?.y ?? 1;
+      l.depth.group = SortName ?? "Default";
+      l.depth.order = SortOrder ?? 0;
+    }
+    const pos = placement({matrix, flipX:l.flipX, flipY:l.flipY}, {geometry, preview:{}});
+    if (!pos) return;
+    Object.assign(l, pos);
+    paint(l, img);
+    redraw();
+  }
+  function load(layers) {
+    const configs = new Map();
+    return Promise.all(layers.filter(l => l.animation).map(l => {
+      const {ConfigName:name, PlayAnimName:key} = l.animation;
+      if (!configs.has(name)) configs.set(name, config(name).catch(() => undefined));
+      const seq = l.sequence = {};
+      l.bitmap = undefined;
+      return seq.ready = configs.get(name).then(async row => {
+        if (!row || l.sequence !== seq || !el.isConnected) return;
+        const clips = row.AnimationList || [];
+        const fallback = row.DefaultPlayAnim ? clips.find(c => c.AnimName === row.DefaultPlayAnim)
+          : clips.length === 1 ? clips[0] : undefined;
+        const clip = (key && clips.find(c => c.AnimName === key)) || fallback;
+        const frames = clip?.ExtraAnims || [], speed = row.AnimSpeed ?? 1;
+        const cache = [];
+        const frame = i => cache[i] ??= decode(frames[i]);
+        const first = speed < 0 ? frames.length - 1 : 0;
+        Object.assign(seq, {row, clips, fallback, clip, frames, speed, frame, first});
+        if (frames.length) {
+          seq.start = await frame(first);
+          if (l.sequence === seq && el.isConnected) display(l, seq.start);
+        }
+      });
+    }));
+  }
+  function stop() {
+    cancel?.();
+    cancel = null;
+  }
+  async function controls(body, l, edit, describe) {
+    const seq = l.sequence;
+    const status = document.createElement("small");
+    status.textContent = "正在读取动画…";
+    body.append(status);
+    await seq.ready;
+    if (!body.isConnected || seq !== l.sequence) return;
+    const {clips, fallback, clip, frames, speed, frame, first} = seq;
+    if (!clips) {
+      status.textContent = "未能读取这段动画。请检查动画文件或游戏目录。";
+      return;
+    }
+    const key = l.animation.PlayAnimName || "";
+    const label = document.createElement("label");
+    label.textContent = "播放动画段";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "播放动画段");
+    select.add(new Option(fallback ? "默认 · " + fallback.AnimName : "默认 · 不自动播放", ""));
+    for (const c of clips) select.add(new Option(c.AnimName, c.AnimName));
+    if (key && clip?.AnimName !== key) select.add(new Option(key + "（未找到）", key));
+    select.value = key;
+    select.disabled = !l.object || !writable;
+    select.onchange = () => edit(() => l.object.animation.PlayAnimName = select.value, undefined, "animation");
+    label.append(select);
+    body.prepend(label);
+    describe(select, "选择这个物件出现时播放哪一段。选「默认」会跟随贴图动画里的设置。");
+    const say = i => status.textContent = "第 " + (i + 1) + " 帧 / 共 " + frames.length + " 帧 · " +
+      (clip.IsLoop ? "循环播放" : "播放一次");
+    if (!clip) status.textContent = "没有可自动播放的动画段。请选择要播放的动画段。";
+    else if (!frames.length) status.textContent = "这段动画还没有图片。";
+    else if (!speed) status.textContent = "播放速度为零，画面保持静止。";
+    else if (l.inactive || l.alpha === 0) status.textContent = "物件未启用或完全透明，场景中看不到动画。";
+    else {
+      if (seq.start) say(first);
+      else status.textContent = "第一帧图片暂时无法显示。";
+      if (frames.length === 1) return;
+      const play = document.createElement("button");
+      play.textContent = "播放预览";
+      body.insertBefore(play, status);
+      play.onclick = () => {
+        if (cancel) return stop();
+        let timer;
+        const reset = () => {
+          clearTimeout(timer);
+          play.textContent = "播放预览";
+          display(l, seq.start);
+          say(first);
+        };
+        cancel = reset;
+        play.textContent = "停止预览";
+        async function tick(i) {
+          const img = await frame(i);
+          if (cancel !== reset || !play.isConnected) return;
+          if (img) {
+            display(l, img);
+            say(i);
+          } else status.textContent = "无法显示第 " + (i + 1) + " 帧。";
+          let next = i + Math.sign(speed);
+          if (!frames[next]) {
+            if (!clip.IsLoop) {
+              play.textContent = "播放预览";
+              cancel = null;
+              return;
+            }
+            next = first;
+          }
+          frame(next);
+          timer = setTimeout(() => tick(next), 1000 * clipRules.seconds(frames[i].ShowCount, speed));
+        }
+        tick(first);
+      };
+    }
+  }
+  return { load, controls, stop };
+}
+
 const groundShadowKeys = [0,1,2].map(kind => "PNG_536861646f77000" + kind);
 function isGroundShadow(node) {
   return node?.components?.some(c => groundShadowKeys.includes(c.Config?.SpriteTexture?.Key));
@@ -1225,7 +1424,7 @@ function scenePropertyControls(container, edit, l) {
       thumb.alt = "待保存的图片";
       thumb.style.cssText =
         "max-width:100%;max-height:80px;object-fit:contain;image-rendering:pixelated";
-    } else if (set && !l?.light?.cookie) {
+    } else if (set && !l?.light?.cookie && kind !== "extraAnim") {
       extra = element("div");
       if (value != null && value !== "")
         extra.innerHTML =
@@ -1281,6 +1480,7 @@ function sceneInspector(
     inspect,
     labelOf,
     redraw,
+    animations,
     selected: l,
     nodeType,
     usesOf,
@@ -1460,7 +1660,7 @@ function sceneInspector(
       light = rootFor(["Light", "BattleLight"], "LightRoot");
     if (mode === "add") {
       title("要添加什么？");
-      const kinds = ["图片装饰"];
+      const kinds = ["图片装饰", "贴图动画"];
       if (explore) kinds.push("人物", "互动", "区域事件", "房间出口", "出生点");
       if (path && scene.walkMask) kinds.push("禁行区域");
       if (light) kinds.push("灯光");
@@ -1702,8 +1902,11 @@ function sceneInspector(
       });
       return;
     }
-    if (mode === "图片装饰") {
-      const picture = !asset && choices("布景图片", "resource:1021", "sceneImage");
+    if (mode === "图片装饰" || mode === "贴图动画") {
+      const animated = mode === "贴图动画";
+      const picture = animated
+        ? choices("贴图动画", "ExtraAnim", "extraAnim", null, null, "选择要放进场景的动画。添加后可以切换动画段和预览播放效果。")
+        : !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
           sceneRef(o.node) &&
@@ -1733,6 +1936,14 @@ function sceneInspector(
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
       const selectedParent = () =>
         parents.find((o) => o.trail === holder.value);
+      if (animated) {
+        button("添加贴图动画", () => {
+          const key = picture.value;
+          if (!key) return notice("请选择贴图动画。");
+          return place(selectedParent(), key, 0, sceneAnimationParts(key, "", pictureParts(null, {x:0, y:0})));
+        });
+        return;
+      }
       if (asset) {
         const names = new Set(objects.map(o => o.node.name));
         let n = 1, label = asset.name;
@@ -2042,7 +2253,7 @@ function sceneInspector(
     return;
   }
   title(labelOf(l));
-  const category = (layer) => layer.group === "交互点" ? nodeType(layer) :
+  const category = (layer) => layer.animation ? "贴图动画" : layer.group === "交互点" ? nodeType(layer) :
     ({
       互动时的玩家站立位置: "互动时的玩家站立位置",
       互动范围: "互动检测范围",
@@ -2105,6 +2316,22 @@ function sceneInspector(
     note(
       "红色区域参与行走计算，可能影响手动移动和自动寻路。保存后请停止并重新试玩，检查实际路线。",
     );
+  const animationSort = l.animation && !l.animation.UseSpriteSortConfig;
+  if (l.animation) {
+    section("动画与播放");
+    const c = object?.animation;
+    if (c) choices("贴图动画", "ExtraAnim", "extraAnim", c.ConfigName, key => edit(() => {
+      c.ConfigName = key;
+      c.PlayAnimName = "";
+    }, undefined, "animation"), "切换后会播放新动画的默认段。其他物件不受影响。");
+    else note("场景模板 · " + l.animation.ConfigName);
+    const local = project?.first("ExtraAnim", l.animation.ConfigName);
+    if (local) link("编辑贴图动画", local.file, "extraAnim", l.animation.ConfigName);
+    else note("当前模组没有这段动画的文件。要修改画面或速度，请先将动画复制到当前模组。");
+    if (animationSort) note("这个物件的大小和前后顺序由贴图动画决定。");
+    animations.controls(element("div"), l, edit, describe);
+    container = panel;
+  }
   if (!object) {
     templateControls();
     return;
@@ -2170,7 +2397,7 @@ function sceneInspector(
     }
     container = panel;
   }
-  const target = !npc && scenePictureTarget(object, l, objects);
+  const target = !npc && !l.animation && scenePictureTarget(object, l, objects);
   if (target) pictureControls(target.Config);
   if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
       parts.some(c => c.__type?.includes("SpriteRenderer")))
@@ -2243,8 +2470,10 @@ function sceneInspector(
 
     if (!l.side) {
       if (!explore) section("缩放与旋转", false);
-      field("横向比例", t.localScale, "x", { update: "geometry" });
-      field("纵向比例", t.localScale, "y", { update: "geometry" });
+      if (!animationSort) {
+        field("横向比例", t.localScale, "x", { update: "geometry" });
+        field("纵向比例", t.localScale, "y", { update: "geometry" });
+      }
       const rot = t.localRotation;
       if (rot && !rot.x && !rot.y)
         field(
@@ -2503,7 +2732,7 @@ function sceneInspector(
       };
     }
   }
-  if (sprite) {
+  if (sprite && !animationSort) {
     section("前后遮挡");
     const channel = element("select");
     channel.setAttribute("aria-label", "显示层级");
@@ -2563,7 +2792,10 @@ function sceneInspector(
         for (const [label,key] of [["锚点水平位置","x"],["锚点垂直位置","y"]])
           field(label, cfg.SpritePivot, key, {update:"structure", set:n=>pivot({...cfg.SpritePivot,[key]:n})});
       }
-    } else if (!npc) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
+    } else if (!npc && !l.animation) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
+  }
+  if (sprite) {
+    if (animationSort) section("图片外观");
     color("图片颜色", sprite.color, cfg?.SpriteColor);
     field("不透明度", sprite.color, "a", {
       min: 0,
@@ -2574,7 +2806,7 @@ function sceneInspector(
       },
     });
     for (const [name, key, other] of [
-      ["前后顺序", "sortingOrder", "SortOrder"],
+      ...(animationSort ? [] : [["前后顺序", "sortingOrder", "SortOrder"]]),
       ["左右翻转", "flipX", "FlipX"],
       ["上下翻转", "flipY", "FlipY"],
     ])
@@ -2772,7 +3004,7 @@ function sceneInspector(
   }
   if (sceneRef(node) && object.parent) {
     container = panel;
-    objectActions(sprite && !npc ? "装饰物" : null);
+    objectActions(l.animation ? "贴图动画" : sprite && !npc ? "装饰物" : null);
   }
   function objectActions(kind) {
     if (kind)
@@ -3050,6 +3282,7 @@ function mountScene(el, room, view) {
   }
   const images = new Map(),
     hidden = new Set();
+  const animations = sceneAnimations(el, redraw, paint);
   // A frame or transparent foreground must not block selection of a character underneath.
   const pixel = document.createElement("canvas");
   pixel.width = pixel.height = 1;
@@ -3057,6 +3290,7 @@ function mountScene(el, room, view) {
   let layers = [],
     selected,
     scale = 1,
+    manualView = false,
     base = 1,
     tx = 0,
     ty = 0,
@@ -3142,7 +3376,7 @@ function mountScene(el, room, view) {
     dirty();
     history();
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
-    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" ||
+    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" || update === "animation" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
@@ -3211,9 +3445,11 @@ function mountScene(el, room, view) {
       const { x, y } = delta.transformPoint(l);
       l.x = x;
       l.y = y;
-      if (l.matrix) {
-        const m = delta.multiply(new DOMMatrix(l.matrix));
-        l.matrix = [m.a, m.b, m.c, m.d, m.e, m.f];
+      for (const key of ["matrix", "basis"]) if (l[key]) {
+        const m = delta.multiply(new DOMMatrix(l[key]));
+        l[key] = [m.a, m.b, m.c, m.d, m.e, m.f];
+      }
+      if (l.corners) {
         l.corners = l.corners.map(([x, y]) => {
           const p = delta.transformPoint({ x, y });
           return [p.x, p.y];
@@ -3272,6 +3508,19 @@ function mountScene(el, room, view) {
       history();
       if (before) return geometry(before, update === "flip");
       if (update === "guides") return guides();
+      if (update === "animation") {
+        animations.stop();
+        selected.animation = selected.object.animation;
+        const layer = selected;
+        animations.load([layer]).then(() => {
+          if (!el.isConnected || !layers.includes(layer)) return;
+          if (selected === layer) preview();
+          list();
+          redraw();
+        });
+        refreshPanel();
+        return;
+      }
       if (update === "panel") {
         refreshPanel();
         return;
@@ -3394,12 +3643,14 @@ function mountScene(el, room, view) {
     });
   }
   function inspect(mode, placement, asset, event) {
+    animations.stop();
     inspector.scrollTop = 0;
     const result = sceneInspector(inspector, {
       asset,
       inspect,
       labelOf,
       redraw,
+      animations,
       mode,
       selected,
       nodeType,
@@ -3486,6 +3737,7 @@ function mountScene(el, room, view) {
   // Environment masks remain editable from the tree, without intercepting canvas clicks.
   const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
+    manualView = false;
     const points = layers
       .filter((l) => visible(l) && !environmentMask(l) && !(exploration && l.name === "mask"))
       // The full sprite can be much larger than its visible mask (museum shadow).
@@ -3511,6 +3763,7 @@ function mountScene(el, room, view) {
     redraw();
   }
   function zoom(f, x = w / 2, y = h / 2) {
+    manualView = true;
     const next = Math.min(base * 32, Math.max(base / 5, scale * f));
     tx = x + ((tx - x) * next) / scale;
     ty = y + ((ty - y) * next) / scale;
@@ -3774,6 +4027,7 @@ function mountScene(el, room, view) {
     );
   }
   function labelOf(l) {
+    if (l.animation && (!l.name || /^Custom_FrameAnim/.test(l.name))) return l.animation.ConfigName;
     const c = unit(l);
     if (l.group === "人物")
       return c?.Localization_OverrideName?.InputText || l.name;
@@ -3816,6 +4070,7 @@ function mountScene(el, room, view) {
     }
   }
   function typeOf(l) {
+    if (l.animation) return "贴图动画";
     if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
     if (l.group !== "交互点") return "图片";
     const c = unit(l);
@@ -3849,6 +4104,7 @@ function mountScene(el, room, view) {
     "全部类型",
     ...(exploration ? ["人物", "互动与事件", "出入口与出生点", "定位点", "分组", "灯组", "场景物件"] : []),
     "图片",
+    "贴图动画",
     "灯光",
     "禁行区域",
     ...(shelf ? [] : ["战斗站位"]),
@@ -4073,7 +4329,7 @@ function mountScene(el, room, view) {
         kind = l ? typeOf(l) : "";
       const matches =
         !!filter &&
-        [r.title, l?.name, l?.object?.node.name, l?.textureKey, kind, l?.group === "交互点" && nodeType(l)].some(
+        [r.title, l?.name, l?.object?.node.name, l?.textureKey, l?.animation?.ConfigName, kind, l?.group === "交互点" && nodeType(l)].some(
           (x) =>
             String(x ?? "")
               .toLowerCase()
@@ -4340,6 +4596,7 @@ function mountScene(el, room, view) {
       redraw();
       return;
     }
+    manualView = true;
     tx = drag.tx + e.clientX - drag.x;
     ty = drag.ty + e.clientY - drag.y;
     redraw();
@@ -4471,8 +4728,7 @@ function mountScene(el, room, view) {
     ctx.restore();
     return best;
   }
-  function paint(l) {
-    const img = images.get(l.image);
+  function paint(l, img = images.get(l.image)) {
     if (!img) return;
     l.bitmap = img;
     if (!l.clip && l.tint.every((t) => t === 1)) return;
@@ -4502,6 +4758,7 @@ function mountScene(el, room, view) {
     l.bitmap = c;
   }
   async function loadBranch(keep = false, update) {
+    animations.stop();
     const asset = update === "asset" || update === "pose";
     const v = ++version;
     if (keep) pendingSelection = selection();
@@ -4556,6 +4813,7 @@ function mountScene(el, room, view) {
       q(".add").disabled = !writable;
       layers = result.layers;
       bindLayers();
+      const firstFrames = animations.load(layers);
       for (const l of layers) if (images.has(l.image)) paint(l);
       for (const l of sceneOverlays(objects, result.walkMask)) {
         if (l.group === "辅助框") continue;
@@ -4594,7 +4852,7 @@ function mountScene(el, room, view) {
       if (update === "pose" && previous?.object === next?.object) {
         // Keep the current controls, including focus and active playback.
         if (next) preview();
-      } else if (!asset || !next || previous?.object !== next.object ||
+      } else if (next?.animation || !asset || !next || previous?.object !== next.object ||
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();
@@ -4650,6 +4908,10 @@ function mountScene(el, room, view) {
         if (!alive(v)) return;
         for (const l of layers) if (images.has(l.image)) paint(l);
       }
+      await firstFrames;
+      if (!alive(v)) return;
+      // Animated backdrops only have bounds once their first image has decoded.
+      if (!keep && !manualView && layers.some(l => l.animation && l.bitmap)) fit();
       const missing = layers.filter(
         (l) =>
           !l.portrait &&
@@ -4659,7 +4921,7 @@ function mountScene(el, room, view) {
           !l.bitmap &&
           l.group !== "交互点",
       ).length;
-      if (!keep) list();
+      if (!keep || layers.some(l => l.animation)) list();
       if (selected) preview();
       q(".message").textContent =
         message + note + (missing ? " · " + missing + " 个对象用方框代替" : "");
@@ -4683,7 +4945,7 @@ function mountScene(el, room, view) {
     h = canvas.clientHeight;
     canvas.width = w * devicePixelRatio;
     canvas.height = h * devicePixelRatio;
-    if (view) redraw();
+    if (view || manualView) redraw();
     else fit();
   });
   resize.observe(canvas);
@@ -4720,6 +4982,7 @@ function mountScene(el, room, view) {
   };
   return () => {
     version++;
+    animations.stop();
     shelf?.dispose();
     resize.disconnect();
     cancelAnimationFrame(frame);

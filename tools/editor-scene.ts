@@ -154,6 +154,8 @@ export async function editorScene({
   const shared = sceneFile ? read(sceneFile) : undefined;
   const { objects, lightSprites } = previewObjects(data, shared, branch, root);
   const byTrail = new Map(objects.map(o => [o.trail, o]));
+  const animations = new Map(objects.filter(o => o.animation)
+    .map(o => [o.trail, !!o.animation.UseSpriteSortConfig] as const));
   function lineage(object: any) {
     if (!shared || object?.section !== "SceneTemplate") return;
     const path = [];
@@ -180,6 +182,7 @@ export async function editorScene({
   try {
     layout = roomLayers(root, choice, models, [], {
       refs: new Set(),
+      animations,
       record: data,
       shared,
     });
@@ -190,7 +193,7 @@ export async function editorScene({
   const npcs = structure.npcs.filter((n) => n.active && n.position);
   const sprites = await roomSprites(
     assets,
-    [layout.layers, lightSprites],
+    [layout.layers.filter(l => !animations.has(l.trail)), lightSprites],
     roots,
     layout.missing,
     catalog,
@@ -228,8 +231,10 @@ export async function editorScene({
           : l.node === n.node || l.node.startsWith(n.node + "/")),
     );
     if (npc) npcIds.set(npc, i);
+    const object = byTrail.get(l.trail);
+    const animation = object?.animation;
     const textureKey =
-      !npc && (!l.masked || l.clip) && !l.drawMode && l.sceneSprite.resourceType === 1021
+      !animation && !npc && (!l.masked || l.clip) && !l.drawMode && l.sceneSprite.resourceType === 1021
         ? l.sceneSprite.resourceKey
         : undefined;
     const draft = textureKey && drafts.find((d) => d.key === textureKey);
@@ -241,7 +246,7 @@ export async function editorScene({
           draft.height,
         )
       : sprites.get(spriteIdentity(l));
-    const p = (!l.masked || l.clip) && !l.drawMode ? placement(l, sprite) : undefined;
+    const p = !animation && (!l.masked || l.clip) && !l.drawMode ? placement(l, sprite) : undefined;
     const group = npc
       ? "人物"
       : l.node.startsWith("SceneTemplate/")
@@ -250,9 +255,13 @@ export async function editorScene({
           ? "房间物件"
           : "房间布景";
     const name = l.node.split("/").at(-1);
-    const object = byTrail.get(l.trail);
     return {
       id: i,
+      ...(animation && {
+        animation: { ConfigName: animation.ConfigName, PlayAnimName: animation.PlayAnimName,
+          UseSpriteSortConfig: !!animation.UseSpriteSortConfig },
+        basis: l.matrix, flipX: l.flipX, flipY: l.flipY, inactive: l.inactive,
+      }),
       lineage: lineage(object),
       maskSource: l.maskSource,
       clip: l.clip,

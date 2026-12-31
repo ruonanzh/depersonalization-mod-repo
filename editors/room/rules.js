@@ -6806,6 +6806,7 @@ function sceneObjects(data, branch) {
         refs.set(section + ":" + transform._ES3Ref, object);
       for (const c of parts) {
         const type = c.__type?.split(",")[0];
+        if (type === "RTECustomAnimConfig") object.animation = c;
         if (type === "MapRoomDesignRoot")
           scopes = designBranches(c, branch, scopes);
         if (type === "BattleRoomNodeData") {
@@ -6856,6 +6857,51 @@ function sceneObjects(data, branch) {
       ? o.trail : o.parent?.lightRoot ?? o.section;
   }
   return objects;
+}
+function sceneAnimationParts(name, clip, [renderer, sprite]) {
+  sprite.Config.EffectSetConfig = true;
+  sprite.Config.IsCustomPivot = false;
+  const animation = {
+    __type: newGameType("RTECustomAnimConfig", sprite.__type),
+    ConfigName: name,
+    PlayAnimName: clip ?? "",
+    UseSpriteSortConfig: true,
+  };
+  return [animation, sprite, renderer];
+}
+function placement(layer            , sprite                    ) {
+  const g = sprite?.geometry;
+  if (!g || !sprite?.preview) return;
+  const width = sprite.local ? layer.size?.x ?? 0 : g.rectWidth / g.ppu;
+  const height = sprite.local ? layer.size?.y ?? 0 : g.rectHeight / g.ppu;
+  if (!(width > 0 && height > 0)) return;
+  const sx = width / g.rectWidth,
+    sy = height / g.rectHeight;
+  const left = (g.offsetX - (layer.pivot?.x ?? g.pivotX) * g.rectWidth) * sx;
+  const top = (g.offsetY + g.height - (layer.pivot?.y ?? g.pivotY) * g.rectHeight) * sy;
+  const [a, b, c, d, e, f] = layer.matrix,
+    fx = layer.flipX ? -1 : 1,
+    fy = layer.flipY ? -1 : 1;
+  const matrix = [
+    a * fx * sx,
+    b * fx * sx,
+    -c * fy * sy,
+    -d * fy * sy,
+    e + a * fx * left + c * fy * top,
+    f + b * fx * left + d * fy * top,
+  ];
+  const point = (x        , y        ) => [
+    matrix[0] * x + matrix[2] * y + matrix[4],
+    matrix[1] * x + matrix[3] * y + matrix[5],
+  ];
+  return {
+    matrix,
+    corners: [point(0, 0), point(g.width, 0), point(0, g.height), point(g.width, g.height)],
+    center: point(g.width / 2, g.height / 2),
+    image: sprite.preview.image,
+    width: g.width,
+    height: g.height,
+  };
 }
 function setLightActive(object, active) {
   object.node.active = active;

@@ -71,6 +71,49 @@ function fixture(t) {
   );
   return { file, root: dir, sceneFile, branch: 1 };
 }
+test("extra animation layers follow the selected branch and keep linked templates separate", async t => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const c = fixture(t);
+  const make = name => {
+    const node = picture("Custom_FrameAnim", 2);
+    node.components.push({
+      __type: "RTECustomAnimConfig,Assembly-CSharp", ConfigName: name,
+      UseSpriteSortConfig: true, PlayAnimName: "亮起",
+    });
+    return node;
+  };
+  const fire = make("Fire_09");
+  delete fire.components[1].sprite;
+  const lane = root(fire);
+  lane.value.components[0]._ES3Ref = "30";
+  lane.value.components[0].localPosition.x = 3;
+  const inactive = make("灯");
+  inactive.active = false;
+  writeFileSync(c.sceneFile, JSON.stringify({
+    Data: { value: { TemplateName: "shop" } }, SceneTemplate: root(lane.value, inactive),
+  }));
+  const source = JSON.stringify({ ...room, Design: root(make("闪光")), Art: root(make("旧布景")) });
+  const view = await editorScene({...c, source});
+  const own = view.layers.find(l => l.animation?.ConfigName === "闪光");
+  assert.equal(own?.trail, "Design/0");
+  assert.equal(own.animation.PlayAnimName, "亮起");
+  assert.equal(view.layers.filter(l => l.trail === own.trail).length, 1, "do not render the old sprite twice");
+  const linked = view.layers.find(l => l.animation?.ConfigName === "Fire_09");
+  assert.equal(linked?.x, 5);
+  assert.equal(linked.trail, undefined);
+  assert.equal(linked.group, "场景模板");
+  assert.equal(view.layers.find(l => l.animation?.ConfigName === "灯")?.inactive, true);
+  assert.equal(view.layers.length, 3);
+  const other = await editorScene({...c, source: JSON.stringify({
+    ...JSON.parse(source), Room: { value: { ...room.Room.value, ArtBranchConfig: [] } },
+  })});
+  assert.deepEqual(other.layers.map(l => l.animation.ConfigName).sort(), ["旧布景", "闪光"]);
+  const battle = await editorScene({...c, source: JSON.stringify({
+    Room: { value: { __type: "BattleRoomConfig,Assembly-CSharp", RoomKey: "battle" } },
+    Art: root(fire),
+  })});
+  assert.equal(battle.layers[0].animation.ConfigName, "Fire_09");
+});
 test("project scene previews only probe selected PNGs and leave resource search intact", async t => {
   const { editorScene } = await import("../tools/editor-scene.ts");
   const { renderProjectRoom } = await import("../tools/project-room-preview.ts");

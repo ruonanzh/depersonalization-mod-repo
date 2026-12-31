@@ -26,12 +26,13 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false });
 const extension = await jiti.import(
   join(root, ".pi/extensions/dp-apply-fields.ts"),
 );
-let preview, readImage, pictureAction;
+let preview, readImage, pictureAction, sceneAnimation;
 extension.default({
   registerCommand(name, options) {
     if (name === "dp-apply-fields") {
       readImage = options.editorActions.get_image;
       pictureAction = options.editorActions.preview_picture;
+      sceneAnimation = options.editorActions.scene_animation;
     }
     if (name === "dp-apply-fields")
       preview = (req) =>
@@ -282,6 +283,35 @@ test("preview accepts image references only and stays optional without an instal
   assert.equal(await read(1004, "icon_item_xiongzhen"), undefined);
   assert.equal(await read(1004, "../file.png"), undefined);
   assert.equal(await read(10002, "model"), undefined);
+  assert.deepEqual(readdirSync(modRoot), []);
+});
+test("scene animation reads one shipped configuration by effect name and stays optional offline", async t => {
+  const { cwd, modRoot } = fixture(t);
+  assert.equal(sceneAnimation?.mode, "read");
+  const load = name => sceneAnimation.run({ cwd, modRoot, params: { name } });
+  assert.equal(await load("Electric_01"), null);
+  const gameDir = join(cwd, "Depersonalization.app");
+  const mac = process.platform === "darwin";
+  const data = join(gameDir, mac ? "Contents/Resources/Data" : "Depersonalization-Release_Data");
+  const assets = join(data, "StreamingAssets");
+  const dlc = join(assets, "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config");
+  for (const config of [assets, dlc]) mkdirSync(join(config, "Game/ExtraAnim"), { recursive: true });
+  writeFileSync(join(gameDir, mac ? "Contents/Info.plist" : "Depersonalization-Release.exe"), "");
+  writeFileSync(join(cwd, ".gamer-agent.local.json"), JSON.stringify({ gameDir }));
+  const put = (config, file, name) => {
+    const value = { EffectName: name, AnimSpeed: 3, AnimationList: [
+      { AnimName: "闪光", ExtraAnims: [{ ShowCount: 0.83, SpriteName: "01 0" }] },
+    ] };
+    writeFileSync(join(config, "Game/ExtraAnim", file), JSON.stringify({ Data: { value } }));
+    return value;
+  };
+  const electric = put(assets, "Electric_01.txt", "Electric_01");
+  const street = put(dlc, "JIEDAOSHANGUANG.txt", "街道闪光");
+  assert.deepEqual(await load("Electric_01"), electric);
+  assert.deepEqual(await load("街道闪光"), street);
+  assert.equal(await load("JIEDAOSHANGUANG"), null);
+  put(assets, "Electric_01.txt", "不同动画");
+  assert.equal(await load("Electric_01"), null);
   assert.deepEqual(readdirSync(modRoot), []);
 });
 test(

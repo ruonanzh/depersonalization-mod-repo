@@ -417,7 +417,7 @@ function scenePropertyControls(container, edit, l) {
       thumb.alt = "待保存的图片";
       thumb.style.cssText =
         "max-width:100%;max-height:80px;object-fit:contain;image-rendering:pixelated";
-    } else if (set && !l?.light?.cookie) {
+    } else if (set && !l?.light?.cookie && kind !== "extraAnim") {
       extra = element("div");
       if (value != null && value !== "")
         extra.innerHTML =
@@ -473,6 +473,7 @@ function sceneInspector(
     inspect,
     labelOf,
     redraw,
+    animations,
     selected: l,
     nodeType,
     usesOf,
@@ -652,7 +653,7 @@ function sceneInspector(
       light = rootFor(["Light", "BattleLight"], "LightRoot");
     if (mode === "add") {
       title("要添加什么？");
-      const kinds = ["图片装饰"];
+      const kinds = ["图片装饰", "贴图动画"];
       if (explore) kinds.push("人物", "互动", "区域事件", "房间出口", "出生点");
       if (path && scene.walkMask) kinds.push("禁行区域");
       if (light) kinds.push("灯光");
@@ -894,8 +895,11 @@ function sceneInspector(
       });
       return;
     }
-    if (mode === "图片装饰") {
-      const picture = !asset && choices("布景图片", "resource:1021", "sceneImage");
+    if (mode === "图片装饰" || mode === "贴图动画") {
+      const animated = mode === "贴图动画";
+      const picture = animated
+        ? choices("贴图动画", "ExtraAnim", "extraAnim", null, null, "选择要放进场景的动画。添加后可以切换动画段和预览播放效果。")
+        : !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
           sceneRef(o.node) &&
@@ -925,6 +929,14 @@ function sceneInspector(
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
       const selectedParent = () =>
         parents.find((o) => o.trail === holder.value);
+      if (animated) {
+        button("添加贴图动画", () => {
+          const key = picture.value;
+          if (!key) return notice("请选择贴图动画。");
+          return place(selectedParent(), key, 0, sceneAnimationParts(key, "", pictureParts(null, {x:0, y:0})));
+        });
+        return;
+      }
       if (asset) {
         const names = new Set(objects.map(o => o.node.name));
         let n = 1, label = asset.name;
@@ -1234,7 +1246,7 @@ function sceneInspector(
     return;
   }
   title(labelOf(l));
-  const category = (layer) => layer.group === "交互点" ? nodeType(layer) :
+  const category = (layer) => layer.animation ? "贴图动画" : layer.group === "交互点" ? nodeType(layer) :
     ({
       互动时的玩家站立位置: "互动时的玩家站立位置",
       互动范围: "互动检测范围",
@@ -1297,6 +1309,22 @@ function sceneInspector(
     note(
       "红色区域参与行走计算，可能影响手动移动和自动寻路。保存后请停止并重新试玩，检查实际路线。",
     );
+  const animationSort = l.animation && !l.animation.UseSpriteSortConfig;
+  if (l.animation) {
+    section("动画与播放");
+    const c = object?.animation;
+    if (c) choices("贴图动画", "ExtraAnim", "extraAnim", c.ConfigName, key => edit(() => {
+      c.ConfigName = key;
+      c.PlayAnimName = "";
+    }, undefined, "animation"), "切换后会播放新动画的默认段。其他物件不受影响。");
+    else note("场景模板 · " + l.animation.ConfigName);
+    const local = project?.first("ExtraAnim", l.animation.ConfigName);
+    if (local) link("编辑贴图动画", local.file, "extraAnim", l.animation.ConfigName);
+    else note("当前模组没有这段动画的文件。要修改画面或速度，请先将动画复制到当前模组。");
+    if (animationSort) note("这个物件的大小和前后顺序由贴图动画决定。");
+    animations.controls(element("div"), l, edit, describe);
+    container = panel;
+  }
   if (!object) {
     templateControls();
     return;
@@ -1362,7 +1390,7 @@ function sceneInspector(
     }
     container = panel;
   }
-  const target = !npc && scenePictureTarget(object, l, objects);
+  const target = !npc && !l.animation && scenePictureTarget(object, l, objects);
   if (target) pictureControls(target.Config);
   if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
       parts.some(c => c.__type?.includes("SpriteRenderer")))
@@ -1435,8 +1463,10 @@ function sceneInspector(
 
     if (!l.side) {
       if (!explore) section("缩放与旋转", false);
-      field("横向比例", t.localScale, "x", { update: "geometry" });
-      field("纵向比例", t.localScale, "y", { update: "geometry" });
+      if (!animationSort) {
+        field("横向比例", t.localScale, "x", { update: "geometry" });
+        field("纵向比例", t.localScale, "y", { update: "geometry" });
+      }
       const rot = t.localRotation;
       if (rot && !rot.x && !rot.y)
         field(
@@ -1695,7 +1725,7 @@ function sceneInspector(
       };
     }
   }
-  if (sprite) {
+  if (sprite && !animationSort) {
     section("前后遮挡");
     const channel = element("select");
     channel.setAttribute("aria-label", "显示层级");
@@ -1755,7 +1785,10 @@ function sceneInspector(
         for (const [label,key] of [["锚点水平位置","x"],["锚点垂直位置","y"]])
           field(label, cfg.SpritePivot, key, {update:"structure", set:n=>pivot({...cfg.SpritePivot,[key]:n})});
       }
-    } else if (!npc) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
+    } else if (!npc && !l.animation) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
+  }
+  if (sprite) {
+    if (animationSort) section("图片外观");
     color("图片颜色", sprite.color, cfg?.SpriteColor);
     field("不透明度", sprite.color, "a", {
       min: 0,
@@ -1766,7 +1799,7 @@ function sceneInspector(
       },
     });
     for (const [name, key, other] of [
-      ["前后顺序", "sortingOrder", "SortOrder"],
+      ...(animationSort ? [] : [["前后顺序", "sortingOrder", "SortOrder"]]),
       ["左右翻转", "flipX", "FlipX"],
       ["上下翻转", "flipY", "FlipY"],
     ])
@@ -1964,7 +1997,7 @@ function sceneInspector(
   }
   if (sceneRef(node) && object.parent) {
     container = panel;
-    objectActions(sprite && !npc ? "装饰物" : null);
+    objectActions(l.animation ? "贴图动画" : sprite && !npc ? "装饰物" : null);
   }
   function objectActions(kind) {
     if (kind)

@@ -1071,14 +1071,66 @@ try {
     await mf.locator(".tree button").filter({hasText:"mask"}).click();
     assert.equal(await mf.locator(".inspector h3").first().innerText(),"mask");
     await maskPage.close();
-    const art = await openEditor(tool, template),
-      ui = art.frameLocator("iframe"),
+    const extra = path.join(mod, game, "ExtraAnim/flash.txt");
+    mkdirSync(path.dirname(extra), { recursive: true });
+    const extraSource = JSON.stringify({ Data: { value: {
+      __type: "CustomSpriteConfigData,Assembly-CSharp", EffectName: "烛光", DefaultPlayAnim: "常亮",
+      AnimSpeed: 1, AnimationList: ["常亮", "熄灭"].map(AnimName => ({
+        AnimName, IsLoop: true, ExtraAnims: ["one", "two"].map(Key => ({
+          AnimSprite: { ReferenceType: 1023, Key }, ShowCount: 2,
+        })),
+      })),
+    } } });
+    writeFileSync(extra, extraSource);
+    let art, ui, ins;
+    const openTemplate = async () => {
+      art = await openEditor(tool, template);
+      ui = art.frameLocator("iframe");
       ins = ui.locator(".inspector");
+      await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    };
     const add = async (kind = "图片装饰") => {
       await ui.getByRole("button", { name: "添加", exact: true }).click();
       await ins.getByRole("button", { name: kind, exact: true }).click();
     };
-    await ui.locator(".foot").getByLabel("灯光").waitFor({ timeout: 10000 });
+    await openTemplate();
+    await add("贴图动画");
+    const chooseAnim = ins.getByLabel("贴图动画", { exact: true });
+    assert.ok(await chooseAnim.locator('option[value="Fire_09"]').count());
+    assert.ok(await chooseAnim.locator('option[value="回家大路"]').count());
+    await chooseAnim.selectOption("烛光");
+    await ins.getByRole("button", { name: "添加贴图动画" }).click();
+    const clipSelect = ins.getByLabel("播放动画段", { exact: true });
+    await clipSelect.waitFor({ timeout: 9000 });
+    assert.equal(await clipSelect.inputValue(), "");
+    await checkSceneHelp(ins);
+    assert.equal(await ins.getByText("更换图片", {exact:true}).count(), 0);
+    const previewReads = art.sceneReads;
+    await clipSelect.selectOption("熄灭");
+    await ins.getByRole("button", { name: "播放预览" }).click();
+    await ins.getByText(/第 2 帧/).waitFor();
+    await ins.getByRole("button", { name: "停止预览" }).click();
+    assert.equal(previewReads, art.sceneReads);
+    assert.equal(load(extra), extraSource);
+    assert.equal(load(template), before);
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    const findAnim = () => JSON.parse(load(template)).SceneTemplate.value.children
+      .find(x=>x.name==="ArtRoot").children.find(x=>x.name==="烛光");
+    assert.equal(findAnim().components.find(c=>c.ConfigName==="烛光").PlayAnimName, "熄灭");
+    await ins.getByRole("button", { name: "编辑贴图动画" }).click();
+    await art.waitForFunction(() => !!window.opened);
+    assert.equal(path.resolve(await art.evaluate(()=>window.opened)), path.resolve(extra));
+    await ins.getByRole("button", { name: "删除贴图动画" }).click();
+    await ins.getByText("确认删除这个对象").click();
+    await ui.locator("#save:enabled").waitFor({ timeout: 8000 });
+    await ui.locator("#save").click();
+    await ui.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:12000});
+    assert.equal(findAnim(), undefined);
+    assert.equal(load(extra), extraSource);
+    await art.close();
+    writeFileSync(template, before);
+    await openTemplate();
     const lighting = ui.getByLabel("灯光预览", {exact:true});
     for (const mode of ["on","off","compare","original","raw"]) {
       await lighting.selectOption(mode);

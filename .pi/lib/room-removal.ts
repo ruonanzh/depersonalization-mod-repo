@@ -71,7 +71,9 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   other: RecordFile[], selected: SelectedNode[] = [], editor = false) {
   const structure = roomStructure({room}, branch, [], !!room.SceneTemplate);
   const npc = structure.npcs.find(n => n.ref === sceneRef(target) && n.inPreviewBranch);
-  const prop = structure.props.find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
+  // An animated prop can have no static sprite key. Keep the normal branch and interaction checks.
+  const animated = editor && target.components?.some((c: Data) => c.__type?.split(",")[0] === "RTECustomAnimConfig");
+  const prop = (animated ? structure.nodes : structure.props).find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
   if (targetPath.length < 4 || !(npc || prop || (editor && independentGuide(target))))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 

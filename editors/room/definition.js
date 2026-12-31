@@ -61,4 +61,4 @@ function preview() {
   );
 }
 
-Object.assign(sheetBook.types, {"model":{"page":"RoleModel","label":"人物外观"}});
+Object.assign(sheetBook.types, {"model":{"page":"RoleModel","label":"人物外观"},"extraAnim":{"page":"ExtraAnim","label":"贴图动画"}});

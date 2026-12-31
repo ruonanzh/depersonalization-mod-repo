@@ -59,6 +59,7 @@ function projectChoices() {
           "speaker",
           "sceneBattle",
           "sceneTemplate",
+          "extraAnim",
         ].includes(kind) &&
         !ref.resource &&
         !int32(key)

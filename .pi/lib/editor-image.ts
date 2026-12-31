@@ -21,6 +21,27 @@ type Request = { cwd: string; modRoot: string; reference: string };
 type Origin = "base" | "MDJX";
 type ImageKey = { type: number; key: string };
 
+async function catalogData(assets: string, relative: string) {
+  const path = join(assets, relative);
+  const file = officialFile(path);
+  const root = file === path ? assets : installedHotfix(assets, false).hotfix?.configRoot;
+  if (!root) return;
+  const bytes = await boundedFile(root, file, 8 * 1024 * 1024);
+  if (bytes) return parseCompatibleEs3(bytes.toString("utf8"));
+}
+
+// The room editor can read local ExtraAnim files directly from the mod index.
+export async function sceneAnimation({ cwd, params }: { cwd: string; params: { name: string } }) {
+  if (typeof params?.name !== "string") return null;
+  const game = recordedGame(cwd);
+  if (!game.ok) return null;
+  const hit = candidateIndex().lookup("ExtraAnim", params.name);
+  if (!hit) return null;
+  const data = await catalogData(game.streamingAssets, hit.catalog.path(hit.row.file));
+  const row = object(object(data?.Data)?.value);
+  return row?.EffectName === params.name ? row : null;
+}
+
 // Use only filenames from the existing catalog. Read a selected record when
 // its icon depends on flags, a model frame or a global table entry.
 async function recordImage(
@@ -62,13 +83,7 @@ async function recordImage(
     return;
   const record = catalog.lookup(table, id);
   if (!record) return;
-  const path = join(assets, catalog.path(record.file));
-  const file = officialFile(path);
-  const root = file === path ? assets : installedHotfix(assets, false).hotfix?.configRoot;
-  if (!root) return;
-  const bytes = await boundedFile(root, file, 8 * 1024 * 1024);
-  if (!bytes) return;
-  const data = parseCompatibleEs3(bytes.toString("utf8"));
+  const data = await catalogData(assets, catalog.path(record.file));
   let row = object(object(data?.Data)?.value);
   if (table === "GlobalSkills" || table === "GlobalRoleAttrs") {
     const global = object(object(data?.GlobalData)?.value);

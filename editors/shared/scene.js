@@ -254,6 +254,7 @@ function mountScene(el, room, view) {
   }
   const images = new Map(),
     hidden = new Set();
+  const animations = sceneAnimations(el, redraw, paint);
   // A frame or transparent foreground must not block selection of a character underneath.
   const pixel = document.createElement("canvas");
   pixel.width = pixel.height = 1;
@@ -261,6 +262,7 @@ function mountScene(el, room, view) {
   let layers = [],
     selected,
     scale = 1,
+    manualView = false,
     base = 1,
     tx = 0,
     ty = 0,
@@ -346,7 +348,7 @@ function mountScene(el, room, view) {
     dirty();
     history();
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
-    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" ||
+    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" || update === "animation" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
@@ -415,9 +417,11 @@ function mountScene(el, room, view) {
       const { x, y } = delta.transformPoint(l);
       l.x = x;
       l.y = y;
-      if (l.matrix) {
-        const m = delta.multiply(new DOMMatrix(l.matrix));
-        l.matrix = [m.a, m.b, m.c, m.d, m.e, m.f];
+      for (const key of ["matrix", "basis"]) if (l[key]) {
+        const m = delta.multiply(new DOMMatrix(l[key]));
+        l[key] = [m.a, m.b, m.c, m.d, m.e, m.f];
+      }
+      if (l.corners) {
         l.corners = l.corners.map(([x, y]) => {
           const p = delta.transformPoint({ x, y });
           return [p.x, p.y];
@@ -476,6 +480,19 @@ function mountScene(el, room, view) {
       history();
       if (before) return geometry(before, update === "flip");
       if (update === "guides") return guides();
+      if (update === "animation") {
+        animations.stop();
+        selected.animation = selected.object.animation;
+        const layer = selected;
+        animations.load([layer]).then(() => {
+          if (!el.isConnected || !layers.includes(layer)) return;
+          if (selected === layer) preview();
+          list();
+          redraw();
+        });
+        refreshPanel();
+        return;
+      }
       if (update === "panel") {
         refreshPanel();
         return;
@@ -598,12 +615,14 @@ function mountScene(el, room, view) {
     });
   }
   function inspect(mode, placement, asset, event) {
+    animations.stop();
     inspector.scrollTop = 0;
     const result = sceneInspector(inspector, {
       asset,
       inspect,
       labelOf,
       redraw,
+      animations,
       mode,
       selected,
       nodeType,
@@ -690,6 +709,7 @@ function mountScene(el, room, view) {
   // Environment masks remain editable from the tree, without intercepting canvas clicks.
   const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
+    manualView = false;
     const points = layers
       .filter((l) => visible(l) && !environmentMask(l) && !(exploration && l.name === "mask"))
       // The full sprite can be much larger than its visible mask (museum shadow).
@@ -715,6 +735,7 @@ function mountScene(el, room, view) {
     redraw();
   }
   function zoom(f, x = w / 2, y = h / 2) {
+    manualView = true;
     const next = Math.min(base * 32, Math.max(base / 5, scale * f));
     tx = x + ((tx - x) * next) / scale;
     ty = y + ((ty - y) * next) / scale;
@@ -978,6 +999,7 @@ function mountScene(el, room, view) {
     );
   }
   function labelOf(l) {
+    if (l.animation && (!l.name || /^Custom_FrameAnim/.test(l.name))) return l.animation.ConfigName;
     const c = unit(l);
     if (l.group === "人物")
       return c?.Localization_OverrideName?.InputText || l.name;
@@ -1020,6 +1042,7 @@ function mountScene(el, room, view) {
     }
   }
   function typeOf(l) {
+    if (l.animation) return "贴图动画";
     if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
     if (l.group !== "交互点") return "图片";
     const c = unit(l);
@@ -1053,6 +1076,7 @@ function mountScene(el, room, view) {
     "全部类型",
     ...(exploration ? ["人物", "互动与事件", "出入口与出生点", "定位点", "分组", "灯组", "场景物件"] : []),
     "图片",
+    "贴图动画",
     "灯光",
     "禁行区域",
     ...(shelf ? [] : ["战斗站位"]),
@@ -1277,7 +1301,7 @@ function mountScene(el, room, view) {
         kind = l ? typeOf(l) : "";
       const matches =
         !!filter &&
-        [r.title, l?.name, l?.object?.node.name, l?.textureKey, kind, l?.group === "交互点" && nodeType(l)].some(
+        [r.title, l?.name, l?.object?.node.name, l?.textureKey, l?.animation?.ConfigName, kind, l?.group === "交互点" && nodeType(l)].some(
           (x) =>
             String(x ?? "")
               .toLowerCase()
@@ -1544,6 +1568,7 @@ function mountScene(el, room, view) {
       redraw();
       return;
     }
+    manualView = true;
     tx = drag.tx + e.clientX - drag.x;
     ty = drag.ty + e.clientY - drag.y;
     redraw();
@@ -1675,8 +1700,7 @@ function mountScene(el, room, view) {
     ctx.restore();
     return best;
   }
-  function paint(l) {
-    const img = images.get(l.image);
+  function paint(l, img = images.get(l.image)) {
     if (!img) return;
     l.bitmap = img;
     if (!l.clip && l.tint.every((t) => t === 1)) return;
@@ -1706,6 +1730,7 @@ function mountScene(el, room, view) {
     l.bitmap = c;
   }
   async function loadBranch(keep = false, update) {
+    animations.stop();
     const asset = update === "asset" || update === "pose";
     const v = ++version;
     if (keep) pendingSelection = selection();
@@ -1760,6 +1785,7 @@ function mountScene(el, room, view) {
       q(".add").disabled = !writable;
       layers = result.layers;
       bindLayers();
+      const firstFrames = animations.load(layers);
       for (const l of layers) if (images.has(l.image)) paint(l);
       for (const l of sceneOverlays(objects, result.walkMask)) {
         if (l.group === "辅助框") continue;
@@ -1798,7 +1824,7 @@ function mountScene(el, room, view) {
       if (update === "pose" && previous?.object === next?.object) {
         // Keep the current controls, including focus and active playback.
         if (next) preview();
-      } else if (!asset || !next || previous?.object !== next.object ||
+      } else if (next?.animation || !asset || !next || previous?.object !== next.object ||
           previous?.textureKey !== next.textureKey) {
         if (keep && previous && next) refreshPanel();
         else inspect();
@@ -1854,6 +1880,10 @@ function mountScene(el, room, view) {
         if (!alive(v)) return;
         for (const l of layers) if (images.has(l.image)) paint(l);
       }
+      await firstFrames;
+      if (!alive(v)) return;
+      // Animated backdrops only have bounds once their first image has decoded.
+      if (!keep && !manualView && layers.some(l => l.animation && l.bitmap)) fit();
       const missing = layers.filter(
         (l) =>
           !l.portrait &&
@@ -1863,7 +1893,7 @@ function mountScene(el, room, view) {
           !l.bitmap &&
           l.group !== "交互点",
       ).length;
-      if (!keep) list();
+      if (!keep || layers.some(l => l.animation)) list();
       if (selected) preview();
       q(".message").textContent =
         message + note + (missing ? " · " + missing + " 个对象用方框代替" : "");
@@ -1887,7 +1917,7 @@ function mountScene(el, room, view) {
     h = canvas.clientHeight;
     canvas.width = w * devicePixelRatio;
     canvas.height = h * devicePixelRatio;
-    if (view) redraw();
+    if (view || manualView) redraw();
     else fit();
   });
   resize.observe(canvas);
@@ -1924,6 +1954,7 @@ function mountScene(el, room, view) {
   };
   return () => {
     version++;
+    animations.stop();
     shelf?.dispose();
     resize.disconnect();
     cancelAnimationFrame(frame);

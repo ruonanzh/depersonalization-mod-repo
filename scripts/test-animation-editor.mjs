@@ -63,7 +63,7 @@ test("cropped sprites keep the Unity origin while local role frames stand on the
 function rules() {
   return runInNewContext(
     readFileSync(
-      new URL("../editors/shared/animation.js", import.meta.url),
+      new URL("../editors/shared/clip-frames.js", import.meta.url),
       "utf8",
     ) + "\nclipRules",
     { sheetPanel: {} },

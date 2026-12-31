@@ -5,6 +5,7 @@ import {
   positionInParent,
   designBranches,
 } from "./room-layout.ts";
+import { newGameType } from "../.pi/lib/editor-types.ts";
 
 // Keep the editable objects in the ES3 document. Rendered prefab children are never written back.
 export function sceneObjects(data, branch) {
@@ -49,6 +50,7 @@ export function sceneObjects(data, branch) {
         refs.set(section + ":" + transform._ES3Ref, object);
       for (const c of parts) {
         const type = c.__type?.split(",")[0];
+        if (type === "RTECustomAnimConfig") object.animation = c;
         if (type === "MapRoomDesignRoot")
           scopes = designBranches(c, branch, scopes);
         if (type === "BattleRoomNodeData") {
@@ -100,6 +102,20 @@ export function sceneObjects(data, branch) {
   }
   return objects;
 }
+
+// Keep sorting on the scene sprite. The animation supplies its images and pivot.
+export function sceneAnimationParts(name, clip, [renderer, sprite]) {
+  sprite.Config.EffectSetConfig = true;
+  sprite.Config.IsCustomPivot = false;
+  const animation = {
+    __type: newGameType("RTECustomAnimConfig", sprite.__type),
+    ConfigName: name,
+    PlayAnimName: clip ?? "",
+    UseSpriteSortConfig: true,
+  };
+  return [animation, sprite, renderer];
+}
+
 export function setLightActive(object, active) {
   object.node.active = active;
   const ref = object.node._ES3Ref;

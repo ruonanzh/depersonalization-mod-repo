@@ -21,9 +21,12 @@ description: 制作或修改《人格解体》的贴图动画配置时使用。�
 
 - `EffectName`　名称。
 - `AnimationList`　序列。
-- `AnimSpeed`　速度。
+- `AnimSpeed`　播放倍速。1 为原速，2 为两倍速。
+- `ShowCount`　单帧停留时长系数。原速时，1 表示 0.1 秒，0.8 表示 0.08 秒。计算实际秒数时，用 `ShowCount` 除以 10，再除以播放倍速的绝对值。
 - `SortName` / `SortOrder`　层级与顺序。
 - `DefaultPlayAnim`　默认动作。从下方的动作中选择要先播放的动作。
+
+源码位置：`ExtraAnimSpriteConfigData.ShowCount`、`RTECustomAnimConfig.PlayTarAnim` 和 `RTECustomAnimConfig.PlayUpdateCurAnim`。
 
 ## 选用现有素材
 

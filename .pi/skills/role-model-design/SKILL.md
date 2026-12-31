@@ -25,7 +25,11 @@ description: 配置 NPC 的场内形象和默认头像、复用或分离角色�
 - `Speaker`　说话人。
 - `PointPosDatas`　动作位置。为一组动作单独调整定位点、阴影和碰撞框。多个动作共用这一组时，改一次都会生效。
 - `AnimationList`　动画列表。每个动作由按顺序播放的图片组成。更名后请检查引用。
+- `AnimSpeed`　播放倍速。1 为原速，2 为两倍速。
+- `ShowCount`　单帧停留时长系数。原速时，1 表示 0.1 秒，0.8 表示 0.08 秒。计算实际秒数时，用 `ShowCount` 除以 10，再除以播放倍速的绝对值。
 - `ShadowSize`　阴影大小。调整阴影大小，数值以原文件的坐标为准。
+
+源码位置：`SpriteConfigData.ShowCount`、`PlaySpriteAnimation.Play` 和 `PlaySpriteAnimation._PlayNewModeAnim`。
 
 用 `AnimType` 对照同类动作。改动作映射时保留 `ModelScale`。
 

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
+import { roleActions } from "../.pi/lib/role-actions.mjs";
 import * as fit from "../.pi/lib/mod-asset-fit.ts";
 
 test("ExtraAnim accepts fractional holds and saves original atlas metadata", () => {
@@ -66,7 +67,7 @@ function rules(globals = {}) {
       new URL("../editors/shared/clip-frames.js", import.meta.url),
       "utf8",
     ) + "\nclipRules",
-    { sheetPanel: {}, ...globals },
+    { sheetPanel: {}, roleActions, ...globals },
   );
 }
 test("frame resize samples the original pixels at 75% and resets without losing any colors", () => {

@@ -271,6 +271,7 @@ const roleStudio = (() => {
     heading(
       points,
       "定位点",
+      group === v ? "这个动作未单独指定定位点。这里预览人物的默认位置，游戏中可能沿用上一个动作的位置。" :
       "同一动作的所有帧共用定位点。当前共用的动作有" +
         used.map((c) => roleActions.name(c.Key)).join("、") +
         "。",
@@ -286,7 +287,7 @@ const roleStudio = (() => {
         i,
         (roleActions.name(g.AnimKeys?.[0]) || "第 " + (i + 1) + " 组") + "定位点组",
       ]);
-      rows.unshift([-1, "默认位置"]);
+      rows.unshift([-1, "未单独指定"]);
       if (group === v || used.length > 1) rows.push(["separate", "为本动作单独设置"]);
       picker(points, "定位点组", rows, groups.indexOf(group), (next) =>
         commit(() => roleActions.assign(v, a.Key, next)),

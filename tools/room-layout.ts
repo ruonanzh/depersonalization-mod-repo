@@ -3,7 +3,7 @@ import { configSource } from "./shipped-configs.ts";
 import { createHash } from "node:crypto";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
-import { prefabSprite, type npcModelResolver } from "./room-npc-model.ts";
+import { defaultShadow, prefabSprite, type npcModelResolver } from "./room-npc-model.ts";
 
 export type RoomChoice = {
   roomId: string;
@@ -41,6 +41,7 @@ export type RoomComponent = Es3Ref & {
   Branchs?: Es3Ref[];
   BranchDatas?: { Node?: Es3Ref | null; Index: number }[];
   [prefabSprite]?: SceneSprite;
+  [defaultShadow]?: RoomComponent;
   sprite?: Es3Ref | null;
   enabled?: boolean;
   forceRenderingOff?: boolean;
@@ -97,6 +98,7 @@ export type SceneLayer = {
   trail?:string;
   root: string;
   matrix: Matrix;
+  defaultShadow?: Matrix;
   z: number;
   order: number;
   group: string;
@@ -183,6 +185,14 @@ export function positionInRoot(local: Vector3 | undefined, ancestors: RoomAncest
   return ancestors.length ? { x, y, z } : { x: 0, y: 0, z: 0 };
 }
 
+function layerTransform(hierarchy: RoomAncestors) {
+  const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
+  const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
+  const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
+  if (!o || !x || !y) return;
+  return { matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y] as Matrix, z: o.z };
+}
+
 export type InactiveNpc = { roleKey: string; node: string; inactiveNode: string };
 
 // Invert the same parent transforms used by positionInRoot for preview coordinates.
@@ -262,11 +272,10 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const key = animated ? n.name || "Custom_FrameAnim" :
         reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
       if ((!inactiveNode || animated) && r && key && r.enabled !== false && !r.forceRenderingOff) {
-        const o = positionInRoot({ x: 0, y: 0, z: 0 }, hierarchy);
-        const x = positionInRoot({ x: 1, y: 0, z: 0 }, hierarchy);
-        const y = positionInRoot({ x: 0, y: 1, z: 0 }, hierarchy);
+        const pose = layerTransform(hierarchy);
+        const after = edit?.record && transform?.[defaultShadow];
         const color = r.color ?? { r: 1, g: 1, b: 1, a: 1 };
-        if (!o || !x || !y) missing.push(node);
+        if (!pose) missing.push(node);
         else if (color.a > 0 || (edit?.record && color.a === 0 && !npc && !mask))
           layers.push({
             key,
@@ -278,8 +287,8 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             ...(edit?.record && {trail}),
             ...(inactiveNode && {inactive: true}),
             ...(editRefs && {editRefs}),
-            matrix: [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y],
-            z: o.z,
+            ...pose,
+            ...(after && { defaultShadow: layerTransform([...ancestors, after])?.matrix }),
             group: r.sortingLayerName ?? "Default",
             order: r.sortingOrder ?? 0,
             sortCenter: r.spriteSortPoint === 0 && !cfg && !r[prefabSprite],

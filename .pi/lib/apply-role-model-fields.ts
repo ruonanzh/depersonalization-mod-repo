@@ -9,11 +9,12 @@ import { shippedConfigs, tableFiles } from "../../tools/shipped-configs.ts";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { npcPortraitSlotType, resolveFieldTexture } from "./editor-assets";
+import { gameTypeName } from "./editor-types.ts";
 import { candidateIndex } from "./candidate-index.ts";
 import { type Es3PropertyRanges, fieldText, parseCompatibleEs3, quoteEs3String } from "./es3";
 import { configDir, PROJECT_NAME } from "./native-project";
 import { object } from "./room-design";
-import { defaultHead, defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs } from "./role-model";
+import { defaultHead, defaultPortrait, isRoleType, modelKey, roleModelData, rolePortraitField, roomModel, visitRoomNpcs, visitRoomRecords } from "./role-model";
 
 const modelBinding = /^npc\.(0|[1-9]\d{0,9})\.model$/;
 export function isRoleField(field: unknown): boolean {
@@ -162,18 +163,29 @@ async function character(root: string, paths: Set<string>, id: number) {
 
 async function sharedModel(root: string, paths: Set<string>, id: number, name: string) {
   for (const path of paths) {
-    const character = path.startsWith(configDir + "/Game/Charator/");
-    if (!path.endsWith(".txt") || !(character || path.startsWith(configDir + "/GameModules/") && /\/Room\/[^/]+\.txt$/.test(path))) continue;
+    if (!path.startsWith(configDir + "/") || !path.endsWith(".txt")) continue;
+    const file = path.slice(configDir.length + 1);
+    const table = /^Game\/(Charator|PartnerData|CharacterCreation)\//.exec(file)?.[1];
+    if (!table && !/^GameModules\/[^/]+\/Room\/[^/]+\.txt$/.test(file)) continue;
     const doc = parseCompatibleEs3(await readFile(join(root, path), "utf8"));
     // An unreadable record could refer to the same model. Edit a private copy.
     if (!doc) return true;
-    if (character) {
+    if (table) {
       const row = object(object(doc.Data)?.value);
-      if (row && row.CharacterId !== id && modelKey(row) === name) return true;
+      if (!row || table === "Charator" && row.CharacterId === id) continue;
+      const key = table === "CharacterCreation" ? row.RoleModelName || object(row.RoleModelReference)?.Key : modelKey(row);
+      if (key === name) return true;
     } else {
       let shared = false;
-      visitRoomNpcs(object(doc.Design)?.value, row => {
-        if (row.RoleConfigId !== id && roomModel(row) === name) shared = true;
+      visitRoomRecords(doc, row => {
+        if (shared) return;
+        const type = gameTypeName(row.__type);
+        if (type === "MOD_Data_Npc")
+          shared = (row.RoleConfigId !== id || row.IsPartner === true || row.IsHeroNpc === true) && roomModel(row) === name;
+        else if (type === "GamePlayEvent.SwitchRoleModelOption")
+          shared = (object(row.ModelReference)?.Key || row.RoleModelName) === name;
+        else if (type === "GamePlayEvent.WorkShopExtra.HeroSwitchRoleModel")
+          shared = !row.RestModule && row.ModuleName === name;
       });
       if (shared) return true;
     }

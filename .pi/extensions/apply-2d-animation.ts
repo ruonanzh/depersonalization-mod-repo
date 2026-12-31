@@ -7,7 +7,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "apply_2d_animation",
     label: "Apply 2D animation",
-    description: "Apply an approved animation to one ExtraAnim segment, a RoleModel file or one NPC. The manifest identifies the segment or action. Changes to a shared file affect all its users.",
+    description: "Apply an approved animation to one ExtraAnim segment, a RoleModel file or one NPC. The manifest identifies the segment or action. This replaces the entire segment or action, even for pose. Do not use it to change one frame of a sequence. Changes to a shared file affect all its users.",
     promptGuidelines: [
       "Use apply_2d_animation only after the player confirms the change.",
     ],

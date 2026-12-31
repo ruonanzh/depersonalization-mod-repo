@@ -71,6 +71,21 @@ function fixture(t) {
   );
   return { file, root: dir, sceneFile, branch: 1 };
 }
+test("NPC default shadow and entrance shadow use the same mirrored parent", async t => {
+  const { defaultShadow } = await import("../tools/room-npc-model.ts");
+  const c = fixture(t);
+  const shadow = picture("Sprite_Shadow", 1);
+  const idle = tr(2);
+  idle.localScale.x = 0.5;
+  shadow.components[0][defaultShadow] = idle;
+  const parent = tr(3);
+  parent.localScale.x = -2;
+  const record = { Design: root({ name: "npc", components: [parent], children: [shadow] }) };
+  const { layers } = roomLayers(c.root, { ...c, sceneFile: undefined }, undefined, [], { record, refs: new Set() });
+  assert.deepEqual(layers[0].matrix, [-2, 0, 0, 1, 1, 0]);
+  assert.deepEqual(layers[0].defaultShadow, [-1, 0, 0, 1, -1, 0]);
+});
+
 test("extra animation layers follow the selected branch and keep linked templates separate", async t => {
   const { editorScene } = await import("../tools/editor-scene.ts");
   const c = fixture(t);
@@ -446,6 +461,8 @@ test("tailor template projects read-only walking boundaries alongside named room
   assert.equal(result.walkGrids[0].mask, 64);
   assert.ok(result.walkGrids[0].step > 0);
   assert.ok(result.templateFile.endsWith("TailorWorkroom.txt"));
+  const portrait = result.layers.find(l => l.name === "Sprite_Render");
+  assert.equal(portrait.basis?.length, 6, "keep the NPC transform even when the initial sprite is offline");
   assert.ok(
     result.layers.some((l) => l.name === "翻找针线篮" && l.group === "交互点"),
   );

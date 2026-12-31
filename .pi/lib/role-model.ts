@@ -23,6 +23,10 @@ export function modelKey(row: Record<string, unknown>) {
   return name || prefab;
 }
 
+export function pointGroup<T extends { AnimKeys?: string[] }>(role: { PointPosDatas?: T[] } | undefined, key?: string) {
+  return key ? role?.PointPosDatas?.find(g => g?.AnimKeys?.includes(key)) : undefined;
+}
+
 export function rolePortraitField(name: string) {
   return "roleModel." + encodeURIComponent(name) + ".portrait";
 }
@@ -54,11 +58,17 @@ export function defaultPortrait(row?: Record<string, unknown>) {
   return typeof key === "string" ? key : "";
 }
 
-export function visitRoomNpcs(value: unknown, visit: (row: Record<string, unknown>) => void) {
+export function visitRoomRecords(value: unknown, visit: (row: Record<string, unknown>) => void) {
   if (!value || typeof value !== "object") return;
   const row = object(value);
-  if (row && isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
-  for (const child of Object.values(value)) visitRoomNpcs(child, visit);
+  if (row?.__type) visit(row);
+  for (const child of Object.values(value)) visitRoomRecords(child, visit);
+}
+
+export function visitRoomNpcs(value: unknown, visit: (row: Record<string, unknown>) => void) {
+  visitRoomRecords(value, row => {
+    if (isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
+  });
 }
 
 export function roomModel(row: Record<string, unknown>) {

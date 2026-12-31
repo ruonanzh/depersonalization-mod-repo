@@ -470,6 +470,50 @@ test("new modules reuse the checked-in default cover and keep a supplied cover",
   assert.deepEqual(await readFile(join(resources, "Config/InternalConfigure.txt")), registry);
 });
 
+async function makeFirstFrame(cwd) {
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const firstFramePath = modDir + "/.preview/asset-video-" + id + ".png";
+  await write(cwd, firstFramePath, cover);
+  await write(cwd, firstFramePath.replace("-video-", "-generated-"), cover);
+  await write(cwd, firstFramePath.replace(".png", ".json"), JSON.stringify({
+    version: 1, gameFile: "asset-generated-" + id + ".png", chromaKey: "#00FF00", sha256: digest(cover), gameSha256: digest(cover),
+  }));
+  return firstFramePath;
+}
+
+for (const [label, file, record, shared] of [
+  ["partner", "Game/PartnerData/101.txt", { CharacterId: 101, RoleModeName: "Town" }, true],
+  ["investigator", "Game/CharacterCreation/1.txt", { RoleModelName: "Town" }, true],
+  ["investigator reference", "Game/CharacterCreation/1.txt", { RoleModelReference: { Key: "Town" } }, true],
+  ["unrelated investigator", "Game/CharacterCreation/1.txt", { RoleModelName: "Else", RoleModelReference: { Key: "Town" } }, false],
+  ["room partner", "GameModules/Shop/Room/Old.txt", { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 101, IsPartner: true, OverrideModelName: "Town" }, true],
+  ["room hero", "GameModules/Shop/Room/Old.txt", { __type: "MOD_Data_Npc,Assembly-CSharp", RoleConfigId: 101, IsHeroNpc: true, ModelRes: { Key: "Town" } }, true],
+  ["room event", "GameModules/Shop/Room/Old.txt", { __type: "GamePlayEvent.SwitchRoleModelOption,Project.Scripts.Runtime", RoleModelName: "Town" }, true],
+  ["hero event", "GameModules/Shop/Room/Old.txt", { __type: "GamePlayEvent.WorkShopExtra.HeroSwitchRoleModel,Project.Scripts.Runtime", ModuleName: "Town" }, true],
+  ["unrelated room", "GameModules/Shop/Room/Old.txt", { __type: "MOD_Data_Room,Assembly-CSharp", ModuleName: "Town" }, false],
+]) test("NPC idle respects " + label + " model usage", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "dp-idle-shared-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const config = join(cwd, modDir, base, "Config");
+  const original = JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp", value: { ModelName: "Town" } } });
+  const other = JSON.stringify(file.startsWith("GameModules/")
+    ? { Design: { value: { components: [record] } } }
+    : { Data: { value: record } });
+  await write(config, "Game/RoleModel/Town.txt", original);
+  await write(config, file, other);
+  await write(config, "Game/Charator/101.txt", JSON.stringify({
+    Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: 101, RoleModeName: "Town" } },
+  }));
+  const result = await applyIdle(cwd, entries, { modDir, roleId: 101, modelName: "Town", type: "idle", firstFramePath: await makeFirstFrame(cwd) });
+  assert.equal(result.copied, shared);
+  const name = shared ? "NPC_101" : "Town";
+  const data = async path => parseEs3(await readFile(join(config, path), "utf8")).Data.value;
+  assert.equal((await data("Game/Charator/101.txt")).RoleModeName, name);
+  assert.equal((await data("Game/RoleModel/" + name + ".txt")).AnimationList[0].SpriteDatas.length, 1);
+  assert.equal(await readFile(join(config, file), "utf8"), other);
+  if (shared) assert.equal(await readFile(join(config, "Game/RoleModel/Town.txt"), "utf8"), original);
+});
+
 test("approved idle writes one NPC, keeps other animations, validates every frame before commit", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "dp-apply-idle-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -483,13 +527,7 @@ test("approved idle writes one NPC, keeps other animations, validates every fram
   for (const id of [101, 102]) await write(parent, config + "/Charator/" + id + ".txt", JSON.stringify({
     Data: { __type: "MOD.CharacterData,Assembly-CSharp", value: { CharacterId: id, RoleModeName: modelName } },
   }));
-  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  const firstFramePath = modDir + "/.preview/asset-video-" + id + ".png";
-  await write(cwd, firstFramePath, cover);
-  await write(cwd, firstFramePath.replace("-video-", "-generated-"), cover);
-  await write(cwd, firstFramePath.replace(".png", ".json"), JSON.stringify({
-    version: 1, gameFile: "asset-generated-" + id + ".png", chromaKey: "#00FF00", sha256: digest(cover), gameSha256: digest(cover),
-  }));
+  const firstFramePath = await makeFirstFrame(cwd);
   const timing = { durationsMs: [150,150], showCounts: [1.5,1.5], animSpeed: 1, loop: true, model: modelName };
   const width = cover.readUInt32BE(16), height = cover.readUInt32BE(20);
   const recipe = JSON.stringify({ version: 1, mode: "ark", firstFramePath: "first-frame.png", gameFramePath: "game-frame.png", sha256: digest("old source"), gameSha256: digest("old game frame"),

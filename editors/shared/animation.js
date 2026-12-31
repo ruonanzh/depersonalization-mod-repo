@@ -166,7 +166,7 @@
           check("clipShadow", "显示阴影", shadows) +
           check("clipBox", "显示碰撞框", collision) +
           (group !== v ? check("clipDefaults", "调整默认位置", defaults) : "") +
-          `<small>${owner === v ? "默认位置" : "当前这组位置同时用于 " + group.AnimKeys.filter(Boolean).length + " 个动作"}。圆点用于调整头顶、脚底等位置，方块用于改变阴影或碰撞框大小。修改默认位置会影响沿用默认值的动作。</small>`
+          `<small>${owner === v ? "正在调整人物的默认位置" : "正在调整本组的位置"}。圆点用于调整头顶、脚底等位置，方块用于改变阴影或碰撞框大小。只想改当前动作时，先让它单独使用一组定位点。</small>`
         : '<label>参考帧<select id="clipRef" aria-label="参考帧"><option value="">上一帧</option>' +
           frames.map((_, i) => '<option value="' + i + '">第 ' + (i + 1) + ' 帧</option>').join("") +
           '</select></label><small>选一帧作为半透明底图，方便对齐。参考图不会保存到动画中。</small>'
@@ -527,16 +527,15 @@
       const seconds = duration(frames[0]);
       const uniform = n && seconds > 0 && frames.every(f => duration(f) === seconds);
       panel.insertAdjacentHTML("afterend", `<div id="effectOptions" class="clipbar">
-        <label>动画类型<select aria-label="动画类型"><option value="">由 AI 判断</option><option>循环动画</option><option>单次动画</option><option>动态背景</option></select></label>
+        <label>画面类型<select aria-label="画面类型"><option>由 AI 判断</option><option>透明特效</option><option>完整背景</option></select></label>
         <label>宽度<input type="number" min="1" aria-label="图片宽度" placeholder="自动"></label>
         <label>高度<input type="number" min="1" aria-label="图片高度" placeholder="自动"></label>
         <label>帧数<input type="number" min="2" aria-label="帧数" value="${n >= 2 ? n : ""}" placeholder="自动"></label>
         <label>每帧时长<input type="number" min="0" step="any" aria-label="每帧时长" value="${uniform ? seconds : ""}" placeholder="${n ? "原节奏" : "自动"}">秒</label>
-        <small>反复播放选循环动画，只播放一次选单次动画。需要保留整幅画面时选动态背景。宽高按像素填写，留空由 AI 决定。</small>
+        <small>只保留火焰、烟雾等主体时选「透明特效」。保留整幅画面时选「完整背景」。播放方式沿用上方的「循环播放」设置。宽高按像素填写，留空由 AI 决定。</small>
       </div>`);
       const options = panel.nextElementSibling;
       const [kind, width, height, count, hold] = options.querySelectorAll("select, input");
-      if (n && a.IsLoop != null) kind.value = a.IsLoop ? "循环动画" : "单次动画";
       const fillSize = img => {
         if (!img || width.value || height.value) return;
         const size = frameLayout(img, false);
@@ -548,7 +547,8 @@
       else loading[0]?.then(fillSize);
       return input => {
         const details = [
-          kind.value && "动画类型：" + kind.value,
+          "画面类型：" + kind.value,
+          "播放方式：" + (a.IsLoop ? "循环播放" : "只播放一次"),
           width.value && height.value && `图片尺寸：${width.value} × ${height.value}`,
           count.value && "帧数：" + count.value,
           hold.value && `每帧时长：${hold.value} 秒`,
@@ -616,13 +616,14 @@
           $("#filename").textContent;
         const name = (role ? v.ModelName : v.EffectName) || "未命名";
         const target = `当前 Mod 的${file}中「${name}」的${title || "未命名"}（第${action + 1}段）`;
-        const range = scope.value === "all" ? "整段动画" : `第${pos + 1}帧`;
-        const text =
-          (replace
-            ? `请用我提供的素材替换${target}的${range}。素材来源：${input}`
-            : `请为${target}生成${range}。要求：${input}`) +
-          "。请先展示预览，等我确认后再应用，保留其他动作和锚点。";
-        await sendAnimation(send, status, text);
+        if (scope.value === "frame") {
+          const skill = role ? "2d-animation-design" : "extra-animation-art-design";
+          const task = replace ? `替换${target}的` : `为${target}生成`;
+          return sendAnimation(send, status,
+            `使用 ${skill}。请只${task}第${pos + 1}帧，保留其他帧和播放设置。\n\n${replace ? "素材来源" : "我的要求"}：${input}`);
+        }
+        await sendAnimation(send, status,
+          `请用我提供的素材替换${target}的整段动画。素材来源：${input}。请先展示预览，等我确认后再应用，保留其他动作和锚点。`);
       };
     };
     q("#clipBatch").onclick = () => {

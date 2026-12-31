@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
-import { modelKey } from "../.pi/lib/role-model.ts";
+import { modelKey, pointGroup } from "../.pi/lib/role-model.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { addressableLookup } from "./addressables.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
@@ -10,18 +10,26 @@ import { officialFile } from "../.pi/lib/game-config-files.ts";
 import { tableFiles } from "./shipped-configs.ts";
 
 export const prefabSprite = Symbol("prefab sprite");
+export const defaultShadow = Symbol("default pose shadow");
 
 type PrefabEnv = ReturnType<typeof openUnityArchive>["env"];
 type Reader = { fileName: string; pathId: bigint; type: number; read(): Record<string, any> };
 type Prefab = RoomNode & { components: RoomComponent[] };
 type ModelConfig = {
   ModelName?: string;
+  DefaultName?: string;
   AnimationList?: { Key: string; SpriteDatas?: {
     AnimSprite?: Parameters<typeof sceneSprite>[0]; Sprite?: { _ES3Ref?: string };
   }[] }[];
   ShadowSize?: { x: number; y: number };
   ShadowPos?: { x: number; y: number };
+  PointPosDatas?: { AnimKeys: string[]; Shadow_Pos: { x: number; y: number }; Shadow_Size: { x: number; y: number } }[];
 };
+export function npcShadow(config?: ModelConfig, action?: string) {
+  // RoleModel applies idle on creation. An action without a group keeps those points.
+  const points = pointGroup(config, action) ?? pointGroup(config, "idle");
+  return { pos: points?.Shadow_Pos ?? config?.ShadowPos, size: points?.Shadow_Size ?? config?.ShadowSize };
+}
 export function npcFirstFrame(clips: ModelConfig["AnimationList"], key?: string) {
   const first = (name: string) => clips?.find(a => a.Key === name)?.SpriteDatas?.[0];
   return (key && first(key)) || first("idle");
@@ -76,6 +84,7 @@ function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefi
   const first = child(prefab, root.m_Component[0].component);
   if (!first || first.type !== unity.ClassID.Transform) return;
   const frame = npcFirstFrame(config?.AnimationList, action);
+  const shadow = npcShadow(config, action);
   const visited = new Set<string>();
   function walk(asset: Reader): Prefab | undefined {
     const id = asset.fileName + "#" + asset.pathId;
@@ -96,9 +105,17 @@ function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefi
         if (source) reference.bundleSprite = { reader: sprite, env, source };
         else reference.unitySprite = { file: sprite.fileName, pathId: String(sprite.pathId) };
       }
-      if (configuredModel && name === "Sprite_Shadow" && config?.ShadowSize && config.ShadowPos) {
-        components[0].localPosition = { ...tr.m_LocalPosition, ...config.ShadowPos };
-        components[0].localScale = { ...tr.m_LocalScale, ...config.ShadowSize };
+      if (configuredModel && name === "Sprite_Shadow" && shadow.size && shadow.pos) {
+        components[0].localPosition = { ...tr.m_LocalPosition, ...shadow.pos };
+        components[0].localScale = { ...tr.m_LocalScale, ...shadow.size };
+        const next = action && pointGroup(config, config?.DefaultName);
+        if (next && next.Shadow_Pos !== shadow.pos) {
+          components[0][defaultShadow] = {
+            localRotation: tr.m_LocalRotation,
+            localPosition: { ...tr.m_LocalPosition, ...next.Shadow_Pos },
+            localScale: { ...tr.m_LocalScale, ...next.Shadow_Size },
+          };
+        }
       }
       components.push({ __type: "UnityEngine.SpriteRenderer", [prefabSprite]: reference,
         enabled: r.m_Enabled, sortingLayerName: "Chara", sortingOrder: r.m_SortingOrder, color: r.m_Color,

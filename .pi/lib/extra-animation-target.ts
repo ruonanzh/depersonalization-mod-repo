@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { es3Document } from "./es3-document.ts";
 import { pathEntry } from "./idle-animation-job.ts";
+import { animationFrameTiming } from "./movement-defaults.ts";
 import { configDir, es3ConfigRelativePath, PROJECT_NAME } from "./native-project.ts";
 
 export function validIdle(value: unknown): asserts value {
@@ -34,15 +35,7 @@ export async function readExtraAnimationTiming(modRoot: string, options: TimingO
   const { clip, animSpeed, actionKey } = await readExtraAnimationTarget(modRoot, options);
   const frames = clip.ExtraAnims ?? [];
   const count = options.frameCount ?? (frames.length >= 2 ? frames.length : 12);
-  const speed = Math.abs(animSpeed);
-  const durationsMs = Array.from({ length: count }, (_, i) => {
-    if (options.frameDuration !== undefined) return options.frameDuration * 1000;
-    const hold = count === frames.length && frames[i]?.ShowCount;
-    return hold > 0 ? hold * 100 / speed : 100;
-  });
-  // The renderer works in playback order. Negative speed reads the stored list backwards.
-  if (animSpeed < 0) durationsMs.reverse();
-  const showCounts = durationsMs.map(ms => ms * speed / 100);
+  const timing = animationFrameTiming(frames, count, animSpeed, options.frameDuration);
   const loop = options.type === "background" ? clip.IsLoop !== false : options.type === "loop";
-  return { durationsMs, showCounts, loop, animSpeed, actionKey };
+  return { ...timing, loop, animSpeed, actionKey };
 }

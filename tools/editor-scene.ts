@@ -260,8 +260,12 @@ export async function editorScene({
       ...(animation && {
         animation: { ConfigName: animation.ConfigName, PlayAnimName: animation.PlayAnimName,
           UseSpriteSortConfig: !!animation.UseSpriteSortConfig },
+      }),
+      ...((animation || name === "Sprite_Render") && {
         basis: l.matrix, flipX: l.flipX, flipY: l.flipY, inactive: l.inactive,
       }),
+      // Keep the second shadow placement in sync with the same drag and flip updates as animation layers.
+      ...(l.defaultShadow && { basis: placement({ ...l, matrix: l.defaultShadow }, sprite)?.matrix }),
       lineage: lineage(object),
       maskSource: l.maskSource,
       clip: l.clip,

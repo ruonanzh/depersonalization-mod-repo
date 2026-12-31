@@ -14,7 +14,7 @@ const { idleFrameMetadata, readIdleAnimationTiming, readIdleAnimationInput } =
 const { writeRgbaPng } = await import("../.pi/lib/mod-asset-image.ts");
 hooks.deregister();
 
-test("new and replacement idles use uniform seconds per frame and preserve model speed and loop mode", async (t) => {
+test("new animations use defaults and replacements inherit frame timing, speed and loop mode", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "idle-timing-"));
   t.after(() => rm(root, { force: true, recursive: true }));
   const config = join(root, "Game", "RoleModel");
@@ -56,10 +56,10 @@ test("new and replacement idles use uniform seconds per frame and preserve model
     assert.deepEqual(fresh.durationsMs, expected);
     await save(type, { Key: type, IsLoop: false, SpriteDatas: [{ ShowCount: 3 }, { ShowCount: 3 }] }, 2);
     const match = await readIdleAnimationTiming(root, root, { type, replacementModel: type });
-    assert.deepEqual(match.durationsMs, expected);
+    assert.deepEqual(match.durationsMs, [150, 150]);
     await save(type + "-long", { Key: type, SpriteDatas: Array(48).fill({ ShowCount: 2 }) });
     const longer = await readIdleAnimationTiming(root, root, { type, replacementModel: type + "-long" });
-    assert.deepEqual(longer.durationsMs, expected);
+    assert.deepEqual(longer.durationsMs, Array(48).fill(200));
     assert.equal(match.loop, false);
     const other = await readIdleAnimationTiming(root, root, { type, replacementModel: "walk", frameCount: 4, frameDuration: 0.08 });
     assert.deepEqual(other.durationsMs, Array(4).fill(80));
@@ -70,6 +70,18 @@ test("new and replacement idles use uniform seconds per frame and preserve model
   assert.equal(added.showCounts[0], 2);
   assert.deepEqual(defaultTiming.durationsMs, Array(18).fill(100));
   await save("nonuniform", { SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 3 }] }, 2);
+  const idle = { replacementModel: "nonuniform" };
+  const inherited = await readIdleAnimationTiming(root, root, idle);
+  assert.deepEqual(inherited.durationsMs, [50, 150]);
+  assert.deepEqual(inherited.showCounts, [1, 3]);
+  assert.deepEqual((await readIdleAnimationTiming(root, root, { ...idle, frameCount: 2 })).durationsMs, [50, 150]);
+  assert.deepEqual((await readIdleAnimationTiming(root, root, { ...idle, frameCount: 3 })).durationsMs, [100, 100, 100]);
+  assert.deepEqual((await readIdleAnimationTiming(root, root, { ...idle, frameDuration: 0.08 })).durationsMs, [80, 80]);
+  await save("keeper", { Key: "查看怀表", SpriteDatas: [{ ShowCount: 1 }, { ShowCount: 2.5 }, { ShowCount: 3 }] }, 2);
+  const watch = { type: "once", replacementModel: "keeper", actionKey: "查看怀表" };
+  assert.deepEqual((await readIdleAnimationTiming(root, root, watch)).durationsMs, [50, 125, 150]);
+  const first = await readIdleAnimationTiming(root, root, { type: "once", actionKey: "查看怀表" });
+  assert.deepEqual(first.durationsMs, defaultTiming.durationsMs);
   const replacement = await readIdleAnimationTiming(root, root, {
     replacementModel: "nonuniform", frameCount: 8, frameDuration: 0.2,
   });

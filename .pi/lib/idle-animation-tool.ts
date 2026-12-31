@@ -414,7 +414,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       let recipe: Recipe;
       let raw: Buffer | undefined;
       if (params.action === "generate") {
-        const prompt = "extra" in input ? extraAnimationPrompt(params.prompt!, input.type, input.chromaKey) :
+        const prompt = "extra" in input ? extraAnimationPrompt(params.prompt!, input.type, input.chromaKey, input.timing.loop) :
           videoPrompt(params.prompt!, input.chromaKey, input.type ?? "idle");
         recipe = { ...input, mode: "ark", prompt };
       } else {

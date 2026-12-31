@@ -48,6 +48,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
       (a?.SpriteDatas || []).map((frame) => {
         const ref = frame.AnimSprite;
         const item = document.createElement("div");
+        if (a === after) item.className = "default-pose";
         item.hidden = true;
         if (ref?.Key)
           item.innerHTML = sheetArt.slot(
@@ -178,7 +179,7 @@ function npcActions(container, npc, edit, redraw) {
       append("small", "不指定出场姿势。人物通常会进入待机。剧情和创建时的效果也可能改变姿势。");
       return;
     }
-    append("small", "仅在本房间生效。画布显示动作的第一帧。");
+    append("small", "仅在本房间生效。停止预览后，画布显示人物的出场姿势。");
     if (clip?.SpriteDatas?.length && !clip.IsUseOldMode)
       stopPreview = previewNpcAction(body, role, init, clip, redraw);
     const speed = document.createElement("input");

@@ -10,7 +10,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 } });
 const { applyIdle } = await import("../.pi/lib/manage-mod-assets.ts");
 const { animationJobName } = await import("../.pi/lib/idle-animation-job.ts");
-const { idleFrameMetadata } = await import("../.pi/lib/idle-animation-input.ts");
+const { idleFrameMetadata, readIdleAnimationTiming } = await import("../.pi/lib/idle-animation-input.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
 hooks.deregister();
 
@@ -70,6 +70,19 @@ test("apply a Chinese action to an unbound RoleModel without changing idle, move
   const expected = structuredClone(original);
   Object.assign(expected.AnimationList[1], { SpriteDatas: clip.SpriteDatas, IsLoop: false, IsUseOldMode: false });
   assert.deepEqual(saved, expected);
+});
+
+test("negative role speed preserves preview frame order and holds when played from the end", async t => {
+  const { apply, read, cwd, target } = await fixture(t, "once", { actionKey });
+  const data = JSON.parse(await readFile(target, "utf8"));
+  data.Data.value.AnimSpeed = -2;
+  await write(target, JSON.stringify(data));
+  await apply();
+  const frames = (await read()).AnimationList[1].SpriteDatas;
+  assert.deepEqual(frames.map(f => f.AnimSprite.Key.slice(-3)), ["002", "001"]);
+  assert.deepEqual(frames.map(f => f.ShowCount), [5, 3]);
+  const timing = await readIdleAnimationTiming(join(cwd, modDir), undefined, { type: "once", replacementModel: modelName, actionKey });
+  assert.deepEqual(timing.durationsMs, [150, 250]);
 });
 
 test("apply a standard action to the selected shared file without cloning it or rebinding NPCs", async t => {

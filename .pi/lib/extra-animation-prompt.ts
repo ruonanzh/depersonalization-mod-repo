@@ -11,15 +11,15 @@ const once = "在整段视频中完整展示一次动画过程。以慢动作表
 const magenta = "整个背景使用均匀、明亮、高饱和度的纯品红色（Magenta，RGB 255, 0, 255，#FF00FF），作为抠像专用背景。背景颜色从第一帧到最后一帧保持完全一致。背景不受主体光照影响，无纹理、无渐变、无阴影、无反光、无地平线。品红色仅用于背景。";
 const green = "整个背景使用均匀、明亮、高饱和度的纯绿色（Green，RGB 0, 255, 0，#00FF00），作为抠像专用背景。背景颜色从第一帧到最后一帧保持完全一致。背景不受主体光照影响，无纹理、无渐变、无阴影、无反光、无地平线。纯绿色仅用于背景。";
 
-const background = `制作一段二维复古像素冒险游戏的完整动态背景。使用精致的像素画风格、清楚的方形像素颗粒、大块光影关系和层次分明的前中远景。保持像素颗粒大小、绘画风格和画面比例一致。
+const background = (repeat: boolean) => `制作一段二维复古像素冒险游戏的完整动态背景。使用精致的像素画风格、清楚的方形像素颗粒、大块光影关系和层次分明的前中远景。保持像素颗粒大小、绘画风格和画面比例一致。
 
 根据指定的运动方式表现自然流畅的场景变化。涉及持续移动时，保持运动方向和速度稳定，利用前景、中景和远景之间的速度差表现空间层次。
 
-整段动画保持统一的光照、色调和空间关系。首尾画面的构图、运动方向和速度自然衔接，形成连续循环。避免突然的镜头转动、变焦、抖动或画面切换。
+整段动画保持统一的光照、色调和空间关系。${repeat ? "首尾画面的构图、运动方向和速度自然衔接，形成连续循环。" : "从头到尾只播放一次，无需回到起始画面。"}避免突然的镜头转动、变焦、抖动或画面切换。
 
 画面铺满整个画布，不留边框、黑边或透明区域。不要添加无关的人物、文字、水印或游戏界面。`;
 
-export function extraAnimationPrompt(prompt: string, type: "loop" | "once" | "background", chromaKey?: string) {
-  return type === "background" ? [prompt, background].join("\n\n") :
+export function extraAnimationPrompt(prompt: string, type: "loop" | "once" | "background", chromaKey?: string, repeat = true) {
+  return type === "background" ? [prompt, background(repeat)].join("\n\n") :
     [prompt, effect, type === "loop" ? loop : once, chromaKey === "#00FF00" ? green : magenta].join("\n\n");
 }

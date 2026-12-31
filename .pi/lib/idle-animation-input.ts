@@ -8,7 +8,7 @@ import { configDir, PROJECT_NAME } from "./native-project.ts";
 import { roleModelData } from "./role-model.ts";
 import { object } from "./room-design.ts";
 import { type AnimationType, IdleAnimationError } from "./idle-animation-job.ts";
-import { animationDefaults, isSinglePose, isSpineModel } from "./movement-defaults.ts";
+import { animationDefaults, animationFrameTiming, isSinglePose, isSpineModel } from "./movement-defaults.ts";
 
 const videoName = /^asset-video-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.png$/i;
 const keyColors = new Set(["#FF00FF", "#00FF00", "#00FFFF", "#0000FF", "#FFFF00", "#FF0000"]);
@@ -138,24 +138,19 @@ export async function readIdleAnimationTiming(
     await currentIdle(modRoot, streamingAssets, options.replacementModel, options.actionKey ?? type);
   const animSpeed = current?.animSpeed ?? 1;
   const anim = current?.anim;
+  if (current && options.actionKey !== undefined && anim?.Key !== options.actionKey)
+    throw new IdleAnimationError("IDLE_ACTION_MISSING");
   const defaults = animationDefaults(type);
-  const frameCount = options.frameCount ?? defaults.frameCount;
   const single = isSinglePose(type);
-  const sprites = anim?.SpriteDatas;
-  const prior = single && Array.isArray(sprites) && sprites.length === 1 ? object(sprites[0]) : undefined;
-  const count = prior?.ShowCount;
-  const originalDuration = typeof count === "number" && count > 0 ? count / (10 * Math.abs(animSpeed)) : undefined;
-  const frameDuration = options.frameDuration ?? originalDuration ?? defaults.frameDuration;
-  const ms = frameDuration * 1000;
-  if (!Number.isInteger(frameCount) || (single ? frameCount !== 1 : frameCount < 2 || frameCount > 256) ||
-      !Number.isFinite(frameDuration) || ms < 1 || ms > 65535)
+  const frames = !anim?.IsUseOldMode && Array.isArray(anim?.SpriteDatas) ? anim.SpriteDatas : [];
+  const frameCount = options.frameCount ?? (!single && frames.length >= 2 ? frames.length : defaults.frameCount);
+  const validCount = Number.isInteger(frameCount) && (single ? frameCount === 1 : frameCount >= 2 && frameCount <= 256);
+  const timing = validCount && animationFrameTiming(frames, frameCount, animSpeed, options.frameDuration, defaults.frameDuration);
+  if (!timing || timing.durationsMs.some(ms => !Number.isFinite(ms) || ms < 1 || ms > 65535))
     throw new Error("IDLE_TIMING_INVALID: Supply one frame for a pose or 2 to 256 frames for a video, and 0.001 to 65.535 seconds per frame.");
-  const durationsMs = Array<number>(frameCount).fill(ms);
-  // PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
-  const showCounts = Array<number>(frameCount).fill(ms * Math.abs(animSpeed) / 100);
-  const loop = single ? (prior && typeof anim?.IsLoop === "boolean" ? anim.IsLoop : type === "death" || type === "pose")
+  const loop = single ? (frames.length === 1 && typeof anim?.IsLoop === "boolean" ? anim.IsLoop : type === "death" || type === "pose")
     : type === "once" ? false : type === "loop" || anim?.IsLoop !== false;
-  return { durationsMs, showCounts, loop, animSpeed,
+  return { ...timing, loop, animSpeed,
     ...(options.actionKey ? { actionKey: options.actionKey } : {}),
     ...(options.replacementModel ? { model: options.replacementModel } : {}) };
 }

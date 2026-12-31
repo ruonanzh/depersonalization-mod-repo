@@ -324,7 +324,7 @@ const clipRules = {
     };
   },
   group(v, key) {
-    return v.PointPosDatas?.find((g) => g?.AnimKeys?.includes(key)) ?? v;
+    return roleActions.pointGroup(v, key) ?? v;
   },
 };
 function frameThumbnail(f, role, book) {
@@ -661,6 +661,7 @@ function previewNpcAction(body, role, init, clip, redraw) {
       (a?.SpriteDatas || []).map((frame) => {
         const ref = frame.AnimSprite;
         const item = document.createElement("div");
+        if (a === after) item.className = "default-pose";
         item.hidden = true;
         if (ref?.Key)
           item.innerHTML = sheetArt.slot(
@@ -791,7 +792,7 @@ function npcActions(container, npc, edit, redraw) {
       append("small", "不指定出场姿势。人物通常会进入待机。剧情和创建时的效果也可能改变姿势。");
       return;
     }
-    append("small", "仅在本房间生效。画布显示动作的第一帧。");
+    append("small", "仅在本房间生效。停止预览后，画布显示人物的出场姿势。");
     if (clip?.SpriteDatas?.length && !clip.IsUseOldMode)
       stopPreview = previewNpcAction(body, role, init, clip, redraw);
     const speed = document.createElement("input");
@@ -869,6 +870,14 @@ window.addEventListener("focus", () => {
   document.querySelector("[data-npc-refresh]")?.click();
 });
 
+// Game sprites carry their own pivot. Local role frames stand on the baseline.
+function sceneFramePosition(l, img, matrix = l.basis) {
+  const width = img.naturalWidth, height = img.naturalHeight;
+  const geometry = {width, height, ppu:l.animation ? 100 : 64, rectWidth:width, rectHeight:height,
+    pivotX:0.5, pivotY:l.animation ? 0.5 : 0, offsetX:0, offsetY:0, ...img.geometry};
+  return placement({matrix, flipX:l.flipX, flipY:l.flipY}, {geometry, preview:{}});
+}
+
 // A scene owns the placement and clip selection. Frames belong to ExtraAnim.
 function sceneAnimations(el, redraw, paint) {
   let book, cancel;
@@ -892,9 +901,6 @@ function sceneAnimations(el, redraw, paint) {
   }
   function display(l, img) {
     if (!img) return;
-    const width = img.naturalWidth, height = img.naturalHeight;
-    const geometry = {width, height, ppu:100, rectWidth:width, rectHeight:height,
-      pivotX:0.5, pivotY:0.5, offsetX:0, offsetY:0, ...img.geometry};
     const matrix = [...l.basis];
     if (!l.animation.UseSpriteSortConfig) {
       const {AnimSize, SortName, SortOrder} = l.sequence.row;
@@ -905,7 +911,7 @@ function sceneAnimations(el, redraw, paint) {
       l.depth.group = SortName ?? "Default";
       l.depth.order = SortOrder ?? 0;
     }
-    const pos = placement({matrix, flipX:l.flipX, flipY:l.flipY}, {geometry, preview:{}});
+    const pos = sceneFramePosition(l, img, matrix);
     if (!pos) return;
     Object.assign(l, pos);
     paint(l, img);
@@ -3817,10 +3823,7 @@ function mountScene(el, room, view) {
       ctx.globalAlpha = l.alpha;
       ctx.imageSmoothingEnabled =
         scale * Math.hypot(...l.matrix.slice(0, 2)) < 2;
-      const frame = l === selected?.portrait && inspector.querySelector(".npc-playback > div:not([hidden]) img");
-      if (frame && !frame.geometry)
-        ctx.drawImage(frame, (l.width - frame.naturalWidth) / 2, l.height - frame.naturalHeight);
-      else ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
+      ctx.drawImage(l.bitmap, 0, 0, l.width, l.height);
       ctx.restore();
   }
   function draw() {
@@ -3830,6 +3833,18 @@ function mountScene(el, room, view) {
     ctx.setTransform(r, 0, 0, r, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const shown = layers.filter(visible);
+    // Replace the portrait for this draw only. Stopping playback restores the original layer.
+    const portrait = selected?.portrait;
+    const img = portrait?.basis && inspector.querySelector(".npc-playback > div:not([hidden]) img");
+    const index = img ? shown.indexOf(portrait) : -1;
+    if (index >= 0) {
+      const pose = shown[index] = { ...portrait, ...sceneFramePosition(portrait, img) };
+      paint(pose, img);
+      if (img.closest(".default-pose")) {
+        const i = shown.findIndex(l => l.actor === selected && l.name === "Sprite_Shadow" && l.basis);
+        if (i >= 0) shown[i] = { ...shown[i], matrix: shown[i].basis };
+      }
+    }
     const sprites = sortedSprites(shown);
     const lights = layers.filter(l=>l.light).map(l=>({...l.light,x:l.x,y:l.y}));
     let lampStatus = "";
@@ -3904,14 +3919,14 @@ function mountScene(el, room, view) {
       }
     for (const l of shown) {
       if (l.actor || (probe && l !== selected)) continue;
-      if (l.portrait?.bitmap && !unit(l)?.IsHideCreate && selected !== l)
-        continue;
-      if (l.portrait?.bitmap && !unit(l)?.IsHideCreate) {
+      const actor = l === selected && index >= 0 ? shown[index] : l.portrait;
+      if (actor?.bitmap && !unit(l)?.IsHideCreate) {
+        if (selected !== l) continue;
         ctx.strokeStyle = "#ffd46a";
         ctx.lineWidth = 2;
         ctx.beginPath();
         for (let i of [0, 1, 3, 2]) {
-          const [x, y] = l.portrait.corners[i];
+          const [x, y] = actor.corners[i];
           ctx.lineTo(tx + x * scale, ty - y * scale);
         }
         ctx.closePath();
@@ -4579,7 +4594,7 @@ function mountScene(el, room, view) {
             : (l.object?.ancestors.includes(drag.object.transform) || l.actor?.object === drag.object) &&
               !l.station?.IsWorld,
         )
-        .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points]);
+        .map((l) => [l, l.x, l.y, l.matrix, l.corners, l.points, l.basis]);
     }
   };
   canvas.onpointermove = (e) => {
@@ -4598,10 +4613,11 @@ function mountScene(el, room, view) {
     if (drag.object) {
       const dx = (e.clientX - drag.x) / scale,
         dy = (drag.y - e.clientY) / scale;
-      for (const [l, x, y, m, c, p] of drag.layers) {
+      for (const [l, x, y, m, c, p, b] of drag.layers) {
         l.x = x + dx;
         l.y = y + dy;
         if (m) l.matrix = [...m.slice(0, 4), m[4] + dx, m[5] + dy];
+        if (b) l.basis = [...b.slice(0, 4), b[4] + dx, b[5] + dy];
         if (c) l.corners = c.map(([a, b]) => [a + dx, b + dy]);
         if (p) l.points = p.map(([a, b]) => [a + dx, b + dy]);
       }
@@ -4620,8 +4636,8 @@ function mountScene(el, room, view) {
     redraw();
   };
   function restoreDrag(last) {
-    for (const [l, x, y, m, c, p] of last.layers)
-      Object.assign(l, { x, y, matrix: m, corners: c, points: p });
+    for (const [l, x, y, m, c, p, b] of last.layers)
+      Object.assign(l, { x, y, matrix: m, corners: c, points: p, basis: b });
     redraw();
   }
   canvas.onpointerup = (e) => {

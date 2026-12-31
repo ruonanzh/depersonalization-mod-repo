@@ -1,3 +1,11 @@
+// Game sprites carry their own pivot. Local role frames stand on the baseline.
+function sceneFramePosition(l, img, matrix = l.basis) {
+  const width = img.naturalWidth, height = img.naturalHeight;
+  const geometry = {width, height, ppu:l.animation ? 100 : 64, rectWidth:width, rectHeight:height,
+    pivotX:0.5, pivotY:l.animation ? 0.5 : 0, offsetX:0, offsetY:0, ...img.geometry};
+  return placement({matrix, flipX:l.flipX, flipY:l.flipY}, {geometry, preview:{}});
+}
+
 // A scene owns the placement and clip selection. Frames belong to ExtraAnim.
 function sceneAnimations(el, redraw, paint) {
   let book, cancel;
@@ -21,9 +29,6 @@ function sceneAnimations(el, redraw, paint) {
   }
   function display(l, img) {
     if (!img) return;
-    const width = img.naturalWidth, height = img.naturalHeight;
-    const geometry = {width, height, ppu:100, rectWidth:width, rectHeight:height,
-      pivotX:0.5, pivotY:0.5, offsetX:0, offsetY:0, ...img.geometry};
     const matrix = [...l.basis];
     if (!l.animation.UseSpriteSortConfig) {
       const {AnimSize, SortName, SortOrder} = l.sequence.row;
@@ -34,7 +39,7 @@ function sceneAnimations(el, redraw, paint) {
       l.depth.group = SortName ?? "Default";
       l.depth.order = SortOrder ?? 0;
     }
-    const pos = placement({matrix, flipX:l.flipX, flipY:l.flipY}, {geometry, preview:{}});
+    const pos = sceneFramePosition(l, img, matrix);
     if (!pos) return;
     Object.assign(l, pos);
     paint(l, img);

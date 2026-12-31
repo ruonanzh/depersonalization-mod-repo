@@ -37,3 +37,19 @@ export function animationDefaults(type: AnimationType) {
   if (isSinglePose(type)) return { frameCount: 1, frameDuration: type === "pose" ? 0.1 : combatSeconds[type] };
   return { frameCount: type === "run" ? 36 : 18, frameDuration: 0.1 };
 }
+
+// PlaySpriteAnimation advances one ShowCount per 100 ms at unit speed.
+export function animationFrameTiming(
+  frames: readonly { ShowCount?: number }[], count: number, animSpeed: number,
+  frameDuration?: number, fallback = 0.1,
+) {
+  const speed = Math.abs(animSpeed);
+  const durationsMs = Array.from({ length: count }, (_, i) => {
+    if (frameDuration !== undefined) return frameDuration * 1000;
+    const hold = count === frames.length ? frames[i]?.ShowCount : undefined;
+    return typeof hold === "number" && hold > 0 ? hold * 100 / speed : fallback * 1000;
+  });
+  // The renderer works in playback order. Negative speed reads the stored list backwards.
+  if (animSpeed < 0) durationsMs.reverse();
+  return { durationsMs, showCounts: durationsMs.map(ms => ms * speed / 100) };
+}

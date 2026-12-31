@@ -6143,6 +6143,8 @@ function projectDefinition(id, rules = profileBook(id)) {
   };
 }
 
+
+
 // Shared by the appearance editor and exploration room inspector.
 const roleActions = {
   names: {
@@ -6189,19 +6191,17 @@ const roleActions = {
   name(key) {
     return Object.hasOwn(this.names, key) ? this.names[key] : key;
   },
+  pointGroup,
   add(role, key, clip) {
     (role.AnimationList ??= []).push({ ...clip, Key: key });
-    const groups = role.PointPosDatas || [];
-    if (!groups.some((g) => g.AnimKeys?.includes(key)))
-      groups.find((g) => g.AnimKeys?.includes("idle"))?.AnimKeys.push(key);
+    if (!this.pointGroup(role, key)) this.pointGroup(role, "idle")?.AnimKeys.push(key);
   },
   assign(role, key, target) {
     const groups = (role.PointPosDatas ??= []);
-    const old = groups.find((g) => g.AnimKeys?.includes(key));
     let group = groups[target];
     if (target === "separate") {
       group = structuredClone(
-        old || {
+        this.pointGroup(role, key) || {
           HeadPos: role.HeadPos,
           CenterPos: role.CenterPos,
           BasePos: role.BasePos,
@@ -6215,12 +6215,14 @@ const roleActions = {
       group.AnimKeys = [];
       groups.push(group);
     }
-    if (old === group) return;
-    if (old) {
-      old.AnimKeys = old.AnimKeys.filter((k) => k !== key);
-      if (!old.AnimKeys.length) groups.splice(groups.indexOf(old), 1);
+    // Shipped models can list a key in several groups. Only the first one takes effect.
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const other = groups[i];
+      if (other === group || !other?.AnimKeys?.includes(key)) continue;
+      other.AnimKeys = other.AnimKeys.filter((k) => k !== key);
+      if (!other.AnimKeys.length) groups.splice(i, 1);
     }
-    if (group) (group.AnimKeys ??= []).push(key);
+    if (group && !group.AnimKeys?.includes(key)) (group.AnimKeys ??= []).push(key);
   },
   select(npc, key) {
     if (!key) {
@@ -6269,6 +6271,10 @@ function modelKey(row                         ) {
   return name || prefab;
 }
 
+function pointGroup                                   (role                                     , key         ) {
+  return key ? role?.PointPosDatas?.find(g => g?.AnimKeys?.includes(key)) : undefined;
+}
+
 function rolePortraitField(name        ) {
   return "roleModel." + encodeURIComponent(name) + ".portrait";
 }
@@ -6300,11 +6306,17 @@ function defaultPortrait(row                          ) {
   return typeof key === "string" ? key : "";
 }
 
-function visitRoomNpcs(value         , visit                                        ) {
+function visitRoomRecords(value         , visit                                        ) {
   if (!value || typeof value !== "object") return;
   const row = object(value);
-  if (row && isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
-  for (const child of Object.values(value)) visitRoomNpcs(child, visit);
+  if (row?.__type) visit(row);
+  for (const child of Object.values(value)) visitRoomRecords(child, visit);
+}
+
+function visitRoomNpcs(value         , visit                                        ) {
+  visitRoomRecords(value, row => {
+    if (isRoleType(row.__type, "MOD_Data_Npc") && !row.IsPartner && !row.IsHeroNpc) visit(row);
+  });
 }
 
 function roomModel(row                         ) {

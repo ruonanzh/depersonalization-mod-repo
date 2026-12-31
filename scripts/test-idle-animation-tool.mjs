@@ -82,13 +82,28 @@ async function fixture(t) {
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
 
+test("missing explicit RoleModel actions stop before video or pose payment", async t => {
+  const f = await fixture(t);
+  const target = join(f.mod, "Project_Depersonal/Assets/Resources/Config/Game/RoleModel/keeper.txt");
+  await mkdir(join(target, ".."), { recursive: true });
+  await writeFile(target, JSON.stringify({ Data: { __type: "RoleModelData,Assembly-CSharp",
+    value: { ModelName: "keeper", AnimSpeed: 2, AnimationList: [{ Key: "idle", SpriteDatas: [] }] } } }));
+  for (const type of ["once", "pose"]) {
+    const result = await f.call({ ...f.generate, type, replacementModel: "keeper", actionKey: "查看怀表" },
+      { readTiming: undefined, confirm() { f.events.push("confirm"); return "cancelled"; } });
+    assert.deepEqual(f.events, []);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "IDLE_ACTION_MISSING");
+  }
+});
+
 const extraFile = "Game/ExtraAnim/蓝火.txt";
-async function extraFixture(t) {
+async function extraFixture(t, loop = true) {
   const f = await fixture(t);
   const target = join(f.mod, "Project_Depersonal/Assets/Resources/Config", extraFile);
   await mkdir(join(target, ".."), { recursive: true });
   await writeFile(target, JSON.stringify({ Data: { value: { EffectName: "蓝火", AnimSpeed: 2,
-    AnimationList: [{ AnimName: "火星", ExtraAnims: [] }, { AnimName: "燃烧", IsLoop: true,
+    AnimationList: [{ AnimName: "火星", ExtraAnims: [] }, { AnimName: "燃烧", IsLoop: loop,
       ExtraAnims: [{ ShowCount: 2 }, { ShowCount: 3 }] }] } } }));
   const renderFixture = (options, raw, delays) => f.renderFixture({ ...options, gamePreview: f.game }, raw, delays);
   return { ...f, renderFixture, target, extra: { modDir, file: extraFile, segment: 2, size: "64x64", type: "loop" } };
@@ -139,8 +154,10 @@ test("ExtraAnim sends text only, keeps the selected segment's timing, and resume
 });
 
 test("ExtraAnim backgrounds keep the full frame, once supports green screens and neither uses an approved character", async t => {
-  const f = await extraFixture(t);
-  for (const [type, size, ratio, key] of [["background","427x240","16:9"], ["once","140x188","3:4","#00FF00"]]) {
+  for (const [type, size, ratio, repeat, key] of [
+    ["background","427x240","16:9",true], ["background","427x240","16:9",false], ["once","140x188","3:4",false,"#00FF00"],
+  ]) {
+    const f = await extraFixture(t, type === "once" || repeat);
     const input = { ...f.extra, type, size, chromaKey: key, frameCount: 3, frameDuration: .06 };
     let body;
     const r = await f.call({ ...input, action: "generate", prompt: "特效" }, { async fetch(_, options) {
@@ -151,12 +168,16 @@ test("ExtraAnim backgrounds keep the full frame, once supports green screens and
     assert.equal(body.ratio, ratio);
     assert.equal(body.content.length, 1);
     if (key) assert.match(body.content[0].text, /只发生一次[\s\S]*#00FF00/);
-    else assert.doesNotMatch(body.content[0].text, /#FF00FF|#00FF00|抠像/);
+    else {
+      assert.doesNotMatch(body.content[0].text, /#FF00FF|#00FF00|抠像/);
+      assert.equal(body.content[0].text.includes("形成连续循环"), repeat);
+      assert.equal(body.content[0].text.includes("只播放一次"), !repeat);
+    }
     const local = await f.call({ ...input, action: "process", videoPath: f.local.videoPath }, {
       getConfig: () => assert.fail("local processing does not need Ark"),
       async renderExtraFrames(options) {
         assert.equal(options.chromaKey, key);
-        assert.equal(options.loop, type !== "once");
+        assert.equal(options.loop, repeat);
         assert.equal(options.gameWidth + "x" + options.gameHeight, size);
         return { ...await f.renderFixture(options, mp4, [60,60,60]),
           width: options.gameWidth, height: options.gameHeight };
@@ -166,7 +187,7 @@ test("ExtraAnim backgrounds keep the full frame, once supports green screens and
     const resumed = await f.call({ modDir, type, action: "check", job: local.job });
     assert.equal(resumed.manifestPath, local.manifestPath);
     assert.equal(resumed.apngPath, local.job + "/result/preview.png");
-    assert.equal(resumed.timing.loop, type !== "once");
+    assert.equal(resumed.timing.loop, repeat);
   }
 });
 
@@ -259,7 +280,8 @@ test("a Spine target never submits a sprite job even with an approved starting f
 test("generation methods are never used as custom action names", async t => {
   const f = await fixture(t);
   for (const type of ["once", "loop", "pose"]) {
-    await assert.rejects(f.call({ ...f.generate, type }, { confirm: async () => "cancelled" }), /INVALID_IDLE_REQUEST/);
+    for (const actionKey of [undefined, "", " "])
+      await assert.rejects(f.call({ ...f.generate, type, actionKey }, { confirm: async () => "cancelled" }), /INVALID_IDLE_REQUEST/);
   }
   assert.deepEqual(f.events, []);
 });

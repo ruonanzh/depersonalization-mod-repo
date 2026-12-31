@@ -401,15 +401,17 @@ try {
           .selectOption(replace ? "replace" : "generate");
         assert.equal(await notice.isVisible(), !replace);
         const effect = !frame && !role && !replace;
-        const kind = panel.getByLabel("动画类型");
+        const kind = panel.getByLabel("画面类型");
         assert.equal(await kind.isVisible(), effect);
         if (effect) {
-          assert.equal(await kind.inputValue(), "循环动画");
+          assert.equal(await kind.inputValue(), "由 AI 判断");
           assert.equal(await panel.getByLabel("图片宽度").inputValue(), String(buffer.readUInt32BE(16)));
           assert.equal(await panel.getByLabel("图片高度").inputValue(), String(buffer.readUInt32BE(20)));
           assert.equal(await panel.getByLabel("帧数").inputValue(), "2");
           assert.equal(await panel.getByLabel("每帧时长").inputValue(), "0.12");
-          await kind.selectOption("动态背景");
+          await kind.selectOption("透明特效");
+          await kind.selectOption("完整背景");
+          assert.equal(await clip.locator("#clipLoop").isChecked(), true);
           await panel.getByLabel("图片宽度").fill("320");
           await panel.getByLabel("图片高度").fill("180");
           await panel.getByLabel("帧数").fill("24");
@@ -436,7 +438,7 @@ try {
         if (effect) {
           assert.match(text, /extra-animation-art-design/);
           assert.match(text, /「循环」（第1段）/);
-          assert.match(text, /动画类型：动态背景\n图片尺寸：320 × 180\n帧数：24\n每帧时长：0\.08 秒\n\n我的要求：蓝光$/);
+          assert.match(text, /画面类型：完整背景\n播放方式：循环播放\n图片尺寸：320 × 180\n帧数：24\n每帧时长：0\.08 秒\n\n我的要求：蓝光$/);
           continue;
         }
         if (!frame && role && !replace) {
@@ -448,7 +450,10 @@ try {
         assert.ok(
           text.includes(replace ? (frame ? "D:/帧.png" : "D:/序列/") : "蓝光"),
         );
-        assert.match(text, /预览.*确认.*锚点/);
+        if (frame) {
+          assert.ok(text.startsWith(role ? "使用 2d-animation-design。" : "使用 extra-animation-art-design。"));
+          assert.match(text, /请只.*第2帧，保留其他帧和播放设置/);
+        } else assert.match(text, /预览.*确认.*锚点/);
       }
     }
     assert.equal(load(file), original);
@@ -465,6 +470,7 @@ try {
     await submit.click();
     await panel.getByText(/已发送/).waitFor();
     assert.equal((await sent()).length, count + 2);
+    if (!role) assert.match((await sent()).at(-1), /画面类型：由 AI 判断\n播放方式：只播放一次/);
   }
   const iconRow = {
     Path: "Resources/Texture/SceneTexture/OTS_SewingBasket",
@@ -792,14 +798,36 @@ try {
     appearance.AnimationList[0].SpriteDatas = [appearance.AnimationList[1].SpriteDatas[0]];
     writeAppearance();
     await inspect.getByText("刷新动作",{exact:true}).click();
+    const scenePixels = () => linked.locator(".stage canvas").evaluate(canvas =>
+      new Promise(resolve => requestAnimationFrame(() => resolve(canvas.toDataURL()))));
+    const stopped = await scenePixels();
     await inspect.getByText("预览初始动作",{exact:true}).click();
     const frames = inspect.locator(".npc-playback > div");
     await frames.first().locator("img").waitFor();
     await linkPage.waitForTimeout(300);
     assert.ok(await frames.first().locator("img").isVisible(), "keep the last picture while the next frame loads");
+    const localFrame = await scenePixels();
+    assert.ok(localFrame !== stopped, "draw local NPC frames on the main canvas");
+    // The same PNG cropped from a game atlas has a different origin.
+    await inspect.evaluate(() => {
+      HTMLImageElement.prototype.geometry = {
+        ppu: 64, rectWidth: 80, rectHeight: 90, pivotX: 0.5, pivotY: 0, offsetX: 8, offsetY: 32,
+      };
+    });
     await linkPage.evaluate(() => window.releaseFrame());
     await frames.last().locator("img").waitFor();
+    const cropped = await scenePixels();
+    assert.ok(cropped !== stopped && cropped !== localFrame, "draw game frames at their original pivot on the main canvas");
+    await inspect.evaluate(() => { delete HTMLImageElement.prototype.geometry; });
     await inspect.getByText("停止预览",{exact:true}).click();
+    assert.ok(await scenePixels() === stopped, "stopping restores the original scene");
+    await playback.selectOption("return");
+    const readsBeforeReturn = linkPage.sceneReads;
+    await inspect.getByText("预览初始动作",{exact:true}).click();
+    await inspect.locator(".npc-playback .default-pose:not([hidden]) img").waitFor();
+    assert.equal(linkPage.sceneReads, readsBeforeReturn, "returning to the default pose uses the current scene");
+    await inspect.getByText("停止预览",{exact:true}).click();
+    assert.equal(await scenePixels() === stopped, true);
     await playback.selectOption("repeat");
     // Click before the asynchronous canvas refresh completes, in both directions.
     for (const [key, count] of [["idle", 1], ["挥手", 2]]) {

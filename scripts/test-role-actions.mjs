@@ -29,6 +29,40 @@ test("create original and custom actions with the idle points, detach without sh
   assert.equal(role.PointPosDatas.length, 1);
 });
 
+test("switching duplicate death entries moves only this action and keeps the first active coordinates", () => {
+  const role = { PointPosDatas: [
+    { AnimKeys: ["idle", "death"], HeadPos: { x: 0, y: 0.8 } },
+    { AnimKeys: ["death"], HeadPos: { x: 0.202, y: 0.166 } },
+    { AnimKeys: ["sit"], HeadPos: { x: 1 } },
+  ] };
+  const copy = structuredClone(role);
+  actions.assign(copy, "death", 1);
+  assert.deepEqual(copy.PointPosDatas.map(g => g.AnimKeys), [["idle"], ["death"], ["sit"]]);
+  assert.equal(copy.PointPosDatas[1].HeadPos.x, 0.202);
+
+  actions.assign(role, "death", "separate");
+  assert.deepEqual(role.PointPosDatas.map(g => g.AnimKeys), [["idle"], ["sit"], ["death"]]);
+  assert.deepEqual(role.PointPosDatas[2].HeadPos, role.PointPosDatas[0].HeadPos);
+  actions.assign(role, "death", -1);
+  assert.deepEqual(role.PointPosDatas.map(g => g.AnimKeys), [["idle"], ["sit"]]);
+});
+
+test("NPC shadow uses the first action group, then initial idle points, then the model", async () => {
+  const { npcShadow } = await import("../tools/room-npc-model.ts");
+  const role = {
+    ShadowPos: { x: 1, y: 0 }, ShadowSize: { x: 1, y: 1 },
+    PointPosDatas: [
+      { AnimKeys: ["idle"], Shadow_Pos: { x: 0, y: 0 }, Shadow_Size: { x: 2, y: 1 } },
+      { AnimKeys: ["sit"], Shadow_Pos: { x: 0.2, y: 0 }, Shadow_Size: { x: 3, y: 1 } },
+      { AnimKeys: ["sit"], Shadow_Pos: { x: 0.3, y: 0 }, Shadow_Size: { x: 4, y: 1 } },
+    ],
+  };
+  assert.deepEqual(npcShadow(role, "sit"), { pos: { x: 0.2, y: 0 }, size: { x: 3, y: 1 } });
+  assert.deepEqual(npcShadow(role, "挥手"), { pos: { x: 0, y: 0 }, size: { x: 2, y: 1 } });
+  role.PointPosDatas = [];
+  assert.deepEqual(npcShadow(role), { pos: role.ShadowPos, size: role.ShadowSize });
+});
+
 test("MDJX room uses the same 64 pixels per unit and bottom pivot as the appearance editor", async () => {
   const { localRoomSprite, placement } = await import("../tools/room-preview.ts");
   const sprite = localRoomSprite(1018, { image: "sit.png", source: "" }, 17, 49);

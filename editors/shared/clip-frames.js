@@ -33,7 +33,7 @@ const clipRules = {
     };
   },
   group(v, key) {
-    return v.PointPosDatas?.find((g) => g?.AnimKeys?.includes(key)) ?? v;
+    return roleActions.pointGroup(v, key) ?? v;
   },
 };
 function frameThumbnail(f, role, book) {

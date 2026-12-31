@@ -77,7 +77,7 @@ function registeredPngs(registry: ReturnType<typeof readRegistry>) {
 // A shared appearance may require copying the model and updating room NPCs.
 function npcConfig(path: string) {
   const [folder, table, section] = path.split("/");
-  if (folder === "game") return !table || table === "charator" || table === "rolemodel";
+  if (folder === "game") return !table || ["charator", "partnerdata", "charactercreation", "rolemodel"].includes(table);
   return folder === "gamemodules" && (!section || section === "room");
 }
 
@@ -469,6 +469,7 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
         Sprite: null, AnimSprite: { ReferenceType: 1018, Key }, ShowCount: durations[index] * Math.abs(speed) / 100,
         ActiveChild: false, ChildSprites: [],
       }));
+      if (speed < 0) sprites.reverse();
       if (matches.length) {
         model.set(matches[0], "SpriteDatas", JSON.stringify(sprites));
         if (object(matches[0])?.IsUseOldMode === true) model.set(matches[0], "IsUseOldMode", "false");

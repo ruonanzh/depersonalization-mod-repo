@@ -39,7 +39,7 @@ import {
 } from "../.pi/lib/editor-types.ts";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
 import { object } from "../.pi/lib/room-design.ts";
-import { defaultHead } from "../.pi/lib/role-model.ts";
+import { defaultHead, pointGroup } from "../.pi/lib/role-model.ts";
 import { isSpineModel, startingClip } from "../.pi/lib/movement-defaults.ts";
 import { copyNearest } from "../.pi/lib/mod-asset-fit.ts";
 import { itemEffectiveId } from "../.pi/lib/item-id.ts";
@@ -251,6 +251,7 @@ for (const [id, snapshot] of [
     "const legacyResourceLists = " + JSON.stringify(legacyResourceLists) + ";",
     String(object),
     ...(id === "room" ? [] : [String(defaultHead)]),
+    ...(id !== "room" && eventEditors.includes(id) ? [String(pointGroup)] : []),
     ...(id === "role_model" ? [String(isSpineModel), String(startingClip)] : []),
     ...(["role_model", "extra_anim"].includes(id) ? [String(copyNearest)] : []),
     String(resourceRows),

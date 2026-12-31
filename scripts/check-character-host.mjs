@@ -450,10 +450,11 @@ try {
         assert.ok(
           text.includes(replace ? (frame ? "D:/帧.png" : "D:/序列/") : "蓝光"),
         );
+        assert.ok(text.startsWith(role ? "使用 2d-animation-design。" : "使用 extra-animation-art-design。"));
+        if (replace) assert.doesNotMatch(text, /等我确认|确认后再应用/);
         if (frame) {
-          assert.ok(text.startsWith(role ? "使用 2d-animation-design。" : "使用 extra-animation-art-design。"));
           assert.match(text, /请只.*第2帧，保留其他帧和播放设置/);
-        } else assert.match(text, /预览.*确认.*锚点/);
+        } else assert.match(text, /保留其他动作和定位点/);
       }
     }
     assert.equal(load(file), original);

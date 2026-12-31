@@ -9,7 +9,9 @@ description: 为 NPC、动物或怪物设计场内像素起始帧，或从已有
 
 ## 选择来源
 
-每个角色的各个动作共用一张已确认起始帧（Approved Starting Frame）和一份已确认调色板（Approved Palette）。先读玩家保存的外观文件。沿用同一设计时，复用玩家确认过的 `firstFramePath` 和同名调色板。不得按文件时间猜测确认结果。
+只替换动作中的第一帧时，按[只改一帧](../2d-animation-design/SKILL.md#只改一帧)执行。跳过起始帧设计。
+
+生成同一角色的动作时，各动作共用一张已确认起始帧（Approved Starting Frame）和一份已确认调色板（Approved Palette）。先读玩家保存的外观文件。沿用同一设计时，复用玩家确认过的 `firstFramePath` 和同名调色板。不得按文件时间猜测确认结果。
 
 玩家沿用现有形象且没有确认记录时，按外观名提取起始帧。工具优先取待机首帧。待机没有帧时，工具取默认动作的首帧。向玩家说明实际来源，按「核对和确认」展示结果。没有合适的帧时，请玩家选择已有图片或按下文设计起始帧。
 
@@ -100,7 +102,7 @@ description: 为 NPC、动物或怪物设计场内像素起始帧，或从已有
 
 核对玩家指定的外观文件和外观名。玩家确认设计后，保留本次的 `firstFramePath`、`palettePath` 和 `pagePath`。只确认设计时，保留工程中的动画。玩家要求继续制作动作时，按 [场内动画](../2d-animation-design/SKILL.md) 复用这套设计。
 
-玩家明确要求将静态图写成单帧待机时，才用 `apply_2d_animation`。写入前重新核对外观和影响范围。玩家取消时保留原文件。
+玩家明确要求把整段待机换成单帧时，核对外观和影响范围。选用起始帧工具的成品时，用 `apply_2d_animation` 传入对应的 `firstFramePath`。普通成品图按[原样替换](../2d-animation-design/SKILL.md#原样替换)写入。玩家取消时保留原文件。
 
 `apply_2d_animation`
 ~~~json

@@ -58,7 +58,7 @@
     status.textContent = "正在发送…";
     try {
       await request("sendPrompt", { text });
-      status.textContent = "已发送，请在聊天中查看预览。";
+      status.textContent = "已发送，请在聊天中查看结果。";
     } catch {
       status.textContent = "发送失败，内容已保留，请重试。";
     } finally {
@@ -569,7 +569,7 @@
       <label>操作方式<select aria-label="操作方式"><option value="generate">AI 生成</option><option value="replace">使用已有素材替换</option></select></label></div>
       <textarea rows="3" aria-label="动画描述" placeholder="${role ? "描述动作，例如轻轻呼吸，双脚保持不动" : "描述特效，例如一道由亮变暗的蓝色闪电"}"></textarea>
       <div hidden><div class="clipbar"><input aria-label="素材来源"><button>选择图片</button></div></div>
-      <p><strong>AI 生成是试验性功能，效果可能不稳定。</strong>发送后，在聊天中查看预览。确认后再应用。</p>
+      <p><strong>AI 生成是试验性功能，效果可能不稳定。</strong>指定已有成品时直接替换。生成或加工后，先在聊天中查看预览，确认后再应用。</p>
       <div class="clipbar"><button>发送到聊天</button><button>取消</button><output role="status"></output></div>`;
       const [scope, method] = panel.querySelectorAll("select"),
         [pickImage, send, cancel] = panel.querySelectorAll("button"),
@@ -616,14 +616,14 @@
           $("#filename").textContent;
         const name = (role ? v.ModelName : v.EffectName) || "未命名";
         const target = `当前 Mod 的${file}中「${name}」的${title || "未命名"}（第${action + 1}段）`;
+        const skill = role ? "2d-animation-design" : "extra-animation-art-design";
         if (scope.value === "frame") {
-          const skill = role ? "2d-animation-design" : "extra-animation-art-design";
           const task = replace ? `替换${target}的` : `为${target}生成`;
           return sendAnimation(send, status,
             `使用 ${skill}。请只${task}第${pos + 1}帧，保留其他帧和播放设置。\n\n${replace ? "素材来源" : "我的要求"}：${input}`);
         }
         await sendAnimation(send, status,
-          `请用我提供的素材替换${target}的整段动画。素材来源：${input}。请先展示预览，等我确认后再应用，保留其他动作和锚点。`);
+          `使用 ${skill}。请用我提供的素材替换${target}的整段动画，保留其他动作和定位点。\n\n素材来源：${input}`);
       };
     };
     q("#clipBatch").onclick = () => {

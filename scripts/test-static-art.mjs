@@ -76,6 +76,7 @@ test("asset management distinguishes direct image fields from a RoleModel portra
   assert.match(register.npcPortrait.description, /RoleModel.*Omit for CharacterIconReference/);
   assert.match(register.action.description, /update the target reference separately/);
   assert.match(preview.assetType.description, /Omit for generated previews/);
+  assert.match(tool.promptGuidelines.join(" "), /finished image.*without asking again.*approval.*generated or edited/i);
   assert.doesNotMatch(tool.promptGuidelines.join(" "), /npcPortrait|register or replace directly/);
 });
 

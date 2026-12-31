@@ -14,7 +14,7 @@ const type = Type.Integer({ minimum: 1001, maximum: 1023, description: "Game tex
 const key = Type.String({ minLength: 1, description: "Resource key within this type. Use an existing key for list or replace and a new filename-safe key for register." });
 const digest = (description: string) => Type.String({ pattern: "^[a-f0-9]{64}$", description });
 const expectedHash = digest("Optional hash from list. Supply it to reject changes to the target since inspection.");
-const sourcePath = Type.String({ minLength: 1, description: "Absolute or workspace-relative image path. Only preview accepts a public HTTP(S) image URL. For writes, use the final generated previewPath or the confirmed previewPath." });
+const sourcePath = Type.String({ minLength: 1, description: "Absolute or workspace-relative image path. Only preview accepts a public HTTP(S) image URL. For writes, use the local file or the previewPath from preview." });
 const assetType = Type.Optional(Type.Union(staticAssetTypes.map(value => Type.Literal(value)), {
   description: "Fit a finished image to the target canvas without cropping or stretching. Use npc-icon for portraits, npc for full-body art, item or magic for icons, shop for shop art, cover for module covers. Use general or omit to keep the original size. Omit for generated previews.",
 }));
@@ -29,7 +29,7 @@ export default function (pi: ExtensionAPI) {
     label: "Manage Mod Assets",
     description: "List project images, preview an image in .preview, register a new key, replace an existing image, or set a missing module cover. Register and replace validate sourcePath, convert supported still images to PNG at original size and write to the project. Returns JSON on success.",
     promptGuidelines: [
-      "Use manage_mod_assets preview to review an image without changing project assets. Only preview works without Project_Depersonal. Pass the confirmed previewPath as sourcePath.",
+      "If the player requests a finished image as is, use manage_mod_assets without asking again. Get approval before applying a generated or edited image. Only preview works without Project_Depersonal.",
       "Use manage_mod_assets list to check uses, sharedWith and hash before replacing an existing image. To change only some users, register a new key.",
     ],
     parameters: Type.Union([

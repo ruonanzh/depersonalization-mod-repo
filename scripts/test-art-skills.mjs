@@ -6,7 +6,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
 const skill = name => read(`skills/${name}/SKILL.md`);
-test("animation requests require a shared approved starting frame and palette", () => {
+test("character generation uses the approved starting frame and palette", () => {
   const design = skill("animation-art-design"), motion = skill("2d-animation-design");
   for (const doc of [design, motion]) {
     assert.ok(doc.includes("Approved Starting Frame") && doc.includes("Approved Palette"));
@@ -62,7 +62,7 @@ test("all static art types route to a skill with a working example", () => {
   const call = guide.match(/manage_mod_assets\(\{([^}]+)\}\)/)?.[1] ?? "";
   assert.match(call, /action:"preview".*type:\d+.*key:"[^"]+"/);
   assert.match(guide, /previewPath.*相对路径.*当前图.*候选图/);
-  assert.match(guide,/确认后.*只更新指定引用/);
+  assert.match(guide,/只更新目标.*ReferenceType.*Key/);
 });
 
 for (const [topic, type] of Object.entries(types)) {
@@ -85,12 +85,24 @@ test("delivery pages link to editors and leave art controls to them", () => {
   assert.match(skill("mod-creator"), /即使只改一个文件.*更新成品小结/);
 });
 
-test("static art uses Editor requests and keeps preview confirmation without legacy page controls", () => {
-  for (const topic of [...Object.keys(types), "character"]) {
-    const guide = skill(`${topic}-art-design`);
-    assert.doesNotMatch(guide, /assetPrompt\.|assetSource\.|pi-page-feedback|来源页|textarea|data-role-id/, topic);
-    assert.match(guide, /Editor.*static-art\.md.*Mod Page 对照页.*等待玩家确认/, topic);
+test("static art applies selected originals directly but previews new or processed images", () => {
+  const artSkills = new Set([...Object.keys(types).map(t => t + "-art-design"), ...Object.values(staticArt).map(r => r.skill)]);
+  for (const name of artSkills) {
+    const guide = skill(name);
+    assert.doesNotMatch(guide, /assetPrompt\.|assetSource\.|pi-page-feedback|来源页|textarea|data-role-id/, name);
+    assert.match(guide, /成品图.*原样替换.*直接应用/, name);
+    assert.match(guide, /生成或加工.*对照页.*确认/, name);
+    assert.doesNotMatch(guide, /本轮停下.*确认图片|要求直接应用.*跳过/, name);
   }
+});
+
+test("the same confirmation rule applies to chat, page replacements and single frames", () => {
+  for (const guide of [skill("mod-creator"), read("skills/static-art.md"), read("prompts/dp-replace-asset.md"), skill("2d-animation-design")]) {
+    assert.match(guide, /原样.*无需再次确认/);
+    assert.match(guide, /加工.*展示.*确认后再写入/);
+  }
+  assert.match(skill("extra-animation-art-design"), /成品帧.*2d-animation-design/);
+  assert.match(skill("2d-animation-design"), /抽帧.*展示.*确认后再写入/);
 });
 
 test("active agent instructions have no retired asset-design route", () => {
@@ -174,7 +186,10 @@ test("idle tools describe each parameter and leave workflows in the animation sk
     if (verb === "generate") {
       assert.match(source, /Ark credits/);
       assert.match(guidance, /2d-animation-design/);
-    } else assert.match(guidance, /player confirms/);
+    } else {
+      assert.match(guidance, /player confirms.*generated or processed/);
+      assert.match(guidance, /finished version.*without asking again/);
+    }
   }
   assert.doesNotMatch(read("lib/idle-animation-tool.ts"), /INVALID_IDLE_REQUEST:[^\n]*\bomit\b/i);
   for (const field of ["firstFramePath","replacementModel","manifestPath","frameCount","frameDuration"])
@@ -190,7 +205,7 @@ test("generation guidance delegates business rules to page commands and art skil
   assert.doesNotMatch(schema, /\bomit\b|Project_Depersonal|\d+x\d+|for replacements/i);
   assert.match(schema, /Bound mod directory/);
   assert.match(schema, /WIDTHxHEIGHT/);
-  assert.match(skill("mod-creator"), /通用静态图保留玩家原话.*transparent.*opaque/);
+  assert.match(skill("mod-creator"), /通用静态图.*保留玩家原话.*transparent.*opaque/);
   assert.doesNotMatch(skill("module-art-design"), /传入原图宽高/);
   for (const topic of ["character", ...Object.keys(types)]) assert.match(skill(topic + "-art-design"), /generate_2d_asset/);
 });

@@ -6,7 +6,7 @@ import { animationFrameTiming } from "./movement-defaults.ts";
 import { configDir, es3ConfigRelativePath, PROJECT_NAME } from "./native-project.ts";
 
 export function validIdle(value: unknown): asserts value {
-  if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target animation before retrying.");
+  if (!value) throw new Error("INVALID_IDLE: Check the animation input, frame files and target animation before retrying.");
 }
 
 type ExtraTarget = { file: string; segment: number };

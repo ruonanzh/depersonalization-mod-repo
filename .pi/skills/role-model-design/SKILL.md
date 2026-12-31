@@ -65,7 +65,7 @@ description: 配置 NPC 的场内形象和默认头像、复用或分离角色�
 
 画图或采用玩家图片时按 [character-art-design](../character-art-design/SKILL.md) 处理。只生成候选图时保留原引用。
 
-确认应用后，核对 `HeadIcons` 中 `Type` 为 `0` 的 `IconResference`。头像类型用 `1001`。缺少默认记录时补一条，保留其他表情。旧工程的 `CharacterIconReference` 只作迁移候选。不要用它判断当前头像。
+保存默认头像时，核对 `HeadIcons` 中 `Type` 为 `0` 的 `IconResference`。头像类型用 `1001`。缺少默认记录时补一条，保留其他表情。旧工程的 `CharacterIconReference` 只作迁移候选。不要用它判断当前头像。
 
 切换外观或保存头像后，先核对工程。交付前运行 `validate_mod`。游戏内验收时进目标房间，核对场内形象、普通对白头像和保留的特殊表情。
 

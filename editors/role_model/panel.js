@@ -1288,7 +1288,7 @@ const roleStudio = (() => {
       <label>操作方式<select aria-label="操作方式"><option value="generate">AI 生成</option><option value="replace">使用已有素材替换</option></select></label></div>
       <textarea rows="3" aria-label="动画描述" placeholder="${role ? "描述动作，例如轻轻呼吸，双脚保持不动" : "描述特效，例如一道由亮变暗的蓝色闪电"}"></textarea>
       <div hidden><div class="clipbar"><input aria-label="素材来源"><button>选择图片</button></div></div>
-      <p>发送后，在聊天中查看预览。确认后再应用。</p>
+      <p><strong>AI 生成是试验性功能，效果可能不稳定。</strong>发送后，在聊天中查看预览。确认后再应用。</p>
       <div class="clipbar"><button>发送到聊天</button><button>取消</button><output role="status"></output></div>`;
       const [scope, method] = panel.querySelectorAll("select"),
         [pickImage, send, cancel] = panel.querySelectorAll("button"),
@@ -1298,6 +1298,7 @@ const roleStudio = (() => {
       const extraPrompt = !role && effectOptions(panel.firstElementChild);
       scope.onchange = method.onchange = () => {
         draft.hidden = method.value === "replace";
+        panel.querySelector("p strong").hidden = draft.hidden;
         if (!role) q("#effectOptions").hidden = draft.hidden || scope.value !== "all";
         if (role) draft.placeholder = scope.value === "all" ? "留空由 AI 设计" : "描述这一帧的画面";
         source.parentElement.parentElement.hidden = !draft.hidden;

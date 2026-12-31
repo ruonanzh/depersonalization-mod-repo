@@ -372,6 +372,8 @@ try {
     const panel = clip.locator("#clipPick");
     await clip.locator('[data-frame="1"]').click();
     await ask.click();
+    const notice = panel.getByText(/试验性.*不稳定/);
+    assert.ok(await notice.isVisible(), "warn before sending an AI animation request");
     const submit = panel.getByText("发送到聊天", { exact: true });
     await submit.click();
     if (role) {
@@ -397,6 +399,7 @@ try {
         await panel
           .getByLabel("操作方式")
           .selectOption(replace ? "replace" : "generate");
+        assert.equal(await notice.isVisible(), !replace);
         const effect = !frame && !role && !replace;
         const kind = panel.getByLabel("动画类型");
         assert.equal(await kind.isVisible(), effect);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ async function fixture(t) {
       assert.deepEqual(options.gamePreview, game);
       assert.deepEqual(options.frameDurationsMs, expectedDelays);
       assert.deepEqual(await readFile(options.videoPath), expectedVideo);
-      const apngPath = join(options.outputDir, "idle.apng");
+      const apngPath = join(options.outputDir, "preview.png");
       await writeFile(apngPath, "fake APNG");
       const framePaths = await Promise.all(expectedDelays.map(async (_, i) => {
         const file = join(options.outputDir, `frame-0${i + 1}.png`);
@@ -90,10 +90,7 @@ async function extraFixture(t) {
   await writeFile(target, JSON.stringify({ Data: { value: { EffectName: "蓝火", AnimSpeed: 2,
     AnimationList: [{ AnimName: "火星", ExtraAnims: [] }, { AnimName: "燃烧", IsLoop: true,
       ExtraAnims: [{ ShowCount: 2 }, { ShowCount: 3 }] }] } } }));
-  const renderFixture = async (options, raw, delays) => {
-    await writeFile(join(options.outputDir, "preview.png"), "fake APNG");
-    return f.renderFixture({ ...options, gamePreview: f.game }, raw, delays);
-  };
+  const renderFixture = (options, raw, delays) => f.renderFixture({ ...options, gamePreview: f.game }, raw, delays);
   return { ...f, renderFixture, target, extra: { modDir, file: extraFile, segment: 2, size: "64x64", type: "loop" } };
 }
 
@@ -132,6 +129,7 @@ test("ExtraAnim sends text only, keeps the selected segment's timing, and resume
   assert.match(page, /燃烧/);
   const pageDir = join(f.cwd, modDir, ".preview");
   const image = page.match(/<img[^>]+src="([^"]+\.png)"/)[1];
+  assert.equal(join(f.cwd, done.apngPath), join(pageDir, image));
   assert.equal(await readFile(join(pageDir, image), "utf8"), "fake APNG");
   assert.doesNotMatch(page, /base64,|<script|<video|\.mp4/i);
   assert.deepEqual(await readFile(f.target), before);
@@ -165,7 +163,10 @@ test("ExtraAnim backgrounds keep the full frame, once supports green screens and
       },
     });
     assert.equal(local.ok, true, local.code);
-    assert.equal((await f.call({ modDir, type, action: "check", job: local.job })).manifestPath, local.manifestPath);
+    const resumed = await f.call({ modDir, type, action: "check", job: local.job });
+    assert.equal(resumed.manifestPath, local.manifestPath);
+    assert.equal(resumed.apngPath, local.job + "/result/preview.png");
+    assert.equal(resumed.timing.loop, type !== "once");
   }
 });
 
@@ -218,12 +219,29 @@ test("saved videos use the exact action key in the preview, manifest and resumed
     const manifest = JSON.parse(await readFile(join(f.cwd, result.manifestPath)));
     assert.equal(manifest.timing.actionKey, actionKey);
     assert.equal(manifest.timing.loop, type !== "once");
-    assert.ok((await readFile(join(f.cwd, result.pagePath), "utf8")).includes(actionKey));
+    assert.equal(result.apngPath, result.job + "/result/preview.png");
+    assert.equal(await readFile(join(f.cwd, result.apngPath), "utf8"), "fake APNG");
+    const page = await readFile(join(f.cwd, result.pagePath), "utf8");
+    assert.ok(page.includes(actionKey));
+    assert.equal(join(f.preview, page.match(/<img[^>]+src="([^"]+)"/)[1]), join(f.cwd, result.apngPath));
     assert.equal((await f.call({modDir, type, action:"check", job: result.job})).timing.actionKey, actionKey);
     jobs.add(result.job);
   }
   assert.equal(jobs.size, 4);
   assert.ok(!f.events.includes("confirm"));
+});
+
+test("checking an existing character job exposes the old APNG as preview.png without another render", async t => {
+  const f = await fixture(t);
+  const first = await f.call(f.local);
+  const legacy = join(f.cwd, first.job, "result/idle.apng");
+  await rename(join(f.cwd, first.apngPath), legacy);
+  const resumed = await f.call({ ...base, action: "check", job: first.job }, {
+    renderFrames: () => assert.fail("already rendered"),
+    getConfig: () => assert.fail("already generated"),
+  });
+  assert.equal(resumed.apngPath, first.job + "/result/preview.png");
+  assert.deepEqual(await readFile(join(f.cwd, resumed.apngPath)), await readFile(legacy));
 });
 
 test("a Spine target never submits a sprite job even with an approved starting frame", async t => {

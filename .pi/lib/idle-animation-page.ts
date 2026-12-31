@@ -3,8 +3,8 @@ import type { VideoAnimationType } from "./idle-animation-job.ts";
 type IdleAnimationPreview = {
   type?: VideoAnimationType | "background";
   actionKey?: string;
-  apng?: Buffer;
-  extra?: { file: string; segment: number; job: string };
+  src: string;
+  extra?: { file: string; segment: number };
   width: number;
   height: number;
   frameDurationsMs: readonly number[];
@@ -16,7 +16,7 @@ export function escapeHtml(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-export function idleAnimationPage({ type = "idle", actionKey, apng, extra, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
+export function idleAnimationPage({ type = "idle", actionKey, src, extra, width, height, frameDurationsMs, replacementModel, loop }: IdleAnimationPreview) {
   const label = { idle: "待机", move: "通用移动", walk: "行走", run: "奔跑", once: "单次", loop: extra ? "循环" : "原地循环", background: "背景" }[type];
   const seconds = (frameDurationsMs.reduce((total, delay) => total + delay, 0) / 1000).toLocaleString("zh-CN", {
     maximumFractionDigits: 3,
@@ -24,7 +24,6 @@ export function idleAnimationPage({ type = "idle", actionKey, apng, extra, width
   });
   const target = extra ? `${escapeHtml(extra.file)} · 第 ${extra.segment} 段` :
     replacementModel ? `替换候选 · <code>${escapeHtml(replacementModel)}</code>` : "新建候选";
-  const src = extra ? extra.job + "/result/preview.png" : "data:image/png;base64," + apng!.toString("base64");
   return Buffer.from(`<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -48,7 +47,7 @@ body:has(> .dp-idle-animation) {margin:0;background:#151422}
 <p>${target} · 尚未应用到模组</p>
 <figure>
 <div class="dp-idle-animation-stage"><img alt="${label}动画" width="${width}" height="${height}" style="--preview-width:${width * (extra ? Math.max(1,Math.ceil(256 / Math.max(width,height))) : 3)}px" src="${src}"></div>
-<figcaption><span>${width} × ${height} 像素</span><span>${frameDurationsMs.length} 帧</span><span>${seconds} 秒</span><span>${loop ? "循环播放" : extra ? "游戏内播放一次，预览反复演示" : "播放一次"}</span></figcaption>
+<figcaption><span>${width} × ${height} 像素</span><span>${frameDurationsMs.length} 帧</span><span>${seconds} 秒</span><span>${loop ? "循环播放" : "游戏内播放一次，预览反复演示"}</span></figcaption>
 </figure>
 </main>
 </body>

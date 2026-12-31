@@ -1,9 +1,7 @@
 import { decodeIdleFrameGroup, inspectIdleVideo, sampleIdleFrameIndices, type IdleVideoDecoder } from "./idle-animation-decode.ts";
 import { decodeBatchBytes, validateIdleAnimationFramePlan, writeAnimationFrames } from "./idle-animation-frames.ts";
 import { nearest } from "./mod-asset-fit.ts";
-import { imageLimit, readRgbaPng, resizeRgba, writeRgbaPng, writeRgbaApng } from "./mod-asset-image.ts";
-import { link, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { imageLimit, readRgbaPng, resizeRgba, writeRgbaPng } from "./mod-asset-image.ts";
 import { runUnfake, runUnfakePalette } from "./static-asset-unfake.ts";
 
 type Frame = NonNullable<ReturnType<typeof readRgbaPng>>;
@@ -132,10 +130,6 @@ export async function renderExtraAnimationFrames(options: ExtraFrameOptions) {
     frame.rgba = mapped.rgba;
   }
   const frames = sampledFrames.map(index => reduced.get(index)!);
-  const output = await writeAnimationFrames(outputDir, frames, delays, loop, signal);
-  // Mod Page reads PNGs by extension. Replay one-shots here even when their final frame is empty.
-  const preview = join(outputDir, "preview.png");
-  if (loop) await link(output.apngPath, preview);
-  else await writeFile(preview, writeRgbaApng(frames, delays, true), { signal });
+  const output = await writeAnimationFrames(outputDir, frames, delays, signal);
   return { width, height, ...output, sampledFrames, tailFrame: source.frameCount - 1, source, qa: { colors: palette.length } };
 }

@@ -4,7 +4,7 @@ import { AssetGenerationError } from "./asset-generation-error.ts";
 import type { VideoAnimationType } from "./idle-animation-job.ts";
 import { pngInfo } from "./mod-asset-image.ts";
 import { parseStartingPalette } from "./starting-palette.ts";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ArkConfig } from "./ark.ts";
@@ -14,7 +14,7 @@ import {
 } from "./ark-video.ts";
 import { cleanDiagnostics, type ArkDiagnostics } from "./ark-diagnostics.ts";
 import { MAX_DOWNLOAD_BYTES } from "./download-body.ts";
-import { findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "./idle-animation-frames.ts";
+import { animationPreviewFile, findIdleVideoDecoder, renderIdleAnimationFrames, validateIdleAnimationFramePlan } from "./idle-animation-frames.ts";
 import { readIdleAnimationInput, readIdleAnimationTiming } from "./idle-animation-input.ts";
 import {
   animationJobName, type AnimationType, boundedFile, checksum, ensurePreview, IdleAnimationError, jobPattern, jsonBytes, pathEntry, portablePath,
@@ -205,15 +205,20 @@ async function readResult(job: Job, recipe: Recipe): Promise<IdleAnimationResult
   const data = await readJobJson(job.mod, manifest) as Manifest | undefined;
   if (!data) return;
   const { frameFiles } = data;
-  const apng = join(dir, "idle.apng");
+  const apng = join(dir, animationPreviewFile);
   const digits = Math.max(2, String(recipe.timing.durationsMs.length).length);
   if (data.version !== 1 || (data.type === undefined ? "idle" : data.type) !== (recipe.type ?? "idle") ||
       JSON.stringify(data.timing) !== JSON.stringify(recipe.timing) ||
       !Array.isArray(frameFiles) || frameFiles.length !== recipe.timing.durationsMs.length ||
       !frameFiles.every((file, i) => file === `frame-${String(i + 1).padStart(digits, "0")}.png`) ||
-      !await pathEntry(job.mod, apng, "file") ||
       !(await Promise.all(frameFiles.map(file => pathEntry(job.mod, join(dir, file), "file")))).every(Boolean)) {
     throw new IdleAnimationError("IDLE_JOB_INVALID");
+  }
+  if (!await pathEntry(job.mod, apng, "file")) {
+    // Older character jobs only have idle.apng. Keep existing links working.
+    const legacy = join(dir, "idle.apng");
+    if (!await pathEntry(job.mod, legacy, "file")) throw new IdleAnimationError("IDLE_JOB_INVALID");
+    await link(legacy, apng);
   }
   const page = join(dirname(job.path), basename(job.path) + ".modpage.html");
   if (!await pathEntry(job.mod, page, "file")) {
@@ -268,13 +273,12 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
         palette: recipe.paletteSha256 ? await snapshotPalette(job, signal) : undefined,
       });
     }
-    const apng = "extra" in recipe ? undefined : await boundedFile(job.mod, result.apngPath, maxPreviewBytes, signal);
-    if (!apng && !("extra" in recipe)) throw new IdleAnimationError("IDLE_PROCESS_FAILED");
     const { width, height, source, qa, sampledFrames, tailFrame } = result;
     const page = (services.page ?? idleAnimationPage)({
-      type: recipe.type, apng, width, height, frameDurationsMs: recipe.timing.durationsMs,
+      type: recipe.type, src: basename(job.path) + "/result/" + animationPreviewFile, width, height,
+      frameDurationsMs: recipe.timing.durationsMs,
       actionKey: recipe.timing.actionKey, replacementModel: recipe.timing.model, loop: recipe.timing.loop,
-      ...("extra" in recipe && { extra: { ...recipe.extra, job: basename(job.path) } }),
+      ...("extra" in recipe && { extra: recipe.extra }),
     });
     if (page.length > maxPreviewBytes) throw new IdleAnimationError("IDLE_FILE_TOO_LARGE");
     await writeFile(join(stage, "preview.html"), page, { signal });

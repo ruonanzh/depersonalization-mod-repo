@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -149,6 +149,8 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   assert.equal(result.tailFrame, 47);
   assert.equal(result.source.frameCount, 48);
   assert.equal(result.framePaths.length, 4);
+  assert.equal(result.apngPath, join(dir, "preview.png"));
+  assert.ok(!(await readdir(dir)).includes("idle.apng"));
   assert.deepEqual(apngControls(await readFile(result.apngPath)), { plays: 0, delays: [500, 750, 1250, 2500] });
   const { stdout } = await run(decoder.ffmpeg, ["-v", "error", "-f", "apng", "-ignore_loop", "1", "-i", result.apngPath,
     "-fps_mode", "passthrough", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"], { encoding: "buffer" });
@@ -164,7 +166,7 @@ test("native video renders matching timed APNG and PNG frames, and rejects audio
   assert(result.qa.tailVsStart.comparedPixels > 0);
   const once = await renderIdleAnimationFrames({ ...options, type: "once", loop: false, outputDir: join(dir, "once") });
   assert.deepEqual(once.sampledFrames, [0, 9, 24, 47]);
-  assert.deepEqual(apngControls(await readFile(once.apngPath)), { plays: 1, delays: options.frameDurationsMs });
+  assert.deepEqual(apngControls(await readFile(once.apngPath)), { plays: 0, delays: options.frameDurationsMs });
   const loop = await renderIdleAnimationFrames({ ...options, type: "loop", outputDir: join(dir, "loop") });
   assert.deepEqual(loop.sampledFrames, result.sampledFrames);
   assert.deepEqual(await readFile(loop.apngPath), await readFile(result.apngPath));

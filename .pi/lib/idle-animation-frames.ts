@@ -30,6 +30,7 @@ type IdleAnimationFrameOptions = {
 
 const maxGameAnimationBytes = 256 * 1024 * 1024;
 export const decodeBatchBytes = 48 * 1024 * 1024;
+export const animationPreviewFile = "preview.png";
 
 function pixelDifference(a: Frame, b: Frame) {
   let comparedPixels = 0, changedAlphaPixels = 0, changedPixels = 0, visibleChangedPixels = 0, sum = 0;
@@ -75,7 +76,7 @@ export function validateIdleAnimationFramePlan({ frameDurationsMs, gameWidth, ga
 }
 
 export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptions) {
-  const { decoder, unfake, videoPath, outputDir, frameDurationsMs, loop,
+  const { decoder, unfake, videoPath, outputDir, frameDurationsMs,
     gameWidth, gameHeight, scale, chromaKey, gamePreview, signal } = options;
   signal?.throwIfAborted();
   const { width, height, delays } = validateIdleAnimationFramePlan(options);
@@ -153,14 +154,14 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
     tailVsStart: pixelDifference(first, reduced.get(tailFrame)!),
     seam: pixelDifference(last, first),
   };
-  const output = await writeAnimationFrames(outputDir, frames, delays, loop, signal);
+  const output = await writeAnimationFrames(outputDir, frames, delays, signal);
   return { width: gameWidth, height: gameHeight, ...output, sampledFrames, tailFrame, source, qa };
 }
 
-export async function writeAnimationFrames(outputDir: string, frames: Frame[], delays: number[], loop: boolean, signal?: AbortSignal) {
+export async function writeAnimationFrames(outputDir: string, frames: Frame[], delays: number[], signal?: AbortSignal) {
   const dir = resolve(outputDir);
   await mkdir(dir, { recursive: true });
-  const apngPath = resolve(dir, "idle.apng");
+  const apngPath = resolve(dir, animationPreviewFile);
   const framePaths = [];
   const digits = Math.max(2, String(delays.length).length);
   for (const [index, frame] of frames.entries()) {
@@ -171,6 +172,7 @@ export async function writeAnimationFrames(outputDir: string, frames: Frame[], d
     framePaths.push(path);
   }
   signal?.throwIfAborted();
-  await writeFile(apngPath, writeRgbaApng(frames, delays, loop), { signal });
+  // Replay previews even for one-shots. The manifest controls playback in the game.
+  await writeFile(apngPath, writeRgbaApng(frames, delays, true), { signal });
   return { frames, apngPath, framePaths };
 }

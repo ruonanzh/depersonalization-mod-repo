@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -53,10 +53,10 @@ test("one video yields a keyed one-shot or a full opaque background with the req
       assert.equal(rgba[3], loop ? 255 : 0);
       assert.ok(rgba.some((x, i) => i % 4 === 3 && x === 255));
     }
+    assert.equal(result.apngPath, join(outputDir, "preview.png"));
+    assert.ok(!(await readdir(outputDir)).includes("idle.apng"));
     const apng = await readFile(result.apngPath);
-    const preview = await readFile(join(outputDir, "preview.png"));
-    assert.equal(preview.readUInt32BE(preview.indexOf("acTL") + 8), 0);
-    assert.equal(apng.readUInt32BE(apng.indexOf("acTL") + 8), loop ? 0 : 1);
+    assert.equal(apng.readUInt32BE(apng.indexOf("acTL") + 8), 0);
     assert.equal(apng.readUInt16BE(apng.indexOf("fcTL") + 24), 100);
   }
 });

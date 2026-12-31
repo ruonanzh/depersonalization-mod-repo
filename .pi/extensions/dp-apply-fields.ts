@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
+import { animationCandidates } from "../lib/extra-uses";
 import { storyFlow } from "../lib/story-flow";
 import { roomProjectTree, roomTarget } from "../lib/project-room-preview";
 import { taskUses } from "../lib/task-uses";
@@ -170,6 +171,7 @@ export default function (pi: ExtensionAPI) {
             // EditorHost resolves the mod root, but the open file can still use a Windows short path.
             if (filePath && relative(modRoot, filePath).startsWith("..")) filePath = await realpath(filePath);
             const file = filePath && relative(modRoot, filePath).replaceAll("\\", "/");
+            if (file && /\/Game\/ExtraAnim\//i.test(file)) return animationCandidates(modRoot);
             const moduleDir = file?.match(/^(.*\/GameModules\/[^/]+\/)ModuleForm[._]txt$/i)?.[1];
             const uses: (ReturnType<typeof taskUses>[number] & { file: string })[] = [];
             const focus = jump && filePath && !relative(jump.filePath, filePath) ? jump.focus : undefined;

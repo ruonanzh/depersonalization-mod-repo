@@ -7,7 +7,9 @@ import { configSource, shippedConfigs, tableFiles } from "./shipped-configs.ts";
 
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
 type Origin = ImageEntry["sourceType"];
-type CombatRecord = { rank: AssetRank, source: string, table: string, sourceType: Origin, paths?: string[] };
+type Ref = { ReferenceType: number; Key: string };
+type CombatRecord = { rank: AssetRank, source: string, table: string, sourceType: Origin, paths?: string[],
+  references?: Ref[], effects?: Ref[] };
 
 export function combatRows(assets: string, name: string, unreadable: string[]) {
   const rows: { root: string, source: string, sourceType: Origin, data: Record<string, any> }[] = [];
@@ -57,7 +59,7 @@ function relatedResources(records: CombatRecord[], entries: ImageEntry[]) {
     return {
       ...(linked ? { linkedFrom: linked.source } : {}),
       ...(entry.type === 10001 ? { resourceKind: "effect_prefab" } :
-        entry.type === 1023 ? { resourceKind: "effect_frame" } : {}),
+        entry.type === 1023 || linked?.table === "ExtraAnim" ? { resourceKind: "effect_frame" } : {}),
     };
   };
 }
@@ -66,6 +68,17 @@ export async function finishCombat<T extends CombatRecord>(assets: string | unde
   table: Map<string, string> | undefined, records: T[], types: number[], unreadable: string[]) {
   records.sort((a,b) => AssetRank.compare(a.rank,b.rank) || a.table.localeCompare(b.table) || a.source.localeCompare(b.source));
   const visible = filterRankedAssets(records).kept.slice(0, assetResultLimit);
-  const resources = await rankedImages(assets, terms, table, types, unreadable, entries => relatedResources(visible, entries));
+  // ExtraAnim can borrow scene or text-room images. Only include the specific frames it references.
+  const usedTypes = new Set(types), borrowed = new Set<string>();
+  for (const row of visible) if (row.table === "ExtraAnim") {
+    for (const ref of row.effects ?? row.references ?? []) {
+      if (types.includes(ref.ReferenceType)) continue;
+      usedTypes.add(ref.ReferenceType);
+      borrowed.add(ref.ReferenceType + ":" + ref.Key);
+    }
+  }
+  const resources = await rankedImages(assets, terms, table, [...usedTypes], unreadable,
+    entries => relatedResources(visible, entries),
+    borrowed.size ? entry => types.includes(entry.type) || borrowed.has(entry.type + ":" + entry.key) : undefined);
   return assetResults(assets ?? "snapshot:" + candidateIndex().build, kind, records, resources, unreadable);
 }

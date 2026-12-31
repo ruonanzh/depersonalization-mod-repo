@@ -1,11 +1,4 @@
 "use strict";
-function placeRoleFrame(width, height, bounds, x, y, ground) {
-  return [
-    Math.max(-bounds.left, Math.min(width - bounds.right, Math.round(x))),
-    ground ? height - bounds.bottom : Math.max(-bounds.top, Math.min(height - bounds.bottom, Math.round(y))),
-  ];
-}
-
 const roleStudio = (() => {
   const notes = {
     idle: "人物停下时的常用姿势，比如站着呼吸、偶尔眨眼。战斗中如果没有「战斗待机」，也会用这个动作。",
@@ -325,129 +318,9 @@ const roleStudio = (() => {
     }
     return ready;
   }
-  function adjustFrame(box, img, key, index, savePng) {
-    const dialog = node(box, "dialog");
-    dialog.id = "frameAdjust";
-    dialog.setAttribute("aria-labelledby", "frameTitle");
-    dialog.innerHTML = `
-      <h3 id="frameTitle"></h3>
-      <div class="frame-stage"><canvas tabindex="0" aria-label="拖动人物或按方向键移动"></canvas></div>
-      <div class="frame-size"><label for="frameScale">人物大小</label><input type="range" min="25" max="200" id="frameScale" value="100"><output></output></div>
-      <div class="frame-options">
-        <label><input type="checkbox" id="frameGround">自动贴地</label>
-        <label><input type="checkbox" id="frameIdle">显示待机姿势</label>
-      </div>
-      <p></p><small role="status"></small>
-      <div class="clipbar"><button>重置</button><button>取消</button><button class="primary">确认调整并保存</button></div>`;
-    const q = s => dialog.querySelector(s);
-    q("h3").textContent = roleActions.name(key) + " · 第 " + (index + 1) + " 帧";
-    const canvas = q("canvas"), scale = q("#frameScale"), ground = q("#frameGround"), ghost = q("#frameIdle");
-    const [reset, cancel, apply] = dialog.querySelectorAll("button");
-    const status = q("small");
-    const rect = clipRules.rect(img, true);
-    // Local frames keep their canvas. Restore trimmed game sprites around the Unity origin.
-    const width = canvas.width = img.geometry ? Math.max(128, 2 * Math.ceil(64 * Math.max(-rect.x, rect.x + rect.w))) : img.naturalWidth;
-    const height = canvas.height = img.geometry ? Math.max(96, Math.ceil(-rect.y * 64), Math.ceil(rect.h * 64)) : img.naturalHeight;
-    const stage = q(".frame-stage");
-    stage.style.maxWidth = "min(100%, " + (width / height * 48) + "vh)";
-    const idle = startingClip(doc.Data.value)?.Key === "idle" && $("#roleStudio .role-start img");
-    if (idle) {
-      const r = clipRules.rect(idle, true);
-      const ref = idle.cloneNode();
-      ref.alt = "待机第一帧";
-      ref.style.left = 50 + r.x * 6400 / width + "%";
-      ref.style.top = 100 + r.y * 6400 / height + "%";
-      ref.style.width = r.w * 6400 / width + "%";
-      stage.prepend(ref);
-      ghost.checked = true;
-      ghost.onchange = () => ref.hidden = !ghost.checked;
-    } else {
-      ghost.disabled = true;
-      ghost.parentElement.append("（暂无待机图）");
-    }
-    const ctx = canvas.getContext("2d");
-    const source = document.createElement("canvas");
-    source.width = img.naturalWidth;
-    source.height = img.naturalHeight;
-    const reader = source.getContext("2d");
-    reader.drawImage(img, 0, 0);
-    const original = { width: source.width, height: source.height,
-      rgba: reader.getImageData(0, 0, source.width, source.height).data };
-    let pixels, bounds, x, y, dx, dy, shownX, shownY, drag;
-    function draw() {
-      const [left, top] = placeRoleFrame(width, height, bounds, x + dx, y + dy, ground.checked);
-      // Clipping and grounding affect this rendering, not the requested offset.
-      shownX = left - x;
-      shownY = top - y;
-      ctx.clearRect(0, 0, width, height);
-      ctx.putImageData(pixels, left, top);
-      apply.disabled = !bounds.right || (+scale.value === 100 && !shownX && !shownY);
-      q("p").textContent = ground.checked
-        ? "拖动人物或按方向键左右移动。取消自动贴地后，可以上下移动。"
-        : "拖动人物或按方向键移动。开启自动贴地，让图片最低处落到地面。";
-    }
-    function resize(initial = false) {
-      const factor = +scale.value / 100;
-      q("output").textContent = scale.value + "%";
-      const w = Math.max(1, Math.round(rect.w * 64 * factor));
-      const h = Math.max(1, Math.round(rect.h * 64 * factor));
-      x = img.geometry ? Math.round(width / 2 + rect.x * 64 * factor) : Math.floor((width - w) / 2);
-      y = height - h + Math.round((rect.y + rect.h) * 64 * factor);
-      pixels = ctx.createImageData(w, h);
-      copyNearest(original, pixels.data, w, h);
-      bounds = { left: w, right: 0, top: h, bottom: 0 };
-      for (let i = 0; i < w * h; i++) {
-        if (!pixels.data[4 * i + 3]) continue;
-        const col = i % w, row = Math.floor(i / w);
-        bounds.left = Math.min(bounds.left, col);
-        bounds.right = Math.max(bounds.right, col + 1);
-        bounds.top = Math.min(bounds.top, row);
-        bounds.bottom = Math.max(bounds.bottom, row + 1);
-      }
-      if (initial) {
-        scale.max = Math.floor(100 * Math.min(2, width / (bounds.right - bounds.left), height / (bounds.bottom - bounds.top)));
-        ground.checked = y + bounds.bottom === height;
-        dx = dy = 0;
-      }
-      draw();
-    }
-    scale.oninput = () => resize();
-    ground.onchange = draw;
-    function moved(requested, shown, delta) {
-      // Moving back from an edge should take effect on the first pixel.
-      const step = Math.round(delta);
-      return (step * (requested - shown) < 0 ? shown : requested) + step;
-    }
-    canvas.onpointerdown = e => {
-      canvas.setPointerCapture(e.pointerId);
-      drag = { dx, dy, shownX, shownY, x: e.clientX, y: e.clientY };
-    };
-    canvas.onpointermove = e => {
-      if (!drag || !canvas.hasPointerCapture(e.pointerId)) return;
-      const r = canvas.getBoundingClientRect();
-      dx = moved(drag.dx, drag.shownX, (e.clientX - drag.x) * width / r.width);
-      if (!ground.checked) dy = moved(drag.dy, drag.shownY, (e.clientY - drag.y) * height / r.height);
-      draw();
-    };
-    canvas.onlostpointercapture = () => drag = null;
-    canvas.onkeydown = e => {
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-      e.preventDefault();
-      dx = moved(dx, shownX, (e.key === "ArrowRight") - (e.key === "ArrowLeft"));
-      if (!ground.checked) dy = moved(dy, shownY, (e.key === "ArrowDown") - (e.key === "ArrowUp"));
-      draw();
-    };
-    reset.onclick = () => {
-      scale.value = 100;
-      resize(true);
-    };
-    cancel.onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
-    apply.onclick = () => savePng({ src: canvas.toDataURL() }, null, status);
-    status.textContent = changed ? "确认后会先保存其他修改。" : "只替换这一帧。保留原图和所有定位点。";
-    reset.onclick();
-    dialog.showModal();
-    canvas.focus();
+  function adjustRoleFrame(box, img, key, index, savePng) {
+    const reference = startingClip(doc.Data.value)?.Key === "idle" && $("#roleStudio .role-start img");
+    adjustFrame(box, img, roleActions.name(key), index, savePng, { role: true, reference });
   }
   function settings(motion, special, v, clips) {
     const actions = clips.filter((c) => c?.Key).map((c) => [c.Key, roleActions.name(c.Key)]);
@@ -578,7 +451,7 @@ const roleStudio = (() => {
   return {
     prepare,
     decorate,
-    adjustFrame,
+    adjustFrame: adjustRoleFrame,
     frameSearch,
     get syncing() {
       return syncing;

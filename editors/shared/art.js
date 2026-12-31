@@ -775,7 +775,7 @@ const sheetArt = (() => {
     };
   }
 
-  function local(panel, address, patch) {
+  function local(panel, address, patch, prepare) {
     const savePng = pictureWriter(address, patch);
     if (!savePng) return;
     const box = document.createElement("div");
@@ -806,12 +806,25 @@ const sheetArt = (() => {
     pick.onclick = () => input.click();
     input.onchange = async () => {
       const file = input.files[0];
+      box.querySelector(".fit-frame")?.remove();
       apply.hidden = img.hidden = true;
       status.textContent = "";
       if (!file) return;
       pick.disabled = true;
       try {
         await readPng(file, img);
+        if (prepare) {
+          const raw = img.src;
+          const fitted = await prepare(img);
+          if (fitted.src !== raw) {
+            const label = document.createElement("label");
+            label.className = "fit-frame";
+            label.innerHTML = '<input type="checkbox" checked>沿用原帧的画幅和位置';
+            label.firstChild.onchange = () => img.src = label.firstChild.checked ? fitted.src : raw;
+            img.src = fitted.src;
+            img.before(label);
+          }
+        }
         apply.hidden = img.hidden = false;
         if (changed) status.textContent = "确认后会先保存当前修改。";
       } catch (error) {
@@ -826,7 +839,7 @@ const sheetArt = (() => {
     const ref = address.slice(0, -4);
     const rule = sheetBook.field(address.replace(/\[\d+\]/g, "[]"));
     const type =
-      rule && sheetBook.target(rule, read(doc.Data.value, ref) ?? {})?.resource;
+      rule && sheetBook.target(rule, rule.lookup === "effectFrame" ? {} : read(doc.Data.value, ref) ?? {})?.resource;
     if (!type) return;
     return savePng;
 

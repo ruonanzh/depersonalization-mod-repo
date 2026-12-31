@@ -3004,6 +3004,7 @@ const profileSheets = {
   },
 };
 const profileIcons = {
+  effectFrame: { 1013: "textFrame", 1021: "sceneFrame" },
   statusIcon: {
     1006: "skillIcon",
     1001: "portrait",
@@ -3017,6 +3018,8 @@ const profileIcons = {
   activeIcon: { 1014: "activeAlt", 1007: "statusIcon" },
 };
 const profileTargets = {
+  textFrame: ["Registry", "文字房图片", 1013],
+  sceneFrame: ["Registry", "场景贴图", 1021],
   sound: ["Registry", "音效", 2],
   spellFx: ["Registry", "特效", 10001],
   itemIcon: ["Registry", "物品图标", 1004],
@@ -3948,13 +3951,13 @@ function profileBook(id, explore = {}) {
     const rule = entryRule(path);
     if (!rule?.lookup)
       return entry.make ? entry.make(key, context.character) : "";
-    const resource = rules.target(rule)?.resource;
+    const resource = rules.target(rule, context.owner)?.resource;
     const hit = rules.select(
       rule,
       key,
       resource ? { ...context, owner: { ReferenceType: resource } } : context,
     );
-    if (hit) return entry.make ? entry.make(hit.value) : hit.value;
+    if (hit) return entry.make ? entry.make(hit.value, undefined, resource) : hit.value;
   }
   return {
     ...rules,
@@ -5170,8 +5173,8 @@ function projectFields(
     Object.assign(
       add(
         "DefaultPlayAnim",
-        "默认动作",
-        "从下方的动作中选择要先播放的动作。",
+        "默认动画段",
+        "在没有指定动画段时，先播放这里选的那一段。",
         "text",
         "animation",
       ),
@@ -5188,7 +5191,7 @@ function projectFields(
       "动作",
       "每个动作由一组连续显示的图片组成。",
       "",
-      () => ({ AnimName: "新动作", IsLoop: false, ExtraAnims: [] }),
+      (key) => ({ AnimName: key || "新动作", IsLoop: false, ExtraAnims: [] }),
     );
     const a = "AnimationList[]",
       f = a + ".ExtraAnims[]";
@@ -5199,8 +5202,8 @@ function projectFields(
       "画面帧",
       "按顺序播放这些图片。",
       ".AnimSprite.Key",
-      (key) => ({
-        AnimSprite: { ReferenceType: 1023, Key: key },
+      (key, _, type = 1023) => ({
+        AnimSprite: { ReferenceType: type, Key: key },
         IsInternal: false,
         ResLoadPath: null,
         UseAtals: false,

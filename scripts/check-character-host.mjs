@@ -235,7 +235,7 @@ try {
         SpriteName: null,
       });
     assert.deepEqual(result.saved, result.old);
-    assert.equal(await clip.locator("#clipAdjust").count(), role ? 1 : 0);
+    assert.equal(await clip.locator("#clipAdjust").count(), 1);
     if (role) {
       const beforeAdjust = load(file);
       await clip.locator("#clipAdjust").click();
@@ -575,6 +575,10 @@ try {
       "browser",
     );
     const page = await browser.newPage();
+    if (editor.id === "extra_anim") await page.addInitScript(() => {
+      const second = new Promise(resolve => { window.releaseExtra = resolve; });
+      window.waitForImage = ref => JSON.parse(ref).sprite === "01 1" ? second : undefined;
+    });
     await page.addInitScript(
       (data) => (window.fixturePng = data),
       readFileSync(path.join(mod, png)).toString("base64"),
@@ -2895,6 +2899,52 @@ try {
         });
       const time = clip.getByLabel("当前帧秒数");
       assert.equal(await time.inputValue(), "0.083");
+      assert.equal(await f.locator("#extraStudio").count(), 1, "ExtraAnim workspace");
+      assert.equal(await f.locator('[data-path="AnimationList[].ExtraAnims[].AnimSprite.Key"]').count(), 0);
+      await clip.locator("#clipPlay").click();
+      await page.waitForTimeout(140);
+      assert.equal(await clip.locator('[data-frame="0"]').getAttribute("aria-pressed"), "true");
+      await page.evaluate(() => window.releaseExtra());
+      await clip.locator('[data-frame="1"][aria-pressed=true]').waitFor();
+      await clip.locator("#clipPlay").click();
+      await clip.locator('[data-frame="0"]').click();
+      const side = f.locator("#extraStudio aside");
+      const use = side.locator("#extraDefault");
+      await side.getByText("添加动画段", { exact: true }).click();
+      await side.getByLabel("动画段名称").fill("闪光");
+      await side.getByText("确认添加", { exact: true }).click();
+      assert.equal(await clip.locator("[data-frame]").count(), 0);
+      await clip.locator("#clipAdd").click();
+      await clip.getByLabel("图片分类").selectOption("1013");
+      await clip.getByLabel("搜索帧图片").fill("特效-眼睛-1");
+      await clip.getByText("插入图片", { exact: true }).click();
+      assert.deepEqual(await clip.evaluate(() => doc.Data.value.AnimationList[1].ExtraAnims[0].AnimSprite),
+        { ReferenceType: 1013, Key: "特效-眼睛-1" });
+      await use.selectOption("闪光");
+      await side.getByText("改名", { exact: true }).click();
+      await side.getByLabel("动画段名称").fill("闪光结束");
+      await side.getByText("确认改名", { exact: true }).click();
+      assert.equal(await use.inputValue(), "闪光结束");
+      await use.selectOption("循环");
+      await side.getByText("删除", { exact: true }).click();
+      await side.getByText("确认删除", { exact: true }).click();
+      assert.equal(await clip.locator("[data-frame]").count(), 2);
+      const reference = clip.getByLabel("参考帧", {exact:true});
+      await reference.selectOption("1");
+      await clip.locator("#clipAdjust").click();
+      const adjust = clip.locator("#frameAdjust");
+      await adjust.waitFor();
+      assert.equal(await adjust.locator("#frameGround").count(), 0);
+      assert.ok(await adjust.getByLabel("显示参考帧").isChecked());
+      await adjust.getByText("取消", {exact:true}).click();
+      await clip.getByText("更换帧图片", {exact:true}).click();
+      await clip.getByLabel("图片分类").selectOption("1013");
+      await clip.getByLabel("搜索帧图片").fill("特效-眼睛-1");
+      assert.equal(await clip.getByLabel("可选帧图片").inputValue(), "特效-眼睛-1");
+      await clip.getByLabel("图片分类").selectOption("1021");
+      await clip.getByLabel("搜索帧图片").fill("church_materialroom_bloodpool_1");
+      assert.equal(await clip.getByLabel("可选帧图片").inputValue(), "church_materialroom_bloodpool_1");
+      await clip.locator("#clipPick").getByText("取消", {exact:true}).click();
       await clip.getByRole("button", { name: "播放", exact: true }).click();
       await clip
         .locator('[data-frame="1"][aria-pressed=true]')

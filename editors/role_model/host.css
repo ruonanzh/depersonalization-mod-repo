@@ -100,6 +100,92 @@ button:disabled {
   }
 }
 
+#frameAdjust {
+  width: min(610px, 94vw);
+  max-height: 94vh;
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+}
+#frameAdjust::backdrop {
+  background: #0b24269e;
+}
+#frameAdjust .frame-stage {
+  position: relative;
+  overflow: hidden;
+  margin: 12px auto;
+  background: linear-gradient(90deg, transparent calc(50% - .5px), #79beb64d 50%, transparent calc(50% + .5px)), #24393c;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid #69c8ad;
+}
+#frameAdjust canvas {
+  display: block;
+  width: 100%;
+  position: relative;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -2px;
+}
+#frameAdjust canvas:active {
+  cursor: grabbing;
+}
+#frameAdjust img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  opacity: .3;
+  image-rendering: pixelated;
+}
+#frameAdjust.effect-frame .frame-stage {
+  border-bottom: none;
+  border-radius: 8px;
+  background: #24393c;
+}
+#frameAdjust.effect-frame .frame-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(#75d6c499 0 0) center / 1px 100% no-repeat,
+              linear-gradient(#75d6c499 0 0) center / 100% 1px no-repeat;
+}
+#frameAdjust.effect-frame img {
+  z-index: 1;
+}
+#frameAdjust .frame-size,
+#frameAdjust .frame-options {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+#frameAdjust .frame-options {
+  flex-wrap: wrap;
+}
+#clip #frameScale {
+  flex: 1;
+  padding: 0;
+  accent-color: var(--teal);
+}
+#frameAdjust output {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+}
+#frameAdjust .clipbar {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 12px;
+}
+#frameAdjust .clipbar button:first-child {
+  margin-right: auto;
+}
+
 #roleStudio {
   container-type: inline-size;
   margin: 12px 0;
@@ -268,74 +354,6 @@ main:has(#roleStudio) :is(nav.jump, .chapter, [data-path])[hidden] {
 #clip .role-generate button:first-child {
   background: #11675e;
   color: white;
-}
-#frameAdjust {
-  width: min(610px, 94vw);
-  max-height: 94vh;
-  padding: clamp(12px, 3vw, 22px);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-  color: var(--ink);
-}
-#frameAdjust::backdrop {
-  background: #0b24269e;
-}
-#frameAdjust .frame-stage {
-  position: relative;
-  overflow: hidden;
-  margin: 12px auto;
-  background: linear-gradient(90deg, transparent calc(50% - .5px), #79beb64d 50%, transparent calc(50% + .5px)), #24393c;
-  border-radius: 8px 8px 0 0;
-  border-bottom: 2px solid #69c8ad;
-}
-#frameAdjust canvas {
-  display: block;
-  width: 100%;
-  position: relative;
-  image-rendering: pixelated;
-  touch-action: none;
-  cursor: grab;
-  outline-offset: -2px;
-}
-#frameAdjust canvas:active {
-  cursor: grabbing;
-}
-#frameAdjust img {
-  position: absolute;
-  max-width: none;
-  pointer-events: none;
-  opacity: .3;
-  image-rendering: pixelated;
-}
-#frameAdjust .frame-size,
-#frameAdjust .frame-options {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-top: 12px;
-}
-#frameAdjust .frame-options {
-  flex-wrap: wrap;
-}
-#clip #frameScale {
-  flex: 1;
-  padding: 0;
-  accent-color: var(--teal);
-}
-#frameAdjust output {
-  min-width: 4ch;
-  text-align: right;
-  color: var(--teal);
-  font-variant-numeric: tabular-nums;
-}
-#frameAdjust .clipbar {
-  border-top: 1px solid var(--line);
-  padding-top: 13px;
-  margin-top: 12px;
-}
-#frameAdjust .clipbar button:first-child {
-  margin-right: auto;
 }
 @container (max-width:820px) {
   .role-work {

@@ -4288,6 +4288,20 @@
         "actions": [
           "bloody eyes"
         ],
+        "effects": [
+          {
+            "ReferenceType": 1013,
+            "Key": "特效-眼睛-1"
+          },
+          {
+            "ReferenceType": 1013,
+            "Key": "特效-眼睛-3"
+          },
+          {
+            "ReferenceType": 1013,
+            "Key": "特效-眼睛-4"
+          }
+        ],
         "defaultAction": "bloody eyes"
       },
       {
@@ -4295,6 +4309,88 @@
         "file": "Game/ExtraAnim/church_bloodpool_wave.txt",
         "actions": [
           "idle"
+        ],
+        "effects": [
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_1"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_2"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_3"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_4"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_5"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_6"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_7"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_8"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_9"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_10"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_11"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_12"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_13"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_14"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_15"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_16"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_17"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_18"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_19"
+          },
+          {
+            "ReferenceType": 1021,
+            "Key": "church_materialroom_bloodpool_20"
+          }
         ],
         "defaultAction": "idle"
       },

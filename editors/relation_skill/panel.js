@@ -111,6 +111,7 @@ function listPage(a, path) {
 }
 let category;
 function customProject({ v, r, path, parent, edit }) {
+  if (sheetSnapshot.id === "extra_anim" && path === "AnimationList") return "";
   if (path === "Nodes[].destination")
     return (
       "<p>目的房间 · " +
@@ -194,6 +195,8 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
     });
   },
   hidden(path, parent, key) {
+    if (sheetSnapshot.id === "extra_anim")
+      return ["AnimationList", "AnimSpeed", "UseLightEffect", "DefaultPlayAnim"].includes(path);
     if (path === "Nodes[].TarUIPos") return !parent.UseCustomPoint;
     if (sheetSnapshot.id === "common_shop")
       return key === "RoleImgReference" && parent.IsUseSceneRole;
@@ -282,7 +285,7 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
       v.DefaultPlayAnim &&
       !v.AnimationList?.some((a) => a.AnimName === v.DefaultPlayAnim)
     )
-      notes.push("默认动作不在动作列表中，请重新选择。");
+      notes.push("默认动画段不在列表中，请重新选择。");
   },
 });
 

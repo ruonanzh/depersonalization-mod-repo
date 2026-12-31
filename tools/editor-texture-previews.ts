@@ -23,6 +23,6 @@ export async function fillEditorTexturePreviews(gameAssets: string | undefined, 
   await fillGamePreviews(gameAssets, jobs, [], true);
   for (const { request, target } of jobs) {
     if (target.preview) request.previewFile = target.preview.image;
-    if (request.type === 1018 || request.type === 1023) request.geometry = target.geometry;
+    if ([1013, 1018, 1021, 1023].includes(request.type)) request.geometry = target.geometry;
   }
 }

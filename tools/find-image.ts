@@ -73,9 +73,11 @@ function fileAvailable(assets: string, entry: ImageEntry) {
 
 export async function rankedImages(assets: string | undefined, terms: string[], table: Map<string, string> | undefined,
   types: number[], unreadable: string[],
-  relate?: (entries: ImageEntry[]) => (entry: ImageEntry, rank: AssetRank) => Record<string, unknown>) {
+  relate?: (entries: ImageEntry[]) => (entry: ImageEntry, rank: AssetRank) => Record<string, unknown>,
+  include?: (entry: ImageEntry) => boolean) {
   const keywords = assetKeywords(terms, table);
-  const entries = await imageCatalog(assets, types, unreadable);
+  const catalog = await imageCatalog(assets, types, unreadable);
+  const entries = include ? catalog.filter(include) : catalog;
   const annotate = relate?.(entries);
   return entries.map(entry => {
     const rank = rankAssetMatch(keywords, { key: entry.key });

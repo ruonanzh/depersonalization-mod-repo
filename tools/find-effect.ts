@@ -9,9 +9,10 @@ export function effectParts(common: boolean, entries: Record<string, any>[] | un
   const add = (values: Set<string>, value: unknown) => {
     if (typeof value === "string" && value) values.add(value);
   };
-  const resource = (ref: Ref | undefined, type: number, path: unknown) => {
-    if (ref?.ReferenceType === type && typeof ref.Key === "string" && ref.Key)
-      refs.set(ref.Key, { ReferenceType: type, Key: ref.Key });
+  const resource = (ref: Ref | undefined, path: unknown) => {
+    if (ref && (common ? ref.ReferenceType === 10001 : [1023, 1021, 1013].includes(ref.ReferenceType)) &&
+        typeof ref.Key === "string" && ref.Key)
+      refs.set(ref.ReferenceType + ":" + ref.Key, { ReferenceType: ref.ReferenceType, Key: ref.Key });
     else add(paths, path);
   };
   for (const part of entries ?? []) {
@@ -19,18 +20,18 @@ export function effectParts(common: boolean, entries: Record<string, any>[] | un
       if (part?.UseFrameEffect) {
         add(linked, part.EffectName);
         add(actions, part.EffectAnimName);
-      } else resource(part?.FxPathReference, 10001, part?.FxPath);
+      } else resource(part?.FxPathReference, part?.FxPath);
       if (part?.PointUseFrameEffect) {
         add(linked, part.PointEffectName);
         add(actions, part.PointEffectAnimName);
-      } else resource(part?.PointFxPathReference, 10001, part?.PlayCenterPointFxPath);
+      } else resource(part?.PointFxPathReference, part?.PlayCenterPointFxPath);
       add(actions, part?.SpriteAnimName);
       add(actions, part?.AnimtorName);
     } else {
       add(actions, part?.AnimName);
       if (!Array.isArray(part?.ExtraAnims)) continue;
       for (const frame of part.ExtraAnims) {
-        resource(frame?.AnimSprite, 1023, frame?.ResLoadPath);
+        resource(frame?.AnimSprite, frame?.ResLoadPath);
         add(frames, frame?.SpriteName);
       }
     }
@@ -56,8 +57,8 @@ export async function findEffect(assets: string, terms: string[], table?: Map<st
       rank.add(keywords, { comment: data.Comment }, 0.4);
       const {refs, paths, actions, frames, linked} = effectParts(common, entries);
       // Rank all frames, but return a short sample with matching entries first.
-      function sample(values: Iterable<string>, field: string) {
-        return Array.from(values, value => ({ value, score: rank.add(keywords, { [field]: value }, 0.75) }))
+      function sample<T extends Ref | string>(values: Iterable<T>, field: string) {
+        return Array.from(values, value => ({ value, score: rank.add(keywords, { [field]: typeof value === "string" ? value : value.Key }, 0.75) }))
           .sort((a, b) => b.score - a.score).slice(0, 5).map(row => row.value);
       }
       const result = {
@@ -66,7 +67,7 @@ export async function findEffect(assets: string, terms: string[], table?: Map<st
           frameEffects: sample(linked, "frameEffect") }
           : { effectName: title, defaultAction: data.DefaultPlayAnim, spriteNames: sample(frames, "spriteName") }),
         actions: sample(actions, "action"), paths: sample(paths, "path"),
-        references: sample(refs.keys(), "resourceKey").map(key => refs.get(key)!),
+        references: sample(refs.values(), "resourceKey"),
       };
       return rank.score ? [result] : [];
     }));

@@ -192,8 +192,8 @@ export function projectFields(
     Object.assign(
       add(
         "DefaultPlayAnim",
-        "默认动作",
-        "从下方的动作中选择要先播放的动作。",
+        "默认动画段",
+        "在没有指定动画段时，先播放这里选的那一段。",
         "text",
         "animation",
       ),
@@ -210,7 +210,7 @@ export function projectFields(
       "动作",
       "每个动作由一组连续显示的图片组成。",
       "",
-      () => ({ AnimName: "新动作", IsLoop: false, ExtraAnims: [] }),
+      (key) => ({ AnimName: key || "新动作", IsLoop: false, ExtraAnims: [] }),
     );
     const a = "AnimationList[]",
       f = a + ".ExtraAnims[]";
@@ -221,8 +221,8 @@ export function projectFields(
       "画面帧",
       "按顺序播放这些图片。",
       ".AnimSprite.Key",
-      (key) => ({
-        AnimSprite: { ReferenceType: 1023, Key: key },
+      (key, _, type = 1023) => ({
+        AnimSprite: { ReferenceType: type, Key: key },
         IsInternal: false,
         ResLoadPath: null,
         UseAtals: false,

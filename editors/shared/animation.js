@@ -64,7 +64,7 @@ const clipRules = {
   };
   sheetPanel.report = () => {
     report();
-    if (!editing && !(role && roleStudio.syncing) && $("#clip")) build();
+    if (!editing && !(role && roleStudio.syncing) && ($("#clip") || $("#extraStudio"))) build();
   };
   function thumbnail(f) {
     const ref = f?.AnimSprite;
@@ -149,17 +149,25 @@ const clipRules = {
       if (!sprites) return;
       startFrame(v);
     }
-    if (!Array.isArray(clips) || !clips.length) return;
-    if (!clips[action]) {
+    if (!clips?.[action]) {
       action = Math.max(
         0,
-        clips.findIndex(
+        (clips || []).findIndex(
           (c) => c?.[nameKey] === (role ? v.DefaultName : v.DefaultPlayAnim),
         ),
       );
       pos = 0;
     }
-    const a = clips[action];
+    const studio = !role && extraStudio(profile, v, action, (i, change) => {
+      if (showInvalidRow()) return;
+      action = i;
+      pos = 0;
+      if (!change) return build();
+      change();
+      editing = true;
+      try { sync(); render(); } finally { editing = false; }
+    });
+    const a = clips?.[action];
     if (!a) return;
     const title = a[nameKey],
       legacy = role && a.IsUseOldMode;
@@ -173,7 +181,8 @@ const clipRules = {
     const box = document.createElement("section");
     box.id = "clip";
     box.setAttribute("aria-label", "动画预览");
-    profile.after(box);
+    if (role) profile.after(box);
+    else studio.append(box);
     const q = (s) => box.querySelector(s);
     const check = (id, label, on) =>
       `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}>${label}</label>`;
@@ -190,7 +199,7 @@ const clipRules = {
     <div class="clipwork"><div class="clipstage"><svg viewBox="0 0 540 310" aria-label="动画画布"></svg>
     <div class="clipbar"><button id="clipPrev" aria-label="上一帧">◀</button><button id="clipPlay">播放</button><button id="clipNext" aria-label="下一帧">▶</button>
     <span id="clipIndex"></span><button id="clipMinus" aria-label="缩小">−</button><button id="clipPlus" aria-label="放大">＋</button><button id="clipBg">切换底色</button></div></div>
-    <div class="clipsettings">${check("clipGhost", "叠看上一帧", onion)}
+    <div class="clipsettings">${check("clipGhost", role ? "叠看上一帧" : "叠看参考帧", onion)}
     ${
       role
         ? check("clipPoints", "显示定位点", points) +
@@ -198,11 +207,13 @@ const clipRules = {
           check("clipBox", "显示碰撞框", collision) +
           (group !== v ? check("clipDefaults", "调整默认位置", defaults) : "") +
           `<small>${owner === v ? "默认位置" : "当前这组位置同时用于 " + group.AnimKeys.filter(Boolean).length + " 个动作"}。圆点用于调整头顶、脚底等位置，方块用于改变阴影或碰撞框大小。修改默认位置会影响沿用默认值的动作。</small>`
-        : "<small>叠看上一帧可以对齐相邻图片。显示顺序决定这段动画和同层图片谁在前面。</small>"
+        : '<label>参考帧<select id="clipRef" aria-label="参考帧"><option value="">上一帧</option>' +
+          frames.map((_, i) => '<option value="' + i + '">第 ' + (i + 1) + ' 帧</option>').join("") +
+          '</select></label><small>选一帧作为半透明底图，方便对齐。参考图不会保存到动画中。</small>'
     }
     <label>当前帧秒数<input id="clipTime" aria-label="当前帧秒数" type="number" step="any" min="0" ${edit}></label>
     <button id="clipAll" ${edit}>整段使用这个时长</button>
-    <small>倍速填 1 为原速，填 2 播得快一倍。整段套用只改变当前动作的每一帧。</small><small id="clipStatus" role="status"></small></div></div>
+    <small>倍速填 1 为原速，填 2 播得快一倍。整段套用只改变当前${role ? "动作" : "动画段"}的每一帧。</small><small id="clipStatus" role="status"></small></div></div>
     <div class="cliprail">${frames.map((f, i) => `<button data-frame="${i}" draggable="${!!writable}" aria-label="第 ${i + 1} 帧"><span>${i + 1}</span>${thumbnail(f) || "暂无预览"}<small>${duration(f) ?? "—"} 秒</small></button>`).join("")}</div>
     ${legacy ? "<p>旧版内嵌动画保留原有图片和节奏，请在下方查看。</p>" : `<div class="clipbar" id="clipTools"><button id="clipEarlier">前移</button><button id="clipLater">后移</button><button id="clipCopy">复制帧</button><button id="clipDelete">删除帧</button><button id="clipAdd">添加帧</button><button id="clipSwap">更换帧图片</button><button id="clipBatch">批量导入</button><button id="clipAsk">${role ? "AI 生成动画" : "AI 生成或替换"}</button></div><div id="clipPick" hidden></div>`}`;
     const rail = q(".cliprail"),
@@ -210,10 +221,27 @@ const clipRules = {
       svg = q("svg"),
       time = q("#clipTime"),
       say = (t) => (q("#clipStatus").textContent = t);
-    const loading = buttons.map(b => {
+    const loading = buttons.map(async (b, i) => {
       const el = b.querySelector(".thumbnail");
-      if (el) return sheetArt.preload(el);
+      if (!el) return;
+      await sheetArt.preload(el);
+      const img = el.querySelector("img");
+      if (!role && img && !img.geometry && frames[i]?.AnimSprite?.ReferenceType === 1021) {
+        img.geometry = { ppu: 64, pivotX: 0.5, pivotY: 0.5, rectWidth: img.naturalWidth,
+          rectHeight: img.naturalHeight, offsetX: 0, offsetY: 0 };
+        stage();
+      }
     });
+    const ref = q("#clipRef");
+    const reference = () => ref?.value ? Number(ref.value) : pos ? pos - 1 : n - 1;
+    if (ref) {
+      q("select").hidden = true;
+      ref.disabled = n < 2;
+      ref.onchange = () => {
+        onion = q("#clipGhost").checked = true;
+        stage();
+      };
+    }
     const loop = q("#clipLoop");
     loop.disabled = !!edit;
     const rate = q("#clipSpeed");
@@ -237,13 +265,17 @@ const clipRules = {
         owner,
         v,
         role,
-        { points, shadows, collision, onion, light, zoom, positioning: role && roleStudio.positioning },
+        { points, shadows, collision, onion, light, zoom, reference: reference(), positioning: role && roleStudio.positioning },
         delta,
       );
     const images = new MutationObserver(() => stage());
     images.observe(rail, { subtree: true, childList: true });
-    let playing = false,
+    let playing = false, ready = false,
       timer;
+    Promise.all(loading).then(() => {
+      ready = true;
+      if (playing && box.isConnected) start();
+    });
     function pause() {
       playing = false;
       clearTimeout(timer);
@@ -316,13 +348,17 @@ const clipRules = {
       show(next);
       timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
     }
-    q("#clipPlay").onclick = () => {
-      if (playing) return pause();
+    function start() {
       const reverse = speed() < 0;
       if (!a.IsLoop && pos === (reverse ? 0 : n - 1)) show(reverse ? n - 1 : 0);
-      playing = true;
       q("#clipPlay").textContent = "暂停";
       timer = setTimeout(tick, Math.max(1, duration(frames[pos]) * 1000));
+    }
+    q("#clipPlay").onclick = () => {
+      if (playing) return pause();
+      playing = true;
+      if (ready) start();
+      else q("#clipPlay").textContent = "加载中，点击取消";
     };
     q("#clipPrev").onclick = () => {
       pause();
@@ -398,25 +434,26 @@ const clipRules = {
     q("#clipAll").onmousedown = (e) => e.preventDefault();
     q("#clipAll").onclick = () => setTime(true);
     timing();
-    if (role) {
-      const idleReady = roleStudio.decorate({ box, v, a, action, group, thumbnail, commit, build });
-      if (!legacy) {
-        const adjust = document.createElement("button");
-        adjust.id = "clipAdjust";
-        adjust.textContent = "调整大小和位置";
-        q("#clipSwap").after(adjust);
-        adjust.onclick = async () => {
-          pause();
-          q("#clipPick").hidden = true;
-          const i = pos;
-          await Promise.all([loading[i], idleReady]);
-          if (!box.isConnected || i !== pos || playing || q("#frameAdjust")) return;
-          const img = buttons[i]?.querySelector("img");
-          const savePng = sheetArt.pictureWriter(frameAddress());
-          if (!img || !savePng) return say("这帧没有可用的图片，请先更换帧图片。");
-          roleStudio.adjustFrame(box, img, a.Key, i, savePng);
-        };
-      }
+    const idleReady = role && roleStudio.decorate({ box, v, a, action, group, thumbnail, commit, build });
+    if (!legacy) {
+      const adjust = document.createElement("button");
+      adjust.id = "clipAdjust";
+      adjust.textContent = "调整大小和位置";
+      q("#clipSwap").after(adjust);
+      adjust.onclick = async () => {
+        pause();
+        q("#clipPick").hidden = true;
+        const i = pos, other = reference();
+        await Promise.all([loading[i], role ? idleReady : loading[other]]);
+        if (!box.isConnected || i !== pos || playing || q("#frameAdjust")) return;
+        const img = buttons[i]?.querySelector("img");
+        const savePng = sheetArt.pictureWriter(frameAddress(), role ? undefined : replaceSprite);
+        if (!img || !savePng) return say("这帧没有可用的图片，请先更换帧图片。");
+        if (role) roleStudio.adjustFrame(box, img, a.Key, i, savePng);
+        else adjustFrame(box, img, title, i, savePng, {
+          reference: other !== i && buttons[other]?.querySelector("img"),
+        });
+      };
     }
     show(pos);
     if (legacy) return;
@@ -468,18 +505,32 @@ const clipRules = {
       pause();
       const picker = q("#clipPick");
       picker.hidden = false;
-      const rows = !role && sheetPanel.listOptions("effectFrame", a, path);
       picker.innerHTML = `<input type="search" aria-label="搜索帧图片" placeholder="搜索已登记的图片"><select aria-label="可选帧图片"></select><button>${add ? "插入图片" : "使用这张图片"}</button><button>取消</button>`;
       const input = picker.querySelector("input"),
         select = picker.querySelector("select"),
         ok = picker.querySelector("button");
+      let rows, owner = a;
+      if (!role) {
+        const kind = document.createElement("select");
+        kind.setAttribute("aria-label", "图片分类");
+        for (const [type, label] of [[1023, "动画图片"], [1021, "场景贴图"], [1013, "文字房图片"]])
+          kind.add(new Option(label, type, false, !add && frames[pos]?.AnimSprite?.ReferenceType === type));
+        input.before(kind);
+        kind.onchange = () => {
+          owner = { ReferenceType: Number(kind.value) };
+          rows = sheetPanel.listOptions("effectFrame", owner, path);
+          input.value = "";
+          input.oninput?.();
+        };
+        kind.onchange();
+      }
       const search = role ? roleStudio.frameSearch(input, select) : (term) =>
         rows.filter((row) => row.join(" ").toLowerCase().includes(term))
           .map(([v, n, s], i) => new Option(sheetArt.choice(v, n, s, i), v));
       input.oninput = () => {
         const term = input.value.toLowerCase().trim();
         select.replaceChildren(...search(term));
-        const key = role && !add && frames[pos]?.AnimSprite?.Key;
+        const key = !add && frames[pos]?.AnimSprite?.Key;
         if (key && !term && Array.from(select.options).some(o => o.value === key)) select.value = key;
         if (role && !select.length)
           select.add(new Option(term ? "没有匹配的图片" : input.placeholder, ""));
@@ -488,10 +539,16 @@ const clipRules = {
       input.oninput();
       input.focus();
       picker.lastElementChild.onclick = () => (picker.hidden = true);
-      if (!add) sheetArt.local(picker, frameAddress(), replaceSprite);
+      if (!add) {
+        const i = pos;
+        sheetArt.local(picker, frameAddress(), replaceSprite, role ? undefined : async img => {
+          await loading[i];
+          return fitEffectFrame(img, buttons[i].querySelector("img"));
+        });
+      }
       ok.onclick = () => {
         const fresh = sheetBook.newEntry(path, select.value, {
-          owner: a,
+          owner,
           character: v,
           catalog: index,
         });
@@ -710,8 +767,8 @@ const clipRules = {
     let html = `<path d="M0 ${ground}H540 M270 0V310" stroke="${color}" opacity=".36" stroke-dasharray="4 5"/>`;
     if (role && shadows && p(shadow) && p(size))
       html += `<ellipse cx="${x(shadow)}" cy="${y(shadow)}" rx="${sx}" ry="${sy}" fill="#142425" opacity=".35"/>`;
-    if (onion && buttons.length > 1)
-      html += image(pos ? pos - 1 : buttons.length - 1, 0.28);
+    if (onion && buttons.length > 1 && view.reference !== pos)
+      html += image(view.reference, 0.28);
     html +=
       image(pos, 1) ||
       `<text x="270" y="110" text-anchor="middle" fill="${color}">${buttons.length ? "暂无图片预览" : "添加图片帧后可在这里预览"}</text>`;

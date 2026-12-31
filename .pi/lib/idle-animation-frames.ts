@@ -29,7 +29,7 @@ type IdleAnimationFrameOptions = {
 };
 
 const maxGameAnimationBytes = 256 * 1024 * 1024;
-const decodeBatchBytes = 48 * 1024 * 1024;
+export const decodeBatchBytes = 48 * 1024 * 1024;
 
 function pixelDifference(a: Frame, b: Frame) {
   let comparedPixels = 0, changedAlphaPixels = 0, changedPixels = 0, visibleChangedPixels = 0, sum = 0;
@@ -153,6 +153,11 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
     tailVsStart: pixelDifference(first, reduced.get(tailFrame)!),
     seam: pixelDifference(last, first),
   };
+  const output = await writeAnimationFrames(outputDir, frames, delays, loop, signal);
+  return { width: gameWidth, height: gameHeight, ...output, sampledFrames, tailFrame, source, qa };
+}
+
+export async function writeAnimationFrames(outputDir: string, frames: Frame[], delays: number[], loop: boolean, signal?: AbortSignal) {
   const dir = resolve(outputDir);
   await mkdir(dir, { recursive: true });
   const apngPath = resolve(dir, "idle.apng");
@@ -167,5 +172,5 @@ export async function renderIdleAnimationFrames(options: IdleAnimationFrameOptio
   }
   signal?.throwIfAborted();
   await writeFile(apngPath, writeRgbaApng(frames, delays, loop), { signal });
-  return { width: gameWidth, height: gameHeight, frames, apngPath, framePaths, sampledFrames, tailFrame, source, qa };
+  return { frames, apngPath, framePaths };
 }

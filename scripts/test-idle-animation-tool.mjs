@@ -82,6 +82,104 @@ async function fixture(t) {
     local: { ...base, action: "process", videoPath: modDir + "/saved.mp4", firstFramePath } };
 }
 
+const extraFile = "Game/ExtraAnim/蓝火.txt";
+async function extraFixture(t) {
+  const f = await fixture(t);
+  const target = join(f.mod, "Project_Depersonal/Assets/Resources/Config", extraFile);
+  await mkdir(join(target, ".."), { recursive: true });
+  await writeFile(target, JSON.stringify({ Data: { value: { EffectName: "蓝火", AnimSpeed: 2,
+    AnimationList: [{ AnimName: "火星", ExtraAnims: [] }, { AnimName: "燃烧", IsLoop: true,
+      ExtraAnims: [{ ShowCount: 2 }, { ShowCount: 3 }] }] } } }));
+  const renderFixture = async (options, raw, delays) => {
+    await writeFile(join(options.outputDir, "preview.png"), "fake APNG");
+    return f.renderFixture({ ...options, gamePreview: f.game }, raw, delays);
+  };
+  return { ...f, renderFixture, target, extra: { modDir, file: extraFile, segment: 2, size: "64x64", type: "loop" } };
+}
+
+test("ExtraAnim sends text only, keeps the selected segment's timing, and resumes without another charge", async t => {
+  const f = await extraFixture(t);
+  const before = await readFile(f.target);
+  let body, consent = 0;
+  const generate = { ...f.extra, action: "generate", prompt: "幽蓝火焰" };
+  const pending = await f.call(generate, {
+    confirm() { consent++; return "confirmed"; },
+    async fetch(_, options) {
+      body = JSON.parse(options.body);
+      return Response.json({ id: "extra-fire" });
+    }, pollTimeoutMs: 0,
+  });
+  assert.equal(pending.code, "ARK_VIDEO_PENDING");
+  assert.deepEqual(body.content.map(item => item.type), ["text"]);
+  assert.equal(body.ratio, "1:1");
+  assert.match(body.content[0].text, /幽蓝火焰[\s\S]*循环[\s\S]*#FF00FF/);
+  const resume = { modDir, action: "check", type: "loop", job: pending.job };
+  const done = await f.call(resume, {
+    async fetch(url, options) {
+      assert.notEqual(options.method, "POST");
+      return String(url).endsWith("extra-fire") ? Response.json({ status: "succeeded", content: { video_url: "https://example.test/video" } }) : new Response(mp4);
+    },
+    async renderExtraFrames(options) {
+      assert.equal(options.chromaKey, "#FF00FF");
+      assert.deepEqual(options.frameDurationsMs, [100, 150]);
+      assert.equal(options.loop, true);
+      return f.renderFixture(options, mp4, [100, 150]);
+    },
+  });
+  assert.equal(done.ok, true, done.code);
+  assert.equal(done.timing.actionKey, "燃烧");
+  const page = await readFile(join(f.cwd, done.pagePath), "utf8");
+  assert.match(page, /燃烧/);
+  const pageDir = join(f.cwd, modDir, ".preview");
+  const image = page.match(/<img[^>]+src="([^"]+\.png)"/)[1];
+  assert.equal(await readFile(join(pageDir, image), "utf8"), "fake APNG");
+  assert.doesNotMatch(page, /base64,|<script|<video|\.mp4/i);
+  assert.deepEqual(await readFile(f.target), before);
+  assert.equal((await f.call(generate)).manifestPath, done.manifestPath);
+  assert.equal(consent, 1);
+  assert(!f.events.includes("confirm"));
+});
+
+test("ExtraAnim backgrounds keep the full frame, once supports green screens and neither uses an approved character", async t => {
+  const f = await extraFixture(t);
+  for (const [type, size, ratio, key] of [["background","427x240","16:9"], ["once","140x188","3:4","#00FF00"]]) {
+    const input = { ...f.extra, type, size, chromaKey: key, frameCount: 3, frameDuration: .06 };
+    let body;
+    const r = await f.call({ ...input, action: "generate", prompt: "特效" }, { async fetch(_, options) {
+      body = JSON.parse(options.body);
+      return Response.json({ error: {} }, { status: 400 });
+    } });
+    assert.equal(r.code, "ARK_VIDEO_SUBMIT_REJECTED");
+    assert.equal(body.ratio, ratio);
+    assert.equal(body.content.length, 1);
+    if (key) assert.match(body.content[0].text, /只发生一次[\s\S]*#00FF00/);
+    else assert.doesNotMatch(body.content[0].text, /#FF00FF|#00FF00|抠像/);
+    const local = await f.call({ ...input, action: "process", videoPath: f.local.videoPath }, {
+      getConfig: () => assert.fail("local processing does not need Ark"),
+      async renderExtraFrames(options) {
+        assert.equal(options.chromaKey, key);
+        assert.equal(options.loop, type !== "once");
+        assert.equal(options.gameWidth + "x" + options.gameHeight, size);
+        return { ...await f.renderFixture(options, mp4, [60,60,60]),
+          width: options.gameWidth, height: options.gameHeight };
+      },
+    });
+    assert.equal(local.ok, true, local.code);
+    assert.equal((await f.call({ modDir, type, action: "check", job: local.job })).manifestPath, local.manifestPath);
+  }
+});
+
+test("ExtraAnim verifies the target before asking for payment and never submits on cancellation", async t => {
+  const f = await extraFixture(t);
+  const generate = { ...f.extra, action: "generate", prompt: "火焰" };
+  const bad = await f.call({ ...generate, segment: 7 });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(f.events, []);
+  const cancelled = await f.call(generate, { confirm: () => "cancelled", fetch: () => assert.fail("no requests") });
+  assert.equal(cancelled.code, "ARK_VIDEO_DECLINED");
+  assert.equal((await readdir(f.preview)).some(name=>name.startsWith("loop-animation-")),false);
+});
+
 test("custom requests keep the player prompt, never default to running and constrain only loops at both ends", async t => {
   const f = await fixture(t);
   for (const [type, actionKey] of [["once","查看怀表"], ["loop","擦桌子"]]) {

@@ -397,6 +397,21 @@ try {
         await panel
           .getByLabel("操作方式")
           .selectOption(replace ? "replace" : "generate");
+        const effect = !frame && !role && !replace;
+        const kind = panel.getByLabel("动画类型");
+        assert.equal(await kind.isVisible(), effect);
+        if (effect) {
+          assert.equal(await kind.inputValue(), "循环动画");
+          assert.equal(await panel.getByLabel("图片宽度").inputValue(), String(buffer.readUInt32BE(16)));
+          assert.equal(await panel.getByLabel("图片高度").inputValue(), String(buffer.readUInt32BE(20)));
+          assert.equal(await panel.getByLabel("帧数").inputValue(), "2");
+          assert.equal(await panel.getByLabel("每帧时长").inputValue(), "0.12");
+          await kind.selectOption("动态背景");
+          await panel.getByLabel("图片宽度").fill("320");
+          await panel.getByLabel("图片高度").fill("180");
+          await panel.getByLabel("帧数").fill("24");
+          await panel.getByLabel("每帧时长").fill("0.08");
+        }
         if (replace && frame)
           await panel.getByText("选择图片", { exact: true }).click();
         else
@@ -415,6 +430,12 @@ try {
         );
         assert.ok(text.includes(role ? saved.ModelName : saved.EffectName));
         assert.ok(text.includes(role ? (frame ? "idle" : "walk") : "循环"));
+        if (effect) {
+          assert.match(text, /extra-animation-art-design/);
+          assert.match(text, /「循环」（第1段）/);
+          assert.match(text, /动画类型：动态背景\n图片尺寸：320 × 180\n帧数：24\n每帧时长：0\.08 秒\n\n我的要求：蓝光$/);
+          continue;
+        }
         if (!frame && role && !replace) {
           assert.equal(text, "使用 2d-animation-design。请为当前模组 Game/RoleModel/42.txt 中的「" + saved.ModelName + "」制作「行走」（动作键 walk）动画。\n\n我的要求：蓝光");
           continue;
@@ -2960,6 +2981,10 @@ try {
       await clip.locator('[data-frame="1"][aria-pressed=true]').waitFor();
       await clip.locator("#clipPlay").click();
       await clip.locator('[data-frame="0"]').click();
+      await clip.locator("#clipAsk").click();
+      const ask = clip.locator("#clipPick");
+      assert.equal(await ask.getByLabel("每帧时长").inputValue(), "", "Keep mixed holds");
+      await ask.getByText("取消", {exact:true}).click();
       const side = f.locator("#extraStudio aside");
       const use = side.locator("#extraDefault");
       await side.getByText("添加动画段", { exact: true }).click();

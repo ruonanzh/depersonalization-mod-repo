@@ -17,7 +17,7 @@ description: 制作或修改《人格解体》的贴图动画配置时使用。�
 
 ## 重点字段
 
-序列引用、播放参数和层级分别说明。只处理配置，素材制作走既有 2D 流程。
+序列引用、播放参数和层级分别说明。生成整段特效或动态背景时，按 [贴图动画制作](../extra-animation-art-design/SKILL.md) 处理。
 
 - `EffectName`　名称。
 - `AnimationList`　序列。
@@ -32,8 +32,6 @@ description: 制作或修改《人格解体》的贴图动画配置时使用。�
 - 贴图动画帧 · 1023　`find_game_asset({"kind":"image","keywords":["fx_chain_Hit_10_70"]})`
 
 ## 写入与检查
-
-本项仅涉及配置。生成、加工、替换动画素材仍走已有 2D 技能。
 
 涉及其他文件时，按改动选择[资源登记](../registry-design/SKILL.md)、[场景模板](../scene-template-design/SKILL.md)。
 

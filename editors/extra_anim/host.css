@@ -201,6 +201,8 @@ button:disabled {
   min-width: 0;
 }
 #extraStudio h3, #extraStudio #clip { margin: 0; }
+#clip #effectOptions input { width: 88px; }
+#clip #effectOptions small { flex-basis: 100%; }
 #extraStudio aside, .extra-list, .extra-uses > div, .extra-change:not([hidden]) {
   display: grid;
   gap: 10px;

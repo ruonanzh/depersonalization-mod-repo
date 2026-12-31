@@ -21,6 +21,9 @@ import {
   publishJobFile, readJobJson, resolveIdlePath,
 } from "./idle-animation-job.ts";
 import { idleAnimationPage } from "./idle-animation-page.ts";
+import { extraAnimationPrompt } from "./extra-animation-prompt.ts";
+import { renderExtraAnimationFrames } from "./extra-animation-frames.ts";
+import { readExtraAnimationTiming } from "./extra-animation-target.ts";
 import { boundProjectParent, projectParent } from "./native-project.ts";
 import { findUnfake } from "./static-asset-unfake.ts";
 
@@ -30,7 +33,11 @@ const activeJobs = new Set<string>();
 
 export type IdleAnimationParams = {
   action: "generate" | "check" | "process";
-  type: AnimationType;
+  type: AnimationType | "background";
+  file?: string;
+  segment?: number;
+  size?: string;
+  chromaKey?: "#FF00FF" | "#00FF00";
   actionKey?: string;
   modDir: string;
   firstFramePath?: string;
@@ -44,14 +51,23 @@ export type IdleAnimationParams = {
 
 type Timing = Awaited<ReturnType<typeof readIdleAnimationTiming>>;
 type Input = Omit<Awaited<ReturnType<typeof readIdleAnimationInput>>, "firstFramePath" | "gameFramePath">;
-type Recipe = Input & {
+type CharacterVideo = Input & {
   paletteSha256?: string;
   stableCycle?: true;
   type?: VideoAnimationType; // Pre-movement jobs have no type and always represent idle.
-  version: 1; timing: Timing; firstFramePath: string; gameFramePath: string;
-} & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
+  firstFramePath: string; gameFramePath: string;
+};
+type ExtraVideo = {
+  type: "loop" | "once" | "background";
+  extra: { file: string; segment: number };
+  gameWidth: number; gameHeight: number;
+  chromaKey?: "#FF00FF" | "#00FF00";
+};
+type VideoInput = (CharacterVideo | ExtraVideo) & { version: 1; timing: Timing };
+type Recipe = VideoInput & ({ mode: "ark"; prompt: string; attempt?: number } | { mode: "local"; sourceSha256: string });
+type StartingImages = { first: Buffer; game: Buffer; palette: Buffer };
 type Manifest = {
-  type?: VideoAnimationType;
+  type?: VideoAnimationType | "background";
   version: 1; width: number; height: number; source: unknown; qa: unknown; sampledFrames: number[]; tailFrame: number;
   timing: Timing; sourceSha256: string; frameFiles: string[];
 };
@@ -71,6 +87,7 @@ type Services = {
   findDecoder?: typeof findIdleVideoDecoder;
   findUnfake?: typeof findUnfake;
   renderFrames?: typeof renderIdleAnimationFrames;
+  renderExtraFrames?: typeof renderExtraAnimationFrames;
   page?: typeof idleAnimationPage;
   fetch?: typeof fetch;
   pollMs?: number;
@@ -78,30 +95,38 @@ type Services = {
 };
 type Job = { cwd: string; mod: string; path: string; trace: Trace };
 
-function validateParams(params: IdleAnimationParams) {
+function validateParams(params: IdleAnimationParams): ExtraVideo | undefined {
   if ("duration" in params) throw new Error("INVALID_IDLE_REQUEST: Use frameDuration in seconds per frame.");
   const { action, type, job, firstFramePath, videoPath, prompt, replacementModel, frameCount, frameDuration } = params;
-  if (!job && (type === "once" || type === "loop" || type === "pose") && !params.actionKey?.trim())
-    throw new Error("INVALID_IDLE_REQUEST: Supply the exact actionKey for once, loop or pose.");
-  if (isSinglePose(type)) {
-    if (action !== "generate" || !firstFramePath || !prompt?.trim() || prompt.length > 12_000 ||
-        job !== undefined || videoPath !== undefined || (frameCount !== undefined && frameCount !== 1))
-      throw new Error("INVALID_IDLE_REQUEST: Single poses require generate, firstFramePath, a prompt and one frame.");
-    return;
-  }
+  const { file, segment, size, chromaKey, actionKey } = params;
   if (!animationMethods.includes(type) || !["generate", "check", "process"].includes(action)) {
     throw new Error("INVALID_IDLE_REQUEST: Select a video type and an action of generate, check, or process.");
   }
   if (job !== undefined || action === "check") {
-    if (!job || action === "generate" || [firstFramePath, videoPath, prompt, replacementModel, params.actionKey, frameCount, frameDuration].some(v => v !== undefined)) {
+    const inputs = [firstFramePath, videoPath, prompt, replacementModel, actionKey, frameCount, frameDuration, file, segment, size, chromaKey];
+    if (!job || action === "generate" || isSinglePose(type) || inputs.some(v => v !== undefined))
       throw new Error("INVALID_IDLE_REQUEST: Use the returned job with check or process without generation inputs.");
-    }
-  } else if (!firstFramePath || (action === "generate" && (videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000)) ||
-      (action === "process" && (!videoPath || prompt !== undefined))) {
-    throw new Error("INVALID_IDLE_REQUEST: Supply firstFramePath with a prompt for generate or with videoPath for local process.");
+    return;
   }
-  if (frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256)) {
+  const invalidSource = action === "generate" ? videoPath !== undefined || !prompt?.trim() || prompt.length > 12_000 :
+    !videoPath || prompt !== undefined;
+  if (!isSinglePose(type) && frameCount !== undefined && (!Number.isInteger(frameCount) || frameCount < 2 || frameCount > 256))
     throw new Error("INVALID_IDLE_REQUEST: frameCount must be an integer from 2 to 256.");
+  if (file !== undefined || type === "background" || segment !== undefined || size || chromaKey) {
+    if (invalidSource || !file || !segment || !size || !/^\d+x\d+$/.test(size) || firstFramePath || replacementModel || actionKey ||
+        (type !== "loop" && type !== "once" && type !== "background") || (chromaKey && type === "background"))
+      throw new Error("INVALID_IDLE_REQUEST: For ExtraAnim, supply file, segment, size, type and either a prompt for generate or videoPath for process.");
+    const [gameWidth, gameHeight] = size.split("x").map(Number);
+    return { type, extra: { file, segment }, gameWidth, gameHeight,
+      chromaKey: type === "background" ? undefined : chromaKey ?? "#FF00FF" };
+  }
+  if ((type === "once" || type === "loop" || type === "pose") && !actionKey?.trim())
+    throw new Error("INVALID_IDLE_REQUEST: Supply the exact actionKey for once, loop or pose.");
+  if (isSinglePose(type)) {
+    if (action !== "generate" || !firstFramePath || invalidSource || (frameCount !== undefined && frameCount !== 1))
+      throw new Error("INVALID_IDLE_REQUEST: Single poses require generate, firstFramePath, a prompt and one frame.");
+  } else if (!firstFramePath || invalidSource) {
+    throw new Error("INVALID_IDLE_REQUEST: Supply firstFramePath with a prompt for generate or with videoPath for local process.");
   }
 }
 
@@ -150,12 +175,14 @@ async function moveDirectory(job: Job, stage: string, destination: string) {
   }
 }
 
-async function prepareJob(job: Job, recipe: Recipe, first: Buffer, game: Buffer, palette: Buffer, raw?: Buffer) {
+async function prepareJob(job: Job, recipe: Recipe, images?: StartingImages, raw?: Buffer) {
   const stage = await mkdtemp(join(dirname(job.path), ".idle-stage-"));
   try {
-    await writeFile(join(stage, "first-frame.png"), first, { flush: true });
-    await writeFile(join(stage, "game-frame.png"), game, { flush: true });
-    await writeFile(join(stage, "palette.gpl"), palette, { flush: true });
+    if (images) {
+      await writeFile(join(stage, "first-frame.png"), images.first, { flush: true });
+      await writeFile(join(stage, "game-frame.png"), images.game, { flush: true });
+      await writeFile(join(stage, "palette.gpl"), images.palette, { flush: true });
+    }
     if (raw) await writeFile(join(stage, "source.mp4"), raw, { flush: true });
     await writeFile(join(stage, "recipe.json"), jsonBytes(recipe), { flush: true });
     await moveDirectory(job, stage, job.path);
@@ -221,27 +248,33 @@ async function snapshotPalette(job: Job, signal?: AbortSignal) {
 }
 
 async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<ReturnType<typeof preflight>>, services: Services, signal?: AbortSignal) {
-  const gamePreview = await readSnapshot(job, "game-frame.png", signal);
-  const size = pngInfo(gamePreview);
-  if (size.width !== recipe.gameWidth || size.height !== recipe.gameHeight) throw new IdleAnimationError("IDLE_JOB_INVALID");
   const stage = await mkdtemp(join(job.path, ".result-"));
   try {
-    const result = await (services.renderFrames ?? renderIdleAnimationFrames)({
-      ...tools, type: recipe.stableCycle || recipe.type === "once" || recipe.type === "loop" ? recipe.type : undefined,
-      videoPath: join(job.path, "source.mp4"), outputDir: stage,
+    const options = {
+      ...tools, videoPath: join(job.path, "source.mp4"), outputDir: stage, signal,
       frameDurationsMs: recipe.timing.durationsMs, loop: recipe.timing.loop,
-      gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight, scale: recipe.scale, chromaKey: recipe.chromaKey,
-      palette: recipe.paletteSha256
-        ? await snapshotPalette(job, signal)
-        : undefined,
-      gamePreview, signal,
-    });
-    const apng = await boundedFile(job.mod, result.apngPath, maxPreviewBytes, signal);
-    if (!apng) throw new IdleAnimationError("IDLE_PROCESS_FAILED");
+      gameWidth: recipe.gameWidth, gameHeight: recipe.gameHeight,
+    };
+    let result;
+    if ("extra" in recipe) {
+      result = await (services.renderExtraFrames ?? renderExtraAnimationFrames)({ ...options, chromaKey: recipe.chromaKey });
+    } else {
+      const gamePreview = await readSnapshot(job, "game-frame.png", signal);
+      const size = pngInfo(gamePreview);
+      if (size.width !== recipe.gameWidth || size.height !== recipe.gameHeight) throw new IdleAnimationError("IDLE_JOB_INVALID");
+      result = await (services.renderFrames ?? renderIdleAnimationFrames)({
+        ...options, type: recipe.stableCycle || recipe.type === "once" || recipe.type === "loop" ? recipe.type : undefined,
+        scale: recipe.scale, chromaKey: recipe.chromaKey, gamePreview,
+        palette: recipe.paletteSha256 ? await snapshotPalette(job, signal) : undefined,
+      });
+    }
+    const apng = "extra" in recipe ? undefined : await boundedFile(job.mod, result.apngPath, maxPreviewBytes, signal);
+    if (!apng && !("extra" in recipe)) throw new IdleAnimationError("IDLE_PROCESS_FAILED");
     const { width, height, source, qa, sampledFrames, tailFrame } = result;
     const page = (services.page ?? idleAnimationPage)({
       type: recipe.type, apng, width, height, frameDurationsMs: recipe.timing.durationsMs,
       actionKey: recipe.timing.actionKey, replacementModel: recipe.timing.model, loop: recipe.timing.loop,
+      ...("extra" in recipe && { extra: { ...recipe.extra, job: basename(job.path) } }),
     });
     if (page.length > maxPreviewBytes) throw new IdleAnimationError("IDLE_FILE_TOO_LARGE");
     await writeFile(join(stage, "preview.html"), page, { signal });
@@ -259,20 +292,32 @@ async function renderJob(job: Job, recipe: Recipe, raw: Buffer, tools: Awaited<R
   return saved;
 }
 
+function textVideoRatio(width: number, height: number) {
+  const ratios = ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"];
+  const distance = (ratio: string) => {
+    const [w, h] = ratio.split(":").map(Number);
+    return Math.abs(Math.log(width * h / (height * w)));
+  };
+  return ratios.reduce((best, ratio) => distance(ratio) < distance(best) ? ratio : best);
+}
+
 async function startArkJob(job: Job, recipe: Recipe & { mode: "ark" }, config: ArkConfig, services: Services, signal?: AbortSignal) {
-  const png = await readSnapshot(job, "first-frame.png", signal);
-  pngInfo(png);
+  const source = "extra" in recipe ? { ratio: textVideoRatio(recipe.gameWidth, recipe.gameHeight) } :
+    await readSnapshot(job, "first-frame.png", signal);
+  if (Buffer.isBuffer(source)) pngInfo(source);
   const claim = join(job.path, "request.json");
   signal?.throwIfAborted();
   if (!await publishJobFile(job.mod, claim, jsonBytes({
     version: 1, endpoint: arkVideoEndpoint(config), region: config.region, billing: config.billing,
     model: config.models.video, ...idleVideoOptions(), prompt: recipe.prompt,
-    firstFrame: "first-frame.png", ...(usesLastFrame(recipe.type) ? { lastFrame: "first-frame.png" } : {}),
-    sha256: checksum(png),
+    ...(Buffer.isBuffer(source) ? {
+      firstFrame: "first-frame.png", ...(usesLastFrame(recipe.type) ? { lastFrame: "first-frame.png" } : {}),
+      sha256: checksum(source),
+    } : source),
   }))) return;
 
   try {
-    const id = await submitIdleVideo(config, recipe.prompt, png, services.fetch ?? fetch, signal, recipe.type);
+    const id = await submitIdleVideo(config, recipe.prompt, source, services.fetch ?? fetch, signal, "extra" in recipe ? undefined : recipe.type);
     job.trace.taskId = id;
     // Persist the paid task ID even if the session cancelled while the response was in flight.
     await publishJobFile(job.mod, join(job.path, "task.json"), jsonBytes({ id }));
@@ -319,7 +364,7 @@ async function retrieveArkVideo(job: Job, services: Services, wait: boolean, sig
 }
 
 export async function runIdleAnimationTool(cwd: string, entries: readonly unknown[], params: IdleAnimationParams, services: Services, signal?: AbortSignal): Promise<IdleAnimationResult> {
-  validateParams(params);
+  const effect = validateParams(params);
   const mod = await boundProjectParent(cwd, await projectParent(cwd, params.modDir), entries);
   const workspace = resolve(mod, "../..");
   const preview = join(mod, ".preview");
@@ -328,32 +373,47 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
   let owned: string | undefined;
   try {
     signal?.throwIfAborted();
-    let prepared: { recipe: Recipe; first: Buffer; game: Buffer; palette: Buffer; raw?: Buffer } | undefined;
+    let prepared: { recipe: Recipe; images?: StartingImages; raw?: Buffer } | undefined;
     let path: string;
     if (params.job) {
       path = resolveIdlePath(workspace, mod, params.job, cwd);
       if (dirname(path) !== preview || !jobPattern.test(basename(path))) throw new Error("INVALID_IDLE_JOB: Use the exact job path returned by generate_2d_animation.");
       if (!await pathEntry(mod, path, "directory")) throw new IdleAnimationError("IDLE_JOB_MISSING");
     } else {
-      const { info, first, game, palette } = await approvedInput(workspace, mod,
-        resolveIdlePath(workspace, mod, params.firstFramePath!, cwd), services, signal);
-      const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
-        params.replacementModel ? services.getStreamingAssets() : undefined, params);
-      if (isSinglePose(params.type)) {
-        const command = await (services.findUnfake ?? findUnfake)();
-        const config = await services.getConfig();
-        const consent = await services.confirm(config);
-        if (consent !== "confirmed") return failure(consent === "cancelled" ? "ARK_VIDEO_DECLINED" : "ARK_VIDEO_NOT_CONFIRMED");
-        return await combatPose(workspace, mod, params.type, params.prompt!, timing, {info, first, game, palette},
-          command, config, trace, services.generateImage, services.unfake, signal);
+      const { type } = params;
+      let input: VideoInput;
+      let images: StartingImages | undefined;
+      if (effect) {
+        const timing = await readExtraAnimationTiming(mod, { ...params, ...effect.extra, type: effect.type });
+        validateIdleAnimationFramePlan({ ...effect, scale: 1, frameDurationsMs: timing.durationsMs });
+        input = { version: 1, ...effect, timing };
+      } else {
+        if (type === "background") throw new IdleAnimationError("IDLE_INPUT_INVALID");
+        const approved = await approvedInput(workspace, mod,
+          resolveIdlePath(workspace, mod, params.firstFramePath!, cwd), services, signal);
+        const { info } = approved;
+        images = approved;
+        const timing = await (services.readTiming ?? readIdleAnimationTiming)(mod,
+          params.replacementModel ? services.getStreamingAssets() : undefined, { ...params, type });
+        if (isSinglePose(type)) {
+          const command = await (services.findUnfake ?? findUnfake)();
+          const config = await services.getConfig();
+          const consent = await services.confirm(config);
+          if (consent !== "confirmed") return failure(consent === "cancelled" ? "ARK_VIDEO_DECLINED" : "ARK_VIDEO_NOT_CONFIRMED");
+          return await combatPose(workspace, mod, type, params.prompt!, timing, approved,
+            command, config, trace, services.generateImage, services.unfake, signal);
+        }
+        validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
+        const movement = type === "move" || type === "walk" || type === "run";
+        input = { ...info, version: 1, type, timing, ...(movement ? { stableCycle: true as const } : {}) };
       }
-      validateIdleAnimationFramePlan({ ...info, frameDurationsMs: timing.durationsMs });
-      const movement = params.type === "move" || params.type === "walk" || params.type === "run";
-      const input = { ...info, version: 1, type: params.type, timing, ...(movement ? { stableCycle: true as const } : {}) } as const;
       let recipe: Recipe;
       let raw: Buffer | undefined;
-      if (params.action === "generate") recipe = { ...input, mode: "ark", prompt: videoPrompt(params.prompt!, info.chromaKey, params.type) };
-      else {
+      if (params.action === "generate") {
+        const prompt = "extra" in input ? extraAnimationPrompt(params.prompt!, input.type, input.chromaKey) :
+          videoPrompt(params.prompt!, input.chromaKey, input.type ?? "idle");
+        recipe = { ...input, mode: "ark", prompt };
+      } else {
         const videoPath = resolveIdlePath(workspace, mod, params.videoPath!, cwd);
         if (extname(videoPath).toLowerCase() !== ".mp4") throw new Error("INVALID_IDLE_SOURCE: Supply an MP4 within the bound mod.");
         raw = await boundedFile(mod, videoPath, MAX_DOWNLOAD_BYTES, signal);
@@ -372,7 +432,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
           path = join(preview, nameFor(recipe));
         }
       }
-      prepared = { recipe, first, game, palette, raw };
+      prepared = { recipe, images, raw };
     }
     trace.job = portablePath(workspace, path);
     const job = { cwd: workspace, mod, path, trace };
@@ -392,7 +452,7 @@ export async function runIdleAnimationTool(cwd: string, entries: readonly unknow
       }
       signal?.throwIfAborted();
       await ensurePreview(mod);
-      await prepareJob(job, prepared.recipe, prepared.first, prepared.game, prepared.palette, prepared.raw);
+      await prepareJob(job, prepared.recipe, prepared.images, prepared.raw);
     }
 
     const recipe = await readRecipe(job);

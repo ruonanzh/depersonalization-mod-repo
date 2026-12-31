@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 const read = path => readFileSync(new URL(`../.pi/${path}`, import.meta.url), "utf8");
@@ -118,6 +120,34 @@ for (const [command, tool] of [["dp-generate-asset", "generate_2d_asset"], ["dp-
     assert.match(prompt, /\.pi\/skills\/.*同名目录.*SKILL\.md/);
   });
 }
+
+test("ExtraAnim examples use registered animation tools without character inputs", async () => {
+  const require = createRequire(join(resolve(process.env.PI_DESKTOP_DIR ?? join(import.meta.dirname, "../../pi-desktop")), "package.json"));
+  const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias: { typebox: require.resolve("typebox") } });
+  const { Value } = require("typebox/value");
+  const tools = new Map();
+  for (const verb of ["generate", "apply"]) {
+    const extension = await jiti.import(join(import.meta.dirname, "../.pi/extensions/" + verb + "-2d-animation.ts"));
+    extension.default({ registerTool: tool => tools.set(tool.name, tool) });
+  }
+  const guide = skill("extra-animation-art-design");
+  const examples = [...guide.matchAll(/`(generate_2d_animation|apply_2d_animation)`\s+~~~json\s+([\s\S]*?)~~~/g)]
+    .map(([,tool, json]) => ({ tool, args: JSON.parse(json) }));
+  const methods = new Set();
+  for (const {tool, args} of examples) {
+    const schema = tools.get(tool).parameters;
+    for (const name of Object.keys(args)) assert.ok(schema.properties[name], tool + "." + name);
+    assert.ok(Value.Check(schema, args), JSON.stringify(args));
+    assert.ok(!args.firstFramePath && !args.replacementModel && !args.actionKey);
+    if (args.action === "generate") {
+      assert.ok(args.prompt && args.size && args.file.startsWith("Game/ExtraAnim/") && args.segment > 0);
+      assert.equal(!!args.chromaKey, args.type !== "background");
+      methods.add(args.type);
+    }
+  }
+  assert.deepEqual(methods, new Set(["once","loop","background"]));
+  assert.ok(examples.some(e=>e.tool === "apply_2d_animation" && e.args.file && e.args.manifestPath));
+});
 
 test("2D tools label only optional parameters as Optional", () => {
   for (const tool of ["generate-2d-animation", "apply-2d-animation"]) {

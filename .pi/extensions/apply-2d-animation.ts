@@ -7,13 +7,13 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "apply_2d_animation",
     label: "Apply 2D animation",
-    description: "Apply an approved animation or pose to a RoleModel file or one NPC. The manifest supplies the action key. Changes to a shared file affect all its users.",
+    description: "Apply an approved animation to one ExtraAnim segment, a RoleModel file or one NPC. The manifest identifies the segment or action. Changes to a shared file affect all its users.",
     promptGuidelines: [
       "Use apply_2d_animation only after the player confirms the change.",
     ],
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: "Bound mod directory containing Project_Depersonal." }),
-      file: Type.Optional(Type.String({ minLength: 1, description: "Optional. RoleModel file relative to Config. Takes priority over roleId and modelName." })),
+      file: Type.Optional(Type.String({ minLength: 1, description: "Optional. RoleModel or ExtraAnim file relative to Config. Required for ExtraAnim. Takes priority over roleId and modelName." })),
       roleId: Type.Optional(Type.Integer({ minimum: 0, description: "Optional. Target NPC character ID. Required without file." })),
       modelName: Type.Optional(Type.String({ minLength: 1, description: "Optional. Current RoleModel name of the target NPC. Required without file." })),
       type: Type.Union(animationMethods.map(type => Type.Literal(type)), { description: "Generation method used for the approved candidate. Use idle for a single idle frame." }),

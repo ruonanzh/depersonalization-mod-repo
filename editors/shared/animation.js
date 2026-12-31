@@ -519,6 +519,44 @@
       pause();
       return showSavedPanel(q("#clipPick"), button);
     }
+    function effectOptions(panel) {
+      const seconds = duration(frames[0]);
+      const uniform = n && seconds > 0 && frames.every(f => duration(f) === seconds);
+      panel.insertAdjacentHTML("afterend", `<div id="effectOptions" class="clipbar">
+        <label>动画类型<select aria-label="动画类型"><option value="">由 AI 判断</option><option>循环动画</option><option>单次动画</option><option>动态背景</option></select></label>
+        <label>宽度<input type="number" min="1" aria-label="图片宽度" placeholder="自动"></label>
+        <label>高度<input type="number" min="1" aria-label="图片高度" placeholder="自动"></label>
+        <label>帧数<input type="number" min="2" aria-label="帧数" value="${n >= 2 ? n : ""}" placeholder="自动"></label>
+        <label>每帧时长<input type="number" min="0" step="any" aria-label="每帧时长" value="${uniform ? seconds : ""}" placeholder="${n ? "原节奏" : "自动"}">秒</label>
+        <small>反复播放选循环动画，只播放一次选单次动画。需要保留整幅画面时选动态背景。宽高按像素填写，留空由 AI 决定。</small>
+      </div>`);
+      const options = panel.nextElementSibling;
+      const [kind, width, height, count, hold] = options.querySelectorAll("select, input");
+      if (n && a.IsLoop != null) kind.value = a.IsLoop ? "循环动画" : "单次动画";
+      const fillSize = img => {
+        if (!img || width.value || height.value) return;
+        const size = frameLayout(img, false);
+        width.value = size.width;
+        height.value = size.height;
+      };
+      const img = rail.querySelector("img");
+      if (img) fillSize(img);
+      else loading[0]?.then(fillSize);
+      return input => {
+        const details = [
+          kind.value && "动画类型：" + kind.value,
+          width.value && height.value && `图片尺寸：${width.value} × ${height.value}`,
+          count.value && "帧数：" + count.value,
+          hold.value && `每帧时长：${hold.value} 秒`,
+        ].filter(Boolean);
+        const file = "Game/ExtraAnim/" + $("#filename").textContent;
+        return [
+          `使用 extra-animation-art-design。请为当前模组 ${file} 中「${v.EffectName || "未命名"}」的「${title || "未命名"}」（第${action + 1}段）生成贴图动画。`,
+          details.join("\n"),
+          "我的要求：" + input,
+        ].filter(Boolean).join("\n\n");
+      };
+    }
     q("#clipAsk").onclick = () => {
       const panel = openPanel("#clipAsk");
       if (!panel) return;
@@ -534,8 +572,10 @@
         draft = panel.querySelector("textarea"),
         source = panel.querySelector("input"),
         status = panel.querySelector("output");
+      const extraPrompt = !role && effectOptions(panel.firstElementChild);
       scope.onchange = method.onchange = () => {
         draft.hidden = method.value === "replace";
+        if (!role) q("#effectOptions").hidden = draft.hidden || scope.value !== "all";
         if (role) draft.placeholder = scope.value === "all" ? "留空由 AI 设计" : "描述这一帧的画面";
         source.parentElement.parentElement.hidden = !draft.hidden;
         source.placeholder =
@@ -564,6 +604,8 @@
           return (status.textContent = replace
             ? "请先选择图片或填写素材来源。"
             : "请先描述想要的画面。");
+        if (extraPrompt && !replace && scope.value === "all")
+          return sendAnimation(send, status, extraPrompt(input));
         const file =
           (role ? "Game/RoleModel/" : "Game/ExtraAnim/") +
           $("#filename").textContent;

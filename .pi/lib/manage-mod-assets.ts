@@ -11,6 +11,7 @@ import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { parseStartingPalette } from "./starting-palette.ts";
 import { readIdleAnimationInput } from "./idle-animation-input.ts";
+import { readExtraAnimationTarget, validIdle } from "./extra-animation-target.ts";
 import { animationMethods, isSinglePose, isSpineModel, type AnimationType } from "./movement-defaults.ts";
 import { animationJobName, boundedFile, readJobJson, resolveIdlePath } from "./idle-animation-job.ts";
 import { planNpcModel, planNpcPortrait, readRoleModelFile, type Model, type NpcPortrait } from "./apply-role-model-fields";
@@ -268,11 +269,8 @@ export async function manageAssets(cwd: string, entries: readonly unknown[], req
 
 type IdleRequest = {
   modDir: string; file?: string; roleId?: number; modelName?: string;
-  type: AnimationType; firstFramePath?: string; manifestPath?: string;
+  type: AnimationType | "background"; firstFramePath?: string; manifestPath?: string;
 };
-function validIdle(value: unknown): asserts value {
-  if (!value) throw new Error("INVALID_IDLE: Check the approved candidate, frame files and target animation before retrying.");
-}
 
 async function idleCandidate(cwd: string, parent: string, request: IdleRequest, signal?: AbortSignal) {
   validIdle(animationMethods.includes(request.type) && !!request.firstFramePath !== !!request.manifestPath);
@@ -300,15 +298,25 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
   validIdle((recipe.type === undefined ? "idle" : recipe.type) === request.type &&
     (manifest.type === undefined ? "idle" : manifest.type) === request.type);
   const actionKey = timing.actionKey;
-  validIdle(actionKey === undefined || typeof actionKey === "string" && actionKey.length);
-  validIdle(typeof recipe.firstFramePath === "string");
-  // Both approved and reused sources are snapshotted by the generator in the job folder.
-  if (request.file === undefined && recipe.firstFramePath === "first-frame.png") validIdle(timing.model === request.modelName);
-  const gameFrame = await read(join(job, "game-frame.png"));
-  const firstFrame = await read(join(job, "first-frame.png"));
-  const size = pngInfo(gameFrame);
-  pngInfo(firstFrame);
-  validIdle(manifest.width === size.width && manifest.height === size.height);
+  let extra: { file: string; segment: number } | undefined;
+  if (recipe.extra) {
+    const target = object(recipe.extra);
+    const path = es3ConfigRelativePath(request.file);
+    validIdle(path && typeof target?.file === "string" && path === es3ConfigRelativePath(target.file) &&
+      typeof target.segment === "number" && typeof actionKey === "string");
+    validIdle(manifest.width === recipe.gameWidth && manifest.height === recipe.gameHeight);
+    extra = { file: path, segment: target.segment };
+  } else {
+    validIdle(actionKey === undefined || typeof actionKey === "string" && actionKey.length);
+    validIdle(request.type !== "background" && typeof recipe.firstFramePath === "string");
+    // Both approved and reused sources are snapshotted by the generator in the job folder.
+    if (request.file === undefined && recipe.firstFramePath === "first-frame.png") validIdle(timing.model === request.modelName);
+    const gameFrame = await read(join(job, "game-frame.png"));
+    const firstFrame = await read(join(job, "first-frame.png"));
+    const size = pngInfo(gameFrame);
+    pngInfo(firstFrame);
+    validIdle(manifest.width === size.width && manifest.height === size.height);
+  }
   const files = manifest.frameFiles, durations = timing.durationsMs;
   const single = isSinglePose(request.type);
   if (single) {
@@ -328,7 +336,7 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
     validIdle(info.width === manifest.width && info.height === manifest.height && total <= 256 * 1024 * 1024);
     frames.push(bytes);
   }
-  return { frames, durations, loop: timing.loop !== false, actionKey, model: timing.model };
+  return { frames, durations, loop: timing.loop !== false, actionKey, model: timing.model, extra };
 }
 
 
@@ -386,30 +394,41 @@ export async function importFrames({ modRoot, filePath, previous, content, param
       !["append", "replace"].includes(mode) || !Number.isFinite(hold) || hold <= 0 ||
       !Array.isArray(images) || !images.length) throw Error("INVALID_ANIMATION");
   const role = folder[1].toLowerCase() === "rolemodel";
-  const type = role ? 1018 : 1023, field = role ? "SpriteDatas" : "ExtraAnims";
+  const type = role ? 1018 : 1023;
   await checkImagePaths(modRoot, path, type);
-  const doc = es3Document(previous, true), wrapper = doc.data.Data;
-  const value = wrapper.value, clips = value.AnimationList, clip = clips?.[action];
-  const old = clip?.[field] ?? [];
-  if (!Array.isArray(clips) || !clip || clip.IsUseOldMode || !Array.isArray(old)) throw Error("INVALID_ANIMATION");
-  const prefix = (role ? "Role_" : "Effect_") + randomUUID().slice(0, 8);
   const frames = images.map(image => {
     if (typeof image !== "string") throw Error("INVALID_PNG");
     const bytes = Buffer.from(image, "base64");
     pngInfo(bytes);
     return bytes;
   });
+  return writeClip(root, { filePath, previous, doc: es3Document(previous, true) }, {
+    type, action, mode, frames, holds: frames.map(() => hold),
+  });
+}
+
+async function writeClip(root: string, { filePath, previous, doc }: {
+  filePath: string; previous: string; doc: ReturnType<typeof es3Document>;
+}, { type, action, mode, frames, holds, loop }: {
+  type: 1018 | 1023; action: number; mode: "append" | "replace"; frames: Buffer[]; holds: number[]; loop?: boolean;
+}, signal?: AbortSignal) {
+  const role = type === 1018, field = role ? "SpriteDatas" : "ExtraAnims";
+  const wrapper = doc.data.Data, value = wrapper.value, clips = value.AnimationList, clip = clips?.[action];
+  const old = clip?.[field] ?? [];
+  if (!Array.isArray(clips) || !clip || clip.IsUseOldMode || !Array.isArray(old)) throw Error("INVALID_ANIMATION");
+  const prefix = (role ? "Role_" : "Effect_") + randomUUID().slice(0, 8);
   const keys = frames.map((_, i) => prefix + "_" + String(i + 1).padStart(3, "0"));
-  const added = keys.map(Key => ({
-    AnimSprite: { ReferenceType: type, Key }, ShowCount: hold,
+  const added = keys.map((Key, i) => ({
+    AnimSprite: { ReferenceType: type, Key }, ShowCount: holds[i],
     ...(role ? { ActiveChild: false, ChildSprites: [] } :
       { IsInternal: false, ResLoadPath: null, UseAtals: false, SpriteName: null }),
   }));
   const next = [...clips];
-  next[action] = doc.revise(clip, { [field]: mode === "append" ? old.concat(added) : added });
+  next[action] = doc.revise(clip, { [field]: mode === "append" ? old.concat(added) : added,
+    ...(loop === undefined ? {} : { IsLoop: loop }) });
   const updated = doc.revise(value, { AnimationList: doc.reviseArray(clips, next) });
   const data = doc.encode(doc.revise(doc.data, { Data: doc.revise(wrapper, { value: updated }) }));
-  await writePictures(root, type, keys, frames, [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(data) }]);
+  await writePictures(root, type, keys, frames, [{ file: filePath, previous: Buffer.from(previous), bytes: Buffer.from(data) }], signal);
   return data;
 }
 
@@ -422,6 +441,19 @@ export async function applyIdle(cwd: string, entries: readonly unknown[], reques
     const { frames, durations, loop } = candidate;
     const { roleId, modelName, type } = request;
     const actionKey = candidate.actionKey ?? type;
+    if (candidate.extra) {
+      const { file, segment } = candidate.extra;
+      const current = await readExtraAnimationTarget(parent, candidate.extra);
+      validIdle(actionKey === current.actionKey);
+      await checkImagePaths(parent, configDir + "/" + file, 1023);
+      const holds = durations.map(ms => ms * Math.abs(current.animSpeed) / 100);
+      if (current.animSpeed < 0) {
+        frames.reverse();
+        holds.reverse();
+      }
+      await writeClip(root, current, { type: 1023, action: segment - 1, mode: "replace", frames, holds, loop }, signal);
+      return { file, segment, actionKey, frameCount: frames.length };
+    }
     const owner = request.file === undefined ? "NPC_" + roleId : "Role";
     const prefix = owner + "_" + type[0].toUpperCase() + type.slice(1) + "_" + randomUUID().slice(0,8);
     const keys = frames.map((_, i) => prefix + "_" + String(i + 1).padStart(3,"0"));

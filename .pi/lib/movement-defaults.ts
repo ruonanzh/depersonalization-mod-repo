@@ -1,10 +1,11 @@
 export const combatActions = ["attack", "shoot", "magic", "throw", "brawl", "death"] as const;
 export const videoActions = ["idle", "move", "walk", "run"] as const;
 export const animationTypes = [...videoActions, ...combatActions] as const;
-export const animationMethods = [...animationTypes, "once", "loop", "pose"] as const;
+const characterMethods = [...animationTypes, "once", "loop", "pose"] as const;
+export const animationMethods = [...characterMethods, "background"] as const;
 export type CombatAction = typeof combatActions[number];
 export type SinglePose = CombatAction | "pose";
-export type AnimationType = typeof animationMethods[number];
+export type AnimationType = typeof characterMethods[number];
 export const combatLabels: Record<CombatAction, string> = {
   attack: "近战攻击", shoot: "远程射击", magic: "施法", throw: "投掷", brawl: "徒手攻击", death: "倒地",
 };

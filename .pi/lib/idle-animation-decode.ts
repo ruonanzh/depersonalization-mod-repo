@@ -78,7 +78,7 @@ async function probe<T>(decoder: IdleVideoDecoder, path: string, args: string[],
   }
 }
 
-export async function inspectIdleVideo(decoder: IdleVideoDecoder, path: string, canvas: { width: number; height: number },
+export async function inspectIdleVideo(decoder: IdleVideoDecoder, path: string, canvas?: { width: number; height: number },
   signal?: AbortSignal,
 ) {
   const video = await stat(path);
@@ -94,7 +94,7 @@ export async function inspectIdleVideo(decoder: IdleVideoDecoder, path: string, 
   }
   const { width = 0, height = 0, sample_aspect_ratio } = track;
   if (width < 1 || height < 1 || width * height > 8_294_400 ||
-      !matchesCanvas(width, height, canvas.width, canvas.height) ||
+      (canvas && !matchesCanvas(width, height, canvas.width, canvas.height)) ||
       (sample_aspect_ratio && !["1:1", "N/A", "0:1"].includes(sample_aspect_ratio))) {
     throw new Error("IDLE_VIDEO_GEOMETRY: The MP4 aspect ratio or pixel geometry differs from the approved frame.");
   }

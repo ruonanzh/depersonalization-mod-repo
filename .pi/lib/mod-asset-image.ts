@@ -63,6 +63,37 @@ export function pngInfo(bytes: Buffer) {
 
 type RgbaPng = { width: number; height: number; rgba: Buffer };
 
+// Area sampling in premultiplied alpha keeps the transparent padding from tinting edges.
+export function resizeRgba(image: RgbaPng, width: number, height: number) {
+  const sx = image.width / width, sy = image.height / height;
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const top = y * sy, bottom = Math.min(image.height, (y + 1) * sy);
+    for (let x = 0; x < width; x++) {
+      const left = x * sx, right = Math.min(image.width, (x + 1) * sx);
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let i = Math.floor(top); i < bottom; i++) {
+        const dy = Math.min(bottom, i + 1) - Math.max(top, i);
+        for (let j = Math.floor(left); j < right; j++) {
+          const k = (i * image.width + j) * 4;
+          const weight = dy * (Math.min(right, j + 1) - Math.max(left, j)) * image.rgba[k + 3];
+          a += weight;
+          r += weight * image.rgba[k];
+          g += weight * image.rgba[k + 1];
+          b += weight * image.rgba[k + 2];
+        }
+      }
+      if (!a) continue;
+      const out = (y * width + x) * 4;
+      rgba[out] = Math.round(r / a);
+      rgba[out+1] = Math.round(g / a);
+      rgba[out+2] = Math.round(b / a);
+      rgba[out+3] = Math.round(a / (sx * sy));
+    }
+  }
+  return { rgba, width, height };
+}
+
 // PNG row reconstruction follows the decoder used by AOTA's art tools.
 function paeth(left: number, above: number, diagonal: number) {
   const estimate = left + above - diagonal;

@@ -67,13 +67,14 @@ async function request(url: string, apiKey: string, fetcher: typeof fetch, signa
   }
 }
 
-export async function submitIdleVideo(config: ArkConfig, prompt: string, png: Buffer, fetcher: typeof fetch, signal?: AbortSignal,
+export async function submitIdleVideo(config: ArkConfig, prompt: string, source: Buffer | { ratio: string }, fetcher: typeof fetch, signal?: AbortSignal,
   type: VideoAnimationType = "idle",
 ) {
-  const url = "data:image/png;base64," + png.toString("base64");
-  const roles = usesLastFrame(type) ? ["first_frame", "last_frame"] : ["first_frame"];
+  const url = Buffer.isBuffer(source) ? "data:image/png;base64," + source.toString("base64") : undefined;
+  const roles = !url ? [] : usesLastFrame(type) ? ["first_frame", "last_frame"] : ["first_frame"];
   const {task, diagnostics} = await request(arkVideoEndpoint(config), config.apiKey, fetcher, signal, {
     model: config.models.video, ...idleVideoOptions(),
+    ...(!Buffer.isBuffer(source) && source),
     content: [
       { type: "text", text: prompt },
       ...roles.map(role => ({ type: "image_url", role, image_url: { url } })),

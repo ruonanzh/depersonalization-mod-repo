@@ -36,7 +36,8 @@ function materialShelf(el, canvas, inspector, place, open, mapUsage) {
   purpose.setAttribute("aria-label", "素材用途");
   purpose.add(new Option("地图背景", "1020"));
   purpose.add(new Option("场景图片", "1021"));
-  if (mapUsage) {
+  const area = el.classList.contains("area-map");
+  if (mapUsage && !area) {
     q("nav").before(purpose);
     purpose.onchange = () => sync();
   }
@@ -120,6 +121,7 @@ function materialShelf(el, canvas, inspector, place, open, mapUsage) {
   sizeShelf();
   const hint0 = () => textureType === 1012
     ? "先选地点，再选择图片替换图标。双击缩略图放大。"
+    : area ? "拖到画布可替换当前预览的底图。双击缩略图放大。"
     : "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
   function addFilters() {
     const { tags, paths } = sheetSnapshot.base.materials;
@@ -274,12 +276,12 @@ function materialShelf(el, canvas, inspector, place, open, mapUsage) {
     }
     const target = inspector.useAsset;
     const icon = textureType === 1012;
-    put.hidden = icon;
+    put.hidden = icon || area;
     put.textContent = tab === "sets" ? "按原图摆放" : mapUsage ? "添加为图层" : "放到画布";
-    swap.textContent = icon ? "替换图标" : mapUsage ? "替换图层" : "替换选中物件";
+    swap.textContent = icon ? "替换图标" : area ? "替换底图" : mapUsage ? "替换图层" : "替换选中物件";
     swap.hidden = tab === "sets";
     q(".where").textContent = tab === "sets" ? "" : target
-      ? (icon ? "当前地点" : mapUsage ? "当前图层" : "选中物件") + " · " + target.label
+      ? (icon ? "当前地点" : area ? "当前底图" : mapUsage ? "当前图层" : "选中物件") + " · " + target.label
       : icon ? "请先选择地点" : mapUsage ? "选中图层后可以单独替换图片" : "选中可换图的装饰物后，可以单独替换它的图片";
     replaceScene.parentElement.hidden = tab !== "sets";
     replaceScene.disabled = pending || !writable;
@@ -406,6 +408,7 @@ function materialShelf(el, canvas, inspector, place, open, mapUsage) {
   }
   async function insert(x, y) {
     if (!chosen?.image || pending || busy || textureType === 1012) return;
+    if (area) return swap.click();
     const row = chosen;
     pending = true;
     sync();
@@ -430,7 +433,7 @@ function materialShelf(el, canvas, inspector, place, open, mapUsage) {
     if (!inspector.useAsset || !chosen?.image || busy) return;
     const target = inspector.useAsset;
     if (target.replace(chosen.key, chosen) === false) return;
-    hint.textContent =
+    hint.textContent = area ? "已替换「" + target.label + "」。其他底图保持不变，记得保存。" :
       "已为「" + target.label + "」换图，其他物件保持不变。记得保存。";
     sync();
   };

@@ -19,9 +19,9 @@ sheetPanel.pendingPictures = () =>
       gameTypeName(doc.Data.value?.__type),
     );
   const special = () => ["VisualRoomConfig", "MeshRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
-  const transfer = () => gameTypeName(doc.Data.value?.__type) === "TransferMapConfig";
+  const mapRoom = () => ["TransferMapConfig","MapRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
   let dispose, view;
-  const canvas = () => explore() || (transfer() && canApply && !sheetPanel.fieldsOpen);
+  const canvas = () => explore() || (mapRoom() && canApply && !sheetPanel.fieldsOpen);
   sheetPanel.form = () => special() ? '<div class="special-room"></div>'
     : canvas() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
@@ -197,7 +197,8 @@ async function fetchScenePictures(source, images, alive) {
 }
 
 function mountScene(el, room, view, sheet) {
-  const transfer = gameTypeName(room.__type) === "TransferMapConfig";
+  const area = gameTypeName(room.__type) === "MapRoomConfig";
+  const transfer = area || gameTypeName(room.__type) === "TransferMapConfig";
   const mapTemplate = !!model.scene.SceneTemplate?.value && project?.rows?.some(r =>
     r.transferMap && r.scenes?.some(s => s.key === room.TemplateName));
   if (!canApply) {
@@ -352,7 +353,7 @@ function mountScene(el, room, view, sheet) {
   function restore(from, to) {
     if (!from.length) return;
     const entry = from.pop();
-    to.push({ ...entry, raw });
+    to.push({ ...entry, raw, ...(area && {branch:select.value}) });
     const { update, trail, branch } = entry;
     const target = trail && layers.find(l => l.object?.trail === trail && !l.actor);
     const moves = update === "geometry" || update === "flip";
@@ -360,6 +361,7 @@ function mountScene(el, room, view, sheet) {
     raw = entry.raw;
     parse();
     room = doc.Data.value;
+    if (area) map.refreshBranches(branch);
     dirty();
     history();
     if (map && update === "places" && branch === select.value && !inspector.inert) {
@@ -482,7 +484,7 @@ function mountScene(el, room, view, sheet) {
       (roomTitles[gameTypeName(room.__type)] || "场景模板") +
       " · " + (room.Localization_RoomName?.InputText || room.RoomKey || room.TemplateName || "未命名");
   }
-  function edit(change, next, update = "data", newRef) {
+  function edit(change, next, update = "data", newRef, newBranch) {
     if (!writable || !el.isConnected) return;
     const previous = raw;
     try {
@@ -497,12 +499,14 @@ function mountScene(el, room, view, sheet) {
         return;
       }
       raw = text;
-      if (next) {
+      // Moving a place changes the paths of its siblings and their event cards.
+      if (next || (area && update === "structure")) {
         parse();
         room = doc.Data.value;
       }
       dirty();
       rememberRoomEdit(undo, {raw: previous, update, trail: selected?.object?.trail, branch: select.value});
+      if (area && update === "structure") map.refreshBranches(newBranch ?? select.value);
       redo.length = 0;
       history();
       if (before) return geometry(before, update === "flip");
@@ -625,11 +629,13 @@ function mountScene(el, room, view, sheet) {
   }
   // A referenced template owns its artwork. Never add layers to the dormant room Art root.
   function mapUsage() {
+    if (area) return map?.backgroundOpen ? 1020 : 0;
     if (mapTemplate) return 1020;
     if (!map?.art) return 1012;
     return scene.scene || !model.scene.Art?.value ? 0 : 1020;
   }
   const isMap = transfer || mapTemplate;
+  if (area) el.classList.add("area-map");
   const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
     ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen, isMap && mapUsage);
   async function placeAsset(asset, x, y) {
@@ -833,6 +839,7 @@ function mountScene(el, room, view, sheet) {
     const r = devicePixelRatio || 1;
     ctx.setTransform(r, 0, 0, r, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (area) map?.drawBackground(ctx,tx,ty,scale);
     const shown = layers.filter(visible);
     // Replace the portrait for this draw only. Stopping playback restores the original layer.
     const portrait = selected?.portrait;
@@ -1000,7 +1007,7 @@ function mountScene(el, room, view, sheet) {
         "左侧勾选框只用于试灯，不会保存。光影效果以游戏为准。");
     if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
     map?.position(tx, ty, scale);
-    canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
+    canvas.dataset.loaded = String(area ? Number(!!map?.image) : layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false, event) {
     if (l && (typeFilter.value || search.value) && !tree.querySelector('[data-id="' + l.id + '"]')) {
@@ -1695,7 +1702,10 @@ function mountScene(el, room, view, sheet) {
       return;
     }
     if (!click) return;
-    if (map && !map.art) return;
+    if (map && !map.art) {
+      if (area) map.pickPosition((e.offsetX-tx)/scale,(ty-e.offsetY)/scale);
+      return;
+    }
     if (search.value) {
       search.value = "";
       list();
@@ -1818,7 +1828,8 @@ function mountScene(el, room, view, sheet) {
     status = "正在读取布景与人物…";
     redraw();
     try {
-      const result = await query("room_scene", {
+      // A flat area map has only a texture. Its places are already in the open document.
+      const result = area ? {layers:[],branches:[]} : await query("room_scene", {
         branch: Number(select.value),
         source: raw,
         drafts: [...scenePictures].map(([key, img]) => ({
@@ -1933,6 +1944,7 @@ function mountScene(el, room, view, sheet) {
       refreshBranches();
       if (!keep) fit();
       else redraw();
+      if (area) return;
       const message = result.missingScene
         ? "找不到场景模板 " + result.scene
         : result.scene
@@ -1993,6 +2005,7 @@ function mountScene(el, room, view, sheet) {
   // The worker processes one room at a time. Drop superseded choices before queuing work.
   if (transfer) {
     map = mountTransferMap(el, sheet, view?.map, {
+      area, redraw, edit,
       select, search, tree, treeTools, inspector, canvas, info, branches, operation, zoom, refreshTitle,
       syncShelf: shelf.sync,
       addLayer() { selected = null; inspect("地图图层"); redraw(); },

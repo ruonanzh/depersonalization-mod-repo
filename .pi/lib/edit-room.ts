@@ -452,7 +452,7 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
           : newNode(source, parent);
       if (editor && operation.op === "add" && path[0] === "Design") {
         const interaction = added.components.find((c: Data) =>
-          typeOf(c) === "MOD_Data_Node" || typeOf(c) === "MOD_Data_TransferMapNode");
+          ["MOD_Data_Node", "MOD_Data_TransferMapNode", "MOD_Data_MapNode"].includes(typeOf(c)));
         if (interaction) {
           const config = room.Room.value;
           const key = interaction.Key || "Interaction_" + added._ES3Ref;

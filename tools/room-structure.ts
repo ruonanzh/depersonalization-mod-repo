@@ -1,4 +1,4 @@
-import { sceneRef, findSceneTransform, designBranches, loadedRoomRoot, positionInRoot, sceneSpriteFromParts, type RoomAncestors, type RoomNode } from "./room-layout.ts";
+import { sceneRef, findSceneTransform, designBranches, loadedRoomRoot, positionInRoot, areaPoint, sceneSpriteFromParts, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 
 type Data = Record<string, any>;
 type Path = (string | number)[];
@@ -7,7 +7,8 @@ type Location = { source: string; path: Path };
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[], sourceRoom = false) {
   const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
-  const mapNodes: { ref?: string; name?: string | null; key?: string | null; coordinates?: { x?: number; y?: number } }[] = [];
+  const mapNodes: { ref?: string; name?: string | null; key?: string | null; coordinates?: { x: number; y: number };
+    branchId: number | null; inPreviewBranch: boolean; active: boolean }[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
   const numbers = new Map(objects.map(o => [objectKey(o.source, o.node, o.ref), o.number]));
@@ -55,9 +56,12 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
         if (type === "MOD_Data_Npc") npcs.push({ ...component, key: c.Key || c.RoleKey, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
           modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
-        if (path[0] === "Design" && type === "MOD_Data_MapNode" && data.Room?.value?.__type?.split(",")[0] !== "TransferMapConfig")
+        if (path[0] === "Design" && type === "MOD_Data_MapNode" && data.Room?.value?.__type?.split(",")[0] !== "TransferMapConfig") {
+          const p = areaPoint(entry, c);
           mapNodes.push({ ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
-            coordinates: c.UseCustomPoint === true ? c.TarUIPos : undefined });
+            branchId, inPreviewBranch, active: n.active !== false,
+            coordinates: p && { x: p.x * 100, y: p.y * 100 } });
+        }
         const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];
         if (type === "MOD_Data_Node" || type === "MOD_Data_Door" || type === "MOD_Data_MultipleAreaNode" || tags.length || triggers.length)
           interactions.push({ ...component, key: c.Key, bindNpc: c.BindNpc, isBornNode: c.IsBornNode,

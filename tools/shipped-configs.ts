@@ -37,8 +37,9 @@ export function shippedConfigs(assets: string) {
 export const buildInConfigs = shippedConfigs;
 
 // LoadAllExtraReference applies the active project last. Later registrations win.
-export function roomConfigRoots(assets: string, project: string) {
-  return [...buildInConfigs(assets), project];
+export function roomConfigRoots(assets: string | undefined, project: string) {
+  // previewCatalog reserves the first slot for the game, even in an offline editor.
+  return assets ? [...buildInConfigs(assets), project] : ["", project];
 }
 
 // Keep IDs and reported config paths relative to the game, even when the bytes are on another drive.

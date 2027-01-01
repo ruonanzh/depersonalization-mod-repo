@@ -149,10 +149,10 @@ export function sceneGroupRoot(object) {
     c.__type?.split(",")[0] === "MapRoomDesignRoot")) return root;
 }
 
-export function reparentSceneObject(item, parent) {
+export function reparentSceneObject(item, parent, changePlaceBranch = false) {
   const root = sceneGroupRoot(item), tr = item.transform;
   const at = item.parent?.node.children?.indexOf(item.node) ?? -1;
-  if (!root || root !== sceneGroupRoot(parent) || item === root || at < 0 ||
+  if (!root || (!changePlaceBranch && root !== sceneGroupRoot(parent)) || item === root || at < 0 ||
       !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.slots.length)
     throw Error("只能在同一布景或分支内移动物件，不能放到自己的子物件里。");
   if (item.parent === parent) return;
@@ -514,6 +514,10 @@ export function scenePictureTarget(object, layer, objects) {
   return component;
 }
 
+export function newSceneRef() {
+  return (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString();
+}
+
 // EasySave_Sprite only fills an empty renderer. A registered texture can
 // overwrite it later, so keep a single source on the existing object.
 export function replaceScenePicture(object, target, layer, key, tag, resourcePath, textureType = layer.textureType) {
@@ -535,7 +539,7 @@ export function replaceScenePicture(object, target, layer, key, tag, resourcePat
   const { x = 0.5, y = 0.5 } = layer.anchor ?? {};
   const source = {
     __type: newGameType(resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor", target.__type, tag),
-    _ES3Ref: (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString(),
+    _ES3Ref: newSceneRef(),
     goID: object.node._ES3Ref,
   };
   if (resourcePath) source.ResPath = resourcePath;

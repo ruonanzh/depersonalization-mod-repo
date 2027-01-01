@@ -149,6 +149,7 @@ const sheetArt = (() => {
         "ResTrigger.DefaultIcon.Key": roomPicture("地点图标", "location-icon"),
         "ResTrigger.TriggerDatas[].RoomCoverRes.Key": roomPicture("条件背景"),
         "MapBgTrigger.DefaultMapBg.Key": roomPicture("地图背景", "map"),
+        "MapBgTrigger.TriggerDatas[].RoomCoverRes.Key": roomPicture("条件地图背景", "map"),
         "Nodes[].NodeReference.Key": picture("地点图标", {
           size: "location-icon",
           rowKey: "location",

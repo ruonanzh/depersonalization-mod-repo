@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
 import { roomLighting } from "./room-lighting.mjs";
-import { sceneViewport, type TransferPin } from "./transfer-map-layout.mjs";
+import { sceneViewport, transferStacks, mapPinLayout, type TransferPin } from "./transfer-map-layout.mjs";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { officialFile } from "../.pi/lib/game-config-files.ts";
@@ -92,29 +92,38 @@ function placeIcon(root: string, key: string): SpriteSource {
 
 function transferOverlay(stacks: TransferPin[][], view: ReturnType<typeof sceneViewport>, width: number, height: number,
   iconFile: (key: string) => string | undefined, marks: string[]) {
-  const points = stacks.flatMap(stack => {
+  const layout = mapPinLayout(stacks, view, width, height);
+  const points = layout.flatMap(({stack,x,y,label,labelWidth,center,labelTop}) => {
     const first = stack[0];
-    const x = view.tx + first.x * view.scale, y = view.ty - first.y * view.scale;
     const image = first.icon && iconFile(first.icon);
-    const labelWidth = Math.min(width, 12 + Array.from(first.name).reduce((w,c) => w + (c.charCodeAt(0) < 128 ? 8 : 16), 0));
-    const center = Math.max(labelWidth / 2, Math.min(width - labelWidth / 2, x));
-    // Prefer the space above the marker when another pin sits just below it.
-    const above = y >= 46 && stacks.some(([other]) => {
-      const dy = (first.y - other.y) * view.scale;
-      const radius = other.icon ? 19 : 13;
-      return dy > 0 && dy < 60 && Math.abs(center - (view.tx + other.x * view.scale)) < labelWidth / 2 + radius;
-    });
-    const labelTop = above ? y - 43 : y + 19;
     marks.push(image
       ? `<image x="${x-19}" y="${y-15.5}" width="38" height="31" xlink:href="data:image/png;base64,${readFileSync(image).toString("base64")}"/>`
       : `<rect x="-9" y="-9" width="18" height="18" rx="3" transform="translate(${x} ${y}) rotate(45)" fill="#104c4b" stroke="#ffefb8" stroke-width="2"/>`);
     marks.push(`<rect x="${center-labelWidth/2}" y="${labelTop}" width="${labelWidth}" height="24" rx="5" fill="#171812" opacity=".91"/>` +
-      `<text x="${center}" y="${labelTop+17}" text-anchor="middle" font-size="16" fill="#fff9e4">${escape(first.name)}</text>`);
-    if (stack.length > 1) marks.push(badge(x+17, y-15, stack.length));
+      `<text x="${center}" y="${labelTop+17}" text-anchor="middle" font-size="16" fill="#fff9e4">${escape(label)}</text>`);
+    if (stack.length > 1 && !first.number) marks.push(badge(x+17, y-15, stack.length));
     const previewPosition = { leftPercent: 100*x/width, topPercent: 100*y/height, inside: true };
     return stack.map(({key,name,ref,x,y}) => ({key, name, ref, coordinates:{x,y}, previewPosition}));
   });
   return { canvas: {width, height}, points };
+}
+
+export function areaMapImage(image: string, map: {
+  canvas: {width: number; height: number};
+  points: {name?: string | null; key?: string | null; coordinates?: {x: number; y: number}; previewPosition?: {inside: boolean}}[];
+}) {
+  const { width, height } = map.canvas;
+  const pins = map.points.flatMap(({name,key,coordinates,previewPosition}, i) => {
+    if (!coordinates || !previewPosition?.inside) return [];
+    const position = { x: coordinates.x / 100, y: coordinates.y / 100 };
+    return [{ object: {position}, number:i+1, name:name || key || "" }];
+  });
+  const stacks = transferStacks(pins).map(group => group.map(({object,name,number}) => ({...object.position,name,number})));
+  const marks: string[] = [];
+  transferOverlay(stacks, {scale:100,tx:width/2,ty:height/2}, width, height, () => undefined, marks);
+  const background = readFileSync(image).toString("base64");
+  return raster(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}">` +
+    `<image width="${width}" height="${height}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${background}"/>${marks.join("")}</svg>`);
 }
 
 async function panel(
@@ -307,7 +316,7 @@ export async function sceneStyle(assets: string, scene: string) {
 }
 
 export async function buildRoomPreviews(
-  assets: string,
+  assets = "",
   choices: PreviewChoice[],
   terms: string[],
   detail: boolean,
@@ -321,7 +330,7 @@ export async function buildRoomPreviews(
   const roots = projectConfig ? roomConfigRoots(assets, projectConfig) : shippedConfigs(assets);
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const projectCatalog = projectConfig ? previewCatalog(roots, read, "scene") : undefined;
-  const models = projectCatalog && npcModelResolver(assets, roots, projectCatalog.effective);
+  const models = assets && projectCatalog ? npcModelResolver(assets, roots, projectCatalog.effective) : undefined;
   let oldLayers: SceneLayer[] = [];
   const tracked = edits && {refs:new Set(edits.objects.map(o => o.ref))};
   try {
@@ -380,8 +389,8 @@ export async function buildRoomPreviews(
       roomId: choice.roomId,
       name: choice.name,
       branch: choice.branch,
-      source: configSource(assets, choice.file),
-      template: choice.sceneFile && configSource(assets, choice.sceneFile),
+      source: configSource(assets || choice.root, choice.file),
+      template: choice.sceneFile && configSource(assets || choice.root, choice.sceneFile),
       rendered: p?.rendered ?? 0,
       mapPreview: p?.mapPreview,
       lightCounts: layout.lighting?.lightCounts,

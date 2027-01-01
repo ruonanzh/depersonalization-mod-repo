@@ -5592,7 +5592,9 @@ function projectFields(
       "选择区域地图的底图。",
       "mapBg",
     );
-    fixed("MapBgTrigger.TriggerDatas", "条件背景", "满足对应条件时，改用这张地图背景。");
+    list("MapBgTrigger.TriggerDatas", "条件背景", "按顺序使用第一张满足条件的底图。没有匹配时使用默认背景。", "", () => ({
+      ConfigChecks: [], RoomCoverRes: { ReferenceType: 1020, Key: "" },
+    }));
     resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
@@ -5623,6 +5625,9 @@ function projectFields(
     const p = "Nodes[].";
     add(p + "Key", "地点标识", "供事件引用。");
     loc(p + "NodeName", "地点名称", "地图上显示的名字。");
+    choice(p + "NodeType", "地点类型", "决定选中后显示的说明。前往时做什么由地点事件和直接跳转决定。", "areaNodeType", {
+      1: "普通地点", 2: "商店", 3: "地图入口",
+    });
     loc(
       p + "AddExtraTips",
       "地点提示",
@@ -5666,10 +5671,10 @@ function projectFields(
       "目的房间",
       "该地点还有其他跳转设置，请在源码中一并处理。",
     );
-    local(p + "NextMapKey", "下一张地图", "前往的地图房间。", "room");
+    local(p + "NextMapKey", "提示中介绍的地图", "介绍关联地图上的地点。要进入房间，请设置前往事件或直接跳转。", "room");
     num(p + "Consume", "消耗行动点", "前往这里需要花费的行动点数。");
-    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。能否再进由“可重复进入”决定。");
-    flag(p + "IsRepeatedly", "可重复进入", "允许玩家多次前往这里。");
+    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。");
+    flag(p + "IsRepeatedly", "提示可以重复进入", "影响普通地点的说明。要限制剧情执行次数，请设置事件条件。");
     flag(
       p + "UseCustomPoint",
       "指定玩家标记位置",
@@ -5679,7 +5684,7 @@ function projectFields(
     list(p + "OptionsDatas", "地点事件", "可以为同一个地点添加多个事件。触发时按列表顺序分别检查条件。", "", () => ({
       EType: 1, Checks: [], Options: [],
     })).initial = [];
-    choice(p + "OptionsDatas[].EType", "触发时机", "选中地点时可显示线索，前往地点时可安排剧情。打开地图时的事件用于更新地图。", "mapEvent", {
+    choice(p + "OptionsDatas[].EType", "触发时机", "手动选中地点时可显示线索，自动选中时跳过。点击前往后，依次执行满足条件的前往事件。", "mapEvent", {
       0: "未指定", 1: "选中地点时", 3: "前往地点时", 4: "打开地图时",
     });
   }
@@ -5902,7 +5907,9 @@ const rows = (value         )            => (Array.isArray(value) ? value : []);
 // never the serialized copies held by events. The last node with a key wins.
 function transferMapView(root     , positions                ) {
   const room = object(object(root.Room)?.value);
-  if (!room || !isGameType(room.__type, "TransferMapConfig")) return;
+  const transfer = isGameType(room?.__type, "TransferMapConfig");
+  // Area maps share the transform bindings but never register in ModuleForm.
+  if (!room || (!transfer && (!positions || !isGameType(room.__type, areaMapRoom)))) return;
   const nodes = new Map              ();
   function collect(value         ) {
     const go = object(value);
@@ -5911,8 +5918,9 @@ function transferMapView(root     , positions                ) {
       ["Transform", "UnityEngine.Transform"].includes(c.__type.split(",")[0]));
     const pos = object(transform?.localPosition);
     for (const row of components) {
-      if (!row || !isGameType(row.__type, "MOD_Data_TransferMapNode")) continue;
+      if (!row || !isGameType(row.__type, transfer ? "MOD_Data_TransferMapNode" : "MOD_Data_MapNode")) continue;
       if (pos) positions?.set(row, pos);
+      if (!transfer) continue;
       nodes.set(row.Key, {
         NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
         EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
@@ -5922,6 +5930,7 @@ function transferMapView(root     , positions                ) {
     rows(go?.children).forEach(collect);
   }
   collect(object(root.Design)?.value);
+  if (!transfer) return;
   return {
     MapDataKey: room.RoomKey, Name: room.Localization_RoomName,
     ParentMapKey: room.ParentKey, IsRoot: room.IsRoot, NodeList: [...nodes.values()],
@@ -6063,6 +6072,55 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
+// Resolve against the live steps, even when a list was edited after opening.
+function mapDestination(row, blank = false) {
+  const route = blank ? { target: row.EnterRoomOpt } : mapRoute(row, visitSheetRows, true);
+  if (!route) return;
+  const { target, action, entry } = route;
+  const link = {
+    get RoomKey() { return target.RoomKey; },
+    set RoomKey(value) {
+      target.RoomKey = value;
+      if (action) action.RoomKey = value;
+      if (entry) entry.RoomKey = value;
+    },
+  };
+  if (target.Target_Node || entry)
+    Object.defineProperty(link, "TargetNodeKey", {
+      enumerable: true,
+      get: () => target.Target_Node?.TargetNodeKey,
+      set(value) {
+        (target.Target_Node ??= { ...entry?.Target_Node }).TargetNodeKey = value;
+        if (entry?.Target_Node) entry.Target_Node.TargetNodeKey = value;
+      },
+    });
+  return { link, entry, action };
+}
+
+function bindMapDestination(row, node) {
+  const direct = row.EnterRoomOpt;
+  const travel = row.OptionsDatas?.some(g => g.EType === 3 && g.Options?.length);
+  // A selection event doesn't own travel. Keep a new, empty destination editable.
+  const blank = !travel && !row.BindMapKey && direct?.RoomKey === "" && direct.Target_Role?.IsHero;
+  const route = mapDestination(row, blank);
+  const mode = route?.entry ? "event" : route ? "direct" :
+    direct?.RoomKey ? "complex" : travel ? "travel" : "none";
+  const previous = node.destinationMode;
+  Object.defineProperty(node, "destinationMode", { value: mode, configurable: true });
+  delete node.EnterRoomOpt;
+  delete node.Branch;
+  delete node.destination;
+  delete node.spawn;
+  if (route) {
+    Object.defineProperty(node, "EnterRoomOpt", { value: route.link, enumerable: !route.entry, configurable: true });
+    if (route.action)
+      Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]), configurable: true });
+  } else if (direct?.RoomKey) {
+    node.destination = direct.RoomKey;
+    node.spawn = direct.Target_Node?.TargetNodeKey;
+  }
+  return previous !== undefined && previous !== mode;
+}
 function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
@@ -6101,42 +6159,9 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
-      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
+      Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
-      const route = mapRoute(row, visitSheetRows, true);
-      if (route) {
-        node.EnterRoomOpt = {
-          get RoomKey() {
-            return route.target.RoomKey;
-          },
-          set RoomKey(value) {
-            route.target.RoomKey = value;
-            if (route.action) route.action.RoomKey = value;
-            if (route.entry) route.entry.RoomKey = value;
-          },
-        };
-        if (route.target.Target_Node?.TargetNodeKey)
-          Object.defineProperty(node.EnterRoomOpt, "TargetNodeKey", {
-            enumerable: true,
-            get: () => route.target.Target_Node.TargetNodeKey,
-            set(value) {
-              route.target.Target_Node.TargetNodeKey = value;
-              if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
-            },
-          });
-        // The event card owns these fields. Keep the paired setters for
-        // synchronizing an existing route, not a second set of form inputs.
-        if (route.entry) Object.defineProperty(node, "EnterRoomOpt", { enumerable: false });
-        if (route.action)
-          Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]) });
-      } else if (row.EnterRoomOpt?.RoomKey) {
-        node.destination = row.EnterRoomOpt.RoomKey;
-        node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
-      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
-        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
-        // A new place can be positioned before its destination has been chosen.
-        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
-      }
+      bindMapDestination(row, node);
       nodes.push(node);
     }),
   );
@@ -6565,6 +6590,8 @@ function sheetImage(table        , row                         ) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -6637,6 +6664,39 @@ function meshRoomMap(room     , root      ) {
         links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
   }
   return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
+}
+// Follow event steps on scene owners, not copies held in Trans_Nodes. A map
+// hint (NextMapKey) or a branch switch alone does not take the player there.
+function mapTravel(root      ) {
+  const links                                                   = [];
+  function add(step     , title        ) {
+    const key = step.RoomKey, spawn = step.Target_Node?.TargetNodeKey || undefined;
+    if (!key || step.Target_Role?.TargetNpcKey ||
+        links.some(l => l.key === key && l.spawn === spawn && l.title === title)) return;
+    links.push({ key, title, ...(spawn && { spawn }) });
+  }
+  function walk(row     , title        ) {
+    if (!row || typeof row !== "object") return;
+    const type = row.__type?.split?.(",")[0];
+    if (type === "GamePlayEvent.Transfer.EnterRoomOption") return add(row, title);
+    title = row.Localization_ButtonName?.InputText || row.TipTitle || title;
+    for (const key in row) {
+      if (key === "Options" && (row.NOptions || type === "GamePlayEvent.OptionsToCommandLine")) continue;
+      if (typeof row[key] === "object") walk(row[key], title);
+    }
+  }
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components) {
+      const title = c?.NodeName?.InputText || c?.Key || node.name || "";
+      walk(c?.EventData, title);
+      walk(c?.OptionsDatas, title);
+      if (c?.EnterRoomOpt) add(c.EnterRoomOpt, title);
+    }
+  }
+  return links;
 }
 class ModIndex {
   rows          = [];
@@ -6774,6 +6834,7 @@ class ModIndex {
       this.add({
         table: "Module",
         key: data.Module?.value?.ModuleKey ?? table,
+        ...(typeof data.Module?.value?.Map?.MovePower === "number" && {movePower:data.Module.value.Map.MovePower}),
         name: label(data.Module?.value ?? {}),
         module: table,
         cover: false,
@@ -7025,14 +7086,18 @@ function transferBranches(data) {
   const root = data.Design?.value;
   const design = root?.components?.find(c => gameTypeName(c.__type) === "MapRoomDesignRoot");
   const art = data.Room.value.ArtBranchConfig ?? [];
-  if (!design?.BranchDatas?.length) return art.length ? art : [{ BranchId: 0 }];
-  return design.BranchDatas.map(({ Index, Node }) => {
+  // As in designBranches, a newer registration for the same index wins.
+  const nodes = new Map((design?.Branchs ?? []).map((node, index) => [index, node]));
+  for (const { Index, Node } of design?.BranchDatas ?? []) nodes.set(Index, Node);
+  if (!nodes.size) return art.length ? art : [{ BranchId: 0 }];
+  return Array.from(nodes, ([Index, Node]) => {
     const child = root.children?.find(n => Node?._ES3Ref && findSceneTransform(n.components ?? [])?._ES3Ref === Node._ES3Ref);
     return { BranchId: Index, title: child?.name?.replace(/^(?:Branch_|\d+-)/, "") };
   });
 }
-function transferNodes(objects, fields) {
+function transferNodes(objects, fields, area = false) {
   const places = [], events = [];
+  const placeType = area ? "MOD_Data_MapNode" : "MOD_Data_TransferMapNode";
   for (const object of objects) {
     if (object.section !== "Design") continue;
     for (const c of object.parts) {
@@ -7041,7 +7106,7 @@ function transferNodes(objects, fields) {
       const entry = fields ? fields.get(c) : { c, row: c, name: c.Key || object.node.name || "" };
       if (!entry) continue;
       entry.object = object;
-      if (type === "MOD_Data_TransferMapNode" && entry.row) places.push(entry);
+      if (type === placeType && entry.row) places.push(entry);
       else if (type === "MOD_Data_MapNode" || c.EventData) {
         entry.name = entry.name.replace(/^Node_/, "");
         events.push(entry);
@@ -7056,16 +7121,42 @@ function transferCaption(item, places) {
   if (!key || key === name || !places.some(p => p !== item && p.row.NodeName?.InputText === name)) return name;
   return name + " · " + (key.startsWith(name + "_") ? key.slice(name.length + 1) : key);
 }
-function transferStacks(places) {
+function transferStacks(places, area = false) {
   const groups = new Map();
   for (const item of places) {
-    const p = item.object.position;
+    const p = area ? areaPoint(item.object, item.c) : item.object.position;
     if (!p) continue;
     const key = Math.round(p.x * 1000) + "/" + Math.round(p.y * 1000);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
   return [...groups.values()];
+}
+function areaPoint(object                      , c               ) {
+  if (!c.UseCustomPoint) return object.position;
+  const p = c.TarUIPos;
+  if (p) return { x: p.x / 100, y: p.y / 100 };
+}
+function areaBackground(room, index = -1) {
+  if (index >= 0) return room.MapBgTrigger?.TriggerDatas?.[index]?.RoomCoverRes;
+  return room.MapBgTrigger ? room.MapBgTrigger.DefaultMapBg : room.MapBgRes;
+}
+function mapPinLayout(stacks, view = {scale:100,tx:320,ty:180}, width = 640, height = 360) {
+  return stacks.map(stack => {
+    const first = stack[0];
+    const x = view.tx + first.x * view.scale, y = view.ty - first.y * view.scale;
+    const label = first.number ? stack.map(p => p.number + " " + p.name).join(" · ") : first.name;
+    const labelWidth = Math.min(width, 12 + Array.from(label).reduce((w,c) => w + (c.charCodeAt(0) < 128 ? 8 : 16), 0));
+    const center = Math.max(labelWidth / 2, Math.min(width - labelWidth / 2, x));
+    // Leave room for both labels when a lower marker also puts its text above it.
+    const above = y >= 46 && stacks.some(([other]) => {
+      const dy = (first.y - other.y) * view.scale;
+      const radius = other.icon ? 19 : 13;
+      return dy > 0 && dy < 2 * 43 && Math.abs(center - (view.tx + other.x * view.scale)) < labelWidth / 2 + radius;
+    });
+    const labelTop = above || y + 43 > height ? y - 43 : y + 19;
+    return {stack,x,y,label,labelWidth,center,labelTop};
+  });
 }
 function sceneViewport(points, w, h) {
   let left = Infinity,
@@ -7088,20 +7179,49 @@ function sceneViewport(points, w, h) {
   const ty = h / 2 - 10 + (points.length ? ((bottom + top) * scale) / 2 : 0);
   return { scale, tx, ty };
 }
-function transferPlaceOperation(data, branch, { op, object, name, roomKey, position }) {
+function newSceneRef() {
+  return (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString();
+}
+function addAreaBranch(data) {
+  const root = data.Design?.value;
+  const design = root?.components?.find(c => gameTypeName(c.__type) === "MapRoomDesignRoot");
+  if (!design) return;
+  const index = Math.max(0, ...transferBranches(data).map(b => b.BranchId)) + 1;
+  const goID = newSceneRef(), transformID = newSceneRef();
+  const children = root.children ??= [];
+  children.push({
+    _ES3Ref: goID, transformID, layer: 0, tag: "Untagged", name: "Branch" + String(index + 1).padStart(2,"0"),
+    hideFlags: 0, active: true, children: [], components: [{
+      __type:"Transform", _ES3Ref:transformID, goID,
+      parent: { _ES3Ref: root.transformID ?? findSceneTransform(root.components)?._ES3Ref },
+      localPosition:{x:0,y:0,z:0}, localRotation:{x:0,y:0,z:0,w:1}, localScale:{x:1,y:1,z:1},
+      siblingIndex:children.length,
+    }],
+  });
+  (design.BranchDatas ??= []).push({
+    Index:index, CanLoopActive:false, IsJoinCheck:false, Checks:[], Node:{_ES3Ref:transformID},
+  });
+  return index;
+}
+function transferPlaceOperation(data, branch, { op, object, name, roomKey, position, common }) {
   if (op === "remove") return { op, nodeRef: sceneRef(object.node) };
   const root = data.Design.value;
+  const area = gameTypeName(data.Room.value.__type) === "MapRoomConfig";
+  const type = area ? "MOD_Data_MapNode" : "MOD_Data_TransferMapNode";
   const design = root.components.find(c => c.__type?.startsWith("MapRoomDesignRoot,"));
-  let parent = object?.parent;
+  let parent = common === undefined ? object?.parent : undefined;
   if (!parent) {
     const branches = designBranches(design, branch, new Map());
     const objects = sceneObjects(data, branch);
-    parent = branches.size
-      ? objects.find(o => o.section === "Design" && branches.get(o.transform?._ES3Ref)?.selected)
-      : objects[0];
+    const commonRef = design?.Common?._ES3Ref;
+    parent = common && commonRef
+      ? objects.find(o => o.section === "Design" && o.transform?._ES3Ref === commonRef)
+      : branches.size
+        ? objects.find(o => o.section === "Design" && branches.get(o.transform?._ES3Ref)?.selected)
+        : objects[0];
   }
   if (!parent) return;
-  const original = object?.parts.find(c => c.__type?.startsWith("MOD_Data_TransferMapNode,"));
+  const original = object?.parts.find(c => gameTypeName(c.__type) === type);
   const title = name?.trim() || (original ? (original.NodeName?.InputText || original.Key) + " 副本" : "新地点");
   const used = new Set(data.Room.value.NodeKeys);
   function reserve(node) {
@@ -7111,8 +7231,9 @@ function transferPlaceOperation(data, branch, { op, object, name, roomKey, posit
   reserve(root);
   let key = title;
   for (let i = 2; used.has(key); i++) key = title + "_" + i;
+  const manual = area && original?.UseCustomPoint && original.TarUIPos;
   const offset = object?.position;
-  const localPosition = positionInParent({
+  const localPosition = manual ? object.transform.localPosition : positionInParent({
     x: position?.x ?? (offset ? offset.x + 0.5 : 0),
     y: position?.y ?? offset?.y ?? 0,
     z: position?.z ?? offset?.z ?? 0,
@@ -7120,8 +7241,7 @@ function transferPlaceOperation(data, branch, { op, object, name, roomKey, posit
   if (!localPosition) return;
   const loc = InputText => ({ TarKey: "", SheetKey: "", InputText, Characteristic: null });
   const place = original ? { ...original } : {
-    __type: newGameType("MOD_Data_TransferMapNode", design?.__type, data.Room.value.__type),
-    NodeReference: { ReferenceType: 0, Key: "" }, IsRoot: false, BindMapKey: "",
+    __type: newGameType(type, design?.__type, data.Room.value.__type),
     NodeType: 1, Consume: 0, IsRepeatConsume: false, IsRepeatedly: true,
     EnterRoomOpt: {
       Target_Role: { IsHero: true, IsUseTriggerElement: false, ShowType: 2 },
@@ -7130,9 +7250,15 @@ function transferPlaceOperation(data, branch, { op, object, name, roomKey, posit
       RoleDir: 1,
     },
     DisplayChecks: [], TriggerChecks: [], OptionsDatas: [], AddExtraTips: loc(""),
-    ExtraDesList: [{ Checks: [], Des: loc("") }], NextMapKey: "",
+    ...(!area && {
+      NodeReference: { ReferenceType: 0, Key: "" }, IsRoot: false, BindMapKey: "",
+      ExtraDesList: [{ Checks: [], Des: loc("") }],
+    }),
+    NextMapKey: "",
     UseCustomPoint: false, TarUIPos: { x: 0, y: 0, z: 0 },
   };
+  if (manual) place.TarUIPos = { ...manual,
+    x: position ? position.x * 100 : manual.x + 50, y: position ? position.y * 100 : manual.y };
   Object.assign(place, { Key: key, NodeName: loc(title), IsStartNode: false, IsBornNode: false });
   const transform = object?.transform ?? {
     __type: "Transform", localScale: { x: 1, y: 1, z: 1 }, localRotation: { x: 0, y: 0, z: 0, w: 1 },
@@ -7141,7 +7267,8 @@ function transferPlaceOperation(data, branch, { op, object, name, roomKey, posit
     op: "add", parentRef: sceneRef(parent.node),
     node: {
       _ES3Ref: object?.node._ES3Ref ?? "0", name: "Node_" + title, layer: object?.node.layer ?? 0,
-      tag: "Untagged", active: true, children: [],
+      tag: "Untagged", active: true,
+      children: object?.node.children?.filter(child => child._ES3Ref === place.InteractiveTip?._ES3Ref) ?? [],
       components: [{ ...transform, localPosition, siblingIndex: parent.node.children?.length ?? 0 }, place],
     },
   };
@@ -7258,7 +7385,7 @@ function replaceScenePicture(object, target, layer, key, tag, resourcePath, text
   const { x = 0.5, y = 0.5 } = layer.anchor ?? {};
   const source = {
     __type: newGameType(resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor", target.__type, tag),
-    _ES3Ref: (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString(),
+    _ES3Ref: newSceneRef(),
     goID: object.node._ES3Ref,
   };
   if (resourcePath) source.ResPath = resourcePath;
@@ -7609,10 +7736,10 @@ function sceneGroupRoot(object) {
   if (root.section === "Design" && root.parent?.parts.some(c =>
     c.__type?.split(",")[0] === "MapRoomDesignRoot")) return root;
 }
-function reparentSceneObject(item, parent) {
+function reparentSceneObject(item, parent, changePlaceBranch = false) {
   const root = sceneGroupRoot(item), tr = item.transform;
   const at = item.parent?.node.children?.indexOf(item.node) ?? -1;
-  if (!root || root !== sceneGroupRoot(parent) || item === root || at < 0 ||
+  if (!root || (!changePlaceBranch && root !== sceneGroupRoot(parent)) || item === root || at < 0 ||
       !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.slots.length)
     throw Error("只能在同一布景或分支内移动物件，不能放到自己的子物件里。");
   if (item.parent === parent) return;

@@ -35,6 +35,34 @@ test("A generated command is indexed only at its playable TextParser step", () =
   );
 });
 
+test("area map candidates include the module's incoming interactions, without story payloads or cached copies", async t => {
+  const modRoot = mkdtempSync(join(tmpdir(), "dp-map-links-"));
+  t.after(() => rmSync(modRoot, { recursive: true, force: true }));
+  function put(module, key, type, components = []) {
+    const file = join(modRoot, configRoot, "GameModules", module, "Room", key + ".txt");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({
+      Room: { value: { RoomKey: key, ModuleKey: module, __type: type + ",Assembly-CSharp" } },
+      Design: { value: { children: [{ components }] } },
+    }));
+    return file;
+  }
+  const filePath = put("A", "城区", "MapRoomConfig");
+  const enter = { __type: "GamePlayEvent.Transfer.EnterRoomOption,Project.Scripts.Runtime", RoomKey: "城区" };
+  const door = { Key: "门", EventData: { Tags: { Tags: [{ Config: {
+    Localization_ButtonName: { InputText: "离开学校" },
+    Opts: [{ SuccessOpts: [enter], FailOpts: [{ __type: "GamePlayEvent.OptionsToCommandLine,Assembly-CSharp",
+      Options: [{ ...enter, RoomKey: "旧城" }], TextParser: { OptLines: [enter] } }] }],
+  } }] } } };
+  put("A", "校门", "ExploreRoomConfig", [door]);
+  put("B", "校门", "ExploreRoomConfig", [door]);
+  const load = async filePath => (await actions.get_candidates.run({ modRoot, filePath })).rows;
+  const linked = (await load(filePath)).filter(r => r.travel);
+  assert.deepEqual(linked.map(r => r.module), ["A"]);
+  assert.deepEqual(linked[0].travel, [{ key: "城区", title: "离开学校" }]);
+  assert.ok((await load(join(modRoot, configRoot, "Game/Item/1.txt"))).every(r => !r.travel));
+});
+
 test("Task links open transfer hints on the room node and keep independent module checks", () => {
   const Checks = [{ __type: "GamePlayEvent.TaskChainCheck,Assembly-CSharp", TaskChainKey: "线索" }];
   const ExtraDesList = [{ Checks }];
@@ -217,5 +245,26 @@ test("On-demand preview reads the room's own picture without creating a Mod Page
   assert.equal(await read("../another/" + file), null);
   assert.equal(await read(configRoot + "InternalConfigure.txt"), null);
   assert.deepEqual(await read(file), { mime: "image/png", data: png.toString("base64") });
+  const gate = configRoot + "GameModules/M/Room/Gate.txt";
+  const sprite = active => ({name:"Gate",active,components:[
+    {__type:"Transform",localPosition:{x:0,y:0,z:0},localRotation:{x:0,y:0,z:0,w:1},localScale:{x:1,y:1,z:1}},
+    {__type:"UnityEngine.SpriteRenderer",size:{x:1,y:1}},
+    {Config:{SpriteTexture:{Key:"gate",ReferenceType:1021}}},
+  ]});
+  writeFileSync(join(modRoot,configRoot,"InternalConfigure.txt"),JSON.stringify({
+    ResourceReferenceConfigure:{value:{ResourceMap:{1021:[{Key:"gate",Path:"Resources/Texture/book",Ext:".png"}]}}},
+  }));
+  const room = {
+    Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"Gate",ModuleKey:"M"}},
+    Design:{value:{name:"Design",active:false}},
+    Art:{value:{name:"Art",active:false,children:[sprite(false),sprite(true)]}},
+  };
+  const preview = () => { writeFileSync(join(modRoot,gate),JSON.stringify(room)); return read(gate); };
+  assert.ok((await preview())?.data);
+  room.Art.value.children.pop();
+  assert.equal(await preview(),null);
+  room.Design.value.active = true;
+  room.Art.value.children.push(sprite(true));
+  assert.equal(await preview(),null);
   assert.equal(existsSync(join(modRoot, ".preview")), false);
 });

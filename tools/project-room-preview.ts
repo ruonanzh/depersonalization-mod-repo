@@ -3,17 +3,17 @@ import { relative } from "node:path";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { textRoomBackground, textRoomBackgroundAlternatives } from "../.pi/lib/text-room-background.ts";
 import mapProjection from "../editors/depersonalization_mod_page/map-projection.js";
-import { buildRoomPreviews } from "./room-preview.ts";
+import { areaMapImage, buildRoomPreviews } from "./room-preview.ts";
 import { resolveRoomPreviewTexture, type RoomPreviewReference } from "./room-preview-textures.ts";
 import { roomStructure } from "./room-structure.ts";
 import { activatePreviewRoots, branchScene } from "./room-layout.ts";
-import { transferLayout } from "./transfer-map-layout.mjs";
+import { areaBackground, transferBranches, transferLayout } from "./transfer-map-layout.mjs";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
 import { findProjectRoom, findSceneTemplate, readProjectRoomFile } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 
 export type ProjectRoom = {
-  assets: string;
+  assets?: string;
   root: string;
   branchId: number;
   edits?: PreviewEdits;
@@ -35,12 +35,13 @@ export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPrevie
     roomStructure?: Structure;
   };
 
-function mapRoomPreview(structure: Structure) {
+function mapRoomPreview(structure: Structure, legacy: boolean) {
   return {
     canvas: mapProjection.mapPreviewCanvas,
-    points: (structure.mapNodes ?? []).map(point => ({
-      ...point,
-      previewPosition: mapProjection.projectMapPoint(point.coordinates?.x, point.coordinates?.y),
+    ...(legacy && { legacyBackground: true }),
+    points: (structure.mapNodes ?? []).filter(p => p.inPreviewBranch && p.active).map(({ref,name,key,coordinates}) => ({
+      ref, name, key, coordinates,
+      previewPosition: mapProjection.projectMapPoint(coordinates?.x, coordinates?.y),
     })),
   };
 }
@@ -67,18 +68,21 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
   if (roomType === "TextRoomConfig" || roomType === "MapRoomConfig") {
     const textRoom = roomType === "TextRoomConfig";
     const previewKind = textRoom ? "text-background" as const : "area-map" as const;
-    const ref = room.value.MapBgTrigger?.DefaultMapBg;
-    const reference = textRoom ? textRoomBackground(room.value)
-      : Number.isSafeInteger(ref?.ReferenceType) && typeof ref.Key === "string" && ref.Key.trim()
-        ? { type: ref.ReferenceType as number, key: ref.Key } : undefined;
-    const texture = reference && await resolveRoomPreviewTexture(root, reference, assets);
     const record = parseCompatibleEs3(readFileSync(room.file, "utf8"));
+    if (!textRoom && record && !transferBranches(record).some(b => b.BranchId === branchId))
+      return { previewKind, missing: [roomKey + "#" + branchId] };
+    const ref = areaBackground(room.value);
+    const reference = textRoom ? textRoomBackground(room.value)
+      : ref && Number.isSafeInteger(ref.ReferenceType) && typeof ref.Key === "string" && ref.Key.trim()
+        ? { type: ref.ReferenceType, key: ref.Key } : undefined;
+    const texture = reference && await resolveRoomPreviewTexture(root, reference, assets);
     const structure = roomStructure(record ? { [relative(root, room.file)]: record } : {}, branchId, []);
+    const mapPreview = textRoom ? undefined : mapRoomPreview(structure, !room.value.MapBgTrigger && !!ref);
     return {
-      previewKind, image: texture?.previewFile,
+      previewKind, image: mapPreview && texture ? await areaMapImage(texture.previewFile, mapPreview) : texture?.previewFile,
       previewSource: texture && reference ? { ...reference, source: texture.source } : undefined,
-      backgroundAlternatives: textRoom ? textRoomBackgroundAlternatives(room.value) : undefined,
-      mapPreview: textRoom ? undefined : mapRoomPreview(structure), roomStructure: structure,
+      backgroundAlternatives: textRoomBackgroundAlternatives(textRoom ? room.value : {ResTrigger:room.value.MapBgTrigger}),
+      mapPreview, roomStructure: structure,
       missing: texture ? [] : [reference ? reference.type + ":" + reference.key
         : textRoom ? "Room.value.ResTrigger.DefaultRoomCover" : "Room.value.MapBgTrigger.DefaultMapBg"],
     };
@@ -86,16 +90,19 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
   const transfer = roomType === "TransferMapConfig";
   if (!transfer && roomType !== "ExploreRoomConfig") return { missing: [relative(root, room.file) + " Room.value.__type"] };
   const previewKind = transfer ? "transfer-map" as const : "exploration-panorama" as const;
-  const record = parseCompatibleEs3(readFileSync(room.file, "utf8"));
+  const record: Record<string, any> | undefined = parseCompatibleEs3(readFileSync(room.file, "utf8"));
   const branches = room.value.ArtBranchConfig;
   const map = transfer && record ? transferLayout(record, branchId) : undefined;
   const valid = transfer ? map : (branches?.length ? branches : [{ BranchId: 0 }]).some((b: { BranchId?: number }) => b.BranchId === branchId);
   if (!valid) return { previewKind, missing: [roomKey + "#" + branchId] };
   const scene = branchScene(branches, branchId, transfer);
-  const template = scene && await findSceneTemplate([root, ...roomConfigRoots(assets, root).slice(0,-1)], scene);
+  const template = scene && await findSceneTemplate([root, ...roomConfigRoots(assets, root).slice(0,-1).filter(Boolean)], scene);
   const sceneFile = template && !template.summaryOnly ? template.file : undefined;
   const shared = sceneFile ? parseCompatibleEs3(readFileSync(sceneFile, "utf8")) : undefined;
-  if (map && record) activatePreviewRoots(record, sceneFile);
+  // Some standalone rooms (e.g. the school gate) ship with both roots off.
+  // As in the editor, only activate the freshly parsed preview copy.
+  const dormant = !scene && record?.Design?.value?.active === false && record.Art?.value?.active === false;
+  if (record && (map || dormant)) activatePreviewRoots(record, sceneFile);
   const result = await buildRoomPreviews(
     assets,
     [

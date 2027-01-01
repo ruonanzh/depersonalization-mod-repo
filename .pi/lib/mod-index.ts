@@ -22,6 +22,8 @@ type Entry = {
   module?: string;
   battleRoom?: boolean;
   transferMap?: boolean;
+  movePower?: number;
+  travel?: ReturnType<typeof mapTravel>;
   doors?: string[];
   mesh?: ReturnType<typeof meshRoomMap>;
   scenes?: { branch: number; key: string }[];
@@ -98,6 +100,39 @@ function meshRoomMap(room: Row, root?: Row) {
         links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
   }
   return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
+}
+// Follow event steps on scene owners, not copies held in Trans_Nodes. A map
+// hint (NextMapKey) or a branch switch alone does not take the player there.
+export function mapTravel(root?: Row) {
+  const links: { key: string; title: string; spawn?: string }[] = [];
+  function add(step: Row, title: string) {
+    const key = step.RoomKey, spawn = step.Target_Node?.TargetNodeKey || undefined;
+    if (!key || step.Target_Role?.TargetNpcKey ||
+        links.some(l => l.key === key && l.spawn === spawn && l.title === title)) return;
+    links.push({ key, title, ...(spawn && { spawn }) });
+  }
+  function walk(row: Row, title: string) {
+    if (!row || typeof row !== "object") return;
+    const type = row.__type?.split?.(",")[0];
+    if (type === "GamePlayEvent.Transfer.EnterRoomOption") return add(row, title);
+    title = row.Localization_ButtonName?.InputText || row.TipTitle || title;
+    for (const key in row) {
+      if (key === "Options" && (row.NOptions || type === "GamePlayEvent.OptionsToCommandLine")) continue;
+      if (typeof row[key] === "object") walk(row[key], title);
+    }
+  }
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components) {
+      const title = c?.NodeName?.InputText || c?.Key || node.name || "";
+      walk(c?.EventData, title);
+      walk(c?.OptionsDatas, title);
+      if (c?.EnterRoomOpt) add(c.EnterRoomOpt, title);
+    }
+  }
+  return links;
 }
 export class ModIndex {
   rows: Entry[] = [];
@@ -235,6 +270,7 @@ export class ModIndex {
       this.add({
         table: "Module",
         key: data.Module?.value?.ModuleKey ?? table,
+        ...(typeof data.Module?.value?.Map?.MovePower === "number" && {movePower:data.Module.value.Map.MovePower}),
         name: label(data.Module?.value ?? {}),
         module: table,
         cover: false,

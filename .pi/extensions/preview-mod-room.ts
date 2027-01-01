@@ -9,7 +9,7 @@ export default function (pi: ExtensionAPI) {
     name: "preview_mod_room",
     label: "Preview Mod Room",
     description:
-      "Preview a room in the bound mod by type: exploration panorama, text-room background, area-map background and point positions, or transfer map with place icons and names for the selected branch. Save the PNG under .preview/rooms. For exploration rooms, lightCounts reports active global and local lights separately for the room and scene template.",
+      "Preview a room in the bound mod by type: exploration panorama, text-room background, area-map background with place names and markers for the selected branch, or transfer map with place icons and names for the selected branch. Save the PNG under .preview/rooms. For exploration rooms, lightCounts reports active global and local lights separately for the room and scene template.",
     parameters: Type.Object({
       modDir: Type.String({ minLength: 1, description: MOD_DIR_PARAMETER }),
       ...roomTargetFields,

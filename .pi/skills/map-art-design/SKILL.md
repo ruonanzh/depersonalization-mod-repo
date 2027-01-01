@@ -14,7 +14,7 @@ description: 绘制、重绘、预览或更换区域地图和传送地图底图�
 - `<mod_directory_name>` 填当前模组目录名，保留 `your_mods/` 前缀。
 - `<player_reference_path>` 填玩家参考图路径。使用工作区相对路径或本机绝对路径。
 - `<width>x<height>` 填目标原图的像素宽高。
-- 核对地图房的 `Room.value.MapBgTrigger.DefaultMapBg`。用 `node tools/list-map-fields.mjs <地图房文件>` 查画布和点位。只处理默认底图，保留条件底图。
+- 核对 `Room.value.MapBgTrigger` 下的默认底图 `DefaultMapBg` 或玩家指定的条件底图 `TriggerDatas[i].RoomCoverRes`。按原图尺寸处理，查不到时用 640×360。
 
 ## 确定用途
 
@@ -70,7 +70,7 @@ description: 绘制、重绘、预览或更换区域地图和传送地图底图�
 
 `sourcePath` 填最终成图路径。已确认预览时，使用 `preview` 返回的 `previewPath`，跳过再次预览。按原引用或同类原版记录核对实际类型，不能从生成类型推断资源类型。原引用或共用范围已变时，停止写入。重新核对目标。无法确定范围时再问玩家。
 
-- 新增图片、改用自制图替代原版或只改部分使用者时，用 `register` 登记新键。区域地图只更新 `Room.value.MapBgTrigger.DefaultMapBg` 中的 `ReferenceType` 和 `Key`。传送地图只修改指定图层，原来用路径或 Sprite 时改用新登记的图片，移除该图层的旧图片来源。
+- 新增图片、改用自制图替代原版或只改部分使用者时，用 `register` 登记新键。区域地图只更新指定底图的 `ReferenceType` 和 `Key`，保留条件和其他底图。传送地图只修改指定图层，原来用路径或 Sprite 时改用新登记的图片，移除该图层的旧图片来源。
 - 已有工程图片的全部使用者都要换图时，用 `replace` 沿用原键，`expectedHash` 填查到的哈希值。
 
 回读工程 PNG、登记和引用。只改部分使用者时，核对其他使用者保持原状。运行 `validate_mod`。用 `preview_mod_room` 重建预览，核对点位、点击位置和跳转保持不变。

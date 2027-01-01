@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
-import { projectDefinition } from "../.pi/lib/project-sheets.ts";
-import { mapRoute } from "../.pi/lib/room-text-fields.ts";
+import { projectDefinition, mapDestination, bindMapDestination } from "../.pi/lib/project-sheets.ts";
 import { taskUses } from "../.pi/lib/task-uses.ts";
 
 const editor = projectDefinition("room");
@@ -233,6 +232,33 @@ test("NPC alerts, fight outcomes, door branches and battle nodes only expose the
   assert.equal(roomEventSource("ExploreRoomConfig,Assembly-CSharp", "灯光", [c]), undefined);
 });
 
+const editMapEvent = runInNewContext(read("room-story.js") + "\neditMapEvent", { mapDestination });
+test("adding a travel step to an empty place never fills the unused direct destination", () => {
+  const entry = {
+    __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
+    RoomKey: "学校大门", Target_Role: { IsHero: true }, Target_Node: { TargetNodeKey: "校门" },
+  };
+  const direct = { ...entry, RoomKey: "", Target_Node: { TargetNodeKey: "" } };
+  const model = editor.open(room("MapRoomConfig", {
+    __type: "MOD_Data_MapNode,Assembly-CSharp", EnterRoomOpt: direct, OptionsDatas: [],
+  }));
+  const point = model.scene.Design.value.children[0].components[0], view = model.data.Data.value.Nodes[0];
+  assert.ok(Object.keys(view).includes("EnterRoomOpt"));
+  point.OptionsDatas.push({ EType: 3, Checks: [], Options: [entry] });
+  editMapEvent(point, () => { entry.RoleDir = 1; });
+  assert.deepEqual(point.EnterRoomOpt, direct);
+  assert.ok(bindMapDestination(point, view));
+  assert.ok(!Object.keys(view).includes("EnterRoomOpt"));
+  editMapEvent(point, () => { entry.RoomKey = "校园"; });
+  assert.equal(bindMapDestination(point, view), false);
+  assert.deepEqual(point.EnterRoomOpt, direct);
+  point.OptionsDatas[0].Options.length = 0;
+  assert.ok(bindMapDestination(point, view));
+  assert.ok(Object.keys(view).includes("EnterRoomOpt"));
+  assert.equal(view.EnterRoomOpt.RoomKey, "");
+  view.EnterRoomOpt.RoomKey = "城区";
+  assert.equal(entry.RoomKey, "校园");
+});
 test("A paired transfer edits the destination in its event and leaves unrelated routes untouched", () => {
   const entry = {
     __type: "GamePlayEvent.Transfer.EnterRoomOption,Assembly-CSharp",
@@ -248,24 +274,33 @@ test("A paired transfer edits the destination in its event and leaves unrelated 
   }));
   const point = model.scene.Design.value.children[0].components[0], view = model.data.Data.value.Nodes[0];
   assert.ok(!Object.keys(view).includes("EnterRoomOpt") && !Object.keys(view).includes("Branch"));
-  const { editMapEvent } = runInNewContext(read("room-story.js") + "\n({editMapEvent})", {
-    mapRoute, visitSheetRows: function walk(row, path, visit) {
-      if (row && typeof row === "object") {
-        visit(row, path);
-        for (const child of Object.values(row)) walk(child, path, visit);
-      }
-    },
-  });
   const [branch, enter] = point.OptionsDatas[0].Options;
-  editMapEvent(point, view, () => {
+  editMapEvent(point, () => {
     enter.RoomKey = "海岸线";
     enter.Target_Node.TargetNodeKey = "灯塔";
   });
   assert.equal(point.EnterRoomOpt.RoomKey, "海岸线");
   assert.equal(point.EnterRoomOpt.Target_Node.TargetNodeKey, "灯塔");
   assert.equal(branch.RoomKey, "海岸线");
+  const empty = { ...entry, Target_Node: { TargetNodeKey: null } };
+  const area = editor.open(room("MapRoomConfig", {
+    __type: "MOD_Data_MapNode,Assembly-CSharp", EnterRoomOpt: empty,
+    OptionsDatas: [{ EType: 3, Checks: [], Options: [empty] }],
+  }));
+  const place = area.scene.Design.value.children[0].components[0];
+  const destination = place.OptionsDatas[0].Options[0].Target_Node;
+  editMapEvent(place, () => { destination.TargetNodeKey = "侧门"; });
+  assert.equal(place.EnterRoomOpt.Target_Node.TargetNodeKey, "侧门");
+  editMapEvent(place, () => { destination.TargetNodeKey = ""; });
+  assert.equal(place.EnterRoomOpt.Target_Node.TargetNodeKey, "");
+  const areaView = area.data.Data.value.Nodes[0];
+  place.OptionsDatas.length = 0;
+  assert.ok(bindMapDestination(place, areaView));
+  assert.ok(Object.keys(areaView).includes("EnterRoomOpt"));
+  areaView.EnterRoomOpt.RoomKey = "药店";
+  assert.equal(place.EnterRoomOpt.RoomKey, "药店");
   point.OptionsDatas[0].Checks.push({ __type: "RecordCheck" });
-  editMapEvent(point, view, () => { enter.RoomKey = "诊所"; });
+  editMapEvent(point, () => { enter.RoomKey = "诊所"; });
   assert.equal(point.EnterRoomOpt.RoomKey, "海岸线");
   assert.equal(branch.RoomKey, "海岸线");
 });

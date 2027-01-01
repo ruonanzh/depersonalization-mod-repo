@@ -43,6 +43,55 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
+// Resolve against the live steps, even when a list was edited after opening.
+export function mapDestination(row, blank = false) {
+  const route = blank ? { target: row.EnterRoomOpt } : mapRoute(row, visitSheetRows, true);
+  if (!route) return;
+  const { target, action, entry } = route;
+  const link = {
+    get RoomKey() { return target.RoomKey; },
+    set RoomKey(value) {
+      target.RoomKey = value;
+      if (action) action.RoomKey = value;
+      if (entry) entry.RoomKey = value;
+    },
+  };
+  if (target.Target_Node || entry)
+    Object.defineProperty(link, "TargetNodeKey", {
+      enumerable: true,
+      get: () => target.Target_Node?.TargetNodeKey,
+      set(value) {
+        (target.Target_Node ??= { ...entry?.Target_Node }).TargetNodeKey = value;
+        if (entry?.Target_Node) entry.Target_Node.TargetNodeKey = value;
+      },
+    });
+  return { link, entry, action };
+}
+
+export function bindMapDestination(row, node) {
+  const direct = row.EnterRoomOpt;
+  const travel = row.OptionsDatas?.some(g => g.EType === 3 && g.Options?.length);
+  // A selection event doesn't own travel. Keep a new, empty destination editable.
+  const blank = !travel && !row.BindMapKey && direct?.RoomKey === "" && direct.Target_Role?.IsHero;
+  const route = mapDestination(row, blank);
+  const mode = route?.entry ? "event" : route ? "direct" :
+    direct?.RoomKey ? "complex" : travel ? "travel" : "none";
+  const previous = node.destinationMode;
+  Object.defineProperty(node, "destinationMode", { value: mode, configurable: true });
+  delete node.EnterRoomOpt;
+  delete node.Branch;
+  delete node.destination;
+  delete node.spawn;
+  if (route) {
+    Object.defineProperty(node, "EnterRoomOpt", { value: route.link, enumerable: !route.entry, configurable: true });
+    if (route.action)
+      Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]), configurable: true });
+  } else if (direct?.RoomKey) {
+    node.destination = direct.RoomKey;
+    node.spawn = direct.Target_Node?.TargetNodeKey;
+  }
+  return previous !== undefined && previous !== mode;
+}
 function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
@@ -81,42 +130,9 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
-      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
+      Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
-      const route = mapRoute(row, visitSheetRows, true);
-      if (route) {
-        node.EnterRoomOpt = {
-          get RoomKey() {
-            return route.target.RoomKey;
-          },
-          set RoomKey(value) {
-            route.target.RoomKey = value;
-            if (route.action) route.action.RoomKey = value;
-            if (route.entry) route.entry.RoomKey = value;
-          },
-        };
-        if (route.target.Target_Node?.TargetNodeKey)
-          Object.defineProperty(node.EnterRoomOpt, "TargetNodeKey", {
-            enumerable: true,
-            get: () => route.target.Target_Node.TargetNodeKey,
-            set(value) {
-              route.target.Target_Node.TargetNodeKey = value;
-              if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
-            },
-          });
-        // The event card owns these fields. Keep the paired setters for
-        // synchronizing an existing route, not a second set of form inputs.
-        if (route.entry) Object.defineProperty(node, "EnterRoomOpt", { enumerable: false });
-        if (route.action)
-          Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]) });
-      } else if (row.EnterRoomOpt?.RoomKey) {
-        node.destination = row.EnterRoomOpt.RoomKey;
-        node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
-      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
-        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
-        // A new place can be positioned before its destination has been chosen.
-        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
-      }
+      bindMapDestination(row, node);
       nodes.push(node);
     }),
   );

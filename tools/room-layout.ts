@@ -216,6 +216,13 @@ export function positionInParent(point: Vector3, ancestors: RoomAncestors) {
   if ([x, y, z].every(Number.isFinite)) return { x, y, z };
 }
 
+// Use scene units on both map canvases. Manual area points are stored in UI pixels.
+export function areaPoint(object: {position?: Vector2}, c: RoomComponent) {
+  if (!c.UseCustomPoint) return object.position;
+  const p = c.TarUIPos;
+  if (p) return { x: p.x / 100, y: p.y / 100 };
+}
+
 // ActiveBranch selects the last Transform registered for the chosen index.
 export function designBranches(design: RoomComponent | undefined, branch: number, inherited: Map<string, { index: number; selected: boolean }>) {
   if (!design) return inherited;

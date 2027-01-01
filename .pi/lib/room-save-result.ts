@@ -18,6 +18,7 @@ export const typedPreviewFields = {
   })),
   backgroundAlternatives: Type.Optional(Type.Array(Type.Object({index: Type.Integer(), reference: Type.Object(backgroundReference)}))),
   mapPreview: Type.Optional(Type.Object({
+    legacyBackground: Type.Optional(Type.Boolean()),
     canvas: Type.Object({ width: Type.Number(), height: Type.Number() }),
     points: Type.Array(Type.Object({
       ref: Type.Optional(Type.String()), name: Type.Optional(Type.String()), key: Type.Optional(Type.String()),

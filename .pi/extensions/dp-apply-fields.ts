@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyFieldPage } from "../lib/dp-field-page";
 import { saveDocument } from "../lib/sheet-save";
 import { indexProject } from "../lib/mod-files";
+import { mapTravel } from "../lib/mod-index";
 import { animationCandidates } from "../lib/extra-uses";
 import { storyFlow } from "../lib/story-flow";
 import { roomProjectTree, roomTarget } from "../lib/project-room-preview";
@@ -176,13 +177,21 @@ export default function (pi: ExtensionAPI) {
             const file = filePath && relative(modRoot, filePath).replaceAll("\\", "/");
             if (file && /\/Game\/ExtraAnim\//i.test(file)) return animationCandidates(modRoot);
             const moduleDir = file?.match(/^(.*\/GameModules\/[^/]+\/)ModuleForm[._]txt$/i)?.[1];
+            const roomDir = file?.match(/^(.*\/GameModules\/[^/]+\/Room\/)[^/]+[._]txt$/i)?.[1];
+            const travel = new Map<string, ReturnType<typeof mapTravel>>();
             const uses: (ReturnType<typeof taskUses>[number] & { file: string })[] = [];
             const focus = jump && filePath && !relative(jump.filePath, filePath) ? jump.focus : undefined;
             if (focus) jump = undefined;
-            const { rows, unreadable } = await indexProject(modRoot, undefined, moduleDir ? (path, data) => {
-              if (path.startsWith(moduleDir + "Room/") || /\/Game\/(RoleModel|Buff|Item|Trait|ExploreInitiativeSkill|Magic|BattleSkill|MonsterBattleSkill|RelationSkill)\//.test(path))
+            const { rows, unreadable } = await indexProject(modRoot, undefined, (path, data) => {
+              if (roomDir && path !== file && path.startsWith(roomDir)) {
+                const links = mapTravel(data.Design?.value);
+                if (links.length) travel.set(path, links);
+              }
+              if (moduleDir && (path.startsWith(moduleDir + "Room/") || /\/Game\/(RoleModel|Buff|Item|Trait|ExploreInitiativeSkill|Magic|BattleSkill|MonsterBattleSkill|RelationSkill)\//.test(path)))
                 for (const use of taskUses(data)) uses.push({ ...use, file: path });
-            } : undefined);
+            });
+            if (travel.size) for (const row of rows)
+              if (travel.has(row.file)) row.travel = travel.get(row.file);
             return { rows, unreadable, ...(moduleDir && { uses }), ...(focus && { focus }) };
           },
         },

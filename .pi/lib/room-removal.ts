@@ -75,13 +75,14 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   // An animated prop can have no static sprite key. Keep the normal branch and interaction checks.
   const animated = editor && target.components?.some((c: Data) => c.__type?.split(",")[0] === "RTECustomAnimConfig");
   const transfer = editor && room.Room?.value?.__type?.startsWith("TransferMapConfig,");
+  const area = editor && room.Room?.value?.__type?.startsWith("MapRoomConfig,");
   // Map art can have a dormant root. Its layers are independent of places at the same coordinates.
   const mapLayer = transfer && targetPath[0] === "Art";
   const props = mapLayer ? structure.art : animated ? structure.nodes : structure.props;
   const prop = props.find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
-  const place = transfer && targetPath[0] === "Design" &&
+  const place = (transfer || area) && targetPath[0] === "Design" &&
     structure.nodes.some(n => n.ref === sceneRef(target) && n.inPreviewBranch) &&
-    target.components?.find((c: Data) => c.__type?.startsWith("MOD_Data_TransferMapNode,"));
+    target.components?.find((c: Data) => c.__type?.startsWith(area ? "MOD_Data_MapNode," : "MOD_Data_TransferMapNode,"));
   if (targetPath.length < 4 || !(npc || prop || place || (editor && independentGuide(target))))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 

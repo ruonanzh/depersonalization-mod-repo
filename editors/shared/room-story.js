@@ -34,18 +34,17 @@ function roomStoryLines(lines, nodes) {
   return lines.filter(line => !owned.some(prefix => line.location.startsWith(prefix)));
 }
 
-function editMapEvent(point, view, change) {
-  const link = view.EnterRoomOpt;
-  const route = link && mapRoute(point, visitSheetRows, true);
-  const roomKey = link?.RoomKey, spawn = link?.TargetNodeKey;
+function editMapEvent(point, change) {
+  const route = mapDestination(point);
+  const roomKey = route?.link.RoomKey, spawn = route?.entry?.Target_Node?.TargetNodeKey;
   change();
   // Reuse the same setter as the destination selector, only for the
   // unambiguous pair already recognized by mapRoute.
   if (!route) return;
   const changed = [route.entry, route.action].find(step => step && step.RoomKey !== roomKey);
-  if (changed) link.RoomKey = changed.RoomKey;
-  if (spawn && route.entry?.Target_Node && route.entry.Target_Node.TargetNodeKey !== spawn)
-    link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
+  if (changed) route.link.RoomKey = changed.RoomKey;
+  if (route.entry?.Target_Node && route.entry.Target_Node.TargetNodeKey !== spawn)
+    route.link.TargetNodeKey = route.entry.Target_Node.TargetNodeKey;
 }
 
 function roomExtraRows(c, path, skills = {}, states) {
@@ -346,14 +345,15 @@ function mountRoomStory(subset) {
     const triggers = el.querySelector(".map-triggers");
     const rules = el.querySelector(".place-rules") || el;
     if (!triggers || c.DisplayChecks?.length) rule(rules, "显示地点的条件", path, c, "DisplayChecks");
-    if (!triggers || c.TriggerChecks?.length) rule(rules, "进入地点的条件", path, c, "TriggerChecks");
+    if (!triggers || c.TriggerChecks?.length) rule(rules, gameTypeName(room.__type) === "MapRoomConfig"
+      ? "前往检测 · 要限制剧情，请设置事件条件" : "进入地点的条件", path, c, "TriggerChecks");
     entry(el, "Nodes[].ExtraDesList", (field, j) =>
       rule(field, "显示这段提示的条件", path + ".ExtraDesList[" + j + "]", c.ExtraDesList[j], "Checks"));
     entry(el, "Nodes[].OptionsDatas", (field, j) => {
       const root = path + ".OptionsDatas[" + j + "]";
       rows(field, name + " · 地点事件 " + (j + 1), root,
         [{ title: "地点事件", root, r: c.OptionsDatas[j], check: "Checks", steps: "Options", group: "map" }],
-        change => editMapEvent(c, node, change));
+        change => editMapEvent(c, change));
     });
     events(triggers || el, source);
   });

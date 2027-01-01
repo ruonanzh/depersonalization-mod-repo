@@ -5477,7 +5477,9 @@ function projectFields(
       "选择区域地图的底图。",
       "mapBg",
     );
-    fixed("MapBgTrigger.TriggerDatas", "条件背景", "满足对应条件时，改用这张地图背景。");
+    list("MapBgTrigger.TriggerDatas", "条件背景", "按顺序使用第一张满足条件的底图。没有匹配时使用默认背景。", "", () => ({
+      ConfigChecks: [], RoomCoverRes: { ReferenceType: 1020, Key: "" },
+    }));
     resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
@@ -5508,6 +5510,9 @@ function projectFields(
     const p = "Nodes[].";
     add(p + "Key", "地点标识", "供事件引用。");
     loc(p + "NodeName", "地点名称", "地图上显示的名字。");
+    choice(p + "NodeType", "地点类型", "决定选中后显示的说明。前往时做什么由地点事件和直接跳转决定。", "areaNodeType", {
+      1: "普通地点", 2: "商店", 3: "地图入口",
+    });
     loc(
       p + "AddExtraTips",
       "地点提示",
@@ -5551,10 +5556,10 @@ function projectFields(
       "目的房间",
       "该地点还有其他跳转设置，请在源码中一并处理。",
     );
-    local(p + "NextMapKey", "下一张地图", "前往的地图房间。", "room");
+    local(p + "NextMapKey", "提示中介绍的地图", "介绍关联地图上的地点。要进入房间，请设置前往事件或直接跳转。", "room");
     num(p + "Consume", "消耗行动点", "前往这里需要花费的行动点数。");
-    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。能否再进由“可重复进入”决定。");
-    flag(p + "IsRepeatedly", "可重复进入", "允许玩家多次前往这里。");
+    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。");
+    flag(p + "IsRepeatedly", "提示可以重复进入", "影响普通地点的说明。要限制剧情执行次数，请设置事件条件。");
     flag(
       p + "UseCustomPoint",
       "指定玩家标记位置",
@@ -5564,7 +5569,7 @@ function projectFields(
     list(p + "OptionsDatas", "地点事件", "可以为同一个地点添加多个事件。触发时按列表顺序分别检查条件。", "", () => ({
       EType: 1, Checks: [], Options: [],
     })).initial = [];
-    choice(p + "OptionsDatas[].EType", "触发时机", "选中地点时可显示线索，前往地点时可安排剧情。打开地图时的事件用于更新地图。", "mapEvent", {
+    choice(p + "OptionsDatas[].EType", "触发时机", "手动选中地点时可显示线索，自动选中时跳过。点击前往后，依次执行满足条件的前往事件。", "mapEvent", {
       0: "未指定", 1: "选中地点时", 3: "前往地点时", 4: "打开地图时",
     });
   }
@@ -5787,7 +5792,9 @@ const rows = (value         )            => (Array.isArray(value) ? value : []);
 // never the serialized copies held by events. The last node with a key wins.
 function transferMapView(root     , positions                ) {
   const room = object(object(root.Room)?.value);
-  if (!room || !isGameType(room.__type, "TransferMapConfig")) return;
+  const transfer = isGameType(room?.__type, "TransferMapConfig");
+  // Area maps share the transform bindings but never register in ModuleForm.
+  if (!room || (!transfer && (!positions || !isGameType(room.__type, areaMapRoom)))) return;
   const nodes = new Map              ();
   function collect(value         ) {
     const go = object(value);
@@ -5796,8 +5803,9 @@ function transferMapView(root     , positions                ) {
       ["Transform", "UnityEngine.Transform"].includes(c.__type.split(",")[0]));
     const pos = object(transform?.localPosition);
     for (const row of components) {
-      if (!row || !isGameType(row.__type, "MOD_Data_TransferMapNode")) continue;
+      if (!row || !isGameType(row.__type, transfer ? "MOD_Data_TransferMapNode" : "MOD_Data_MapNode")) continue;
       if (pos) positions?.set(row, pos);
+      if (!transfer) continue;
       nodes.set(row.Key, {
         NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
         EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
@@ -5807,6 +5815,7 @@ function transferMapView(root     , positions                ) {
     rows(go?.children).forEach(collect);
   }
   collect(object(root.Design)?.value);
+  if (!transfer) return;
   return {
     MapDataKey: room.RoomKey, Name: room.Localization_RoomName,
     ParentMapKey: room.ParentKey, IsRoot: room.IsRoot, NodeList: [...nodes.values()],
@@ -5948,6 +5957,55 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
+// Resolve against the live steps, even when a list was edited after opening.
+function mapDestination(row, blank = false) {
+  const route = blank ? { target: row.EnterRoomOpt } : mapRoute(row, visitSheetRows, true);
+  if (!route) return;
+  const { target, action, entry } = route;
+  const link = {
+    get RoomKey() { return target.RoomKey; },
+    set RoomKey(value) {
+      target.RoomKey = value;
+      if (action) action.RoomKey = value;
+      if (entry) entry.RoomKey = value;
+    },
+  };
+  if (target.Target_Node || entry)
+    Object.defineProperty(link, "TargetNodeKey", {
+      enumerable: true,
+      get: () => target.Target_Node?.TargetNodeKey,
+      set(value) {
+        (target.Target_Node ??= { ...entry?.Target_Node }).TargetNodeKey = value;
+        if (entry?.Target_Node) entry.Target_Node.TargetNodeKey = value;
+      },
+    });
+  return { link, entry, action };
+}
+
+function bindMapDestination(row, node) {
+  const direct = row.EnterRoomOpt;
+  const travel = row.OptionsDatas?.some(g => g.EType === 3 && g.Options?.length);
+  // A selection event doesn't own travel. Keep a new, empty destination editable.
+  const blank = !travel && !row.BindMapKey && direct?.RoomKey === "" && direct.Target_Role?.IsHero;
+  const route = mapDestination(row, blank);
+  const mode = route?.entry ? "event" : route ? "direct" :
+    direct?.RoomKey ? "complex" : travel ? "travel" : "none";
+  const previous = node.destinationMode;
+  Object.defineProperty(node, "destinationMode", { value: mode, configurable: true });
+  delete node.EnterRoomOpt;
+  delete node.Branch;
+  delete node.destination;
+  delete node.spawn;
+  if (route) {
+    Object.defineProperty(node, "EnterRoomOpt", { value: route.link, enumerable: !route.entry, configurable: true });
+    if (route.action)
+      Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]), configurable: true });
+  } else if (direct?.RoomKey) {
+    node.destination = direct.RoomKey;
+    node.spawn = direct.Target_Node?.TargetNodeKey;
+  }
+  return previous !== undefined && previous !== mode;
+}
 function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
@@ -5986,42 +6044,9 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
-      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
+      Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
-      const route = mapRoute(row, visitSheetRows, true);
-      if (route) {
-        node.EnterRoomOpt = {
-          get RoomKey() {
-            return route.target.RoomKey;
-          },
-          set RoomKey(value) {
-            route.target.RoomKey = value;
-            if (route.action) route.action.RoomKey = value;
-            if (route.entry) route.entry.RoomKey = value;
-          },
-        };
-        if (route.target.Target_Node?.TargetNodeKey)
-          Object.defineProperty(node.EnterRoomOpt, "TargetNodeKey", {
-            enumerable: true,
-            get: () => route.target.Target_Node.TargetNodeKey,
-            set(value) {
-              route.target.Target_Node.TargetNodeKey = value;
-              if (route.entry) route.entry.Target_Node.TargetNodeKey = value;
-            },
-          });
-        // The event card owns these fields. Keep the paired setters for
-        // synchronizing an existing route, not a second set of form inputs.
-        if (route.entry) Object.defineProperty(node, "EnterRoomOpt", { enumerable: false });
-        if (route.action)
-          Object.defineProperty(node, "Branch", { value: sheetView(route.action, ["Index"]) });
-      } else if (row.EnterRoomOpt?.RoomKey) {
-        node.destination = row.EnterRoomOpt.RoomKey;
-        node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
-      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
-        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
-        // A new place can be positioned before its destination has been chosen.
-        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
-      }
+      bindMapDestination(row, node);
       nodes.push(node);
     }),
   );
@@ -6336,6 +6361,8 @@ function sheetImage(table        , row                         ) {
 
 
 
+
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -6408,6 +6435,39 @@ function meshRoomMap(room     , root      ) {
         links.push({ SelfKey: c.SelfKey, TargetKey: c.TargetKey });
   }
   return { position: room.Position, hidden: room.InitHide, icon: room.ResTrigger?.DefaultIcon, links };
+}
+// Follow event steps on scene owners, not copies held in Trans_Nodes. A map
+// hint (NextMapKey) or a branch switch alone does not take the player there.
+function mapTravel(root      ) {
+  const links                                                   = [];
+  function add(step     , title        ) {
+    const key = step.RoomKey, spawn = step.Target_Node?.TargetNodeKey || undefined;
+    if (!key || step.Target_Role?.TargetNpcKey ||
+        links.some(l => l.key === key && l.spawn === spawn && l.title === title)) return;
+    links.push({ key, title, ...(spawn && { spawn }) });
+  }
+  function walk(row     , title        ) {
+    if (!row || typeof row !== "object") return;
+    const type = row.__type?.split?.(",")[0];
+    if (type === "GamePlayEvent.Transfer.EnterRoomOption") return add(row, title);
+    title = row.Localization_ButtonName?.InputText || row.TipTitle || title;
+    for (const key in row) {
+      if (key === "Options" && (row.NOptions || type === "GamePlayEvent.OptionsToCommandLine")) continue;
+      if (typeof row[key] === "object") walk(row[key], title);
+    }
+  }
+  const nodes = [root];
+  for (const node of nodes) {
+    if (Array.isArray(node?.children)) nodes.push(...node.children);
+    if (!Array.isArray(node?.components)) continue;
+    for (const c of node.components) {
+      const title = c?.NodeName?.InputText || c?.Key || node.name || "";
+      walk(c?.EventData, title);
+      walk(c?.OptionsDatas, title);
+      if (c?.EnterRoomOpt) add(c.EnterRoomOpt, title);
+    }
+  }
+  return links;
 }
 class ModIndex {
   rows          = [];
@@ -6545,6 +6605,7 @@ class ModIndex {
       this.add({
         table: "Module",
         key: data.Module?.value?.ModuleKey ?? table,
+        ...(typeof data.Module?.value?.Map?.MovePower === "number" && {movePower:data.Module.value.Map.MovePower}),
         name: label(data.Module?.value ?? {}),
         module: table,
         cover: false,

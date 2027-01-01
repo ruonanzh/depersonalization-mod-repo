@@ -23,9 +23,10 @@ import {
   moveMapLayer,
   sceneGroupRoot,
   reparentSceneObject,
+  newSceneRef,
 } from "../tools/scene-objects.mjs";
-import { transferPlaceOperation } from "../tools/transfer-places.mjs";
-import { transferBranches, transferNodes, transferCaption, transferStacks, sceneViewport } from "../tools/transfer-map-layout.mjs";
+import { transferPlaceOperation, addAreaBranch } from "../tools/transfer-places.mjs";
+import { transferBranches, transferNodes, transferCaption, transferStacks, sceneViewport, areaPoint, areaBackground, mapPinLayout } from "../tools/transfer-map-layout.mjs";
 import { localRoomSprite, placement } from "../tools/room-preview.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -245,7 +246,12 @@ for (const [id, snapshot] of [
         transferNodes,
         transferCaption,
         transferStacks,
+        areaPoint,
+        areaBackground,
+        mapPinLayout,
         sceneViewport,
+        newSceneRef,
+        addAreaBranch,
         transferPlaceOperation,
         sceneAnimationParts,
         placement,
@@ -363,7 +369,8 @@ for (const [id, snapshot] of [
           readFileSync(
             new URL("../shared/scene." + file.split(".").at(-1), dir),
             "utf8",
-          ) + "\n" + ["scene-library", "mesh-map", "visual-room", "special-room", "transfer-map"]
+          ) + "\n" + ["scene-library", "mesh-map", "visual-room", "special-room", "transfer-map",
+            ...(file === "panel.js" ? ["area-map", "area-links", "area-compare"] : [])]
             .map(name => readFileSync(new URL("../shared/" + name + "." + file.split(".").at(-1), dir), "utf8"))
             .join("\n")
         : "";

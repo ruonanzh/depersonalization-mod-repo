@@ -522,7 +522,9 @@ export function projectFields(
       "选择区域地图的底图。",
       "mapBg",
     );
-    fixed("MapBgTrigger.TriggerDatas", "条件背景", "满足对应条件时，改用这张地图背景。");
+    list("MapBgTrigger.TriggerDatas", "条件背景", "按顺序使用第一张满足条件的底图。没有匹配时使用默认背景。", "", () => ({
+      ConfigChecks: [], RoomCoverRes: { ReferenceType: 1020, Key: "" },
+    }));
     resource("MapBgTrigger.TriggerDatas[].RoomCoverRes", "替换背景", "选择满足条件时显示的背景。", "mapBg");
     point("BgRootLocalPos", "背景位置", true);
     point("BgRootLocalScale", "背景缩放", true);
@@ -553,6 +555,9 @@ export function projectFields(
     const p = "Nodes[].";
     add(p + "Key", "地点标识", "供事件引用。");
     loc(p + "NodeName", "地点名称", "地图上显示的名字。");
+    choice(p + "NodeType", "地点类型", "决定选中后显示的说明。前往时做什么由地点事件和直接跳转决定。", "areaNodeType", {
+      1: "普通地点", 2: "商店", 3: "地图入口",
+    });
     loc(
       p + "AddExtraTips",
       "地点提示",
@@ -596,10 +601,10 @@ export function projectFields(
       "目的房间",
       "该地点还有其他跳转设置，请在源码中一并处理。",
     );
-    local(p + "NextMapKey", "下一张地图", "前往的地图房间。", "room");
+    local(p + "NextMapKey", "提示中介绍的地图", "介绍关联地图上的地点。要进入房间，请设置前往事件或直接跳转。", "room");
     num(p + "Consume", "消耗行动点", "前往这里需要花费的行动点数。");
-    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。能否再进由“可重复进入”决定。");
-    flag(p + "IsRepeatedly", "可重复进入", "允许玩家多次前往这里。");
+    flag(p + "IsRepeatConsume", "重复扣点", "开启后每次前往都扣行动点。关闭后再次前往不重复扣点。");
+    flag(p + "IsRepeatedly", "提示可以重复进入", "影响普通地点的说明。要限制剧情执行次数，请设置事件条件。");
     flag(
       p + "UseCustomPoint",
       "指定玩家标记位置",
@@ -609,7 +614,7 @@ export function projectFields(
     list(p + "OptionsDatas", "地点事件", "可以为同一个地点添加多个事件。触发时按列表顺序分别检查条件。", "", () => ({
       EType: 1, Checks: [], Options: [],
     })).initial = [];
-    choice(p + "OptionsDatas[].EType", "触发时机", "选中地点时可显示线索，前往地点时可安排剧情。打开地图时的事件用于更新地图。", "mapEvent", {
+    choice(p + "OptionsDatas[].EType", "触发时机", "手动选中地点时可显示线索，自动选中时跳过。点击前往后，依次执行满足条件的前往事件。", "mapEvent", {
       0: "未指定", 1: "选中地点时", 3: "前往地点时", 4: "打开地图时",
     });
   }

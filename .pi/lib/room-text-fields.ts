@@ -215,7 +215,9 @@ const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 // never the serialized copies held by events. The last node with a key wins.
 export function transferMapView(root: Row, positions?: Map<Row, Row>) {
   const room = object(object(root.Room)?.value);
-  if (!room || !isGameType(room.__type, "TransferMapConfig")) return;
+  const transfer = isGameType(room?.__type, "TransferMapConfig");
+  // Area maps share the transform bindings but never register in ModuleForm.
+  if (!room || (!transfer && (!positions || !isGameType(room.__type, areaMapRoom)))) return;
   const nodes = new Map<unknown, Row>();
   function collect(value: unknown) {
     const go = object(value);
@@ -224,8 +226,9 @@ export function transferMapView(root: Row, positions?: Map<Row, Row>) {
       ["Transform", "UnityEngine.Transform"].includes(c.__type.split(",")[0]));
     const pos = object(transform?.localPosition);
     for (const row of components) {
-      if (!row || !isGameType(row.__type, "MOD_Data_TransferMapNode")) continue;
+      if (!row || !isGameType(row.__type, transfer ? "MOD_Data_TransferMapNode" : "MOD_Data_MapNode")) continue;
       if (pos) positions?.set(row, pos);
+      if (!transfer) continue;
       nodes.set(row.Key, {
         NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
         EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
@@ -235,6 +238,7 @@ export function transferMapView(root: Row, positions?: Map<Row, Row>) {
     rows(go?.children).forEach(collect);
   }
   collect(object(root.Design)?.value);
+  if (!transfer) return;
   return {
     MapDataKey: room.RoomKey, Name: room.Localization_RoomName,
     ParentMapKey: room.ParentKey, IsRoot: room.IsRoot, NodeList: [...nodes.values()],

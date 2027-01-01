@@ -16,6 +16,7 @@ import { templateSpriteNames } from "../tools/scene-sprite-references.ts";
 import { roomStructure } from "../tools/room-structure.ts";
 import { roomIdentity, roomLayers } from "../tools/room-layout.ts";
 import { quoteEs3String } from "../.pi/lib/es3.ts";
+import { officialFile } from "../.pi/lib/game-config-files.ts";
 import { npcModelResolver } from "../tools/room-npc-model.ts";
 import { encodePng } from "../.pi/vendor/unity-preview/dist/reader.cjs";
 import { Resvg } from "../.pi/vendor/resvg-wasm/index.ts";
@@ -609,6 +610,20 @@ test("edit frames use each object's sprite bounds before and after the batch", a
   assert.deepEqual(unchanged.unseen,[]);
 });
 
+test("the school gate linked from the area map renders without enabling its saved roots", {
+  skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+}, async t => {
+  const assets = process.env.DEPERSONALIZATION_STREAMING_ASSETS;
+  const {project,write} = fixture(t);
+  const file = "GameModules/MOWUGUIYIZHE/Room/XUEJIAODAMEN.txt", root = join(project,"Config");
+  const original = readFileSync(officialFile(join(assets,file)));
+  write(join(root,file),original);
+  const result = await renderProjectRoom({assets,root,file,branchId:0});
+  assert.ok(result.rendered > 0 && result.image);
+  assert.deepEqual(result.missing,[]);
+  assert.deepEqual(readFileSync(join(root,file)),original);
+});
+
 test("text-room preview uses its configured background even when scenery can render", async t => {
   const {assets, project, write} = fixture(t);
   const root = join(project, "Config"), module = join(root, "GameModules/M"), file = join(module, "Room/R.txt");
@@ -643,7 +658,7 @@ test("text-room preview uses its configured background even when scenery can ren
   assert.deepEqual(unavailable.missing, ["1013:missing"]);
 });
 
-test("area-map preview provides the configured background and canonical point positions", async t => {
+test("area-map preview draws a fixed canvas and preserves the original background and offscreen coordinates", async t => {
   const {assets, project, write} = fixture(t);
   const root = join(project, "Config"), module = join(root, "GameModules/M");
   const pixel = Buffer.from(encodePng({ width: 1, height: 1, data: Uint8Array.of(19, 233, 51, 255) }));
@@ -657,18 +672,87 @@ test("area-map preview provides the configured background and canonical point po
   write(join(module, "Room/R.txt"), {
     Room: { value: { __type: "MapRoomConfig,Assembly-CSharp", RoomKey: "R", MapBgTrigger: { DefaultMapBg: { Key: "map", ReferenceType: 1020 } } } },
     Design: { value: { name: "Map", children: [
+      { name: "North", components: [point("north", 0, 62)] }, { name:"South", components:[point("south",-101,-55)] },
       { name: "Center", components: [point("center", 0, 0)] }, { name: "Outside", components: [point("outside", 640, 180)] },
+      { name: "Stacked", components: [point("also at center",0,0)] },
     ] } },
   });
   const result = await renderProjectRoom({ assets, root, moduleKey: "M", roomKey: "R", branchId: 0 });
   assert.equal(result.previewKind, "area-map");
   assert.deepEqual(result.previewSource, { type: 1020, key: "map", source: "project" });
-  assert.deepEqual(readFileSync(result.image), pixel);
+  assert.deepEqual(readFileSync(join(project, "Texture/map.png")), pixel);
+  const png = readFileSync(result.image);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [640,360]);
+  const { rasterPixels } = await import("../tools/preview-raster.ts");
+  const data = await rasterPixels(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="360"><image width="640" height="360" xlink:href="data:image/png;base64,${png.toString("base64")}"/></svg>`);
+  const sample = (x,y) => Array.from(data.slice(4*(y*640+x),4*(y*640+x+1)));
+  assert.deepEqual(sample(10,10), [19,233,51,255]);
+  assert.notDeepEqual(sample(320,180), sample(10,10));
+  // The legacy test room has two pins 62px apart. Both labels must fit.
+  assert.notDeepEqual(sample(320,85), sample(10,10));
   assert.deepEqual(result.mapPreview.canvas, { width: 640, height: 360 });
   assert.deepEqual(result.mapPreview.points.map(point => [point.key, point.previewPosition]), [
+    ["north", { leftPercent: 50, topPercent: 118/3.6, inside: true }],
+    ["south", { leftPercent: 219/6.4, topPercent: 235/3.6, inside: true }],
     ["center", { leftPercent: 50, topPercent: 50, inside: true }],
     ["outside", { leftPercent: 150, topPercent: 0, inside: false }],
+    ["also at center", { leftPercent: 50, topPercent: 50, inside: true }],
   ]);
+});
+
+test("area maps use common and selected branches, preserving automatic, manual and overlapping places", async t => {
+  const { assets, project, write } = fixture(t);
+  const root = join(project, "Config"), file = "GameModules/Port/Room/Map.txt";
+  const transform = (id, x = 0, y = 0) => ({ __type: "Transform", _ES3Ref: id, localPosition: {x,y,z:0},
+    localRotation: {x:0,y:0,z:0,w:1}, localScale: {x:1,y:1,z:1} });
+  const place = (id, Key, custom = false) => ({ name:Key, components:[transform(id,.25,-.5), {
+    __type:"MOD_Data_MapNode,Project.Scripts.Runtime", Key, NodeName:{InputText:Key}, DisplayChecks:[{}],
+    TarUIPos:{x:125,y:-50}, UseCustomPoint:custom,
+  }] });
+  const background = { ReferenceType:1020, Key:"map" }, alternate = { ReferenceType:1020, Key:"night" };
+  const room = { __type:"MapRoomConfig,Assembly-CSharp", RoomKey:"Map", MapBgRes:background };
+  const record = {Room:{value:room}, Design:{value:{name:"Root", active:false, components:[transform("0"),
+    {__type:"MapRoomDesignRoot,Assembly-CSharp", Branchs:[{_ES3Ref:"1"},{_ES3Ref:"2"}], BranchDatas:[{Index:7,Node:{_ES3Ref:"3"}}]}],
+    children:[
+      {name:"Common",components:[transform("4",1)],children:[place("5","Market"),{...place("6","Off"),active:false}]},
+      {name:"Day",components:[transform("1")],children:[place("7","School")]},
+      {name:"Night",active:false,components:[transform("2")],children:[place("8","Pier",true)]},
+      {name:"Empty",components:[transform("3")]},
+    ]}}};
+  const { sceneObjects } = await import("../tools/scene-objects.mjs");
+  const { transferBranches, transferNodes, transferStacks, areaPoint, areaBackground } = await import("../tools/transfer-map-layout.mjs");
+  assert.deepEqual(transferBranches(record).map(b => b.BranchId), [0,1,7]);
+  const { places,events } = transferNodes(sceneObjects(record,1), undefined, true);
+  assert.equal(events.length, 0);
+  assert.deepEqual(places.map(p => p.c.Key), ["Market","Off","Pier"]);
+  assert.deepEqual(transferStacks(places,true).map(group => group.length), [3]);
+  assert.deepEqual(areaPoint(places[2].object,places[2].c), {x:1.25,y:-.5});
+  assert.equal(places[2].object.position.x, .25);
+  write(join(root,"InternalConfigure.txt"), {ResourceReferenceConfigure:{value:{ResourceMap:{
+    1020:[{Key:"map",Path:"Resources/Texture/map", Ext:".png"}],
+  }}}});
+  write(join(project,"Texture/map.png"), Buffer.from(encodePng({width:1,height:1,data:Uint8Array.of(20,30,40,255)})));
+  write(join(root,file),record);
+  const run = branchId => renderProjectRoom({assets,root,file,branchId});
+  const night = await run(1);
+  assert.equal(night.mapPreview.legacyBackground, true);
+  assert.ok(night.image);
+  assert.deepEqual(night.mapPreview.points.map(p => [p.key,p.coordinates]), [
+    ["Market",{x:125,y:-50}],["Pier",{x:125,y:-50}],
+  ]);
+  assert.deepEqual((await run(0)).mapPreview.points.map(p => [p.key,p.coordinates]), [
+    ["Market",{x:125,y:-50}],["School",{x:25,y:-50}],
+  ]);
+  assert.deepEqual((await run(7)).mapPreview.points.map(p => p.key), ["Market"]);
+  assert.deepEqual((await run(6)).missing, ["Map#6"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(root,file))),record);
+  room.MapBgTrigger = { DefaultMapBg:background, TriggerDatas:[{RoomCoverRes:alternate}] };
+  assert.equal(areaBackground(room), background);
+  assert.equal(areaBackground(room,0), alternate);
+  write(join(root,file),record);
+  const current = await run(1);
+  assert.equal(current.mapPreview.legacyBackground, undefined);
+  assert.deepEqual(current.backgroundAlternatives,[{index:0,reference:{type:1020,key:"night"}}]);
 });
 
 test("transfer previews draw active layers and branch places on one canvas, including empty and stacked branches", async t => {

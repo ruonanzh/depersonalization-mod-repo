@@ -516,7 +516,7 @@ export function scenePictureTarget(object, layer, objects) {
 
 // EasySave_Sprite only fills an empty renderer. A registered texture can
 // overwrite it later, so keep a single source on the existing object.
-export function replaceScenePicture(object, target, layer, key, tag, resourcePath) {
+export function replaceScenePicture(object, target, layer, key, tag, resourcePath, textureType = layer.textureType) {
   const parts = object.parts;
   const sprite = parts.find(c => c.__type?.includes("SpriteRenderer"));
   const path = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"));
@@ -529,6 +529,7 @@ export function replaceScenePicture(object, target, layer, key, tag, resourcePat
   if (!resourcePath && target.Config) {
     if (path) parts.splice(parts.indexOf(path), 1);
     target.Config.SpriteTexture.Key = key;
+    if (textureType != null) target.Config.SpriteTexture.ReferenceType = textureType;
     return;
   }
   const { x = 0.5, y = 0.5 } = layer.anchor ?? {};
@@ -539,7 +540,7 @@ export function replaceScenePicture(object, target, layer, key, tag, resourcePat
   };
   if (resourcePath) source.ResPath = resourcePath;
   else source.Config = {
-      SpriteTexture: { ReferenceType: layer.textureType, Key: key },
+      SpriteTexture: { ReferenceType: textureType, Key: key },
       SortName: sprite.sortingLayerName ?? "Default", SortOrder: sprite.sortingOrder ?? 0,
       FlipX: !!sprite.flipX, FlipY: !!sprite.flipY,
       SpriteColor: { r:1, g:1, b:1, a:1, ...sprite.color },
@@ -550,4 +551,36 @@ export function replaceScenePicture(object, target, layer, key, tag, resourcePat
   };
   if (target === sprite) parts.push(source);
   else parts[parts.indexOf(target)] = source;
+}
+
+// Input is the canvas draw order within a sorting layer, back to front.
+export function moveMapLayer(layers, target, step) {
+  const at = layers.indexOf(target);
+  if (at < 0 || !step || !layers[at + step]) return false;
+  const i = Math.min(at, at + step);
+  const a = layers[i].depth.order, b = layers[i + 1].depth.order;
+  function set(layer, order) {
+    const sprite = layer.object.parts.find(c => c.__type?.includes("SpriteRenderer"));
+    const config = layer.object.parts.find(c => c.Config?.SpriteTexture)?.Config;
+    layer.depth.order = sprite.sortingOrder = order;
+    if (config) config.SortOrder = order;
+  }
+  if (a !== b && layers[i - 1]?.depth.order !== a && layers[i + 2]?.depth.order !== b) {
+    set(layers[i], b);
+    set(layers[i + 1], a);
+  } else {
+    // Equal orders are settled by position. Make room on the side with fewer collisions.
+    function shift(from, dir) {
+      let order = layers[from + dir].depth.order + dir;
+      const edits = [[layers[from], order]];
+      for (let j = from + 2 * dir; layers[j] && (layers[j].depth.order - order) * dir <= 0; j += dir) {
+        order += dir;
+        edits.push([layers[j], order]);
+      }
+      return edits;
+    }
+    const forward = shift(at, step), back = shift(at + step, -step);
+    for (const [layer, order] of forward.length <= back.length ? forward : back) set(layer, order);
+  }
+  return true;
 }

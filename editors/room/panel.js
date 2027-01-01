@@ -1177,6 +1177,7 @@ const sceneFieldHelp = {
   选择原始框: "几个范围重合时，先选要调整的那一个。",
   启用范围: "关闭后这个范围暂时不起作用，原来的位置和大小仍会保留。",
   对象名称: "给新对象起个容易在左侧列表里找到的名字。",
+  图层名称: "可以写「街道」或「河流」等，方便在左侧找到这一层。",
   出生点名称: "给玩家进入房间时出现的位置起名，例如「旅馆正门」。",
   互动名称: "给这次互动或事件起名，方便以后在左侧查找。",
   互动后显示的文字: "触发后给玩家看的旁白，例如「篮子里有一封信」。",
@@ -1520,6 +1521,8 @@ function sceneInspector(
   {
     mode,
     asset,
+    mapTemplate,
+    mapLayers = [],
     inspect,
     labelOf,
     redraw,
@@ -1652,7 +1655,7 @@ function sceneInspector(
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
   const transfer = gameTypeName(room?.__type) === "TransferMapConfig";
   const transform = sceneTransform;
-  function pictureParts(key, size, group = "Chara", order = 0, resourcePath) {
+  function pictureParts(key, size, group = "Chara", order = 0, resourcePath, typeId = 1021) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
     const type = newGameType(
       resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor",
@@ -1675,7 +1678,7 @@ function sceneInspector(
       resourcePath ? { __type: type, ResPath: resourcePath } : {
         __type: type,
         Config: {
-          SpriteTexture: { ReferenceType: 1021, Key: key },
+          SpriteTexture: { ReferenceType: typeId, Key: key },
           StartSpriteSize: size,
           ...(group === "Chara" && { IsCustomPivot: true, SpritePivot: {x: 0.5, y: 0} }),
           SortName: group,
@@ -1704,6 +1707,7 @@ function sceneInspector(
     if (mode === "add") {
       title("要添加什么？");
       const kinds = ["图片装饰", "贴图动画"];
+      if (mapTemplate) kinds.unshift("地图图层");
       if (explore) kinds.push("人物", "互动", "区域事件", "房间出口", "出生点");
       if (path && scene.walkMask) kinds.push("禁行区域");
       if (light) kinds.push("灯光");
@@ -1718,9 +1722,10 @@ function sceneInspector(
       button("取消", () => inspect(), true);
       return;
     }
+    const addingLayer = mode === "地图图层";
     button(
-      l ? "返回物件" : "返回添加菜单",
-      () => inspect(l ? undefined : "add"),
+      addingLayer ? "取消" : l ? "返回物件" : "返回添加菜单",
+      () => inspect(l || addingLayer ? undefined : "add"),
       true,
     );
     title("添加" + mode);
@@ -1729,7 +1734,7 @@ function sceneInspector(
       mode,
     );
     const name = input(
-      spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
+      addingLayer ? "图层名称" : spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
       "",
     );
     function place(
@@ -1945,10 +1950,11 @@ function sceneInspector(
       });
       return;
     }
-    if (mode === "图片装饰" || mode === "贴图动画") {
+    if (addingLayer || mode === "图片装饰" || mode === "贴图动画") {
       const animated = mode === "贴图动画";
       const picture = animated
         ? choices("贴图动画", "ExtraAnim", "extraAnim", null, null, "选择要放进场景的动画。添加后可以切换动画段和预览播放效果。")
+        : addingLayer ? !asset && choices("地图背景", "resource:1020", "mapBg")
         : !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
@@ -1971,14 +1977,16 @@ function sceneInspector(
               : p.node.name;
       for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
       const artRoot = parents.find((o) => o.node.name === "ArtRoot");
+      const layerRoot = addingLayer && (template ? artRoot : parents.find(o => o.section === "Art" && !o.parent));
+      if (addingLayer && !layerRoot) return notice("请打开底图所属的场景模板。");
       if (object && parents.includes(object)) holder.value = object.trail;
       else if (template && artRoot) {
         holder.value = artRoot.trail;
         holder.remove();
       }
+      if (addingLayer) holder.remove();
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
-      const selectedParent = () =>
-        parents.find((o) => o.trail === holder.value);
+      const selectedParent = () => layerRoot || parents.find((o) => o.trail === holder.value);
       if (animated) {
         button("添加贴图动画", () => {
           const key = picture.value;
@@ -1987,6 +1995,7 @@ function sceneInspector(
         });
         return;
       }
+      const typeId = asset?.textureType ?? (addingLayer && !asset?.resourcePath ? 1020 : 1021);
       if (asset) {
         const names = new Set(objects.map(o => o.node.name));
         let n = 1, label = asset.name;
@@ -2014,27 +2023,42 @@ function sceneInspector(
         }
         return addPicture(asset.key, asset.image);
       }
-      button("添加装饰物", async () => {
+      button(addingLayer ? "使用所选底图" : "添加装饰物", async () => {
         const key = picture.value;
         if (!key) return notice("请选择图片。");
-        if (await addPicture(key)) panel.usedAsset?.(key);
+        if (await addPicture(key)) panel.usedAsset?.(key, typeId);
       });
       function addPicture(key, img, file) {
-        const g = asset?.resourcePath && asset.geometry;
+        const g = asset?.geometry;
+        const ppu = typeId === 1020 ? 100 : 64;
+        if (file) img.textureType = typeId;
         const size = g
             ? { x: g.rectWidth / g.ppu, y: g.rectHeight / g.ppu }
             : img
-            ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
+            ? { x: img.naturalWidth / ppu, y: img.naturalHeight / ppu }
             : { x: 1, y: 1 };
-        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size, "Chara", 0, asset?.resourcePath));
+        const order = addingLayer ? Math.max(-1, ...mapLayers.filter(l => l.depth.group === "BG").map(l => l.depth.order)) + 1 : 0;
+        const parts = pictureParts(key, size, addingLayer ? "BG" : "Chara", order, asset?.resourcePath, typeId);
+        if (addingLayer) parts[0].sortingLayerID = sceneLightLayers.BG;
+        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, parts);
       }
-      localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
-      note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
+      localPicture(addingLayer ? "导入 PNG 添加图层" : "导入 PNG 添加装饰物", addPicture, "确认添加");
+      note(addingLayer ? "可以从下方素材库拖入图片。图层移动时，地点不会跟着移动。" : "装饰物不带交互事件。添加后可以调整大小、方向和位置。");
       const ai = element("details");
       element("summary", "AI 生成图片", ai);
+      let width, height;
+      if (addingLayer) {
+        const base = mapLayers.find(l => l.anchor)?.anchor;
+        container = ai;
+        width = input("宽度（像素）", base?.width ?? 640, "number");
+        height = input("高度（像素）", base?.height ?? 360, "number", "设置新图片的尺寸。添加后仍可单独调整这个图层的大小。");
+        width.defaultValue = width.value;
+        height.defaultValue = height.value;
+        container = panel;
+      }
       const wish = element("textarea", "", ai);
       wish.setAttribute("aria-label", "绘图要求");
-      wish.placeholder = "例如：一个装满彩色线团的藤篮，背景透明";
+      wish.placeholder = addingLayer ? "例如：雨夜港口，沿海岸布置道路" : "例如：一个装满彩色线团的藤篮，背景透明";
       describe(
         wish,
         "描述你想要的图片。AI 会先生成预览图，等你满意后再添加到场景。",
@@ -2043,30 +2067,28 @@ function sceneInspector(
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
         if (!p || !name.value.trim() || !wish.value.trim())
-          return notice("请填写对象名称、放置位置和绘图要求。");
+          return notice(addingLayer ? "请填写图层名称和绘图要求。" : "请填写对象名称、放置位置和绘图要求。");
         const at = center(),
           scope = template
             ? "场景模板"
             : "分支 " + branch + " · " + parentLabel(p);
         send.disabled = true;
         try {
-          await request("sendPrompt", {
-            text:
+          const file = $("#filename").dataset.modPath || $("#filename").textContent;
+          const point = "父物件编号 " + sceneRef(p.node) + "，场景坐标（" +
+            Number(at.x.toFixed(4)) + "，" + Number(at.y.toFixed(4)) + "）";
+          const target = addingLayer
+            ? "使用 map-art-design（type=map）。请为当前 Mod 的" + file +
+              "新增地图图层「" + name.value.trim() + "」。" + point +
+              "，尺寸 " + (width.value || width.defaultValue) + "x" + (height.value || height.defaultValue)
+            :
               "使用 room-art-design（type=room-object）。请为当前 Mod 的" +
-              ($("#filename").dataset.modPath || $("#filename").textContent) +
+              file +
               "新增一个场景装饰物「" +
               name.value.trim() +
               "」。放置位置：" +
-              scope +
-              "，父物件编号 " +
-              sceneRef(p.node) +
-              "，场景坐标（" +
-              Number(at.x.toFixed(4)) +
-              "，" +
-              Number(at.y.toFixed(4)) +
-              "）。\n\n我的要求：" +
-              wish.value.trim(),
-          });
+              scope + "，" + point;
+          await request("sendPrompt", { text: target + "。\n\n我的要求：" + wish.value.trim() });
           notice("已发送，请在聊天中查看预览。");
         } catch {
           notice("发送失败，请重试。");
@@ -2450,9 +2472,10 @@ function sceneInspector(
     container = panel;
   }
   const target = !npc && !l.animation && scenePictureTarget(object, l, objects);
+  const mapLayer = target && (transfer || (mapTemplate && sceneGroupRoot(object)) || l.textureType === 1020);
   if (target) pictureControls(target.Config);
-  if (transfer) return;
-  if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
+  if (transfer && !mapLayer) return;
+  if (!mapLayer && !npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
       parts.some(c => c.__type?.includes("SpriteRenderer")))
     button("添加子图片", () => inspect("图片装饰"));
   if (object.slots.length > 1)
@@ -2748,14 +2771,15 @@ function sceneInspector(
     const current = cfg?.SpriteTexture.Key;
     function replace(key, row) {
       const before = raw;
-      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath),
+      const type = row?.textureType ?? l.textureType;
+      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath, type),
         undefined, scenePictures.has(key) ? "picture" : cfg && !row?.resourcePath ? "asset" : "structure");
-      if (!map && before !== raw) {
-        if (panel.useAsset) panel.useAsset.key = key;
-        panel.usedAsset?.(key);
+      if (before !== raw) {
+        panel.usedAsset?.(key, row?.resourcePath ? 1021 : type);
       }
     }
-    if (!map) panel.useAsset = {
+    panel.useAsset = {
+      type: l.textureType,
       key: current || (target.ResPath && "path:" + target.ResPath),
       label: node.name,
       allowPath: !!node._ES3Ref,
@@ -2764,6 +2788,7 @@ function sceneInspector(
     title("更换图片");
     if (!l.image) note("没有找到原图，仍可选择新图片。");
     else if (!cfg) note("游戏本体 · " + l.name);
+    if (mapLayer && l.anchor) note("原图尺寸 " + l.anchor.width + " × " + l.anchor.height + " 像素");
     if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
       map ? "地图背景" : "布景图片",
@@ -2778,7 +2803,7 @@ function sceneInspector(
         replace(key);
       }, "确认替换", map || !cfg ? l.anchor : null);
       if (scenePictures.has(current)) note("新图片尚未保存");
-      if (!cfg || map) return;
+      if (!cfg && !mapLayer) return;
       const art = element("div");
       art.className = "art";
       art.innerHTML =
@@ -2789,11 +2814,23 @@ function sceneInspector(
         branch,
         trail: object.trail,
         nameInFile: node.name,
-        texture: cfg.SpriteTexture,
+        texture: cfg?.SpriteTexture ?? target.ResPath ?? target.sprite,
+        mapPath: mapLayer && sceneComponentPath(object.trail, parts.indexOf(target)),
+        mapSize: l.anchor && l.anchor.width + "x" + l.anchor.height,
       };
     }
   }
-  if (sprite && !animationSort) {
+  if (mapLayer) {
+    section("图层顺序");
+    note("同一组中，列表上方的图片会遮住下方的图片。");
+    const layers = mapLayers.filter(other => other.depth.group === l.depth.group);
+    const at = layers.indexOf(l);
+    for (const [label, step] of [["上移一层", 1], ["下移一层", -1]]) {
+      const move = button(label, () =>
+        edit(() => moveMapLayer(layers, l, step), undefined, "structure"));
+      move.disabled ||= at < 0 || !layers[at + step];
+    }
+  } else if (sprite && !animationSort) {
     section("前后遮挡");
     const channel = element("select");
     channel.setAttribute("aria-label", "显示层级");
@@ -2872,7 +2909,7 @@ function sceneInspector(
       ["上下翻转", "flipY", "FlipY"],
     ])
       field(name, key === "sortingOrder" ? { sortingOrder: sprite.sortingOrder ?? cfg?.SortOrder ?? 0 } : sprite, key, {
-        update: key === "sortingOrder" ? "data" : "asset",
+        update: key === "sortingOrder" ? (mapLayer ? "structure" : "data") : "asset",
         integer: key === "sortingOrder",
         set: (n) => {
           if (key === "sortingOrder" && l.depth) l.depth.order = n;
@@ -2880,6 +2917,11 @@ function sceneInspector(
           if (cfg) cfg[other] = n;
         },
       });
+  }
+  if (mapLayer) {
+    container = panel;
+    if (sceneRef(node) && object.parent) objectActions("图层");
+    return;
   }
   if (target?.Config && l.textureType !== 1020 && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
     section("地面阴影", false);
@@ -3181,7 +3223,7 @@ function sceneNodeType(node, c, refs) {
   return refs.some(r => r.destination) ? "定位点" : "节点";
 }
 function sceneComponentPath(trail, index) {
-  return trail.replace(/^Design/, "Design.value").replace(/\/(\d+)/g, ".children[$1]") + ".components[" + index + "]";
+  return trail.replace(/^[^/]+/, "$&.value").replace(/\/(\d+)/g, ".children[$1]") + ".components[" + index + "]";
 }
 // Events in another branch can target common objects. Keep the actual branch ID
 // and the step path, since object names and child order are not branch IDs.
@@ -3287,6 +3329,8 @@ async function fetchScenePictures(source, images, alive) {
 
 function mountScene(el, room, view, sheet) {
   const transfer = gameTypeName(room.__type) === "TransferMapConfig";
+  const mapTemplate = !!model.scene.SceneTemplate?.value && project?.rows?.some(r =>
+    r.transferMap && r.scenes?.some(s => s.key === room.TemplateName));
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
@@ -3541,6 +3585,7 @@ function mountScene(el, room, view, sheet) {
     guides();
   }
   function guides() {
+    if (transfer) return redraw();
     const prev = layers.filter((l) => l.overlay);
     const updated = sceneOverlays(objects, scene.walkMask).filter(
       (l) => l.group !== "辅助框",
@@ -3709,8 +3754,15 @@ function mountScene(el, room, view, sheet) {
       setBusy(false);
     }
   }
-  const shelf = transfer || gameTypeName(room.__type) === "BattleRoomConfig"
-    ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen);
+  // A referenced template owns its artwork. Never add layers to the dormant room Art root.
+  function mapUsage() {
+    if (mapTemplate) return 1020;
+    if (!map?.art) return 1012;
+    return scene.scene || !model.scene.Art?.value ? 0 : 1020;
+  }
+  const isMap = transfer || mapTemplate;
+  const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
+    ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen, isMap && mapUsage);
   async function placeAsset(asset, x, y) {
     if (busy || q(".add").disabled) return false;
     const rect = canvas.getBoundingClientRect();
@@ -3718,7 +3770,7 @@ function mountScene(el, room, view, sheet) {
       x: (x - rect.left - tx) / scale, y: (ty - y + rect.top) / scale, z: 0,
     };
     selected = null;
-    const success = await inspect("图片装饰", pos, asset);
+    const success = await inspect(isMap ? "地图图层" : "图片装饰", pos, asset);
     if (!success) settings();
     return success;
   }
@@ -3752,6 +3804,10 @@ function mountScene(el, room, view, sheet) {
     inspector.scrollTop = 0;
     if (map && !map.art) return map.show(event?.focusPath);
     const result = sceneInspector(inspector, {
+      mapTemplate,
+      mapLayers: isMap ? layers.filter(l =>
+        l.depth && l.textureKey && !l.animation && sceneGroupRoot(l.object) &&
+        (l.object.section === "Art" || l.object.section === "SceneTemplate")).sort(compareSprites) : [],
       asset,
       inspect,
       labelOf,
@@ -3839,7 +3895,7 @@ function mountScene(el, room, view, sheet) {
       bar.append(button);
     }
   }
-  const hint = transfer ? "滚轮缩放 · 拖动平移 · 点击图片换图" : "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
+  const hint = transfer ? "拖动选中图层调整位置 · 拖动空白处平移 · 滚轮缩放" : "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   // Environment masks remain editable from the tree, without intercepting canvas clicks.
   const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
@@ -3884,11 +3940,14 @@ function mountScene(el, room, view, sheet) {
   function redraw() {
     if (!frame) frame = requestAnimationFrame(draw);
   }
+  function compareSprites(a,b) {
+    const y = l => l.depth.center && l.corners ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
+    return compareSceneDepth(a.depth,b.depth,y(a),y(b));
+  }
   function sortedSprites(shown) {
     const sprites = shown.filter(l=>l.bitmap);
     if (probe) sprites.push(probe);
-    const y = l => l.depth.center ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
-    return sprites.sort((a,b)=>compareSceneDepth(a.depth,b.depth,y(a),y(b)));
+    return sprites.sort(compareSprites);
   }
   function drawProbe(ctx) {
     ctx.save();
@@ -4087,7 +4146,7 @@ function mountScene(el, room, view, sheet) {
         lighting.value === "off" ? "关闭光影只影响游戏指定的灯组和图片。其他灯仍可照亮场景。" :
         "左侧勾选框只用于试灯，不会保存。光影效果以游戏为准。");
     if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
-    if (map && !map.art) map.position(tx, ty, scale);
+    map?.position(tx, ty, scale);
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false, event) {
@@ -4459,6 +4518,9 @@ function mountScene(el, room, view, sheet) {
         l &&
         (!filterType || kind === filterType) &&
         (!filter || matches || matchAncestor);
+      // Show frontmost siblings first without changing ES3 hierarchy or field paths.
+      if (isMap && r.children.length > 1 && r.children.every(c => c.l?.depth))
+        r.children.sort((a,b) => compareSprites(a.l,b.l)).reverse();
       const displayed = r.children
         .map((c) => entry(c, depth + 1, matchAncestor || matches))
         .filter(Boolean);
@@ -4669,7 +4731,7 @@ function mountScene(el, room, view, sheet) {
       return;
     }
     if (
-      writable && !transfer &&
+      writable && (!transfer || map.art) &&
       selected?.object?.parent &&
       selected.light?.type !== 4 &&
       (!selected.points ||
@@ -5079,6 +5141,8 @@ function mountScene(el, room, view, sheet) {
   if (transfer) {
     map = mountTransferMap(el, sheet, view?.map, {
       select, search, tree, treeTools, inspector, canvas, info, branches, operation, zoom, refreshTitle,
+      syncShelf: shelf.sync,
+      addLayer() { selected = null; inspect("地图图层"); redraw(); },
       showArt() { selected = pendingSelection = null; inspect(); list(); redraw(); },
       center() { return { x: (w / 2 - tx) / scale, y: (ty - h / 2) / scale }; },
       locate(p) {
@@ -5156,7 +5220,7 @@ function mountScene(el, room, view, sheet) {
   };
 }
 
-function materialShelf(el, canvas, inspector, place, open) {
+function materialShelf(el, canvas, inspector, place, open, mapUsage) {
   const shelf = document.createElement("section");
   shelf.className = "library";
   el.append(shelf);
@@ -5164,7 +5228,7 @@ function materialShelf(el, canvas, inspector, place, open) {
  <div class="libgrid"><div class="cards"></div><aside><button class="large" title="放大查看"></button><div class="detail"><b></b><small></small><div><button class="put">放到画布</button><button class="swap">替换选中物件</button></div></div></aside></div>
  <div class="libhelp"><label hidden><input type="checkbox">替换原有场景</label><span role="status"></span><span class="where"></span></div>
  <dialog><div class="pop"><strong></strong><button>关闭</button></div><div class="check"></div><p></p></dialog>`;
-  if (model.scene?.SceneTemplate?.value) {
+  if (!mapUsage && model.scene?.SceneTemplate?.value) {
     const button = document.createElement("button");
     button.dataset.src = "sets";
     button.textContent = "整套场景";
@@ -5190,10 +5254,21 @@ function materialShelf(el, canvas, inspector, place, open) {
   group.setAttribute("aria-label", "章节或图集");
   category.hidden = group.hidden = true;
   search.after(category, group);
+  const purpose = document.createElement("select");
+  purpose.setAttribute("aria-label", "素材用途");
+  purpose.add(new Option("地图背景", "1020"));
+  purpose.add(new Option("场景图片", "1021"));
+  if (mapUsage) {
+    q("nav").before(purpose);
+    purpose.onchange = () => sync();
+  }
+  let textureType = mapUsage ? 0 : 1021;
+  const materialId = key => textureType === 1021 ? key : textureType + ":" + key;
   let recent = [],
     sourceIndex;
   const prefs = (params) => query("scene_library", params).catch(() => null);
-  inspector.usedAsset = (key) => {
+  inspector.usedAsset = (key, type = textureType) => {
+    if (type !== 1021) key = type + ":" + key;
     recent = [key, ...recent.filter((k) => k !== key)].slice(0, 48);
     prefs({ key });
     if (tab === "recent") catalog();
@@ -5265,7 +5340,9 @@ function materialShelf(el, canvas, inspector, place, open) {
     }
   };
   sizeShelf();
-  const hint0 = "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
+  const hint0 = () => textureType === 1012
+    ? "先选地点，再选择图片替换图标。双击缩略图放大。"
+    : "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
   function addFilters() {
     const { tags, paths } = sheetSnapshot.base.materials;
     const categories = new Set(), chapters = new Set(), atlases = new Set();
@@ -5298,24 +5375,27 @@ function materialShelf(el, canvas, inspector, place, open) {
     }
   }
   function catalog() {
+    if (!textureType) return;
     if (sourceIndex !== index) {
       sourceIndex = index;
       cache.clear();
+      const kind = textureType === 1012 ? "marker" : textureType === 1020 ? "mapBg" : "sceneImage";
       all = index
-        .options("sceneImage", doc.Data.value, { ReferenceType: 1021 })
+        .options(kind, doc.Data.value, { ReferenceType: textureType })
         .map(([key, title]) => {
-          const source = index.matches("sceneImage", key)[0].source;
+          const source = index.matches(kind, key)[0].source;
           return {
             key,
+            textureType,
             source,
             name:
               source === "Mod" ? title.replace(/_[a-f0-9]{16}$/, "") : title,
           };
         });
-      addFilters();
+      if (textureType === 1021) addFilters();
     }
-    category.hidden = group.hidden = tab !== "base";
-    const byKey = new Map(all.map((t) => [t.key, t]));
+    category.hidden = group.hidden = tab !== "base" || textureType !== 1021;
+    const byKey = new Map(all.map((t) => [materialId(t.key), t]));
     const quick = recent.map((k) => byKey.get(k)).filter(Boolean);
     const terms = search.value.toLowerCase().match(/\S+/g) || [];
     matches = (
@@ -5344,7 +5424,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     for (const row of rows) {
       if (row.source !== "base") continue;
       if (cache.has(row.key)) Object.assign(row, cache.get(row.key));
-      else pending.set(row.key, row);
+      else pending.set(materialId(row.key), row);
     }
     const keys = [...pending.keys()];
     if (!keys.length) return;
@@ -5358,8 +5438,9 @@ function materialShelf(el, canvas, inspector, place, open) {
       const image = images.get(p.previewFile);
       if (!image) continue;
       const entry = { image, geometry: p.geometry };
-      Object.assign(pending.get(key), entry);
-      if (image.naturalWidth * image.naturalHeight <= 512 * 512) remember(key, entry);
+      const row = pending.get(key);
+      Object.assign(row, entry);
+      if (image.naturalWidth * image.naturalHeight <= 512 * 512) remember(row.key, entry);
     }
   }
   async function load(row) {
@@ -5373,7 +5454,7 @@ function materialShelf(el, canvas, inspector, place, open) {
         (async () => {
           const v = await query(
             "get_image",
-            JSON.stringify({ type: 1021, key: row.key }),
+            JSON.stringify({ type: textureType, key: row.key }),
           );
           if (!v?.data) throw Error("不可用");
           const image = new Image();
@@ -5399,12 +5480,29 @@ function materialShelf(el, canvas, inspector, place, open) {
     return image;
   }
   function sync() {
+    if (mapUsage) {
+      const use = mapUsage();
+      shelf.hidden = !use;
+      const type = use === 1020 ? Number(purpose.value) : use;
+      if (textureType !== type) {
+        textureType = type;
+        generation++;
+        chosen = sourceIndex = null;
+        if (!type) return;
+        purpose.hidden = type === 1012;
+        q("b").textContent = type === 1012 ? "地点图标素材库" : "底图素材库";
+        change(tab);
+      }
+    }
     const target = inspector.useAsset;
-    put.textContent = tab === "sets" ? "按原图摆放" : "放到画布";
+    const icon = textureType === 1012;
+    put.hidden = icon;
+    put.textContent = tab === "sets" ? "按原图摆放" : mapUsage ? "添加为图层" : "放到画布";
+    swap.textContent = icon ? "替换图标" : mapUsage ? "替换图层" : "替换选中物件";
     swap.hidden = tab === "sets";
     q(".where").textContent = tab === "sets" ? "" : target
-      ? "选中物件 · " + target.label
-      : "选中可换图的装饰物后，可以单独替换它的图片";
+      ? (icon ? "当前地点" : mapUsage ? "当前图层" : "选中物件") + " · " + target.label
+      : icon ? "请先选择地点" : mapUsage ? "选中图层后可以单独替换图片" : "选中可换图的装饰物后，可以单独替换它的图片";
     replaceScene.parentElement.hidden = tab !== "sets";
     replaceScene.disabled = pending || !writable;
     put.disabled =
@@ -5414,11 +5512,11 @@ function materialShelf(el, canvas, inspector, place, open) {
       !target ||
       !chosen?.image ||
       (chosen.resourcePath && !target.allowPath) ||
-      target.key === chosen.key ||
+      (target.key === chosen.key && (target.type ?? textureType) === textureType) ||
       pending;
     swap.title = target
       ? "只替换「" + target.label + "」的图片"
-      : "先在画布中选中可换图的装饰物";
+      : q(".where").textContent;
   }
   function pick(row) {
     chosen = row;
@@ -5508,7 +5606,7 @@ function materialShelf(el, canvas, inspector, place, open) {
           const img = row.image.cloneNode();
           img.draggable = false;
           b.firstChild.replaceChildren(img);
-          b.draggable = true;
+          b.draggable = textureType !== 1012;
         } catch {
           row.error = true;
           b.firstChild.textContent = "暂无预览";
@@ -5529,7 +5627,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     else showPage();
   }
   async function insert(x, y) {
-    if (!chosen?.image || pending || busy) return;
+    if (!chosen?.image || pending || busy || textureType === 1012) return;
     const row = chosen;
     pending = true;
     sync();
@@ -5553,7 +5651,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   swap.onclick = () => {
     if (!inspector.useAsset || !chosen?.image || busy) return;
     const target = inspector.useAsset;
-    target.replace(chosen.key, chosen);
+    if (target.replace(chosen.key, chosen) === false) return;
     hint.textContent =
       "已为「" + target.label + "」换图，其他物件保持不变。记得保存。";
     sync();
@@ -5575,7 +5673,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     page = 0;
     category.value = group.value = "";
     search.value = "";
-    hint.textContent = hint0;
+    hint.textContent = hint0();
     if (source === "sets") {
       replaceScene.checked = false;
       replaceScene.onchange();
@@ -5639,6 +5737,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   };
   async function addFiles(files) {
     if (loading || busy || !writable || !files.length) return;
+    const type = textureType;
     setBusy(true);
     loading = true;
     q(".bring").disabled = true;
@@ -5660,6 +5759,7 @@ function materialShelf(el, canvas, inspector, place, open) {
               .replace(/[^\p{L}\p{N}_-]+/gu, "_")
               .slice(0, 64) || "PNG";
           added.push({
+            type,
             key: stem + "_" + sheetArt.pngKey().slice(4),
             image: data.split(",")[1],
           });
@@ -5713,7 +5813,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   });
   ob.observe(cards);
   ob.observe(el);
-  hint.textContent = hint0;
+  hint.textContent = hint0();
   q(".bring").disabled = !writable;
   prefs({}).then((state) => {
     if (!el.isConnected) return;
@@ -5722,7 +5822,8 @@ function materialShelf(el, canvas, inspector, place, open) {
       wished = state.height;
       sizeShelf();
     }
-    catalog();
+    if (mapUsage && !textureType) sync();
+    else catalog();
   });
   return {
     sync,
@@ -6770,7 +6871,7 @@ function transferStacks(places) {
 
 function mountTransferMap(el, sheet, previous, {
   select, search, tree, treeTools, inspector, canvas, info, branches,
-  operation, zoom, showArt, center, locate, remember, refreshTitle,
+  operation, zoom, showArt, center, locate, remember, refreshTitle, syncShelf, addLayer,
 }) {
   const q = s => el.querySelector(s);
   const pins = document.createElement("div");
@@ -6795,7 +6896,15 @@ function mountTransferMap(el, sheet, previous, {
     position(tx,ty,scale);
   };
   q(".stage").append(q(".tools"), q(".battle"));
-  q(".tools").append(names);
+  const guide = document.createElement("button");
+  guide.textContent = "地点对照";
+  guide.setAttribute("aria-pressed", "false");
+  guide.onclick = () => {
+    guide.setAttribute("aria-pressed", guide.getAttribute("aria-pressed") !== "true");
+    mode();
+    if (!pins.hidden) drawPins();
+  };
+  q(".tools").append(names, guide);
   const filter = document.createElement("select");
   filter.setAttribute("aria-label","筛选地点");
   filter.add(new Option("全部地点","all"));
@@ -6810,17 +6919,25 @@ function mountTransferMap(el, sheet, previous, {
   const visible = p => filter.value === "all" || !p.c.DisplayChecks?.length;
   const selected = p => p === current ? "true" : "false";
   function mode() {
+    background.disabled = !data;
     background.textContent = art ? "返回地点编辑" : "编辑地图底图";
     settings.textContent = art ? "底图设置" : "地图设置";
     search.placeholder = art ? "搜索底图" : "搜索地点或事件";
     search.setAttribute("aria-label", search.placeholder);
     treeTools.hidden = !art;
-    pins.hidden = names.hidden = filter.hidden = add.hidden = art;
+    filter.hidden = art;
+    guide.hidden = !art;
+    pins.hidden = names.hidden = art && guide.getAttribute("aria-pressed") !== "true";
+    pins.inert = art;
+    add.textContent = art ? "添加图层" : "添加地点";
+    add.hidden = art && (!!scene?.scene || !model.scene.Art?.value);
     inspector.classList.toggle("place-panel", !art);
   }
   mode();
   function clear() {
     data = current = activeDoc = holder = null;
+    background.disabled = true;
+    inspector.useAsset = null;
     tree.replaceChildren();
     pins.replaceChildren();
   }
@@ -6836,6 +6953,7 @@ function mountTransferMap(el, sheet, previous, {
     ref = identity(current) ?? null;
     branch = +select.value;
     mode();
+    if (art && !pins.hidden) drawPins();
   }
   function leave() {
     if (showInvalidRow()) { select.value = String(branch); return false; }
@@ -6925,7 +7043,7 @@ function mountTransferMap(el, sheet, previous, {
   }
   function position(x, y, s) {
     tx = x; ty = y; scale = s;
-    if (!data) return;
+    if (!data || pins.hidden) return;
     const labelAll = names.getAttribute("aria-pressed") === "true";
     for (const pin of pins.children) {
       const p = pin.item.object.position;
@@ -6936,12 +7054,12 @@ function mountTransferMap(el, sheet, previous, {
         return q && Math.abs(q.x-p.x)*scale < 60 && (p.y-q.y)*scale > 0.1 && (p.y-q.y)*scale < 54;
       }));
     }
-    info.textContent = data.places.length
+    if (!art) info.textContent = data.places.length
       ? "拖动地点调整位置 · 拖动空白处平移 · 滚轮缩放"
       : "此分支还没有地点。可添加地点或切换分支。";
   }
   function drawPins() {
-    if (!data || art) return;
+    if (!data || pins.hidden) return;
     pins.replaceChildren();
     for (const stack of transferStacks(data.places.filter(visible))) {
       const item = stack.includes(current) ? current : stack[0];
@@ -7009,6 +7127,9 @@ function mountTransferMap(el, sheet, previous, {
   }
   add.onclick = () => {
     if (!data || showInvalidRow()) return;
+    if (art) return addLayer();
+    inspector.useAsset = null;
+    syncShelf();
     const rooms = sheetPanel.listOptions("room",doc.Data.value);
     inspector.innerHTML = '<h3>添加地点</h3><label>地点名称<input aria-label="地点名称" placeholder="新地点"></label>' +
       '<label>目的房间<select aria-label="目的房间"><option value="">稍后设置</option>' +
@@ -7027,6 +7148,25 @@ function mountTransferMap(el, sheet, previous, {
     const [copy,remove] = host.querySelectorAll("button");
     copy.disabled = remove.disabled = !writable;
     copy.onclick = () => submit({op:"copy",object:item.object});
+    const icon = item.c.NodeReference;
+    function replace(key) {
+      if (!writable || showInvalidRow()) return false;
+      Object.assign(item.c.NodeReference ??= {}, { ReferenceType: key ? 1012 : 0, Key: key });
+      sync();
+      if (key) inspector.usedAsset(key);
+      const scroll = inspector.scrollTop;
+      show();
+      inspector.scrollTop = scroll;
+    }
+    inspector.useAsset = { label: label(item), key: icon?.Key, replace };
+    const picture = inspector.querySelector('[data-path="Nodes[].NodeReference.Key"]');
+    if (picture) {
+      const reset = document.createElement("button");
+      reset.textContent = "恢复默认图标";
+      reset.disabled = !writable || !icon?.Key;
+      reset.onclick = () => replace("");
+      picture.append(reset);
+    }
     remove.onclick = () => {
       host.innerHTML = "<p>删除「" + esc(label(item)) + "」和它的事件？保存时会同步移除模组登记。</p>" +
         '<button class="del">确认删除</button><button>取消</button>';
@@ -7075,7 +7215,9 @@ function mountTransferMap(el, sheet, previous, {
         ] : ['<div class="map-triggers"></div>', group(["OptionsDatas"])];
         return '<div data-index="' + item.index + '"><div data-path="Nodes[]">' + parts.join("") + "</div></div>";
       }));
+    inspector.useAsset = null;
     if (place) placeActions(item);
+    syncShelf();
     for (const row of visibleRows) row.paint();
     sheet.mount();
     mountRoomStory({ panel: inspector.querySelector(".branch-events") || inspector, branch, path:item?.path, focusPath });
@@ -7087,6 +7229,13 @@ function mountTransferMap(el, sheet, previous, {
     if (!data || art || !el.isConnected) return;
     if (raw !== before) remember(before);
     if (!current) return refreshTitle();
+    if (inspector.useAsset) {
+      inspector.useAsset.key = current.c.NodeReference?.Key;
+      inspector.useAsset.label = label(current);
+      const reset = inspector.querySelector('[data-path="Nodes[].NodeReference.Key"] > button:last-child');
+      if (reset) reset.disabled = !writable || !inspector.useAsset.key;
+      syncShelf();
+    }
     const o = current.object;
     o.position = positionInRoot({x:0,y:0,z:0}, o.ancestors);
     if (holder?.isConnected) holder.textContent = label(current);

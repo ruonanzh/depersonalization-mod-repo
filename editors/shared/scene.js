@@ -92,7 +92,7 @@ function sceneNodeType(node, c, refs) {
   return refs.some(r => r.destination) ? "定位点" : "节点";
 }
 function sceneComponentPath(trail, index) {
-  return trail.replace(/^Design/, "Design.value").replace(/\/(\d+)/g, ".children[$1]") + ".components[" + index + "]";
+  return trail.replace(/^[^/]+/, "$&.value").replace(/\/(\d+)/g, ".children[$1]") + ".components[" + index + "]";
 }
 // Events in another branch can target common objects. Keep the actual branch ID
 // and the step path, since object names and child order are not branch IDs.
@@ -198,6 +198,8 @@ async function fetchScenePictures(source, images, alive) {
 
 function mountScene(el, room, view, sheet) {
   const transfer = gameTypeName(room.__type) === "TransferMapConfig";
+  const mapTemplate = !!model.scene.SceneTemplate?.value && project?.rows?.some(r =>
+    r.transferMap && r.scenes?.some(s => s.key === room.TemplateName));
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
@@ -452,6 +454,7 @@ function mountScene(el, room, view, sheet) {
     guides();
   }
   function guides() {
+    if (transfer) return redraw();
     const prev = layers.filter((l) => l.overlay);
     const updated = sceneOverlays(objects, scene.walkMask).filter(
       (l) => l.group !== "辅助框",
@@ -620,8 +623,15 @@ function mountScene(el, room, view, sheet) {
       setBusy(false);
     }
   }
-  const shelf = transfer || gameTypeName(room.__type) === "BattleRoomConfig"
-    ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen);
+  // A referenced template owns its artwork. Never add layers to the dormant room Art root.
+  function mapUsage() {
+    if (mapTemplate) return 1020;
+    if (!map?.art) return 1012;
+    return scene.scene || !model.scene.Art?.value ? 0 : 1020;
+  }
+  const isMap = transfer || mapTemplate;
+  const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
+    ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen, isMap && mapUsage);
   async function placeAsset(asset, x, y) {
     if (busy || q(".add").disabled) return false;
     const rect = canvas.getBoundingClientRect();
@@ -629,7 +639,7 @@ function mountScene(el, room, view, sheet) {
       x: (x - rect.left - tx) / scale, y: (ty - y + rect.top) / scale, z: 0,
     };
     selected = null;
-    const success = await inspect("图片装饰", pos, asset);
+    const success = await inspect(isMap ? "地图图层" : "图片装饰", pos, asset);
     if (!success) settings();
     return success;
   }
@@ -663,6 +673,10 @@ function mountScene(el, room, view, sheet) {
     inspector.scrollTop = 0;
     if (map && !map.art) return map.show(event?.focusPath);
     const result = sceneInspector(inspector, {
+      mapTemplate,
+      mapLayers: isMap ? layers.filter(l =>
+        l.depth && l.textureKey && !l.animation && sceneGroupRoot(l.object) &&
+        (l.object.section === "Art" || l.object.section === "SceneTemplate")).sort(compareSprites) : [],
       asset,
       inspect,
       labelOf,
@@ -750,7 +764,7 @@ function mountScene(el, room, view, sheet) {
       bar.append(button);
     }
   }
-  const hint = transfer ? "滚轮缩放 · 拖动平移 · 点击图片换图" : "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
+  const hint = transfer ? "拖动选中图层调整位置 · 拖动空白处平移 · 滚轮缩放" : "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   // Environment masks remain editable from the tree, without intercepting canvas clicks.
   const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
@@ -795,11 +809,14 @@ function mountScene(el, room, view, sheet) {
   function redraw() {
     if (!frame) frame = requestAnimationFrame(draw);
   }
+  function compareSprites(a,b) {
+    const y = l => l.depth.center && l.corners ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
+    return compareSceneDepth(a.depth,b.depth,y(a),y(b));
+  }
   function sortedSprites(shown) {
     const sprites = shown.filter(l=>l.bitmap);
     if (probe) sprites.push(probe);
-    const y = l => l.depth.center ? (l.corners[0][1]+l.corners[3][1])/2 : l.y;
-    return sprites.sort((a,b)=>compareSceneDepth(a.depth,b.depth,y(a),y(b)));
+    return sprites.sort(compareSprites);
   }
   function drawProbe(ctx) {
     ctx.save();
@@ -998,7 +1015,7 @@ function mountScene(el, room, view, sheet) {
         lighting.value === "off" ? "关闭光影只影响游戏指定的灯组和图片。其他灯仍可照亮场景。" :
         "左侧勾选框只用于试灯，不会保存。光影效果以游戏为准。");
     if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
-    if (map && !map.art) map.position(tx, ty, scale);
+    map?.position(tx, ty, scale);
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false, event) {
@@ -1370,6 +1387,9 @@ function mountScene(el, room, view, sheet) {
         l &&
         (!filterType || kind === filterType) &&
         (!filter || matches || matchAncestor);
+      // Show frontmost siblings first without changing ES3 hierarchy or field paths.
+      if (isMap && r.children.length > 1 && r.children.every(c => c.l?.depth))
+        r.children.sort((a,b) => compareSprites(a.l,b.l)).reverse();
       const displayed = r.children
         .map((c) => entry(c, depth + 1, matchAncestor || matches))
         .filter(Boolean);
@@ -1580,7 +1600,7 @@ function mountScene(el, room, view, sheet) {
       return;
     }
     if (
-      writable && !transfer &&
+      writable && (!transfer || map.art) &&
       selected?.object?.parent &&
       selected.light?.type !== 4 &&
       (!selected.points ||
@@ -1990,6 +2010,8 @@ function mountScene(el, room, view, sheet) {
   if (transfer) {
     map = mountTransferMap(el, sheet, view?.map, {
       select, search, tree, treeTools, inspector, canvas, info, branches, operation, zoom, refreshTitle,
+      syncShelf: shelf.sync,
+      addLayer() { selected = null; inspect("地图图层"); redraw(); },
       showArt() { selected = pendingSelection = null; inspect(); list(); redraw(); },
       center() { return { x: (w / 2 - tx) / scale, y: (ty - h / 2) / scale }; },
       locate(p) {

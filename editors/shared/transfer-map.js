@@ -52,7 +52,7 @@ function transferStacks(places) {
 
 function mountTransferMap(el, sheet, previous, {
   select, search, tree, treeTools, inspector, canvas, info, branches,
-  operation, zoom, showArt, center, locate, remember, refreshTitle,
+  operation, zoom, showArt, center, locate, remember, refreshTitle, syncShelf, addLayer,
 }) {
   const q = s => el.querySelector(s);
   const pins = document.createElement("div");
@@ -77,7 +77,15 @@ function mountTransferMap(el, sheet, previous, {
     position(tx,ty,scale);
   };
   q(".stage").append(q(".tools"), q(".battle"));
-  q(".tools").append(names);
+  const guide = document.createElement("button");
+  guide.textContent = "地点对照";
+  guide.setAttribute("aria-pressed", "false");
+  guide.onclick = () => {
+    guide.setAttribute("aria-pressed", guide.getAttribute("aria-pressed") !== "true");
+    mode();
+    if (!pins.hidden) drawPins();
+  };
+  q(".tools").append(names, guide);
   const filter = document.createElement("select");
   filter.setAttribute("aria-label","筛选地点");
   filter.add(new Option("全部地点","all"));
@@ -92,17 +100,25 @@ function mountTransferMap(el, sheet, previous, {
   const visible = p => filter.value === "all" || !p.c.DisplayChecks?.length;
   const selected = p => p === current ? "true" : "false";
   function mode() {
+    background.disabled = !data;
     background.textContent = art ? "返回地点编辑" : "编辑地图底图";
     settings.textContent = art ? "底图设置" : "地图设置";
     search.placeholder = art ? "搜索底图" : "搜索地点或事件";
     search.setAttribute("aria-label", search.placeholder);
     treeTools.hidden = !art;
-    pins.hidden = names.hidden = filter.hidden = add.hidden = art;
+    filter.hidden = art;
+    guide.hidden = !art;
+    pins.hidden = names.hidden = art && guide.getAttribute("aria-pressed") !== "true";
+    pins.inert = art;
+    add.textContent = art ? "添加图层" : "添加地点";
+    add.hidden = art && (!!scene?.scene || !model.scene.Art?.value);
     inspector.classList.toggle("place-panel", !art);
   }
   mode();
   function clear() {
     data = current = activeDoc = holder = null;
+    background.disabled = true;
+    inspector.useAsset = null;
     tree.replaceChildren();
     pins.replaceChildren();
   }
@@ -118,6 +134,7 @@ function mountTransferMap(el, sheet, previous, {
     ref = identity(current) ?? null;
     branch = +select.value;
     mode();
+    if (art && !pins.hidden) drawPins();
   }
   function leave() {
     if (showInvalidRow()) { select.value = String(branch); return false; }
@@ -207,7 +224,7 @@ function mountTransferMap(el, sheet, previous, {
   }
   function position(x, y, s) {
     tx = x; ty = y; scale = s;
-    if (!data) return;
+    if (!data || pins.hidden) return;
     const labelAll = names.getAttribute("aria-pressed") === "true";
     for (const pin of pins.children) {
       const p = pin.item.object.position;
@@ -218,12 +235,12 @@ function mountTransferMap(el, sheet, previous, {
         return q && Math.abs(q.x-p.x)*scale < 60 && (p.y-q.y)*scale > 0.1 && (p.y-q.y)*scale < 54;
       }));
     }
-    info.textContent = data.places.length
+    if (!art) info.textContent = data.places.length
       ? "拖动地点调整位置 · 拖动空白处平移 · 滚轮缩放"
       : "此分支还没有地点。可添加地点或切换分支。";
   }
   function drawPins() {
-    if (!data || art) return;
+    if (!data || pins.hidden) return;
     pins.replaceChildren();
     for (const stack of transferStacks(data.places.filter(visible))) {
       const item = stack.includes(current) ? current : stack[0];
@@ -291,6 +308,9 @@ function mountTransferMap(el, sheet, previous, {
   }
   add.onclick = () => {
     if (!data || showInvalidRow()) return;
+    if (art) return addLayer();
+    inspector.useAsset = null;
+    syncShelf();
     const rooms = sheetPanel.listOptions("room",doc.Data.value);
     inspector.innerHTML = '<h3>添加地点</h3><label>地点名称<input aria-label="地点名称" placeholder="新地点"></label>' +
       '<label>目的房间<select aria-label="目的房间"><option value="">稍后设置</option>' +
@@ -309,6 +329,25 @@ function mountTransferMap(el, sheet, previous, {
     const [copy,remove] = host.querySelectorAll("button");
     copy.disabled = remove.disabled = !writable;
     copy.onclick = () => submit({op:"copy",object:item.object});
+    const icon = item.c.NodeReference;
+    function replace(key) {
+      if (!writable || showInvalidRow()) return false;
+      Object.assign(item.c.NodeReference ??= {}, { ReferenceType: key ? 1012 : 0, Key: key });
+      sync();
+      if (key) inspector.usedAsset(key);
+      const scroll = inspector.scrollTop;
+      show();
+      inspector.scrollTop = scroll;
+    }
+    inspector.useAsset = { label: label(item), key: icon?.Key, replace };
+    const picture = inspector.querySelector('[data-path="Nodes[].NodeReference.Key"]');
+    if (picture) {
+      const reset = document.createElement("button");
+      reset.textContent = "恢复默认图标";
+      reset.disabled = !writable || !icon?.Key;
+      reset.onclick = () => replace("");
+      picture.append(reset);
+    }
     remove.onclick = () => {
       host.innerHTML = "<p>删除「" + esc(label(item)) + "」和它的事件？保存时会同步移除模组登记。</p>" +
         '<button class="del">确认删除</button><button>取消</button>';
@@ -357,7 +396,9 @@ function mountTransferMap(el, sheet, previous, {
         ] : ['<div class="map-triggers"></div>', group(["OptionsDatas"])];
         return '<div data-index="' + item.index + '"><div data-path="Nodes[]">' + parts.join("") + "</div></div>";
       }));
+    inspector.useAsset = null;
     if (place) placeActions(item);
+    syncShelf();
     for (const row of visibleRows) row.paint();
     sheet.mount();
     mountRoomStory({ panel: inspector.querySelector(".branch-events") || inspector, branch, path:item?.path, focusPath });
@@ -369,6 +410,13 @@ function mountTransferMap(el, sheet, previous, {
     if (!data || art || !el.isConnected) return;
     if (raw !== before) remember(before);
     if (!current) return refreshTitle();
+    if (inspector.useAsset) {
+      inspector.useAsset.key = current.c.NodeReference?.Key;
+      inspector.useAsset.label = label(current);
+      const reset = inspector.querySelector('[data-path="Nodes[].NodeReference.Key"] > button:last-child');
+      if (reset) reset.disabled = !writable || !inspector.useAsset.key;
+      syncShelf();
+    }
     const o = current.object;
     o.position = positionInRoot({x:0,y:0,z:0}, o.ancestors);
     if (holder?.isConnected) holder.textContent = label(current);

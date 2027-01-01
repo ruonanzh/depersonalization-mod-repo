@@ -83,6 +83,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string> | number)
           ResourceMap?: Record<string, Entry[]>;
           SceneTextureDatas?: Entry[];
           ItemIconResUnitDaras?: Entry[];
+          MeshMapNodeIconResUnitDatas?: Entry[];
           RoleModelAnimDatas?: Entry[];
           MapBgDatas?: Entry[];
           TextModSceneDatas?: Entry[];
@@ -97,6 +98,7 @@ export function sceneResourcePaths(assets: string, wanted: Set<string> | number)
     : {
         1021: data.SceneTextureDatas,
         1004: data.ItemIconResUnitDaras,
+        1012: data.MeshMapNodeIconResUnitDatas,
         1018: data.RoleModelAnimDatas,
         1020: data.MapBgDatas,
         1013: data.TextModSceneDatas,

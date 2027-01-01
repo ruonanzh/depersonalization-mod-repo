@@ -1,4 +1,4 @@
-function materialShelf(el, canvas, inspector, place, open) {
+function materialShelf(el, canvas, inspector, place, open, mapUsage) {
   const shelf = document.createElement("section");
   shelf.className = "library";
   el.append(shelf);
@@ -6,7 +6,7 @@ function materialShelf(el, canvas, inspector, place, open) {
  <div class="libgrid"><div class="cards"></div><aside><button class="large" title="放大查看"></button><div class="detail"><b></b><small></small><div><button class="put">放到画布</button><button class="swap">替换选中物件</button></div></div></aside></div>
  <div class="libhelp"><label hidden><input type="checkbox">替换原有场景</label><span role="status"></span><span class="where"></span></div>
  <dialog><div class="pop"><strong></strong><button>关闭</button></div><div class="check"></div><p></p></dialog>`;
-  if (model.scene?.SceneTemplate?.value) {
+  if (!mapUsage && model.scene?.SceneTemplate?.value) {
     const button = document.createElement("button");
     button.dataset.src = "sets";
     button.textContent = "整套场景";
@@ -32,10 +32,21 @@ function materialShelf(el, canvas, inspector, place, open) {
   group.setAttribute("aria-label", "章节或图集");
   category.hidden = group.hidden = true;
   search.after(category, group);
+  const purpose = document.createElement("select");
+  purpose.setAttribute("aria-label", "素材用途");
+  purpose.add(new Option("地图背景", "1020"));
+  purpose.add(new Option("场景图片", "1021"));
+  if (mapUsage) {
+    q("nav").before(purpose);
+    purpose.onchange = () => sync();
+  }
+  let textureType = mapUsage ? 0 : 1021;
+  const materialId = key => textureType === 1021 ? key : textureType + ":" + key;
   let recent = [],
     sourceIndex;
   const prefs = (params) => query("scene_library", params).catch(() => null);
-  inspector.usedAsset = (key) => {
+  inspector.usedAsset = (key, type = textureType) => {
+    if (type !== 1021) key = type + ":" + key;
     recent = [key, ...recent.filter((k) => k !== key)].slice(0, 48);
     prefs({ key });
     if (tab === "recent") catalog();
@@ -107,7 +118,9 @@ function materialShelf(el, canvas, inspector, place, open) {
     }
   };
   sizeShelf();
-  const hint0 = "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
+  const hint0 = () => textureType === 1012
+    ? "先选地点，再选择图片替换图标。双击缩略图放大。"
+    : "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
   function addFilters() {
     const { tags, paths } = sheetSnapshot.base.materials;
     const categories = new Set(), chapters = new Set(), atlases = new Set();
@@ -140,24 +153,27 @@ function materialShelf(el, canvas, inspector, place, open) {
     }
   }
   function catalog() {
+    if (!textureType) return;
     if (sourceIndex !== index) {
       sourceIndex = index;
       cache.clear();
+      const kind = textureType === 1012 ? "marker" : textureType === 1020 ? "mapBg" : "sceneImage";
       all = index
-        .options("sceneImage", doc.Data.value, { ReferenceType: 1021 })
+        .options(kind, doc.Data.value, { ReferenceType: textureType })
         .map(([key, title]) => {
-          const source = index.matches("sceneImage", key)[0].source;
+          const source = index.matches(kind, key)[0].source;
           return {
             key,
+            textureType,
             source,
             name:
               source === "Mod" ? title.replace(/_[a-f0-9]{16}$/, "") : title,
           };
         });
-      addFilters();
+      if (textureType === 1021) addFilters();
     }
-    category.hidden = group.hidden = tab !== "base";
-    const byKey = new Map(all.map((t) => [t.key, t]));
+    category.hidden = group.hidden = tab !== "base" || textureType !== 1021;
+    const byKey = new Map(all.map((t) => [materialId(t.key), t]));
     const quick = recent.map((k) => byKey.get(k)).filter(Boolean);
     const terms = search.value.toLowerCase().match(/\S+/g) || [];
     matches = (
@@ -186,7 +202,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     for (const row of rows) {
       if (row.source !== "base") continue;
       if (cache.has(row.key)) Object.assign(row, cache.get(row.key));
-      else pending.set(row.key, row);
+      else pending.set(materialId(row.key), row);
     }
     const keys = [...pending.keys()];
     if (!keys.length) return;
@@ -200,8 +216,9 @@ function materialShelf(el, canvas, inspector, place, open) {
       const image = images.get(p.previewFile);
       if (!image) continue;
       const entry = { image, geometry: p.geometry };
-      Object.assign(pending.get(key), entry);
-      if (image.naturalWidth * image.naturalHeight <= 512 * 512) remember(key, entry);
+      const row = pending.get(key);
+      Object.assign(row, entry);
+      if (image.naturalWidth * image.naturalHeight <= 512 * 512) remember(row.key, entry);
     }
   }
   async function load(row) {
@@ -215,7 +232,7 @@ function materialShelf(el, canvas, inspector, place, open) {
         (async () => {
           const v = await query(
             "get_image",
-            JSON.stringify({ type: 1021, key: row.key }),
+            JSON.stringify({ type: textureType, key: row.key }),
           );
           if (!v?.data) throw Error("不可用");
           const image = new Image();
@@ -241,12 +258,29 @@ function materialShelf(el, canvas, inspector, place, open) {
     return image;
   }
   function sync() {
+    if (mapUsage) {
+      const use = mapUsage();
+      shelf.hidden = !use;
+      const type = use === 1020 ? Number(purpose.value) : use;
+      if (textureType !== type) {
+        textureType = type;
+        generation++;
+        chosen = sourceIndex = null;
+        if (!type) return;
+        purpose.hidden = type === 1012;
+        q("b").textContent = type === 1012 ? "地点图标素材库" : "底图素材库";
+        change(tab);
+      }
+    }
     const target = inspector.useAsset;
-    put.textContent = tab === "sets" ? "按原图摆放" : "放到画布";
+    const icon = textureType === 1012;
+    put.hidden = icon;
+    put.textContent = tab === "sets" ? "按原图摆放" : mapUsage ? "添加为图层" : "放到画布";
+    swap.textContent = icon ? "替换图标" : mapUsage ? "替换图层" : "替换选中物件";
     swap.hidden = tab === "sets";
     q(".where").textContent = tab === "sets" ? "" : target
-      ? "选中物件 · " + target.label
-      : "选中可换图的装饰物后，可以单独替换它的图片";
+      ? (icon ? "当前地点" : mapUsage ? "当前图层" : "选中物件") + " · " + target.label
+      : icon ? "请先选择地点" : mapUsage ? "选中图层后可以单独替换图片" : "选中可换图的装饰物后，可以单独替换它的图片";
     replaceScene.parentElement.hidden = tab !== "sets";
     replaceScene.disabled = pending || !writable;
     put.disabled =
@@ -256,11 +290,11 @@ function materialShelf(el, canvas, inspector, place, open) {
       !target ||
       !chosen?.image ||
       (chosen.resourcePath && !target.allowPath) ||
-      target.key === chosen.key ||
+      (target.key === chosen.key && (target.type ?? textureType) === textureType) ||
       pending;
     swap.title = target
       ? "只替换「" + target.label + "」的图片"
-      : "先在画布中选中可换图的装饰物";
+      : q(".where").textContent;
   }
   function pick(row) {
     chosen = row;
@@ -350,7 +384,7 @@ function materialShelf(el, canvas, inspector, place, open) {
           const img = row.image.cloneNode();
           img.draggable = false;
           b.firstChild.replaceChildren(img);
-          b.draggable = true;
+          b.draggable = textureType !== 1012;
         } catch {
           row.error = true;
           b.firstChild.textContent = "暂无预览";
@@ -371,7 +405,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     else showPage();
   }
   async function insert(x, y) {
-    if (!chosen?.image || pending || busy) return;
+    if (!chosen?.image || pending || busy || textureType === 1012) return;
     const row = chosen;
     pending = true;
     sync();
@@ -395,7 +429,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   swap.onclick = () => {
     if (!inspector.useAsset || !chosen?.image || busy) return;
     const target = inspector.useAsset;
-    target.replace(chosen.key, chosen);
+    if (target.replace(chosen.key, chosen) === false) return;
     hint.textContent =
       "已为「" + target.label + "」换图，其他物件保持不变。记得保存。";
     sync();
@@ -417,7 +451,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     page = 0;
     category.value = group.value = "";
     search.value = "";
-    hint.textContent = hint0;
+    hint.textContent = hint0();
     if (source === "sets") {
       replaceScene.checked = false;
       replaceScene.onchange();
@@ -481,6 +515,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   };
   async function addFiles(files) {
     if (loading || busy || !writable || !files.length) return;
+    const type = textureType;
     setBusy(true);
     loading = true;
     q(".bring").disabled = true;
@@ -502,6 +537,7 @@ function materialShelf(el, canvas, inspector, place, open) {
               .replace(/[^\p{L}\p{N}_-]+/gu, "_")
               .slice(0, 64) || "PNG";
           added.push({
+            type,
             key: stem + "_" + sheetArt.pngKey().slice(4),
             image: data.split(",")[1],
           });
@@ -555,7 +591,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   });
   ob.observe(cards);
   ob.observe(el);
-  hint.textContent = hint0;
+  hint.textContent = hint0();
   q(".bring").disabled = !writable;
   prefs({}).then((state) => {
     if (!el.isConnected) return;
@@ -564,7 +600,8 @@ function materialShelf(el, canvas, inspector, place, open) {
       wished = state.height;
       sizeShelf();
     }
-    catalog();
+    if (mapUsage && !textureType) sync();
+    else catalog();
   });
   return {
     sync,

@@ -66,7 +66,8 @@ export async function sceneLibraryPreviews(assets: string, keys: string[]) {
     if (!key || typeof key !== "string") continue;
     const resourcePath = key.startsWith("path:") ? key.slice(5) : undefined;
     if (resourcePath !== undefined && !paths.has(resourcePath)) continue;
-    const scene = resourcePath ? { resourcePath } : { resourceType: 1021, resourceKey: key };
+    const typed = /^(1012|1020):(.+)$/.exec(key);
+    const scene = resourcePath ? { resourcePath } : { resourceType: typed ? Number(typed[1]) : 1021, resourceKey: typed?.[2] ?? key };
     jobs.push({ key, scene, target: { preview: null }, registeredOnly: true });
   }
   await fillGamePreviews(assets, jobs, [], true);

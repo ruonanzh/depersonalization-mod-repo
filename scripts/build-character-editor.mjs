@@ -20,6 +20,7 @@ import {
   sceneOverlays,
   sceneRelations,
   moveSceneObject,
+  moveMapLayer,
   sceneGroupRoot,
   reparentSceneObject,
 } from "../tools/scene-objects.mjs";
@@ -250,6 +251,7 @@ for (const [id, snapshot] of [
         sceneOverlays,
         sceneRelations,
         moveSceneObject,
+        moveMapLayer,
         sceneGroupRoot,
         reparentSceneObject,
       ].map(String),

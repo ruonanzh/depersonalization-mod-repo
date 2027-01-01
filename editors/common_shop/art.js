@@ -919,12 +919,14 @@ const sheetArt = (() => {
   }
   function bind(toggle, scene) {
     const address = scene
-      ? "scene:" + scene._ES3Ref + (scene.field || "")
+      ? "scene:" + (scene.mapPath || scene._ES3Ref) + (scene.field || "")
       : toggle.dataset.artToggle;
     const field = address.replace(/\[\d+\]/g, "[]");
     const refPath = address.replace(/\.Key$/, "");
     const rowPath = address.match(/^(.+\[\d+\])/)?.[1];
-    const spec = scene
+    const spec = scene?.mapPath
+      ? { size: "map", usage: "地图背景" }
+      : scene
       ? {
           size: scene.field ? "option-tip" : "room-object",
           usage: scene.field ? "选项提示图标" : "场景图片",
@@ -985,7 +987,7 @@ const sheetArt = (() => {
     if (address === "@npc") text.setAttribute("aria-label", "立绘要求");
     const hint = () => {
       text.placeholder = artExample(
-        scene && !scene.field ? "物件" : spec.usage,
+        scene && !scene.field && !scene.mapPath ? "物件" : spec.usage,
         doc.Data?.value ?? {},
         scene,
       );
@@ -1023,12 +1025,14 @@ const sheetArt = (() => {
               (o) => o.trail === scene.trail,
             );
             const part = original?.parts.find(
-              (c) => c._ES3Ref === scene._ES3Ref,
+              (c, i) => scene.mapPath
+                ? sceneComponentPath(original.trail, i) === scene.mapPath
+                : c._ES3Ref === scene._ES3Ref,
             );
             same =
               !!part &&
               original.node.name === scene.nameInFile &&
-              JSON.stringify(part.Config?.SpriteTexture) ===
+              JSON.stringify(part.Config?.SpriteTexture ?? part.ResPath ?? part.sprite) ===
                 JSON.stringify(scene.texture);
           } else {
             const identity = (v) =>
@@ -1065,7 +1069,7 @@ const sheetArt = (() => {
       const v = doc.Data.value,
         kind = scene ? (scene.field ? "事件选项" : "场景物件") : record.kind,
         usage = spec.usage,
-        id = scene ? scene._ES3Ref : record.id(v);
+        id = scene ? scene.mapPath || scene._ES3Ref : record.id(v);
       if (id == null || id === "") return update("请先确认编号。");
       const name = (scene ? scene.name : record.name(v)) || "未命名" + kind;
       const fieldDetail = scene
@@ -1080,9 +1084,11 @@ const sheetArt = (() => {
               (sheetDefinition.id === "module" ? "Module" : "Data") +
               ".value." +
               address);
-      const target =
-        "当前 Mod 的" +
-        ($("#filename").dataset.modPath || $("#filename").textContent) +
+      const file = $("#filename").dataset.modPath || $("#filename").textContent;
+      const target = scene?.mapPath
+        ? "当前 Mod 的" + file + "中「" + name + "」（地图图层，字段 " +
+          scene.mapPath + (scene.mapSize ? "，尺寸 " + scene.mapSize : "") + "）"
+        : "当前 Mod 的" + file +
         "中「" +
         name +
         "」（" +

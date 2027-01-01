@@ -74,14 +74,18 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   const npc = structure.npcs.find(n => n.ref === sceneRef(target) && n.inPreviewBranch);
   // An animated prop can have no static sprite key. Keep the normal branch and interaction checks.
   const animated = editor && target.components?.some((c: Data) => c.__type?.split(",")[0] === "RTECustomAnimConfig");
-  const prop = (animated ? structure.nodes : structure.props).find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
-  const place = editor && targetPath[0] === "Design" && room.Room?.value?.__type?.startsWith("TransferMapConfig,") &&
+  const transfer = editor && room.Room?.value?.__type?.startsWith("TransferMapConfig,");
+  // Map art can have a dormant root. Its layers are independent of places at the same coordinates.
+  const mapLayer = transfer && targetPath[0] === "Art";
+  const props = mapLayer ? structure.art : animated ? structure.nodes : structure.props;
+  const prop = props.find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
+  const place = transfer && targetPath[0] === "Design" &&
     structure.nodes.some(n => n.ref === sceneRef(target) && n.inPreviewBranch) &&
     target.components?.find((c: Data) => c.__type?.startsWith("MOD_Data_TransferMapNode,"));
   if (targetPath.length < 4 || !(npc || prop || place || (editor && independentGuide(target))))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 
-  const samePositionInteractions = npc || prop ? overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath) : [];
+  const samePositionInteractions = npc || (prop && !mapLayer) ? overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath) : [];
   const references: RemovalReference[] = [];
   const ownedIds = new Map<string,string>();
   const removalRoots = new Set([target, ...selected.map(s => s.node)]);
@@ -130,7 +134,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
     for (const [index, child] of (node.children ?? []).entries()) {
       const childPath = [...path, "children", index];
       if (removalRoots.has(child)) continue;
-      if (structure.props.some(p => p.ref === sceneRef(child)))
+      if ((mapLayer ? structure.art : structure.props).some(p => p.ref === sceneRef(child)))
         references.push({file, path:childPath, kind:"child prop", value:sceneRef(child)!, node:child.name});
       collect(child, childPath, owner, interaction);
     }

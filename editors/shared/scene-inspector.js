@@ -127,6 +127,7 @@ const sceneFieldHelp = {
   选择原始框: "几个范围重合时，先选要调整的那一个。",
   启用范围: "关闭后这个范围暂时不起作用，原来的位置和大小仍会保留。",
   对象名称: "给新对象起个容易在左侧列表里找到的名字。",
+  图层名称: "可以写「街道」或「河流」等，方便在左侧找到这一层。",
   出生点名称: "给玩家进入房间时出现的位置起名，例如「旅馆正门」。",
   互动名称: "给这次互动或事件起名，方便以后在左侧查找。",
   互动后显示的文字: "触发后给玩家看的旁白，例如「篮子里有一封信」。",
@@ -470,6 +471,8 @@ function sceneInspector(
   {
     mode,
     asset,
+    mapTemplate,
+    mapLayers = [],
     inspect,
     labelOf,
     redraw,
@@ -602,7 +605,7 @@ function sceneInspector(
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
   const transfer = gameTypeName(room?.__type) === "TransferMapConfig";
   const transform = sceneTransform;
-  function pictureParts(key, size, group = "Chara", order = 0, resourcePath) {
+  function pictureParts(key, size, group = "Chara", order = 0, resourcePath, typeId = 1021) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
     const type = newGameType(
       resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor",
@@ -625,7 +628,7 @@ function sceneInspector(
       resourcePath ? { __type: type, ResPath: resourcePath } : {
         __type: type,
         Config: {
-          SpriteTexture: { ReferenceType: 1021, Key: key },
+          SpriteTexture: { ReferenceType: typeId, Key: key },
           StartSpriteSize: size,
           ...(group === "Chara" && { IsCustomPivot: true, SpritePivot: {x: 0.5, y: 0} }),
           SortName: group,
@@ -654,6 +657,7 @@ function sceneInspector(
     if (mode === "add") {
       title("要添加什么？");
       const kinds = ["图片装饰", "贴图动画"];
+      if (mapTemplate) kinds.unshift("地图图层");
       if (explore) kinds.push("人物", "互动", "区域事件", "房间出口", "出生点");
       if (path && scene.walkMask) kinds.push("禁行区域");
       if (light) kinds.push("灯光");
@@ -668,9 +672,10 @@ function sceneInspector(
       button("取消", () => inspect(), true);
       return;
     }
+    const addingLayer = mode === "地图图层";
     button(
-      l ? "返回物件" : "返回添加菜单",
-      () => inspect(l ? undefined : "add"),
+      addingLayer ? "取消" : l ? "返回物件" : "返回添加菜单",
+      () => inspect(l || addingLayer ? undefined : "add"),
       true,
     );
     title("添加" + mode);
@@ -679,7 +684,7 @@ function sceneInspector(
       mode,
     );
     const name = input(
-      spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
+      addingLayer ? "图层名称" : spawn ? "出生点名称" : interactive ? "互动名称" : "对象名称",
       "",
     );
     function place(
@@ -895,10 +900,11 @@ function sceneInspector(
       });
       return;
     }
-    if (mode === "图片装饰" || mode === "贴图动画") {
+    if (addingLayer || mode === "图片装饰" || mode === "贴图动画") {
       const animated = mode === "贴图动画";
       const picture = animated
         ? choices("贴图动画", "ExtraAnim", "extraAnim", null, null, "选择要放进场景的动画。添加后可以切换动画段和预览播放效果。")
+        : addingLayer ? !asset && choices("地图背景", "resource:1020", "mapBg")
         : !asset && choices("布景图片", "resource:1021", "sceneImage");
       const parents = objects.filter(
         (o) =>
@@ -921,14 +927,16 @@ function sceneInspector(
               : p.node.name;
       for (const p of parents) holder.add(new Option(parentLabel(p), p.trail));
       const artRoot = parents.find((o) => o.node.name === "ArtRoot");
+      const layerRoot = addingLayer && (template ? artRoot : parents.find(o => o.section === "Art" && !o.parent));
+      if (addingLayer && !layerRoot) return notice("请打开底图所属的场景模板。");
       if (object && parents.includes(object)) holder.value = object.trail;
       else if (template && artRoot) {
         holder.value = artRoot.trail;
         holder.remove();
       }
+      if (addingLayer) holder.remove();
       if (holder.isConnected) describe(holder, sceneFieldHelp.放置位置);
-      const selectedParent = () =>
-        parents.find((o) => o.trail === holder.value);
+      const selectedParent = () => layerRoot || parents.find((o) => o.trail === holder.value);
       if (animated) {
         button("添加贴图动画", () => {
           const key = picture.value;
@@ -937,6 +945,7 @@ function sceneInspector(
         });
         return;
       }
+      const typeId = asset?.textureType ?? (addingLayer && !asset?.resourcePath ? 1020 : 1021);
       if (asset) {
         const names = new Set(objects.map(o => o.node.name));
         let n = 1, label = asset.name;
@@ -964,27 +973,42 @@ function sceneInspector(
         }
         return addPicture(asset.key, asset.image);
       }
-      button("添加装饰物", async () => {
+      button(addingLayer ? "使用所选底图" : "添加装饰物", async () => {
         const key = picture.value;
         if (!key) return notice("请选择图片。");
-        if (await addPicture(key)) panel.usedAsset?.(key);
+        if (await addPicture(key)) panel.usedAsset?.(key, typeId);
       });
       function addPicture(key, img, file) {
-        const g = asset?.resourcePath && asset.geometry;
+        const g = asset?.geometry;
+        const ppu = typeId === 1020 ? 100 : 64;
+        if (file) img.textureType = typeId;
         const size = g
             ? { x: g.rectWidth / g.ppu, y: g.rectHeight / g.ppu }
             : img
-            ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
+            ? { x: img.naturalWidth / ppu, y: img.naturalHeight / ppu }
             : { x: 1, y: 1 };
-        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size, "Chara", 0, asset?.resourcePath));
+        const order = addingLayer ? Math.max(-1, ...mapLayers.filter(l => l.depth.group === "BG").map(l => l.depth.order)) + 1 : 0;
+        const parts = pictureParts(key, size, addingLayer ? "BG" : "Chara", order, asset?.resourcePath, typeId);
+        if (addingLayer) parts[0].sortingLayerID = sceneLightLayers.BG;
+        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, parts);
       }
-      localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
-      note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
+      localPicture(addingLayer ? "导入 PNG 添加图层" : "导入 PNG 添加装饰物", addPicture, "确认添加");
+      note(addingLayer ? "可以从下方素材库拖入图片。图层移动时，地点不会跟着移动。" : "装饰物不带交互事件。添加后可以调整大小、方向和位置。");
       const ai = element("details");
       element("summary", "AI 生成图片", ai);
+      let width, height;
+      if (addingLayer) {
+        const base = mapLayers.find(l => l.anchor)?.anchor;
+        container = ai;
+        width = input("宽度（像素）", base?.width ?? 640, "number");
+        height = input("高度（像素）", base?.height ?? 360, "number", "设置新图片的尺寸。添加后仍可单独调整这个图层的大小。");
+        width.defaultValue = width.value;
+        height.defaultValue = height.value;
+        container = panel;
+      }
       const wish = element("textarea", "", ai);
       wish.setAttribute("aria-label", "绘图要求");
-      wish.placeholder = "例如：一个装满彩色线团的藤篮，背景透明";
+      wish.placeholder = addingLayer ? "例如：雨夜港口，沿海岸布置道路" : "例如：一个装满彩色线团的藤篮，背景透明";
       describe(
         wish,
         "描述你想要的图片。AI 会先生成预览图，等你满意后再添加到场景。",
@@ -993,30 +1017,28 @@ function sceneInspector(
         if (changed) return notice("请先保存当前修改，再发送绘图要求。");
         const p = selectedParent();
         if (!p || !name.value.trim() || !wish.value.trim())
-          return notice("请填写对象名称、放置位置和绘图要求。");
+          return notice(addingLayer ? "请填写图层名称和绘图要求。" : "请填写对象名称、放置位置和绘图要求。");
         const at = center(),
           scope = template
             ? "场景模板"
             : "分支 " + branch + " · " + parentLabel(p);
         send.disabled = true;
         try {
-          await request("sendPrompt", {
-            text:
+          const file = $("#filename").dataset.modPath || $("#filename").textContent;
+          const point = "父物件编号 " + sceneRef(p.node) + "，场景坐标（" +
+            Number(at.x.toFixed(4)) + "，" + Number(at.y.toFixed(4)) + "）";
+          const target = addingLayer
+            ? "使用 map-art-design（type=map）。请为当前 Mod 的" + file +
+              "新增地图图层「" + name.value.trim() + "」。" + point +
+              "，尺寸 " + (width.value || width.defaultValue) + "x" + (height.value || height.defaultValue)
+            :
               "使用 room-art-design（type=room-object）。请为当前 Mod 的" +
-              ($("#filename").dataset.modPath || $("#filename").textContent) +
+              file +
               "新增一个场景装饰物「" +
               name.value.trim() +
               "」。放置位置：" +
-              scope +
-              "，父物件编号 " +
-              sceneRef(p.node) +
-              "，场景坐标（" +
-              Number(at.x.toFixed(4)) +
-              "，" +
-              Number(at.y.toFixed(4)) +
-              "）。\n\n我的要求：" +
-              wish.value.trim(),
-          });
+              scope + "，" + point;
+          await request("sendPrompt", { text: target + "。\n\n我的要求：" + wish.value.trim() });
           notice("已发送，请在聊天中查看预览。");
         } catch {
           notice("发送失败，请重试。");
@@ -1400,9 +1422,10 @@ function sceneInspector(
     container = panel;
   }
   const target = !npc && !l.animation && scenePictureTarget(object, l, objects);
+  const mapLayer = target && (transfer || (mapTemplate && sceneGroupRoot(object)) || l.textureType === 1020);
   if (target) pictureControls(target.Config);
-  if (transfer) return;
-  if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
+  if (transfer && !mapLayer) return;
+  if (!mapLayer && !npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
       parts.some(c => c.__type?.includes("SpriteRenderer")))
     button("添加子图片", () => inspect("图片装饰"));
   if (object.slots.length > 1)
@@ -1698,14 +1721,15 @@ function sceneInspector(
     const current = cfg?.SpriteTexture.Key;
     function replace(key, row) {
       const before = raw;
-      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath),
+      const type = row?.textureType ?? l.textureType;
+      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath, type),
         undefined, scenePictures.has(key) ? "picture" : cfg && !row?.resourcePath ? "asset" : "structure");
-      if (!map && before !== raw) {
-        if (panel.useAsset) panel.useAsset.key = key;
-        panel.usedAsset?.(key);
+      if (before !== raw) {
+        panel.usedAsset?.(key, row?.resourcePath ? 1021 : type);
       }
     }
-    if (!map) panel.useAsset = {
+    panel.useAsset = {
+      type: l.textureType,
       key: current || (target.ResPath && "path:" + target.ResPath),
       label: node.name,
       allowPath: !!node._ES3Ref,
@@ -1714,6 +1738,7 @@ function sceneInspector(
     title("更换图片");
     if (!l.image) note("没有找到原图，仍可选择新图片。");
     else if (!cfg) note("游戏本体 · " + l.name);
+    if (mapLayer && l.anchor) note("原图尺寸 " + l.anchor.width + " × " + l.anchor.height + " 像素");
     if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
       map ? "地图背景" : "布景图片",
@@ -1728,7 +1753,7 @@ function sceneInspector(
         replace(key);
       }, "确认替换", map || !cfg ? l.anchor : null);
       if (scenePictures.has(current)) note("新图片尚未保存");
-      if (!cfg || map) return;
+      if (!cfg && !mapLayer) return;
       const art = element("div");
       art.className = "art";
       art.innerHTML =
@@ -1739,11 +1764,23 @@ function sceneInspector(
         branch,
         trail: object.trail,
         nameInFile: node.name,
-        texture: cfg.SpriteTexture,
+        texture: cfg?.SpriteTexture ?? target.ResPath ?? target.sprite,
+        mapPath: mapLayer && sceneComponentPath(object.trail, parts.indexOf(target)),
+        mapSize: l.anchor && l.anchor.width + "x" + l.anchor.height,
       };
     }
   }
-  if (sprite && !animationSort) {
+  if (mapLayer) {
+    section("图层顺序");
+    note("同一组中，列表上方的图片会遮住下方的图片。");
+    const layers = mapLayers.filter(other => other.depth.group === l.depth.group);
+    const at = layers.indexOf(l);
+    for (const [label, step] of [["上移一层", 1], ["下移一层", -1]]) {
+      const move = button(label, () =>
+        edit(() => moveMapLayer(layers, l, step), undefined, "structure"));
+      move.disabled ||= at < 0 || !layers[at + step];
+    }
+  } else if (sprite && !animationSort) {
     section("前后遮挡");
     const channel = element("select");
     channel.setAttribute("aria-label", "显示层级");
@@ -1822,7 +1859,7 @@ function sceneInspector(
       ["上下翻转", "flipY", "FlipY"],
     ])
       field(name, key === "sortingOrder" ? { sortingOrder: sprite.sortingOrder ?? cfg?.SortOrder ?? 0 } : sprite, key, {
-        update: key === "sortingOrder" ? "data" : "asset",
+        update: key === "sortingOrder" ? (mapLayer ? "structure" : "data") : "asset",
         integer: key === "sortingOrder",
         set: (n) => {
           if (key === "sortingOrder" && l.depth) l.depth.order = n;
@@ -1830,6 +1867,11 @@ function sceneInspector(
           if (cfg) cfg[other] = n;
         },
       });
+  }
+  if (mapLayer) {
+    container = panel;
+    if (sceneRef(node) && object.parent) objectActions("图层");
+    return;
   }
   if (target?.Config && l.textureType !== 1020 && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
     section("地面阴影", false);

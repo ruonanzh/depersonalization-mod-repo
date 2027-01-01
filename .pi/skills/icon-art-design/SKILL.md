@@ -49,6 +49,8 @@ description: 为静态图片 Editor 生成或修改状态、技能、行动、�
 
 ## 传送地点图标
 
+修改传送地图时，用 `edit_mod_room` 把目标地点的 `NodeReference` 设置为地点图标（1012）和新键。回读地点和模组登记，核对两处图标一致。
+
 ~~~json
 {
   "modDir": "your_mods/<目录名>",

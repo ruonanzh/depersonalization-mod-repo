@@ -2977,6 +2977,12 @@ try {
               : {}),
           Localization_RoomName: locProject,
         }),
+        ...(i === 2 && { Art: { value: {
+          name: "ArtRoot", _ES3Ref: "81000", active: false, children: [],
+          components: [{ __type: "Transform", _ES3Ref: "81001", goID: "81000",
+            localPosition: { x: 0, y: 0, z: 0 }, localScale: { x: 1, y: 1, z: 1 },
+            localRotation: { x: 0, y: 0, z: 0, w: 1 } }],
+        } } }),
         Design: {
           value: {
             components: [
@@ -3364,6 +3370,63 @@ try {
       }));
       await f.locator('details[open][data-event-root$="BranchDatas[1].Checks"]').waitFor();
       assert.equal(await f.getByLabel("场景分支").inputValue(), "3");
+      await place.click();
+      const shelf = f.locator(".library");
+      const panel = f.locator(".inspector");
+      const upload = async name => {
+        await shelf.locator('input[type=file]').setInputFiles({
+          name: name + ".png", mimeType: "image/png", buffer: readFileSync(path.join(mod, png)),
+        });
+        await shelf.locator(".tile").filter({ hasText: name }).click({ timeout: 10000 });
+      };
+      await shelf.getByText("展开素材库").click();
+      await upload("PortIcon");
+      await shelf.locator(".swap").click();
+      await f.locator("#save").click();
+      await f.locator("#status").filter({ hasText: "已保存" }).waitFor({ timeout: 12000 });
+      const icon = JSON.parse(load(file)).Design.value.components[0].NodeReference;
+      assert.equal(icon.ReferenceType, 1012);
+      assert.match(icon.Key, /^PortIcon_/);
+      const registration = () => JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap;
+      assert.deepEqual(registration().List[0].NodeList[0].NodeReference, icon);
+      const registered = registration();
+      await place.waitFor();
+      await f.getByText("编辑地图底图", { exact: true }).click();
+      await f.getByText("添加图层", { exact: true }).click();
+      await panel.getByText("AI 生成图片", { exact: true }).click();
+      await panel.getByLabel("图层名称").fill("码头底图");
+      await panel.getByLabel("绘图要求").fill("日落");
+      await panel.getByText("生成图片", { exact: true }).click();
+      await page.waitForFunction(() => window.sent?.at(-1)?.includes("新增地图图层"));
+      assert.match(await page.evaluate(() => window.sent.at(-1)), /type=map.*码头底图.*81000.*尺寸 \d+x\d+。\n\n我的要求：日落$/);
+      assert.equal(await shelf.getByLabel("素材用途").inputValue(), "1020");
+      await upload("HarborLayer");
+      await shelf.locator(".put").click();
+      await panel.getByText("复制图层").waitFor({ timeout: 10000 });
+      await f.locator("#save").click();
+      await f.locator("#status").filter({ hasText: "已保存" }).waitFor({ timeout: 12000 });
+      const layer = JSON.parse(load(file)).Art.value.children[0];
+      assert.equal(layer.components[2].Config.SpriteTexture.ReferenceType, 1020);
+      assert.match(layer.components[2].Config.SpriteTexture.Key, /^HarborLayer_/);
+      await panel.getByText("复制图层").waitFor({ timeout: 10000 });
+      await panel.getByText("AI 生成图片", { exact: true }).click();
+      await panel.getByLabel("生成提示词").fill("加一座桥");
+      await panel.locator("[data-art-send]").click();
+      await page.waitForFunction(() => window.sent.at(-1).includes("加一座桥"));
+      assert.match(await page.evaluate(() => window.sent.at(-1)), /type=map.*Art\.value\.children\[0\]\.components\[2\].*尺寸 \d+x\d+.*\n\n我的要求：加一座桥$/);
+      assert.deepEqual(registration(), registered);
+      await panel.getByText("复制图层").click();
+      const layers = f.locator(".tree .obj");
+      await layers.nth(1).waitFor({ timeout: 10000 });
+      const copy = layers.filter({ hasText: "副本" });
+      await copy.click();
+      assert.match(await layers.first().innerText(), /副本/, "Frontmost map layer comes first");
+      await panel.getByText("下移一层").click();
+      await panel.getByText("上移一层").and(panel.locator("button:enabled")).waitFor({ timeout: 10000 });
+      assert.match(await layers.last().innerText(), /副本/);
+      await panel.getByText("上移一层").click();
+      await panel.getByText("下移一层").and(panel.locator("button:enabled")).waitFor({ timeout: 10000 });
+      assert.match(await layers.first().innerText(), /副本/);
     }
     await page.close();
     if (backup) writeFileSync(file, backup);

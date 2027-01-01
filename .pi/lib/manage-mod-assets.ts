@@ -7,7 +7,7 @@ import { es3Document } from "./es3-document";
 import { sceneReferences } from "./es3-objects.ts";
 import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
-import { registryFile, readRegistry, optionalBytes, addRegistration, modAssetDir, assetFiles, checkImagePaths, registerSceneLibrary, pictureWrites, writePictures } from "./asset-registration.ts";
+import { registryFile, readRegistry, optionalBytes, addRegistration, modAssetDir, assetFiles, checkImagePaths, pictureWrites, writePictures } from "./asset-registration.ts";
 import { pngInfo, preparePng, preparePngBytes } from "./mod-asset-image";
 import { downloadImage, isImageLink } from "./mod-asset-url";
 import { parseStartingPalette } from "./starting-palette.ts";
@@ -353,12 +353,11 @@ export async function importPicture({ modRoot, filePath, previous, content, para
   const pictures = "pictures" in params ? params.pictures : [params];
   const root = join(modRoot, PROJECT_NAME);
   const path = relative(await realpath(root), await realpath(filePath)).split(sep).join("/");
-  if (!path.startsWith(configDir + "/") || !path.endsWith(".txt") || path === registryFile ||
+  const scene = /^(Game\/SceneTemplate|GameModules\/[^/]+\/Room)\/[^/]+[._]txt$/.test(path.slice(configDir.length + 1));
+  if (!path.startsWith(configDir + "/") || !(scene || path.endsWith(".txt")) || path === registryFile ||
       !textureTypes.includes(type) || !Array.isArray(pictures) || !pictures.length) throw Error("INVALID_PICTURE");
   const library = "pictures" in params && params.library === true;
-  if (library && (previous !== content ||
-      !/^(Game\/SceneTemplate|GameModules\/[^/]+\/Room)\/[^/]+\.txt$/.test(path.slice(configDir.length+1))))
-    throw Error("INVALID_PICTURE");
+  if (library && (previous !== content || !scene)) throw Error("INVALID_PICTURE");
   const keys = pictures.map(p => p.key);
   if (new Set(keys).size !== keys.length) throw Error("INVALID_PICTURE");
   const frames = pictures.map(({key,image}) => {
@@ -369,14 +368,14 @@ export async function importPicture({ modRoot, filePath, previous, content, para
     pngInfo(bytes);
     return bytes;
   });
-  if (library) {
-    await registerSceneLibrary(modRoot, keys, frames);
-    return previous;
-  }
-  const types = pictures.map(pic => pic.type === 1020 ? 1020 : type);
+  const types = pictures.map(pic => pic.type === 1020 || pic.type === 1012 ? pic.type : type);
   await assetFiles(modRoot, [path, ...Array.from(new Set(types), t => "Assets/" + modAssetDir(t))]);
   const writes = await pictureWrites(root,types,keys,frames);
-  if (("pictures" in params && params.localized) || (type === 1012 && path.includes("/Room/"))) {
+  if (library) {
+    await applyWrites(writes);
+    return previous;
+  }
+  if (("pictures" in params && params.localized) || (types.includes(1012) && path.includes("/Room/"))) {
     const { saveDocument } = await import("./sheet-save.ts");
     return saveDocument({modRoot,filePath,previous,content},writes);
   }

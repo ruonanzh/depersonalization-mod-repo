@@ -1,9 +1,11 @@
 ---
 name: map-art-design
-description: 绘制、重绘、预览或更换区域地图底图时使用。可单独交付图片，也可直接采用玩家的成品图。
+description: 绘制、重绘、预览或更换区域地图和传送地图底图时使用。可单独交付图片，也可直接采用玩家的成品图。
 ---
 
-# 制作区域地图底图
+# 制作区域地图和传送地图底图
+
+传送地图按 Editor 指定的文件、图层和尺寸处理。使用场景模板时，先说明影响范围。按原图层的实际引用换图。新增底图用地图背景（1020），保留其他图层、地点和事件。没有指定尺寸时，先看目标原图。下文的 `MapBgTrigger` 和 `preview_mod_room` 只用于区域地图。传送地图用 Editor 核对效果。
 
 ## 占位符
 
@@ -68,7 +70,7 @@ description: 绘制、重绘、预览或更换区域地图底图时使用。可�
 
 `sourcePath` 填最终成图路径。已确认预览时，使用 `preview` 返回的 `previewPath`，跳过再次预览。按原引用或同类原版记录核对实际类型，不能从生成类型推断资源类型。原引用或共用范围已变时，停止写入。重新核对目标。无法确定范围时再问玩家。
 
-- 新增图片、改用自制图替代原版或只改部分使用者时，用 `register` 登记新键。只更新 `Room.value.MapBgTrigger.DefaultMapBg` 中的 `ReferenceType` 和 `Key`。
+- 新增图片、改用自制图替代原版或只改部分使用者时，用 `register` 登记新键。区域地图只更新 `Room.value.MapBgTrigger.DefaultMapBg` 中的 `ReferenceType` 和 `Key`。传送地图只修改指定图层，原来用路径或 Sprite 时改用新登记的图片，移除该图层的旧图片来源。
 - 已有工程图片的全部使用者都要换图时，用 `replace` 沿用原键，`expectedHash` 填查到的哈希值。
 
 回读工程 PNG、登记和引用。只改部分使用者时，核对其他使用者保持原状。运行 `validate_mod`。用 `preview_mod_room` 重建预览，核对点位、点击位置和跳转保持不变。

@@ -1553,7 +1553,8 @@ main:has(.special-room) { width:98%; margin:12px auto; }
   .special-place {min-height:270px}
 }
 
-.transfer-map .treeTools[hidden],
+.transfer-map .treeTools[hidden], .transfer-map .tools [hidden],
+.library[hidden], .library .detail [hidden],
 .transfer-map .side select[hidden],
 .transfer-map .place-pins[hidden] { display:none }
 .transfer-map .side > select { font-size:14px; padding:7px; width:100%; }
@@ -1581,6 +1582,7 @@ main:has(.special-room) { width:98%; margin:12px auto; }
   display:grid; place-items:center; color:#fff;
 }
 .transfer-map .place-pins button:active { cursor:grabbing }
+.place-pins[inert] button { pointer-events:none; opacity:.65; }
 .place-pins button::before {
   content:""; grid-area:1/1; width:13px; height:13px;
   background:#104c4b; border:2px solid #ffefb8; transform:rotate(45deg);
@@ -1621,7 +1623,7 @@ main:has(.special-room) { width:98%; margin:12px auto; }
 .transfer-map .place-panel summary { font-size:14px; }
 .transfer-map .place-panel .room-story > div { min-width:0; }
 @media(min-width:901px) {
-  .transfer-map .body { grid-template-columns:clamp(165px,18%,246px) minmax(0,1fr) clamp(300px,30%,410px); height:clamp(490px,72vh,940px); }
+  .scene.transfer-map:has(.library) .body { grid-template-columns:clamp(165px,18%,246px) minmax(0,1fr) clamp(285px,30%,410px); }
 }
 
 .module-event, .room-story, .task-references {

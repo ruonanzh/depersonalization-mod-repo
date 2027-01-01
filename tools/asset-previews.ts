@@ -6,9 +6,9 @@ export type Preview = { image: string, source: string, sprite?: string, pathId?:
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const folders = new Map([[1001, "Texture/HeadIcon"], [1004, "Texture/Item"], [1006, "Texture/Skill"],
-  [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"], [1021, "Texture/SceneTexture"], [1020, "Texture/MapBg"]]);
+  [1012, "Texture/MeshMapNode"], [1018, "Texture/Charator"], [10002, "Prefabs/RoleModel"], [1021, "Texture/SceneTexture"], [1020, "Texture/MapBg"]]);
 const lists = new Map([[1001, "HeadIconResUnitDatas"], [1004, "ItemIconResUnitDaras"],
-  [1006, "SkillIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"], [1020, "MapBgDatas"]]);
+  [1006, "SkillIconResUnitDatas"], [1012, "MeshMapNodeIconResUnitDatas"], [1018, "RoleModelAnimDatas"], [10002, "RoleModelUnitDatas"], [1021, "SceneTextureDatas"], [1020, "MapBgDatas"]]);
 
 export const previewDirectory = () => join(tmpdir(), "depersonalization-asset-previews");
 

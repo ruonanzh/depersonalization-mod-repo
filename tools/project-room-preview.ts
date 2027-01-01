@@ -6,7 +6,8 @@ import mapProjection from "../editors/depersonalization_mod_page/map-projection.
 import { buildRoomPreviews } from "./room-preview.ts";
 import { resolveRoomPreviewTexture, type RoomPreviewReference } from "./room-preview-textures.ts";
 import { roomStructure } from "./room-structure.ts";
-import { branchScene } from "./room-layout.ts";
+import { activatePreviewRoots, branchScene } from "./room-layout.ts";
+import { transferLayout } from "./transfer-map-layout.mjs";
 import type { PreviewEdits } from "./room-edit-outlines.ts";
 import { findProjectRoom, findSceneTemplate, readProjectRoomFile } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
@@ -23,7 +24,7 @@ export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPrevie
   Partial<Pick<Awaited<ReturnType<typeof buildRoomPreviews>>, "inactiveNpcs" | "unseen">> & {
     moduleKey?: string;
     roomKey?: string;
-    previewKind?: "exploration-panorama" | "text-background" | "area-map";
+    previewKind?: "exploration-panorama" | "text-background" | "area-map" | "transfer-map";
     previewSource?: RoomPreviewReference & { source: "project" | "bundled" | "game" };
     backgroundAlternatives?: ReturnType<typeof textRoomBackgroundAlternatives>;
     mapPreview?: ReturnType<typeof mapRoomPreview>;
@@ -37,10 +38,10 @@ export type RenderedRoomPreview = Pick<Awaited<ReturnType<typeof buildRoomPrevie
 function mapRoomPreview(structure: Structure) {
   return {
     canvas: mapProjection.mapPreviewCanvas,
-    points: (structure.mapNodes ?? []).map(point => {
-      const position = mapProjection.projectMapPoint(point.coordinates?.x, point.coordinates?.y);
-      return position ? { ...point, previewPosition: position } : point;
-    }),
+    points: (structure.mapNodes ?? []).map(point => ({
+      ...point,
+      previewPosition: mapProjection.projectMapPoint(point.coordinates?.x, point.coordinates?.y),
+    })),
   };
 }
 
@@ -82,14 +83,19 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
         : textRoom ? "Room.value.ResTrigger.DefaultRoomCover" : "Room.value.MapBgTrigger.DefaultMapBg"],
     };
   }
-  if (roomType !== "ExploreRoomConfig") return { missing: [relative(root, room.file) + " Room.value.__type"] };
-  const previewKind = "exploration-panorama" as const;
+  const transfer = roomType === "TransferMapConfig";
+  if (!transfer && roomType !== "ExploreRoomConfig") return { missing: [relative(root, room.file) + " Room.value.__type"] };
+  const previewKind = transfer ? "transfer-map" as const : "exploration-panorama" as const;
+  const record = parseCompatibleEs3(readFileSync(room.file, "utf8"));
   const branches = room.value.ArtBranchConfig;
-  const branch = (branches?.length ? branches : [{ BranchId: 0 }]).find((b: { BranchId?: number }) => b.BranchId === branchId);
-  if (!branch) return { previewKind, missing: [roomKey + "#" + branchId] };
-  const scene = branchScene(branches, branchId);
+  const map = transfer && record ? transferLayout(record, branchId) : undefined;
+  const valid = transfer ? map : (branches?.length ? branches : [{ BranchId: 0 }]).some((b: { BranchId?: number }) => b.BranchId === branchId);
+  if (!valid) return { previewKind, missing: [roomKey + "#" + branchId] };
+  const scene = branchScene(branches, branchId, transfer);
   const template = scene && await findSceneTemplate([root, ...roomConfigRoots(assets, root).slice(0,-1)], scene);
   const sceneFile = template && !template.summaryOnly ? template.file : undefined;
+  const shared = sceneFile ? parseCompatibleEs3(readFileSync(sceneFile, "utf8")) : undefined;
+  if (map && record) activatePreviewRoots(record, sceneFile);
   const result = await buildRoomPreviews(
     assets,
     [
@@ -101,6 +107,8 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
         root,
         scene,
         sceneFile,
+        records: {record, shared},
+        transfer: map,
         template: false,
         matches: 0,
         exact: true,
@@ -111,17 +119,15 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
     root,
     edits,
   );
-  const sources = [room.file, ...(sceneFile ? [sceneFile] : [])];
-  const records = Object.fromEntries(
-    sources.flatMap((file) => {
-      const data = parseCompatibleEs3(readFileSync(file, "utf8"));
-      return data ? [[relative(root, file), data]] : [];
-    }),
-  );
+  const records = {
+    ...(record && { [relative(root, room.file)]: record }),
+    ...(sceneFile && shared && { [relative(root, sceneFile)]: shared }),
+  };
   const counts = result.rooms[0]?.lightCounts;
-  const templateData = sceneFile ? records[relative(root, sceneFile)]?.SceneTemplate as {value?: unknown} | undefined : undefined;
+  const templateData = shared?.SceneTemplate as {value?: unknown} | undefined;
   return {
     previewKind,
+    mapPreview: result.rooms[0]?.mapPreview,
     lightCounts: counts && scene && !templateData?.value ? {room: counts.room} : counts,
     image: result.image,
     editImage: result.editImage,

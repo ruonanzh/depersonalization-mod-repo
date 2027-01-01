@@ -25,6 +25,7 @@ import {
   reparentSceneObject,
 } from "../tools/scene-objects.mjs";
 import { transferPlaceOperation } from "../tools/transfer-places.mjs";
+import { transferBranches, transferNodes, transferCaption, transferStacks, sceneViewport } from "../tools/transfer-map-layout.mjs";
 import { localRoomSprite, placement } from "../tools/room-preview.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -240,6 +241,11 @@ for (const [id, snapshot] of [
         positionInParent,
         designBranches,
         sceneObjects,
+        transferBranches,
+        transferNodes,
+        transferCaption,
+        transferStacks,
+        sceneViewport,
         transferPlaceOperation,
         sceneAnimationParts,
         placement,

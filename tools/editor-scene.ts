@@ -11,7 +11,7 @@ import {
 import { findSceneTemplate, type TemplateHint } from "./project-room-records.ts";
 import { roomConfigRoots } from "./shipped-configs.ts";
 import { officialLogicalPath } from "../.pi/lib/game-config-files.ts";
-import { branchScene, designBranches, roomLayers } from "./room-layout.ts";
+import { activatePreviewRoots, branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
 import { npcModelResolver } from "./room-npc-model.ts";
 import {
@@ -137,12 +137,7 @@ export async function editorScene({
     origin = owner === root ? "当前 Mod" : owner === assets ? "游戏本体" :
       dir.split(sep).includes("MDJX") ? "MDJX" : "DLC";
   }
-  // Inspect dormant groups in a private worker copy. Never activate individual
-  // children or change the saved room, or the Agent's rendering rules.
-  const disabledRoots = (sceneFile ? ["Design"] : ["Design", "Art"]).filter(
-    (key) => data[key]?.value?.active === false,
-  );
-  for (const key of disabledRoots) data[key].value.active = true;
+  const disabledRoots = activatePreviewRoots(data, sceneFile);
   const design = data.Design?.value?.components?.find(
     (c: { __type?: string }) => c.__type?.startsWith("MapRoomDesignRoot,"),
   );
@@ -390,7 +385,7 @@ export async function editorScene({
         : undefined,
     origin,
     missingScene: !!scene && !sceneFile,
-    disabledRoots: disabledRoots.length > 0,
+    disabledRoots,
     branches,
     offline: !assets,
     masks: layers.filter(l => l.maskSource && l.image),

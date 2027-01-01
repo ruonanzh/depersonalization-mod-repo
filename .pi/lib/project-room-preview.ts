@@ -163,13 +163,16 @@ export function previewMessage(result: Preview) {
   if (!result.path) return boundedText(["FAIL: No room preview was generated.", ...result.missing].join("\n"),
     "NEXT: Check the room, branch, template, and sprite references.");
   const kind = result.previewKind, source = result.previewSource;
-  const background = kind === "text-background" ? "Text-room background" : kind === "area-map" ? "Area-map background" : undefined;
+  const background = kind === "text-background" ? "Text-room background" : kind === "area-map" ? "Area-map background"
+    : kind === "transfer-map" ? "Transfer map" : undefined;
+  const places = kind === "transfer-map" && result.mapPreview?.points;
   const status = result.missing.length ? "PARTIAL: Room preview saved with missing layers."
     : background ? `PASS: ${background} preview saved.`
     : result.inactiveNpcs?.length ? "WARN: Room preview saved with inactive NPCs." : "PASS: Room preview saved.";
   const href = result.path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
   const {room, sceneTemplate} = result.lightCounts ?? {};
   return boundedText([status, "![" + (background ?? "Room preview") + "](" + href + ")",
+    ...(places ? [`Places: ${places.length} at ${new Set(places.map(p => JSON.stringify(p.previewPosition))).size} positions. Display conditions are not evaluated.`] : []),
     ...(room ? [`Active lights: room ${room.global} global, ${room.local} local. Scene template ` +
       (sceneTemplate ? `${sceneTemplate.global} global, ${sceneTemplate.local} local.` : "unavailable.")] : []),
     ...(background && source ? [`Room type: ${kind}. Preview source: ${JSON.stringify(source.key)}.`] : []),

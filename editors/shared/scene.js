@@ -774,24 +774,8 @@ function mountScene(el, room, view, sheet) {
       // The full sprite can be much larger than its visible mask (museum shadow).
       .flatMap((l) => l.points || (!l.clip && l.corners) || [[l.x, l.y]]);
     if (map) points.push(...map.bounds());
-    let left = Infinity,
-      right = -Infinity,
-      top = -Infinity,
-      bottom = Infinity;
-    for (const [x, y] of points) {
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.max(top, y);
-      bottom = Math.min(bottom, y);
-    }
-    base = scale = points.length
-      ? Math.min(
-          (w - 54) / Math.max(0.5, right - left),
-          (h - 76) / Math.max(0.5, top - bottom),
-        )
-      : 1;
-    tx = w / 2 - (points.length ? ((left + right) * scale) / 2 : 0);
-    ty = h / 2 - 10 + (points.length ? ((bottom + top) * scale) / 2 : 0);
+    ({scale, tx, ty} = sceneViewport(points, w, h));
+    base = scale;
     redraw();
   }
   function zoom(f, x = w / 2, y = h / 2) {

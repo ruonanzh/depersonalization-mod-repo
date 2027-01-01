@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { raster } from "./preview-raster.ts";
 import { roomLighting } from "./room-lighting.mjs";
+import { sceneViewport, type TransferPin } from "./transfer-map-layout.mjs";
 import { fillGamePreviews, type SpriteGeometry } from "./game-sprites.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { officialFile } from "../.pi/lib/game-config-files.ts";
@@ -14,6 +15,10 @@ import { boundsOf, editOutlines, outlineSvg, viewport, type PreviewEdits } from 
 
 type Sprite = { preview: Preview | null; geometry?: SpriteGeometry; local?: boolean };
 type SpriteSource = Pick<SceneLayer, "root" | "key" | "sceneSprite">;
+type PreviewChoice = RoomChoice & {
+  records?: { record?: Record<string, any>; shared?: Record<string, any> };
+  transfer?: { stacks: TransferPin[][] };
+};
 // Keep the loaded archive and its BigInt object IDs out of layout signatures.
 function spriteReference(scene: SceneLayer["sceneSprite"]) {
   if (!scene.bundleSprite) return scene;
@@ -81,8 +86,39 @@ function placeLayers(layers: SceneLayer[], sprites: Map<string, Sprite>, missing
     b.layer.sortCenter ? b.p.center[1] : b.layer.matrix[5]));
 }
 
+function placeIcon(root: string, key: string): SpriteSource {
+  return { root, key, sceneSprite: { resourceType: 1012, resourceKey: key } };
+}
+
+function transferOverlay(stacks: TransferPin[][], view: ReturnType<typeof sceneViewport>, width: number, height: number,
+  iconFile: (key: string) => string | undefined, marks: string[]) {
+  const points = stacks.flatMap(stack => {
+    const first = stack[0];
+    const x = view.tx + first.x * view.scale, y = view.ty - first.y * view.scale;
+    const image = first.icon && iconFile(first.icon);
+    const labelWidth = Math.min(width, 12 + Array.from(first.name).reduce((w,c) => w + (c.charCodeAt(0) < 128 ? 8 : 16), 0));
+    const center = Math.max(labelWidth / 2, Math.min(width - labelWidth / 2, x));
+    // Prefer the space above the marker when another pin sits just below it.
+    const above = y >= 46 && stacks.some(([other]) => {
+      const dy = (first.y - other.y) * view.scale;
+      const radius = other.icon ? 19 : 13;
+      return dy > 0 && dy < 60 && Math.abs(center - (view.tx + other.x * view.scale)) < labelWidth / 2 + radius;
+    });
+    const labelTop = above ? y - 43 : y + 19;
+    marks.push(image
+      ? `<image x="${x-19}" y="${y-15.5}" width="38" height="31" xlink:href="data:image/png;base64,${readFileSync(image).toString("base64")}"/>`
+      : `<rect x="-9" y="-9" width="18" height="18" rx="3" transform="translate(${x} ${y}) rotate(45)" fill="#104c4b" stroke="#ffefb8" stroke-width="2"/>`);
+    marks.push(`<rect x="${center-labelWidth/2}" y="${labelTop}" width="${labelWidth}" height="24" rx="5" fill="#171812" opacity=".91"/>` +
+      `<text x="${center}" y="${labelTop+17}" text-anchor="middle" font-size="16" fill="#fff9e4">${escape(first.name)}</text>`);
+    if (stack.length > 1) marks.push(badge(x+17, y-15, stack.length));
+    const previewPosition = { leftPercent: 100*x/width, topPercent: 100*y/height, inside: true };
+    return stack.map(({key,name,ref,x,y}) => ({key, name, ref, coordinates:{x,y}, previewPosition}));
+  });
+  return { canvas: {width, height}, points };
+}
+
 async function panel(
-  choice: RoomChoice,
+  choice: PreviewChoice,
   layers: SceneLayer[],
   sprites: Map<string, Sprite>,
   missing: string[],
@@ -100,10 +136,12 @@ async function panel(
   const outlines = edits && editOutlines(edits.objects, placeLayers(oldLayers,sprites,[]), drawable);
   const points = drawable.flatMap((o) => o.p.corners);
   const framePoints = outlines?.frames.flatMap(({bounds:b}) => [[b.left,b.bottom],[b.right,b.top]]) ?? [];
+  const stacks = choice.transfer?.stacks;
+  if (stacks) for (const [pin] of stacks) points.push([pin.x, pin.y]);
   const bounds = boundsOf(points) ?? boundsOf(framePoints);
   if (!bounds) return;
   const header = panorama ? 0 : 38;
-  const view = viewport(bounds,width,height,header);
+  const view = stacks ? sceneViewport(points,width,height) : viewport(bounds,width,height,header);
   const {scale,tx,ty} = view;
   const ids = new Map<string, string>(),
     defs: string[] = [],
@@ -170,6 +208,11 @@ async function panel(
       marks.push(`<path d="M${x} ${y}L${bx} ${by}" stroke="#ffe3a3"/>` + badge(bx, by, index));
     }
   }
+  const mapPreview = stacks && transferOverlay(stacks, view, width, height, key => {
+    const file = sprites.get(spriteIdentity(placeIcon(choice.root,key)))?.preview?.image;
+    if (!file) missing.push("1012:" + key);
+    return file;
+  }, marks);
   const title = escape(choice.name || choice.scene || choice.roomId);
   const heading = (detail ? "" : number + ". ") + title + "  /  Branch " + choice.branch;
   const caption = panorama ? "" : `<rect width="${width}" height="36" fill="#101722"/><text x="12" y="25" font-size="19" fill="white">${heading}</text>`;
@@ -189,6 +232,7 @@ async function panel(
   );
   return {
     svg:await scene(view),
+    mapPreview,
     editSvg:compareView && outlines ? await scene(compareView) + outlineSvg(outlines.frames, compareView) : undefined,
     unseen:outlines?.unseen,
     objects,
@@ -264,7 +308,7 @@ export async function sceneStyle(assets: string, scene: string) {
 
 export async function buildRoomPreviews(
   assets: string,
-  choices: RoomChoice[],
+  choices: PreviewChoice[],
   terms: string[],
   detail: boolean,
   projectConfig?: string,
@@ -287,14 +331,14 @@ export async function buildRoomPreviews(
         if (record) oldLayers = roomLayers(projectConfig ?? assets, {...choice,sceneFile:undefined,scene:undefined},
           models, [], {...tracked,record}).layers.filter(l => l.editRefs?.length);
       }
-      const records = projectConfig ? {
+      const records = choice.records ?? (projectConfig ? {
         record: read(choice.file), shared: choice.sceneFile ? read(choice.sceneFile) : undefined,
-      } : undefined;
-      const lighting = records?.record && roomLighting(records.record, records.shared, choice.branch, choice.root);
+      } : undefined);
+      const lighting = records?.record && !choice.transfer ? roomLighting(records.record, records.shared, choice.branch, choice.root) : undefined;
       const layout = roomLayers(projectConfig ?? assets, choice, models, projectConfig ? inactiveNpcs : undefined, tracked, records),
         layers = layout.layers;
       missing.push(...layout.missing);
-      if (!layers.length && !detail && !oldLayers.length) continue;
+      if (!layers.length && !detail && !oldLayers.length && !choice.transfer?.stacks.length) continue;
       const signature = createHash("sha256")
         .update(JSON.stringify(layers.map(({ node, source, ref, sceneSprite, ...appearance }) =>
           ({ ...appearance, sceneSprite: spriteReference(sceneSprite) }))))
@@ -308,7 +352,10 @@ export async function buildRoomPreviews(
     models?.close();
   }
   if (!layouts.length) return { rooms: [], missing, inactiveNpcs, unseen: edits?.objects };
-  const layerGroups = [...layouts.flatMap(l => [l.layers, l.lighting?.lightSprites ?? []]), oldLayers];
+  const layerGroups: SpriteSource[][] = [...layouts.flatMap(l => [l.layers, l.lighting?.lightSprites ?? []]), oldLayers];
+  for (const {choice} of layouts) {
+    if (choice.transfer) layerGroups.push(choice.transfer.stacks.flatMap(([p]) => p.icon ? [placeIcon(choice.root,p.icon)] : []));
+  }
   const sprites = await roomSprites(assets, layerGroups, roots, missing, projectCatalog);
   const w = detail || projectConfig ? 1200 : 460,
     h = detail || projectConfig ? 860 : 390,
@@ -336,6 +383,7 @@ export async function buildRoomPreviews(
       source: configSource(assets, choice.file),
       template: choice.sceneFile && configSource(assets, choice.sceneFile),
       rendered: p?.rendered ?? 0,
+      mapPreview: p?.mapPreview,
       lightCounts: layout.lighting?.lightCounts,
       matchedObjects: p?.hits ?? [],
       ...(detail ? { objects: p?.objects ?? [] } : { objectKeys: [...new Set(p?.objects.map(o => o.key))] }),

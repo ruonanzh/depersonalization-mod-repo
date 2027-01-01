@@ -671,6 +671,74 @@ test("area-map preview provides the configured background and canonical point po
   ]);
 });
 
+test("transfer previews draw active layers and branch places on one canvas, including empty and stacked branches", async t => {
+  const { assets, project, write } = fixture(t);
+  const root = join(project, "Config"), file = "GameModules/Port/Room/Map.txt";
+  const transform = (id, x = 0, y = 0) => ({ __type: "Transform", _ES3Ref: id, localPosition: {x,y,z:0},
+    localRotation: {x:0,y:0,z:0,w:1}, localScale: {x:1,y:1,z:1} });
+  const texture = (key, width, height, color) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set(color, i);
+    write(join(project, "Texture/" + key + ".png"), Buffer.from(encodePng({width, height, data})));
+    return {Key: key, Path: "Resources/Texture/" + key, Ext: ".png"};
+  };
+  const paper = [23,82,99,255], pin = [243,80,18,255];
+  write(join(root, "InternalConfigure.txt"), {ResourceReferenceConfigure: {value: {ResourceMap: {
+    1020: [texture("chart", 800,400,paper)], 1012: [texture("dock",49,40,pin)],
+  }}}});
+  const layer = { name:"Map", components: [transform("11"), {__type:"UnityEngine.SpriteRenderer"},
+    {Config:{SpriteTexture:{ReferenceType:1020,Key:"chart"}}}] };
+  const place = (id, key, icon = "") => ({name:key, components:[transform(id, 1, 1), {
+    __type:"MOD_Data_TransferMapNode,Assembly-CSharp", Key:key, NodeName:{InputText:key},
+    DisplayChecks:[{}], NodeReference:{ReferenceType:icon ? 1012 : 0, Key:icon},
+  }]});
+  const record = {
+    Room:{value:{__type:"TransferMapConfig,Assembly-CSharp", ModuleKey:"Port", RoomKey:"Map"}},
+    Art:{value:{name:"ArtRoot", active:false, components:[transform("10")], children:[layer]}},
+    Design:{value:{name:"DesignRoot", active:false, components:[transform("1"),
+      {__type:"MapRoomDesignRoot,Assembly-CSharp", BranchDatas:[{Index:2,Node:{_ES3Ref:"2"}},{Index:7,Node:{_ES3Ref:"7"}}]}],
+      children:[{name:"Empty",components:[transform("2")]},
+        {name:"Harbor",components:[transform("7",1)], children:[place("8","Pier","dock"),place("9","Pier2")]}]}},
+  };
+  const run = branchId => renderProjectRoom({assets, root, file, branchId});
+  write(join(root,file), record);
+  const result = await run(7);
+  assert.equal(result.previewKind, "transfer-map");
+  assert.deepEqual(result.missing, []);
+  assert.equal(result.rendered, 1);
+  assert.equal(result.lightCounts, undefined);
+  const {canvas, points} = result.mapPreview;
+  assert.deepEqual(points.map(p=>p.key), ["Pier","Pier2"]);
+  assert.deepEqual(points[0].coordinates, {x:2,y:1});
+  assert.deepEqual(points[0].previewPosition, points[1].previewPosition);
+  const {leftPercent,topPercent} = points[0].previewPosition;
+  assert.ok(leftPercent > 50 && topPercent < 50);
+  const { rasterPixels } = await import("../tools/preview-raster.ts");
+  const data = readFileSync(result.image).toString("base64");
+  const {width,height} = canvas;
+  const pixels = await rasterPixels(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}"><image width="${width}" height="${height}" xlink:href="data:image/png;base64,${data}"/></svg>`);
+  const pixel = (x,y) => Array.from(pixels.slice(4*(Math.round(y)*width+Math.round(x)),4*(Math.round(y)*width+Math.round(x)+1)));
+  assert.deepEqual(pixel(width/2,height/2), paper);
+  assert.deepEqual(pixel(width*leftPercent/100,height*topPercent/100), pin);
+  const empty = await run(2);
+  assert.ok(empty.image && empty.image !== result.image);
+  assert.deepEqual(empty.mapPreview.points, []);
+  assert.deepEqual((await run(8)).missing, ["Map#8"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(root,file))),record);
+
+  record.Room.value.ArtBranchConfig = [{BranchId:7,BranchSceneKey:"Ocean"}];
+  write(join(root,"Game/SceneTemplate/Ocean.txt"),{Data:{value:{TemplateName:"Ocean"}},
+    SceneTemplate:{value:{name:"Ocean",components:[transform("15")],children:[layer]}}});
+  record.Art.value.children = [];
+  write(join(root,file), record);
+  assert.equal((await run(7)).image, result.image);
+  record.Design.value.children[1].children[0].components[1].NodeReference.Key = "lost";
+  write(join(root,file), record);
+  const missing = await run(7);
+  assert.ok(missing.image && missing.image !== result.image);
+  assert.match(missing.missing.join(" "), /lost/);
+});
+
 test("registered room PNGs use the game's pivot unless the renderer sets a custom pivot", async t => {
   const { assets, project, write } = fixture(t);
   const root = join(project, "Config"), module = join(root, "GameModules/M");

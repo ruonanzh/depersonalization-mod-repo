@@ -230,6 +230,13 @@ export function designBranches(design: RoomComponent | undefined, branch: number
   return branches;
 }
 
+// Only use this on the preview's private copy. Keep individual children as saved.
+export function activatePreviewRoots(data: Record<string, any>, sceneFile?: string) {
+  const disabled = (sceneFile ? ["Design"] : ["Design", "Art"]).filter(key => data[key]?.value?.active === false);
+  for (const key of disabled) data[key].value.active = true;
+  return disabled.length > 0;
+}
+
 // Build 27439983: MODHelper.LoadSceneTemplate activates the loaded root.
 export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
   return key === "SceneTemplate" && root?.active === false ? { ...root, active: true } : root;

@@ -55,7 +55,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           pathfinding.colliders.push({ ...component, enabled: c.enabled, isTrigger: c.isTrigger });
         if (type === "MOD_Data_Npc") npcs.push({ ...component, key: c.Key || c.RoleKey, roleKey: c.RoleKey, roleConfigId: c.RoleConfigId,
           modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
-        if (path[0] === "Design" && type === "MOD_Data_MapNode")
+        if (path[0] === "Design" && type === "MOD_Data_MapNode" && data.Room?.value?.__type?.split(",")[0] !== "TransferMapConfig")
           mapNodes.push({ ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
             coordinates: c.UseCustomPoint === true ? c.TarUIPos : undefined });
         const tags = c.EventData?.Tags?.Tags ?? [], triggers = c.EventData?.Triggers ?? [];

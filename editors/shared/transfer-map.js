@@ -1,53 +1,8 @@
-// The design owns the branch list, including branches without artwork or places.
-function transferBranches(data) {
-  const root = data.Design?.value;
-  const design = root?.components?.find(c => gameTypeName(c.__type) === "MapRoomDesignRoot");
-  const art = data.Room.value.ArtBranchConfig ?? [];
-  if (!design?.BranchDatas?.length) return art.length ? art : [{ BranchId: 0 }];
-  return design.BranchDatas.map(({ Index, Node }) => {
-    const child = root.children?.find(n => Node?._ES3Ref && findSceneTransform(n.components ?? [])?._ES3Ref === Node._ES3Ref);
-    return { BranchId: Index, title: child?.name?.replace(/^(?:Branch_|\d+-)/, "") };
-  });
-}
-
-// sceneObjects has already resolved Common, the selected branch and parent transforms.
 function transferEntries(objects, view) {
   const nodes = roomStoryNodes(objects.find(o => o.trail === "Design")?.node);
   const byPath = new Map(view.Nodes.map((row, index) => [row.location, { row, index }]));
-  const visible = new Map();
-  for (const o of objects) if (o.section === "Design") for (const part of o.parts) visible.set(part, o);
-  const places = [], events = [];
-  for (const node of nodes) {
-    const object = visible.get(node.c);
-    if (!object) continue;
-    const entry = { ...node, object, ...byPath.get(node.path) };
-    const type = gameTypeName(node.c.__type);
-    if (type === "MOD_Data_TransferMapNode" && entry.row) places.push(entry);
-    else if (type === "MOD_Data_MapNode" || node.c.EventData) {
-      entry.name = node.name.replace(/^Node_/, "");
-      events.push(entry);
-    }
-  }
-  return { places, events };
-}
-
-function transferCaption(item, places) {
-  const name = item.row?.NodeName?.InputText || item.name;
-  const key = item.c.Key;
-  if (!key || key === name || !places.some(p => p !== item && p.row.NodeName?.InputText === name)) return name;
-  return name + " · " + (key.startsWith(name + "_") ? key.slice(name.length + 1) : key);
-}
-
-function transferStacks(places) {
-  const groups = new Map();
-  for (const item of places) {
-    const p = item.object.position;
-    if (!p) continue;
-    const key = Math.round(p.x * 1000) + "/" + Math.round(p.y * 1000);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  }
-  return [...groups.values()];
+  const fields = new Map(nodes.map(node => [node.c, { ...node, ...byPath.get(node.path) }]));
+  return transferNodes(objects, fields);
 }
 
 function mountTransferMap(el, sheet, previous, {

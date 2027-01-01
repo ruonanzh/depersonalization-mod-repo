@@ -4,15 +4,14 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 import { sceneObjects, moveSceneObject } from "../tools/scene-objects.mjs";
-import { findSceneTransform, positionInRoot } from "../tools/room-layout.ts";
-import { gameTypeName } from "../.pi/lib/editor-types.ts";
+import { transferBranches, transferNodes, transferCaption, transferStacks, transferLayout, sceneViewport } from "../tools/transfer-map-layout.mjs";
 import { transferRegistration } from "../.pi/lib/transfer-map.ts";
 
 const source = file => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");
-const { transferBranches, transferEntries, transferStacks, transferCaption } = runInNewContext(
+const { transferEntries } = runInNewContext(
   ["room-story.js", "transfer-map.js"].map(source).join("\n") +
-    "\n({transferBranches,transferEntries,transferStacks,transferCaption})",
-  { findSceneTransform, positionInRoot, gameTypeName },
+    "\n({transferEntries})",
+  { transferNodes },
 );
 const editor = projectDefinition("room");
 const transform = (id, x = 0, scale = 1) => ({
@@ -43,6 +42,32 @@ const raw = JSON.stringify({
 function branch(model, id) {
   return transferEntries(sceneObjects(model.scene, id), model.data.Data.value);
 }
+test("transfer preview keeps empty and stacked branches, using names and root positions from the editor", () => {
+  const model = editor.open(raw);
+  const { places } = branch(model, 7);
+  for (const item of places) item.row.NodeName.InputText = "码头";
+  Object.assign(places[1].c, {
+    _ES3Ref: "817", DisplayChecks: [{ Type: 1 }],
+    NodeReference: { ReferenceType: 1012, Key: "Harbor" },
+  });
+  const before = model.encode();
+  const data = JSON.parse(before);
+  assert.equal(transferLayout(data, 0), undefined);
+  assert.deepEqual(transferLayout(data, 2).stacks, []);
+  const pins = transferLayout(data, 7).stacks;
+  assert.deepEqual(pins.map(stack => stack.map(p => p.name)), [["码头 · 南码头", "码头 · 北码头"]]);
+  assert.equal(pins[0][0].icon, undefined);
+  const pin = pins[0][1];
+  assert.equal(pin.key, "北码头");
+  assert.equal(pin.ref, "817");
+  assert.equal(pin.icon, "Harbor");
+  assert.deepEqual([pin.x, pin.y], [7, 0]);
+  assert.deepEqual(data, JSON.parse(before));
+});
+test("map framing uses the editor viewport for off-centre points and empty scenes", () => {
+  assert.deepEqual(sceneViewport([[1,-2],[5,1]], 454, 376), { scale: 100, tx: -73, ty: 128 });
+  assert.deepEqual(sceneViewport([], 454, 376), { scale: 1, tx: 227, ty: 178 });
+});
 test("map uses Design references, keeps empty branches and separates common events from places", () => {
   const model = editor.open(raw);
   assert.deepEqual(Array.from(transferBranches(model.scene), b => [b.BranchId,b.title]), [[2,"未开启"],[7,"雨夜"]]);

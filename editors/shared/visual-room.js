@@ -1,7 +1,7 @@
 // Pair by slot, then follow the reference into the editable tree. SceneList and
 // NodeList can both contain embedded copies with different names.
 function visualRoomButtons(scene, nodes) {
-  const objects = sceneObjects(scene, 0);
+  const objects = sceneObjects({Design:scene.Design}, 0);
   const byId = new Map(objects.filter(o => o.node._ES3Ref).map(o => [o.node._ES3Ref, o]));
   const controls = [];
   for (const {parts} of objects) for (const link of parts) {
@@ -73,7 +73,7 @@ function visualRoomPreview(node,rowIndex) {
 // A visual room may switch between two pictures through Trans_Nodes.
 // Include the dormant sprite in a private preview, never enable it in the ES3.
 function visualSceneDraft(scene, buttons) {
-  const objects=sceneObjects(scene,0);
+  const objects=sceneObjects({Design:scene.Design},0);
   const at=ref=>ref?._ES3Ref && objects.find(o=>o.node._ES3Ref===ref._ES3Ref);
   for(const {c} of buttons){
     if(c.Trans_Nodes?.length!==2) continue;
@@ -82,7 +82,7 @@ function visualSceneDraft(scene, buttons) {
     const base=pictures.find(o=>o.on), alt=pictures.find(o=>o.node.active===false);
     if(!base||!alt) continue;
     const copy=structuredClone(scene);
-    sceneObjects(copy,0).find(o=>o.trail===alt.trail).node.active=true;
+    sceneObjects({Design:copy.Design},0).find(o=>o.trail===alt.trail).node.active=true;
     return {source:JSON.stringify(copy),base:base.trail,alt:alt.trail};
   }
   return {};

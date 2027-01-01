@@ -35,6 +35,32 @@ test("A generated command is indexed only at its playable TextParser step", () =
   );
 });
 
+test("Flow, task and animation links agree on the scene owner even when Trans_Nodes precedes it", async t => {
+  const modRoot = mkdtempSync(join(tmpdir(), "dp-story-links-"));
+  t.after(() => rmSync(modRoot, { recursive: true, force: true }));
+  const module = join(modRoot, configRoot, "GameModules", "M");
+  mkdirSync(join(module, "Room"), { recursive: true });
+  const owner = { _ES3Ref: "837430509658369550", name: "灯", components: [
+    { __type: "MOD_Data_Node,Project.Scripts.Runtime", _ES3Ref: "3337710943528191765", goID: "837430509658369550",
+      EventData: { Triggers: [{ Type: 3, ConfigFuncs: [
+        { __type: "GamePlayEvent.Record.SaveTaskChainOption,Project.Scripts.Runtime", taskList: [{ ChainKey: "点灯" }] },
+        { __type: "GamePlayEvent.TimeLine.ShowFXToNodeOption", UseFrameEffect: true, EffectName: "火焰" },
+      ] }] } },
+  ] };
+  const source = { components: [{ __type: "MOD_Data_Node", Trans_Nodes: [owner] }] };
+  writeFileSync(join(module, "Room", "Hall.txt"), JSON.stringify({
+    Room: { value: { RoomKey: "大厅", ModuleKey: "M" } },
+    Design: { value: { children: [source, owner] } },
+  }));
+  const { events } = await actions.get_story_flow.run({ modRoot });
+  const path = "Design.value.children[1].components[0].EventData.Triggers[0].ConfigFuncs[0]";
+  assert.deepEqual(events.flatMap(e => e.uses.map(u => u.path)), [path]);
+  const { uses } = await actions.get_candidates.run({ modRoot, filePath: join(module, "ModuleForm.txt") });
+  assert.deepEqual(uses.map(u => u.path), [path]);
+  const { rows } = await actions.get_candidates.run({ modRoot, filePath: join(modRoot, configRoot, "Game/ExtraAnim/Fire.txt") });
+  assert.deepEqual(rows.find(r => r.table === "Room").extraUses.map(u => u.name), ["火焰"]);
+});
+
 test("The read action indexes the tailor shop without a game directory or a session", async () => {
   const action = actions.get_story_flow;
   assert.equal(action?.mode, "read");

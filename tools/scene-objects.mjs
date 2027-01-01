@@ -38,7 +38,6 @@ export function sceneObjects(data, branch) {
         section,
         trail,
         position,
-        links: [],
         slots: [],
         path:
           section === "PathFind" ||
@@ -46,6 +45,7 @@ export function sceneObjects(data, branch) {
           parent?.path,
       };
       objects.push(object);
+      if (node._ES3Ref) refs.set(section + ":" + node._ES3Ref, object);
       if (transform?._ES3Ref)
         refs.set(section + ":" + transform._ES3Ref, object);
       for (const c of parts) {
@@ -78,21 +78,22 @@ export function sceneObjects(data, branch) {
   }
   for (const slot of slots) {
     const target = refs.get(slot.section + ":" + slot.point._ES3Ref);
-    if (target) {
-      target.slots.push(slot);
-      target.links.push(slot.point);
-    }
+    if (target) target.slots.push(slot);
   }
-  // The game switches whole GameObjects, including child lights and mask sprites.
-  const groups = objects.flatMap(o => o.parts.flatMap(c =>
-    c.__type?.split(",")[0] === "PostProcessAutoAdjust"
-      ? (c.Lists ?? []) : []));
-  const toggles = new Set(groups.map(ref => ref?._ES3Ref).filter(Boolean));
+  // Only link to the live tree in the same ES3 section and visible branch.
+  for (const o of objects) for (const c of o.parts) {
+    for (const ref of c.Trans_Nodes ?? []) {
+      const target = refs.get(o.section + ":" + ref?._ES3Ref);
+      if (target && target !== o) (target.referencedBy ??= new Set()).add(o);
+    }
+    if (c.__type?.split(",")[0] === "PostProcessAutoAdjust")
+      for (const ref of c.Lists ?? []) {
+        const target = refs.get(o.section + ":" + ref?._ES3Ref);
+        if (target) target.autoSwitch = true;
+      }
+  }
   for (const o of objects) {
-    const toggle = toggles.has(o.node._ES3Ref);
-    if (toggle) o.autoSwitch = true;
-    if (o.parts.some(c => c.__type?.split(",")[0] === "UnityEngine.Rendering.Universal.Light2D"))
-      o.lightGroups = groups;
+    const toggle = !!o.autoSwitch;
     const active = !o.parent || o.node.active !== false;
     o.switchOn = toggle || active;
     o.on = o.parent?.on !== false && o.switchOn;
@@ -118,14 +119,6 @@ export function sceneAnimationParts(name, clip, [renderer, sprite]) {
 
 export function setLightActive(object, active) {
   object.node.active = active;
-  const ref = object.node._ES3Ref;
-  if (!ref) return;
-  // Lists may embed a full copy of the group or just its reference.
-  function sync(node) {
-    if (node?._ES3Ref === ref && "active" in node) node.active = active;
-    for (const child of node?.children ?? []) sync(child);
-  }
-  for (const group of object.lightGroups) sync(group);
 }
 // Operate on the preview's private records, never the editor's live document.
 export function previewObjects(data, shared, branch, root) {
@@ -160,7 +153,7 @@ export function reparentSceneObject(item, parent) {
   const root = sceneGroupRoot(item), tr = item.transform;
   const at = item.parent?.node.children?.indexOf(item.node) ?? -1;
   if (!root || root !== sceneGroupRoot(parent) || item === root || at < 0 ||
-      !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.links.length)
+      !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.slots.length)
     throw Error("只能在同一布景或分支内移动物件，不能放到自己的子物件里。");
   if (item.parent === parent) return;
 
@@ -198,8 +191,7 @@ export function moveSceneObject(object, x, y) {
     object.ancestors.slice(0, -1),
   );
   if (!local) throw Error("上级物件的比例为零或位置不完整，无法移动。");
-  for (const target of [object.transform, ...object.links])
-    if (target.localPosition) Object.assign(target.localPosition, local);
+  Object.assign(object.transform.localPosition, local);
 }
 export function moveSceneGuide(layer, dx, dy) {
   if (layer.station) {
@@ -434,14 +426,20 @@ export function sceneRelations(selected, layers) {
     : selected;
   const [x, y, X, Y] = rect(anchor);
   for (const l of layers) {
-    if (seen.has(l.id) || l.side || l.group === "灯光") continue;
+    if (seen.has(l.id) || l.side) continue;
     const other = l.owner ?? l.object;
+    const reference = other?.referencedBy?.has(owner) ? "关联物件" :
+      owner?.referencedBy?.has(other) ? "引用这里的节点" : undefined;
+    if (reference) {
+      if (l.internal || l.actor || l.points || l.station || seen.has(other)) continue;
+      seen.add(other);
+    } else if (l.treeOnly || selected.treeOnly || l.group === "灯光" || selected.group === "灯光") continue;
     const linked = !!(
       owner &&
       other &&
       (bound(owner, other) || bound(other, owner))
     );
-    const direct = linked || (owner && owner === other);
+    const direct = reference || linked || (owner && owner === other);
     if (
       !direct &&
       (l.station ||
@@ -463,7 +461,7 @@ export function sceneRelations(selected, layers) {
     )
       continue;
     seen.add(l.id);
-    rows.push({ layer: l, nearby: !direct, bound: linked, distance });
+    rows.push({ layer: l, nearby: !direct, bound: linked, reference, distance });
   }
   const counts = new Map();
   return rows

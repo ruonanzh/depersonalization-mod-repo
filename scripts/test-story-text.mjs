@@ -7,7 +7,6 @@ import test from "node:test";
 import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 import { profileBook } from "../.pi/lib/profile-sheets.ts";
 import { sheetTextChanges } from "../.pi/lib/sheet-document.ts";
-import { syncVisualRoomEvents } from "../.pi/lib/room-text-fields.ts";
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -325,7 +324,6 @@ test("Visual room keeps a bound node and its script steps on one localization ke
   assert.equal(edit.encode(), previous);
   const source = edit.scene.Design.value.children[0].components[0];
   source.EventData.Triggers[0].ConfigFuncs[0].OptLines[0].Localization_Des.InputText = "先投币，再拨号。";
-  syncVisualRoomEvents(edit.scene, source);
   const content = edit.encode();
   assert.deepEqual(JSON.parse(content).Design.value.components[0].NodeList[1].EventData, source.EventData);
   const { data, rows } = await save(t, file, previous, content);

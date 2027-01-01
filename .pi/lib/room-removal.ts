@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseCompatibleEs3 } from "./es3";
+import { sceneReferences } from "./es3-objects";
 import { configDir, PROJECT_NAME, projectTree, type ProjectEntry } from "./native-project";
 import { independentGuide, sceneRef } from "../../tools/room-layout";
 import { roomStructure } from "../../tools/room-structure";
@@ -44,7 +45,7 @@ function overlappingInteractions(room: Data, structure: ReturnType<typeof roomSt
   return [...matches.values()];
 }
 
-// Scene instance IDs belong to one serialized room. NPC keys can also occur
+// Scene instance IDs belong to one ES3 root. NPC keys can also occur
 // in module events and shared gameplay configurations.
 export async function otherRemovalRecords(parent: string, current: string, cwd: string,
   allModules: boolean, entries?: ProjectEntry[], signal?: AbortSignal): Promise<RecordFile[]> {
@@ -101,7 +102,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   }
   function collect(node: Data, path: Location, owner: Data, interaction: boolean) {
     for (const id of [node._ES3Ref, node.transformID, ...(node.components ?? []).map((c: Data) => c._ES3Ref)])
-      if (id && id !== "0") ownedIds.set(id, sceneRef(owner)!);
+      if (id && id !== "0") ownedIds.set(path[0] + ":" + id, sceneRef(owner)!);
     for (const [index, component] of (node.components ?? []).entries()) {
       const type = component.__type?.split(",")[0];
       const partPath = [...path, "components", index];
@@ -133,11 +134,14 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   for (const {node, path} of selected) collect(node, path, node, true);
   const keys = new Set([npc?.key, npc?.roleKey].filter(Boolean));
   function scan(record: RecordFile, local: boolean) {
+    const { copies } = sceneReferences(record.data);
     // An NPC definition in another room owns that room's local bindings.
     const localKeys = !local && record.data.Design ? new Set(roomStructure({room:record.data}, branch, [])
       .npcs.flatMap(n => [n.key,n.roleKey]).filter(Boolean)) : new Set();
     function walk(value: any, path: Location, node?: string, title?: string) {
       if (!value || typeof value !== "object" || (local && removalRoots.has(value))) return;
+      // Keep the link itself. Its payload is checked at the editable owner.
+      if (copies.has(value)) value = { _ES3Ref: value._ES3Ref };
       if (value.components && value.name) node = value.name;
       title = value.TipTitle || value.Config?.Localization_ButtonName?.InputText || title;
       for (const [key, child] of Object.entries(value)) {
@@ -149,9 +153,10 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
         if (typeof child !== "string") continue;
         let kind: string, targetRef: string | undefined;
         const field = Array.isArray(value) ? String(path.at(-1)) : key;
-        if (local && ["_ES3Ref","goID","transformID"].includes(key) && ownedIds.has(child)) {
+        const owner = local && ["_ES3Ref","goID","transformID"].includes(key) && ownedIds.get(path[0] + ":" + child);
+        if (owner) {
           kind = "scene reference";
-          targetRef = ownedIds.get(child);
+          targetRef = owner;
         }
         else if (keys.has(child) && !localKeys.has(child) && ["BindNpc","TargetNpcKey","NpcKey","RoleKey"].includes(key) &&
           !(key === "RoleKey" && value.__type?.split(",")[0] === "MOD_Data_Npc")) kind = key;

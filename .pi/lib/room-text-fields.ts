@@ -30,19 +30,6 @@ export const roomTextTypes = new Set([
 ]);
 export const npcOverride = "Localization_OverrideName";
 
-// Visual rooms serialize a bound event twice. Use the edited component's
-// data so ES3 tokens on untouched steps survive in both copies.
-export function syncVisualRoomEvents(root: Row, node: Row) {
-  if (!node?._ES3Ref || !node.EventData) return;
-  const components = object(object(root.Design)?.value)?.components;
-  if (!Array.isArray(components)) return;
-  for (const bind of components) {
-    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
-    for (const copy of bind.NodeList)
-      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
-  }
-}
-
 export function collectRoomText(
   data: Row,
   module: string,

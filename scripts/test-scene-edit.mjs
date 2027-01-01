@@ -112,6 +112,14 @@ test("light object switch survives automatic group changes and preserves brightn
     }
   }
 });
+test("automatic light groups cannot switch objects with the same ID under another root", () => {
+  const design=sample(), light=sample();
+  design.children[0].active=light.children[0].active=false;
+  light.components.push({__type:"PostProcessAutoAdjust", Lists:[{_ES3Ref:"3"}]});
+  const layers=sceneOverlays(sceneObjects({Design:{value:design},Light:{value:light}},0));
+  assert.deepEqual(layers.filter(l=>l.light).map(l=>[l.object.section,l.light.on]),[["Design",false],["Light",true]]);
+});
+
 test("battle position follows the transform reference and updates its serialized copies", async () => {
   const tree = sample(),
     slot = tr("6");
@@ -499,6 +507,19 @@ test("nearby artwork and interactions are separate from direct links", async () 
   assert.ok(rows.some((r) => r.layer === art && r.nearby));
   art.x = 20;
   assert.ok(!sceneRelations(event, list).some((r) => r.layer === art));
+});
+
+test("an event links to its referenced prop and back, regardless of distance or embedded name", async () => {
+  const {sceneRelations}=await import("../tools/scene-objects.mjs");
+  const root=node(1);
+  root.children=[
+    node(3,{__type:"MOD_Data_Node",Trans_Nodes:[{_ES3Ref:"5",name:"旧名"},{_ES3Ref:"5"},{_ES3Ref:"3"}]}),
+    node(5,{__type:"UnityEngine.SpriteRenderer"}),
+  ];
+  const [,trigger,prop,,other]=sceneObjects({Design:{value:root},Art:{value:{...node(1),children:[node(5)]}}},0);
+  const rows=[trigger,prop,other].map((object,id)=>({id,object,group:id?"房间物件":"交互点",x:id*20,y:0}));
+  assert.deepEqual(sceneRelations(rows[0],rows).map(r=>[r.layer.id,r.nearby]),[[1,false]]);
+  assert.deepEqual(sceneRelations(rows[1],rows).map(r=>[r.layer.id,r.nearby]),[[0,false]]);
 });
 
 test("area navigation uses the event as its anchor instead of listing unrelated events", async () => {

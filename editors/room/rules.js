@@ -245,6 +245,121 @@ function parseCompatibleEs3(text        , onStringError                         
   return parseEs3(text, onStringError, ranges, properties);
 }
 
+
+
+
+
+
+
+
+// Unity serializes some links by value as well as by reference. Only the
+// children/components tree defines owners, separately for each ES3 load key.
+const sceneHeaders = new Set(["__type", "_ES3Ref", "goID", "transformID"]);
+function sceneReferences(data     ) {
+  const owners = new Map               ();
+  const copies = new Map            ();
+  const embedded = new WeakSet        ();
+  for (const section of [...roomSections, "SceneTemplate"]) {
+    const root = data[section]?.value;
+    if (!root || typeof root !== "object") continue;
+    const key = (o     ) => section + ":" + o._ES3Ref;
+    function define(row     , path      , parent      ) {
+      if (!row?._ES3Ref || ["0", "-1"].includes(row._ES3Ref)) return;
+      owners.set(key(row), {row, path, parent});
+    }
+    function tree(node     , path      , parent      ) {
+      define(node, path, parent);
+      if (Array.isArray(node?.components))
+        node.components.forEach((c     , i        ) => define(c, [...path, "components", i], node));
+      if (Array.isArray(node?.children))
+        node.children.forEach((c     , i        ) => tree(c, [...path, "children", i], node));
+    }
+    tree(root, [section, "value"]);
+    function visit(o     , nested         ) {
+      if (!o || typeof o !== "object") return;
+      const owner = o._ES3Ref && owners.get(key(o));
+      if (owner && owner.row !== o && Object.keys(o).some(k => !sceneHeaders.has(k))) {
+        copies.set(o, owner);
+        nested = true;
+      }
+      if (nested) embedded.add(o);
+      for (const k in o) if (typeof o[k] === "object") visit(o[k], nested);
+    }
+    visit(root, false);
+  }
+  function resolve(path      ) {
+    let row = data, target = path;
+    for (let i = 0; i < path.length && row; i++) {
+      row = row[path[i]];
+      const owner = copies.get(row);
+      if (owner) target = [...owner.path, ...path.slice(i + 1)];
+    }
+    return target;
+  }
+  return { owners, copies, resolve, isCopy: (row        ) => embedded.has(row) };
+}
+
+// Patch the changed payload fields in place. In particular, a NodeList entry
+// can omit __type, a Transform can be a bare reference, and Trans_Nodes can
+// contain a finite serialization of the very object that owns the list.
+function syncSceneCopies(source        , before                                    ,
+                                fields                   , edited        ) {
+  if (source === edited || !before.copies.size) return edited;
+  const spans                    = new WeakMap();
+  const data = parseCompatibleEs3(edited, undefined, undefined, spans);
+  if (!data) return edited;
+  const patches                             = [];
+  function mirror(original     , row     , copy     , section                  ) {
+    const old = fields.get(original), current = spans.get(row), target = spans.get(copy);
+    if (!old || !current || !target) return;
+    const additions = [];
+    for (const [key, [start, end]] of current) {
+      if (sceneHeaders.has(key)) continue;
+      const prior = old.get(key);
+      const token = edited.slice(start, end);
+      const previous = prior && source.slice(prior[0], prior[1]);
+      if (token === previous) continue;
+      // A child's own entry handles edits below an unchanged tree edge.
+      const hierarchy = key === "children" || key === "components";
+      if (section && hierarchy && Array.isArray(row[key]) &&
+          row[key].length === fields.get(original[key])?.size &&
+          row[key].every((child     , i        ) => {
+            const owner = before.owners.get(section + ":" + child?._ES3Ref);
+            return owner?.parent === original && owner.path.at(-1) === i;
+          })) continue;
+      const dest = target.get(key);
+      if (dest) {
+        const stored = edited.slice(dest[0], dest[1]);
+        if (token === stored) continue;
+        // A deep self-link can end in a partially serialized event. Keep
+        // unrelated fields in that form instead of expanding the whole event.
+        if (!hierarchy && stored !== previous && fields.has(original[key]) && spans.has(row[key]) && spans.get(copy[key])?.size &&
+            row[key]?.__type === original[key]?.__type &&
+            (!Array.isArray(row[key]) || (row[key].length === fields.get(original[key])?.size &&
+              row[key].length === copy[key].length))) {
+          mirror(original[key], row[key], copy[key]);
+        } else patches.push([dest[0], dest[1], token]);
+      } else if (!prior) additions.push(quoteEs3String(key) + ": " + token);
+    }
+    if (additions.length) {
+      const at = [...target.values()].at(-1) [1];
+      patches.push([at, at, ", " + additions.join(", ")]);
+    }
+  }
+  for (const [copy, {row, path}] of sceneReferences(data).copies) {
+    const original = before.owners.get(path[0] + ":" + row._ES3Ref);
+    if (original) mirror(original.row, row, copy, path[0]);
+  }
+  if (!patches.length) return edited;
+  let result = "", pos = 0;
+  for (const [start, end, token] of patches.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+    if (start < pos) continue; // Already included in a replaced parent list.
+    result += edited.slice(pos, start) + token;
+    pos = end;
+  }
+  return result + edited.slice(pos);
+}
+
 const battleFieldKeys                    = [
   "CharacterType", "Strength", "Dexterity", "Intelligence", "WillPower", "Constitution", "Luck",
   "HP_Extra", "MP_Extra", "Dodge_Extra", "Speed_Extra", "DB_Extra", "Armor",
@@ -490,6 +605,7 @@ function buffEventTextSlots(
     }
   }
 }
+
 
 
 
@@ -755,7 +871,7 @@ function checkSheetChanges(data, previous, rules) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-function openSheet(source, identify, checkChanges, project) {
+function openSheet(source, identify, checkChanges, project, scene = false) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -787,7 +903,10 @@ function openSheet(source, identify, checkChanges, project) {
       remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
   }
   remember(data, []);
-  const view = project ? { Data: { value: project(data) } } : data;
+  const refs = scene && sceneReferences(data);
+  const mirrored = refs && new Set(Array.from(refs.copies.values(), owner => owner.path[0]));
+  let syncNeeded = false;
+  const view = project ? { Data: { value: project(data, refs) } } : data;
   const baseline = structuredClone(view);
   function encodeKey(field, key) {
     return field === "ResultFuncs" && /^\d+$/.test(key) ? key : quoteEs3String(key);
@@ -828,6 +947,8 @@ function openSheet(source, identify, checkChanges, project) {
         continue;
       const next = encode(x, k);
       if (next === token) continue;
+      // Settings such as music or camera size don't touch any scene load key.
+      if (v === data && mirrored && mirrored.has(k)) syncNeeded = true;
       if (!array && duplicates.has(JSON.stringify([...old.path, k])))
         throw Error("重复字段 " + k + "，请改用源码。");
       edits.push([start, end, next]);
@@ -871,7 +992,9 @@ function openSheet(source, identify, checkChanges, project) {
     data: view,
     encode: () => {
       checkChanges(view, baseline);
-      return encode(data);
+      syncNeeded = false;
+      const text = encode(data);
+      return syncNeeded ? syncSceneCopies(source, refs, properties, text) : text;
     },
   };
 }
@@ -5610,19 +5733,6 @@ const roomTextTypes = new Set([
 ]);
 const npcOverride = "Localization_OverrideName";
 
-// Visual rooms serialize a bound event twice. Use the edited component's
-// data so ES3 tokens on untouched steps survive in both copies.
-function syncVisualRoomEvents(root     , node     ) {
-  if (!node?._ES3Ref || !node.EventData) return;
-  const components = object(object(root.Design)?.value)?.components;
-  if (!Array.isArray(components)) return;
-  for (const bind of components) {
-    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
-    for (const copy of bind.NodeList)
-      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
-  }
-}
-
 function collectRoomText(
   data     ,
   module        ,
@@ -5939,7 +6049,7 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
-function roomView(root, v) {
+function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
@@ -5947,6 +6057,7 @@ function roomView(root, v) {
   const transferNodes = [];
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
+      if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
@@ -6050,7 +6161,7 @@ function roomView(root, v) {
 }
 function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
-  function project(root, sourceMode) {
+  function project(root, sourceMode, refs) {
     if (id === "room" && root.SceneTemplate?.value && !root.Room)
       return {
         __type: "SceneTemplate",
@@ -6090,7 +6201,7 @@ function projectDefinition(id, rules = profileBook(id)) {
     )
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
-    if (id === "room") return roomView(root, v);
+    if (id === "room") return roomView(root, v, refs);
     if (id === "module") {
       const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
       return Object.defineProperty(view, "Records", {
@@ -6125,10 +6236,11 @@ function projectDefinition(id, rules = profileBook(id)) {
         source,
         () => {},
         check,
-        (root) => {
+        (root, refs) => {
           if (id === "room") scene = root;
-          return project(root, sourceMode);
+          return project(root, sourceMode, refs);
         },
+        id === "room",
       );
       if (scene) model.scene = scene;
       return model;
@@ -6806,7 +6918,6 @@ function sceneObjects(data, branch) {
         section,
         trail,
         position,
-        links: [],
         slots: [],
         path:
           section === "PathFind" ||
@@ -6814,6 +6925,7 @@ function sceneObjects(data, branch) {
           parent?.path,
       };
       objects.push(object);
+      if (node._ES3Ref) refs.set(section + ":" + node._ES3Ref, object);
       if (transform?._ES3Ref)
         refs.set(section + ":" + transform._ES3Ref, object);
       for (const c of parts) {
@@ -6846,21 +6958,22 @@ function sceneObjects(data, branch) {
   }
   for (const slot of slots) {
     const target = refs.get(slot.section + ":" + slot.point._ES3Ref);
-    if (target) {
-      target.slots.push(slot);
-      target.links.push(slot.point);
-    }
+    if (target) target.slots.push(slot);
   }
-  // The game switches whole GameObjects, including child lights and mask sprites.
-  const groups = objects.flatMap(o => o.parts.flatMap(c =>
-    c.__type?.split(",")[0] === "PostProcessAutoAdjust"
-      ? (c.Lists ?? []) : []));
-  const toggles = new Set(groups.map(ref => ref?._ES3Ref).filter(Boolean));
+  // Only link to the live tree in the same ES3 section and visible branch.
+  for (const o of objects) for (const c of o.parts) {
+    for (const ref of c.Trans_Nodes ?? []) {
+      const target = refs.get(o.section + ":" + ref?._ES3Ref);
+      if (target && target !== o) (target.referencedBy ??= new Set()).add(o);
+    }
+    if (c.__type?.split(",")[0] === "PostProcessAutoAdjust")
+      for (const ref of c.Lists ?? []) {
+        const target = refs.get(o.section + ":" + ref?._ES3Ref);
+        if (target) target.autoSwitch = true;
+      }
+  }
   for (const o of objects) {
-    const toggle = toggles.has(o.node._ES3Ref);
-    if (toggle) o.autoSwitch = true;
-    if (o.parts.some(c => c.__type?.split(",")[0] === "UnityEngine.Rendering.Universal.Light2D"))
-      o.lightGroups = groups;
+    const toggle = !!o.autoSwitch;
     const active = !o.parent || o.node.active !== false;
     o.switchOn = toggle || active;
     o.on = o.parent?.on !== false && o.switchOn;
@@ -6917,14 +7030,6 @@ function placement(layer            , sprite                    ) {
 }
 function setLightActive(object, active) {
   object.node.active = active;
-  const ref = object.node._ES3Ref;
-  if (!ref) return;
-  // Lists may embed a full copy of the group or just its reference.
-  function sync(node) {
-    if (node?._ES3Ref === ref && "active" in node) node.active = active;
-    for (const child of node?.children ?? []) sync(child);
-  }
-  for (const group of object.lightGroups) sync(group);
 }
 function scenePictureTarget(object, layer, objects) {
   if (
@@ -7185,14 +7290,20 @@ function sceneRelations(selected, layers) {
     : selected;
   const [x, y, X, Y] = rect(anchor);
   for (const l of layers) {
-    if (seen.has(l.id) || l.side || l.group === "灯光") continue;
+    if (seen.has(l.id) || l.side) continue;
     const other = l.owner ?? l.object;
+    const reference = other?.referencedBy?.has(owner) ? "关联物件" :
+      owner?.referencedBy?.has(other) ? "引用这里的节点" : undefined;
+    if (reference) {
+      if (l.internal || l.actor || l.points || l.station || seen.has(other)) continue;
+      seen.add(other);
+    } else if (l.treeOnly || selected.treeOnly || l.group === "灯光" || selected.group === "灯光") continue;
     const linked = !!(
       owner &&
       other &&
       (bound(owner, other) || bound(other, owner))
     );
-    const direct = linked || (owner && owner === other);
+    const direct = reference || linked || (owner && owner === other);
     if (
       !direct &&
       (l.station ||
@@ -7214,7 +7325,7 @@ function sceneRelations(selected, layers) {
     )
       continue;
     seen.add(l.id);
-    rows.push({ layer: l, nearby: !direct, bound: linked, distance });
+    rows.push({ layer: l, nearby: !direct, bound: linked, reference, distance });
   }
   const counts = new Map();
   return rows
@@ -7241,8 +7352,7 @@ function moveSceneObject(object, x, y) {
     object.ancestors.slice(0, -1),
   );
   if (!local) throw Error("上级物件的比例为零或位置不完整，无法移动。");
-  for (const target of [object.transform, ...object.links])
-    if (target.localPosition) Object.assign(target.localPosition, local);
+  Object.assign(object.transform.localPosition, local);
 }
 function sceneGroupRoot(object) {
   if (!object) return;
@@ -7257,7 +7367,7 @@ function reparentSceneObject(item, parent) {
   const root = sceneGroupRoot(item), tr = item.transform;
   const at = item.parent?.node.children?.indexOf(item.node) ?? -1;
   if (!root || root !== sceneGroupRoot(parent) || item === root || at < 0 ||
-      !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.links.length)
+      !parent.transform?._ES3Ref || parent.ancestors.includes(tr) || item.slots.length)
     throw Error("只能在同一布景或分支内移动物件，不能放到自己的子物件里。");
   if (item.parent === parent) return;
 
@@ -7281,6 +7391,7 @@ function reparentSceneObject(item, parent) {
   Object.assign(tr.localPosition,pos);
   Object.assign(tr.localScale,scale);
 }
+const roomSections = ["Design","Art","BattleRoot","Light","BattleLight","PathFind"];
 function newGameType(name        , ...tags           )         {
   for (const tag of tags) {
     if (typeof tag !== "string") continue;

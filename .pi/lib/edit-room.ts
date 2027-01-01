@@ -10,6 +10,7 @@ import { dependencies, applyWrites, type Write } from "./copy-room";
 import { gameNotReady, recordedGame } from "./native-runtime";
 import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
+import { sceneReferences } from "./es3-objects";
 import { newGameType } from "./editor-types";
 import { parseCompatibleEs3 } from "./es3";
 import { invalidFile, previewAfterSave, roomProjectTree, roomTarget, type RoomTarget } from "./project-room-preview";
@@ -230,6 +231,10 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       for (const child of n.children ?? []) prepare(child);
     }
     prepare(source);
+    const rootTransform = transformOf(source)!;
+    const parentTransform = transformOf(parent)?._ES3Ref;
+    if (typeof parentTransform !== "string" || !decimal.test(parentTransform))
+      throw new Error("INVALID_NODE: The parent needs a valid Transform reference.");
     function remap(value: any): any {
       if (!value || typeof value !== "object") return value;
       if (Array.isArray(value)) {
@@ -240,6 +245,15 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
       for (const [key, child] of Object.entries(value)) {
         const next = idFields.has(key) && typeof child === "string" && map.has(child) ? map.get(child) : remap(child);
         if (next !== child) Object.defineProperty(changed, key, { value: next, enumerable: true });
+      }
+      // A new ID has no previous owner to diff. Update the existing fields
+      // of embedded self-links as part of the same remap as their IDs.
+      if (map.has(value._ES3Ref) && !assigned.has(value)) {
+        if (value._ES3Ref === source._ES3Ref && renameTo && "name" in value) changed.name = renameTo;
+        if (value._ES3Ref === rootTransform._ES3Ref) {
+          if (position && "localPosition" in value) changed.localPosition = position;
+          if ("parent" in value) changed.parent = { _ES3Ref: parentTransform };
+        }
       }
       return Object.keys(changed).length ? doc.revise(value, changed) : value;
     }
@@ -264,15 +278,13 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         children: (n.children ?? []).map((child: Data) => build(child, transformID, false)),
       });
     }
-    const parentTransform = transformOf(parent)?._ES3Ref;
-    if (typeof parentTransform !== "string" || !decimal.test(parentTransform))
-      throw new Error("INVALID_NODE: The parent needs a valid Transform reference.");
     return build(source, parentTransform, true);
   }
 
   for (const operation of operations) {
     if (operation.op === "set") {
-      const path = checkedPath(operation.path);
+      // Resolve against the current tree: a preceding removal may have shifted the owner.
+      const path = sceneReferences(room).resolve(checkedPath(operation.path));
       if (
         !["Room", ...roots].includes(String(path[0])) ||
         path[1] !== "value" ||
@@ -500,7 +512,7 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
     const { data } = es3Document(await readFile(location.file, "utf8"), true);
     let value: unknown = data;
     if (path)
-      for (const key of checkedPath(path)) {
+      for (const key of sceneReferences(data).resolve(checkedPath(path))) {
         if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
           throw new Error("INVALID_PATH: The room path does not exist.");
         value = (value as Data)[key];

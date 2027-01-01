@@ -288,6 +288,7 @@ function battleFieldLiteral(key        , value        ) {
 
 
 
+
 // Both the browser and the save command use this list. Keep bindings supplied
 // explicitly in source mode, and do not re-key rows moved within a list.
 function sheetTextChanges(kind, before, after, rules) {
@@ -547,7 +548,7 @@ function checkSheetChanges(data, previous, rules) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-function openSheet(source, identify, checkChanges, project) {
+function openSheet(source, identify, checkChanges, project, scene = false) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -579,7 +580,10 @@ function openSheet(source, identify, checkChanges, project) {
       remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
   }
   remember(data, []);
-  const view = project ? { Data: { value: project(data) } } : data;
+  const refs = scene && sceneReferences(data);
+  const mirrored = refs && new Set(Array.from(refs.copies.values(), owner => owner.path[0]));
+  let syncNeeded = false;
+  const view = project ? { Data: { value: project(data, refs) } } : data;
   const baseline = structuredClone(view);
   function encodeKey(field, key) {
     return field === "ResultFuncs" && /^\d+$/.test(key) ? key : quoteEs3String(key);
@@ -620,6 +624,8 @@ function openSheet(source, identify, checkChanges, project) {
         continue;
       const next = encode(x, k);
       if (next === token) continue;
+      // Settings such as music or camera size don't touch any scene load key.
+      if (v === data && mirrored && mirrored.has(k)) syncNeeded = true;
       if (!array && duplicates.has(JSON.stringify([...old.path, k])))
         throw Error("重复字段 " + k + "，请改用源码。");
       edits.push([start, end, next]);
@@ -663,7 +669,9 @@ function openSheet(source, identify, checkChanges, project) {
     data: view,
     encode: () => {
       checkChanges(view, baseline);
-      return encode(data);
+      syncNeeded = false;
+      const text = encode(data);
+      return syncNeeded ? syncSceneCopies(source, refs, properties, text) : text;
     },
   };
 }
@@ -5402,19 +5410,6 @@ const roomTextTypes = new Set([
 ]);
 const npcOverride = "Localization_OverrideName";
 
-// Visual rooms serialize a bound event twice. Use the edited component's
-// data so ES3 tokens on untouched steps survive in both copies.
-function syncVisualRoomEvents(root     , node     ) {
-  if (!node?._ES3Ref || !node.EventData) return;
-  const components = object(object(root.Design)?.value)?.components;
-  if (!Array.isArray(components)) return;
-  for (const bind of components) {
-    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
-    for (const copy of bind.NodeList)
-      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
-  }
-}
-
 function collectRoomText(
   data     ,
   module        ,
@@ -5731,7 +5726,7 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
-function roomView(root, v) {
+function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
@@ -5739,6 +5734,7 @@ function roomView(root, v) {
   const transferNodes = [];
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
+      if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
@@ -5842,7 +5838,7 @@ function roomView(root, v) {
 }
 function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
-  function project(root, sourceMode) {
+  function project(root, sourceMode, refs) {
     if (id === "room" && root.SceneTemplate?.value && !root.Room)
       return {
         __type: "SceneTemplate",
@@ -5882,7 +5878,7 @@ function projectDefinition(id, rules = profileBook(id)) {
     )
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
-    if (id === "room") return roomView(root, v);
+    if (id === "room") return roomView(root, v, refs);
     if (id === "module") {
       const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
       return Object.defineProperty(view, "Records", {
@@ -5917,10 +5913,11 @@ function projectDefinition(id, rules = profileBook(id)) {
         source,
         () => {},
         check,
-        (root) => {
+        (root, refs) => {
           if (id === "room") scene = root;
-          return project(root, sourceMode);
+          return project(root, sourceMode, refs);
         },
+        id === "room",
       );
       if (scene) model.scene = scene;
       return model;

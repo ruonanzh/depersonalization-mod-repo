@@ -1266,16 +1266,16 @@ function sceneInspector(
   nav.className = "scene-links";
   const current = element("strong", category(l), nav);
   current.dataset.group = l.group;
-  function relationButton({ layer, nearby, bound }, parent) {
+  function relationButton({ layer, nearby, bound, reference }, parent) {
     const b = element(
       "button",
-      (layer.group === "交互点" && (bound || nearby)
+      (reference || (layer.group === "交互点" && (bound || nearby)
         ? bound
           ? "已绑定的互动"
           : object && layer.object?.parent === object ? "子物件中的互动" : "附近的互动"
         : bound && layer.group === "人物"
           ? "已绑定的人物"
-          : (nearby ? "附近的" : "") + category(layer)) +
+          : (nearby ? "附近的" : "") + category(layer))) +
         " · " +
         labelOf(layer) +
         "\u00a0↗",

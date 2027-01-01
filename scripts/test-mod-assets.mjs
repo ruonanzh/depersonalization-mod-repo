@@ -378,6 +378,19 @@ test("filtered lists skip unrelated folders and read one PNG for all aliases wit
   assert.deepEqual(byKey.assets, [assets[0]]);
 });
 
+test("scene assets list the owning field once per object, not the light group's embedded copy", async t => {
+  const { parent, run, register } = await projectFixture(t);
+  await run({ ...register, type: 1021 });
+  const lamp = id => ({ _ES3Ref: id, transformID: id + "0", components: [
+    { __type: "CustomLight2D,Assembly-CSharp", _ES3Ref: id + "1", goID: id,
+      Config: { LightSprite: { ReferenceType: 1021, Key: register.key } } },
+  ] });
+  const root = { components: [{ __type: "PostProcessAutoAdjust,Assembly-CSharp", Lists: [lamp("7")] }], children: [lamp("7"), lamp("8")] };
+  await write(parent, base + "/Config/Game/SceneTemplate/Lamps.txt", JSON.stringify({ SceneTemplate: { value: root } }));
+  const { assets } = await run({ action: "list", key: register.key });
+  assert.deepEqual(assets[0].uses.map(u => u.field), [0, 1].map(i => `SceneTemplate.value.children[${i}].components[0].Config.LightSprite`));
+});
+
 test("direct registration and replacement need no preview and keep the target path and registry", async t => {
   const { cwd, parent, registry, target, run, register } = await projectFixture(t);
   const result = await run(register);

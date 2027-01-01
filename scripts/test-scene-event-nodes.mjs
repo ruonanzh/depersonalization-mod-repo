@@ -57,6 +57,23 @@ test("classify an actual movement destination by its use, even from another bran
   assert.equal(ui.sceneEventUses(root).size, 0);
 });
 
+test("linked groups without a sprite can be selected once from the tree without a canvas marker", () => {
+  const ref = id => ({_ES3Ref:id});
+  const owner = {...node("互动", [{...event("开灯"), Trans_Nodes:[ref("1"),ref("2"),ref("3"),ref("2"),null]}]), _ES3Ref:"1"};
+  const group = {...node("灯组"), _ES3Ref:"2"};
+  const icon = {...node("图片"), _ES3Ref:"3"};
+  for (const child of [owner,group,icon]) Object.assign(child.components[0],{
+    localRotation:{x:0,y:0,z:0,w:1},localScale:{x:1,y:1,z:1}
+  });
+  const objects = sceneObjects({Design:{value:node("root",[],[owner,group,icon])}},0);
+  const layers = [{id:0, object:objects[3], group:"房间物件"}];
+  ui.addLinkedGroups(objects,layers);
+  assert.equal(layers.length,2);
+  assert.equal(layers[1].object,objects[2]);
+  assert.equal(layers[1].treeOnly,true);
+  assert.equal(layers[1].name,"灯组");
+});
+
 test("only interactive nodes have player spots, leave events keep their own box", () => {
   const c = event("箱子");
   c.InteractivePosDatas = [{ Pos: { x: 1, y: 0, z: 0 } }];

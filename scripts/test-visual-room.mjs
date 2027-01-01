@@ -6,12 +6,13 @@ import { runInNewContext } from "node:vm";
 import { sceneObjects } from "../tools/scene-objects.mjs";
 import { positionInRoot } from "../tools/room-layout.ts";
 import { editorScene } from "../tools/editor-scene.ts";
+import { gameTypeName } from "../.pi/lib/editor-types.ts";
 
 const read = file => readFileSync(new URL("../editors/shared/" + file, import.meta.url), "utf8");
 function controls() {
-  return runInNewContext(["room-story.js", "event-model.js", "visual-room.js"].map(read).join("\n") +
-    "\n({roomStoryNodes,visualRoomButtons,visualRoomPreview,visualSceneDraft})", {
-    sceneObjects, positionInRoot, structuredClone, eventCatalog: JSON.parse(read("event-catalog.json")),
+  return runInNewContext(["room-story.js", "event-model.js", "visual-room.js", "special-room.js"].map(read).join("\n") +
+    "\n({roomStoryNodes,visualRoomButtons,visualRoomPreview,visualSceneDraft,specialRoomData})", {
+    sceneObjects, positionInRoot, structuredClone, gameTypeName, eventCatalog: JSON.parse(read("event-catalog.json")),
     eventReferences: () => ({ Item: {} }),
   });
 }
@@ -61,6 +62,21 @@ test("Visual buttons follow ES3 object references and parent transforms, even wi
   assert.equal(preview.choices[0].raw,b.c.EventData.Triggers[2].ConfigFuncs[0].OptLines[0].NOptions[0]);
   assert.deepEqual(preview.variants.map(c=>c.i).join(","),"1,2");
   assert.equal(JSON.stringify(scene),before);
+});
+
+test("two hit areas keep one event editor and resolve the frame in Design only",()=>{
+  const {roomStoryNodes,visualRoomButtons,specialRoomData}=controls();
+  const scene=makeRoom(),root=scene.Design.value,binding=root.components[1];
+  binding.NodeList[0]={_ES3Ref:binding.NodeList[1]._ES3Ref};
+  binding.SceneList[0]={_ES3Ref:"3"};
+  scene.Art={value:{_ES3Ref:"3",name:"另一个根的边框",components:[transform(0,0)]}};
+  const nodes=roomStoryNodes(root), buttons=visualRoomButtons(scene,nodes);
+  assert.equal(buttons.length,2);
+  assert.equal(buttons[0].binding,"旋钮边框");
+  const data=specialRoomData(scene,nodes,buttons);
+  assert.equal(data.hot.length,1);
+  assert.equal(data.hot[0].c,root.children[1].components[1]);
+  assert.equal(data.events.length,0);
 });
 
 test("Only the preview activates the picture switched by a button",()=>{

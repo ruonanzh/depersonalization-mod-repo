@@ -245,6 +245,121 @@ function parseCompatibleEs3(text        , onStringError                         
   return parseEs3(text, onStringError, ranges, properties);
 }
 
+
+
+
+
+
+
+
+// Unity serializes some links by value as well as by reference. Only the
+// children/components tree defines owners, separately for each ES3 load key.
+const sceneHeaders = new Set(["__type", "_ES3Ref", "goID", "transformID"]);
+function sceneReferences(data     ) {
+  const owners = new Map               ();
+  const copies = new Map            ();
+  const embedded = new WeakSet        ();
+  for (const section of [...roomSections, "SceneTemplate"]) {
+    const root = data[section]?.value;
+    if (!root || typeof root !== "object") continue;
+    const key = (o     ) => section + ":" + o._ES3Ref;
+    function define(row     , path      , parent      ) {
+      if (!row?._ES3Ref || ["0", "-1"].includes(row._ES3Ref)) return;
+      owners.set(key(row), {row, path, parent});
+    }
+    function tree(node     , path      , parent      ) {
+      define(node, path, parent);
+      if (Array.isArray(node?.components))
+        node.components.forEach((c     , i        ) => define(c, [...path, "components", i], node));
+      if (Array.isArray(node?.children))
+        node.children.forEach((c     , i        ) => tree(c, [...path, "children", i], node));
+    }
+    tree(root, [section, "value"]);
+    function visit(o     , nested         ) {
+      if (!o || typeof o !== "object") return;
+      const owner = o._ES3Ref && owners.get(key(o));
+      if (owner && owner.row !== o && Object.keys(o).some(k => !sceneHeaders.has(k))) {
+        copies.set(o, owner);
+        nested = true;
+      }
+      if (nested) embedded.add(o);
+      for (const k in o) if (typeof o[k] === "object") visit(o[k], nested);
+    }
+    visit(root, false);
+  }
+  function resolve(path      ) {
+    let row = data, target = path;
+    for (let i = 0; i < path.length && row; i++) {
+      row = row[path[i]];
+      const owner = copies.get(row);
+      if (owner) target = [...owner.path, ...path.slice(i + 1)];
+    }
+    return target;
+  }
+  return { owners, copies, resolve, isCopy: (row        ) => embedded.has(row) };
+}
+
+// Patch the changed payload fields in place. In particular, a NodeList entry
+// can omit __type, a Transform can be a bare reference, and Trans_Nodes can
+// contain a finite serialization of the very object that owns the list.
+function syncSceneCopies(source        , before                                    ,
+                                fields                   , edited        ) {
+  if (source === edited || !before.copies.size) return edited;
+  const spans                    = new WeakMap();
+  const data = parseCompatibleEs3(edited, undefined, undefined, spans);
+  if (!data) return edited;
+  const patches                             = [];
+  function mirror(original     , row     , copy     , section                  ) {
+    const old = fields.get(original), current = spans.get(row), target = spans.get(copy);
+    if (!old || !current || !target) return;
+    const additions = [];
+    for (const [key, [start, end]] of current) {
+      if (sceneHeaders.has(key)) continue;
+      const prior = old.get(key);
+      const token = edited.slice(start, end);
+      const previous = prior && source.slice(prior[0], prior[1]);
+      if (token === previous) continue;
+      // A child's own entry handles edits below an unchanged tree edge.
+      const hierarchy = key === "children" || key === "components";
+      if (section && hierarchy && Array.isArray(row[key]) &&
+          row[key].length === fields.get(original[key])?.size &&
+          row[key].every((child     , i        ) => {
+            const owner = before.owners.get(section + ":" + child?._ES3Ref);
+            return owner?.parent === original && owner.path.at(-1) === i;
+          })) continue;
+      const dest = target.get(key);
+      if (dest) {
+        const stored = edited.slice(dest[0], dest[1]);
+        if (token === stored) continue;
+        // A deep self-link can end in a partially serialized event. Keep
+        // unrelated fields in that form instead of expanding the whole event.
+        if (!hierarchy && stored !== previous && fields.has(original[key]) && spans.has(row[key]) && spans.get(copy[key])?.size &&
+            row[key]?.__type === original[key]?.__type &&
+            (!Array.isArray(row[key]) || (row[key].length === fields.get(original[key])?.size &&
+              row[key].length === copy[key].length))) {
+          mirror(original[key], row[key], copy[key]);
+        } else patches.push([dest[0], dest[1], token]);
+      } else if (!prior) additions.push(quoteEs3String(key) + ": " + token);
+    }
+    if (additions.length) {
+      const at = [...target.values()].at(-1) [1];
+      patches.push([at, at, ", " + additions.join(", ")]);
+    }
+  }
+  for (const [copy, {row, path}] of sceneReferences(data).copies) {
+    const original = before.owners.get(path[0] + ":" + row._ES3Ref);
+    if (original) mirror(original.row, row, copy, path[0]);
+  }
+  if (!patches.length) return edited;
+  let result = "", pos = 0;
+  for (const [start, end, token] of patches.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+    if (start < pos) continue; // Already included in a replaced parent list.
+    result += edited.slice(pos, start) + token;
+    pos = end;
+  }
+  return result + edited.slice(pos);
+}
+
 const battleFieldKeys                    = [
   "CharacterType", "Strength", "Dexterity", "Intelligence", "WillPower", "Constitution", "Luck",
   "HP_Extra", "MP_Extra", "Dodge_Extra", "Speed_Extra", "DB_Extra", "Armor",
@@ -493,16 +608,18 @@ function buffEventTextSlots(
 
 
 
+
 // Task definitions and successor links aren't event uses. Keep the owning
 // option's path so a multi-task operation can be opened as a single step.
 function taskUses(data                     ) {
+  const { isCopy } = sceneReferences(data);
   const uses                                                                                                   = [];
   const routes                         = {
     SuccessOpts: "成功", FailOpts: "失败", GreatSuccessOpts: "大成功", GreatFailOpts: "大失败",
     ConfigSuccessOpts: "条件满足", ConfigFailOpts: "条件不满足",
   };
   function walk(o     , path        , label         ) {
-    if (!o || typeof o !== "object") return;
+    if (!o || typeof o !== "object" || isCopy(o)) return;
     let title = o.Localization_ButtonName?.InputText || o.NodeName?.InputText || o.name || label;
     const choice = o.Localization_Description?.InputText;
     if (choice) title = [title, choice].filter(Boolean).join(" › ");
@@ -533,6 +650,7 @@ function taskUses(data                     ) {
   walk(data, "");
   return uses;
 }
+
 
 
 
@@ -798,7 +916,7 @@ function checkSheetChanges(data, previous, rules) {
 
 // Patch values in their original spans. A moved object carries its own source
 // and scalar tokens, including unsafe integers and ES3-only literals.
-function openSheet(source, identify, checkChanges, project) {
+function openSheet(source, identify, checkChanges, project, scene = false) {
   const dialect = es3ReadMode(source);
   if (dialect === undefined)
     throw Error("无法解析 ES3，请在源码中检查引号和括号。");
@@ -830,7 +948,10 @@ function openSheet(source, identify, checkChanges, project) {
       remember(child, [...path, Array.isArray(v) ? Number(k) : k]);
   }
   remember(data, []);
-  const view = project ? { Data: { value: project(data) } } : data;
+  const refs = scene && sceneReferences(data);
+  const mirrored = refs && new Set(Array.from(refs.copies.values(), owner => owner.path[0]));
+  let syncNeeded = false;
+  const view = project ? { Data: { value: project(data, refs) } } : data;
   const baseline = structuredClone(view);
   function encodeKey(field, key) {
     return field === "ResultFuncs" && /^\d+$/.test(key) ? key : quoteEs3String(key);
@@ -871,6 +992,8 @@ function openSheet(source, identify, checkChanges, project) {
         continue;
       const next = encode(x, k);
       if (next === token) continue;
+      // Settings such as music or camera size don't touch any scene load key.
+      if (v === data && mirrored && mirrored.has(k)) syncNeeded = true;
       if (!array && duplicates.has(JSON.stringify([...old.path, k])))
         throw Error("重复字段 " + k + "，请改用源码。");
       edits.push([start, end, next]);
@@ -914,7 +1037,9 @@ function openSheet(source, identify, checkChanges, project) {
     data: view,
     encode: () => {
       checkChanges(view, baseline);
-      return encode(data);
+      syncNeeded = false;
+      const text = encode(data);
+      return syncNeeded ? syncSceneCopies(source, refs, properties, text) : text;
     },
   };
 }
@@ -5653,19 +5778,6 @@ const roomTextTypes = new Set([
 ]);
 const npcOverride = "Localization_OverrideName";
 
-// Visual rooms serialize a bound event twice. Use the edited component's
-// data so ES3 tokens on untouched steps survive in both copies.
-function syncVisualRoomEvents(root     , node     ) {
-  if (!node?._ES3Ref || !node.EventData) return;
-  const components = object(object(root.Design)?.value)?.components;
-  if (!Array.isArray(components)) return;
-  for (const bind of components) {
-    if (!isGameType(bind?.__type, "SceneObjectBindComponent") || !Array.isArray(bind.NodeList)) continue;
-    for (const copy of bind.NodeList)
-      if (copy?._ES3Ref === node._ES3Ref && copy.EventData) copy.EventData = node.EventData;
-  }
-}
-
 function collectRoomText(
   data     ,
   module        ,
@@ -5982,7 +6094,7 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
-function roomView(root, v) {
+function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
@@ -5990,6 +6102,7 @@ function roomView(root, v) {
   const transferNodes = [];
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
+      if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
@@ -6093,7 +6206,7 @@ function roomView(root, v) {
 }
 function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
-  function project(root, sourceMode) {
+  function project(root, sourceMode, refs) {
     if (id === "room" && root.SceneTemplate?.value && !root.Room)
       return {
         __type: "SceneTemplate",
@@ -6133,7 +6246,7 @@ function projectDefinition(id, rules = profileBook(id)) {
     )
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
-    if (id === "room") return roomView(root, v);
+    if (id === "room") return roomView(root, v, refs);
     if (id === "module") {
       const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
       return Object.defineProperty(view, "Records", {
@@ -6168,10 +6281,11 @@ function projectDefinition(id, rules = profileBook(id)) {
         source,
         () => {},
         check,
-        (root) => {
+        (root, refs) => {
           if (id === "room") scene = root;
-          return project(root, sourceMode);
+          return project(root, sourceMode, refs);
         },
+        id === "room",
       );
       if (scene) model.scene = scene;
       return model;
@@ -6653,6 +6767,7 @@ async function scanMod(
   return idx;
 }
 
+const roomSections = ["Design","Art","BattleRoot","Light","BattleLight","PathFind"];
 function newGameType(name        , ...tags           )         {
   for (const tag of tags) {
     if (typeof tag !== "string") continue;

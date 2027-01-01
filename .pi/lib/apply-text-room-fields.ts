@@ -4,6 +4,7 @@ import { collectRoomText, npcOverride } from "./room-text-fields";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
+import { sceneReferences } from "./es3-objects.ts";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
@@ -18,7 +19,10 @@ export function isTextRoomField(field: unknown): boolean {
 }
 
 export function textRoomFields(data: Row, module: string, room: string, parser?: TextParserConfigData) {
-  return collectRoomText(data, module, room, visitRecords, parser ? row => generatedDialogues(row, parser) : undefined);
+  const refs = sceneReferences(data);
+  return collectRoomText(data, module, room, (root, path, visit) =>
+    visitRecords(root, path, (row, location) => { if (!refs.isCopy(row)) visit(row, location); }),
+    parser ? row => generatedDialogues(row, parser) : undefined);
 }
 
 export async function planTextRoomFields(parent: string, paths: Set<string>, changes: ProfileFieldChange[], parser?: TextParserConfigData) {
@@ -95,8 +99,8 @@ export async function planTextRoomFields(parent: string, paths: Set<string>, cha
       patches.push({ span: [span[0], span[1]], patch: document.encode(changed) });
     }
     if (!patches.length) continue;
-    const next = patches.sort((a, b) => b.span[0] - a.span[0]).reduce((text, { span, patch }) =>
-      text.slice(0, span[0]) + patch + text.slice(span[1]), source);
+    const next = document.syncCopies(patches.sort((a, b) => b.span[0] - a.span[0]).reduce((text, { span, patch }) =>
+      text.slice(0, span[0]) + patch + text.slice(span[1]), source));
     const decoded = textRoomFields(es3Document(next).data, room.module, room.room, parser);
     if (room.changes.some(change => decoded.get(change.field)?.text !== change.newValue))
       throw new Error("TEXT_ROOM_FIELDS_INVALID: Saved room text could not be read back.");

@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyWrites, defaultCover, dependencies, type Write } from "./copy-room";
 import { es3Document } from "./es3-document";
+import { sceneReferences } from "./es3-objects.ts";
 import { parseCompatibleEs3 } from "./es3";
 import { legacyResourceLists } from "./editor-assets";
 import { registryFile, readRegistry, optionalBytes, addRegistration, modAssetDir, assetFiles, checkImagePaths, registerSceneLibrary, pictureWrites, writePictures } from "./asset-registration.ts";
@@ -87,13 +88,15 @@ async function readUsages(root: string, paths: Set<string>, assets: Asset[]) {
   for (const file of paths) {
     if (!file.startsWith(configDir + "/Game") || !/[._]txt$/i.test(file)) continue;
     const data = parseCompatibleEs3(await readFile(join(root, file), "utf8"));
+    if (!data) continue;
+    const { isCopy } = sceneReferences(data);
     function visit(value: unknown, field: string) {
       if (Array.isArray(value)) {
         value.forEach((child, index) => visit(child, `${field}[${index}]`));
         return;
       }
       const row = object(value);
-      if (!row) return;
+      if (!row || isCopy(row)) return;
       if (typeof row.ReferenceType === "number" && typeof row.Key === "string")
         usages.get(assetId(row.ReferenceType, row.Key))?.push({ file, field });
       for (const [key, child] of Object.entries(row)) visit(child, field ? `${field}.${key}` : key);

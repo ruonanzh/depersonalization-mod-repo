@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
+import { sceneReferences } from "./es3-objects.ts";
 import { eventTextWorkbook, localizedPageWorkbooks } from "./localized-page-workbooks";
 import { buffEventTextSlots } from "./buff-event-text";
 import { hiddenStoryFields, storyEventRoots, storyTextReader } from "./story-event-text";
@@ -109,7 +110,9 @@ export function eventTextFields(data: Row, file: string, parser?: TextParserConf
       if (includeRegular || line.blackScreen) add(`${path}.List[${line.index}].Text`, line.slot, { ...line, option: row });
     }
   }
+  const refs = sceneReferences(data);
   visitRecords(data, "", (row, path) => {
+    if (refs.isCopy(row)) return;
     if (!roots.some(root => within(path, root)) || hidden.some(parent => within(path, parent))) return;
     const className = type(row);
     for (const key of hiddenStoryFields(row, path) ?? []) hidden.push(`${path}.${key}`);
@@ -189,7 +192,7 @@ export async function planEventTextFields(parent: string, paths: Set<string>, ch
       patches.push({ start: span[0], end: span[1], value: document.encode(next) });
     }
     if (!patches.length) continue;
-    const saved = patches.sort((a, b) => b.start - a.start).reduce((raw, { start, end, value }) => raw.slice(0, start) + value + raw.slice(end), source);
+    const saved = document.syncCopies(patches.sort((a, b) => b.start - a.start).reduce((raw, { start, end, value }) => raw.slice(0, start) + value + raw.slice(end), source));
     const readBack = eventTextFields(es3Document(saved).data, file, parser);
     if (pending.some(change => readBack.get(change.field)?.text !== change.newValue))
       throw new Error("TEXT_ROOM_FIELDS_INVALID: Saved room text could not be read back.");

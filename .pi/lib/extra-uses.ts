@@ -1,10 +1,12 @@
 import { indexProject } from "./mod-files.ts";
+import { sceneReferences } from "./es3-objects.ts";
 import { hiddenStoryFields } from "./story-event-text.ts";
 
 function animationUses(data: Record<string, any>) {
+  const { isCopy } = sceneReferences(data);
   const uses: { name: string; title?: string; clip?: string; duration?: number; loop?: boolean }[] = [];
   function walk(o: any, path: string, title?: string) {
-    if (!o || typeof o !== "object") return;
+    if (!o || typeof o !== "object" || isCopy(o)) return;
     if (Array.isArray(o)) {
       o.forEach((part, i) => walk(part, path + "[" + i + "]", title));
       return;

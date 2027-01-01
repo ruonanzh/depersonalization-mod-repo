@@ -1,15 +1,17 @@
 import { hiddenStoryFields } from "./story-event-text.ts";
+import { sceneReferences } from "./es3-objects.ts";
 
 // Task definitions and successor links aren't event uses. Keep the owning
 // option's path so a multi-task operation can be opened as a single step.
 export function taskUses(data: Record<string, any>) {
+  const { isCopy } = sceneReferences(data);
   const uses: { chain: string; node?: string; next?: string; action?: number; path: string; title?: string }[] = [];
   const routes: Record<string, string> = {
     SuccessOpts: "成功", FailOpts: "失败", GreatSuccessOpts: "大成功", GreatFailOpts: "大失败",
     ConfigSuccessOpts: "条件满足", ConfigFailOpts: "条件不满足",
   };
   function walk(o: any, path: string, label?: string) {
-    if (!o || typeof o !== "object") return;
+    if (!o || typeof o !== "object" || isCopy(o)) return;
     let title = o.Localization_ButtonName?.InputText || o.NodeName?.InputText || o.name || label;
     const choice = o.Localization_Description?.InputText;
     if (choice) title = [title, choice].filter(Boolean).join(" › ");

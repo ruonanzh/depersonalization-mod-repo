@@ -37,6 +37,14 @@ sheetPanel.pendingPictures = () =>
     dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }
+// A referenced group can have a transform but no picture or marker.
+function addLinkedGroups(objects, layers) {
+  const shown = new Set(layers.filter(l => !l.points && !l.station).map(l => l.object));
+  for (const o of objects)
+    if (o.referencedBy && o.position && !shown.has(o))
+      layers.push({id:layers.length, object:o, trail:o.trail, name:o.node.name,
+        group:"场景物件", treeOnly:true, x:o.position.x, y:o.position.y});
+}
 function sceneNodeActions(c) {
   const options = [], triggers = c?.EventData?.Triggers ?? [];
   let area = c?.__type?.split(",")[0] === "MOD_Data_MultipleAreaNode";
@@ -300,7 +308,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
+    !l.treeOnly && !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -630,7 +638,7 @@ function mountScene(el, room, view) {
       jump,
       ...event,
       relations:
-        selected && !selected.side && selected.group !== "灯光"
+        selected && !selected.side
           ? sceneRelations(selected, layers).filter(
               (r) =>
                 !r.layer.internal && (!exploration || sceneGuideUsed(r.layer)) &&
@@ -1051,6 +1059,7 @@ function mountScene(el, room, view) {
     }
   }
   function typeOf(l) {
+    if (l.treeOnly) return l.group;
     if (l.animation) return "贴图动画";
     if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
     if (l.group !== "交互点") return "图片";
@@ -1143,7 +1152,7 @@ function mountScene(el, room, view) {
     if (!o || !writable || !o.transform?._ES3Ref) return;
     const root = sceneGroupRoot(o);
     if (!root || (root.section === "Art" && scene.scene)) return;
-    if (o !== root && !o.links.length) {
+    if (o !== root && !o.slots.length) {
       row.draggable = true;
       row.ondragstart = (e) => {
         if (busy) {
@@ -1804,6 +1813,7 @@ function mountScene(el, room, view) {
         layers.push(l);
       }
       organize();
+      addLinkedGroups(objects, layers);
       lighting.hidden = !layers.some(l=>l.light);
       split.hidden = lighting.hidden || !comparing();
       if (!keep)
@@ -1851,7 +1861,7 @@ function mountScene(el, room, view) {
         hidden.add("交互点");
       status = layers.length ? "" : "这个分支没有可显示的对象";
       for (const group of new Set([
-        ...layers.map((l) => l.group),
+        ...layers.filter(l => !l.treeOnly).map((l) => l.group),
         ...(result.walkGrids?.some((g) => g.aligned) ? ["寻路网格"] : []),
       ])) {
         const label = document.createElement("label");

@@ -10,6 +10,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(context.parentURL?.includes("/.pi/") && specifier.startsWith(".") && !specifier.endsWith(".ts") ? specifier + ".ts" : specifier, context);
 } });
 const { planTextRoomFields, textRoomFields } = await import("../.pi/lib/apply-text-room-fields.ts");
+const { planEventTextFields, eventTextFields } = await import("../.pi/lib/apply-event-text-fields.ts");
 const { areaMapPoints } = await import("../.pi/lib/apply-area-map-fields.ts");
 const { settlementActions } = await import("../.pi/lib/apply-module-fields.ts");
 const { parseEs3 } = await import("../.pi/lib/es3.ts");
@@ -29,6 +30,29 @@ async function fixture(t, data) {
   await writeFile(file, JSON.stringify(data));
   return { parent, file };
 }
+
+test("room and event tools list one owner and mirror its translated text and key", async t => {
+  const actor = { _ES3Ref:"31", components:[{
+    __type:current("MOD_Data_Node"), _ES3Ref:"32", goID:"31", NodeName:{InputText:"电话"},
+    EventData:{Triggers:[{ ConfigFuncs:[{
+      __type:current("GamePlayEvent.ShowNarratorOption"), Localization_Des:{InputText:"投币"},
+    }, {__type:current("GamePlayEvent.ShowHintPanelOption"), LocalizationKey_Des:{InputText:"使用电话"}}] }]},
+  }] };
+  const source = room("ExploreRoomConfig", [{__type:current("MOD_Data_Node"), Trans_Nodes:[structuredClone(actor)]}]);
+  source.Design.value.children = [actor];
+  const {parent, file} = await fixture(t, source);
+  const fields = textRoomFields(source, "Harbor", "Pier");
+  assert.deepEqual([...fields.values()].map(row=>row.text), ["电话","投币"]);
+  const events = eventTextFields(source, "GameModules/Harbor/Room/Pier.txt");
+  assert.deepEqual([...events.values()].map(row=>row.text), ["使用电话"]);
+  for (const [plan, rows] of [[planTextRoomFields,fields], [planEventTextFields,events]]) {
+    const changes = [...rows].map(([field, row]) => ({field, expectedValue:row.text, newValue:row.text+"!"}));
+    const {writes} = await plan(parent, new Set([path]), changes);
+    const root = parseEs3(writes.find(w=>w.file===file).bytes.toString()).Design.value;
+    assert.deepEqual(root.components[0].Trans_Nodes[0], root.children[0]);
+    assert.ok(JSON.stringify(root.children[0]).includes("TarKey"));
+  }
+});
 
 test("save text from both assemblies in one exploration room without changing type tags", async t => {
   const source = room("ExploreRoomConfig", [

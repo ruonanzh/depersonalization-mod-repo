@@ -710,24 +710,40 @@ try {
     const bound = { _ES3Ref:"32556999010000011", Key:"转盘", EventData:{Triggers:[trigger(1,"请投币"),trigger(0,"可以拨号")]} };
     const source = JSON.stringify({
       Room:{value:{__type:"VisualRoomConfig,Assembly-CSharp",RoomKey:"Booth",ModuleKey:"Park",CameraSize:3}},
-      Design:{value:{components:[{__type:"SceneObjectBindComponent,Assembly-CSharp",NodeList:[bound],SceneList:[]}],
+      Design:{value:{components:[{__type:"SceneObjectBindComponent,Assembly-CSharp",NodeList:[bound,bound],SceneList:[]}],
         children:[{components:[{...bound,__type:"MOD_Data_Node,Assembly-CSharp"}]}]}},
     });
     writeFileSync(booth,source);
     const visual = await openEditor(tool,booth);
     const viewer = visual.frameLocator("iframe");
+    const dials = viewer.locator(".visual-room nav button");
+    await dials.nth(1).click();
+    assert.equal(await viewer.locator('.special-tree button[data-group="hot"]').count(),1);
     await viewer.locator(".visual-variant").filter({hasText:"已投币"}).click();
     await viewer.locator("#flow").filter({hasText:"可以拨号"}).waitFor();
     assert.equal(await viewer.locator("#save").isDisabled(),true);
     await viewer.locator("#flow [data-act^='params:']").first().click();
     await viewer.locator("#pop textarea").first().fill("请拨号");
     await viewer.locator("#pop [data-act=accept]").click();
+    await dials.first().click();
+    await viewer.locator("#flow").filter({hasText:"请拨号"}).waitFor();
     await viewer.locator("#code").click();
     const {components,children} = JSON.parse(await viewer.locator("#source").inputValue()).Design.value;
-    assert.deepEqual(components[0].NodeList[0].EventData, children[0].components[0].EventData);
+    for (const copy of components[0].NodeList) assert.deepEqual(copy.EventData, children[0].components[0].EventData);
     assert.equal(components[0].NodeList[0].EventData.Triggers[1].ConfigFuncs[0].Localization_Des.InputText,"请拨号");
     assert.equal(load(booth),source);
+    await viewer.locator("#save").click();
+    await viewer.locator("#status").filter({hasText:"已保存"}).waitFor({timeout:10000});
+    const stored = JSON.parse(load(booth)).Design.value;
+    const event = stored.children[0].components[0].EventData;
+    assert.ok(event.Triggers[1].ConfigFuncs[0].Localization_Des.TarKey);
+    for (const copy of stored.components[0].NodeList) assert.deepEqual(copy.EventData, event);
     await visual.close();
+    const reopened = await openEditor(tool,booth), boothFrame = reopened.frameLocator("iframe");
+    await boothFrame.locator(".visual-variant").filter({hasText:"已投币"}).click();
+    await boothFrame.locator("#flow").filter({hasText:"请拨号"}).waitFor();
+    assert.equal(await boothFrame.locator('.special-tree button[data-group="hot"]').count(),1);
+    await reopened.close();
   }
   {
     async function stays(page, control, change) {
@@ -1111,6 +1127,11 @@ try {
     const masked = path.join(path.dirname(room),"mask-test.txt");
     writeFileSync(masked,JSON.stringify({
       Room:{value:{__type:"ExploreRoomConfig,Assembly-CSharp",RoomKey:"mask-test",ModuleKey:"OldTailorShop"}},
+      Design:{value:{name:"DesignRoot",components:[trMask],children:[
+        {name:"开关",components:[trMask,{__type:"MOD_Data_Node,Assembly-CSharp",Key:"开关",
+          EventData:{},Trans_Nodes:[{_ES3Ref:"43",name:"旧名称"}]}]},
+        {name:"灯架",_ES3Ref:"43",components:[trMask]},
+      ]}},
       Art:{value:{name:"root",components:[trMask,{__type:"PostProcessAutoAdjust,Assembly-CSharp",Lists:[{_ES3Ref:"42"}]}],
         children:[picture("篮子","41","Chara"),picture("mask","42","Front")]}}
     }));
@@ -1123,6 +1144,13 @@ try {
     await mf.getByLabel("展开所有层级").click();
     await mf.locator(".tree button").filter({hasText:"mask"}).click();
     assert.equal(await mf.locator(".inspector h3").first().innerText(),"mask");
+    await mf.locator(".tree button").filter({hasText:"开关"}).click();
+    await mf.locator(".inspector summary").filter({hasText:"相关物件"}).click();
+    await mf.getByText(/关联物件 · 灯架/).click();
+    assert.equal(await mf.locator('.tree button[aria-pressed="true"]').innerText(),"灯架");
+    await mf.getByText(/引用这里的节点 · 开关/).click();
+    assert.equal(await mf.locator('.tree button[aria-pressed="true"]').innerText(),"开关");
+    assert.ok(await mf.locator("#save").isDisabled());
     await maskPage.close();
     const extra = path.join(mod, game, "ExtraAnim/flash.txt");
     mkdirSync(path.dirname(extra), { recursive: true });

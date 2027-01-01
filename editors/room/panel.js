@@ -2291,16 +2291,16 @@ function sceneInspector(
   nav.className = "scene-links";
   const current = element("strong", category(l), nav);
   current.dataset.group = l.group;
-  function relationButton({ layer, nearby, bound }, parent) {
+  function relationButton({ layer, nearby, bound, reference }, parent) {
     const b = element(
       "button",
-      (layer.group === "交互点" && (bound || nearby)
+      (reference || (layer.group === "交互点" && (bound || nearby)
         ? bound
           ? "已绑定的互动"
           : object && layer.object?.parent === object ? "子物件中的互动" : "附近的互动"
         : bound && layer.group === "人物"
           ? "已绑定的人物"
-          : (nearby ? "附近的" : "") + category(layer)) +
+          : (nearby ? "附近的" : "") + category(layer))) +
         " · " +
         labelOf(layer) +
         "\u00a0↗",
@@ -3083,6 +3083,14 @@ sheetPanel.pendingPictures = () =>
     dispose = mountScene($(".scene"), doc.Data.value, view);
   };
 }
+// A referenced group can have a transform but no picture or marker.
+function addLinkedGroups(objects, layers) {
+  const shown = new Set(layers.filter(l => !l.points && !l.station).map(l => l.object));
+  for (const o of objects)
+    if (o.referencedBy && o.position && !shown.has(o))
+      layers.push({id:layers.length, object:o, trail:o.trail, name:o.node.name,
+        group:"场景物件", treeOnly:true, x:o.position.x, y:o.position.y});
+}
 function sceneNodeActions(c) {
   const options = [], triggers = c?.EventData?.Triggers ?? [];
   let area = c?.__type?.split(",")[0] === "MOD_Data_MultipleAreaNode";
@@ -3346,7 +3354,7 @@ function mountScene(el, room, view) {
     ({ scale, base, tx, ty, camera, counts, pendingSelection } = view);
   }
   const visible = (l) =>
-    !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
+    !l.treeOnly && !l.internal && !l.inactive && l.alpha !== 0 && (!exploration || sceneGuideUsed(l)) &&
     !(l.postProcess && lighting.value === "off") &&
     !(l.actor && unit(l.actor)?.IsHideCreate) &&
     (!hidden.has(mainLayer(l).group) ||
@@ -3676,7 +3684,7 @@ function mountScene(el, room, view) {
       jump,
       ...event,
       relations:
-        selected && !selected.side && selected.group !== "灯光"
+        selected && !selected.side
           ? sceneRelations(selected, layers).filter(
               (r) =>
                 !r.layer.internal && (!exploration || sceneGuideUsed(r.layer)) &&
@@ -4097,6 +4105,7 @@ function mountScene(el, room, view) {
     }
   }
   function typeOf(l) {
+    if (l.treeOnly) return l.group;
     if (l.animation) return "贴图动画";
     if (["人物", "灯光", "禁行区域", "战斗站位"].includes(l.group)) return l.group;
     if (l.group !== "交互点") return "图片";
@@ -4189,7 +4198,7 @@ function mountScene(el, room, view) {
     if (!o || !writable || !o.transform?._ES3Ref) return;
     const root = sceneGroupRoot(o);
     if (!root || (root.section === "Art" && scene.scene)) return;
-    if (o !== root && !o.links.length) {
+    if (o !== root && !o.slots.length) {
       row.draggable = true;
       row.ondragstart = (e) => {
         if (busy) {
@@ -4850,6 +4859,7 @@ function mountScene(el, room, view) {
         layers.push(l);
       }
       organize();
+      addLinkedGroups(objects, layers);
       lighting.hidden = !layers.some(l=>l.light);
       split.hidden = lighting.hidden || !comparing();
       if (!keep)
@@ -4897,7 +4907,7 @@ function mountScene(el, room, view) {
         hidden.add("交互点");
       status = layers.length ? "" : "这个分支没有可显示的对象";
       for (const group of new Set([
-        ...layers.map((l) => l.group),
+        ...layers.filter(l => !l.treeOnly).map((l) => l.group),
         ...(result.walkGrids?.some((g) => g.aligned) ? ["寻路网格"] : []),
       ])) {
         const label = document.createElement("label");
@@ -5737,7 +5747,7 @@ function mountMeshMap(host, { room, nodes, edit, select }) {
 // Pair by slot, then follow the reference into the editable tree. SceneList and
 // NodeList can both contain embedded copies with different names.
 function visualRoomButtons(scene, nodes) {
-  const objects = sceneObjects(scene, 0);
+  const objects = sceneObjects({Design:scene.Design}, 0);
   const byId = new Map(objects.filter(o => o.node._ES3Ref).map(o => [o.node._ES3Ref, o]));
   const controls = [];
   for (const {parts} of objects) for (const link of parts) {
@@ -5809,7 +5819,7 @@ function visualRoomPreview(node,rowIndex) {
 // A visual room may switch between two pictures through Trans_Nodes.
 // Include the dormant sprite in a private preview, never enable it in the ES3.
 function visualSceneDraft(scene, buttons) {
-  const objects=sceneObjects(scene,0);
+  const objects=sceneObjects({Design:scene.Design},0);
   const at=ref=>ref?._ES3Ref && objects.find(o=>o.node._ES3Ref===ref._ES3Ref);
   for(const {c} of buttons){
     if(c.Trans_Nodes?.length!==2) continue;
@@ -5818,7 +5828,7 @@ function visualSceneDraft(scene, buttons) {
     const base=pictures.find(o=>o.on), alt=pictures.find(o=>o.node.active===false);
     if(!base||!alt) continue;
     const copy=structuredClone(scene);
-    sceneObjects(copy,0).find(o=>o.trail===alt.trail).node.active=true;
+    sceneObjects({Design:copy.Design},0).find(o=>o.trail===alt.trail).node.active=true;
     return {source:JSON.stringify(copy),base:base.trail,alt:alt.trail};
   }
   return {};
@@ -5953,7 +5963,8 @@ function mountVisualRoom(host,{scene,buttons,select,state,route}) {
 // SearchTags entry, not a room trigger or a second copy of a scene node.
 function specialRoomData(scene, nodes = roomStoryNodes(scene.Design?.value), hot = []) {
   const search = [], npc = [], doors = [], texts = [], events = [], branches = [];
-  const bound = new Set(hot.map(n => n.c));
+  // Several hit areas can open one event. Keep all areas in the preview.
+  const bound = new Map(hot.map(n => [n.c, n]));
   let owner, scenario;
   for (const node of nodes) {
     const { c, path } = node, data = c.EventData;
@@ -5973,7 +5984,7 @@ function specialRoomData(scene, nodes = roomStoryNodes(scene.Design?.value), hot
     for (const [i, item] of list.entries())
       search.push({ ...node, item, i, list, path: path + ".EventData.Search.SearchTags[" + i + "]" });
   }
-  return { nodes, hot, search, npc, doors, texts, events, branches, scenario,
+  return { nodes, hot:[...bound.values()], search, npc, doors, texts, events, branches, scenario,
     owner: owner || scenario || nodes.find(n => gameTypeName(n.c.__type) === "MOD_Data_Node" && n.c.EventData) };
 }
 
@@ -6065,7 +6076,6 @@ function mountSpecialRoom(root, previous) {
     if (!writable || !root.isConnected) return;
     const before = raw;
     change();
-    if (visual && node?.c) syncVisualRoomEvents(scene, node.c);
     sync();
     if (before !== raw) {
       rememberRoomEdit(undo, { raw:before, state:saved() });
@@ -6398,10 +6408,10 @@ function mountSpecialRoom(root, previous) {
     }
     if (mode === "bind") {
       hint("左边是场景中的点击范围，右边是它触发的事件节点。");
-      for (const b of hot) action(b.binding+" → "+b.label,()=>select("hot",b),true);
+      for (const b of hot) action(b.binding+" → "+b.label,()=>locate(b),true);
     }
     if (mode === "hot") {
-      element("h4",node.binding+" → "+node.label);
+      for (const b of hot) if (b.c === node.c) element("h4",b.binding+" → "+b.label);
       hint("玩家点击这个范围时，游戏检查绑定节点的事件条件。修改步骤不会移动点击范围。");
       action("查看全部绑定",()=>select("bind"),true);
     }
@@ -6492,7 +6502,7 @@ function mountSpecialRoom(root, previous) {
       layer = room.ResTrigger?.TriggerDatas?.[state.layer-1] ? state.layer : 0;
       select(state.mode,restored,state.rowIndex,state.tab);
       tree.scrollTop = state.scroll;
-    } else if (hot.length) select("hot",hot[0]);
+    } else if (hot.length) select("hot",data.hot[0]);
     else if (!visual && data.search.length) select("search",data.search[0]);
     else select("room");
   }

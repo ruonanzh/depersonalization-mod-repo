@@ -43,7 +43,7 @@ function sheetView(row, keys, optional = []) {
       });
   return view;
 }
-function roomView(root, v) {
+function roomView(root, v, refs) {
   const type = gameTypeName(v.__type),
     view = sheetView(v, Object.keys(v)),
     nodes = [];
@@ -51,6 +51,7 @@ function roomView(root, v) {
   const transferNodes = [];
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
+      if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
       if (type === "TransferMapConfig" && Array.isArray(row.components)) {
@@ -154,7 +155,7 @@ function roomView(root, v) {
 }
 export function projectDefinition(id, rules = profileBook(id)) {
   const spec = projectSheets[id];
-  function project(root, sourceMode) {
+  function project(root, sourceMode, refs) {
     if (id === "room" && root.SceneTemplate?.value && !root.Room)
       return {
         __type: "SceneTemplate",
@@ -194,7 +195,7 @@ export function projectDefinition(id, rules = profileBook(id)) {
     )
       throw Error("请核对" + spec.title + "的标识。");
     if (id === "voice_list") return { Modules: v };
-    if (id === "room") return roomView(root, v);
+    if (id === "room") return roomView(root, v, refs);
     if (id === "module") {
       const view = sheetView(v, Object.keys(v), ["IntroduceConfig", "MeshMap", "Shop"]);
       return Object.defineProperty(view, "Records", {
@@ -229,10 +230,11 @@ export function projectDefinition(id, rules = profileBook(id)) {
         source,
         () => {},
         check,
-        (root) => {
+        (root, refs) => {
           if (id === "room") scene = root;
-          return project(root, sourceMode);
+          return project(root, sourceMode, refs);
         },
+        id === "room",
       );
       if (scene) model.scene = scene;
       return model;

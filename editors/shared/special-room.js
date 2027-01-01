@@ -2,7 +2,8 @@
 // SearchTags entry, not a room trigger or a second copy of a scene node.
 function specialRoomData(scene, nodes = roomStoryNodes(scene.Design?.value), hot = []) {
   const search = [], npc = [], doors = [], texts = [], events = [], branches = [];
-  const bound = new Set(hot.map(n => n.c));
+  // Several hit areas can open one event. Keep all areas in the preview.
+  const bound = new Map(hot.map(n => [n.c, n]));
   let owner, scenario;
   for (const node of nodes) {
     const { c, path } = node, data = c.EventData;
@@ -22,7 +23,7 @@ function specialRoomData(scene, nodes = roomStoryNodes(scene.Design?.value), hot
     for (const [i, item] of list.entries())
       search.push({ ...node, item, i, list, path: path + ".EventData.Search.SearchTags[" + i + "]" });
   }
-  return { nodes, hot, search, npc, doors, texts, events, branches, scenario,
+  return { nodes, hot:[...bound.values()], search, npc, doors, texts, events, branches, scenario,
     owner: owner || scenario || nodes.find(n => gameTypeName(n.c.__type) === "MOD_Data_Node" && n.c.EventData) };
 }
 
@@ -114,7 +115,6 @@ function mountSpecialRoom(root, previous) {
     if (!writable || !root.isConnected) return;
     const before = raw;
     change();
-    if (visual && node?.c) syncVisualRoomEvents(scene, node.c);
     sync();
     if (before !== raw) {
       rememberRoomEdit(undo, { raw:before, state:saved() });
@@ -447,10 +447,10 @@ function mountSpecialRoom(root, previous) {
     }
     if (mode === "bind") {
       hint("左边是场景中的点击范围，右边是它触发的事件节点。");
-      for (const b of hot) action(b.binding+" → "+b.label,()=>select("hot",b),true);
+      for (const b of hot) action(b.binding+" → "+b.label,()=>locate(b),true);
     }
     if (mode === "hot") {
-      element("h4",node.binding+" → "+node.label);
+      for (const b of hot) if (b.c === node.c) element("h4",b.binding+" → "+b.label);
       hint("玩家点击这个范围时，游戏检查绑定节点的事件条件。修改步骤不会移动点击范围。");
       action("查看全部绑定",()=>select("bind"),true);
     }
@@ -541,7 +541,7 @@ function mountSpecialRoom(root, previous) {
       layer = room.ResTrigger?.TriggerDatas?.[state.layer-1] ? state.layer : 0;
       select(state.mode,restored,state.rowIndex,state.tab);
       tree.scrollTop = state.scroll;
-    } else if (hot.length) select("hot",hot[0]);
+    } else if (hot.length) select("hot",data.hot[0]);
     else if (!visual && data.search.length) select("search",data.search[0]);
     else select("room");
   }

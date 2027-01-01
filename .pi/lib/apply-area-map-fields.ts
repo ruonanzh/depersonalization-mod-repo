@@ -9,6 +9,7 @@ import { es3Document } from "./es3-document";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
+import { sceneReferences } from "./es3-objects.ts";
 import { existingRoomFile } from "./existing-room";
 import { object } from "./room-design";
 
@@ -65,8 +66,9 @@ export function areaMapPoints(data: Row, directory: string, filename: string) {
   if (!room || !isGameType(room.__type, "MapRoomConfig") || typeof room.RoomKey !== "string")
     throw new Error("AREA_MAP_REQUIRED: This file does not define an area-map room.");
   const found: Row[] = [];
+  const refs = sceneReferences(data);
   visitRecords(data, "", (row, location) => {
-    if (location.startsWith(".Design.value.") && isGameType(row.__type, "MOD_Data_MapNode")) found.push(row);
+    if (location.startsWith(".Design.value.") && !refs.isCopy(row) && isGameType(row.__type, "MOD_Data_MapNode")) found.push(row);
   });
   const refCounts = new Map<unknown, number>();
   for (const point of found) refCounts.set(point._ES3Ref, (refCounts.get(point._ES3Ref) ?? 0) + 1);
@@ -204,7 +206,7 @@ export async function planAreaMapFields(parent: string, paths: Set<string>, chan
         next = document.revise(point, { [gate]: document.reviseArray(checks, checks.map((value, i) => i === Number(position) ? changed : value)) });
       }
     }
-    const body = source.slice(0, span[0]) + document.encode(next) + source.slice(span[1]);
+    const body = document.syncCopies(source.slice(0, span[0]) + document.encode(next) + source.slice(span[1]));
     const updated = areaMapPoints(es3Document(body).data, directory, stem).points.find(item => item.ref === ref);
     const value = updated?.fields.find(item => item.field === change.field)?.value;
     if (value === undefined || (slot === "description" && value !== change.newValue))

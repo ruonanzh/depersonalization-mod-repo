@@ -1160,6 +1160,51 @@ test("room edits preserve ES3 source tokens, rekey new objects, and reject misma
   assert.equal(result.structuredContent.roomStructure.nodes.find(n=>n.ref===spare._ES3Ref).localPosition.x,3);
 });
 
+test("room tools route embedded button events to the scene component and preserve the binding", async t => {
+  const f = fixture(t, false);
+  const modDir = join(f.cwd, "your_mods", "phone");
+  const file = "GameModules/Shop/Room/Phone.txt";
+  const saved = join(modDir, "Project_Depersonal/Assets/Resources/Config", file);
+  const node = {
+    _ES3Ref:"4803216440849273204", goID:"3", Key:"Note",
+    EventData:{Triggers:[{Type:3, ConfigFuncs:[{__type:"GamePlayEvent.TextParserOption,Project.Scripts.Runtime",Content:"Read"}], ConfigChecks:[]}]},
+  };
+  const copy = structuredClone(node);
+  copy.EventData.Triggers[0].ConfigFuncs[0].Content = "Stale";
+  const ref = {_ES3Ref:node._ES3Ref};
+  const source = JSON.stringify({
+    Room:{value:{__type:"VisualRoomConfig,Assembly-CSharp",RoomKey:"Phone",ModuleKey:"Shop"}},
+    Design:{value:{name:"Root",_ES3Ref:"1",components:[
+      {__type:"SceneObjectBindComponent,Project.Scripts.Runtime",_ES3Ref:"2",goID:"1",NodeList:[copy,ref]},
+    ],children:[{name:"Button",_ES3Ref:"3",components:[{__type:"MOD_Data_Node,Project.Scripts.Runtime",...node}]}]}},
+  });
+  f.put(saved, source);
+  const tool = await loadTool("edit-mod-room");
+  const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:modDir}}]}};
+  const run = async args => (await tool.execute("edit", {modDir,file,...args}, undefined, undefined, ctx)).structuredContent;
+  const alias = ["Design","value","components",0,"NodeList",0];
+  const owner = ["Design","value","children",0,"components",0];
+  const trigger = ["EventData","Triggers",0];
+  const content = [...trigger,"ConfigFuncs",0,"Content"];
+  assert.equal((await run({path:[...alias,...content]})).value, "Read");
+  assert.equal((await run({path:alias})).value.__type,"MOD_Data_Node,Project.Scripts.Runtime");
+  assert.equal(readFileSync(saved,"utf8"),source);
+  const changes = [
+    {op:"set",path:[...alias,...content],value:"Inspect"},
+    {op:"set",path:[...owner,...trigger,"ConfigChecks"],value:[{__type:"RecordCheck,Project.Scripts.Runtime",State:1}]},
+  ];
+  const result = await run({operations:changes});
+  assert.deepEqual(result.changes.map(change=>change.path), [[...owner,...content], changes[1].path]);
+  const design = JSON.parse(readFileSync(saved,"utf8")).Design.value;
+  const primary = design.children[0].components[0];
+  const [embedded, link] = design.components[0].NodeList;
+  assert.equal(primary.EventData.Triggers[0].ConfigFuncs[0].Content, "Inspect");
+  assert.deepEqual(primary.EventData.Triggers[0].ConfigChecks, changes[1].value);
+  assert.deepEqual(embedded.EventData, primary.EventData);
+  assert.equal(embedded.__type, undefined);
+  assert.deepEqual(link, ref);
+});
+
 test("place_npc registers an active character in design coordinates and preserves its ref on retry", async t => {
   const f = fixture(t);
   const parent = join(f.cwd, "your_mods", "npc_test");
@@ -1213,6 +1258,49 @@ test("place_npc registers an active character in design coordinates and preserve
   const prior=readFileSync(roomFile,"utf8");
   await assert.rejects(run([{...op,roleConfigId:987654}]),/CHARACTER_NOT_FOUND/);
   assert.equal(readFileSync(roomFile,"utf8"),prior);
+});
+
+test("cloning a self-linked prop moves its embedded pose but leaves bare references bare", async () => {
+  const {draftScene} = await jiti.import(join(root,".pi/lib/edit-room.ts"));
+  const tr = {__type:"Transform",_ES3Ref:"4",goID:"3",parent:{_ES3Ref:"2"},localPosition:{x:1,y:2,z:0}};
+  const prop = {name:"Sink",_ES3Ref:"3",transformID:"4",components:[tr]};
+  prop.components.push({__type:"MOD_Data_Node",_ES3Ref:"5",goID:"3",
+    Trans_Nodes:[structuredClone(prop),{_ES3Ref:"3"}]});
+  const parent = {name:"Room",_ES3Ref:"6",components:[{__type:"Transform",_ES3Ref:"7"}],children:[]};
+  const source = JSON.stringify({Design:{value:{name:"Root",_ES3Ref:"1",
+    components:[{__type:"Transform",_ES3Ref:"2"}],children:[prop,parent]}}});
+  const operation = {op:"clone",nodeRef:"3",parentRef:"6",name:"Second sink",position:{x:4,y:5,z:0}};
+  const draft = await draftScene({params:{source,branch:0,operation}});
+  const [original, group] = JSON.parse(draft.source).Design.value.children;
+  assert.deepEqual(original, prop);
+  const added = group.children[0];
+  const [copy, bare] = added.components[1].Trans_Nodes;
+  assert.equal(copy.name, operation.name);
+  assert.deepEqual(copy.components[0].localPosition, operation.position);
+  assert.deepEqual(copy.components[0].parent, {_ES3Ref:"7"});
+  assert.equal(copy._ES3Ref, added._ES3Ref);
+  assert.deepEqual(bare,{_ES3Ref:added._ES3Ref});
+});
+
+test("room removal checks each binding once and scopes instance IDs to the selected root", async () => {
+  const {checkRemoval} = await jiti.import(join(root,".pi/lib/room-removal.ts"));
+  const npc = {name:"Tailor",_ES3Ref:"3",components:[
+    {__type:"MOD_Data_Npc",_ES3Ref:"4",goID:"3",RoleKey:"Tailor"},
+  ]};
+  const interaction = {_ES3Ref:"6",goID:"5",BindNpc:"Tailor"};
+  const binding = {__type:"SceneObjectBindComponent,Project.Scripts.Runtime",NodeList:[{...interaction}]};
+  const main = {__type:"MOD_Data_Node,Project.Scripts.Runtime",...interaction};
+  const room = {
+    Design:{value:{components:[binding],children:[npc,{name:"Ask",_ES3Ref:"5",components:[main]}]}},
+    Art:{value:{components:[{__type:"Transform",_ES3Ref:"4"}]}},
+  };
+  const refs = () => checkRemoval(room,"room",0,npc,["Design","value","children",0],[]).references.map(r=>r.path);
+  const path = ["Design","value","children",1,"components",0];
+  assert.deepEqual(refs(), [[...path,"BindNpc"]]);
+  main.BindNpc = null; // A prior set in the same batch has not been serialized yet.
+  assert.deepEqual(refs(), []);
+  main.Trans_Nodes = [structuredClone(npc)];
+  assert.deepEqual(refs(), [[...path,"Trans_Nodes",0,"_ES3Ref"]]);
 });
 
 test("remove checks bindings and scene references before saving any part of a batch", async t => {

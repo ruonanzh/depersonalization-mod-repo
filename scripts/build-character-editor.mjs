@@ -38,7 +38,7 @@ import {
   newGameType,
 } from "../.pi/lib/editor-types.ts";
 import { legacyResourceLists, resourceRows } from "../.pi/lib/editor-assets.ts";
-import { object } from "../.pi/lib/room-design.ts";
+import { object, roomSections } from "../.pi/lib/room-design.ts";
 import { defaultHead, pointGroup } from "../.pi/lib/role-model.ts";
 import { isSpineModel, startingClip } from "../.pi/lib/movement-defaults.ts";
 import { copyNearest } from "../.pi/lib/mod-asset-fit.ts";
@@ -186,6 +186,7 @@ for (const [id, snapshot] of [
   );
   const parts = [
     "es3.ts",
+    ...(["room", "module"].includes(id) ? ["es3-objects.ts"] : []),
     "character-battle-fields.ts",
     ...(eventEditors.includes(id) ? ["story-event-text.ts", "buff-event-text.ts"] : []),
     ...(id === "module" ? ["task-uses.ts"] : []),
@@ -244,6 +245,7 @@ for (const [id, snapshot] of [
       ].map(String),
     );
   const data = snapshot();
+  if (["room", "module"].includes(id)) parts.push("const roomSections = " + JSON.stringify(roomSections) + ";");
   parts.push(
     ...(profile || id === "item" ? [String(newGameType)] : []),
     String(gameTypeName),

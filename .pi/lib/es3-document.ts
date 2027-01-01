@@ -2,6 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { es3ReadMode, parseCompatibleEs3, parseEs3, quoteEs3String, readEs3Int32, type Es3PropertyRanges } from "./es3.ts";
 
 import { hasComponentHeader, roomSections } from "./room-design.ts";
+import { sceneReferences, syncSceneCopies } from "./es3-objects.ts";
 
 type RecordData = Record<string, any>;
 
@@ -95,6 +96,9 @@ export function es3Document(source: string, editable = false) {
     return next;
   }
 
+  function syncCopies(text: string) {
+    return fields ? syncSceneCopies(source, sceneReferences(data!), fields, text) : text;
+  }
   function encodeDocument(value: any): string {
     for (const key of [...roomSections, "SceneTemplate"]) {
       const section = value?.[key];
@@ -105,6 +109,7 @@ export function es3Document(source: string, editable = false) {
     // A reused wrapper or map can bypass encodeField. Normalize only the key
     // tokens, preserving raw IDs, enum encodings and unrelated string keys.
     const text = encode(value);
+    if ([...roomSections, "SceneTemplate"].some(key => value?.[key]?.value)) return syncCopies(text);
     if (!value?.ResourceReferenceConfigure?.value?.ResourceMap) return text;
     const parts: string[] = [];
     let offset = 0;
@@ -120,5 +125,5 @@ export function es3Document(source: string, editable = false) {
     if (!parsed) throw new Error("INVALID_ES3: Cannot read the source record.");
     return parts.length ? parts.join("") + text.slice(offset) : text;
   }
-  return { data, encode: encodeDocument, ranges, fields, revise, reviseArray, readFragment };
+  return { data, encode: encodeDocument, syncCopies, ranges, fields, revise, reviseArray, readFragment };
 }

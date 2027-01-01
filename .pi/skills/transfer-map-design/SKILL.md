@@ -13,6 +13,50 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
 
+## 定位地点
+
+用 `edit_mod_room` 读取房间。根据 `roomStructure.nodes` 中的节点层级和 `branchId` 找到玩家指定的分支，再按 `NodeName.InputText` 查找地点。
+
+地点键末尾的数字不代表剧情幕数或分支编号。不要根据数字猜测地点。
+
+玩家要求使用另一个地点的图标时，从指定分支读取该地点的 `NodeReference`。
+
+### 示例：移动指定分支的地点
+
+玩家要求把「梦境归来后」的警察局向上移动 1 个单位。
+
+| 分组 | 分支编号 | 地点键 |
+|---|---:|---|
+| 第二天下午 | 1 | 警察局 |
+| 第三幕 | 2 | 警察局2 |
+| 梦境归来后 | 4 | 警察局3 |
+| 第四幕 | 5 | 警察局4 |
+
+选择「梦境归来后」分组下的警察局。读取该节点的组件，确认地点键为 `警察局3`。将 `Transform.localPosition.y` 从 `-1.87` 改为 `-0.87`。保留其他坐标和其他分支。
+
+`edit_mod_room`、`preview_mod_room`
+
+```js
+const room = {
+  modDir: "your_mods/MapTrip",
+  file: "GameModules/YUANHANGZHIGUO2/Room/KUOYONGXINGDETU.txt"
+}
+const { roomStructure } = await tools.edit_mod_room(room)
+const nodes = roomStructure.nodes.filter(n => n.node.includes("警察局"))
+console.log(nodes.map(n => [n.node, n.branchId]))
+const target = nodes.find(n => n.node.endsWith("梦境归来后/警察局"))
+const branch = { ...room, branchId: target.branchId }
+const path = [...target.path, "components"]
+const { value: parts } = await tools.edit_mod_room({ ...branch, path })
+const place = parts.find(c => c.NodeName?.InputText === "警察局")
+const i = parts.findIndex(c => c.localPosition)
+if (place?.Key === "警察局3" && parts[i].localPosition.y === -1.87) {
+  console.log((await tools.preview_mod_room(branch)).text)
+  const op = { op: "set", path: [...path, i, "localPosition", "y"], value: -0.87 }
+  console.log((await tools.edit_mod_room({ ...branch, operations: [op] })).text)
+}
+```
+
 ## 查同类写法
 
 `inspect_game_data({"action":"samples","query":"WUDOUZHIXIN"})`。从返回的本体模块目录读取 `Room/LUNDUIDETU.txt`，用 `Room.value.__type` 确认房型。
@@ -25,11 +69,17 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 - `IsRoot`　根地图。
 - `MapLevelData`　阶段说明。依次检查 `Checks`，显示第一条满足条件的 `Des`。改说明时只核对条件和文字。
 - `Design`　节点。
+- `Transform.localPosition`　地点相对父物件的位置。移动地点时修改这个字段。
+- `NodeName`　地图上显示的地点名称。
+- `Key`　地点的唯一标识。游戏用它匹配模块登记。
+- `NodeReference`　地点图标。使用地点图标资源（1012）。
 - `RoomKey`　房间标识。其他房间通过这个名字找到这里。
 - `ActionPowerTrigger`　行动点。设置地图上的行动预算。各个地点需要扣多少点，请在对应地点设置。
 - `BindMapKey`　子地图。从这个地点展开另一张地图时，选择要打开的那张传送地图。要直接进场景，请设置目的房间。
 - `NextMapKey`　下一张地图。前往的地图房间。
 - `CameraPos`　镜头位置。调整镜头位置，数值以原文件的坐标为准。
+
+查询地点位置时，以房间节点为准。`ModuleForm.txt` 中的 `TransferMap.List[].NodeList[].Pos` 是登记副本，可能与房间中的实际位置不同。
 
 ## 选用现有素材
 
@@ -40,7 +90,9 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 ## 写入与检查
 
-用 `preview_mod_room` 预览改动的分支。核对底图、地点名称、图标和位置。同一位置的多个地点合并显示，数字表示地点数量。预览不判断当前存档是否满足显示条件。
+修改地点位置或图标前，用 `preview_mod_room` 预览目标分支。写入时传入同一个 `branchId`，使用目标节点的实际字段路径。保存后查看工具返回的预览，核对地点名称、图标和位置。同一位置的多个地点合并显示，数字表示地点数量。预览不判断当前存档是否满足显示条件。
+
+`preview_mod_room`
 
 ```js
 preview_mod_room({"modDir":"your_mods/London","file":"GameModules/WUDOUZHIXIN/Room/LUNDUIDETU.txt","branchId":0})

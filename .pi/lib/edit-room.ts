@@ -11,6 +11,7 @@ import { gameNotReady, recordedGame } from "./native-runtime";
 import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
 import { sceneReferences } from "./es3-objects";
+import { planTransferMap, transferRegistration } from "./transfer-map";
 import { newGameType } from "./editor-types";
 import { parseCompatibleEs3 } from "./es3";
 import { invalidFile, previewAfterSave, roomProjectTree, roomTarget, type RoomTarget } from "./project-room-preview";
@@ -290,7 +291,8 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
         path[1] !== "value" ||
         path.length < 3 ||
         path.some((key) => idFields.has(String(key))) ||
-        keyFields.has(String(path.at(-1))) ||
+        (keyFields.has(String(path.at(-1))) &&
+          !(path.at(-2) === "EnterRoomOpt" && path.at(-1) === "RoomKey")) ||
         (typeof path.at(-1) === "number" && ["children", "components"].includes(String(path.at(-2))))
       )
         throw new Error(
@@ -594,7 +596,12 @@ export async function editRoom(cwd: string, entries: readonly unknown[], request
       }
       for (const props of sources.values()) for (const prop of props) await dependencies(assets, root, prop, writes);
     }
-    await applyWrites([...writes.values(), { file: location.file, bytes: Buffer.from(next), previous: Buffer.from(original) }], signal);
+    const planned = [...writes.values()];
+    const projectRoot = join(parent, PROJECT_NAME);
+    const transfer = transferRegistration(relative(projectRoot, location.file).replaceAll("\\", "/"), doc.data, encoded);
+    if (transfer && entriesInProject.some(e => !e.directory && e.path === transfer.file))
+      await planTransferMap(planned, projectRoot, transfer);
+    await applyWrites([...planned, { file: location.file, bytes: Buffer.from(next), previous: Buffer.from(original) }], signal);
     const byRef = new Map<string, EditedObject>();
     for (const change of changes) {
       if (change.op === "set") continue;

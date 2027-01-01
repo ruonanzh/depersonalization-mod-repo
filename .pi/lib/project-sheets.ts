@@ -1,6 +1,6 @@
 import { profileBook } from "./profile-sheets.ts";
 import { gameTypeName, newGameType } from "./editor-types.ts";
-import { collectRoomText, mapRoute } from "./room-text-fields.ts";
+import { collectRoomText, mapRoute, transferMapView } from "./room-text-fields.ts";
 import { roomEventReader } from "./story-event-text.ts";
 import {
   openSheet,
@@ -48,21 +48,12 @@ function roomView(root, v, refs) {
     view = sheetView(v, Object.keys(v)),
     nodes = [];
   const transforms = new Map(), events = roomEventReader();
-  const transferNodes = [];
+  const transferMap = transferMapView(root, transforms);
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
       if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
-      if (type === "TransferMapConfig" && Array.isArray(row.components)) {
-        const position = row.components.find(
-          (c) => c?.__type === "Transform",
-        )?.localPosition;
-        if (position)
-          for (const c of row.components)
-            if (gameTypeName(c?.__type) === "MOD_Data_TransferMapNode")
-              transforms.set(c, position);
-      }
       if (
         !p.startsWith(".Design.value.") ||
         !["MapRoomConfig", "TransferMapConfig"].includes(type) ||
@@ -91,12 +82,6 @@ function roomView(root, v, refs) {
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
       if (transforms.has(row)) node.Position = transforms.get(row);
-      if (gameTypeName(row.__type) === "MOD_Data_TransferMapNode")
-        transferNodes.push({
-          NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
-          EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
-          Pos: node.Position, NodeReference: row.NodeReference,
-        });
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
         node.EnterRoomOpt = {
@@ -132,11 +117,7 @@ function roomView(root, v, refs) {
   );
   view.Nodes = nodes;
   // MOD_Data_Room saves this projection in ModuleForm. It isn't another form.
-  if (type === "TransferMapConfig")
-    Object.defineProperty(view, "transferMap", { value: {
-      MapDataKey: v.RoomKey, Name: v.Localization_RoomName,
-      ParentMapKey: v.ParentKey, IsRoot: v.IsRoot, NodeList: transferNodes,
-    } });
+  if (transferMap) Object.defineProperty(view, "transferMap", { value: transferMap });
   view.EventLines = events.remaining(fields);
   view.Lines = [...fields.values()]
     .filter(

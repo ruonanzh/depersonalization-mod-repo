@@ -375,7 +375,7 @@ export async function importPicture({ modRoot, filePath, previous, content, para
   }
   await checkImagePaths(modRoot, path, type);
   const writes = await pictureWrites(root,type,keys,frames);
-  if ("pictures" in params && params.localized) {
+  if (("pictures" in params && params.localized) || (type === 1012 && path.includes("/Room/"))) {
     const { saveDocument } = await import("./sheet-save.ts");
     return saveDocument({modRoot,filePath,previous,content},writes);
   }

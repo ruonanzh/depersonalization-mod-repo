@@ -2,7 +2,7 @@ import { projectDefinition } from "./project-sheets.ts";
 import { projectSheets } from "./project-fields.ts";
 import { realpath, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { planTransferMap, transferRegistration } from "./transfer-map.ts";
 import { localizationFolders } from "./ending-localization";
 import { applyWrites, type Write } from "./copy-room";
 import { configDir, PROJECT_NAME, projectTree } from "./native-project";
@@ -76,24 +76,7 @@ export async function saveDocument(
   if (Buffer.byteLength(saved) > 8 * 1024 * 1024)
     throw Error("SHEET_TOO_LARGE");
   const { writes } = await books.plan();
-  if (transfer && paths.has(transfer.file)) {
-    const file = join(root, transfer.file);
-    const previous = await readFile(file);
-    const form = projectDefinition("module").open(previous.toString("utf8"));
-    const maps = form.data.Data.value.TransferMap?.List;
-    const map = maps?.find((m: MapRecord) => m.MapDataKey === transfer.before.MapDataKey);
-    if (map) {
-      const { NodeList, ...current } = transfer.after;
-      copyChanges(map, transfer.before, current);
-      for (const node of NodeList) {
-        const original = transfer.before.NodeList.find((n: MapRecord) => n.NodeKey === node.NodeKey);
-        const target = map.NodeList?.find((n: MapRecord) => n.NodeKey === node.NodeKey);
-        if (original && target) copyChanges(target, original, node);
-      }
-      const bytes = Buffer.from(form.encode());
-      if (!bytes.equals(previous)) writes.push({ file, bytes, previous });
-    }
-  }
+  if (transfer && paths.has(transfer.file)) await planTransferMap(writes, root, transfer);
   // Place the revision-checked ES3 last. A concurrent change rolls back workbook writes.
   await applyWrites([
     ...pictureWrites,
@@ -103,28 +86,10 @@ export async function saveDocument(
   return saved;
 }
 
-// Some registered hints and coordinates differ from their room counterparts.
-// Leave those differences alone, including fields edited in ModuleForm meanwhile.
-type MapRecord = Record<string, any>;
-function copyChanges(target: MapRecord, before: MapRecord, after: MapRecord) {
-  for (const [key, value] of Object.entries(after)) {
-    const old = before[key], current = target[key];
-    if (value === undefined || isDeepStrictEqual(old, value)) continue;
-    if (Array.isArray(value) && Array.isArray(old) && Array.isArray(current)) {
-      copyChanges(current, old, value);
-      if (value.length < old.length) current.splice(value.length, old.length - value.length);
-    } else if (value && old && current && typeof value === "object" &&
-        typeof old === "object" && typeof current === "object" &&
-        value.__type === old.__type) {
-      copyChanges(current, old, value);
-    } else target[key] = value;
-  }
-}
-
 function prepareSheet(path: string, content: string, previous: string) {
   const parts =
     path.startsWith(configDir + "/") &&
-    /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]*)\.txt)$/.exec(
+    /^GameModules\/([^/]+)\/(?:ModuleForm\.txt|Room\/([^/]*)[._]txt)$/.exec(
       path.slice(configDir.length + 1),
     );
   if (parts) {
@@ -136,10 +101,7 @@ function prepareSheet(path: string, content: string, previous: string) {
     def.check(document.data, before.data);
     return {
       document,
-      transfer: room && document.data.Data.value.transferMap && before.data.Data.value.transferMap
-        ? { file: configDir + "/GameModules/" + directory + "/ModuleForm.txt",
-          before: before.data.Data.value.transferMap, after: document.data.Data.value.transferMap }
-        : undefined,
+      transfer: room ? transferRegistration(path, before.scene, document.scene) : undefined,
       changes: def.textChanges(before.data, document.data),
       bookKind: room ? ("text-room" as const) : ("module" as const),
       workbook:

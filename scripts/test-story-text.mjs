@@ -15,6 +15,9 @@ const hooks = registerHooks({
   },
 });
 const { saveDocument } = await import("../.pi/lib/sheet-save.ts");
+const { editRoom } = await import("../.pi/lib/edit-room.ts");
+const { importPicture } = await import("../.pi/lib/manage-mod-assets.ts");
+const { planTextRoomFields } = await import("../.pi/lib/apply-text-room-fields.ts");
 const { eventTextFields } = await import("../.pi/lib/apply-event-text-fields.ts");
 const { questDefinitions } = await import("../.pi/lib/apply-quest-fields.ts");
 const { readEndingWorkbook } = await import("../.pi/lib/ending-xlsx.ts");
@@ -44,6 +47,113 @@ async function save(t, file, previous, content) {
     rows: async name => (await readEndingWorkbook(join(books, "Localization_" + name + ".xlsx"))).slice(1),
   };
 }
+
+async function transferFixture(t) {
+  const cwd = await mkdtemp(join(tmpdir(), "transfer-room-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const modDir = "your_mods/Trip", modRoot = join(cwd, modDir);
+  const config = "Assets/Resources/Config", root = join(modRoot, "Project_Depersonal", config);
+  const room = "GameModules/Test/Room/", file = room + "A.txt";
+  const moduleFile = join(root, modulePath), filePath = join(root, file);
+  const paths = new Set([modulePath, file, room + "B.txt"].map(path => config + "/" + path));
+  const registry = form();
+  const maps = [];
+  registry.Module.value.TransferMap = { List: maps };
+  await mkdir(dirname(filePath), { recursive: true });
+  for (const [stem, key] of [["A", "甲地图"], ["B", "乙地图"]]) {
+    const NodeReference = { ReferenceType: 1012, Key: "old" };
+    const components = [
+      { __type: "Transform", localPosition: { x: 1, y: 2, z: 0 } },
+      { __type: "MOD_Data_TransferMapNode,Assembly-CSharp", Key: "医院", NodeName: text("医院"),
+        NodeReference, EnterRoomOpt: { RoomKey: "门口" }, BindMapKey: "" },
+    ];
+    const data = { Room: { value: { __type: "TransferMapConfig,Assembly-CSharp", RoomKey: key,
+      Localization_RoomName: text(key), IsRoot: false } }, Design: { value: { components } } };
+    await writeFile(join(root, room + stem + ".txt"), JSON.stringify(data));
+    maps.push({ MapDataKey: key, Name: text(key), IsRoot: false, NodeList: [
+      { NodeKey: "医院", Name: text("登记名"), NodeReference, Pos: { x: 1, y: 9, z: 0 },
+        EnterRoomOpt: { RoomKey: "门口", RoleDir: 3 }, BindArea: "" },
+    ] });
+  }
+  await writeFile(moduleFile, JSON.stringify(registry));
+  const entries = [{ type: "custom", customType: "mod", data: { modPath: modDir } }];
+  const edit = operations => editRoom(cwd, entries, { modDir, file, operations });
+  const readMaps = async () => JSON.parse(await readFile(moduleFile, "utf8")).Module.value.TransferMap.List;
+  return { modRoot, paths, moduleFile, filePath, edit, readMaps, maps };
+}
+
+test("edit_mod_room uses the same transfer registration as the Editor and preserves other differences", async t => {
+  const { edit, readMaps, maps } = await transferFixture(t);
+  const component = ["Design", "value", "components"];
+  const result = await edit([
+    { op: "set", path: ["Room", "value", "IsRoot"], value: true },
+    { op: "set", path: [...component, 0, "localPosition", "x"], value: 8 },
+    { op: "set", path: [...component, 1, "BindMapKey"], value: "乙地图" },
+  ]);
+  assert.deepEqual(result.errors, []);
+  maps[0].IsRoot = true;
+  maps[0].NodeList[0].Pos.x = 8;
+  maps[0].NodeList[0].BindArea = "乙地图";
+  assert.deepEqual(await readMaps(), maps);
+});
+
+test("a transfer destination can change without renaming the room", async t => {
+  const { edit, readMaps, maps } = await transferFixture(t);
+  await edit([{ op: "set", path: ["Design", "value", "components", 1, "EnterRoomOpt", "RoomKey"], value: "大厅" }]);
+  maps[0].NodeList[0].EnterRoomOpt.RoomKey = "大厅";
+  assert.deepEqual(await readMaps(), maps);
+  await assert.rejects(edit([{ op: "set", path: ["Room", "value", "RoomKey"], value: "改名" }]), /INVALID_PATH/);
+});
+
+test("direct PNG replacement updates the transfer icon in the room and its registration together", async t => {
+  const { modRoot, filePath, readMaps, maps } = await transferFixture(t);
+  const previous = await readFile(filePath, "utf8"), key = "PNG_0000000000000001";
+  const content = previous.replace('"old"', JSON.stringify(key));
+  const image = await readFile(new URL("../reference/default-cover/Texture/ModuleFrontBg/ModAgentCover.png", import.meta.url), "base64");
+  await importPicture({ modRoot, filePath, previous, content, params: { type: 1012, key, image } });
+  assert.equal(await readFile(filePath, "utf8"), content);
+  maps[0].NodeList[0].NodeReference.Key = key;
+  assert.deepEqual(await readMaps(), maps);
+});
+
+test("a transfer room adds and removes its own locations without rebuilding unrelated registrations", async t => {
+  const { modRoot, filePath, readMaps, maps } = await transferFixture(t);
+  const previous = await readFile(filePath, "utf8");
+  const room = JSON.parse(previous);
+  const root = room.Design.value;
+  const child = structuredClone(root);
+  const [transform, node] = child.components;
+  transform.localPosition.y = 4;
+  node.Key = "车站";
+  node.NodeName = text("车站");
+  root.children = [child];
+  const added = await saveDocument({ modRoot, filePath, previous, content: JSON.stringify(room) });
+  const name = JSON.parse(added).Design.value.children[0].components[1].NodeName;
+  assert.ok(name.TarKey);
+  maps[0].NodeList.push({ NodeKey: node.Key, Name: name, Pos: transform.localPosition,
+    EnterRoomOpt: node.EnterRoomOpt, BindArea: "", NodeReference: node.NodeReference });
+  assert.deepEqual(await readMaps(), maps);
+  root.children = [];
+  await saveDocument({ modRoot, filePath, previous: added, content: JSON.stringify(room) });
+  maps[0].NodeList.pop();
+  assert.deepEqual(await readMaps(), maps);
+});
+
+test("batch room text edits stage just one matching module with both translated names", async t => {
+  const { modRoot, paths, moduleFile, maps } = await transferFixture(t);
+  const { writes } = await planTextRoomFields(modRoot, paths, [
+    { field: "textroom/Test/A/Design.value.components[1].NodeName", expectedValue: "医院", newValue: "急诊" },
+    { field: "textroom/Test/B/Room.value.Localization_RoomName", expectedValue: "乙地图", newValue: "南区" },
+  ]);
+  const staged = writes.filter(w => w.file === moduleFile);
+  assert.equal(staged.length, 1);
+  const modified = name => JSON.parse(writes.find(w => w.file.endsWith(name)).bytes);
+  maps[0].NodeList[0].Name = modified("A.txt").Design.value.components[1].NodeName;
+  maps[1].Name = modified("B.txt").Room.value.Localization_RoomName;
+  assert.ok(maps[0].NodeList[0].Name.TarKey && maps[1].Name.TarKey);
+  assert.deepEqual(JSON.parse(staged[0].bytes).Module.value.TransferMap.List, maps);
+  assert.deepEqual(staged[0].previous, await readFile(moduleFile));
+});
 
 test("transfer room edits update only the matching map, node and changed fields in the module", async t => {
   const modRoot = await mkdtemp(join(tmpdir(), "transfer-map-"));

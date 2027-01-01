@@ -60,6 +60,6 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 `TarUIPos` 是区域地图的自定义 UI 坐标。`Transform.localPosition` 是场景中的局部坐标。两者使用不同的坐标系。不要直接复制坐标值，也不要按固定比例换算。修改自定义 UI 坐标时，保留场景坐标和传送地图登记。
 
-移动已有的传送地图节点时，按房间键和节点键核对 `ModuleForm.txt` 中的 `TransferMap.List[].NodeList[].Pos`。如果原有登记坐标与节点的 `Transform.localPosition` 一致，移动时同步修改对应的坐标分量。如果两者不同，先核对该工程的其他节点和登记方式。保留未启用的 `TarUIPos` 和 `UseCustomPoint` 原值。
+移动传送地图地点时，按 [传送地图](../transfer-map-design/SKILL.md) 修改房间里的地点。保留未启用的 `TarUIPos` 和 `UseCustomPoint` 原值。
 
 **按需求找样例。** 用 `MapRoomConfig` 筛地图房。无条件点位看 `EnterRoomOpt`，按线索或记录解锁的点位查非空的 `DisplayChecks` 或 `TriggerChecks`，进入指定分场时查点位动作并到目标房核对分场。选有相同点位行为的记录。

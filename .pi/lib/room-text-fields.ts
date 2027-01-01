@@ -210,6 +210,36 @@ export function collectRoomText(
 const switchType = "GamePlayEvent.Transfer.SwitchRoomIndexOption";
 const enter = 3;
 const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+// BaseMapNodeData.Install and TransferMapNodeData.Install read scene components,
+// never the serialized copies held by events. The last node with a key wins.
+export function transferMapView(root: Row, positions?: Map<Row, Row>) {
+  const room = object(object(root.Room)?.value);
+  if (!room || !isGameType(room.__type, "TransferMapConfig")) return;
+  const nodes = new Map<unknown, Row>();
+  function collect(value: unknown) {
+    const go = object(value);
+    const components = rows(go?.components).map(object);
+    const transform = components.find(c => typeof c?.__type === "string" &&
+      ["Transform", "UnityEngine.Transform"].includes(c.__type.split(",")[0]));
+    const pos = object(transform?.localPosition);
+    for (const row of components) {
+      if (!row || !isGameType(row.__type, "MOD_Data_TransferMapNode")) continue;
+      if (pos) positions?.set(row, pos);
+      nodes.set(row.Key, {
+        NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
+        EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
+        Pos: pos, NodeReference: row.NodeReference,
+      });
+    }
+    rows(go?.children).forEach(collect);
+  }
+  collect(object(root.Design)?.value);
+  return {
+    MapDataKey: room.RoomKey, Name: room.Localization_RoomName,
+    ParentMapKey: room.ParentKey, IsRoot: room.IsRoot, NodeList: [...nodes.values()],
+  };
+}
 const isIndex = (value: unknown): value is number =>
   typeof value === "number" &&
   Number.isInteger(value) &&

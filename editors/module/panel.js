@@ -109,9 +109,34 @@ function listPage(a, path) {
     indices: indices.slice(state.offset * size, (state.offset + 1) * size),
   };
 }
+function transferMaps(list, rule) {
+  const title = "<h3>" + esc(rule.name) + "</h3>";
+  if (!list?.length) return title + "<p>尚未登记传送地图。</p>";
+  const folder = $("#filename")?.dataset.modPath?.replace(/[^/]+$/, "Room/");
+  const marker = { control: "reference", lookup: "marker", name: "地点图标" };
+  function place(node) {
+    const icon = node?.NodeReference;
+    const image = icon?.Key ? sheetArt.slot("", sheetBook, icon, icon.Key, marker) : "";
+    return '<div class="row">' + image + esc(entryLabel(node) || node?.NodeKey || "未命名地点") + "</div>";
+  }
+  return title + "<small>" + esc(rule.help) + "</small>" + list.map(map => {
+    const key = map?.MapDataKey;
+    const rooms = key && folder ? projectRows("room", key)
+      .filter(row => row.transferMap && row.file.startsWith(folder)) : [];
+    const room = rooms.length === 1 ? rooms[0] : null;
+    const link = room
+      ? btn("编辑传送地图 ↗", () => go("room", key, room.file))
+      : "<small>未能确定对应的传送地图房间，已保留登记内容。</small>";
+    return '<div class="entry"><div class="row"><strong>' + esc(entryLabel(map) || room?.name || key || "未命名地图") + "</strong>" +
+      (map?.IsRoot ? '<span class="tag">根地图</span>' : "") +
+      (map?.ParentMapKey ? "上级地图 · " + esc(map.ParentMapKey) : "") + link + "</div>" +
+      (map?.NodeList ?? []).map(place).join("") + "</div>";
+  }).join("");
+}
 let category;
 function customProject({ v, r, path, parent, edit }) {
   if (sheetSnapshot.id === "extra_anim" && path === "AnimationList") return "";
+  if (sheetSnapshot.id === "module" && path === "TransferMap") return transferMaps(v?.List, r);
   if (path === "Nodes[].destination")
     return (
       "<p>目的房间 · " +

@@ -2852,6 +2852,16 @@ try {
     })),
   };
   const locProject = { InputText: "旧标题", TarKey: "" };
+  const mapFolder = path.join(mod, game, "../GameModules/B/Room");
+  mkdirSync(mapFolder, { recursive: true });
+  const mapRoom = (i, type) => ({
+    __type: type + ",Assembly-CSharp", ModuleKey: "B", RoomKey: ["房间0", "旧街", "港口"][i],
+  });
+  for (const [i, type] of [[1, "MapRoomConfig"], [2, "TransferMapConfig"]]) {
+    writeFileSync(path.join(mapFolder, "R" + i + ".txt"), JSON.stringify({
+      Room: wrapProject("BaseRoomConfig", mapRoom(i, type)),
+    }));
+  }
   for (const [id, relative, root, field, value] of [
     [
       "speaker",
@@ -2920,7 +2930,13 @@ try {
           ModuleKey: "B",
           IsTransferMapOn: false,
           TransferMap: {
-            List: [{ NodeList: [{ NodeReference: imageRef(1012) }] }],
+            List: [
+              { MapDataKey: "港口", IsRoot: true, NodeList: [
+                { NodeKey: "dock", Name: { InputText: "码头" }, NodeReference: imageRef(1012) },
+              ] },
+              { MapDataKey: "旧街", ParentMapKey: "港口" },
+              { MapDataKey: "缺失地图", NodeList: [] },
+            ],
           },
           IntroduceConfig: { Localization_Name: locProject },
           Shop: [
@@ -2947,9 +2963,7 @@ try {
       "GameModules/B/Room/R" + i + ".txt",
       {
         Room: wrapProject("BaseRoomConfig", {
-          __type: t + ",Assembly-CSharp",
-          ModuleKey: "B",
-          RoomKey: "房间" + i,
+          ...mapRoom(i, t),
           ...(i === 0
             ? {
                 ResTrigger: {
@@ -2972,6 +2986,7 @@ try {
                       (i === 1
                         ? "MOD_Data_MapNode"
                         : "MOD_Data_TransferMapNode") + ",Assembly-CSharp",
+                    Key: "dock",
                     NodeReference: imageRef(1012),
                     UseCustomPoint: true,
                     TarUIPos: { x: 2, y: 1 },
@@ -3167,6 +3182,9 @@ try {
         );
         swap.old.Design.value.components[0].NodeReference.Key = swap.key;
         assert.deepEqual(swap.saved, swap.old);
+        const maps = JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap.List;
+        assert.equal(maps[0].NodeList[0].NodeReference.Key, relative.endsWith("R2.txt") ? swap.key : "same");
+        assert.equal(maps[0].NodeList[0].Name.InputText, "码头");
       }
     }
     if (id.startsWith("voice")) {
@@ -3201,6 +3219,16 @@ try {
       await travel.waitFor();
       assert.match(await travel.innerText(), /启用地图快速旅行功能/);
       assert.match(await travel.innerText(), /传送地点/);
+      const maps = f.locator('[data-path="TransferMap"]');
+      assert.equal(await maps.locator("input, select, textarea, [data-art-toggle], [data-local-png]").count(), 0);
+      await maps.evaluate((el) => el.closest("details")?.setAttribute("open", ""));
+      const preview = await maps.innerText();
+      for (const label of ["根地图", "港口", "码头", "旧街", "上级地图", "缺失地图"])
+        assert.ok(preview.includes(label), label);
+      assert.equal(await maps.locator(".thumbnail").count(), 1);
+      assert.equal(await maps.locator("button").count(), 1, "No links for a missing or non-transfer room");
+      await maps.locator("button").click();
+      await page.waitForFunction(() => window.opened?.endsWith("R2.txt"));
       await checkPicture(page, f, "模组封面", "B");
       await f.getByRole("button", { name: "模组商店", exact: true }).click();
       const pictures = f.locator(
@@ -3232,13 +3260,6 @@ try {
       const swap = await replaceLocal(page, f, second, file, 1019);
       swap.old.Module.value.Shop[1].RoleImgReference.Key = swap.key;
       assert.deepEqual(swap.saved, swap.old);
-      await checkStatic(
-        page,
-        f,
-        "TransferMap.List[0].NodeList[0].NodeReference.Key",
-        "地点图标",
-        "Module.value.TransferMap.List[0].NodeList[0].NodeReference.Key",
-      );
       await f
         .locator('[data-path="Shop[].ShopItemData[].Count"] input')
         .fill("7");
@@ -3292,7 +3313,14 @@ try {
       assert.equal(load(file), saved + " ");
     }
     assert.ok(saved.includes(value) && saved.includes("不变"), relative);
+    if (relative.endsWith("R2.txt")) {
+      const maps = JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap.List;
+      const node = JSON.parse(saved).Design.value.components[0];
+      assert.deepEqual(maps[0].NodeList[0].Name, node.NodeName);
+      assert.deepEqual(maps[0].NodeList[0].NodeReference, node.NodeReference);
+    }
     if (id === "module") {
+      assert.deepEqual(JSON.parse(saved).Module.value.TransferMap, root.Module.value.TransferMap);
       const task = JSON.parse(saved).ModuleRecord.value.TaskChainConfigs[0];
       assert.equal(task.ChainKey, "调查线索");
       assert.equal(task.Nodes[0].IsEndpoint, true);

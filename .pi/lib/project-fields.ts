@@ -350,32 +350,7 @@ export function projectFields(
     block("Map", "地图", "设置移动点数和地图。");
     num("Map.MovePower", "移动点数", "在地图上移动时可用的点数。");
     local("Map.BigMapKey", "大地图", "选择模组使用的大地图房间。要设置快速旅行时先显示哪张地图，请看传送地图中的“根地图”。", "room");
-    block("TransferMap", "传送地图", "模组中已登记的传送地图。");
-    fixed("TransferMap.List", "地图登记", "调整前请同时核对地图房间。");
-    local(
-      "TransferMap.List[].MapDataKey",
-      "地图房间",
-      "选择这张传送地图对应的房间。要改地图里的地点和去向，请打开这个房间。",
-      "room",
-    );
-    local(
-      "TransferMap.List[].ParentMapKey",
-      "上级地图",
-      "玩家从这张子地图返回时，回到这里选择的地图。",
-      "room",
-    );
-    fixed(
-      "TransferMap.List[].NodeList",
-      "地图地点",
-      "这里的图标用于模组中登记的传送地图。",
-    );
-    resource(
-      "TransferMap.List[].NodeList[].NodeReference",
-      "地点图标",
-      "选择这个地点在地图上显示的图标。",
-      "marker",
-    );
-    flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
+    add("TransferMap", "传送地图", "快速旅行默认打开第一张根地图。要修改根地图、上级地图或地点，请打开对应的传送地图房间。");
     group("规则模组地图");
     block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。").initial = {
       ActionCostTriggerEvents: [], RuleModuleStageTriggers: [],

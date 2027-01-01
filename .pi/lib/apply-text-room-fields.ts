@@ -5,6 +5,7 @@ import type { ProfileFieldChange } from "./apply-profile-fields";
 import type { Write } from "./copy-room";
 import { es3Document } from "./es3-document";
 import { sceneReferences } from "./es3-objects.ts";
+import { planTransferMap, transferRegistration } from "./transfer-map";
 import { localizedPageWorkbooks } from "./localized-page-workbooks";
 import { configDir, isSafeSegment, PROJECT_NAME } from "./native-project";
 import { visitRecords } from "./native-references";
@@ -101,9 +102,12 @@ export async function planTextRoomFields(parent: string, paths: Set<string>, cha
     if (!patches.length) continue;
     const next = document.syncCopies(patches.sort((a, b) => b.span[0] - a.span[0]).reduce((text, { span, patch }) =>
       text.slice(0, span[0]) + patch + text.slice(span[1]), source));
-    const decoded = textRoomFields(es3Document(next).data, room.module, room.room, parser);
+    const saved = es3Document(next).data;
+    const decoded = textRoomFields(saved, room.module, room.room, parser);
     if (room.changes.some(change => decoded.get(change.field)?.text !== change.newValue))
       throw new Error("TEXT_ROOM_FIELDS_INVALID: Saved room text could not be read back.");
+    const transfer = transferRegistration(path, document.data, saved);
+    if (transfer && paths.has(transfer.file)) await planTransferMap(writes, root, transfer);
     writes.push({ file, bytes: Buffer.from(next), previous });
   }
 

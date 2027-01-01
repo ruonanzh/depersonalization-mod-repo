@@ -40,6 +40,8 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 ## 写入与检查
 
+修改已有传送地图时，用 `edit_mod_room` 编辑房间文件。工具按房间键和地点键，把改动同步到同一模块的 `ModuleForm.txt` 中已有的 `TransferMap.List` 登记。只改需要的字段，不要再手动改登记。登记有变化时，把 `ModuleForm.txt` 一起检查并列入交付。
+
 保留节点相对父物件的坐标。房间启用传送地图的开关留在房间。
 
 涉及其他文件时，按改动选择[探索房](../room-design/SKILL.md)、[区域地图与大地图](../map-design/SKILL.md)、[模块入口与结局](../module-design/SKILL.md)。

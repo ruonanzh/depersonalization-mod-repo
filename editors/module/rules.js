@@ -414,6 +414,9 @@ const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 function hiddenStoryFields(row          , path        ) {
+  // Transfer hint checks belong to the map room. ModuleForm stores a copy.
+  if (row.NodeList && /^\.?Module\.value\.TransferMap\.List\[\d+\]$/.test(path))
+    return ["NodeList"];
   if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
     return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
@@ -3996,6 +3999,10 @@ function profileBook(id, explore = {}) {
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
+  if (id === "module") {
+    const [page, label, resource] = projectTargets.marker;
+    types.marker = { page, label, resource };
+  }
   if (id === "room") {
     eventTargets("item", "person");
     types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
@@ -5456,32 +5463,7 @@ function projectFields(
     block("Map", "地图", "设置移动点数和地图。");
     num("Map.MovePower", "移动点数", "在地图上移动时可用的点数。");
     local("Map.BigMapKey", "大地图", "选择模组使用的大地图房间。要设置快速旅行时先显示哪张地图，请看传送地图中的“根地图”。", "room");
-    block("TransferMap", "传送地图", "模组中已登记的传送地图。");
-    fixed("TransferMap.List", "地图登记", "调整前请同时核对地图房间。");
-    local(
-      "TransferMap.List[].MapDataKey",
-      "地图房间",
-      "选择这张传送地图对应的房间。要改地图里的地点和去向，请打开这个房间。",
-      "room",
-    );
-    local(
-      "TransferMap.List[].ParentMapKey",
-      "上级地图",
-      "玩家从这张子地图返回时，回到这里选择的地图。",
-      "room",
-    );
-    fixed(
-      "TransferMap.List[].NodeList",
-      "地图地点",
-      "这里的图标用于模组中登记的传送地图。",
-    );
-    resource(
-      "TransferMap.List[].NodeList[].NodeReference",
-      "地点图标",
-      "选择这个地点在地图上显示的图标。",
-      "marker",
-    );
-    flag("TransferMap.List[].IsRoot", "根地图", "没有指定其他地图时，快速旅行会从这张地图打开。游戏选列表中第一张勾选的地图。");
+    add("TransferMap", "传送地图", "快速旅行默认打开第一张根地图。要修改根地图、上级地图或地点，请打开对应的传送地图房间。");
     group("规则模组地图");
     block("MeshMap", "规则地图", "规则模组按行动次数触发事件或进入不同阶段。").initial = {
       ActionCostTriggerEvents: [], RuleModuleStageTriggers: [],
@@ -5958,6 +5940,36 @@ function collectRoomText(
 const switchType = "GamePlayEvent.Transfer.SwitchRoomIndexOption";
 const enter = 3;
 const rows = (value         )            => (Array.isArray(value) ? value : []);
+
+// BaseMapNodeData.Install and TransferMapNodeData.Install read scene components,
+// never the serialized copies held by events. The last node with a key wins.
+function transferMapView(root     , positions                ) {
+  const room = object(object(root.Room)?.value);
+  if (!room || !isGameType(room.__type, "TransferMapConfig")) return;
+  const nodes = new Map              ();
+  function collect(value         ) {
+    const go = object(value);
+    const components = rows(go?.components).map(object);
+    const transform = components.find(c => typeof c?.__type === "string" &&
+      ["Transform", "UnityEngine.Transform"].includes(c.__type.split(",")[0]));
+    const pos = object(transform?.localPosition);
+    for (const row of components) {
+      if (!row || !isGameType(row.__type, "MOD_Data_TransferMapNode")) continue;
+      if (pos) positions?.set(row, pos);
+      nodes.set(row.Key, {
+        NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
+        EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
+        Pos: pos, NodeReference: row.NodeReference,
+      });
+    }
+    rows(go?.children).forEach(collect);
+  }
+  collect(object(root.Design)?.value);
+  return {
+    MapDataKey: room.RoomKey, Name: room.Localization_RoomName,
+    ParentMapKey: room.ParentKey, IsRoot: room.IsRoot, NodeList: [...nodes.values()],
+  };
+}
 const isIndex = (value         )                  =>
   typeof value === "number" &&
   Number.isInteger(value) &&
@@ -6099,21 +6111,12 @@ function roomView(root, v, refs) {
     view = sheetView(v, Object.keys(v)),
     nodes = [];
   const transforms = new Map(), events = roomEventReader();
-  const transferNodes = [];
+  const transferMap = transferMapView(root, transforms);
   const fields = collectRoomText(root, "", "", (x, path, visit) =>
     visitSheetRows(x, path, (row, p) => {
       if (refs.isCopy(row)) return;
       visit(row, p);
       events.story(row, p);
-      if (type === "TransferMapConfig" && Array.isArray(row.components)) {
-        const position = row.components.find(
-          (c) => c?.__type === "Transform",
-        )?.localPosition;
-        if (position)
-          for (const c of row.components)
-            if (gameTypeName(c?.__type) === "MOD_Data_TransferMapNode")
-              transforms.set(c, position);
-      }
       if (
         !p.startsWith(".Design.value.") ||
         !["MapRoomConfig", "TransferMapConfig"].includes(type) ||
@@ -6142,12 +6145,6 @@ function roomView(root, v, refs) {
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
       if (transforms.has(row)) node.Position = transforms.get(row);
-      if (gameTypeName(row.__type) === "MOD_Data_TransferMapNode")
-        transferNodes.push({
-          NodeKey: row.Key, Name: row.NodeName, BindArea: row.BindMapKey,
-          EnterRoomOpt: row.EnterRoomOpt, ExtraDesList: row.ExtraDesList,
-          Pos: node.Position, NodeReference: row.NodeReference,
-        });
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
         node.EnterRoomOpt = {
@@ -6183,11 +6180,7 @@ function roomView(root, v, refs) {
   );
   view.Nodes = nodes;
   // MOD_Data_Room saves this projection in ModuleForm. It isn't another form.
-  if (type === "TransferMapConfig")
-    Object.defineProperty(view, "transferMap", { value: {
-      MapDataKey: v.RoomKey, Name: v.Localization_RoomName,
-      ParentMapKey: v.ParentKey, IsRoot: v.IsRoot, NodeList: transferNodes,
-    } });
+  if (transferMap) Object.defineProperty(view, "transferMap", { value: transferMap });
   view.EventLines = events.remaining(fields);
   view.Lines = [...fields.values()]
     .filter(
@@ -6495,6 +6488,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -6664,13 +6658,15 @@ class ModIndex {
       data.Room.value.RoomKey
     ) {
       const room = data.Room.value;
+      const type = room.__type?.split(",")[0];
       this.add({
         table: "Room",
         key: room.RoomKey,
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
-        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+        ...(type === "TransferMapConfig" ? { transferMap: true } : {}),
+        ...(type === "MeshRoomConfig"
           ? { mesh: meshRoomMap(room, data.Design?.value) }
           : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length

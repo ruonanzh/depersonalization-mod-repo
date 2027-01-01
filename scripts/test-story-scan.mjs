@@ -35,6 +35,23 @@ test("A generated command is indexed only at its playable TextParser step", () =
   );
 });
 
+test("Task links open transfer hints on the room node and keep independent module checks", () => {
+  const Checks = [{ __type: "GamePlayEvent.TaskChainCheck,Assembly-CSharp", TaskChainKey: "线索" }];
+  const ExtraDesList = [{ Checks }];
+  const room = {
+    Room: { value: { __type: "TransferMapConfig,Assembly-CSharp", RoomKey: "适用性地图" } },
+    Design: { value: { components: [{ __type: "MOD_Data_TransferMapNode,Assembly-CSharp", Key: "诊所", ExtraDesList }] } },
+  };
+  const module = { Module: { value: {
+    TransferMap: { List: [{ MapDataKey: "适用性地图", NodeList: [{ NodeKey: "诊所", ExtraDesList }] }] },
+    MeshMap: { ActionCostTriggerEvents: [{ Checks }] },
+  } } };
+  assert.deepEqual([...taskUses(room), ...taskUses(module)].map(u => u.path), [
+    "Design.value.components[0].ExtraDesList[0].Checks[0]",
+    "Module.value.MeshMap.ActionCostTriggerEvents[0].Checks[0]",
+  ]);
+});
+
 test("Flow, task and animation links agree on the scene owner even when Trans_Nodes precedes it", async t => {
   const modRoot = mkdtempSync(join(tmpdir(), "dp-story-links-"));
   t.after(() => rmSync(modRoot, { recursive: true, force: true }));

@@ -31,7 +31,8 @@ test("creator prioritizes existing ES3 examples, asset discovery and record chec
   assert.match(research, /先读目标记录和本次修改涉及的字段.*无需重新调查/);
   assert.match(research, /不要搜索系统临时目录.*其他会话记录.*无关工程/);
   assert.match(research, /未找到指定资源.*保留原有资源/);
-  assert.match(skill("map-design"), /NodeList\[\]\.Pos.*同步修改对应的坐标分量.*两者不同.*保留未启用的/);
+  assert.match(skill("map-design"), /传送地图.*transfer-map-design.*修改房间.*保留未启用的/);
+  assert.match(skill("transfer-map-design"), /edit_mod_room.*ModuleForm\.txt.*TransferMap\.List.*不要再手动改登记/);
   assert.match(skill("magic-design"), /只修改名称、说明或图标时.*保留已有的消耗.*查看候选预览.*不要根据资源键推断/s);
   assert.match(research, /可复用的资源.*先用 `find_game_asset`/);
   assert.match(research, /核对原版数据.*`inspect_game_data`.*直接读取.*ES3 文件/);

@@ -943,6 +943,10 @@ export function profileBook(id, explore = {}) {
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
+  if (id === "module") {
+    const [page, label, resource] = projectTargets.marker;
+    types.marker = { page, label, resource };
+  }
   if (id === "room") {
     eventTargets("item", "person");
     types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };

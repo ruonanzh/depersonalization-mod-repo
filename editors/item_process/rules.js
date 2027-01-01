@@ -3628,6 +3628,10 @@ function profileBook(id, explore = {}) {
     add("EditorSheetKey", "表格标识", "保留原文件的标识。");
     if (id === "buff") add("IconPath", "旧版图标路径", "保留旧版路径。");
   }
+  if (id === "module") {
+    const [page, label, resource] = projectTargets.marker;
+    types.marker = { page, label, resource };
+  }
   if (id === "room") {
     eventTargets("item", "person");
     types.sceneImage = { page: "Registry", label: "布景图片", resource: 1021 };
@@ -3847,6 +3851,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -4016,13 +4021,15 @@ class ModIndex {
       data.Room.value.RoomKey
     ) {
       const room = data.Room.value;
+      const type = room.__type?.split(",")[0];
       this.add({
         table: "Room",
         key: room.RoomKey,
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
-        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+        ...(type === "TransferMapConfig" ? { transferMap: true } : {}),
+        ...(type === "MeshRoomConfig"
           ? { mesh: meshRoomMap(room, data.Design?.value) }
           : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length

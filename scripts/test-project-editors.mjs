@@ -15,6 +15,16 @@ test("travel permissions distinguish the module feature from leaving a room", ()
   assert.match(room.help, /从这里|从这个房间/);
   assert.match(room.help, /剧情/);
 });
+test("the module previews the transfer registry and the map room owns its editing controls", () => {
+  const module = profileBook("module"), room = profileBook("room");
+  assert.equal(module.field("TransferMap").readOnly, true);
+  assert.equal(module.fields.some(f => f.short.startsWith("TransferMap.") && !f.readOnly), false);
+  assert.equal(module.field("IsTransferMapOn").control, "toggle");
+  assert.equal(module.field("Map.BigMapKey").control, "reference");
+  assert.equal(room.field("IsRoot").control, "toggle");
+  assert.equal(room.field("ParentKey").control, "reference");
+  assert.equal(room.field("Nodes[].NodeReference.Key").control, "reference");
+});
 test("scene references use the display name or the exact registered key, including Mod and DLC", () => {
   const book = profileBook("room");
   const catalog = book.candidates(

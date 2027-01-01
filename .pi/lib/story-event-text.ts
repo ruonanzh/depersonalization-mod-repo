@@ -14,6 +14,9 @@ export const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 export function hiddenStoryFields(row: EventRow, path: string) {
+  // Transfer hint checks belong to the map room. ModuleForm stores a copy.
+  if (row.NodeList && /^\.?Module\.value\.TransferMap\.List\[\d+\]$/.test(path))
+    return ["NodeList"];
   if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
     return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))

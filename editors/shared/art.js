@@ -243,10 +243,6 @@ const sheetArt = (() => {
           size: "cover",
           fallback: true,
         },
-        "TransferMap.List[].NodeList[].NodeReference.Key": picture("地点图标", {
-          size: "location-icon",
-          detail: (path) => "，字段 Module.value." + path,
-        }),
         "Shop[].RoleImgReference.Key": {
           usage: "店主立绘",
           size: "shop",

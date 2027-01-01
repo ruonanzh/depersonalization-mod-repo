@@ -2290,6 +2290,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -2459,13 +2460,15 @@ class ModIndex {
       data.Room.value.RoomKey
     ) {
       const room = data.Room.value;
+      const type = room.__type?.split(",")[0];
       this.add({
         table: "Room",
         key: room.RoomKey,
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
-        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+        ...(type === "TransferMapConfig" ? { transferMap: true } : {}),
+        ...(type === "MeshRoomConfig"
           ? { mesh: meshRoomMap(room, data.Design?.value) }
           : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length

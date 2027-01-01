@@ -299,6 +299,9 @@ const storyEventRoots = {
 
 // Skip dormant price branches and the old item/relationship result caches.
 function hiddenStoryFields(row          , path        ) {
+  // Transfer hint checks belong to the map room. ModuleForm stores a copy.
+  if (row.NodeList && /^\.?Module\.value\.TransferMap\.List\[\d+\]$/.test(path))
+    return ["NodeList"];
   if (typeof row.__type === "string" && row.__type.split(",")[0] === "SceneObjectBindComponent")
     return ["NodeList"];
   if (row.OverridePriceConfig !== true && /^\.?Module\.value\.Shop\[\d+\]$/.test(path))
@@ -2036,6 +2039,7 @@ function sheetImage(table        , row                         ) {
 
 
 
+
 const configRoot = "Project_Depersonal/Assets/Resources/Config/";
 function modRecordKey(table        , row     )                  {
   if (table === "Item") return itemEffectiveId(row);
@@ -2205,13 +2209,15 @@ class ModIndex {
       data.Room.value.RoomKey
     ) {
       const room = data.Room.value;
+      const type = room.__type?.split(",")[0];
       this.add({
         table: "Room",
         key: room.RoomKey,
         declared: room.RoomKey,
         name: label(room),
         module: room.ModuleKey,
-        ...(room.__type?.split(",")[0] === "MeshRoomConfig"
+        ...(type === "TransferMapConfig" ? { transferMap: true } : {}),
+        ...(type === "MeshRoomConfig"
           ? { mesh: meshRoomMap(room, data.Design?.value) }
           : {}),
         ...(Array.isArray(room.DoorKeys) && room.DoorKeys.length

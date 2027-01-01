@@ -37,15 +37,18 @@ const sample = () => {
   root.children.push(parent);
   return root;
 };
-test("room picker includes battle scene keys from both shipped catalogs", () => {
+function roomCatalog() {
   const source = readFileSync("editors/room/catalog.js", "utf8");
-  const catalog = JSON.parse(
+  return JSON.parse(
     source
       .split("const profileCandidates = ")[1]
       .split(";\n")[0]
       .trim()
       .replace(/;$/, ""),
   );
+}
+test("room picker includes battle scene keys from both shipped catalogs", () => {
+  const catalog = roomCatalog();
   for (const [scope, name] of [
     ["base", "城镇"],
     ["MDJX", "海岸溶洞"],
@@ -53,6 +56,14 @@ test("room picker includes battle scene keys from both shipped catalogs", () => 
     assert.ok(catalog[scope].values.sceneBattle.some(([key]) => key === name));
 });
 const open = (data) => projectDefinition("room").open(JSON.stringify(data));
+test("the room editor gets searchable original labels and atlas children without polluting 1021", () => {
+  const data = roomCatalog();
+  const materials = data.base.materials;
+  assert.ok(materials);
+  assert.ok(materials.tags.carton_1.includes("Box"));
+  assert.ok(materials.paths.some(([path, name]) => path.endsWith("books:books_23") && name === "books_23"));
+  assert.ok(!data.base.values.sceneImage.some(([k]) => k === "books_23"));
+});
 test("exploration draft moves one object under a scaled parent and keeps path data", async () => {
   const m = open({
     Room: {

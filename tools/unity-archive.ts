@@ -72,10 +72,17 @@ export function openUnityArchive(dir: string) {
     const info = name && ptr.m_PathID ? index(name).byId.get(ptr.m_PathID) : undefined;
     return name && info ? { name, info } : undefined;
   }
+  // Consecutive atlas entries share one texture. Preserve its reader identity
+  // for the decoder's cache without retaining all the textures in a scene.
+  let texture: { info: ObjectInfo; reader: ReturnType<typeof object> } | undefined;
   const env = {
     resolve(ptr: UnityPointer, from: { fileName: string }) {
       if (!ptr.m_PathID) return { status: "null" };
       const hit = locate(ptr, from);
+      if (hit && hit.info.classId === unity.ClassID.Texture2D) {
+        if (texture?.info !== hit.info) texture = { info: hit.info, reader: object(hit.name, hit.info) };
+        return { status: "found", object: texture.reader };
+      }
       if (hit) return { status: "found", object: object(hit.name, hit.info) };
       const name = fileFor(ptr, from);
       return name ? { status: "objectNotFound", fileName: name } : { status: "fileIdOutOfRange" };

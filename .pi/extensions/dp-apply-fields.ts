@@ -189,12 +189,19 @@ export default function (pi: ExtensionAPI) {
         scene_library: {
           mode: "read",
           run({
+            cwd,
             modRoot,
             params,
           }: {
+            cwd: string;
             modRoot: string;
-            params: { key?: string; height?: number; layouts?: boolean };
+            params: { key?: string; height?: number; layouts?: boolean; previews?: string[] };
           }) {
+            if (Array.isArray(params.previews)) {
+              const game = recordedGame(cwd);
+              if (!game.ok || !params.previews.length) return {};
+              return runAssetWorker({ kind: "scene-library", assets: game.streamingAssets, keys: params.previews });
+            }
             if (params.layouts) return sceneLayouts(modRoot).then(v => v.layouts);
             // Only UI preferences, outside the project. A cache miss is harmless.
             const dir = previewDirectory();

@@ -59,8 +59,10 @@ test("catalog activation, type selection, shared Steam files and rollback use th
   const local = join(aa,"new.bundle");
   writeFileSync(local, "fixture");
   assert.equal(selected(), local);
-  assert.equal(addressableLookup(assets)("UI/Test","UnityEngine.Texture2D").bundle, shipped("texture.bundle"));
-  assert.equal(addressableLookup(assets)("UI/Test","UnityEngine.GameObject"), undefined);
+  const lookup = addressableLookup(assets);
+  assert.equal(lookup("UI/Test","UnityEngine.Texture2D").bundle, shipped("texture.bundle"));
+  assert.equal(lookup("UI/Test","UnityEngine.GameObject"), undefined);
+  assert.equal(lookup("UI/Test","UnityEngine.Sprite").bundle, local);
   activate(0);
   assert.equal(selected(), shipped("builtin.bundle"));
   activate(621);

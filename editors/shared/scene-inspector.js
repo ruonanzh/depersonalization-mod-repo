@@ -602,8 +602,13 @@ function sceneInspector(
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
   const transfer = gameTypeName(room?.__type) === "TransferMapConfig";
   const transform = sceneTransform;
-  function pictureParts(key, size, group = "Chara", order = 0) {
+  function pictureParts(key, size, group = "Chara", order = 0, resourcePath) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
+    const type = newGameType(
+      resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor",
+      room?.__type,
+      template?.components?.find((c) => c.__type?.startsWith("RTESceneTemplateConfig,"))?.__type,
+    );
     return [
       {
         __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
@@ -617,14 +622,8 @@ function sceneInspector(
         flipY: false,
         sprite: null,
       },
-      {
-        __type: newGameType(
-          "CustomSpriteRenderEditor",
-          room?.__type,
-          template?.components?.find((c) =>
-            c.__type?.startsWith("RTESceneTemplateConfig,"),
-          )?.__type,
-        ),
+      resourcePath ? { __type: type, ResPath: resourcePath } : {
+        __type: type,
         Config: {
           SpriteTexture: { ReferenceType: 1021, Key: key },
           StartSpriteSize: size,
@@ -971,10 +970,13 @@ function sceneInspector(
         if (await addPicture(key)) panel.usedAsset?.(key);
       });
       function addPicture(key, img, file) {
-        const size = img
+        const g = asset?.resourcePath && asset.geometry;
+        const size = g
+            ? { x: g.rectWidth / g.ppu, y: g.rectHeight / g.ppu }
+            : img
             ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
             : { x: 1, y: 1 };
-        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size));
+        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size, "Chara", 0, asset?.resourcePath));
       }
       localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
@@ -1694,18 +1696,19 @@ function sceneInspector(
   function pictureControls(cfg) {
     const map = l.textureType === 1020;
     const current = cfg?.SpriteTexture.Key;
-    function replace(key) {
+    function replace(key, row) {
       const before = raw;
-      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type),
-        undefined, scenePictures.has(key) ? "picture" : cfg ? "asset" : "structure");
+      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath),
+        undefined, scenePictures.has(key) ? "picture" : cfg && !row?.resourcePath ? "asset" : "structure");
       if (!map && before !== raw) {
         if (panel.useAsset) panel.useAsset.key = key;
         panel.usedAsset?.(key);
       }
     }
     if (!map) panel.useAsset = {
-      key: current,
+      key: current || (target.ResPath && "path:" + target.ResPath),
       label: node.name,
+      allowPath: !!node._ES3Ref,
       replace,
     };
     title("更换图片");

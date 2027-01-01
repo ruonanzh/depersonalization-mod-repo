@@ -1652,8 +1652,13 @@ function sceneInspector(
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
   const transfer = gameTypeName(room?.__type) === "TransferMapConfig";
   const transform = sceneTransform;
-  function pictureParts(key, size, group = "Chara", order = 0) {
+  function pictureParts(key, size, group = "Chara", order = 0, resourcePath) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
+    const type = newGameType(
+      resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor",
+      room?.__type,
+      template?.components?.find((c) => c.__type?.startsWith("RTESceneTemplateConfig,"))?.__type,
+    );
     return [
       {
         __type: "UnityEngine.SpriteRenderer,UnityEngine.CoreModule",
@@ -1667,14 +1672,8 @@ function sceneInspector(
         flipY: false,
         sprite: null,
       },
-      {
-        __type: newGameType(
-          "CustomSpriteRenderEditor",
-          room?.__type,
-          template?.components?.find((c) =>
-            c.__type?.startsWith("RTESceneTemplateConfig,"),
-          )?.__type,
-        ),
+      resourcePath ? { __type: type, ResPath: resourcePath } : {
+        __type: type,
         Config: {
           SpriteTexture: { ReferenceType: 1021, Key: key },
           StartSpriteSize: size,
@@ -2021,10 +2020,13 @@ function sceneInspector(
         if (await addPicture(key)) panel.usedAsset?.(key);
       });
       function addPicture(key, img, file) {
-        const size = img
+        const g = asset?.resourcePath && asset.geometry;
+        const size = g
+            ? { x: g.rectWidth / g.ppu, y: g.rectHeight / g.ppu }
+            : img
             ? { x: img.naturalWidth / 64, y: img.naturalHeight / 64 }
             : { x: 1, y: 1 };
-        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size));
+        return place(selectedParent(), file?.name.replace(/\.png$/i, "") || key, 0, pictureParts(key, size, "Chara", 0, asset?.resourcePath));
       }
       localPicture("导入 PNG 添加装饰物", addPicture, "确认添加");
       note("装饰物不带交互事件。添加后可以调整大小、方向和位置。");
@@ -2744,18 +2746,19 @@ function sceneInspector(
   function pictureControls(cfg) {
     const map = l.textureType === 1020;
     const current = cfg?.SpriteTexture.Key;
-    function replace(key) {
+    function replace(key, row) {
       const before = raw;
-      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type),
-        undefined, scenePictures.has(key) ? "picture" : cfg ? "asset" : "structure");
+      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type, row?.resourcePath),
+        undefined, scenePictures.has(key) ? "picture" : cfg && !row?.resourcePath ? "asset" : "structure");
       if (!map && before !== raw) {
         if (panel.useAsset) panel.useAsset.key = key;
         panel.usedAsset?.(key);
       }
     }
     if (!map) panel.useAsset = {
-      key: current,
+      key: current || (target.ResPath && "path:" + target.ResPath),
       label: node.name,
+      allowPath: !!node._ES3Ref,
       replace,
     };
     title("更换图片");
@@ -5152,6 +5155,12 @@ function materialShelf(el, canvas, inspector, place, open) {
     next = q(".pager button:last-child"),
     search = q("[type=search]"),
     dialog = q("dialog");
+  const category = document.createElement("select"),
+    group = document.createElement("select");
+  category.setAttribute("aria-label", "素材分类");
+  group.setAttribute("aria-label", "章节或图集");
+  category.hidden = group.hidden = true;
+  search.after(category, group);
   let recent = [],
     sourceIndex;
   const prefs = (params) => query("scene_library", params).catch(() => null);
@@ -5228,9 +5237,41 @@ function materialShelf(el, canvas, inspector, place, open) {
   };
   sizeShelf();
   const hint0 = "拖到画布即可摆放，同一张图能用多次。双击缩略图放大。";
+  function addFilters() {
+    const { tags, paths } = sheetSnapshot.base.materials;
+    const categories = new Set(), chapters = new Set(), atlases = new Set();
+    const collator = new Intl.Collator("zh-CN", { numeric: true });
+    for (const [resourcePath, sprite] of [...paths].sort(([a], [b]) => collator.compare(a, b)))
+      all.push({ key: "path:" + resourcePath, source: "base", resourcePath, name: sprite });
+    for (const row of all) {
+      if (row.source !== "base") continue;
+      const { categories: labels, chapter, atlas } = sceneMaterialLabels(row.name, row.resourcePath || "", tags[row.key]);
+      row.categories = labels;
+      row.chapter = chapter;
+      row.atlas = atlas;
+      if (atlas) {
+        atlases.add(atlas);
+        const suffix = row.name.match(/_(\d+)$/)?.[1];
+        if (suffix && atlas !== "基础图片") row.name = atlas + " · " + suffix;
+      }
+      if (chapter) chapters.add(chapter);
+      for (const label of labels) categories.add(label);
+    }
+    const sorted = items => [...items].sort(collator.compare);
+    category.replaceChildren(new Option("全部分类", ""));
+    for (const c of sorted(categories)) category.add(new Option(c, c));
+    group.replaceChildren(new Option("全部章节和图集", ""));
+    for (const [label, items] of [["章节", chapters], ["图集", atlases]]) {
+      const section = document.createElement("optgroup");
+      section.label = label;
+      for (const k of sorted(items)) section.append(new Option(k,k));
+      group.append(section);
+    }
+  }
   function catalog() {
     if (sourceIndex !== index) {
       sourceIndex = index;
+      cache.clear();
       all = index
         .options("sceneImage", doc.Data.value, { ReferenceType: 1021 })
         .map(([key, title]) => {
@@ -5242,13 +5283,18 @@ function materialShelf(el, canvas, inspector, place, open) {
               source === "Mod" ? title.replace(/_[a-f0-9]{16}$/, "") : title,
           };
         });
+      addFilters();
     }
+    category.hidden = group.hidden = tab !== "base";
     const byKey = new Map(all.map((t) => [t.key, t]));
     const quick = recent.map((k) => byKey.get(k)).filter(Boolean);
-    const term = search.value.trim().toLowerCase();
+    const terms = search.value.toLowerCase().match(/\S+/g) || [];
     matches = (
       tab === "sets" ? sets : tab === "recent" ? quick : all.filter((t) => t.source === tab)
-    ).filter((t) => (t.key + " " + t.name).toLowerCase().includes(term));
+    ).filter(t => (tab !== "base" ||
+      ((!category.value || t.categories.includes(category.value)) &&
+       (!group.value || t.chapter === group.value || t.atlas === group.value))) &&
+      terms.every(term => [t.key, t.name, t.chapter, t.atlas, t.categories].join(" ").toLowerCase().includes(term)));
     if (tab === "Mod") matches.reverse();
     tabbuttons.forEach((b) => {
       b.classList.toggle("on", tab === b.dataset.src);
@@ -5260,10 +5306,40 @@ function materialShelf(el, canvas, inspector, place, open) {
     draw();
   }
   const cache = new Map();
+  function remember(key, value) {
+    if (cache.size >= 96) cache.delete(cache.keys().next().value);
+    cache.set(key, value);
+  }
+  async function loadPage(rows, g) {
+    const pending = new Map();
+    for (const row of rows) {
+      if (row.source !== "base") continue;
+      if (cache.has(row.key)) Object.assign(row, cache.get(row.key));
+      else pending.set(row.key, row);
+    }
+    const keys = [...pending.keys()];
+    if (!keys.length) return;
+    const alive = () => generation === g && el.isConnected;
+    const previews = await prefs({ previews: keys });
+    if (!alive() || !previews) return;
+    const images = new Map();
+    await fetchScenePictures(Object.values(previews).map(p => ({ image: p.previewFile })), images, alive);
+    if (!alive()) return;
+    for (const [key, p] of Object.entries(previews)) {
+      const image = images.get(p.previewFile);
+      if (!image) continue;
+      const entry = { image, geometry: p.geometry };
+      Object.assign(pending.get(key), entry);
+      if (image.naturalWidth * image.naturalHeight <= 512 * 512) remember(key, entry);
+    }
+  }
   async function load(row) {
-    if (cache.size > 96) cache.delete(cache.keys().next().value);
+    if (row.source === "base") {
+      if (!row.image) throw Error("不可用");
+      return row.image;
+    }
     if (!cache.has(row.key))
-      cache.set(
+      remember(
         row.key,
         (async () => {
           const v = await query(
@@ -5308,6 +5384,7 @@ function materialShelf(el, canvas, inspector, place, open) {
       !writable ||
       !target ||
       !chosen?.image ||
+      (chosen.resourcePath && !target.allowPath) ||
       target.key === chosen.key ||
       pending;
     swap.title = target
@@ -5324,6 +5401,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     q(".large").replaceChildren(...(img ? [img.cloneNode()] : []));
     meta.textContent = row
       ? labels[row.source] +
+        (row.chapter ? " · " + row.chapter : "") +
         " · " +
         (img
           ? img.naturalWidth + " × " + img.naturalHeight
@@ -5344,7 +5422,10 @@ function materialShelf(el, canvas, inspector, place, open) {
   }
   q("dialog button").onclick = () => dialog.close();
   q(".large").onclick = enlarge;
+  let drawTimer;
   function draw() {
+    clearTimeout(drawTimer);
+    if (shelf.classList.contains("folded")) return;
     const n = pageSize(),
       pages = Math.ceil(matches.length / n),
       g = ++generation;
@@ -5363,6 +5444,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     cards.replaceChildren();
     if (!rows.length)
       cards.textContent =
+        search.value || category.value || group.value ? "没有匹配的素材。试试其他关键词或分类。" :
         tab === "sets" ? "拆分整张场景后，底图和物件会成套显示在这里。" : tab === "recent" && !recent.length
           ? "摆放或替换过的图片会显示在这里。可以先从其他分类选择，或导入 PNG。"
           : "这里还没有素材。可以批量导入 PNG，或切换来源。";
@@ -5406,10 +5488,16 @@ function materialShelf(el, canvas, inspector, place, open) {
       });
     }
     pick(rows.find((r) => r.key === chosen?.key) || rows[0]);
-    for (let j = 0; j < 3; j++)
-      (async () => {
-        while (g === generation && jobs.length) await jobs.shift()();
-      })();
+    async function showPage() {
+      await loadPage(rows, g);
+      for (let j = 0; j < 3; j++)
+        (async () => {
+          while (g === generation && jobs.length) await jobs.shift()();
+        })();
+    }
+    if (rows.some(r => r.source === "base" && !cache.has(r.key)))
+      drawTimer = setTimeout(showPage, 90);
+    else showPage();
   }
   async function insert(x, y) {
     if (!chosen?.image || pending || busy) return;
@@ -5436,7 +5524,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   swap.onclick = () => {
     if (!inspector.useAsset || !chosen?.image || busy) return;
     const target = inspector.useAsset;
-    target.replace(chosen.key);
+    target.replace(chosen.key, chosen);
     hint.textContent =
       "已为「" + target.label + "」换图，其他物件保持不变。记得保存。";
     sync();
@@ -5456,6 +5544,7 @@ function materialShelf(el, canvas, inspector, place, open) {
   async function change(source) {
     tab = source;
     page = 0;
+    category.value = group.value = "";
     search.value = "";
     hint.textContent = hint0;
     if (source === "sets") {
@@ -5486,9 +5575,12 @@ function materialShelf(el, canvas, inspector, place, open) {
     page = 0;
     catalog();
   };
+  category.onchange = group.onchange = search.oninput;
   search.onkeydown = (e) => e.stopPropagation();
   q(".fold").onclick = () => {
     const collapsed = shelf.classList.toggle("folded");
+    clearTimeout(drawTimer);
+    generation++;
     q(".fold").textContent = collapsed ? "展开素材库" : "收起";
     if (!collapsed) {
       sizeShelf();
@@ -5607,6 +5699,7 @@ function materialShelf(el, canvas, inspector, place, open) {
     sync,
     get open() { return !shelf.classList.contains("folded"); },
     dispose() {
+      clearTimeout(drawTimer);
       generation++;
       ob.disconnect();
     },

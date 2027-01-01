@@ -1,5 +1,4 @@
-import { sceneRef, findSceneTransform, designBranches, loadedRoomRoot, positionInRoot, type RoomAncestors, type RoomNode } from "./room-layout.ts";
-import { sceneSprite } from "./scene-sprite-references.ts";
+import { sceneRef, findSceneTransform, designBranches, loadedRoomRoot, positionInRoot, sceneSpriteFromParts, type RoomAncestors, type RoomNode } from "./room-layout.ts";
 
 type Data = Record<string, any>;
 type Path = (string | number)[];
@@ -43,11 +42,11 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
         const type = c.__type?.split(",")[0];
         const component = { ...entry, type, path: [...path, "components", index] };
         if (type === "UnityEngine.SpriteRenderer") {
-          const sprite = sceneSprite(config?.SpriteTexture, c.sprite?._ES3Ref, config?.EffectSetConfig);
+          const sprite = sceneSpriteFromParts(parts, c, config);
           const number = numbers.get(objectKey(source, node, entry.ref));
           art.push({ ...component, ...sprite, number, enabled: c.enabled });
           if ((path[0] === "Art" || path[0] === "Design" || (sourceRoom && path[0] === "SceneTemplate")) && !inPathfinding && path.length > 2 && active && !gameplay &&
-            entry.ref && entry.position && (sprite.resourceKey || sprite.spriteRef) &&
+            entry.ref && entry.position && (sprite.resourceKey || sprite.resourcePath || sprite.spriteRef) &&
             c.enabled !== false && !c.forceRenderingOff && (c.color?.a ?? 1) > 0) {
             props.push({ ...entry, ...sprite, number });
           }

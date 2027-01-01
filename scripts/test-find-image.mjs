@@ -6,6 +6,27 @@ import { join } from "node:path";
 
 import { findImage } from "../tools/find-image.ts";
 
+test("scene searches return an exact ResPath, separate from same-named registered textures", async () => {
+  const books = await findImage(undefined, ["books_23"]);
+  const book = books.assetMatches.find(r => r.key === "books_23");
+  assert.deepEqual(book?.reference, { ResPath: "GameModule/Common/Texture/Library/books:books_23" });
+  const phones = (await findImage(undefined, ["phone_1"])).assetMatches.filter(r => r.key === "phone_1");
+  assert.ok(phones.some(r => r.reference?.ReferenceType === 1021));
+  assert.ok(phones.some(r => r.reference?.ResPath === "GameModule/Chapter03/Texture/phone_1"));
+  const rocks = await findImage(undefined, ["石块"]);
+  assert.ok(rocks.assetMatches.some(r => r.reference?.ResPath?.includes("stone_type")));
+});
+
+test("installed scene searches check actual sub-sprites and do not invent them for other installs",
+  { skip: !process.env.DP_OFFLINE_27670744 }, async t => {
+    const book = "GameModule/Common/Texture/Library/books:books_23";
+    const result = await findImage(process.env.DP_OFFLINE_27670744, ["books_23"]);
+    assert.ok(result.assetMatches.some(r => r.reference?.ResPath === book));
+    const [empty] = fixture(t);
+    register(empty, { ResourceMap: {} });
+    assert.equal((await findImage(empty, ["books_23"])).resourceShown, 0);
+  });
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "image-search-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

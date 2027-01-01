@@ -6431,6 +6431,40 @@ function roomModel(row                         ) {
   return typeof key === "string" ? key : "";
 }
 
+// Shared by image search and the scene shelf. Keep the serialized name separate from display labels.
+const sceneTags                         = {
+  AnanRoom:"安安的房间", Awake:"苏醒", Bag:"背包", Bones:"骨骸", Bottle:"瓶子", Box:"箱子",
+  Cabin:"小屋", Car:"车辆", CarlStudyRoom:"卡尔的书房", Carpet:"地毯", Chair:"椅子", ChaosEyes:"眼睛",
+  ClassGate:"校门", Door:"门", Fence:"围栏", Food:"食物", Gem:"宝石", GrandfatherHome:"祖父的家",
+  Kitchen:"厨房", Library:"图书馆", Light:"灯饰", MainCity:"主城", Mirror:"镜子", Paper:"纸张",
+  Plant:"植物", SchoolSewer:"学校下水道", Shelf:"柜架", Starconstellation:"星座", Study:"书房",
+  Table:"桌子", OutSide:"室外", Cesspool:"污水池", Townsend:"汤森", WallObjs:"墙饰", Window:"窗户",
+  Timeline:"时间线", Texture:"贴图", Other:"其他",
+};
+const atlasLabels                         = {
+  books:"书本", dirtywater:"污水 1", dirtywater2:"污水 2", lightning:"闪电", fire_pixel:"火焰",
+  ui_map:"地图标记", hit2:"打击", roomsprites:"基础图片", revelationeye:"眼睛",
+  main_yog_eye:"主城眼睛", liblogin_yog_eye:"登录画面眼睛", yog_awake_1:"苏醒",
+  ksdl_bar_hall_site_3:"酒吧大厅 3", ksdl_bar_hall_site_5:"酒吧大厅 5",
+};
+function sceneMaterialLabels(key        , path        , tags           = []) {
+  const [file, child] = path.split(":");
+  const folder = file.slice(file.lastIndexOf("/") + 1).toLowerCase();
+  const atlas = child && (atlasLabels[folder] || folder.replace(/^stone_type(\d+)$/, "石块 $1"));
+  const chapter = /(?:^|\/)chapter(\d+)/i.exec(path) ?? /^Chapter(\d+)/.exec(tags.find(t => t.startsWith("Chapter")) || "");
+  const categories = tags.map(t => sceneTags[t]).filter(Boolean);
+  if (!categories.length) {
+    if (folder.startsWith("stone_type")) categories.push("石块");
+    else if (atlas) categories.push(atlas.replace(/ \d+$/, ""));
+    else if (/(?:^|_)bg(?:_|$)/i.test(key) || /\/texture\/scene\//i.test(path)) categories.push("背景");
+    else if (/^effect\//i.test(path)) categories.push("特效");
+    else if (/^ui\//i.test(path)) categories.push("界面");
+    else if (/^charator\//i.test(path)) categories.push("人物");
+    else categories.push("其他");
+  }
+  return { categories, chapter: chapter ? "第 " + Number(chapter[1]) + " 章" : "", atlas };
+}
+
 
 
 
@@ -7045,9 +7079,9 @@ function scenePictureTarget(object, layer, objects) {
   )
     return;
   const candidates = object.parts.filter((c) => c.Config?.SpriteTexture);
+  const path = object.parts.find(c => c.__type?.startsWith("EasySave_Sprite,"));
   if (!candidates.length) {
     const sprite = object.parts.find(c => c.__type?.includes("SpriteRenderer"));
-    const path = object.parts.find(c => c.__type?.startsWith("EasySave_Sprite,"));
     if (object.node?._ES3Ref && !sprite.drawMode && (path?.ResPath || sprite.sprite?._ES3Ref))
       return path ?? sprite;
     return;
@@ -7061,7 +7095,7 @@ function scenePictureTarget(object, layer, objects) {
     cfg.EffectSetConfig ||
     cfg.RenderDrawMode ||
     ![1020,1021].includes(cfg.SpriteTexture.ReferenceType) ||
-    cfg.SpriteTexture.Key !== layer.textureKey
+    (cfg.SpriteTexture.Key || path?.ResPath) !== layer.textureKey
   )
     return;
   if (
@@ -7072,19 +7106,29 @@ function scenePictureTarget(object, layer, objects) {
     return;
   return component;
 }
-function replaceScenePicture(object, target, layer, key, tag) {
-  if (target.Config) {
+function replaceScenePicture(object, target, layer, key, tag, resourcePath) {
+  const parts = object.parts;
+  const sprite = parts.find(c => c.__type?.includes("SpriteRenderer"));
+  const path = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"));
+  if (resourcePath || path || target === sprite) sprite.sprite = null;
+  if (path && resourcePath) {
+    path.ResPath = resourcePath;
+    if (target.Config) parts.splice(parts.indexOf(target), 1);
+    return;
+  }
+  if (!resourcePath && target.Config) {
+    if (path) parts.splice(parts.indexOf(path), 1);
     target.Config.SpriteTexture.Key = key;
     return;
   }
-  const parts = object.parts;
-  const sprite = parts.find(c => c.__type?.includes("SpriteRenderer"));
   const { x = 0.5, y = 0.5 } = layer.anchor ?? {};
-  const custom = {
-    __type: newGameType("CustomSpriteRenderEditor", target.__type, tag),
+  const source = {
+    __type: newGameType(resourcePath ? "EasySave_Sprite" : "CustomSpriteRenderEditor", target.__type, tag),
     _ES3Ref: (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString(),
     goID: object.node._ES3Ref,
-    Config: {
+  };
+  if (resourcePath) source.ResPath = resourcePath;
+  else source.Config = {
       SpriteTexture: { ReferenceType: layer.textureType, Key: key },
       SortName: sprite.sortingLayerName ?? "Default", SortOrder: sprite.sortingOrder ?? 0,
       FlipX: !!sprite.flipX, FlipY: !!sprite.flipY,
@@ -7093,11 +7137,9 @@ function replaceScenePicture(object, target, layer, key, tag) {
       IsCustomPivot: x !== 0.5 || y !== 0.5, SpritePivot: { x, y },
       RenderDrawMode: 0, SpriteSizeX: 1, SpriteSizeY: 1,
       StartSpriteSize: sprite.size ?? { x:1, y:1 },
-    },
   };
-  sprite.sprite = null;
-  if (target === sprite) parts.push(custom);
-  else parts[parts.indexOf(target)] = custom;
+  if (target === sprite) parts.push(source);
+  else parts[parts.indexOf(target)] = source;
 }
 function moveSceneGuide(layer, dx, dy) {
   if (layer.station) {

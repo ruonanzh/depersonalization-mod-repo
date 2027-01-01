@@ -123,7 +123,7 @@ function readPointer(reader: ReferenceReader): UnityPointer {
 }
 
 // Unity v22 ResourceManager.m_Container is a list of (Resources path, PPtr) pairs.
-export function readResourceContainer(reader: ReferenceReader, wanted: Set<string>) {
+export function readResourceContainer(reader: ReferenceReader, wanted: Pick<Set<string>, "has">) {
   const paths = new Map<string, UnityPointer[]>();
   const count = reader.readInt32();
   if (count < 0 || count > (reader.length - reader.position) / 16) throw new Error("Invalid resource count.");

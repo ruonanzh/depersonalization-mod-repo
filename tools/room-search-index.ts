@@ -41,7 +41,7 @@ export const maxDetailBytes = 16 * 1024 * 1024;
 const maxLine = 512 * 1024;
 // Stored names must own their bytes so the cache does not keep the file or stream chunk alive.
 const own = (value: string | undefined) => (typeof value === "string" ? Buffer.from(value).toString("utf8") : "");
-const indexedField = /^\s*["“”](name|Key|InputText)["“”]\s*:\s*(?=["“”])/;
+const indexedField = /^\s*["“”](name|Key|InputText|ResPath)["“”]\s*:\s*(?=["“”])/;
 
 async function* boundedLines(file: string) {
   let pending = "";
@@ -96,9 +96,12 @@ export async function readLargeRoomSection(file: string, section: "Room" | "Data
 
 async function indexLargeRecord(source: Source): Promise<Entry | undefined> {
   let incomplete = false;
+  let sprite = false;
   const objects = new Set<string>();
   const config = await readLargeRoomSection(source.file, source.template ? "Data" : "Room", line => {
+    if (line.includes("__type")) sprite = line.includes("EasySave_Sprite,");
     const field = indexedField.exec(line);
+    if (field?.[1] === "ResPath" && !sprite) return;
     if (field) {
       try {
         const start = field[0].length;
@@ -139,6 +142,7 @@ export function indexRecord(source: Source, data: Data): Entry | undefined {
       const key = part.Config?.SpriteTexture?.Key;
       const name = part.NodeName?.InputText;
       if (key) objects.add(own(key));
+      if (part.ResPath && part.__type?.startsWith("EasySave_Sprite,")) objects.add(own(part.ResPath));
       if (name) objects.add(own(name));
       if (part.Key) objects.add(own(part.Key));
     }
@@ -162,7 +166,7 @@ export function indexRecord(source: Source, data: Data): Entry | undefined {
 
 export async function roomIndex(assets: string): Promise<Index> {
   const files = roomFiles(shippedConfigs(assets)).sort((a, b) => configSource(assets, a.file).localeCompare(configSource(assets, b.file)));
-  const hash = createHash("sha256").update("room-index-6:" + assets + ":" + officialBuild(assets));
+  const hash = createHash("sha256").update("room-index-7:" + assets + ":" + officialBuild(assets));
   const sizes = [];
   for (const file of files) {
     const info = await stat(file.file).catch(() => undefined);

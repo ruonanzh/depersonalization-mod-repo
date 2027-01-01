@@ -5,6 +5,8 @@ import { legacyResourceLists, readAssetConfig, resourceRows } from "../.pi/lib/e
 import { object } from "../.pi/lib/room-design.ts";
 import { shippedConfigs } from "./shipped-configs.ts";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
+import { sceneMaterials } from "../.pi/lib/scene-materials.ts";
+import { sceneMaterialLabels } from "../.pi/lib/scene-material-labels.ts";
 
 const imageTypes = Object.keys(legacyResourceLists).map(Number).filter(type => type >= 1001 && type <= 1023);
 export type ImageEntry = { type: number, key: string, path: string, ext: string, source: string,
@@ -82,6 +84,10 @@ export async function rankedImages(assets: string | undefined, terms: string[], 
   return entries.map(entry => {
     const rank = rankAssetMatch(keywords, { key: entry.key });
     rank.add(keywords, { path: entry.path }, 0.8);
+    if (entry.type === 1021 && entry.sourceType === "base_game") {
+      const labels = sceneMaterialLabels(entry.key, "", sceneMaterials().tags[entry.key]);
+      rank.add(keywords, { category: labels.categories, chapter: labels.chapter }, 0.75);
+    }
     // assetResults spreads only the displayed rows, so broad searches avoid thousands of disk checks.
     return { ...entry, rank, ...annotate?.(entry, rank),
       get reference() { return { ReferenceType: entry.type, Key: entry.key }; },
@@ -94,5 +100,25 @@ export async function rankedImages(assets: string | undefined, terms: string[], 
 export async function findImage(assets: string | undefined, terms: string[], table?: Map<string, string>) {
   const unreadable: string[] = [];
   const ranked = await rankedImages(assets, terms, table, imageTypes, unreadable);
-  return assetResults(assets ?? "snapshot:" + candidateIndex().build, "image", [], ranked, unreadable);
+  const keywords = assetKeywords(terms, table);
+  const source = assets ?? "snapshot:" + candidateIndex().build;
+  let sprites = sceneMaterials().paths.flatMap(([path, key]) => {
+    const labels = sceneMaterialLabels(key, path);
+    const rank = rankAssetMatch(keywords, { key, path });
+    rank.add(keywords, { category: labels.categories, atlas: labels.atlas, chapter: labels.chapter }, 0.75);
+    return rank.score ? [{ key, path, rank, source, type: "EasySave_Sprite",
+      sourceType: "scene_sprite", reference: { ResPath: path } }] : [];
+  });
+  if (assets && sprites.length) {
+    const { sceneSpritePaths } = await import("./game-sprites.ts");
+    const wanted = new Map<string, string>();
+    for (const { path } of sprites) {
+      const file = path.split(":")[0];
+      wanted.set(file.toLowerCase(), file);
+    }
+    const installed = sceneSpritePaths(assets, wanted);
+    sprites = sprites.filter(s => installed.has(s.path));
+  }
+  const matches = [...ranked, ...sprites].sort((a, b) => AssetRank.compare(a.rank, b.rank));
+  return assetResults(source, "image", [], matches, unreadable);
 }

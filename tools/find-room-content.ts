@@ -6,13 +6,13 @@ import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { previewCatalog, type Preview } from "./asset-previews.ts";
 import { fillGamePreviews } from "./game-sprites.ts";
 import { buildRoomPreviews } from "./room-preview.ts";
-import { branchScene, positionInRoot, roomIdentity, type RoomAncestors, type RoomChoice, type RoomNode } from "./room-layout.ts";
-import { sceneSprite, type SceneSprite } from "./scene-sprite-references.ts";
+import { branchScene, loadedRoomRoot, positionInRoot, roomIdentity, sceneSpriteFromParts, type RoomAncestors, type RoomChoice, type RoomNode } from "./room-layout.ts";
+import type { SceneSprite } from "./scene-sprite-references.ts";
 import { roomStructure } from "./room-structure.ts";
 
 type Layer = {
   scene: SceneSprite,
-  object: string, path: string[], spriteKey: string, matchedBy: "spriteKey" | "objectName",
+  object: string, path: string[], spriteKey: string, matchedBy: "spriteKey" | "objectName" | "resourcePath",
   role: "background" | "object", file: string, root: string,
 };
 
@@ -63,24 +63,24 @@ export function scanRoomSources(assets: string, terms: string[], roomId?: string
       const sprite = cfg?.SpriteTexture;
       const renderer = components.find(c => c.__type?.includes("SpriteRenderer"));
       const event = components.find(c => c.__type?.startsWith("MOD_Data_"));
-      const scene = sceneSprite(sprite, renderer?.sprite?._ES3Ref, cfg?.EffectSetConfig);
+      const scene = sceneSpriteFromParts(components, renderer, cfg);
       const typedKey = scene.resourceKey;
-      const spriteKey = typedKey || (scene.spriteRef && node.name);
+      const spriteKey = typedKey || scene.resourcePath || (scene.spriteRef && node.name);
       if (active && spriteKey && renderer?.enabled !== false && !renderer?.forceRenderingOff) {
         const background = [node.name, spriteKey].some(s => /(?:^|[_\s-])(?:bg|background)(?:$|[_\s-])|背景/i.test(s));
         layers.push({ root, file: configSource(assets, file), object: node.name, path: location, spriteKey, scene,
-          matchedBy: typedKey ? "spriteKey" : "objectName", role: background ? "background" : "object" });
+          matchedBy: typedKey ? "spriteKey" : scene.resourcePath ? "resourcePath" : "objectName", role: background ? "background" : "object" });
       }
-      if (matches(node.name, sprite?.Key, event?.Key, event?.NodeName?.InputText)) {
+      if (matches(node.name, sprite?.Key, scene.resourcePath, event?.Key, event?.NodeName?.InputText)) {
         emit(file, { kind: renderer || sprite ? "art" : event ? "interaction" : "object",
           path: location, objectRef: node._ES3Ref, active, localPosition, positionInRoot: positionInRoot(localPosition, ancestors),
-          rendererEnabled: renderer?.enabled, sprite, spriteRef: renderer?.sprite?._ES3Ref, key: event?.Key });
+          rendererEnabled: renderer?.enabled, sprite, resourcePath: scene.resourcePath, spriteRef: renderer?.sprite?._ES3Ref, key: event?.Key });
       }
       const parents = [...ancestors, transform];
       for (const child of node.children ?? []) visit(child, location, active, parents);
     }
     if (!roomId) {
-      for (const key of template ? ["SceneTemplate"] : ["Design", "Art"]) visit(data[key]?.value, [key], true, []);
+      for (const key of template ? ["SceneTemplate"] : ["Design", "Art"]) visit(loadedRoomRoot(key, data[key]?.value), [key], true, []);
     }
     if (count > before) matchedFiles.add(file);
     if (template && !roomId) templates.set(root + ":" + name, layers);

@@ -30,6 +30,7 @@ import assert from "node:assert/strict";
 import { profileSheets, profileBook } from "../.pi/lib/profile-sheets.ts";
 import { projectSheets } from "../.pi/lib/project-fields.ts";
 import { candidateIndex } from "../.pi/lib/candidate-index.ts";
+import { sceneMaterials } from "../.pi/lib/scene-materials.ts";
 import { exploreNames, sheetCandidates, storyCandidates } from "../.pi/lib/sheet-candidates.mjs";
 import { characterSnapshot } from "../.pi/lib/character-candidates.mjs";
 import { itemSnapshot } from "../.pi/lib/item-candidates.mjs";
@@ -162,6 +163,10 @@ for (const [id, snapshot] of [
             (r) => [r.key, r.name],
           );
         if (id === "room") {
+          if (index === base) {
+            const { tags, paths } = sceneMaterials();
+            result.materials = { tags, paths };
+          }
           result.actions = Object.fromEntries(index.records("RoleModel").map(r => [r.key, r.actions ?? []]));
           for (const table of ["Charator", "PartnerData"])
             result[table] = Object.fromEntries(index.records(table)
@@ -211,7 +216,7 @@ for (const [id, snapshot] of [
         ]
       : [id + "-document.ts", id + "-fields.ts"]),
     ...(eventEditors.includes(id) ? ["role-actions.mjs"] : []),
-    ...(id === "room" ? ["role-model.ts"] : []),
+    ...(id === "room" ? ["role-model.ts", "scene-material-labels.ts"] : []),
     "sheet-image.ts",
     "mod-index.ts",
   ].map((name) => {

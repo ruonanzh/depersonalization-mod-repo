@@ -234,6 +234,18 @@ export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
   return key === "SceneTemplate" && root?.active === false ? { ...root, active: true } : root;
 }
 
+// Use the same source in the canvas, the Agent's room search and prop copies.
+export function sceneSpriteFromParts(parts: RoomComponent[], renderer: RoomComponent | undefined,
+  config: RoomComponent["Config"], mask?: Parameters<typeof sceneSprite>[0]): SceneSprite {
+  if (renderer?.[prefabSprite]) return renderer[prefabSprite];
+  const ref = sceneSprite(mask ?? config?.SpriteTexture, renderer?.sprite?._ES3Ref, config?.EffectSetConfig);
+  if (!ref.resourceKey && !mask) {
+    const path = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"))?.ResPath;
+    if (typeof path === "string" && path) ref.resourcePath = path;
+  }
+  return ref;
+}
+
 export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnType<typeof npcModelResolver>, inactiveNpcs?: InactiveNpc[],
   edit?: {refs: Set<string>; record?: Record<string, any>; shared?: Record<string, any>; animations?: Map<string, boolean>},
   records: Pick<NonNullable<typeof edit>, "record" | "shared"> | undefined = edit) {
@@ -264,11 +276,8 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const mask = edit?.record && parts.find(c=>c.Config?.MaskSprite)?.Config?.MaskSprite;
       const r = parts.find((c) => c.__type?.includes(mask ? "UnityEngine.SpriteMask" : "SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
-      const reference: SceneSprite = r?.[prefabSprite] ?? sceneSprite(mask ?? cfg?.SpriteTexture, r?.sprite?._ES3Ref, cfg?.EffectSetConfig);
-      const pathKey = parts.find(c => c.__type?.startsWith("EasySave_Sprite,"))?.ResPath;
+      const reference = sceneSpriteFromParts(parts, r, cfg, mask);
       const direct = reference.unitySprite || reference.bundleSprite;
-      if (typeof pathKey === "string" && pathKey && !reference.resourceKey && !direct)
-        reference.resourcePath = pathKey;
       const key = animated ? n.name || "Custom_FrameAnim" :
         reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
       if ((!inactiveNode || animated) && r && key && r.enabled !== false && !r.forceRenderingOff) {
@@ -295,7 +304,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
             background: /(?:^|[_ -])(?:bg|background)(?:$|[_ -])|背景/i.test(key),
             flipX: !!r.flipX,
             flipY: !!r.flipY,
-            pivot: cfg?.IsCustomPivot ? cfg.SpritePivot : undefined,
+            pivot: !reference.resourcePath && cfg?.IsCustomPivot ? cfg.SpritePivot : undefined,
             size: cfg?.StartSpriteSize ?? r.size,
             drawMode: cfg?.RenderDrawMode ?? r.drawMode ?? 0,
             masked: !!r.maskInteraction,

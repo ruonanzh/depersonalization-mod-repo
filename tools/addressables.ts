@@ -34,16 +34,32 @@ function catalog(data: Buffer): Catalog {
     }
     return parts.reverse().join(separator);
   }
-  const className = (type: number) => string(word(type + 4), ".");
-  const keys = new Map<string, number>();
-  for (let i = word(8), stop = end(i, 8); i < stop; i += 8) {
-    const key = word(i), value = word(key + 4);
-    if (value === nil || className(word(key)) !== "System.String") continue;
-    const name = string(word(value), String.fromCharCode(data.readUInt16LE(value + 4)));
-    if (name.includes("/")) keys.set(name, word(i + 4));
+  // Decode only names of the requested type. In particular, a Sprite page
+  // need not expand the game's 123,000+ audio paths.
+  const classes = new Map<number, string>();
+  function className(id: number) {
+    if (!classes.has(id)) classes.set(id, string(word(id + 4), "."));
+    return classes.get(id);
+  }
+  const byType = new Map<string, Map<string, number>>();
+  function index(type: string) {
+    const keys = new Map<string, number>();
+    for (let i = word(8), stop = end(i, 8); i < stop; i += 8) {
+      const key = word(i), value = word(key + 4);
+      if (value === nil || className(word(key)) !== "System.String") continue;
+      const set = word(i + 4);
+      for (let j = set, last = end(j, 4); j < last; j += 4) {
+        if (className(word(word(j) + 24)) !== type) continue;
+        const name = string(word(value), String.fromCharCode(data.readUInt16LE(value + 4)));
+        if (name.includes("/")) keys.set(name, set);
+        break;
+      }
+    }
+    byType.set(type, keys);
+    return keys;
   }
   return (key, type) => {
-    const set = keys.get(key);
+    const set = (byType.get(type) ?? index(type)).get(key);
     if (set === undefined) return;
     for (let i = set, stop = end(i, 4); i < stop; i += 4) {
       const location = word(i);

@@ -1,3 +1,4 @@
+import type { UnityPointer } from "./scene-sprite-references.ts";
 import { existsSync, readFileSync, readSync } from "node:fs";
 import { addressableLookup } from "./addressables.ts";
 import { basename, dirname, join } from "node:path";
@@ -8,7 +9,73 @@ import { readGlobalSpriteRefs, readResourceContainer, registrationId, roomResour
 
 export type SpriteGeometry = { width: number, height: number, ppu: number, pivotX: number, pivotY: number,
   rectWidth: number, rectHeight: number, offsetX: number, offsetY: number };
-type Target = { key: string, scene?: SceneSprite, target: { preview: Preview | null, geometry?: SpriteGeometry } };
+type Target = { key: string, scene?: SceneSprite, registeredOnly?: boolean, target: { preview: Preview | null, geometry?: SpriteGeometry } };
+
+function* resourceSprites(archive: ReturnType<typeof openUnityArchive>, path: string, refs: UnityPointer[]) {
+  const { locate, object } = archive;
+  for (const ref of refs) {
+    const hit = locate(ref, { fileName: "globalgamemanagers" });
+    if (!hit) continue;
+    if (hit.info.classId === unity.ClassID.Sprite) yield hit;
+    if (path !== roomSpriteLibrary || hit.info.classId !== unity.ClassID.MonoBehaviour) continue;
+    const reader = object(hit.name, hit.info);
+    if (reader.read().m_Name !== "RoomSprites") continue;
+    // RoomSpriteLibrary.sprites is a serialized array of Unity sprite pointers.
+    for (let n = reader.readInt32(); n > 0; n--) {
+      const sprite = locate({ m_FileID: reader.readInt32(), m_PathID: reader.readInt64() }, { fileName: hit.name });
+      if (sprite) yield sprite;
+    }
+  }
+}
+
+// Both the snapshot builder and explicit installed searches need names, never decoded textures.
+export function sceneSpritePaths(assets: string, used: Map<string, string>,
+  include: Pick<Set<string>, "has"> = used, casing?: Map<string, string>) {
+  const paths = new Map<string, string>();
+  const fileName = "globalgamemanagers";
+  if (existsSync(join(dirname(assets), fileName))) {
+    const archive = openUnityArchive(dirname(assets));
+    try {
+      const manager = [...archive.index(fileName).byId.values()].find(o => o.classId === unity.ClassID.ResourceManager);
+      if (manager) for (const [key, refs] of readResourceContainer(archive.object(fileName, manager), include)) {
+        const path = used.get(key) ?? casing?.get(key) ?? key;
+        const names = Array.from(resourceSprites(archive, path, refs), hit =>
+          archive.object(hit.name, hit.info).readAlignedString());
+        for (const name of names)
+          paths.set(names.length > 1 || path === roomSpriteLibrary ? path + ":" + name : path, name);
+      }
+    } finally {
+      archive.close();
+    }
+  }
+  // Several UI images used by rooms exist only in Addressables.
+  const lookup = addressableLookup(assets);
+  for (const [key, path] of used) {
+    if (!include.has(key) || paths.has(path)) continue;
+    const location = lookup(path, "UnityEngine.Sprite");
+    if (location && existsSync(location.bundle)) paths.set(path, path.split("/").at(-1)!);
+  }
+  return paths;
+}
+
+export async function sceneLibraryPreviews(assets: string, keys: string[]) {
+  const { sceneMaterials } = await import("../.pi/lib/scene-materials.ts");
+  const paths = new Map(sceneMaterials().paths);
+  const jobs: Target[] = [];
+  for (const key of new Set(keys)) {
+    if (!key || typeof key !== "string") continue;
+    const resourcePath = key.startsWith("path:") ? key.slice(5) : undefined;
+    if (resourcePath !== undefined && !paths.has(resourcePath)) continue;
+    const scene = resourcePath ? { resourcePath } : { resourceType: 1021, resourceKey: key };
+    jobs.push({ key, scene, target: { preview: null }, registeredOnly: true });
+  }
+  await fillGamePreviews(assets, jobs, [], true);
+  const result: Record<string, { previewFile: string; geometry?: SpriteGeometry }> = {};
+  for (const { key, target } of jobs) {
+    if (target.preview) result[key] = { previewFile: basename(target.preview.image), geometry: target.geometry };
+  }
+  return result;
+}
 
 function enlarge(image: { width: number, height: number, data: Uint8Array }) {
   const scale = Math.min(6, Math.floor(192 / Math.max(image.width, image.height)));
@@ -22,11 +89,11 @@ function enlarge(image: { width: number, height: number, data: Uint8Array }) {
   return { width, height, data };
 }
 
-async function renderSprite(sprite: any, env: any, source: string, targets: Target[], naturalSize: boolean) {
+async function renderSprite(sprite: any, env: any, source: string, targets: Target[], naturalSize: boolean, decodedTextures?: WeakMap<object, unknown>) {
   sprite.position = 0;
   const spriteName = sprite.readAlignedString();
   sprite.position = 0;
-  const image = await unity.decodeSprite(sprite, env, { tightMesh: true });
+  const image = await unity.decodeSprite(sprite, env, { tightMesh: true, decodedTextures });
   const path = cachePng(unity.encodePng(naturalSize ? image : enlarge(image)));
   let geometry: SpriteGeometry | undefined;
   if (naturalSize) {
@@ -82,7 +149,7 @@ async function bundledPreviews(assets: string, jobs: Target[], paths: Map<string
       continue;
     }
     const key = job.scene?.resourceKey ?? job.key;
-    const hit = path && !spriteName && (job.scene?.resourcePath || path.includes(key)) && lookup(path, "UnityEngine.Sprite");
+    const hit = path && !spriteName && !path.includes(":") && (job.scene?.resourcePath || path.includes(key)) && lookup(path, "UnityEngine.Sprite");
     if (!hit) { remaining.push(job); continue; }
     if (!groups.has(hit.bundle)) {
       // The localized logo stores its atlas in ext_resources instead of icon_atlas.
@@ -104,6 +171,7 @@ async function bundledPreviews(assets: string, jobs: Target[], paths: Map<string
       const env = unity.load(atlas && existsSync(atlas) ? [bytes, readFileSync(atlas)] : bytes);
       const file = env.objects.find((o: any) => o.type === unity.ClassID.AssetBundle);
       await unity.initTexture();
+      const decodedTextures = new WeakMap();
       for (const [path, ref] of file.read().m_Container) {
         const targets = items.get(path);
         if (!targets) continue;
@@ -111,7 +179,7 @@ async function bundledPreviews(assets: string, jobs: Target[], paths: Map<string
         if (sprite?.type !== unity.ClassID.Sprite) continue;
         items.delete(path);
         try {
-          await renderSprite(sprite, env, bundle, targets, naturalSize);
+          await renderSprite(sprite, env, bundle, targets, naturalSize, decodedTextures);
         } catch {
           unreadable.push(bundle + "#" + sprite.pathId);
         }
@@ -133,12 +201,15 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
   }
   let paths = new Map<string, string>();
   try {
-    paths = sceneResourcePaths(assets, resourceKeys);
+    paths = sceneResourcePaths(assets, new Set([...resourceKeys].filter(id => !id.startsWith("path:"))));
   } catch {
     unreadable.push(join(assets, "InternalConfigure.txt"));
   }
   // EasySave_Sprite can store the Unity resource path directly.
   for (const id of resourceKeys) if (id.startsWith("path:")) paths.set(id, roomResourcePath(id.slice(5)));
+  // The library must not fall back to an unrelated same-name sprite.
+  missing = missing.filter(job => !job.registeredOnly || paths.has(registrationId(job.scene)!));
+  if (!missing.length) return;
   if (paths.size || missing.some(job => job.scene?.bundleSprite))
     missing = await bundledPreviews(assets, missing, paths, unreadable, naturalSize, spriteName);
   if (!missing.length) return;
@@ -166,23 +237,7 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       const [path, part] = resource.split(":");
       const key = id.slice(id.indexOf(":") + 1);
       const matchName = spriteName ?? part ?? (!id.startsWith("path:") && !path.includes(key) ? key : undefined);
-      for (const ptr of container.get(path.toLowerCase()) ?? []) {
-        const hit = locate(ptr, { fileName: managers });
-        if (!hit) continue;
-        if (path === roomSpriteLibrary && hit.info.classId === unity.ClassID.MonoBehaviour) {
-          const reader = object(hit.name, hit.info);
-          if (reader.read().m_Name !== "RoomSprites") continue;
-          // RoomSpriteLibrary.sprites is a serialized array of Unity sprite pointers.
-          for (let n = reader.readInt32(); n > 0; n--) {
-            const sprite = locate({m_FileID:reader.readInt32(), m_PathID:reader.readInt64()}, {fileName:hit.name});
-            if (sprite && object(sprite.name, sprite.info).readAlignedString() === matchName) {
-              named.set(id, sprite);
-              break;
-            }
-          }
-          continue;
-        }
-        if (hit.info.classId !== unity.ClassID.Sprite) continue;
+      for (const hit of resourceSprites(archive, path, container.get(path.toLowerCase()) ?? [])) {
         // _LoadResByInternal uses Load<Sprite>(path) or LoadAll<Sprite>(path).Find(name == key).
         if (matchName && object(hit.name, hit.info).readAlignedString() !== matchName) continue;
         named.set(id, hit);
@@ -271,10 +326,11 @@ export async function fillGamePreviews(assets: string, missing: Target[], unread
       if (info) enqueue({ name: basename(source), info }, job);
     }
     await unity.initTexture();
+    const decodedTextures = new WeakMap();
     for (const { name, info, targets } of groups.values()) {
       try {
         const sprite = object(name, info);
-        await renderSprite(sprite, env, join(dir, name), targets, naturalSize);
+        await renderSprite(sprite, env, join(dir, name), targets, naturalSize, decodedTextures);
       } catch {
         unreadable.push(join(dir, name) + "#" + info.pathId);
       }

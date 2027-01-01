@@ -204,13 +204,13 @@ async function panel(
 export function localRoomSprite(type:number, preview:Preview, w:number, h:number):Sprite {
   // ResourceLibraryData creates both character frames and scenery at 64 pixels per unit.
   const nativeSize = type === 1018 || type === 1021;
-  return {preview, local:!nativeSize, geometry:{
-    width:w,height:h,rectWidth:w,rectHeight:h,ppu:nativeSize?64:1,
+  return {preview, local:!nativeSize && type !== 1020, geometry:{
+    width:w,height:h,rectWidth:w,rectHeight:h,ppu:nativeSize?64:100,
     pivotX:0.5,pivotY:type===1018?0:0.5,offsetX:0,offsetY:0
   }};
 }
 
-export async function roomSprites(assets: string | undefined, layerGroups: SpriteSource[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>) {
+export async function roomSprites(assets: string | undefined, layerGroups: SpriteSource[][], roots:string[], missing:string[], projectCatalog?:ReturnType<typeof previewCatalog>, spriteNames?:Map<string, Set<string>>) {
   const read = (file: string) => parseCompatibleEs3(readFileSync(file, "utf8"));
   const types = [...new Set(layerGroups.flatMap(layers => layers.map(s => s.sceneSprite.resourceType ?? 1021)))];
   const catalog = projectCatalog ?? previewCatalog(roots, read, types);
@@ -239,7 +239,7 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
         Object.assign(target,localRoomSprite(type,registered,w,h));
       } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
     }
-  if (assets) await fillGamePreviews(assets, jobs, missing, true);
+  if (assets) await fillGamePreviews(assets, jobs, missing, true, undefined, spriteNames);
   return sprites;
 }
 

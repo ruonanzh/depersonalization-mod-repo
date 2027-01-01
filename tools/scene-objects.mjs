@@ -479,11 +479,20 @@ export function sceneRelations(selected, layers) {
 export function scenePictureTarget(object, layer, objects) {
   if (
     !layer.textureKey ||
+    object.animation || layer.npc || layer.maskSource ||
+    object.parts.some(c => c.__type?.split(",")[0] === "PlaySpriteAnimation") ||
     object.parts.filter((c) => c.__type?.includes("SpriteRenderer")).length !==
       1
   )
     return;
   const candidates = object.parts.filter((c) => c.Config?.SpriteTexture);
+  if (!candidates.length) {
+    const sprite = object.parts.find(c => c.__type?.includes("SpriteRenderer"));
+    const path = object.parts.find(c => c.__type?.startsWith("EasySave_Sprite,"));
+    if (object.node?._ES3Ref && !sprite.drawMode && (path?.ResPath || sprite.sprite?._ES3Ref))
+      return path ?? sprite;
+    return;
+  }
   if (candidates.length !== 1) return;
   const [component] = candidates;
   const { Config: cfg, _ES3Ref: id } = component;
@@ -492,7 +501,7 @@ export function scenePictureTarget(object, layer, objects) {
     id === "0" ||
     cfg.EffectSetConfig ||
     cfg.RenderDrawMode ||
-    cfg.SpriteTexture.ReferenceType !== 1021 ||
+    ![1020,1021].includes(cfg.SpriteTexture.ReferenceType) ||
     cfg.SpriteTexture.Key !== layer.textureKey
   )
     return;
@@ -503,4 +512,34 @@ export function scenePictureTarget(object, layer, objects) {
   )
     return;
   return component;
+}
+
+// EasySave_Sprite resolves Unity paths only. On first replacement use the
+// game's registered texture component on the same object and renderer.
+export function replaceScenePicture(object, target, layer, key, tag) {
+  if (target.Config) {
+    target.Config.SpriteTexture.Key = key;
+    return;
+  }
+  const parts = object.parts;
+  const sprite = parts.find(c => c.__type?.includes("SpriteRenderer"));
+  const { x = 0.5, y = 0.5 } = layer.anchor ?? {};
+  const custom = {
+    __type: newGameType("CustomSpriteRenderEditor", target.__type, tag),
+    _ES3Ref: (crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n || 1n).toString(),
+    goID: object.node._ES3Ref,
+    Config: {
+      SpriteTexture: { ReferenceType: layer.textureType, Key: key },
+      SortName: sprite.sortingLayerName ?? "Default", SortOrder: sprite.sortingOrder ?? 0,
+      FlipX: !!sprite.flipX, FlipY: !!sprite.flipY,
+      SpriteColor: { r:1, g:1, b:1, a:1, ...sprite.color },
+      SpriteMaskMode: sprite.maskInteraction ?? 0,
+      IsCustomPivot: x !== 0.5 || y !== 0.5, SpritePivot: { x, y },
+      RenderDrawMode: 0, SpriteSizeX: 1, SpriteSizeY: 1,
+      StartSpriteSize: sprite.size ?? { x:1, y:1 },
+    },
+  };
+  sprite.sprite = null;
+  if (target === sprite) parts.push(custom);
+  else parts[parts.indexOf(target)] = custom;
 }

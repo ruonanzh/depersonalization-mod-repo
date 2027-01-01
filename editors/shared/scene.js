@@ -9,7 +9,7 @@ sheetPanel.clearPictures = () => scenePictures.clear();
 sheetPanel.pendingPictures = () =>
   [...scenePictures]
     .filter(([key]) => raw.includes('"' + key + '"'))
-    .map(([key, img]) => ({ key, image: img.src.split(",")[1] }));
+    .map(([key, img]) => ({ key, type: img.textureType, image: img.src.split(",")[1] }));
 // Only the room bundle includes the scene viewer. Source editing still uses the shared host.
 {
   const { form, mount } = sheetPanel;
@@ -19,9 +19,11 @@ sheetPanel.pendingPictures = () =>
       gameTypeName(doc.Data.value?.__type),
     );
   const special = () => ["VisualRoomConfig", "MeshRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
-  let dispose, view;
+  const transfer = () => gameTypeName(doc.Data.value?.__type) === "TransferMapConfig";
+  let dispose, view, mapOpen = false;
+  const canvas = () => explore() || (transfer() && mapOpen);
   sheetPanel.form = () => special() ? '<div class="special-room"></div>'
-    : explore() ? '<div class="scene"></div>' : roomStoryForm(form);
+    : canvas() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
     main.openStoryTarget = undefined;
     view = dispose?.() ?? view;
@@ -29,12 +31,24 @@ sheetPanel.pendingPictures = () =>
       dispose = mountSpecialRoom($(".special-room"), view);
       return;
     }
-    if (!explore()) {
+    if (!canvas()) {
       dispose = undefined;
       mount();
-      return mountRoomStory();
+      mountRoomStory();
+      if (transfer() && canApply) {
+        const open = document.createElement("button");
+        open.textContent = "编辑地图底图";
+        open.onclick = () => { mapOpen = true; render(); };
+        (main.querySelector("nav.jump") || main).prepend(open);
+      }
+      return;
     }
     dispose = mountScene($(".scene"), doc.Data.value, view);
+    if (transfer()) {
+      const back = $(".scene .settings");
+      back.textContent = "返回地点编辑";
+      back.onclick = () => { mapOpen = false; render(); };
+    }
   };
 }
 // A referenced group can have a transform but no picture or marker.
@@ -194,6 +208,7 @@ async function fetchScenePictures(source, images, alive) {
 }
 
 function mountScene(el, room, view) {
+  const transfer = gameTypeName(room.__type) === "TransferMapConfig";
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
@@ -229,7 +244,10 @@ function mountScene(el, room, view) {
   split.value = view?.split ?? 50;
   const comparing = () => ["compare","original"].includes(lighting.value);
   split.hidden = !comparing();
-  select.after(lighting, split);
+  if (transfer) {
+    q(".add").hidden = true;
+    canvas.setAttribute("aria-label", "地图底图预览");
+  } else select.after(lighting, split);
   lighting.onchange = () => {
     split.hidden = !comparing();
     list();
@@ -238,7 +256,7 @@ function mountScene(el, room, view) {
   split.oninput = redraw;
   let probe, probeImage;
   const probeButton = document.createElement("button");
-  if (gameTypeName(room.__type) !== "BattleRoomConfig") {
+  if (!transfer && gameTypeName(room.__type) !== "BattleRoomConfig") {
     probeButton.textContent = "人物遮挡预览";
     probeButton.title = "拖动预览人物或脚下的圆环，检查前后遮挡。预览人物不会保存。";
     probeButton.setAttribute("aria-pressed","false");
@@ -356,7 +374,7 @@ function mountScene(el, room, view) {
     dirty();
     history();
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
-    if (branch !== select.value || update === "structure" || update === "asset" || update === "pose" || update === "animation" ||
+    if (branch !== select.value || update === "structure" || update === "asset" || update === "picture" || update === "pose" || update === "animation" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
@@ -487,6 +505,26 @@ function mountScene(el, room, view) {
       redo.length = 0;
       history();
       if (before) return geometry(before, update === "flip");
+      if (update === "picture") {
+        // A local PNG is already decoded. Reuse the worker's placement math without reading the scene again.
+        const { object, textureType } = selected;
+        const cfg = object.parts.find(c => c.Config?.SpriteTexture).Config;
+        const key = cfg.SpriteTexture.Key, img = scenePictures.get(key);
+        const width = img.naturalWidth, height = img.naturalHeight;
+        const { a,b,c,d,e,f } = basis(object);
+        const renderer = object.parts.find(c => c.__type?.includes("SpriteRenderer"));
+        const pose = { matrix:[a,b,c,d,e,f], flipX:renderer.flipX, flipY:renderer.flipY,
+          pivot:cfg.IsCustomPivot ? cfg.SpritePivot : undefined };
+        const sprite = localRoomSprite(textureType, {image:key}, width, height);
+        Object.assign(selected, placement(pose, sprite), { textureKey:key,
+          anchor:{x:0.5,y:0.5,width,height,left:0,bottom:0} });
+        images.set(key, img);
+        paint(selected, img);
+        refreshPanel();
+        list();
+        redraw();
+        return;
+      }
       if (update === "guides") return guides();
       if (update === "animation") {
         animations.stop();
@@ -584,7 +622,7 @@ function mountScene(el, room, view) {
       setBusy(false);
     }
   }
-  const shelf = gameTypeName(room.__type) === "BattleRoomConfig"
+  const shelf = transfer || gameTypeName(room.__type) === "BattleRoomConfig"
     ? null : materialShelf(el, canvas, inspector, placeAsset, view?.shelfOpen);
   async function placeAsset(asset, x, y) {
     if (busy || q(".add").disabled) return false;
@@ -713,7 +751,7 @@ function mountScene(el, room, view) {
       bar.append(button);
     }
   }
-  const hint = "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
+  const hint = transfer ? "滚轮缩放 · 拖动平移 · 点击图片换图" : "滚轮缩放 · 拖动空白处平移 · 选中后拖动物件";
   // Environment masks remain editable from the tree, without intercepting canvas clicks.
   const environmentMask = l => l.postProcess && l.name === "mask";
   function fit() {
@@ -1090,6 +1128,7 @@ function mountScene(el, room, view) {
     '<select aria-label="按类型筛选"></select><button aria-label="展开所有层级">全部展开</button><button aria-label="收起所有层级">收起</button><button aria-label="新建分组" hidden>＋ 分组</button>';
   tree.before(treeTools);
   const [typeFilter, expand, collapse, addGroup] = treeTools.children;
+  typeFilter.hidden = transfer;
   for (const kind of [
     "全部类型",
     ...(exploration ? ["人物", "互动与事件", "出入口与出生点", "定位点", "分组", "灯组", "场景物件"] : []),
@@ -1149,7 +1188,7 @@ function mountScene(el, room, view) {
   };
   let dragging;
   function attach(row, o) {
-    if (!o || !writable || !o.transform?._ES3Ref) return;
+    if (transfer || !o || !writable || !o.transform?._ES3Ref) return;
     const root = sceneGroupRoot(o);
     if (!root || (root.section === "Art" && scene.scene)) return;
     if (o !== root && !o.slots.length) {
@@ -1209,12 +1248,12 @@ function mountScene(el, room, view) {
       roots = [];
     const make = (title, key, l = null) => ({ title, key, l, children: [] });
     const titles = {
-      Art: "场景物件",
+      Art: transfer ? "地图底图" : "场景物件",
       Light: "环境灯光",
       BattleLight: "战斗灯光",
       PathFind: "寻路与禁行区域",
       BattleRoot: "战斗设置",
-      Design: exploration ? "房间内容" : "战斗站位",
+      Design: exploration || transfer ? "房间内容" : "战斗站位",
     };
     const sections = {
       ArtRoot: "场景物件",
@@ -1257,7 +1296,7 @@ function mountScene(el, room, view) {
     if ([...dest.options].some((opt) => opt.value === previous))
       dest.value = previous;
     dest.hidden = dest.options.length < 2;
-    addGroup.hidden = !writable || !dest.options.length;
+    addGroup.hidden = transfer || !writable || !dest.options.length;
     if (addGroup.hidden) groupForm.hidden = true;
     const switches = new Map();
     if (lighting.value === "on" || comparing())
@@ -1333,7 +1372,7 @@ function mountScene(el, room, view) {
         .map((c) => entry(c, depth + 1, matchAncestor || matches))
         .filter(Boolean);
       const emptyGroup =
-        !l &&
+        !transfer && !l &&
         r.o &&
         r.o.parent &&
         sceneGroupRoot(r.o) === r.o.parent &&
@@ -1440,7 +1479,7 @@ function mountScene(el, room, view) {
       return { wrap, total };
     }
     const items = roots.map((r) => entry(r, 0)).filter(Boolean);
-    if (exploration && scene.templateFile) {
+    if ((exploration || transfer) && scene.templateFile) {
       const jump = document.createElement("button");
       jump.className = "refJump";
       jump.textContent = "场景模板 · " + scene.scene + " ↗";
@@ -1539,7 +1578,7 @@ function mountScene(el, room, view) {
       return;
     }
     if (
-      writable &&
+      writable && !transfer &&
       selected?.object?.parent &&
       selected.light?.type !== 4 &&
       (!selected.points ||
@@ -1724,8 +1763,9 @@ function mountScene(el, room, view) {
     l.bitmap = img;
     if (!l.clip && l.tint.every((t) => t === 1)) return;
     const c = document.createElement("canvas");
-    c.width = img.width;
-    c.height = img.height;
+    // The PNG chooser can still be displaying this image at thumbnail size.
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
     const g = c.getContext("2d");
     if (l.clip) {
       // Project mask sprites into the image before tinting and lighting it.
@@ -1806,14 +1846,14 @@ function mountScene(el, room, view) {
       bindLayers();
       const firstFrames = animations.load(layers);
       for (const l of layers) if (images.has(l.image)) paint(l);
-      for (const l of sceneOverlays(objects, result.walkMask)) {
+      for (const l of transfer ? [] : sceneOverlays(objects, result.walkMask)) {
         if (l.group === "辅助框") continue;
         l.overlay = true;
         l.id = layers.length;
         layers.push(l);
       }
       organize();
-      addLinkedGroups(objects, layers);
+      if (!transfer) addLinkedGroups(objects, layers);
       lighting.hidden = !layers.some(l=>l.light);
       split.hidden = lighting.hidden || !comparing();
       if (!keep)

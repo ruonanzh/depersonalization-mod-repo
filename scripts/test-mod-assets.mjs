@@ -29,6 +29,21 @@ async function write(root, path, bytes) {
   await writeFile(file, bytes);
 }
 
+test("a scene save registers map backgrounds and ordinary pictures separately in one registry", async t => {
+  const modRoot = await mkdtemp(join(tmpdir(),"dp-map-pictures-"));
+  t.after(() => rm(modRoot,{recursive:true,force:true}));
+  const path = base + "/Config/Game/SceneTemplate/Map.txt";
+  const keys = ["PNG_1234567812345678","PNG_2345678123456781"];
+  await write(modRoot,path,"{}");
+  const pictures = keys.map((key,i)=>({key,image:cover.toString("base64"),...(i?{}:{type:1020})}));
+  await importPicture({modRoot,filePath:join(modRoot,path),previous:"{}",content:JSON.stringify(keys),params:{pictures}});
+  const registry = parseEs3(await readFile(join(modRoot,base,"Config/InternalConfigure.txt"),"utf8"));
+  for (const [i,type] of [1020,1021].entries()) {
+    assert.equal(registry.ResourceReferenceConfigure.value.ResourceMap[type][0].Key,keys[i]);
+    assert.deepEqual(await readFile(join(modRoot,base,"Texture/ModAssets",String(type),keys[i]+".png")),cover);
+  }
+});
+
 async function linkedFolder(cwd, resources, path) {
   const link = join(resources, path);
   const outside = join(cwd, "outside");

@@ -347,7 +347,7 @@ async function idleCandidate(cwd: string, parent: string, request: IdleRequest, 
 
 export async function importPicture({ modRoot, filePath, previous, content, params }: {
   modRoot: string; filePath: string; previous: string; content: string;
-  params: { type: number; key: string; image: string } | { pictures: {key:string; image:string}[]; localized?: boolean; library?: boolean };
+  params: { type: number; key: string; image: string } | { pictures: {key:string; image:string; type?:number}[]; localized?: boolean; library?: boolean };
 }) {
   const type = "pictures" in params ? 1021 : params.type;
   const pictures = "pictures" in params ? params.pictures : [params];
@@ -373,8 +373,9 @@ export async function importPicture({ modRoot, filePath, previous, content, para
     await registerSceneLibrary(modRoot, keys, frames);
     return previous;
   }
-  await checkImagePaths(modRoot, path, type);
-  const writes = await pictureWrites(root,type,keys,frames);
+  const types = pictures.map(pic => pic.type === 1020 ? 1020 : type);
+  await assetFiles(modRoot, [path, ...Array.from(new Set(types), t => "Assets/" + modAssetDir(t))]);
+  const writes = await pictureWrites(root,types,keys,frames);
   if (("pictures" in params && params.localized) || (type === 1012 && path.includes("/Room/"))) {
     const { saveDocument } = await import("./sheet-save.ts");
     return saveDocument({modRoot,filePath,previous,content},writes);

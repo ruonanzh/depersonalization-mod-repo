@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { boundedFile } from "./idle-animation-job.ts";
-import { join, dirname, posix } from "node:path";
+import { join, posix } from "node:path";
 import { applyWrites, type Write } from "./copy-room.ts";
 import { es3Document } from "./es3-document.ts";
 import { legacyResourceLists } from "./editor-assets.ts";
@@ -87,11 +87,16 @@ export async function writePictures(root: string, type: number, keys: string[], 
   await applyWrites([...(await pictureWrites(root,type,keys,frames)), ...writes],signal);
 }
 
-export async function pictureWrites(root:string,type:number,keys:string[],frames:Buffer[]):Promise<Write[]> {
+export async function pictureWrites(root:string,type:number | number[],keys:string[],frames:Buffer[]):Promise<Write[]> {
   const file = join(root, registryFile), previous = await optionalBytes(file);
-  const registration = addRegistration(readRegistry(previous), type, keys[0], keys.slice(1));
+  const types = Array.isArray(type) ? type : keys.map(() => type);
+  let bytes = previous;
+  for (const t of new Set(types)) {
+    const group = keys.filter((_, i) => types[i] === t);
+    bytes = addRegistration(readRegistry(bytes), t, group[0], group.slice(1)).bytes;
+  }
   const images = frames.map((bytes, i) => ({
-    file: join(root, dirname(registration.file), keys[i] + ".png"), bytes,
+    file: join(root, "Assets", modAssetDir(types[i]), keys[i] + ".png"), bytes,
   }));
-  return [...images, { file, previous, bytes: registration.bytes }];
+  return [...images, { file, previous, bytes: bytes! }];
 }

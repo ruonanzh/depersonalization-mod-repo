@@ -94,6 +94,7 @@ type Input = {
   branch: number;
   source?: string;
   templateHint?: TemplateHint;
+  spriteNames?: Map<string, Set<string>>;
   drafts?: { key: string; width: number; height: number }[];
 };
 export async function editorScene({
@@ -103,6 +104,7 @@ export async function editorScene({
   branch,
   source,
   templateHint,
+  spriteNames = new Map<string, Set<string>>(),
   drafts = [],
 }: Input) {
   const read = (f: string) => parseCompatibleEs3(readFileSync(f, "utf8"));
@@ -114,11 +116,12 @@ export async function editorScene({
   if (
     !data ||
     (!template &&
-      !["ExploreRoomConfig", "BattleRoomConfig", "VisualRoomConfig"].includes(
+      !["ExploreRoomConfig", "BattleRoomConfig", "VisualRoomConfig", "TransferMapConfig"].includes(
         room?.__type?.split(",")[0],
       ))
   )
     return;
+  const transfer = room.__type?.split(",")[0] === "TransferMapConfig";
   const scene = branchScene(room.ArtBranchConfig, branch);
   const roots = assets ? roomConfigRoots(assets, root) : ["", root];
   let sceneFile: string | undefined,
@@ -189,7 +192,7 @@ export async function editorScene({
   } finally {
     models?.close();
   }
-  const structure = roomStructure({ [relative(root, file)]: data }, branch, []);
+  const structure = transfer ? {npcs:[], interactions:[]} : roomStructure({ [relative(root, file)]: data }, branch, []);
   const npcs = structure.npcs.filter((n) => n.active && n.position);
   const sprites = await roomSprites(
     assets,
@@ -197,6 +200,7 @@ export async function editorScene({
     roots,
     layout.missing,
     catalog,
+    spriteNames,
   );
   const images = new Map<string, string>();
   function imageKey(path: string) {
@@ -233,14 +237,15 @@ export async function editorScene({
     if (npc) npcIds.set(npc, i);
     const object = byTrail.get(l.trail);
     const animation = object?.animation;
-    const textureKey =
-      !animation && !npc && (!l.masked || l.clip) && !l.drawMode && l.sceneSprite.resourceType === 1021
-        ? l.sceneSprite.resourceKey
-        : undefined;
-    const draft = textureKey && drafts.find((d) => d.key === textureKey);
+    const ref = l.sceneSprite;
+    const textureType = ref.resourceType ?? (transfer ? 1020 : 1021);
+    const textureKey = !animation && !npc && (!l.masked || l.clip) && !l.drawMode &&
+      !l.maskSource && [1020,1021].includes(textureType)
+      ? ref.resourceKey || ref.resourcePath || (ref.spriteRef && l.key) : undefined;
+    const draft = ref.resourceKey && drafts.find((d) => d.key === ref.resourceKey);
     const sprite = draft
       ? localRoomSprite(
-          1021,
+          textureType,
           { image: draft.key, source: "" },
           draft.width,
           draft.height,
@@ -283,6 +288,7 @@ export async function editorScene({
       depth: { group: l.group, order: l.order, z: l.z, center: l.sortCenter },
       tint: l.tint,
       alpha: l.alpha,
+      ...(textureKey && {textureKey, textureType}),
       ...(p && {
         matrix: p.matrix,
         anchor: sprite?.geometry && {
@@ -293,7 +299,6 @@ export async function editorScene({
         corners: p.corners,
         width: p.width,
         height: p.height,
-        textureKey,
         image: draft ? draft.key : imageKey(p.image),
       }),
     };
@@ -324,12 +329,12 @@ export async function editorScene({
       alpha: 1,
     });
   }
-  const walk = walkLayers(
+  const walk = !transfer ? walkLayers(
     data.PathFindScript?.value ?? shared?.PathFindScript?.value,
-  );
+  ) : undefined;
   const walkMask = walk?.mask;
   // Only pass geometry for linked templates. Their ES3 objects belong to another file.
-  if (shared) {
+  if (shared && !transfer) {
     for (const layer of sceneOverlays(sceneObjects(shared, branch), walkMask)) {
       if (
         layer.group !== "灯光" &&
@@ -365,6 +370,7 @@ export async function editorScene({
   return {
     scene,
     templateHint: match?.hint,
+    spriteNames,
     walkMask,
     lightImages: lightSprites.map(source => {
       const file = sprites.get(spriteIdentity(source))?.preview?.image;

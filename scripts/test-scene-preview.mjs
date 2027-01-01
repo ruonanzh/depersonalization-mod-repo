@@ -497,6 +497,77 @@ test("only a unique active static scene texture offers replacement by component 
   texture.ReferenceType = 1023;
   assert.equal(target(), undefined);
 });
+test("replacing a game path or sprite changes only the selected static picture, including on reopen", async () => {
+  const { sceneObjects, scenePictureTarget, replaceScenePicture } = await import("../tools/scene-objects.mjs");
+  for (const path of ["UI/Textures/Icon/MapBg/mapPanel_map_4", null]) {
+    const node = picture("wall", 2);
+    const renderer = node.components[1];
+    Object.assign(renderer, { _ES3Ref: "17", goID: "42", sortingOrder: -2, sortingLayerName: "BG",
+      color: {r:0.7,g:1,b:1,a:0.5}, flipX: true, maskInteraction: 1 });
+    if (path) node.components.push({__type:"EasySave_Sprite,Project.Scripts.Runtime", _ES3Ref:"18", goID:"42", ResPath:path});
+    const src = JSON.stringify({SceneTemplate:root(node), Data:{value:{TemplateName:"wall"}}});
+    const model = projectDefinition("room").open(src);
+    const objects = sceneObjects(model.scene, 0), o = objects.at(-1);
+    const layer = { textureKey: path || "wall", textureType: path ? 1020 : 1021, anchor:{x:0.3,y:0.2,width:200,height:100} };
+    const target = scenePictureTarget(o,layer,objects);
+    assert.ok(target);
+    assert.equal(model.encode(),src);
+    replaceScenePicture(o,target,layer,"new");
+    const saved = projectDefinition("room").open(model.encode()).scene.SceneTemplate.value.children[0];
+    assert.deepEqual(saved.components[0],node.components[0]);
+    assert.deepEqual(saved.components[1],{...renderer,sprite:null});
+    assert.equal(saved.components.length,3);
+    const c = saved.components[2];
+    assert.match(c.__type,/^CustomSpriteRenderEditor,/);
+    assert.notEqual(c._ES3Ref,"18");
+    assert.equal(c.goID,"42");
+    assert.deepEqual(c.Config.SpriteTexture,{ReferenceType:layer.textureType,Key:"new"});
+    assert.deepEqual(c.Config.SpritePivot,{x:0.3,y:0.2});
+    assert.equal(c.Config.SortOrder,-2);
+    assert.equal(c.Config.SpriteMaskMode,1);
+    assert.equal(c.Config.FlipX,true);
+    assert.deepEqual(c.Config.SpriteColor,renderer.color);
+  }
+});
+test("a shared source Sprite stays on the other object and animated layers are left alone", async () => {
+  const {sceneObjects, scenePictureTarget, replaceScenePicture} = await import("../tools/scene-objects.mjs");
+  const a = picture("chair", 0), b = picture("chair", 2);
+  b._ES3Ref = "43";
+  const src = JSON.stringify({SceneTemplate:root(a,b), Data:{value:{TemplateName:"hall"}}});
+  const model = projectDefinition("room").open(src);
+  const objects = sceneObjects(model.scene, 0), chair = objects[1];
+  const layer = {textureKey:"chair",textureType:1021};
+  for (const flag of ["maskSource", "npc"])
+    assert.equal(scenePictureTarget(chair, {...layer,[flag]:true}, objects),undefined);
+  assert.equal(scenePictureTarget({...chair,animation:{}},layer,objects),undefined);
+  const target = scenePictureTarget(chair,layer,objects);
+  replaceScenePicture(chair,target,layer,"new");
+  const result = projectDefinition("room").open(model.encode()).scene.SceneTemplate.value;
+  assert.deepEqual(result.children[1],b);
+  assert.equal(result.children[0].components.at(-1).Config.SpriteTexture.Key,"new");
+});
+test("transfer map reads a local map background at 100 pixels per unit", async t => {
+  const {editorScene} = await import("../tools/editor-scene.ts");
+  const {sceneObjects,scenePictureTarget,replaceScenePicture} = await import("../tools/scene-objects.mjs");
+  const c=fixture(t), node=picture("map",1);
+  node.components[1].sprite=null;
+  node.components.push({__type:"CustomSpriteRenderEditor,Assembly-CSharp",_ES3Ref:"74",
+    Config:{SpriteTexture:{ReferenceType:1020,Key:"map"},StartSpriteSize:{x:15,y:8.44}}});
+  const data={Room:{value:{__type:"TransferMapConfig,Assembly-CSharp",RoomKey:"London"}},Art:root(node)};
+  const event = {name:"entry",components:[tr(),{__type:"MOD_Data_Node,Assembly-CSharp",Key:"start"}]};
+  data.Design=root(event);
+  const result=await editorScene({...c,source:JSON.stringify(data),drafts:[{key:"map",width:1208,height:768}]});
+  assert.equal(result.layers.length,1); // The existing form owns locations and events.
+  const layer=result?.layers[0];
+  assert.equal(layer?.image,"map");
+  assert.equal(layer.matrix[0],0.01);
+  assert.equal(layer.textureType,1020);
+  const objects=sceneObjects(data,0),o=objects.at(-1),target=scenePictureTarget(o,layer,objects);
+  assert.ok(target);
+  replaceScenePicture(o,target,layer,"London2");
+  assert.equal(o.parts.length,3);
+  assert.deepEqual(o.parts[2].Config.SpriteTexture,{ReferenceType:1020,Key:"London2"});
+});
 test("battle art uses mask images only for clipping and resolves a draft light texture", async t => {
   const {editorScene} = await import("../tools/editor-scene.ts");
   const c = fixture(t), sprite = picture("painting", 2), mask = picture("mask", 2);

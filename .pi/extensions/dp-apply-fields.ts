@@ -27,7 +27,7 @@ type ScenePreview = Awaited<ReturnType<typeof editorScene>>;
 
 export default function (pi: ExtensionAPI) {
   // Keep one lookup per extension instance. Never accept a template path from the page.
-  let previous: { filePath: string; hint: NonNullable<ScenePreview>["templateHint"] } | undefined;
+  let previous: { filePath: string; assets?: string } & Pick<NonNullable<ScenePreview>, "templateHint" | "spriteNames"> | undefined;
   let jump: { filePath: string; focus: unknown } | undefined;
   pi.registerCommand("dp-apply-fields", {
     ...{
@@ -89,16 +89,18 @@ export default function (pi: ExtensionAPI) {
               branch,
               source,
               drafts,
-              templateHint: previous?.filePath === filePath ? previous.hint : undefined,
             };
             async function preview(assets?: string) {
+              const same = previous?.filePath === filePath && previous.assets === assets;
               const result = await runAssetWorker<ScenePreview>({
                 ...input,
                 assets,
+                templateHint: same ? previous?.templateHint : undefined,
+                spriteNames: same ? previous?.spriteNames : undefined,
               });
               if (!result) return;
-              const { templateHint, ...scene } = result;
-              previous = { filePath, hint: templateHint };
+              const { templateHint, spriteNames, ...scene } = result;
+              previous = { filePath, assets, templateHint, spriteNames };
               return scene;
             }
             if (game.ok) {

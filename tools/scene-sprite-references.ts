@@ -23,10 +23,10 @@ export function sceneSprite(
 
 // Build 27439983 ships empty ES3GlobalReferences arrays. For previews only,
 // use names attached to the same SpriteRenderer reference in shipped templates.
-export function templateSpriteNames(assets: string, ids: Set<string>) {
-  const names = new Map<string, Set<string>>();
+export function templateSpriteNames(assets: string, ids: Set<string>, names = new Map<string, Set<string>>()) {
   const dir = join(assets, "Game", "SceneTemplate");
-  if (!ids.size) return names;
+  const wanted = [...ids].filter(id => !names.has(id));
+  if (!wanted.length) return names;
   function visit(node: RoomNode | undefined) {
     if (!node || typeof node !== "object") return;
     if (typeof node.name === "string" && Array.isArray(node.components)) {
@@ -40,7 +40,6 @@ export function templateSpriteNames(assets: string, ids: Set<string>) {
     }
     if (Array.isArray(node.children)) node.children.forEach(visit);
   }
-  const wanted = [...ids];
   for (const file of tableFiles(dir)) {
     const bytes = readFileSync(file);
     if (!wanted.some(id => bytes.includes(id))) continue;
@@ -48,6 +47,23 @@ export function templateSpriteNames(assets: string, ids: Set<string>) {
     visit(template?.value);
   }
   return names;
+}
+
+// RoomSpriteLibrary.RuntimePath redirects these older Unity paths before LoadForOwner.
+export const roomSpriteLibrary = "GameModule/Common/Config/RoomSprites";
+export function roomResourcePath(path: string) {
+  switch (path) {
+    case "Packages/com.unity.2d.sprite/Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/Square":
+    case "Atlas/RoomSquare:Square": return "Atlas/RoomSquare";
+    case "Assets/OutPack_Effect/PixelWeatherFX/Textures/ui_Map:block": return "Atlas/ui_Map:block";
+    case "Assets/OutPack_Effect/Cartoon Coffee/VFX Deluxe/Textures/Glow_001": return roomSpriteLibrary + ":Glow_001";
+    case "Resources/unity_builtin_extra:Background":
+    case "Resources/unity_builtin_extra:UISprite":
+    case "Assets/OutPack_Effect/SmokeFx/Animation/Smoke_08/Sprites/Smoke_08-1:Smoke_08-1 0":
+    case "Assets/OutPack_Effect/SmokeFx/Animation/Smoke_08/Sprites/Smoke_08-2:Smoke_08-2 0":
+      return roomSpriteLibrary + path.slice(path.indexOf(":"));
+    default: return path;
+  }
 }
 
 export function registrationId(scene?: SceneSprite) {

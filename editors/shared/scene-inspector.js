@@ -329,7 +329,7 @@ function scenePropertyControls(container, edit, l) {
     select.disabled = !writable;
     let current = rows.find(([key]) => key === value),
       extra;
-    let draft = kind === "sceneImage" && scenePictures.get(value);
+    let draft = (kind === "sceneImage" || kind === "mapBg") && scenePictures.get(value);
     function list() {
       select.replaceChildren(
         new Option(
@@ -543,7 +543,7 @@ function sceneInspector(
     );
     link("编辑场景模板", scene.templateFile, "sceneTemplate", scene.scene);
     if (l) {
-      if (room.ArtBranchConfig?.length > 1)
+      if (!transfer && room.ArtBranchConfig?.length > 1)
         note("只想改当前分支？请在房间设置里复制场景模板。");
       return;
     }
@@ -581,12 +581,12 @@ function sceneInspector(
       }
     });
   }
-  function localPicture(label, apply, confirm = "确认替换") {
+  function localPicture(label, apply, confirm = "确认替换", recommended = null) {
     sheetArt.pngPicker(
       element("div"),
       label,
       confirm,
-      null,
+      recommended,
       async (img, file) => {
         try {
           const key = sheetArt.pngKey();
@@ -600,6 +600,7 @@ function sceneInspector(
     );
   }
   const explore = room?.__type?.startsWith("ExploreRoomConfig");
+  const transfer = gameTypeName(room?.__type) === "TransferMapConfig";
   const transform = sceneTransform;
   function pictureParts(key, size, group = "Chara", order = 0) {
     const color = { r: 1, g: 1, b: 1, a: 1 };
@@ -1087,6 +1088,12 @@ function sceneInspector(
     return;
   }
   if (!l) {
+    if (transfer) {
+      title("地图底图");
+      note("在左边选择图层，或点击画布上的图片。换图会保留地点和事件。");
+      templateControls();
+      return;
+    }
     if (template) {
       title("使用此模板的房间");
       const key = data.Data?.value?.TemplateName;
@@ -1264,7 +1271,7 @@ function sceneInspector(
   element("small", source).className = "scene-origin";
   const nav = element("div");
   nav.className = "scene-links";
-  const current = element("strong", category(l), nav);
+  const current = element("strong", transfer ? "地图底图" : category(l), nav);
   current.dataset.group = l.group;
   function relationButton({ layer, nearby, bound, reference }, parent) {
     const b = element(
@@ -1392,6 +1399,7 @@ function sceneInspector(
   }
   const target = !npc && !l.animation && scenePictureTarget(object, l, objects);
   if (target) pictureControls(target.Config);
+  if (transfer) return;
   if (!npc && t?._ES3Ref && sceneGroupRoot(object) && !isGroundShadow(node) &&
       parts.some(c => c.__type?.includes("SpriteRenderer")))
     button("添加子图片", () => inspect("图片装饰"));
@@ -1684,33 +1692,40 @@ function sceneInspector(
     container = panel;
   }
   function pictureControls(cfg) {
+    const map = l.textureType === 1020;
+    const current = cfg?.SpriteTexture.Key;
     function replace(key) {
       const before = raw;
-      edit(() => (cfg.SpriteTexture.Key = key), undefined, "asset");
-      if (before !== raw) {
-        panel.useAsset.key = key;
+      edit(() => replaceScenePicture(object, target, l, key, room?.__type ?? data.Data?.__type),
+        undefined, scenePictures.has(key) ? "picture" : cfg ? "asset" : "structure");
+      if (!map && before !== raw) {
+        if (panel.useAsset) panel.useAsset.key = key;
         panel.usedAsset?.(key);
       }
     }
-    panel.useAsset = {
-      key: cfg.SpriteTexture.Key,
+    if (!map) panel.useAsset = {
+      key: current,
       label: node.name,
       replace,
     };
     title("更换图片");
+    if (!l.image) note("没有找到原图，仍可选择新图片。");
+    else if (!cfg) note("游戏本体 · " + l.name);
     if (template) note("保存后，所有使用此场景模板的房间都会显示新图。");
     choices(
-      "布景图片",
-      "resource:1021",
-      "sceneImage",
-      cfg.SpriteTexture.Key,
+      map ? "地图背景" : "布景图片",
+      map ? "resource:1020" : "resource:1021",
+      map ? "mapBg" : "sceneImage",
+      current,
       replace,
     );
     if (writable) {
-      localPicture("导入本地 PNG", (key) =>
-        edit(() => (cfg.SpriteTexture.Key = key), undefined, "structure"),
-      );
-      if (scenePictures.has(cfg.SpriteTexture.Key)) note("新图片尚未保存");
+      localPicture("导入本地 PNG", (key, img) => {
+        img.textureType = l.textureType;
+        replace(key);
+      }, "确认替换", map || !cfg ? l.anchor : null);
+      if (scenePictures.has(current)) note("新图片尚未保存");
+      if (!cfg || map) return;
       const art = element("div");
       art.className = "art";
       art.innerHTML =
@@ -1745,7 +1760,7 @@ function sceneInspector(
       if (cfg) cfg.SortName = group;
       if (l.depth) l.depth.group = group;
     });
-    if (target) {
+    if (target && cfg && l.textureType !== 1020) {
       function pivot(next, on = true) {
         if (l.anchor && object.parent) {
           const a = l.anchor, old = cfg.IsCustomPivot ? cfg.SpritePivot : a;
@@ -1785,7 +1800,7 @@ function sceneInspector(
         for (const [label,key] of [["锚点水平位置","x"],["锚点垂直位置","y"]])
           field(label, cfg.SpritePivot, key, {update:"structure", set:n=>pivot({...cfg.SpritePivot,[key]:n})});
       }
-    } else if (!npc && !l.animation) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
+    } else if (!target && !npc && !l.animation) note("无法确认这个物件使用独立静态图片，暂不提供换图。");
   }
   if (sprite) {
     if (animationSort) section("图片外观");
@@ -1813,7 +1828,7 @@ function sceneInspector(
         },
       });
   }
-  if (target && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
+  if (target?.Config && l.textureType !== 1020 && sceneRef(node) && l.anchor && !isGroundShadow(node)) {
     section("地面阴影", false);
     const shape = element("select");
     shape.setAttribute("aria-label", "阴影形状");

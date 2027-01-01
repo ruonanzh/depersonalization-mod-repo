@@ -266,7 +266,27 @@ test("template lookup preserves conflicting sprite names and excludes project da
   });
   save(assets, "A");
   save(join(project, "Config"), "Mod");
-  assert.deepEqual(templateSpriteNames(assets, new Set(["23"])), new Map([["23", new Set(["A", "B"])]]));
+  const names = templateSpriteNames(assets, new Set(["23"]));
+  assert.deepEqual(names, new Map([["23", new Set(["A", "B"])]]));
+  // A second render of the same scene can reuse the first lookup.
+  unlinkSync(join(assets, "Game/SceneTemplate/Hall.txt"));
+  assert.deepEqual(templateSpriteNames(assets, new Set(["23"]), names).get("23"), new Set(["A", "B"]));
+});
+
+test("installed scene sprites use the original atlas path and sub-sprite name", {
+  skip: !process.env.DEPERSONALIZATION_STREAMING_ASSETS,
+}, async () => {
+  const jobs = ["fire_pixel_1", "fire_pixel_3", "books_9", "missing"].map((name,i) => ({
+    key:"renamed", target:{preview:null},
+    scene:{resourcePath:"GameModule/Common/Texture/" + (i < 2 ? "Fire/fire_pixel:" : "Library/books:") + name},
+  }));
+  for (const resourcePath of ["Resources/unity_builtin_extra:Background",
+    "GameModule/Common/Config/RoomSprites:Glow_001", "Atlas/ui_Map:block",
+    "Packages/com.unity.2d.sprite/Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/Square"])
+    jobs.push({key:"renamed", target:{preview:null}, scene:{resourcePath}});
+  await fillGamePreviews(process.env.DEPERSONALIZATION_STREAMING_ASSETS, jobs, [], true);
+  assert.deepEqual(jobs.map(j => j.target.preview?.sprite),
+    ["fire_pixel_1", "fire_pixel_3", "books_9", undefined, "Background", "Glow_001", "block", "Square"]);
 });
 
 test("loading activates only the template root for rendering and prop selection", t => {

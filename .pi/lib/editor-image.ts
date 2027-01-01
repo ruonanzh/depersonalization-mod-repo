@@ -151,7 +151,7 @@ export async function previewImage({ cwd, modRoot, reference }: Request) {
     return;
   }
   const game = recordedGame(cwd);
-  if (!game.ok) return ref?.type === 1021 ? loadTexture(ref, undefined, modRoot) : undefined;
+  if (!game.ok) return ref?.type === 1021 || ref?.type === 1020 ? loadTexture(ref, undefined, modRoot) : undefined;
   const assets = game.streamingAssets;
   const load = async (image: ImageKey) => (await loadTexture(image, assets, modRoot))?.bytes;
   if (ref?.source === "base" || ref?.source === "MDJX")

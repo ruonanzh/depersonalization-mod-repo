@@ -15,6 +15,7 @@ import {
   sceneAnimationParts,
   setLightActive,
   scenePictureTarget,
+  replaceScenePicture,
   moveSceneGuide,
   sceneOverlays,
   sceneRelations,
@@ -22,7 +23,7 @@ import {
   sceneGroupRoot,
   reparentSceneObject,
 } from "../tools/scene-objects.mjs";
-import { placement } from "../tools/room-preview.ts";
+import { localRoomSprite, placement } from "../tools/room-preview.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
@@ -234,8 +235,10 @@ for (const [id, snapshot] of [
         sceneObjects,
         sceneAnimationParts,
         placement,
+        localRoomSprite,
         setLightActive,
         scenePictureTarget,
+        replaceScenePicture,
         moveSceneGuide,
         sceneOverlays,
         sceneRelations,

@@ -23,6 +23,7 @@ import {
   sceneGroupRoot,
   reparentSceneObject,
 } from "../tools/scene-objects.mjs";
+import { transferPlaceOperation } from "../tools/transfer-places.mjs";
 import { localRoomSprite, placement } from "../tools/room-preview.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -238,6 +239,7 @@ for (const [id, snapshot] of [
         positionInParent,
         designBranches,
         sceneObjects,
+        transferPlaceOperation,
         sceneAnimationParts,
         placement,
         localRoomSprite,
@@ -353,7 +355,7 @@ for (const [id, snapshot] of [
           readFileSync(
             new URL("../shared/scene." + file.split(".").at(-1), dir),
             "utf8",
-          ) + "\n" + ["scene-library", "mesh-map", "visual-room", "special-room"]
+          ) + "\n" + ["scene-library", "mesh-map", "visual-room", "special-room", "transfer-map"]
             .map(name => readFileSync(new URL("../shared/" + name + "." + file.split(".").at(-1), dir), "utf8"))
             .join("\n")
         : "";

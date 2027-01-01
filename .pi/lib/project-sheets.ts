@@ -81,6 +81,7 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
+      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
@@ -111,6 +112,10 @@ function roomView(root, v, refs) {
       } else if (row.EnterRoomOpt?.RoomKey) {
         node.destination = row.EnterRoomOpt.RoomKey;
         node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
+      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
+        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
+        // A new place can be positioned before its destination has been chosen.
+        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
       }
       nodes.push(node);
     }),

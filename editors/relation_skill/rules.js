@@ -628,7 +628,9 @@ function sheetTextChanges(kind, before, after, rules) {
       after.Localization_RoomName,
     );
     for (const node of after.Nodes) {
-      const old = before.Nodes.find((n) => n.location === node.location);
+      // Removing one place shifts the ES3 paths of the remaining siblings.
+      const old = before.Nodes.find((n) =>
+        node._ES3Ref ? n._ES3Ref === node._ES3Ref : n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
         slot(node.location + "." + key, old?.[key], node[key]);
       node.ExtraDesList?.forEach((x, i) =>
@@ -5984,6 +5986,7 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
+      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
@@ -6014,6 +6017,10 @@ function roomView(root, v, refs) {
       } else if (row.EnterRoomOpt?.RoomKey) {
         node.destination = row.EnterRoomOpt.RoomKey;
         node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
+      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
+        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
+        // A new place can be positioned before its destination has been chosen.
+        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
       }
       nodes.push(node);
     }),
@@ -6375,11 +6382,12 @@ function label(row     ) {
   return "";
 }
 function inheritedSceneBranches(data     ) {
+  const ids = new Set        ();
+  if (data.Room?.value?.__type?.split(",")[0] === "TransferMapConfig") return ids;
   const rows = data.Room?.value?.ArtBranchConfig ?? [];
   const design = data.Design?.value?.components?.find?.(
     (c     ) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
   );
-  const ids = new Set        ();
   design?.Branchs?.forEach?.((v     , i        ) => {
     if (v?._ES3Ref) ids.add(i);
   });
@@ -6522,7 +6530,7 @@ class ModIndex {
                 ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
                   BranchId,
                 })),
-              ].map((b     ) => ({
+              ].filter(b => type !== "TransferMapConfig" || b?.BranchSceneKey).map((b     ) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,

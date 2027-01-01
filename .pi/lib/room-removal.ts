@@ -75,7 +75,10 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   // An animated prop can have no static sprite key. Keep the normal branch and interaction checks.
   const animated = editor && target.components?.some((c: Data) => c.__type?.split(",")[0] === "RTECustomAnimConfig");
   const prop = (animated ? structure.nodes : structure.props).find(p => p.ref === sceneRef(target) && p.inPreviewBranch);
-  if (targetPath.length < 4 || !(npc || prop || (editor && independentGuide(target))))
+  const place = editor && targetPath[0] === "Design" && room.Room?.value?.__type?.startsWith("TransferMapConfig,") &&
+    structure.nodes.some(n => n.ref === sceneRef(target) && n.inPreviewBranch) &&
+    target.components?.find((c: Data) => c.__type?.startsWith("MOD_Data_TransferMapNode,"));
+  if (targetPath.length < 4 || !(npc || prop || place || (editor && independentGuide(target))))
     throw new Error("INVALID_REMOVE_TARGET: Select an NPC or a prop from the current room branch.");
 
   const samePositionInteractions = npc || prop ? overlappingInteractions(room, structure, branch, npc ?? prop!, targetPath) : [];
@@ -85,6 +88,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
   const interactionKeys = new Map<string,string>();
   const fallbackPaths = new Map<string,string>();
   const registryEntries: {field: "NodeKeys" | "DoorKeys"; key: string}[] = [];
+  if (place?.Key) registryEntries.push({field:"NodeKeys", key:place.Key});
   for (const {node} of selected) {
     const match = samePositionInteractions.find(i => i.ref === sceneRef(node));
     if (!match) throw new Error("INVALID_REMOVE_TARGET: Use a current samePositionInteractions ref.");
@@ -104,6 +108,7 @@ export function checkRemoval(room: Data, file: string, branch: number, target: D
     for (const id of [node._ES3Ref, node.transformID, ...(node.components ?? []).map((c: Data) => c._ES3Ref)])
       if (id && id !== "0") ownedIds.set(path[0] + ":" + id, sceneRef(owner)!);
     for (const [index, component] of (node.components ?? []).entries()) {
+      if (component === place) continue; // The player selected this place, including its events.
       const type = component.__type?.split(",")[0];
       const partPath = [...path, "components", index];
       const selectedComponent = interaction && node === owner && (type === "MOD_Data_Node" || type === "MOD_Data_Door");

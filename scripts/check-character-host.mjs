@@ -2996,6 +2996,10 @@ try {
                     __type: "GamePlayEvent.ShowNarratorOption,Assembly-CSharp",
                     Localization_Des: locProject,
                   },
+              ...(i === 2 ? [{
+                __type: "MapRoomDesignRoot,Assembly-CSharp",
+                BranchDatas: [{ Index: 0, Checks: [] }, { Index: 3, Checks: [] }],
+              }] : []),
             ],
           },
         },
@@ -3346,6 +3350,21 @@ try {
       .first()
       .click();
     await f.locator(".sources").first().waitFor();
+    if (relative.endsWith("R2.txt")) {
+      await f.locator("nav.tabs button").first().click();
+      const place = f.locator('[data-place="dock"]');
+      await place.waitFor();
+      assert.equal(await place.innerText(), value);
+      await f.getByRole("button", { name: "地图设置", exact: true }).click();
+      await place.click();
+      assert.equal(await input.inputValue(), value);
+      await f.getByRole("button", { name: "编辑地图底图", exact: true }).click();
+      await f.locator("main").evaluate(main => main.openStoryTarget({
+        path: "Design.value.components[1].BranchDatas[1].Checks[0]",
+      }));
+      await f.locator('details[open][data-event-root$="BranchDatas[1].Checks"]').waitFor();
+      assert.equal(await f.getByLabel("场景分支").inputValue(), "3");
+    }
     await page.close();
     if (backup) writeFileSync(file, backup);
     console.log("PASS", relative);

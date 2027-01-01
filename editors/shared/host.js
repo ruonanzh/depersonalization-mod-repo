@@ -94,6 +94,7 @@ function dirty() {
     notice("有未保存的修改");
 }
 function sync(typing = false) {
+  const previous = raw;
   // Avoid serializing multi-megabyte dialogue files on every keystroke.
   if (typing && raw.length > 250000) {
     pendingEncoding = true;
@@ -110,6 +111,7 @@ function sync(typing = false) {
   const profile = $("#profile");
   if (profile) profile.innerHTML = preview();
   sheetPanel.report();
+  sheetPanel.synced?.(previous);
 }
 function showInvalidRow() {
   if (pendingEncoding) sync();
@@ -282,6 +284,7 @@ async function save() {
   }
 }
 function render() {
+  if (mode === "form" && sheetPanel.refreshSection?.()) return;
   actions.length = 0;
   visibleRows = [];
   $("#mod-index").hidden = mode !== "form" || !canApply;

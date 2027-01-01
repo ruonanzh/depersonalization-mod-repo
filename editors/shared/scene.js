@@ -20,8 +20,8 @@ sheetPanel.pendingPictures = () =>
     );
   const special = () => ["VisualRoomConfig", "MeshRoomConfig"].includes(gameTypeName(doc.Data.value?.__type));
   const transfer = () => gameTypeName(doc.Data.value?.__type) === "TransferMapConfig";
-  let dispose, view, mapOpen = false;
-  const canvas = () => explore() || (transfer() && mapOpen);
+  let dispose, view;
+  const canvas = () => explore() || (transfer() && canApply && !sheetPanel.fieldsOpen);
   sheetPanel.form = () => special() ? '<div class="special-room"></div>'
     : canvas() ? '<div class="scene"></div>' : roomStoryForm(form);
   sheetPanel.mount = () => {
@@ -35,20 +35,9 @@ sheetPanel.pendingPictures = () =>
       dispose = undefined;
       mount();
       mountRoomStory();
-      if (transfer() && canApply) {
-        const open = document.createElement("button");
-        open.textContent = "编辑地图底图";
-        open.onclick = () => { mapOpen = true; render(); };
-        (main.querySelector("nav.jump") || main).prepend(open);
-      }
       return;
     }
-    dispose = mountScene($(".scene"), doc.Data.value, view);
-    if (transfer()) {
-      const back = $(".scene .settings");
-      back.textContent = "返回地点编辑";
-      back.onclick = () => { mapOpen = false; render(); };
-    }
+    dispose = mountScene($(".scene"), doc.Data.value, view, { form, mount });
   };
 }
 // A referenced group can have a transform but no picture or marker.
@@ -207,13 +196,13 @@ async function fetchScenePictures(source, images, alive) {
   }
 }
 
-function mountScene(el, room, view) {
+function mountScene(el, room, view, sheet) {
   const transfer = gameTypeName(room.__type) === "TransferMapConfig";
   if (!canApply) {
     el.textContent = "当前窗口无法读取场景，请在工作区内打开。";
     return;
   }
-  const branches = room.ArtBranchConfig?.length
+  const branches = transfer ? transferBranches(model.scene) : room.ArtBranchConfig?.length
     ? room.ArtBranchConfig
     : [{ BranchId: 0 }];
   el.innerHTML = `<div class="bar"><strong>${roomTitles[gameTypeName(room.__type)] || "场景模板"} · ${esc(room.Localization_RoomName?.InputText || room.RoomKey || room.TemplateName || "未命名")}</strong>
@@ -244,10 +233,7 @@ function mountScene(el, room, view) {
   split.value = view?.split ?? 50;
   const comparing = () => ["compare","original"].includes(lighting.value);
   split.hidden = !comparing();
-  if (transfer) {
-    q(".add").hidden = true;
-    canvas.setAttribute("aria-label", "地图底图预览");
-  } else select.after(lighting, split);
+  if (!transfer) select.after(lighting, split);
   lighting.onchange = () => {
     split.hidden = !comparing();
     list();
@@ -299,6 +285,7 @@ function mountScene(el, room, view) {
     drag,
     status = "";
   const alive = (v) => el.isConnected && version === v;
+  let map;
   const undo = [],
     redo = [];
   let objects = [],
@@ -373,12 +360,20 @@ function mountScene(el, room, view) {
     room = doc.Data.value;
     dirty();
     history();
+    if (map && update === "places" && branch === select.value && !inspector.inert) {
+      objects = sceneObjects(model.scene, Number(select.value));
+      bindLayers();
+      map.reset(objects, scene);
+      refreshTitle();
+      return inspect();
+    }
     // Only reuse the current canvas for edits that didn't require new assets or nodes.
     if (branch !== select.value || update === "structure" || update === "asset" || update === "picture" || update === "pose" || update === "animation" ||
         (moves && !before) || inspector.inert) return loadBranch(true);
 
     objects = sceneObjects(model.scene, Number(select.value));
     bindLayers();
+    map?.reset(objects, scene);
     indexEvents();
     if (before) geometry(before, update === "flip", target);
     else {
@@ -499,7 +494,10 @@ function mountScene(el, room, view) {
         return;
       }
       raw = text;
-      if (next) parse();
+      if (next) {
+        parse();
+        room = doc.Data.value;
+      }
       dirty();
       rememberRoomEdit(undo, {raw: previous, update, trail: selected?.object?.trail, branch: select.value});
       redo.length = 0;
@@ -663,6 +661,7 @@ function mountScene(el, room, view) {
   function inspect(mode, placement, asset, event) {
     animations.stop();
     inspector.scrollTop = 0;
+    if (map && !map.art) return map.show(event?.focusPath);
     const result = sceneInspector(inspector, {
       asset,
       inspect,
@@ -760,6 +759,7 @@ function mountScene(el, room, view) {
       .filter((l) => visible(l) && !environmentMask(l) && !(exploration && l.name === "mask"))
       // The full sprite can be much larger than its visible mask (museum shadow).
       .flatMap((l) => l.points || (!l.clip && l.corners) || [[l.x, l.y]]);
+    if (map) points.push(...map.bounds());
     let left = Infinity,
       right = -Infinity,
       top = -Infinity,
@@ -998,6 +998,7 @@ function mountScene(el, room, view) {
         lighting.value === "off" ? "关闭光影只影响游戏指定的灯组和图片。其他灯仍可照亮场景。" :
         "左侧勾选框只用于试灯，不会保存。光影效果以游戏为准。");
     if (lampStatus) info.textContent = lampStatus + " · " + info.textContent;
+    if (map && !map.art) map.position(tx, ty, scale);
     canvas.dataset.loaded = String(layers.filter((l) => l.bitmap).length);
   }
   function choose(l, center = false, event) {
@@ -1241,6 +1242,7 @@ function mountScene(el, room, view) {
     };
   }
   function list(revealRef) {
+    if (map && !map.art) return map.list();
     const scroll = tree.scrollTop,
       filter = search.value.trim().toLowerCase();
     tree.replaceChildren();
@@ -1689,6 +1691,7 @@ function mountScene(el, room, view) {
       return;
     }
     if (!click) return;
+    if (map && !map.art) return;
     if (search.value) {
       search.value = "";
       list();
@@ -1795,6 +1798,7 @@ function mountScene(el, room, view) {
     if (keep) pendingSelection = selection();
     if (!keep) {
       gridReturn = null;
+      map?.clear();
       layers = [];
       selected = null;
       search.value = "";
@@ -1879,6 +1883,7 @@ function mountScene(el, room, view) {
               l.componentIndex === pendingSelection.componentIndex,
         );
       const revealRef = pendingSelection?.newRef;
+      map?.reset(objects, scene, revealRef);
       pendingSelection = null;
       selected = next;
       if (update === "pose" && previous?.object === next?.object) {
@@ -1933,7 +1938,7 @@ function mountScene(el, room, view) {
             : "当前房间";
       const note =
         (result.offline ? " · 仅使用本地素材" : "") +
-        (result.disabledRoots ? " · 正在预览文件中停用的图层" : "");
+        (result.disabledRoots && !transfer ? " · 正在预览文件中停用的图层" : "");
       q(".message").textContent = message + note + " · 正在载入图片…";
       if (!keep) {
         await fetchScenePictures(pictures, images, () => alive(v));
@@ -1982,6 +1987,26 @@ function mountScene(el, room, view) {
   });
   resize.observe(canvas);
   // The worker processes one room at a time. Drop superseded choices before queuing work.
+  if (transfer) {
+    map = mountTransferMap(el, sheet, view?.map, {
+      select, search, tree, treeTools, inspector, canvas, info, branches, operation, zoom, refreshTitle,
+      showArt() { selected = pendingSelection = null; inspect(); list(); redraw(); },
+      center() { return { x: (w / 2 - tx) / scale, y: (ty - h / 2) / scale }; },
+      locate(p) {
+        if (Math.abs(tx + p.x*scale - w/2) > w/2 - 38 || Math.abs(ty - p.y*scale - h/2) > h/2 - 46) {
+          tx = w/2 - p.x*scale;
+          ty = h/2 + p.y*scale;
+          manualView = true;
+          redraw();
+        }
+      },
+      remember(previous) {
+        rememberRoomEdit(undo, {raw:previous, branch:select.value, update:"places"});
+        redo.length = 0;
+        history();
+      },
+    });
+  }
   const destination = project?.eventFocus?.path;
   const focus = destination?.startsWith("Room.value.")
     ? { settings: true, path: destination }
@@ -1990,6 +2015,7 @@ function mountScene(el, room, view) {
     select.value = String(focus.branch);
   let switching = loadBranch(!!view);
   main.openStoryTarget = ({path}) => {
+    if (map) return map.focus(path);
     if (path.startsWith("Room.value."))
       return inspect(undefined, undefined, undefined, { focusPath: path });
     const target = sceneTaskTarget(model.scene.Design?.value, path);
@@ -1999,7 +2025,8 @@ function mountScene(el, room, view) {
     delete project.eventFocus;
     switching.then(() => {
       if (!el.isConnected) return;
-      if (focus.settings) inspect(undefined, undefined, undefined, { focusPath: focus.path });
+      if (map) map.focus(focus.path);
+      else if (focus.settings) inspect(undefined, undefined, undefined, { focusPath: focus.path });
       else jump(focus);
     });
   }
@@ -2009,6 +2036,7 @@ function mountScene(el, room, view) {
     if (alive(request)) return switching = loadBranch(update === "pose", update);
   }
   select.onchange = () => {
+    if (map && !map.leave()) return;
     view = null;
     switchScene();
   };
@@ -2020,6 +2048,7 @@ function mountScene(el, room, view) {
     cancelAnimationFrame(frame);
     images.clear();
     return {
+      map: map?.dispose(),
       scale,
       base,
       tx,

@@ -743,7 +743,9 @@ function sheetTextChanges(kind, before, after, rules) {
       after.Localization_RoomName,
     );
     for (const node of after.Nodes) {
-      const old = before.Nodes.find((n) => n.location === node.location);
+      // Removing one place shifts the ES3 paths of the remaining siblings.
+      const old = before.Nodes.find((n) =>
+        node._ES3Ref ? n._ES3Ref === node._ES3Ref : n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
         slot(node.location + "." + key, old?.[key], node[key]);
       node.ExtraDesList?.forEach((x, i) =>
@@ -6099,6 +6101,7 @@ function roomView(root, v, refs) {
         "ExtraDesList",
       ], ["OptionsDatas"]);
       node.location = p.slice(1);
+      if (transferMap) Object.defineProperty(node, "_ES3Ref", { value: row._ES3Ref });
       if (transforms.has(row)) node.Position = transforms.get(row);
       const route = mapRoute(row, visitSheetRows, true);
       if (route) {
@@ -6129,6 +6132,10 @@ function roomView(root, v, refs) {
       } else if (row.EnterRoomOpt?.RoomKey) {
         node.destination = row.EnterRoomOpt.RoomKey;
         node.spawn = row.EnterRoomOpt.Target_Node?.TargetNodeKey;
+      } else if (transferMap && row.EnterRoomOpt?.RoomKey === "" &&
+        row.EnterRoomOpt.Target_Role?.IsHero && !row.BindMapKey && !row.OptionsDatas?.length) {
+        // A new place can be positioned before its destination has been chosen.
+        node.EnterRoomOpt = sheetView(row.EnterRoomOpt, ["RoomKey"]);
       }
       nodes.push(node);
     }),
@@ -6604,11 +6611,12 @@ function label(row     ) {
   return "";
 }
 function inheritedSceneBranches(data     ) {
+  const ids = new Set        ();
+  if (data.Room?.value?.__type?.split(",")[0] === "TransferMapConfig") return ids;
   const rows = data.Room?.value?.ArtBranchConfig ?? [];
   const design = data.Design?.value?.components?.find?.(
     (c     ) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
   );
-  const ids = new Set        ();
   design?.Branchs?.forEach?.((v     , i        ) => {
     if (v?._ES3Ref) ids.add(i);
   });
@@ -6751,7 +6759,7 @@ class ModIndex {
                 ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
                   BranchId,
                 })),
-              ].map((b     ) => ({
+              ].filter(b => type !== "TransferMapConfig" || b?.BranchSceneKey).map((b     ) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,
@@ -7012,6 +7020,64 @@ function sceneObjects(data, branch) {
       ? o.trail : o.parent?.lightRoot ?? o.section;
   }
   return objects;
+}
+function transferPlaceOperation(data, branch, { op, object, name, roomKey, position }) {
+  if (op === "remove") return { op, nodeRef: sceneRef(object.node) };
+  const root = data.Design.value;
+  const design = root.components.find(c => c.__type?.startsWith("MapRoomDesignRoot,"));
+  let parent = object?.parent;
+  if (!parent) {
+    const branches = designBranches(design, branch, new Map());
+    const objects = sceneObjects(data, branch);
+    parent = branches.size
+      ? objects.find(o => o.section === "Design" && branches.get(o.transform?._ES3Ref)?.selected)
+      : objects[0];
+  }
+  if (!parent) return;
+  const original = object?.parts.find(c => c.__type?.startsWith("MOD_Data_TransferMapNode,"));
+  const title = name?.trim() || (original ? (original.NodeName?.InputText || original.Key) + " 副本" : "新地点");
+  const used = new Set(data.Room.value.NodeKeys);
+  function reserve(node) {
+    for (const part of node.components ?? []) if (part.Key) used.add(part.Key);
+    for (const child of node.children ?? []) reserve(child);
+  }
+  reserve(root);
+  let key = title;
+  for (let i = 2; used.has(key); i++) key = title + "_" + i;
+  const offset = object?.position;
+  const localPosition = positionInParent({
+    x: position?.x ?? (offset ? offset.x + 0.5 : 0),
+    y: position?.y ?? offset?.y ?? 0,
+    z: position?.z ?? offset?.z ?? 0,
+  }, parent.ancestors);
+  if (!localPosition) return;
+  const loc = InputText => ({ TarKey: "", SheetKey: "", InputText, Characteristic: null });
+  const place = original ? { ...original } : {
+    __type: newGameType("MOD_Data_TransferMapNode", design?.__type, data.Room.value.__type),
+    NodeReference: { ReferenceType: 0, Key: "" }, IsRoot: false, BindMapKey: "",
+    NodeType: 1, Consume: 0, IsRepeatConsume: false, IsRepeatedly: true,
+    EnterRoomOpt: {
+      Target_Role: { IsHero: true, IsUseTriggerElement: false, ShowType: 2 },
+      RoomKey: roomKey || "",
+      Target_Node: { IsHero: false, IsUseTriggerElement: false, TargetNodeKey: "", ShowType: 1 },
+      RoleDir: 1,
+    },
+    DisplayChecks: [], TriggerChecks: [], OptionsDatas: [], AddExtraTips: loc(""),
+    ExtraDesList: [{ Checks: [], Des: loc("") }], NextMapKey: "",
+    UseCustomPoint: false, TarUIPos: { x: 0, y: 0, z: 0 },
+  };
+  Object.assign(place, { Key: key, NodeName: loc(title), IsStartNode: false, IsBornNode: false });
+  const transform = object?.transform ?? {
+    __type: "Transform", localScale: { x: 1, y: 1, z: 1 }, localRotation: { x: 0, y: 0, z: 0, w: 1 },
+  };
+  return {
+    op: "add", parentRef: sceneRef(parent.node),
+    node: {
+      _ES3Ref: object?.node._ES3Ref ?? "0", name: "Node_" + title, layer: object?.node.layer ?? 0,
+      tag: "Untagged", active: true, children: [],
+      components: [{ ...transform, localPosition, siblingIndex: parent.node.children?.length ?? 0 }, place],
+    },
+  };
 }
 function sceneAnimationParts(name, clip, [renderer, sprite]) {
   sprite.Config.EffectSetConfig = true;

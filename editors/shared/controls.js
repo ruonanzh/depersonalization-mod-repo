@@ -911,10 +911,11 @@ ${config.intro(badge)}${summary()}
     );
   }
 
-  function form() {
+  function form(section) {
     entryLabels.length = 0;
     dependentPickers = [];
     frameChoices.clear();
+    if (typeof section === "function") return section(groupFields);
     const v = doc.Data?.value;
     if (!v || typeof v !== "object") return "<p>未识别记录，请打开源码。</p>";
     const nav =
@@ -1122,5 +1123,9 @@ ${config.intro(badge)}${summary()}
       el = el.parentElement;
     }
   }
-  return { form, mount, reveal, report, listOptions, draft, check };
+  return {
+    form, mount, reveal, report, listOptions, draft, check,
+    get fieldsOpen() { return showing; },
+    openFields: () => switchTo(true),
+  };
 }

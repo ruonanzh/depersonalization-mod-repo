@@ -155,8 +155,9 @@ export function findSceneTransform(parts: RoomComponent[]) {
 export function sceneRef(node: { _ES3Ref?:string;components?:RoomComponent[] }) {
   return node._ES3Ref ?? findSceneTransform(node.components ?? [])?._ES3Ref;
 }
-export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[] | undefined, branchId:number) {
-  return branches?.find(b=>b.BranchId===branchId)?.BranchSceneKey || branches?.[0]?.BranchSceneKey;
+// MODHelper.GetActiveBranchSceneName only falls back to the first template in exploration rooms.
+export function branchScene(branches: {BranchId:number; BranchSceneKey?:string}[] | undefined, branchId:number, transfer = false) {
+  return branches?.find(b=>b.BranchId===branchId)?.BranchSceneKey || (transfer ? undefined : branches?.[0]?.BranchSceneKey);
 }
 
 export function roomIdentity(assets: string, file: string, branch: number) {

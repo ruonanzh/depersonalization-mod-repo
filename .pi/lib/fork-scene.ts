@@ -75,7 +75,8 @@ export async function forkScene({
   const doc = es3Document(previous, true),
     v = doc.data.Room.value,
     rows = v.ArtBranchConfig;
-  const key = branchScene(rows, branch);
+  const transfer = v.__type?.split(",")[0] === "TransferMapConfig";
+  const key = branchScene(rows, branch, transfer);
   const implicit = inheritedSceneBranches(doc.data);
   if (
     !key ||
@@ -136,11 +137,11 @@ export async function forkScene({
     if (!draft.source) throw Error("INVALID_SCENE");
     copy = draft.source;
   }
-  // Empty branches inherit the first template. Pin their previous choice when forking branch zero.
+  // Keep the original template on exploration branches that inherit it.
   const next = rows.map((b: any) =>
     b.BranchId === branch
       ? doc.revise(b, { BranchSceneKey: name })
-      : rows[0].BranchId === branch && !b.BranchSceneKey
+      : !transfer && rows[0].BranchId === branch && !b.BranchSceneKey
         ? doc.revise(b, { BranchSceneKey: key })
         : b,
   );

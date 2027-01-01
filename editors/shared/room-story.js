@@ -236,13 +236,14 @@ function roomStoryForm(form) {
   finally { view.Lines = lines; }
 }
 
-function mountRoomStory() {
+function mountRoomStory(subset) {
   const nav = main.querySelector("nav.jump");
-  if (!nav) return;
+  if (!nav && !subset) return;
   const { view, nodes } = roomStory, room = model.scene.Room.value;
-  const destination = project?.eventFocus?.path;
+  const destination = subset?.focusPath ?? project?.eventFocus?.path;
   let focus, section;
   function panel() {
+    if (subset) return subset.panel;
     if (section) return section;
     const title = "节点与事件";
     section = document.createElement("details");
@@ -342,8 +343,10 @@ function mountRoomStory() {
     const node = view.Nodes[i], source = byPath.get(node.location);
     if (!source) return;
     const { c, name, path } = source;
-    rule(el, "显示地点的条件", path, c, "DisplayChecks");
-    rule(el, "进入地点的条件", path, c, "TriggerChecks");
+    const triggers = el.querySelector(".map-triggers");
+    const rules = el.querySelector(".place-rules") || el;
+    if (!triggers || c.DisplayChecks?.length) rule(rules, "显示地点的条件", path, c, "DisplayChecks");
+    if (!triggers || c.TriggerChecks?.length) rule(rules, "进入地点的条件", path, c, "TriggerChecks");
     entry(el, "Nodes[].ExtraDesList", (field, j) =>
       rule(field, "显示这段提示的条件", path + ".ExtraDesList[" + j + "]", c.ExtraDesList[j], "Checks"));
     entry(el, "Nodes[].OptionsDatas", (field, j) => {
@@ -352,7 +355,7 @@ function mountRoomStory() {
         [{ title: "地点事件", root, r: c.OptionsDatas[j], check: "Checks", steps: "Options", group: "map" }],
         change => editMapEvent(c, node, change));
     });
-    events(el, source);
+    events(triggers || el, source);
   });
   for (const [key, title, list] of [
     ["MapLevelData", "显示这段阶段说明的条件", room.MapLevelData],
@@ -365,8 +368,10 @@ function mountRoomStory() {
   for (const node of nodes) {
     if (owners.has(node.path)) continue;
     const { c, path } = node;
+    if (subset && subset.path !== path && (subset.path || !c.BranchDatas)) continue;
     for (const [i, r] of (c.BranchDatas ?? []).entries())
-      rule(panel(), "分支 " + r.Index + " 的切换条件", path + ".BranchDatas[" + i + "]", r, "Checks");
+      if (!subset || r.Index === subset.branch)
+        rule(panel(), "分支 " + r.Index + " 的切换条件", path + ".BranchDatas[" + i + "]", r, "Checks");
     if (c.EventData || roomEventRows(c, path).length) events(panel(), node);
   }
   if (focus) {

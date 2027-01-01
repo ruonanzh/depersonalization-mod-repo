@@ -266,6 +266,15 @@ test("fork template only for selected branch and never overwrite a file", async 
       },
     },
   });
+  const transfer = implicit.replace("ExploreRoomConfig", "TransferMapConfig");
+  writeFileSync(filePath, transfer);
+  const forkMap = branch => forkScene({
+    ...input, previous: transfer, content: transfer, params: { branch, name: "Map" + branch },
+  });
+  for (const branch of [1, 2]) await assert.rejects(forkMap(branch), /INVALID_BRANCH/);
+  assert.deepEqual(JSON.parse(await forkMap(0)).Room.value.ArtBranchConfig, [
+    { BranchId: 0, BranchSceneKey: "Map0" }, { BranchId: 1, BranchSceneKey: "" },
+  ]);
   for (const branch of [2, 0]) {
     writeFileSync(filePath, implicit);
     const name = "Copy" + branch;

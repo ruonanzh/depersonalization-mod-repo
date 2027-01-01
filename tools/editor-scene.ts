@@ -122,7 +122,7 @@ export async function editorScene({
   )
     return;
   const transfer = room.__type?.split(",")[0] === "TransferMapConfig";
-  const scene = branchScene(room.ArtBranchConfig, branch);
+  const scene = branchScene(room.ArtBranchConfig, branch, transfer);
   const roots = assets ? roomConfigRoots(assets, root) : ["", root];
   let sceneFile: string | undefined,
     origin = "";

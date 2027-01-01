@@ -72,11 +72,12 @@ function label(row: Row) {
   return "";
 }
 export function inheritedSceneBranches(data: Row) {
+  const ids = new Set<number>();
+  if (data.Room?.value?.__type?.split(",")[0] === "TransferMapConfig") return ids;
   const rows = data.Room?.value?.ArtBranchConfig ?? [];
   const design = data.Design?.value?.components?.find?.(
     (c: Row) => c?.__type?.split(",")[0] === "MapRoomDesignRoot",
   );
-  const ids = new Set<number>();
   design?.Branchs?.forEach?.((v: Row, i: number) => {
     if (v?._ES3Ref) ids.add(i);
   });
@@ -219,7 +220,7 @@ export class ModIndex {
                 ...Array.from(inheritedSceneBranches(data), (BranchId) => ({
                   BranchId,
                 })),
-              ].map((b: Row) => ({
+              ].filter(b => type !== "TransferMapConfig" || b?.BranchSceneKey).map((b: Row) => ({
                 branch: b?.BranchId,
                 key:
                   b?.BranchSceneKey || room.ArtBranchConfig[0]?.BranchSceneKey,

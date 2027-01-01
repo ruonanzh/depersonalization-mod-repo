@@ -132,7 +132,9 @@ export function sheetTextChanges(kind, before, after, rules) {
       after.Localization_RoomName,
     );
     for (const node of after.Nodes) {
-      const old = before.Nodes.find((n) => n.location === node.location);
+      // Removing one place shifts the ES3 paths of the remaining siblings.
+      const old = before.Nodes.find((n) =>
+        node._ES3Ref ? n._ES3Ref === node._ES3Ref : n.location === node.location);
       for (const key of ["NodeName", "AddExtraTips"])
         slot(node.location + "." + key, old?.[key], node[key]);
       node.ExtraDesList?.forEach((x, i) =>

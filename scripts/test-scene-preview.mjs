@@ -546,6 +546,32 @@ test("a shared source Sprite stays on the other object and animated layers are l
   assert.deepEqual(result.children[1],b);
   assert.equal(result.children[0].components.at(-1).Config.SpriteTexture.Key,"new");
 });
+test("transfer maps use their own art for empty and unlisted template branches", async t => {
+  const { editorScene } = await import("../tools/editor-scene.ts");
+  const { ModIndex, configRoot } = await import("../.pi/lib/mod-index.ts");
+  const c = fixture(t), data = structuredClone(room);
+  data.Room.value.__type = "TransferMapConfig,Project.Scripts.Runtime";
+  data.Art.value.active = false;
+  data.Art.value.children.push({ ...picture("disabled", 2), active: false });
+  data.Design.value.components.push({
+    __type: "MapRoomDesignRoot,Project.Scripts.Runtime",
+    BranchDatas: [1, 2, 3].map(Index => ({ Index, Node: { _ES3Ref: String(Index) } })),
+  });
+  const source = JSON.stringify(data);
+  const linked = await editorScene({ ...c, source });
+  assert.deepEqual(linked.branches, [1, 2, 3]);
+  assert.ok(linked.templateFile.endsWith("shop.txt"));
+  assert.deepEqual(linked.layers.map(l => l.name).sort(), ["desk", "wall"]);
+  for (const branch of [2, 3]) {
+    const actual = await editorScene({ ...c, source, branch, templateHint: linked.templateHint });
+    assert.equal(actual.templateFile, undefined);
+    assert.deepEqual(actual.layers.map(l => l.name).sort(), ["desk", "old"]);
+    assert.equal((await editorScene({ ...c, branch })).scene, "shop");
+  }
+  const index = new ModIndex();
+  index.ingest(configRoot + "GameModules/M/Room/R.txt", source);
+  assert.deepEqual(index.first("Room", "r").scenes, [{ branch: 1, key: "shop" }]);
+});
 test("transfer map reads a local map background at 100 pixels per unit", async t => {
   const {editorScene} = await import("../tools/editor-scene.ts");
   const {sceneObjects,scenePictureTarget,replaceScenePicture} = await import("../tools/scene-objects.mjs");

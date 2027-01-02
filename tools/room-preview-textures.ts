@@ -1,9 +1,7 @@
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { resourceRegistration } from "../.pi/lib/editor-assets.ts";
-import { fillEditorTexturePreviews } from "./editor-texture-previews.ts";
+import { textureOverride } from "../.pi/lib/editor-assets.ts";
 import type { SpriteGeometry } from "./game-sprites.ts";
-import { roomConfigRoots } from "./shipped-configs.ts";
 
 export type RoomPreviewReference = { type: number; key: string };
 export type RoomTexture = { geometry?: SpriteGeometry; source: "project" | "bundled" | "game"; previewFile: string };
@@ -34,14 +32,14 @@ async function registeredPng(config: string, path: string, extension: string) {
 }
 
 export async function resolveRoomPreviewTexture(config: string, reference: RoomPreviewReference, assets?: string): Promise<RoomTexture | undefined> {
-  const roots = assets ? roomConfigRoots(assets, config).reverse() : [config];
-  const row = await resourceRegistration(roots, reference.type, reference.key);
-  if (row && row.root !== assets) {
+  const row = await textureOverride(config, assets, reference.type, reference.key);
+  if (row) {
     const previewFile = await registeredPng(row.root, row.path, row.extension);
     if (previewFile) return { previewFile, source: row.root === config ? "project" : "bundled" };
     return;
   }
   if (assets) {
+    const { fillEditorTexturePreviews } = await import("./editor-texture-previews.ts");
     const request = { ...reference, source: "game" as const, previewFile: null as string | null, geometry: undefined as SpriteGeometry | undefined };
     await fillEditorTexturePreviews(assets, [request]);
     if (request.previewFile) return { previewFile: request.previewFile, source: "game", geometry: request.geometry };

@@ -417,6 +417,7 @@ test(
       [1006, "icon_battleSkill_ouda"],
       [1004, "“洋菩萨”雕像"],
       [1001, "t-1-正常"],
+      [1007, "侦察"], // MDJX JPEG
     ]) {
       const png = await read(type, key);
       assert.equal(

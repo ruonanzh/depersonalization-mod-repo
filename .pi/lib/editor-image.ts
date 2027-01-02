@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { officialFile } from "./game-config-files.ts";
 import { installedHotfix } from "./game-hotfix.ts";
-import { resourceRegistration, editorResourceRoots } from "./editor-assets";
+import { textureOverride } from "./editor-assets";
 import { preparePngBytes } from "./mod-asset-image";
 import { previewDirectory } from "../../tools/asset-previews";
 import { runAssetWorker } from "./asset-worker";
@@ -202,13 +202,8 @@ export async function loadTexture(ref: ImageKey, assets: string | undefined, mod
     if (!assets) return;
     // Some DLC icons are JPEGs. Preserve the room worker's PNG-only contract.
     const config = join(modRoot, PROJECT_NAME, configDir);
-    const row = await resourceRegistration(
-      [config, ...editorResourceRoots(assets)],
-      ref.type,
-      ref.key,
-    );
-    if (!row || row.root === assets || !/^\.jpe?g$/i.test(row.extension))
-      return;
+    const row = await textureOverride(config, assets, ref.type, ref.key);
+    if (!row || !/^\.jpe?g$/i.test(row.extension)) return;
     const parts = row.path.split(/[/\\]/);
     if (
       parts.shift() !== "Resources" ||

@@ -91,6 +91,12 @@ export function editorResourceRoots(game?: string) {
   return game ? buildInConfigs(game).reverse() : [];
 }
 
+// The game sprite loader reads the base registry. Only look for overrides here.
+export function textureOverride(config: string, game: string | undefined, type: number, key: string) {
+  const roots = [config, ...editorResourceRoots(game)].filter(root => root !== game);
+  return resourceRegistration(roots, type, key);
+}
+
 // Field references need a registration. Rendering and copying still require actual files.
 export async function registeredFieldResource(config: string, type: number, key: string, game?: string) {
   if (await registeredResource([config, ...editorResourceRoots(game)], type, key)) return true;

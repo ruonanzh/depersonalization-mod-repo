@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fillEditorTexturePreviews } from "../tools/editor-texture-previews.ts";
+import { resolveRoomPreviewTexture } from "../tools/room-preview-textures.ts";
 
 const registry = "InternalConfigure.txt";
 const dlc = "DLCUGCProject/Island/Project_Depersonal/Assets/Resources/Config";
@@ -26,6 +27,23 @@ async function put(path, value) {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(value));
 }
+
+test("room icons use the last override and never borrow a shadowed image", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "dp-icon-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const game = join(dir, "StreamingAssets");
+  const config = join(dir, "Mod/Resources/Config");
+  const ref = { type: 1004, key: "key" };
+  const preview = () => resolveRoomPreviewTexture(config, ref, game);
+  for (const [root, source] of [[join(game, dlc), "bundled"], [config, "project"]]) {
+    await put(join(root, registry), { ResourceReferenceConfigure: { value: { ResourceMap: { 1004: [row(ref.key)] } } } });
+    assert.equal(await preview(), undefined);
+    const png = join(root, "../Texture/key.png");
+    await mkdir(dirname(png), { recursive: true });
+    await copyFile(new URL("../reference/default-cover/Texture/ModuleFrontBg/ModAgentCover.png", import.meta.url), png);
+    assert.equal((await preview()).source, source);
+  }
+});
 
 for (const [kind, type, file] of [
   ["item", 1004, "Game/Item/1.txt"],

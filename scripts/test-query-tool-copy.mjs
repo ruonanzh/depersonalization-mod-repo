@@ -10,7 +10,7 @@ const jiti = require("jiti").createJiti(import.meta.url, { fsCache: false, alias
 
 for (const [name, selector, summary, guidance] of [
   ["find_game_asset", "kind", /kind room and source mod.*kind mod and keywords.*ranked text matches/, [
-    /find_game_asset.*exact path.*kind room and source mod.*room name.*Room record.*file.*Bash.*parallel/,
+    /find_game_asset.*rooms and maps.*kind mod.*kind room and source mod.*Room record.*file/,
     /registry match alone/i,
     /music or sound.*animation.*Spine clips/,
   ]],

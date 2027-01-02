@@ -62,7 +62,7 @@ if (tasks?.length === 1 && tasks[0].SubTaskDataNodeKey === "港口来信——�
 
 用这次回读核对改动和保留项。玩家要求其他地点仍能推进时，按任务节点键查找并核对对应分支。
 
-**先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
+**先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset` 搜索。
 
 - 玩家只说「去掉地图的灯光」，没有指定房间时，用 `find_game_asset({"kind":"room","source":"mod"})` 列出当前模组的所有房间。
 - 玩家说了房间名时，用 `find_game_asset({"kind":"mod","keywords":["博物馆"]})` 搜索。选择 `table` 为 `Room` 的记录，核对所属模块。

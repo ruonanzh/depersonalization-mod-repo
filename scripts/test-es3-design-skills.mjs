@@ -102,7 +102,6 @@ test("room lookup starts with a bound mod search before reading the target", () 
     assert.ok(lookup >= 0 && lookup < skill.indexOf(marker), name);
     const list = skill.indexOf('find_game_asset({"kind":"room","source":"mod"})');
     assert.ok(list >= 0 && list < lookup, name);
-    assert.match(skill, /不要用 Bash.*并行.*重复遍历目录/);
     assert.match(skill, /多个房间.*file/);
     assert.match(skill, /已知准确路径时直接使用/);
   }

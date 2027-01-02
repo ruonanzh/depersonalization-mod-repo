@@ -1,6 +1,6 @@
 ---
 name: transfer-map-design
-description: 制作或修改《人格解体》的传送地图时使用。设置上下级地图、镜头、入口和目的地。
+description: 制作或修改《人格解体》的传送地图时使用。调整不同剧情分支的地点位置、图标、显示条件和目的地。设置上下级地图、镜头和入口。
 ---
 
 # 传送地图
@@ -14,6 +14,8 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
 
 ## 定位地点
+
+已有房间路径时直接使用。只知道地图名称时，按 [mod-creator](../mod-creator/SKILL.md) 查找当前模组的地图。关键词搜索返回的传送地图记录中，`table` 为 `Room`，`transferMap` 为 `true`。
 
 用 `edit_mod_room` 读取房间。根据 `roomStructure.nodes` 中的节点层级和 `branchId` 找到玩家指定的分支，再按 `NodeName.InputText` 查找地点。
 
@@ -36,12 +38,23 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 修改前用 `preview_mod_room` 查看目标分支。保存会覆盖同一分支的预览图。写入前把 `path` 指向的 PNG 另存到模组的 `.preview` 目录。每次对照用新文件名。写入时沿用同一 `branchId`。保存后直接查看 `edit_mod_room` 返回的预览图。缺图时再单独预览。成品小结并排展示原图和保存后的图。
 
-`edit_mod_room`、`preview_mod_room`、`bash`
+`find_game_asset`、`edit_mod_room`、`preview_mod_room`、`bash`
 
 ```js
+const result = await tools.find_game_asset({
+  kind: "mod",
+  keywords: ["适用性地图"]
+})
+
+const map = result.candidates.find(r =>
+  r.table === "Room" &&
+  r.module === "远航之国2" &&
+  r.key === "适用性地图"
+)
+
 const room = {
   modDir: "your_mods/MapTrip",
-  file: "GameModules/YUANHANGZHIGUO2/Room/KUOYONGXINGDETU.txt"
+  file: map.file
 }
 const { roomStructure } = await tools.edit_mod_room(room)
 const nodes = roomStructure.nodes.filter(n => n.node.includes("警察局"))

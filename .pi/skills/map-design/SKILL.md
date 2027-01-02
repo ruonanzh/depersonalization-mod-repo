@@ -1,6 +1,6 @@
 ---
 name: map-design
-description: 制作区域地图，或编辑地图点位、显示条件、进入条件和目标房间时使用。
+description: 制作或修改《人格解体》的区域地图时使用。调整地点位置、显示条件、选中事件、前往事件和目标房间。传送地图使用 `transfer-map-design`。
 ---
 
 # 区域地图
@@ -13,6 +13,13 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 按 [mod-creator](../mod-creator/SKILL.md) 核对工作区。只写当前会话绑定的模组。先读目标记录。已有字段足以完成修改时，跳过查例。
 
+**先确认地图类型。** 已有房间路径时直接使用。只知道地图名称时，按 [mod-creator](../mod-creator/SKILL.md) 查找当前模组的地图。
+
+- 区域地图使用 `MapRoomConfig` 和 `MOD_Data_MapNode`。
+- 搜索结果中 `transferMap` 为 `true`，或房间使用 `TransferMapConfig` 时，按 [传送地图](../transfer-map-design/SKILL.md) 处理。传送地图的地点组件是 `MOD_Data_TransferMapNode`。
+
+修改已有地图时，保留房间类型、节点类型和地图登记。
+
 ## 修改已有地点
 
 优先用 `edit_mod_room` 读写地图房间。用 `roomStructure.mapNodes` 中的 `inPreviewBranch` 和地点键定位。共用地点的 `branchId` 可以为空。`path` 指向地点组件。去掉最后一个下标就能读取同一物件的组件列表。地点的 `ref` 是组件编号，不能用作 `move` 的物件编号。
@@ -23,12 +30,23 @@ description: 制作区域地图，或编辑地图点位、显示条件、进入�
 
 校园的宿舍向右移动 10 像素。取得「去往阿卡姆」线索后才显示。点击「前往」进入图书馆。这里沿用城区大桥的线索条件。宿舍未启用自定义坐标，父级没有旋转或缩放。图书馆的落脚点来自目标房间。
 
-`preview_mod_room`、`edit_mod_room`、`bash`
+`find_game_asset`、`preview_mod_room`、`edit_mod_room`、`bash`
 
 ```js
+const result = await tools.find_game_asset({
+  kind: "mod",
+  keywords: ["普罗维斯登校园"]
+})
+
+const map = result.candidates.find(r =>
+  r.table === "Room" &&
+  r.module === "万物归一者" &&
+  r.key === "普罗维斯登校园"
+)
+
 const room = {
   modDir: "your_mods/示例",
-  file: "GameModules/MOWUGUIYIZHE/Room/PULUOWEISIDENGJIAOYUAN.txt",
+  file: map.file,
   branchId: 0
 }
 const before = await tools.preview_mod_room(room)
@@ -99,8 +117,6 @@ if (saved.preview) image(saved.preview)
 ## 编写地图房
 
 在 `GameModules/<模块目录>/Room/<地图房文件>.txt` 新建或修改区域地图。用 `Room.value` 的 `MapRoomConfig` 配底图及画布，在 `Design.value` 中按 `MOD_Data_MapNode` 定位图钉。分别核对 `DisplayChecks`、`TriggerChecks`、`EnterRoomOpt` 和分场动作，并按 `module-design` 核对地图及目标房登记。默认底图的选图与替换按 [map-art-design](../map-art-design/SKILL.md) 处理。
-
-区域地图使用 `MapRoomConfig` 和 `MOD_Data_MapNode`。传送地图使用 `TransferMapConfig` 和 `MOD_Data_TransferMapNode`。修改已有地图时，保留房间类型、节点类型和地图登记。
 
 移动传送地图地点时，按 [传送地图](../transfer-map-design/SKILL.md) 修改房间里的地点。保留未启用的 `TarUIPos` 和 `UseCustomPoint` 原值。
 

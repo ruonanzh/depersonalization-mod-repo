@@ -9,11 +9,15 @@ description: 制作或修改《人格解体》模组时，先读本技能，再�
 
 **修改探索房事件。** 消息中已有房间文件和事件位置时，先读 [room-design](../room-design/SKILL.md) 的「修改事件」。用 `edit_mod_room` 读指定事件。只输出相关条件和步骤的摘要。目标明确时，在同一次 `codemode` 调用中读取、修改并回读一次。已有结果足以核对时，直接校验和交付。不要重复搜索房间或在交付时再读同一列表。
 
-**先定位当前模组的房间。** 已知准确路径时直接使用。否则先用 `find_game_asset`。不要用 Bash 提前、并行或重复遍历目录来找房间。
+**先定位当前模组的房间和地图。** 探索房、区域地图和传送地图都属于 `Room`。已知准确路径时直接使用。否则先用 `find_game_asset` 搜索。
 
 - 玩家只说「去掉地图的灯光」，没有指定房间时，用 `find_game_asset({"kind":"room","source":"mod"})` 列出当前模组的所有房间。
-- 玩家说了房间名时，用 `find_game_asset({"kind":"mod","keywords":["博物馆"]})` 搜索。选择 `table` 为 `Room` 的记录，核对所属模块。
-- 只有一个房间时直接使用。有多个房间时，按对话确定目标。无法确定时再问玩家。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。
+- 玩家说了房间名时，用 `find_game_asset({"kind":"mod","keywords":["博物馆"]})` 搜索。
+- 玩家要求修改「适用性地图」里的镇医院时，先用 `find_game_asset({"kind":"mod","keywords":["适用性地图"]})` 查找地图，再在地图中定位镇医院。
+
+选择 `table` 为 `Room` 的记录，核对所属模块。只有一个房间时直接使用。有多个房间时，按对话确定目标。无法确定时再问玩家。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。
+
+搜索结果中 `transferMap` 为 `true` 时，读取 [传送地图](../transfer-map-design/SKILL.md)。地图类型不明确时，核对 `Room.value.__type`。`MapRoomConfig` 按 [区域地图](../map-design/SKILL.md) 处理，`TransferMapConfig` 按 [传送地图](../transfer-map-design/SKILL.md) 处理。
 
 制作或修改模组时，依次完成以下步骤。先核对工作区和需求，再读对应的设计技能。修改后核对差异，检查改动的文件，再校验整个工程。最后创建或更新成品小结，向玩家发送小结和改动文件的链接。只回答问题时无需制作页面。
 
@@ -87,7 +91,7 @@ description: 制作或修改《人格解体》模组时，先读本技能，再�
 | 要查什么 | kind |
 |---|---|
 | 探索房间、场景物件 | `room` |
-| 仅查当前 Mod 的名称、编号、键或路径 | `mod` |
+| 当前模组中的房间、地图、记录或资源，按名称、编号、键或路径搜索 | `mod` |
 | 人物、NPC、角色外观 | `character` |
 | 普通物品、装备 | `item` |
 | 图片、头像、图标、背景 | `image` |

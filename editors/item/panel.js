@@ -38,7 +38,7 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   hidden(path, parent) {
     if (path === "ThrowConfigData") return !parent.ItemAttrValue?.includes(5);
     if (path === "ReplaceChargingConfig") return parent.ItemType !== 2 && !parent.ReplaceChargingConfig?.length;
-    if (path === "EnableEquipRequirements") return ![2, 3].includes(parent.ItemType);
+    if (path === "IsCantDisboard" || path === "EnableEquipRequirements") return ![2, 3].includes(parent.ItemType);
     if (path === "EquipRequirements") return !parent.EnableEquipRequirements;
     if (path === "EquipRequirements[].Skill") return parent.ValueType !== 4;
   },
@@ -70,8 +70,6 @@ const sheetPanel = createSheetPanel(sheetBook, sheetSnapshot, {
   warnings(v, notes) {
     if (v.ItemAttrValue?.includes?.(3) && !v.MythicalId)
       notes.push("已标记为神话物品，请核对神话效果编号。");
-    if (v.IsCantDisboard && v.Disassemble?.Items?.Ids?.length)
-      notes.push("已禁止拆解。拆解产物仍会保留。");
     if (
       v.EquipmentConfigData?.ShowConfirmEquipPopup &&
       !v.EquipmentConfigData.ConfirmEquipDesc?.InputText &&

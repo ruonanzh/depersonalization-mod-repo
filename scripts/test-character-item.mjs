@@ -318,7 +318,7 @@ test("preview lists NPCs disabled directly or by a parent within the selected br
     name, active: false, components: [{ __type: "Transform", _ES3Ref: id }],
     children: [actor("Visible", true), actor("Hidden", false), { name: "Group", active: false, children: [actor("Child", true)] }],
   });
-  write(file, { Design: { value: { name: "Root", components: [{ __type: "MapRoomDesignRoot,Assembly-CSharp",
+  write(file, { Design: { value: { name: "Root", active: false, components: [{ __type: "MapRoomDesignRoot,Assembly-CSharp",
     Branchs: [{ _ES3Ref: "11" }, { _ES3Ref: "12" }] }], children: [branch("11", "Day"), branch("12", "Night")] } } });
   for (const [index, name] of ["Day", "Night"].entries()) {
     const rows = [], base = "Design/Root/" + name;

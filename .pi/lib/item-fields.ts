@@ -49,7 +49,6 @@ export const itemGroups = [
   [
     "拆解与关联",
     [
-      "IsCantDisboard",
       "Disassemble",
       "BuffsLink",
       "Terms",
@@ -61,7 +60,7 @@ export const itemGroups = [
   ],
   [
     "装备与武器",
-    ["EnableEquipRequirements", "EquipRequirements", "EquipmentConfigData", "ItemStaticAffixList", "ItemDynamicAffixList"],
+    ["IsCantDisboard", "EnableEquipRequirements", "EquipRequirements", "EquipmentConfigData", "ItemStaticAffixList", "ItemDynamicAffixList"],
   ],
   ["使用与投掷", ["ConfigData", "ItemAttrValue", "ThrowConfigData", "ReplaceChargingConfig"]],
   [
@@ -262,13 +261,6 @@ export function createItemBook(explore = {}) {
     "toggle",
     "boolean",
   );
-  row(
-    "IsCantDisboard",
-    "禁止拆解",
-    "开启后，玩家不能拆解这件物品。关闭后可以再次使用下面的拆解设置。",
-    "toggle",
-    "boolean",
-  );
   group("Disassemble", "拆解结果", "想让玩家拆出 2 个零件，就把下面的“零件数量”填成 2。");
   group("Disassemble.Items", "拆解产物", "选择玩家拆解这件物品后会得到什么。");
   row("Disassemble.Items.Type", "表类别", "保留当前记录的数据表标记。");
@@ -303,6 +295,7 @@ export function createItemBook(explore = {}) {
     "boolean",
   );
   const eq = "EquipmentConfigData";
+  row("IsCantDisboard", "无法卸下", "开启后，玩家无法从背包菜单卸下已装备的这件物品。", "toggle", "boolean");
   row("EnableEquipRequirements", "限制穿戴条件", "开启后，角色穿戴前必须达到下方的全部要求。穿戴后数值降低，装备不会自动卸下。", "toggle", "boolean");
   fields.at(-1).optional = true;
   row("EquipRequirements", "穿戴要求", "游戏会把已有装备和状态提供的加成算进去。", "list", "array|null");

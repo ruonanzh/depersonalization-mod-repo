@@ -244,9 +244,9 @@ export function activatePreviewRoots(data: Record<string, any>, sceneFile?: stri
   return disabled.length > 0;
 }
 
-// Build 27439983: MODHelper.LoadSceneTemplate activates the loaded root.
+// MODHelper.LoadRoom and LoadSceneTemplate activate these roots without changing their saved flags.
 export function loadedRoomRoot(key: string, root: RoomNode | undefined) {
-  return key === "SceneTemplate" && root?.active === false ? { ...root, active: true } : root;
+  return (key === "Design" || key === "SceneTemplate") && root?.active === false ? { ...root, active: true } : root;
 }
 
 // Use the same source in the canvas, the Agent's room search and prop copies.

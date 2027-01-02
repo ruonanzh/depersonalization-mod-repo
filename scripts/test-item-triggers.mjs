@@ -90,6 +90,35 @@ test("turning throwing off and back on restores the original flag order and file
   assert.equal(model.encode(), raw);
 });
 
+test("the unequip toggle belongs to gear and leaves disassembly independent", () => {
+  const path = "IsCantDisboard";
+  const rule = book.field(path);
+  assert.match(rule.name, /卸下/);
+  assert.match(rule.help, /卸下/);
+  assert.equal(rule.group, book.field("EnableEquipRequirements").group);
+  for (const ItemType of [1, 2, 3])
+    assert.equal(!!panel.hidden(path, { ItemType }), ItemType === 1);
+
+  const Disassemble = { Items: { Type: 7, Ids: [10002] }, PartsCount: 2 };
+  const model = openItem(JSON.stringify({ Data: { value: {
+    ItemId: 1, ItemType: 3, IsCantDisboard: false, Disassemble,
+  } } }));
+  for (const enabled of [true, false]) {
+    model.data.Data.value.IsCantDisboard = enabled;
+    const saved = openItem(model.encode()).data.Data.value;
+    const notes = [];
+    panel.warnings(saved, notes);
+    assert.deepEqual(notes, []);
+    assert.equal(saved.IsCantDisboard, enabled);
+    assert.deepEqual(saved.Disassemble, Disassemble);
+  }
+  const other = openItem(JSON.stringify({ Data: { value: {
+    ItemId: 2, ItemType: 1, IsCantDisboard: true, Price: 1,
+  } } }));
+  other.data.Data.value.Price = 2;
+  assert.equal(openItem(other.encode()).data.Data.value.IsCantDisboard, true);
+});
+
 test("equipment triggers, requirements and charging replacements are independent native lists", () => {
   const eq = "EquipmentConfigData.InfoDatas";
   for (const key of [eq, "EquipRequirements", "ReplaceChargingConfig"])

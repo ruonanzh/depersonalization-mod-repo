@@ -1291,7 +1291,7 @@ test("place_npc registers an active character in design coordinates and preserve
   const common = {name:"Common",active:true,_ES3Ref:"3",transformID:"4",components:[
     {...transform("4","3",5,1),parent:{_ES3Ref:"2"}}],children:[]};
   f.put(roomFile, JSON.stringify({Room:{value:{RoomKey:"Front",NpcKeys:[]}},Design:{value:{
-    name:"DesignRoot",_ES3Ref:"1",transformID:"2",components:[transform("2","1",0,0),
+    name:"DesignRoot",active:false,_ES3Ref:"1",transformID:"2",components:[transform("2","1",0,0),
       {__type:"MapRoomDesignRoot,Assembly-CSharp",_ES3Ref:"5",goID:"1",Common:{_ES3Ref:"4"}}],children:[common]}}}));
   const edit = await loadTool("edit-mod-room");
   const ctx = {cwd:f.cwd,sessionManager:{getEntries:()=>[{type:"custom",customType:"mod",data:{modPath:parent}}]}};
@@ -1323,10 +1323,17 @@ test("place_npc registers an active character in design coordinates and preserve
   assert.equal(npc.modelKey,"TestPrefab");
   const data = JSON.parse(readFileSync(roomFile,"utf8"));
   assert.deepEqual(data.Room.value.NpcKeys,["Tailor"]);
+  assert.equal(data.Design.value.active,false);
   const child = data.Design.value.children[0].children[0];
   assert.deepEqual(child.components[0].localPosition,{x:-4,y:1,z:0});
   assert.equal(child.components[1].RoleConfigId,345);
-  assert.equal((await run(undefined)).content.length,1);
+  const reopened = await run(undefined);
+  assert.equal(reopened.content.length,1);
+  assert.equal(reopened.structuredContent.roomStructure.npcs[0].active,true);
+  data.Design.value.children[0].active = false;
+  f.put(roomFile,JSON.stringify(data));
+  await assert.rejects(run([op],target),/INVALID_NPC_PARENT/);
+  assert.equal(readFileSync(roomFile,"utf8"),JSON.stringify(data));
   f.put(f.stateFile,JSON.stringify({gameDir:f.gameDir}));
   const prior=readFileSync(roomFile,"utf8");
   await assert.rejects(run([{...op,roleConfigId:987654}]),/CHARACTER_NOT_FOUND/);

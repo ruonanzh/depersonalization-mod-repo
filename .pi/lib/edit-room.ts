@@ -12,7 +12,7 @@ import { roomConfigRoots, tableFiles } from "../../tools/shipped-configs";
 import { es3Document } from "./es3-document";
 import { sceneReferences } from "./es3-objects";
 import { planTransferMap, transferRegistration } from "./transfer-map";
-import { newGameType } from "./editor-types";
+import { isGameType, newGameType } from "./editor-types";
 import { parseCompatibleEs3 } from "./es3";
 import { invalidFile, previewAfterSave, roomProjectTree, roomTarget, type RoomTarget } from "./project-room-preview";
 import {
@@ -286,13 +286,14 @@ async function patchRoom(doc: ReturnType<typeof es3Document>, operations: RoomOp
     if (operation.op === "set") {
       // Resolve against the current tree: a preceding removal may have shifted the owner.
       const path = sceneReferences(room).resolve(checkedPath(operation.path));
+      const destination = path.at(-1) === "RoomKey" && (path.at(-2) === "EnterRoomOpt" ||
+        isGameType(path.slice(0, -1).reduce<Data>((row, key) => row?.[key], room)?.__type, "GamePlayEvent.Transfer.EnterRoomOption"));
       if (
         !["Room", ...roots].includes(String(path[0])) ||
         path[1] !== "value" ||
         path.length < 3 ||
         path.some((key) => idFields.has(String(key))) ||
-        (keyFields.has(String(path.at(-1))) &&
-          !(path.at(-2) === "EnterRoomOpt" && path.at(-1) === "RoomKey")) ||
+        (keyFields.has(String(path.at(-1))) && !destination) ||
         (typeof path.at(-1) === "number" && ["children", "components"].includes(String(path.at(-2))))
       )
         throw new Error(

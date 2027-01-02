@@ -67,6 +67,29 @@ for (const assembly of [modern, legacy]) {
   });
 }
 
+test("edit_mod_room changes only the target of a direct or nested area travel event", async t => {
+  const { cwd, modDir, config, entries } = fixture(t);
+  const file = "GameModules/Test/Room/City.txt";
+  const enter = assembly => ({ __type: "GamePlayEvent.Transfer.EnterRoomOption," + assembly,
+    RoomKey: "船坞", Target_Node: { TargetNodeKey: "大门" } });
+  const steps = [enter(legacy), { RoomKey: "城区", Nodes: [{ Opts: [enter(modern)] }] }];
+  const room = { Room: { value: { __type: "MapRoomConfig," + modern, ModuleKey: "Test", RoomKey: "City" } },
+    Design: { value: { components: [{ __type: "MOD_Data_MapNode," + modern, Key: "码头",
+      OptionsDatas: [{ EType: 3, Options: steps }] }] } } };
+  put(join(config, file), room);
+  const options = ["Design", "value", "components", 0, "OptionsDatas", 0, "Options"];
+  const edit = path => editRoom(cwd, entries, { modDir, file, operations: [
+    { op: "set", path: [...options, ...path, "RoomKey"], value: "仓库" },
+  ] });
+  await assert.rejects(edit([1]), /INVALID_PATH/);
+  await edit([1, "Nodes", 0, "Opts", 0]);
+  steps[1].Nodes[0].Opts[0].RoomKey = "仓库";
+  assert.deepEqual(read(join(config, file)), room);
+  await edit([0]);
+  steps[0].RoomKey = "仓库";
+  assert.deepEqual(read(join(config, file)), room);
+});
+
 test("copied node uses the source spawn while a retained design root keeps its unknown type", t => {
   const { assets } = fixture(t);
   const file = join(assets, "R.txt");

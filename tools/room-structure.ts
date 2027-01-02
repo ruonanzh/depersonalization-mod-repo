@@ -7,7 +7,7 @@ type Location = { source: string; path: Path };
 // Each path indexes the ES3 object in roomRecords[source], including numeric child indices.
 export function roomStructure(records: Record<string, Data>, branch: number, objects: { source: string; node: string; ref?: string; number: number }[], sourceRoom = false) {
   const nodes: Data[] = [], art: Data[] = [], props: Data[] = [], npcs: Data[] = [], interactions: Data[] = [];
-  const mapNodes: { ref?: string; name?: string | null; key?: string | null; coordinates?: { x: number; y: number };
+  const mapNodes: { path: Path; ref?: string; name?: string | null; key?: string | null; coordinates?: { x: number; y: number };
     branchId: number | null; inPreviewBranch: boolean; active: boolean }[] = [];
   const pathfinding = { scripts: [] as Location[], roots: [] as Data[], colliders: [] as Data[] };
   const objectKey = (source: string, node: string, ref?: string) => JSON.stringify([source, node, ref]);
@@ -58,7 +58,7 @@ export function roomStructure(records: Record<string, Data>, branch: number, obj
           modelKey: c.ModelRes?.Key, overrideModelName: c.OverrideModelName, hideOnCreate: c.IsHideCreate });
         if (path[0] === "Design" && type === "MOD_Data_MapNode" && data.Room?.value?.__type?.split(",")[0] !== "TransferMapConfig") {
           const p = areaPoint(entry, c);
-          mapNodes.push({ ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
+          mapNodes.push({ path: component.path, ref: c._ES3Ref, name: c.NodeName?.InputText, key: c.Key,
             branchId, inPreviewBranch, active: n.active !== false,
             coordinates: p && { x: p.x * 100, y: p.y * 100 } });
         }

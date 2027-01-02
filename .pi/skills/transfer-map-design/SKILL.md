@@ -34,7 +34,9 @@ description: 制作或修改《人格解体》的传送地图时使用。设置�
 
 选择「梦境归来后」分组下的警察局。读取该节点的组件，确认地点键为 `警察局3`。将 `Transform.localPosition.y` 从 `-1.87` 改为 `-0.87`。保留其他坐标和其他分支。
 
-`edit_mod_room`、`preview_mod_room`
+修改前用 `preview_mod_room` 查看目标分支。保存会覆盖同一分支的预览图。写入前把 `path` 指向的 PNG 另存到模组的 `.preview` 目录。每次对照用新文件名。写入时沿用同一 `branchId`。保存后直接查看 `edit_mod_room` 返回的预览图。缺图时再单独预览。成品小结并排展示原图和保存后的图。
+
+`edit_mod_room`、`preview_mod_room`、`bash`
 
 ```js
 const room = {
@@ -51,9 +53,18 @@ const { value: parts } = await tools.edit_mod_room({ ...branch, path })
 const place = parts.find(c => c.NodeName?.InputText === "警察局")
 const i = parts.findIndex(c => c.localPosition)
 if (place?.Key === "警察局3" && parts[i].localPosition.y === -1.87) {
-  console.log((await tools.preview_mod_room(branch)).text)
+  const before = await tools.preview_mod_room(branch)
+  if (before.preview) image(before.preview)
+  if (before.path) {
+    const q = s => "'" + s.replaceAll("'", "'\\''") + "'"
+    const copy = room.modDir + "/.preview/police-before-" + Date.now() + ".png"
+    await tools.bash({ command: "cp -- " + q(before.path) + " " + q(copy) })
+    console.log(copy)
+  }
   const op = { op: "set", path: [...path, i, "localPosition", "y"], value: -0.87 }
-  console.log((await tools.edit_mod_room({ ...branch, operations: [op] })).text)
+  const saved = await tools.edit_mod_room({ ...branch, operations: [op] })
+  console.log(saved.text)
+  if (saved.preview) image(saved.preview)
 }
 ```
 
@@ -90,7 +101,7 @@ if (place?.Key === "警察局3" && parts[i].localPosition.y === -1.87) {
 
 ## 写入与检查
 
-修改地点位置或图标前，用 `preview_mod_room` 预览目标分支。写入时传入同一个 `branchId`，使用目标节点的实际字段路径。保存后查看工具返回的预览，核对地点名称、图标和位置。同一位置的多个地点合并显示，数字表示地点数量。预览不判断当前存档是否满足显示条件。
+写入时使用目标节点的实际字段路径。对照前后两张图，核对地点名称、图标和位置。同一位置的多个地点合并显示，数字表示地点数量。预览不判断当前存档是否满足显示条件。
 
 `preview_mod_room`
 

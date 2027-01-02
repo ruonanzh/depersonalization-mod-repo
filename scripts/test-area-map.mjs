@@ -6,6 +6,7 @@ import { projectDefinition } from "../.pi/lib/project-sheets.ts";
 import { ModIndex, configRoot } from "../.pi/lib/mod-index.ts";
 import { sceneObjects, moveSceneObject } from "../tools/scene-objects.mjs";
 import { positionInRoot } from "../tools/room-layout.ts";
+import { roomStructure } from "../tools/room-structure.ts";
 import { areaBackground, areaPoint, transferNodes, transferStacks } from "../tools/transfer-map-layout.mjs";
 import { registerHooks } from "node:module";
 const hooks = registerHooks({ resolve(name, context, next) {
@@ -81,6 +82,12 @@ test("area preview gets starting power from the module, including zero", () => {
       JSON.stringify({Module:{value:{ModuleKey,Map:{MovePower}}}}));
     assert.equal(index.first("Module",ModuleKey).movePower,MovePower);
   }
+});
+test("area markers locate their owning map component, including under nested groups", () => {
+  const room = JSON.parse(raw);
+  const [marker] = roomStructure({room}, 0, []).mapNodes;
+  assert.equal(marker.path.reduce((value, key) => value[key], room),
+    room.Design.value.children[0].children[0].components[1]);
 });
 test("area receipt distinguishes a default preview from a legacy image", () => {
   const result = { path: "r.png", previewKind: "area-map", missing: [],

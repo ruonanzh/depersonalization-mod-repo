@@ -92,13 +92,16 @@ export default function (pi: ExtensionAPI) {
               drafts,
             };
             async function preview(assets?: string) {
-              const same = previous?.filePath === filePath && previous.assets === assets;
+              const prior = previous?.assets === assets ? previous : undefined;
+              const same = prior?.filePath === filePath;
+              // Only Model_Template is shared across rooms. The resolver still applies the current NPC's pose.
+              const shared = !same && prior && [...prior.npcPrefabs].findLast(([, prefab]) => prefab.shared);
               const result = await runAssetWorker<ScenePreview>({
                 ...input,
                 assets,
-                templateHint: same ? previous?.templateHint : undefined,
-                spriteNames: same ? previous?.spriteNames : undefined,
-                npcPrefabs: same ? previous?.npcPrefabs : undefined,
+                templateHint: same ? prior.templateHint : undefined,
+                spriteNames: same ? prior.spriteNames : undefined,
+                npcPrefabs: same ? prior.npcPrefabs : shared ? new Map([shared]) : undefined,
               });
               if (!result) return;
               const { templateHint, spriteNames, npcPrefabs, ...scene } = result;

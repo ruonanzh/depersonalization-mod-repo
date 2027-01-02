@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { relative } from "node:path";
-import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { textRoomBackground, textRoomBackgroundAlternatives } from "../.pi/lib/text-room-background.ts";
 import mapProjection from "../editors/depersonalization_mod_page/map-projection.js";
 import { areaMapImage, buildRoomPreviews } from "./room-preview.ts";
@@ -63,20 +61,20 @@ export async function renderProjectRoom(input: ProjectRoom): Promise<RenderedRoo
 
 async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room: NonNullable<Awaited<ReturnType<typeof findProjectRoom>>>): Promise<RenderedRoomPreview> {
   const roomKey = room.value.RoomKey;
-  if (room.summaryOnly) return { missing: [relative(root, room.file)] };
+  const record = room.document;
+  if (!record) return { missing: [relative(root, room.file)] };
   const roomType = room.value.__type?.split(",")[0];
   if (roomType === "TextRoomConfig" || roomType === "MapRoomConfig") {
     const textRoom = roomType === "TextRoomConfig";
     const previewKind = textRoom ? "text-background" as const : "area-map" as const;
-    const record = parseCompatibleEs3(readFileSync(room.file, "utf8"));
-    if (!textRoom && record && !transferBranches(record).some(b => b.BranchId === branchId))
+    if (!textRoom && !transferBranches(record).some(b => b.BranchId === branchId))
       return { previewKind, missing: [roomKey + "#" + branchId] };
     const ref = areaBackground(room.value);
     const reference = textRoom ? textRoomBackground(room.value)
       : ref && Number.isSafeInteger(ref.ReferenceType) && typeof ref.Key === "string" && ref.Key.trim()
         ? { type: ref.ReferenceType, key: ref.Key } : undefined;
     const texture = reference && await resolveRoomPreviewTexture(root, reference, assets);
-    const structure = roomStructure(record ? { [relative(root, room.file)]: record } : {}, branchId, []);
+    const structure = roomStructure({ [relative(root, room.file)]: record }, branchId, []);
     const mapPreview = textRoom ? undefined : mapRoomPreview(structure, !room.value.MapBgTrigger && !!ref);
     return {
       previewKind, image: mapPreview && texture ? await areaMapImage(texture.previewFile, mapPreview) : texture?.previewFile,
@@ -90,19 +88,18 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
   const transfer = roomType === "TransferMapConfig";
   if (!transfer && roomType !== "ExploreRoomConfig") return { missing: [relative(root, room.file) + " Room.value.__type"] };
   const previewKind = transfer ? "transfer-map" as const : "exploration-panorama" as const;
-  const record: Record<string, any> | undefined = parseCompatibleEs3(readFileSync(room.file, "utf8"));
   const branches = room.value.ArtBranchConfig;
-  const map = transfer && record ? transferLayout(record, branchId) : undefined;
+  const map = transfer ? transferLayout(record, branchId) : undefined;
   const valid = transfer ? map : (branches?.length ? branches : [{ BranchId: 0 }]).some((b: { BranchId?: number }) => b.BranchId === branchId);
   if (!valid) return { previewKind, missing: [roomKey + "#" + branchId] };
   const scene = branchScene(branches, branchId, transfer);
-  const template = scene && await findSceneTemplate([root, ...roomConfigRoots(assets, root).slice(0,-1).filter(Boolean)], scene);
-  const sceneFile = template && !template.summaryOnly ? template.file : undefined;
-  const shared = sceneFile ? parseCompatibleEs3(readFileSync(sceneFile, "utf8")) : undefined;
+  const template = scene ? await findSceneTemplate([root, ...roomConfigRoots(assets, root).slice(0,-1).filter(Boolean)], scene) : undefined;
+  const shared = template?.document;
+  const sceneFile = template?.document ? template.file : undefined;
   // Some standalone rooms (e.g. the school gate) ship with both roots off.
   // As in the editor, only activate the freshly parsed preview copy.
-  const dormant = !scene && record?.Design?.value?.active === false && record.Art?.value?.active === false;
-  if (record && (map || dormant)) activatePreviewRoots(record, sceneFile);
+  const dormant = !scene && record.Design?.value?.active === false && record.Art?.value?.active === false;
+  if (map || dormant) activatePreviewRoots(record, sceneFile);
   const result = await buildRoomPreviews(
     assets,
     [
@@ -127,7 +124,7 @@ async function renderRecord({ assets, root, branchId, edits }: ProjectRoom, room
     edits,
   );
   const records = {
-    ...(record && { [relative(root, room.file)]: record }),
+    [relative(root, room.file)]: record,
     ...(sceneFile && shared && { [relative(root, sceneFile)]: shared }),
   };
   const counts = result.rooms[0]?.lightCounts;

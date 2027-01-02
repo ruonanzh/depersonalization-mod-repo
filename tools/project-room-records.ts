@@ -5,12 +5,8 @@ import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { maxDetailBytes, readLargeRoomSection } from "./room-search-index.ts";
 import { officialFiles } from "../.pi/lib/game-config-files.ts";
 
-function readRecord(file: string, key: string): Record<string, any> | undefined {
-  return recordValue(parseCompatibleEs3(readFileSync(file, "utf8")), key);
-}
-
-function recordValue(data: Record<string, unknown> | undefined, key: string) {
-  return (data?.[key] as { value?: Record<string, any> })?.value;
+function readDocument(file: string): Record<string, any> | undefined {
+  return parseCompatibleEs3(readFileSync(file, "utf8"));
 }
 
 function records(directory: string) {
@@ -29,10 +25,9 @@ export function findRecord(directory: string, section: "Room" | "Data", field: s
 
 async function loadRecord(file: string, section: "Room" | "Data") {
   const summaryOnly = statSync(file).size > maxDetailBytes;
-  const value = summaryOnly
-    ? recordValue(await readLargeRoomSection(file, section), section)
-    : readRecord(file, section);
-  if (value) return { file, value, summaryOnly };
+  const data = summaryOnly ? await readLargeRoomSection(file, section) : readDocument(file);
+  const value = data?.[section]?.value;
+  if (value) return { file, value, summaryOnly, document: summaryOnly ? undefined : data };
 }
 
 async function findInFiles(files: string[], section: "Room" | "Data", field: string, key: string) {
@@ -69,7 +64,7 @@ export async function readProjectRoomFile(root: string, file: string) {
   const room = await loadRecord(join(root, file), "Room");
   if (!room) return;
   const form = join(dirname(dirname(room.file)), "ModuleForm.txt");
-  const moduleKey = existsSync(form) ? readRecord(form, "Module")?.ModuleKey : room.value.ModuleKey;
+  const moduleKey = existsSync(form) ? readDocument(form)?.Module?.value?.ModuleKey : room.value.ModuleKey;
   return { ...room, moduleKey };
 }
 
@@ -78,7 +73,7 @@ export async function findProjectRoom(root: string, moduleKey: string, roomKey: 
   const mod = records(modules).find((entry) => {
     if (!entry.isDirectory()) return false;
     const form = join(modules, entry.name, "ModuleForm.txt");
-    return existsSync(form) && readRecord(form, "Module")?.ModuleKey === moduleKey;
+    return existsSync(form) && readDocument(form)?.Module?.value?.ModuleKey === moduleKey;
   });
   if (mod) return findRecord(join(modules, mod.name, "Room"), "Room", "RoomKey", roomKey);
 }

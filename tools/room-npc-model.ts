@@ -20,7 +20,7 @@ type Prefab = {
   components: (RoomComponent & { picture?: PrefabPicture })[];
   children: Prefab[];
 };
-export type NpcPrefabs = Map<string, { bundle: string; modified: number; tree: Prefab }>;
+export type NpcPrefabs = Map<string, { bundle: string; modified: number; tree: Prefab; shared: boolean }>;
 type ModelConfig = {
   ModelName?: string;
   DefaultName?: string;
@@ -231,7 +231,7 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
       const prefab = bundle.prefabs.get(hit.internalId);
       const tree = prefab && prefabTree(bundle.env, prefab, byName, hit.bundle);
       if (!tree) return;
-      hints?.set(id, { bundle: hit.bundle, modified: info.mtimeMs, tree });
+      hints?.set(id, { bundle: hit.bundle, modified: info.mtimeMs, tree, shared: byName });
       return pose(tree, config, byName, action);
     }
     if (!container) {

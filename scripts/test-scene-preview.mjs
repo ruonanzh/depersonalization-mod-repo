@@ -145,10 +145,11 @@ test("project scene previews only probe selected PNGs and leave resource search 
   writeFileSync(join(config, "InternalConfigure.txt"), JSON.stringify({ ResourceReferenceConfigure: { value: { SceneTextureDatas: entries } } }));
   writeFileSync(join(textures, "desk.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS14AAAAASUVORK5CYII=", "base64"));
   writeFileSync(join(textures, "shelf.txt.rtview"), "");
-  const probes = [];
-  const spies = ["readdirSync", "existsSync"].map(method => {
+  const probes = [], resolved = [];
+  const spies = ["readdirSync", "existsSync", "realpathSync"].map(method => {
     const read = fs[method];
     return t.mock.method(fs, method, function(path, ...args) {
+      if (method === "realpathSync" && (path === dir || path === join(textures, "desk.png"))) resolved.push(path);
       if (path === textures || path === join(textures, "unused.png")) probes.push(path);
       return read(path, ...args);
     });
@@ -157,6 +158,11 @@ test("project scene previews only probe selected PNGs and leave resource search 
   t.after(() => { for (const spy of spies) spy.mock.restore(); syncBuiltinESMExports(); });
   const view = await editorScene({ root: config, assets, file, branch: 2 });
   assert.equal(view.layers[0].textureKey, "desk");
+  const once = resolved.splice(0);
+  const repeated = await editorScene({ root: config, assets, file, branch: 2,
+    source: JSON.stringify({ Room: room.Room, Design: root(desk, { ...desk, _ES3Ref: "43" }) }) });
+  assert.deepEqual(repeated.layers.map(l => l.image), Array(2).fill("Project_Depersonal/Assets/Resources/Texture/SceneTexture/desk.png"));
+  assert.deepEqual(resolved, once, "repeated placements should not resolve the same PNG and resource root again");
   const preview = await renderProjectRoom({ root: config, assets, file: "r.txt", branchId: 2 });
   assert.equal(preview.rendered, 1);
   assert.deepEqual(probes, []);
@@ -182,18 +188,22 @@ test("branch switches reuse a resolved template, reread it and honor changes in 
   const source = structuredClone(room);
   source.Room.value.ArtBranchConfig[1].BranchSceneKey = "shop";
   const input = {...c, assets, source:JSON.stringify(source)};
-  const first = await editorScene(input);
-  assert.equal(first.origin,"MDJX");
-  let scanned = 0;
+  let scanned = 0, matched = 0;
   const read = fs.readFileSync;
   const spy = t.mock.method(fs,"readFileSync",function(file,...args) {
     if (file === unrelated) scanned++;
+    if (file === match) matched++;
     return read(file,...args);
   });
   syncBuiltinESMExports();
   t.after(()=>{spy.mock.restore();syncBuiltinESMExports()});
+  const first = await editorScene(input);
+  assert.equal(first.origin,"MDJX");
+  assert.equal(matched,1,"locating and drawing the template should share one read");
+  scanned = 0;
   const next = async () => editorScene({...input,branch:2,templateHint:first.templateHint});
   assert.equal((await next()).layers[0].name,"first");
+  assert.equal(matched,2,"the next preview should read the current template once");
   assert.equal(scanned,0,"must not reparse unrelated game templates");
   put(dlc,"transliterated","shop","updated");
   assert.equal((await next()).layers[0].name,"updated");
@@ -214,6 +224,20 @@ test("branch switches reuse a resolved template, reread it and honor changes in 
   assert.equal((await editorScene({...input,templateHint:first.templateHint,source:JSON.stringify({
     ...room,Room:{value:{...room.Room.value,ArtBranchConfig:[{BranchId:1,BranchSceneKey:"another"}]}}
   })})).origin,"游戏本体");
+});
+test("room preview uses the room and template documents already read for lookup", async t => {
+  const { renderProjectRoom } = await import("../tools/project-room-preview.ts");
+  const c = fixture(t);
+  const read = fs.readFileSync, reads = [];
+  const spy = t.mock.method(fs, "readFileSync", (file, ...args) => {
+    if (file === c.file || file === c.sceneFile) reads.push(file);
+    return read(file, ...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+  const result = await renderProjectRoom({ root: c.root, file: "r.txt", branchId: 1 });
+  assert.equal(result.roomKey, "r");
+  assert.deepEqual(reads, [c.file, c.sceneFile]);
 });
 test("transparent pictures remain editable without changing normal room previews", async t => {
   const { editorScene } = await import("../tools/editor-scene.ts");

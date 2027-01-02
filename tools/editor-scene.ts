@@ -151,7 +151,7 @@ export async function editorScene({
     ),
   ].filter(Number.isSafeInteger);
   const catalog = previewCatalog(roots, read, "scene");
-  const shared = sceneFile ? read(sceneFile) : undefined;
+  const shared = sceneFile ? match?.document : undefined;
   const { objects, lightSprites } = previewObjects(data, shared, branch, root);
   const byTrail = new Map(objects.map(o => [o.trail, o]));
   const animations = new Map(objects.filter(o => o.animation)
@@ -200,18 +200,19 @@ export async function editorScene({
     spriteNames,
   );
   const images = new Map<string, string>();
+  let resources: string | undefined;
   function imageKey(path: string) {
     if (!images.has(path)) {
       const actual = realpathSync(path);
-      const resources = realpathSync(dirname(root));
+      resources ??= realpathSync(dirname(root));
       if (actual.startsWith(resources + sep))
-        return (
+        images.set(path,
           "Project_Depersonal/Assets/Resources/" +
           relative(resources, actual).split(sep).join("/")
         );
-      if (dirname(path) === previewDirectory()) return basename(actual);
-      if (!assets || !actual.startsWith(assets + sep)) return;
-      images.set(path, basename(cachePng(readFileSync(path))));
+      else if (dirname(path) === previewDirectory()) images.set(path, basename(actual));
+      else if (assets && actual.startsWith(assets + sep))
+        images.set(path, basename(cachePng(readFileSync(path))));
     }
     return images.get(path);
   }

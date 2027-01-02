@@ -12,9 +12,9 @@ import { categories, findSnapshot } from "./find-snapshot.ts";
 export async function listModRooms(parent: string) {
   const { rows, unreadable } = await indexProject(parent, "rooms");
   const modules = new Map(rows.filter(r => r.table === "Module").map(r => [r.module, r.key]));
-  const rooms = rows.filter(r => r.table === "Room" && r.declared).map(({table, key, name, module, file}) => {
+  const rooms = rows.filter(r => r.table === "Room" && r.declared).map(({table, key, name, module, file, transferMap}) => {
     const folder = file.split("/").at(-3);
-    return { table, key, name: name || key, module: modules.get(folder) ?? (module || folder), file };
+    return { table, key, name: name || key, module: modules.get(folder) ?? (module || folder), file, ...(transferMap && { transferMap }) };
   });
   return { stage: "candidates", rooms, shown: rooms.length, unreadable };
 }

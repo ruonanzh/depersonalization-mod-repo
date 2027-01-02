@@ -73,8 +73,9 @@ export async function searchGameData(assets: string | undefined, params: Search,
       }
       const block = last ? [] : ["", ...info];
       const first = Math.max(last + 1, hit.line - context);
-      const end = Math.min(lines.length, hit.line + context);
+      let end = Math.min(lines.length, hit.line + context);
       if (last && first > last + 1) block.push("");
+      const contextStart = block.length;
       // Previously inserted paths are all before this hit. The trailing
       // context after its source line still consists only of source rows.
       let index = rows.length - 1 - (last - hit.line);
@@ -96,10 +97,19 @@ export async function searchGameData(assets: string | undefined, params: Search,
         if (!owners.has(path)) labels.push(indent + "Owner path: " + path);
         owners.add(path);
       }
-      const cost = Buffer.byteLength([...block, ...labels].join("\n")) + 1;
-      if (shown && (cost > remaining || rows.length + block.length + labels.length > MAX_LINES - 16)) {
+      let cost = Buffer.byteLength([...block, ...labels].join("\n")) + 1;
+      const lineBudget = MAX_LINES - 16 - rows.length - labels.length;
+      if (shown && (cost > remaining || block.length > lineBudget)) {
         more = true;
         return;
+      }
+      // The first hit cannot move to the next page. Drop distant context first.
+      while (!shown && block.length > contextStart + 1 && (cost > remaining || block.length > lineBudget)) {
+        const trimBefore = index - contextStart > end - hit.line;
+        const [removed] = block.splice(trimBefore ? contextStart : block.length - 1, 1);
+        cost -= Buffer.byteLength(removed) + 1;
+        if (trimBefore) index--;
+        else end--;
       }
       if (!last) files++;
       remaining -= cost;

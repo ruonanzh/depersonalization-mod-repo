@@ -61,7 +61,7 @@ export default function (pi: ExtensionAPI) {
       installed: Type.Optional(Type.Boolean({ description: "Optional. Set true to check installed game and DLC files instead of the repository snapshot." })),
       kind: Type.Union([Type.Literal("mod"), Type.Literal("room"), Type.Literal("character"), Type.Literal("item"), Type.Literal("image"), Type.Literal("magic"), Type.Literal("animation"),
         Type.Literal("music"), Type.Literal("sound"), Type.Literal("skill"), Type.Literal("buff"), Type.Literal("mythicalItem"), Type.Literal("effect")], { description: "Asset category. room covers exploration rooms and objects. With source mod, room lists all rooms, including area maps and transfer maps. image covers textures and icons. music covers background music. sound covers sound effects and ambient sounds. animation covers animation records and Spine clips. skill covers combat, exploration and relationship skills. magic covers spells. mod searches the bound mod by name, key, ID or path. Use mod to find a room or map by name. For a Room record in the bound mod, pass its file to preview_mod_room or edit_mod_room." }),
-      source: Type.Optional(Type.Literal("mod", { description: "Use mod with kind room to list all rooms in the bound mod. Omit keywords, roomId and installed." })),
+      source: Type.Optional(Type.Literal("mod", { description: "Use mod with kind room to list all rooms in the bound mod. Omit keywords and roomId. Leave installed unset or set it to false." })),
       keywords: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, description: "Required for keyword searches. Omit for room lists and room details. One or more nonblank terms. Any term can match. Mutually exclusive with roomId." })),
       roomId: Type.Optional(Type.String({ minLength: 1, description: "Optional. Room detail ID from a room search, 24 lowercase hexadecimal characters. Only valid with kind room. Mutually exclusive with keywords, including an empty array." })),
     }, { additionalProperties: false }),
@@ -101,8 +101,8 @@ export default function (pi: ExtensionAPI) {
     async execute(_id, params, signal, _update, ctx) {
       const { kind, keywords, roomId, source } = params;
       const listRooms = source === "mod";
-      if (source !== undefined && (!listRooms || kind !== "room" || keywords !== undefined || roomId !== undefined || params.installed !== undefined))
-        throw new Error("INVALID_ROOM_LIST: Use kind room and source mod without keywords, roomId or installed.");
+      if (source !== undefined && (!listRooms || kind !== "room" || keywords !== undefined || roomId !== undefined || params.installed === true))
+        throw new Error("INVALID_ROOM_LIST: Use kind room and source mod without keywords or roomId. Leave installed unset or set it to false.");
       const terms = (keywords ?? []).map((word) => word.trim()).filter(Boolean);
       if (roomId !== undefined && (kind !== "room" || keywords !== undefined || !/^[a-f0-9]{24}$/.test(roomId)))
         throw new Error("INVALID_ROOM_ID: Pass kind room and one roomId from a search.");

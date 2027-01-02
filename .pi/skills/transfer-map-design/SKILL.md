@@ -15,13 +15,31 @@ description: 制作或修改《人格解体》的传送地图时使用。调整�
 
 ## 定位地点
 
-已有房间路径时直接使用。只知道地图名称时，按 [mod-creator](../mod-creator/SKILL.md) 查找当前模组的地图。关键词搜索返回的传送地图记录中，`table` 为 `Room`，`transferMap` 为 `true`。
+已有房间路径时直接使用。只知道地图名称时，按 [mod-creator](../mod-creator/SKILL.md) 查找当前模组的地图。关键词搜索和房间列表返回的传送地图记录中，`table` 为 `Room`，`transferMap` 为 `true`。
 
 用 `edit_mod_room` 读取房间。根据 `roomStructure.nodes` 中的节点层级和 `branchId` 找到玩家指定的分支，再按 `NodeName.InputText` 查找地点。
 
 地点键末尾的数字不代表剧情幕数或分支编号。不要根据数字猜测地点。
 
-玩家要求使用另一个地点的图标时，从指定分支读取该地点的 `NodeReference`。
+同一分组里有多个目标时，在一次 `codemode` 调用中先找分组，再读分组的 `path`。从 `value.components` 查看父级变换，从子物件的 `components` 取地点和坐标。只输出相关字段。沿用另一个地点的图标时，复制完整的 `NodeReference`。
+
+例如，核对「第二天下午」的警察局和展览馆。已知文件时直接使用路径。
+
+`edit_mod_room`
+
+```js
+const room = { modDir: "your_mods/MapTrip", file: "GameModules/YUANHANGZHIGUO2/Room/KUOYONGXINGDETU.txt" }
+const { roomStructure } = await tools.edit_mod_room(room)
+const group = roomStructure.nodes.find(n => n.node.endsWith("第二天下午"))
+const { value } = await tools.edit_mod_room({ ...room, branchId: group.branchId, path: group.path })
+for (const [i, child] of value.children.entries()) {
+  const parts = child.components
+  const place = parts.find(c => ["警察局", "展览馆"].includes(c.NodeName?.InputText))
+  if (!place) continue
+  const path = [...group.path, "children", i, "components"]
+  console.log(path, place.Key, parts.find(c => c.localPosition)?.localPosition, place.NodeReference)
+}
+```
 
 ### 示例：移动指定分支的地点
 
@@ -123,6 +141,17 @@ preview_mod_room({"modDir":"your_mods/London","file":"GameModules/WUDOUZHIXIN/Ro
 ```
 
 修改已有传送地图时，用 `edit_mod_room` 编辑房间文件。工具按房间键和地点键，把改动同步到同一模块的 `ModuleForm.txt` 中已有的 `TransferMap.List` 登记。只改需要的字段，不要再手动改登记。登记有变化时，把 `ModuleForm.txt` 一起检查并列入交付。
+
+核对登记时，按地点键查找。上下文通常用默认值，需要时再增加到 30 行以内。若坐标和图标较远，按命中行号用 `read` 局部读取，核对同一条登记。
+
+`inspect_game_data`
+
+```js
+console.log(await tools.inspect_game_data({
+  action: "search", source: "mod", file: "GameModules/YUANHANGZHIGUO2/ModuleForm.txt",
+  field: "NodeKey", value: "警察局3", context: 4, limit: 1
+}))
+```
 
 保留节点相对父物件的坐标。房间启用传送地图的开关留在房间。
 

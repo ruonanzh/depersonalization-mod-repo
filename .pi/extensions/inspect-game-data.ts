@@ -10,6 +10,8 @@ import { searchGameData } from "../lib/search-game-data";
 import { boundProjectParent, projectParent, sessionModPath } from "../lib/native-project";
 import { configSourceLine } from "../lib/game-config-files.ts";
 
+const MAX_CONTEXT = 80;
+
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "inspect_game_data",
@@ -34,7 +36,7 @@ export default function (pi: ExtensionAPI) {
         description: "Optional. Exact typed scalar for search. Requires field. Accepts a string, number, boolean or null.",
       })),
       // pi-schema coerces integer inputs by truncating fractions before validation.
-      context: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: 5, description: "Optional. Lines before and after each search match, 0 to 5. Defaults to 2." })),
+      context: Type.Optional(Type.Number({ multipleOf: 1, minimum: 0, maximum: MAX_CONTEXT, description: "Optional. Lines before and after each search match. Defaults to 2. Keep context at 30 lines or fewer." })),
       limit: Type.Optional(Type.Number({ multipleOf: 1, minimum: 1, maximum: 200, description: "Optional. Maximum matches or list entries, 1 to 200. Defaults to 20 for search and 50 for lists. Excludes context lines. Unavailable for record." })),
     }, { additionalProperties: false }),
     async execute(_id, params, _signal, _update, ctx) {
@@ -70,7 +72,7 @@ export default function (pi: ExtensionAPI) {
         if (value !== undefined && value !== null && typeof value !== "boolean" && typeof value !== "string" && !Number.isFinite(value)) {
           throw new Error("INVALID_SEARCH_VALUE: Pass a string, number, boolean, or null.");
         }
-        if (context !== undefined && (!Number.isInteger(context) || context < 0 || context > 5)) throw new Error("INVALID_DATA_PARAMETER: context");
+        if (context !== undefined && (!Number.isInteger(context) || context < 0 || context > MAX_CONTEXT)) throw new Error("INVALID_DATA_PARAMETER: context");
       }
       for (const value of [table, id]) {
         if (value !== undefined && (typeof value !== "string" || !value.trim() || value === "." || value === ".." || /[\\/:\x00-\x1f]/.test(value))) {

@@ -158,12 +158,19 @@ test("list bound rooms without the game, including duplicate keys and more than 
   const one = await run();
   assert.equal(one.structuredContent.rooms.length, 1);
   assert.deepEqual(one.structuredContent.rooms[0], {table:"Room",key:"大厅",name:"展厅",module:"甲",file:root+"A/Room/DATING.txt"});
-  put("B/Room/DATING_txt", {Room:{value:{...hall,ModuleKey:"乙"}}});
+  put("B/Room/DATING_txt", {Room:{value:{...hall,ModuleKey:"乙",__type:"TransferMapConfig,Project.Scripts.Runtime"}}});
   for (let n=0;n<23;n++) put("A/Room/R"+n+".txt", {Room:{value:{RoomKey:"R"+n,ModuleKey:"甲"}}});
   const all = await run();
   assert.equal(all.structuredContent.shown, 25);
   assert.equal(all.structuredContent.rooms.length, 25);
   assert.deepEqual(all.structuredContent.rooms.filter(r=>r.key==="大厅").map(r=>r.module), ["甲","乙"]);
+  await t.test("only transfer maps carry the same marker as keyword results", () => {
+    assert.deepEqual(all.structuredContent.rooms.filter(r=>r.transferMap).map(r=>r.file), [root+"B/Room/DATING_txt"]);
+    assert.match(all.content[0].text, /"transferMap":true/);
+  });
+  await t.test("installed false also lists the bound project without a game", async () => {
+    assert.deepEqual((await run({...args, installed:false})).structuredContent, all.structuredContent);
+  });
   assert.match(all.content[0].text,/^PASS: Returned 25 rooms in the bound mod\./);
   assert.doesNotMatch(all.content[0].text,/roomId|snapshot|Narrow the keywords/i);
   f.put(join(parent, root+"B/Room/broken.txt"), "{");
@@ -692,7 +699,7 @@ test("data search registers typed filters and rejects invalid combinations befor
   assert.ok(p.action.anyOf.some(item => item.const === "search"));
   assert.equal(p.field.type, "string");
   assert.deepEqual(p.value.anyOf.map(item => item.type).sort(), ["boolean", "null", "number", "string"]);
-  assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 5, 1]);
+  assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 80, 1]);
   assert.deepEqual(p.source.anyOf.map(item => item.const).sort(), ["base", "game", "hotfix", "mdjx", "mod"]);
   assert.ok(tool.promptGuidelines.some(s => /action=search.*source=mod.*file.*table and id/.test(s)));
   const { cwd } = fixture(t, false);
@@ -712,7 +719,7 @@ test("data search registers typed filters and rejects invalid combinations befor
     [{ action: "record", context: 0 }, /INVALID_DATA_PARAMETER: context/],
   ]) await assert.rejects(run(args), error);
   for (const value of [{}, [], Infinity, NaN]) await assert.rejects(run({ field: "Id", value }), /INVALID_SEARCH_VALUE:/);
-  for (const context of [-1, 1.2, 6, null]) await assert.rejects(run({ query: "x", context }), /INVALID_DATA_PARAMETER: context/);
+  for (const context of [-1, 1.2, 81, null]) await assert.rejects(run({ query: "x", context }), /INVALID_DATA_PARAMETER: context/);
   for (const limit of [0, 1.2, 201]) await assert.rejects(run({ query: "x", limit }), /INVALID_DATA_PARAMETER: limit/);
   assert.equal((await run({ query: "x" })).details.reason, "GAME_DIRECTORY_NOT_FOUND");
 });
@@ -742,6 +749,10 @@ test("data search passes exact scalar types, scope and context through the regis
   assert.match(await search({ field: "Id" }), /^PASS: Showing 20 matching lines in 1 file\.[\s\S]*next_offset: /);
   const last = await search({ field: "Id", value: 20 });
   assert.deepEqual([...last.matchAll(/^[> ]\s*(\d+) \|/gm)].map(m => Number(m[1])), [62, 63, 64, 65, 66]);
+  for (const [context, count] of [[30, 61], [80, 67]]) {
+    const result = await search({ field: "Id", value: 10, context });
+    assert.equal(result.match(/^[> ]\s*\d+ \|/gm).length, count);
+  }
 });
 
 test("read-only data index finds tables, raw records, resource keys, and sample paths", async (t) => {

@@ -73,6 +73,21 @@ test("byte budget counts only displayed matching lines and preserves a late matc
   assert.match(out, /next_offset: /);
 });
 
+test("oversized first context keeps the hit, its path and nearby lines on each page", async t => {
+  const { run, put } = fixture(t);
+  const padding = Array(80).fill("图".repeat(460));
+  put("Item/1.txt", JSON.stringify({ before: padding, first: { Key: 1 }, between: padding, second: { Key: 2 } }, null, 2));
+  for (const [offset, name] of ["first", "second"].entries()) {
+    const out = await run({ field: "Key", context: 80, offset });
+    assert.ok(/^> \d+ \| +"Key": \d\n +Path: /m.test(out));
+    assert.ok(out.includes("Path: $." + name + ".Key"));
+    assert.ok(out.includes('"' + name + '": {'));
+    assert.equal(out.includes("next_offset: 1"), offset === 0);
+    assert.ok(Buffer.byteLength(out) <= 50 * 1024);
+    assert.ok(!out.includes("output truncated"));
+  }
+});
+
 test("overlapping long lines retain every displayed match within the byte budget", async t => {
   const { run, put } = fixture(t);
   put("Item/1.txt", ("a".repeat(800) + "needle" + "图".repeat(600) + "\n").repeat(160));

@@ -24,6 +24,8 @@ description: 制作或修改《人格解体》的区域地图时使用。调整�
 
 优先用 `edit_mod_room` 读写地图房间。用 `roomStructure.mapNodes` 中的 `inPreviewBranch` 和地点键定位。共用地点的 `branchId` 可以为空。`path` 指向地点组件。去掉最后一个下标就能读取同一物件的组件列表。地点的 `ref` 是组件编号，不能用作 `move` 的物件编号。
 
+查父级变换时，按 `parent._ES3Ref` 的原值搜索当前文件。长编号保留引号。例如 `inspect_game_data({"action":"search","source":"mod","file":"GameModules/MOWUGUIYIZHE/Room/PULUOWEISIDENGCHENGOU.txt","field":"_ES3Ref","value":"7052420821697660083"})`。把 `Owner path` 数组传给 `edit_mod_room` 的 `path`，读取位置、旋转和缩放。
+
 修改前用 `preview_mod_room` 查看目标分支。保存会覆盖同一分支的预览图。写入前把 `path` 指向的 PNG 另存到模组的 `.preview` 目录。每次对照用新文件名。写入时沿用同一 `branchId`。保存后直接查看 `edit_mod_room` 返回的预览图。缺图时再单独预览。成品小结并排展示原图和保存后的图。
 
 ### 示例　修改宿舍的位置、显示条件和前往事件
@@ -80,7 +82,7 @@ if (saved.preview) image(saved.preview)
 
 ## 查同类写法
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"MOWUGUIYIZHE"})`，从 `ModuleForm.txt` 同级读取 `Room/PULUOWEISIDENGCHENGOU.txt`，查 `MapBgTrigger`、`TarUIPos`、`DisplayChecks`、`TriggerChecks` 和 `EnterRoomOpt`。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/MOWUGUIYIZHE/Room/PULUOWEISIDENGCHENGOU.txt","field":"MapBgTrigger"})` 查城区底图。查地点时，按需搜索 `TarUIPos`、`DisplayChecks`、`TriggerChecks` 和 `EnterRoomOpt`。
 
 ## 重点字段
 

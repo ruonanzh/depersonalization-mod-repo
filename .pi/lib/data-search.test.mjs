@@ -6,7 +6,7 @@ test("literal searches preserve raw paths, columns and line boundaries", () => {
   const lines = ["UI/Icons/x and UI/Icons/y", "a\\/b UI\\/Icons\\/X", "ui\\Icons", "UI3Icons"];
   for (const query of ["ui/icons", "ui\\/icons"]) {
     const result = searchText(lines.join("\r\n"), { query }, 20);
-    assert.deepEqual(result, { lines, complete: true, hits: [{line: 1, column: 0, paths: []}, {line: 2, column: 5, paths: []}] });
+    assert.deepEqual(result, { lines, skipped: 0, complete: true, hits: [{line: 1, column: 0, paths: []}, {line: 2, column: 5, paths: []}] });
   }
   assert.equal(searchText("a.b\ra0b", {query:"a.b"}, 20).hits.length, 1);
   assert.deepEqual(searchText("a".repeat(100000) + "Target", {query:"target"}, 1).hits, [{line:1, column:100000, paths:[]}]);
@@ -62,6 +62,41 @@ test("neighboring 64-bit IDs do not match after floating-point rounding", () => 
   assert.deepEqual(searchText(source, {field:"Id",value:9007199254740992}, 10).hits, [{line:2,column:0,paths:["$.Id"]}]);
 });
 
+test("offset skips matching lines, including every occurrence on a compact line", () => {
+  const source = '{\r\n"Id":1,"Id":2,\r\n"Other":0,\r\n"Id":3,"Id":4,\r\n"Id":5}';
+  for (const params of [{ query: '"Id"' }, { field: "Id" }]) {
+    const page = searchText(source, { ...params, offset: 1 }, 1);
+    assert.deepEqual(page.hits, [{ line: 4, column: 0, paths: ["$.Id", "$.Id"] }]);
+    assert.equal(page.skipped, 1);
+    const pastEnd = searchText(source, { ...params, offset: 5 }, 1);
+    assert.equal(pastEnd.skipped, 3);
+    assert.deepEqual(pastEnd.hits, []);
+  }
+});
+
+test("reference hits keep their source and point to owners in the same ES3 section", () => {
+  const source = [
+    '{"Design":{"value":{"parent":{"_ES3Ref":"7052420821697660083"},',
+    '"embedded":{"_ES3Ref":"7052420821697660083","name":"copy"},',
+    '"children":[{"components":[{"_ES3Ref":"7052420821697660083","name":"original"}]}]}},',
+    '"Light":{"value":{"_ES3Ref":"7052420821697660083"}},',
+    '"PathFind":{"value":{"parent":{"_ES3Ref":"7052420821697660083"}}}}',
+  ];
+  const params = { field: "_ES3Ref", value: "7052420821697660083", locateOwner: true };
+  const owner = ["Design", "value", "children", 0, "components", 0];
+  const result = searchText(source.join("\n"), params, 1);
+  assert.deepEqual(result.hits, [{
+    line: 1, column: source[0].indexOf('"_ES3Ref"'),
+    paths: ["$.Design.value.parent._ES3Ref"], ownerPaths: [owner],
+  }]);
+  const rest = searchText(source.join("\n"), { ...params, offset: 1 }, 5);
+  assert.deepEqual(rest.hits.map(hit => hit.ownerPaths), [[owner], [owner], [["Light", "value"]], undefined]);
+  const compact = searchText(source.join(""), params, 1).hits[0];
+  assert.equal(compact.paths.length, 5);
+  assert.deepEqual(compact.ownerPaths, [owner, ["Light", "value"]]);
+  assert.equal(searchText(source.join(""), { ...params, locateOwner: false }, 1).hits[0].ownerPaths, undefined);
+});
+
 test("ES3 field paths distinguish array indexes, dictionary keys and escaped properties", () => {
   const text = '{"Data":[null,{"some.key":{42:{"a\\"b":[{"Id":1},{"Id":2}]}}}]}';
   const path = '$.Data[1]["some.key"]["42"]["a\\"b"]';
@@ -98,6 +133,6 @@ test("legacy ES3 fallback preserves typed filters, duplicate paths and line posi
     ["$.Id","$.Id"], Array.from({length:5}, (_,i)=>"$.List["+i+"].Id"),
   ]);
   const invalid = '{"Id":1, “Id”:“unfinished}';
-  assert.deepEqual(searchText(invalid, {field:"Id"}, 10), {lines:[invalid], hits:[], complete:false});
+  assert.deepEqual(searchText(invalid, {field:"Id"}, 10), {lines:[invalid], hits:[], skipped:0, complete:false});
   assert.deepEqual(searchText(invalid, {query:"Id"}, 10).hits[0].paths, []);
 });

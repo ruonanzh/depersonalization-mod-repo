@@ -116,6 +116,19 @@ export function es3ConfigRelativePath(path: string | undefined): string | undefi
     : undefined;
 }
 
+export async function readBoundFile(parent: string, path: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  try {
+    const requested = join(...path.split("/"));
+    const actual = await realpath(join(parent, requested));
+    if (relative(parent, actual) !== requested || !(await lstat(actual)).isFile()) return undefined;
+    return await readFile(actual, { encoding: "utf8", signal });
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw new Error("ES3_FILE_READ_FAILED: " + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
 export async function projectTree(parent: string, signal?: AbortSignal, include?: (relativePath: string) => boolean): Promise<ProjectEntry[]> {
   const root = join(parent, PROJECT_NAME);
   if (!(await statIfPresent(root))?.isDirectory()) {

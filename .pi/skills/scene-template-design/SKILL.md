@@ -95,7 +95,7 @@ inspect_game_data({"action":"search","table":"SceneTemplate","id":"MWGYZ_KESF","
 
 从命中的渲染组件向上找到所属物件，对照它的父级、位置、排序和锚点。挑用途相近的一件，借用字段组合。新物件使用自己的引用编号。
 
-查房间样例可用 `inspect_game_data` 的 `samples` 找模块，再读同目录下的目标房间。`samples` 只筛模块路径，要区分本体、DLC 和本地模组。
+查房间样例时，用 `inspect_game_data` 的 `samples` 找模块。已知文件时用 `search` 查指定文件。核对物件引用时，用字符串形式的 `_ES3Ref` 查同一文件。按 `Owner path` 区分主定义和引用。
 
 本体目录不可用时，先按 [setup-workspace](../setup-workspace/SKILL.md) 核对路径。也可对照仓库里的 [旧裁缝铺模板](../../../reference/old_tailor_shop/Project_Depersonal/Assets/Resources/Config/Game/SceneTemplate/TailorWorkroom.txt)。找不到同类数据时说明缺口。只有运行时覆盖、加载顺序等问题仍无法解释时，才按 [game-inspector](../game-inspector/SKILL.md) 查相关 C# 方法。
 

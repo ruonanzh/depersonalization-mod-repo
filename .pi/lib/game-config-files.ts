@@ -18,13 +18,21 @@ export function configSourceLine(assets: string): string {
 
 // Only official config paths participate. DLC, Workshop, ExtraUGCProject,
 // editor snapshots and the bound project keep their existing priority.
+const gameDirectories = new Set(["Game", "GameModules", "ArtSpineConfig", "ExhibitionMode", "Mobile", "NetworkHallRoom"]);
+const gameFiles = new Set(["AllInternaleVoicePackge.txt", "InternalConfigure.txt", "SceneTextureFilterName.txt"]);
+
+export function isGameConfigPath(path: string, patch = false) {
+  // FixData is an ES3 file on disk, with no confirmed FactoryConfigLoader.ReadPath call.
+  return gameDirectories.has(path.split(/[\\/]/, 1)[0]) || gameFiles.has(path) || (!patch && path === "FixData.txt");
+}
+
 function patchPath(path: string) {
   const full = resolve(path);
   const marker = sep + "StreamingAssets" + sep;
   const start = full.lastIndexOf(marker);
   if (start < 0) return;
   const rel = full.slice(start + marker.length);
-  if (!/^(Game|GameModules)([\\/]|$)/.test(rel)) return;
+  if (!isGameConfigPath(rel, true)) return;
   const root = config(full.slice(0, start + marker.length - 1))?.configRoot;
   if (root) return join(root, rel);
 }

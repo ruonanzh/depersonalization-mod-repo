@@ -13,10 +13,16 @@ for (const [path, query, evidence] of [
   ["docs/native-projects.md", "YUANHANGZHIGUO2", ["DLCUGCProject/MDJX/", "Game/Charator/458487001.txt", "`samples`"]],
 ]) {
   test(path + " pairs a sample query with its source", () => {
-    const line = guidance(path, /"action"\s*:\s*"samples"/);
+    const byFile = path.startsWith(".pi/");
+    const line = guidance(path, byFile ? /"action"\s*:\s*"search".*"file"/ : /"action"\s*:\s*"samples"/);
     const args = line.match(/inspect_game_data\((\{.*?\})\)/)?.[1];
     assert.ok(args, "missing sample call");
-    assert.deepEqual(JSON.parse(args), { action: "samples", query });
+    const call = JSON.parse(args);
+    if (byFile) {
+      assert.equal(call.source, "game");
+      assert.ok(call.file.startsWith("GameModules/" + query + "/"));
+      assert.ok(call.field);
+    } else assert.deepEqual(call, { action: "samples", query });
     for (const token of evidence) assert.ok(line.includes(token), token);
   });
 }

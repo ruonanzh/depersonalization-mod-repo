@@ -15,7 +15,7 @@ description: 制作或修改《人格解体》的战斗房时使用。改战场�
 
 ## 查同类写法
 
-`inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`。从返回的本体模块目录读取 `Room/JIAOCHENGMOZUTONGYONGCHANGJING.txt`，用 `Room.value.__type` 确认房型。
+用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/JIAOCHENGMOZU/Room/JIAOCHENGMOZUTONGYONGCHANGJING.txt","field":"__type","limit":2})` 查 `Room.value.__type`，确认房型。
 
 ## 重点字段
 

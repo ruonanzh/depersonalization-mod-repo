@@ -14,7 +14,7 @@ description: 制作或修改《人格解体》的模块配音与配音总表时�
 
 ## 查同类写法
 
-用 `inspect_game_data({"action":"samples","query":"YUANHANGZHIGUO2"})` 找 MDJX 的 `ModuleForm.txt`。从模块目录向上两级回到 `Config/`。对照 `Voice/Chinese/AISpeaker/YUANHANGZHIGUO2/Record.txt` 和 `Voice/Chinese/Config/All.txt`。
+用 `inspect_game_data({"action":"search","source":"mdjx","file":"Voice/Chinese/AISpeaker/YUANHANGZHIGUO2/Record.txt","field":"Data"})` 查 MDJX 的配音记录。对照 `Voice/Chinese/Config/All.txt`。
 
 总表用同语言的 `All.txt` 作对照。
 

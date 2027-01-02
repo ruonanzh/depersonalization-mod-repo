@@ -7,7 +7,7 @@
 制作或修改模组时，先读 [mod-creator](.pi/skills/mod-creator/SKILL.md)。按玩家需求选择对应的制作 SKILL。
 
 - 查找当前模组的房间、地图和其他记录，或查找可复用的原版资源，用 `find_game_asset`。
-- 查询原版数据、字段和样例，用 `inspect_game_data`。
+- 查询当前模组的 ES3 文件、原版数据和 MDJX 样例，用 `inspect_game_data`。
 - 查制作说明和参考工程，见 [本地资料索引](docs/INDEX.md)。
 
 `editors/` 放制作面板，`.pi/extensions/` 放工具。

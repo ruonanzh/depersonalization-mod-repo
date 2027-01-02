@@ -14,7 +14,7 @@ description: 制作任务链或线索，查看任务推进路线时使用。
 
 ## 查同类写法
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"HEISEJIA"})`，在返回的卡森德拉的黑色嘉年华 `ModuleForm.txt` 查 `TaskChainConfigs`。从同级读取 `Room/BENZHAIDIWAIJING.txt`，沿 `SaveTaskChainOption` 的 `taskList` 对照 `ChainKey` 和 `NodeKey`。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/KASENDELADEHEISEJIANIANHUA/ModuleForm.txt","field":"TaskChainConfigs"})` 查《卡森德拉的黑色嘉年华》的任务链。查同级 `Room/BENZHAIDIWAIJING.txt` 时，沿 `SaveTaskChainOption` 的 `taskList` 对照 `ChainKey` 和 `NodeKey`。
 
 ## 重点字段
 

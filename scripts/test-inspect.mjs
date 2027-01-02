@@ -33,7 +33,7 @@ test("inspect_game_api directs the agent to respect scope and qualify partial re
 
 test("inspect rejects invalid parameters before either data access or argument coercion can hide them", async () => {
   for (const [tool, action, bad] of [
-    [data, "ids", [{ limit: 0 }, { limit: 201 }, { limit: 1.2 }, { offset: 2 }, { typeid: 1 }]],
+    [data, "ids", [{ limit: 0 }, { limit: 201 }, { limit: 1.2 }, { offset: -1 }, { offset: 1.2 }, { typeid: 1 }]],
     [api, "search", [{ limit: -1 }, { limit: 2001 }, { limit: 1.2 }, { offset: -1 }, { offset: 1.8 }, { rows: 2 }]],
   ]) {
     for (const extra of bad) {
@@ -50,6 +50,9 @@ test("inspect rejects invalid parameters before either data access or argument c
     await assert.rejects(execute(api, { action, offset: 1 }, root), /MISSING_API_TARGET/);
   }
   await assert.rejects(execute(data, { action: "ids", table: "Item", id: "1" }, root), /INVALID_DATA_PARAMETER/);
+  await assert.rejects(execute(data, { action: "ids", table: "Item", offset: 2 }, root), /INVALID_DATA_PARAMETER: offset/);
+  const search = { action: "search", source: "mod", file: "Game/Item/1.txt", field: "_ES3Ref", value: "7052420821697660083", offset: 2 };
+  assert.deepEqual(validate(data, search), search);
   assert.equal(validate(api, { action: "strings", offset: 0, limit: 2000 }).limit, 2000);
   assert.equal(validate(data, { action: "tables", limit: 200 }).limit, 200);
 });

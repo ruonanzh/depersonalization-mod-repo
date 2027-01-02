@@ -14,7 +14,7 @@ for (const [name, selector, summary, guidance] of [
     /registry match alone/i,
     /music or sound.*animation.*Spine clips/,
   ]],
-  ["inspect_game_data", "action", /installed game tables including applicable configuration hotfixes/, [/samples.*ModuleForm\.txt paths/, /search.*table and id.*all tables/]],
+  ["inspect_game_data", "action", /ES3 files.*game.*hotfixes.*MDJX/, [/samples.*ModuleForm\.txt paths/, /search.*source=mod.*file.*game tables.*table and id/]],
   ["inspect_game_api", "action", /without running game code/, []],
   ["inspect_game_code", "action", /decompiled game source.*100 seconds.*Prefer inspect_game_api/, []],
 ]) {
@@ -27,7 +27,8 @@ for (const [name, selector, summary, guidance] of [
     for (const [key, schema] of Object.entries(tool.parameters.properties)) {
       assert.match(schema.description, /^[ -~]+$/, key);
       const conditional = (["inspect_game_api", "inspect_game_code"].includes(name) && ["target", "member"].includes(key)) ||
-        (name === "find_game_asset" && ["source", "keywords"].includes(key));
+        (name === "find_game_asset" && ["source", "keywords"].includes(key)) ||
+        (name === "inspect_game_data" && ["source", "file", "directory", "offset"].includes(key));
       assert.match(schema.description, key === selector || conditional ? /^(?!Optional\.)\S/ : /^Optional\. \S/, key);
     }
   });

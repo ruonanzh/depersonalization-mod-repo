@@ -38,7 +38,10 @@ test("table search merges context, preserves indentation and orders numeric IDs 
   assert.match(out, /Table: MOD_Data.txt\nID: MOD_Data/);
   const limited = await run({ query: "Key", limit: 2, context: 0 });
   assert.match(limited, /2 matching lines in 1 file\./);
-  assert.match(limited, /NOTE: More matching lines/);
+  assert.match(limited, /next_offset: 2/);
+  const resumed = await run({ query: "Key", limit: 2, offset: 2, context: 0 });
+  assert.match(resumed, /ID: 10[\s\S]*ID: MOD_Data/);
+  assert.doesNotMatch(resumed, /next_offset|ID: 2/);
   assert.doesNotMatch(limited, /Other|10.txt/);
 });
 
@@ -62,9 +65,12 @@ test("byte budget counts only displayed matching lines and preserves a late matc
   assert.ok(Buffer.byteLength(out) <= 50 * 1024);
   const shown = out.match(/^> .*needle/gm).length;
   assert.ok(shown > 0 && shown < 200);
+  assert.ok(out.includes("next_offset: " + shown));
+  const resumed = await run({ query: "needle", context: 0, limit: 1, offset: shown });
+  assert.ok(resumed.includes("> " + (shown + 1) + " |"));
   assert.ok(out.includes("Showing " + shown + " matching lines"));
   assert.match(out, /NOTE: Long lines/);
-  assert.match(out, /NOTE: More matching lines/);
+  assert.match(out, /next_offset: /);
 });
 
 test("overlapping long lines retain every displayed match within the byte budget", async t => {
@@ -73,7 +79,7 @@ test("overlapping long lines retain every displayed match within the byte budget
   const out = await run({ query: "needle", context: 2, limit: 150 });
   assert.ok(Buffer.byteLength(out) <= 50 * 1024);
   assert.ok(out.includes("Showing " + out.match(/^> .*needle/gm).length + " matching lines"));
-  assert.match(out, /NOTE: More matching lines/);
+  assert.match(out, /next_offset: /);
 });
 
 test("paths follow their own lines through merged context and do not count toward limit", async t => {
@@ -97,7 +103,7 @@ test("paths follow their own lines through merged context and do not count towar
     '> 4 |   "Key":4,',
     'Path: $.Data.Key',
   ]);
-  assert.match(out, /More matching lines/);
+  assert.match(out, /next_offset: /);
   assert.doesNotMatch(out, /Path: .*Other/);
   const raw = await run({ query: "Second", context: 0 });
   assert.match(raw, /> 3 .*\n +Path: \$\.Data\.Second$/);
@@ -119,7 +125,7 @@ test("the output budget includes long paths without dropping the last displayed 
   assert.equal(out.match(/Path: .*\.Key$/gm).length, shown);
   assert.ok(out.includes("Showing " + shown + " matching lines"));
   assert.ok(Buffer.byteLength(out) <= 50 * 1024);
-  assert.match(out, /More matching lines/);
+  assert.match(out, /next_offset: /);
 });
 
 test("resource keys keep modern curly content and accept legacy delimiters", async t => {

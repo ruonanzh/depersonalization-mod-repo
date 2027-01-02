@@ -13,7 +13,7 @@ description: 查看房间里的战斗遭遇、角色和结果，或编辑能否�
 
 ## 查同类写法
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`，从 `ModuleForm.txt` 同级读取 `Room/JIAOTANGRUKOU.txt`，查 `GamePlayEvent.NPC.EnterFightOption`、`MonsterCfgIds` 和 `ConfigSuc_Opt`。用 `inspect_game_data({"action":"record","table":"MonsterBattleSkill","id":"1"})` 另看原版敌方战技的结构。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/HUANGYANYUQIZHA/Room/JIAOTANGRUKOU.txt","query":"GamePlayEvent.NPC.EnterFightOption"})` 查进战动作。核对 `MonsterCfgIds` 和 `ConfigSuc_Opt`。用 `inspect_game_data({"action":"record","table":"MonsterBattleSkill","id":"1"})` 另看原版敌方战技的结构。
 
 ## 重点字段
 

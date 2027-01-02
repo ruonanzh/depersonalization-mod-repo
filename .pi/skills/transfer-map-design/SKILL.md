@@ -83,7 +83,7 @@ if (place?.Key === "警察局3" && parts[i].localPosition.y === -1.87) {
 
 ## 查同类写法
 
-`inspect_game_data({"action":"samples","query":"WUDOUZHIXIN"})`。从返回的本体模块目录读取 `Room/LUNDUIDETU.txt`，用 `Room.value.__type` 确认房型。
+用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/WUDOUZHIXIN/Room/LUNDUIDETU.txt","field":"__type","limit":2})` 查伦敦地图。用 `Room.value.__type` 确认房型。查第三幕镇医院时，用 `inspect_game_data({"action":"search","source":"mdjx","file":"GameModules/YUANHANGZHIGUO2/Room/KUOYONGXINGDETU.txt","field":"Key","value":"镇医院2"})`。
 
 ## 重点字段
 

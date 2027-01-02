@@ -45,7 +45,9 @@
 
 ### 查找原版字段与引用
 
-`inspect_game_data` 的 `search` 只查 `StreamingAssets/Game` 下的原版表。已知或指定表名时传 `table`，查单条记录时再传 `id`。只有跨表查询才省略 `table`，这会搜索全部原版表。
+原版表查询沿用 `table` 和 `id`。仅在查询全部原版表时同时省略两者和 `source`。按文件查询时，指定来源和相对路径。游戏本体（`game`）优先读取有效的配置热更新。对照原始文件（`base`）和热更新（`hotfix`）时，分别搜索同一路径。
+
+用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/MOWUGUIYIZHE/Room/DIANHUATING.txt","field":"RoomKey"})` 查电话亭。用 `inspect_game_data({"action":"search","source":"mdjx","file":"GameModules/YUANHANGZHIGUO2/Room/KUOYONGXINGDETU.txt","field":"Key","value":"镇医院2"})` 查 MDJX 的镇医院。查当前模组时，用 `source="mod"` 和 `find_game_asset` 返回的 `file`。
 
 结果中的 `>` 标出命中行，`Path` 标出字段在记录中的位置。`$` 表示记录根节点，数组下标从 0 开始，例如 `Fields[21]` 是第 22 项。以下示例在 Windows Steam 构建 `27502592` 核对。
 
@@ -57,7 +59,7 @@
 
 `query` 按子串查找，忽略大小写，资源路径中的 `/` 和 `\/` 都能匹配。`field` 只传区分大小写的完整字段名，例如 `Duration`。遇到同名字段时，对照 `Path` 和行号区分。全文搜索返回 `Path: unavailable` 时，仍可按行号核对原文。
 
-`context` 指定前后各显示几行（默认 2，范围 0～5）。`search` 的 `limit` 默认是 20，最多 200。同一行命中多处只计一行，上下文不计入限额。核对引用关系时，用结果中的表名和记录编号调用 `record` 查看原文，省略 `limit`。若返回 `PARTIAL`，还有文件未能完整检查。
+`context` 指定前后各显示几行（默认 2，范围 0～5）。`search` 的 `limit` 默认是 20，最多 200。同一行命中多处只计一行，上下文不计入限额。继续搜索时，保留原查询条件，把 `next_offset` 传给 `offset`。在单个文件中按 `_ES3Ref` 精确搜索时，`Owner path` 给出可以确定的主定义路径。若返回 `PARTIAL`，还有文件未能完整检查。
 
 ## 《最后一盏灯》的实机验证
 

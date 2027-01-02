@@ -14,7 +14,7 @@ description: 查看模组内的商店、货架和入口，编辑售价、初始�
 
 ## 查同类写法
 
-**查例示范。** 例如调用 `inspect_game_data({"action":"samples","query":"MOWUGUIYIZHE"})`，在 `ModuleForm.txt` 中找 `ShopKey`「药店」，读 `ShopMoney` 和 `ShopItemData`。对照同级 `Room/PULUOWEISIDENGCHENGOU.txt` 的 `EnterShopOption.OpenKey`。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/MOWUGUIYIZHE/ModuleForm.txt","field":"ShopKey","value":"药店"})` 定位药店。核对 `ShopMoney` 和 `ShopItemData`。对照同级 `Room/PULUOWEISIDENGCHENGOU.txt` 的 `EnterShopOption.OpenKey`。
 
 `inspect_game_data({"action":"record","table":"CommonShop","id":"LIANJISHANGDIANCESHI"})`。按本次用途换用同类记录。
 

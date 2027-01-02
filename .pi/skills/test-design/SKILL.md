@@ -13,7 +13,7 @@ description: 制作或修改《人格解体》的试玩起点时使用。更换�
 
 ## 查同类写法
 
-用 `inspect_game_data({"action":"samples","query":"YUANHANGZHIGUO2"})` 找 MDJX 的 `ModuleForm.txt`。从模块目录向上两级回到 `Config/`。读 `TestConfig.txt`。
+用 `inspect_game_data({"action":"search","source":"mdjx","file":"TestConfig.txt","field":"BornRoom"})` 查 MDJX 的试玩起点。对照 `GameModules/YUANHANGZHIGUO2/ModuleForm.txt`。
 
 ## 重点字段
 

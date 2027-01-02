@@ -1,4 +1,5 @@
 import { es3ReadMode, parseEs3 } from "./es3.ts";
+import { sceneReferences } from "./es3-objects.ts";
 
 // Decide before emitting callbacks. A failed first pass can already have
 // produced matches. Without curly quotes the two grammars are identical.
@@ -6,8 +7,11 @@ function searchMode(text: string) {
   return /[“”]/.test(text) ? es3ReadMode(text) : true;
 }
 
-type SearchParams = { query?: string; field?: string; value?: string | number | boolean | null };
-type Hit = { line: number; column: number; paths: string[] };
+type SearchParams = {
+  query?: string; field?: string; value?: string | number | boolean | null;
+  offset?: number; locateOwner?: boolean;
+};
+type Hit = { line: number; column: number; paths: string[]; ownerPaths?: (string | number)[][] };
 type Path = readonly (string | number)[];
 
 function formatPath(path: Path) {
@@ -21,10 +25,11 @@ function literalPattern(query: string) {
   return new RegExp(parts.join("\\\\?/"), "giu");
 }
 
-function literalHits(text: string, lines: string[], query: string, limit: number) {
+function literalHits(text: string, lines: string[], query: string, limit: number, offset: number) {
   const hits: Hit[] = [];
+  let skipped = 0;
   const indent = query.search(/\S/);
-  if (indent < 0) return hits;
+  if (indent < 0) return { hits, skipped };
   const matches: { offset: number; hit: Hit; path?: string }[] = [];
   const pattern = literalPattern(query);
   let start = 0;
@@ -33,6 +38,10 @@ function literalHits(text: string, lines: string[], query: string, limit: number
     pattern.lastIndex = 0;
     let hit: Hit | undefined;
     for (let match; (match = pattern.exec(line));) {
+      if (skipped < offset) {
+        skipped++;
+        break;
+      }
       if (!hit) {
         hit = { line: i + 1, column: match.index, paths: [] };
         hits.push(hit);
@@ -42,7 +51,7 @@ function literalHits(text: string, lines: string[], query: string, limit: number
     start += line.length;
     start += text.startsWith("\r\n", start) ? 2 : 1;
   }
-  if (!hits.length) return hits;
+  if (!hits.length) return { hits, skipped };
 
   // Children finish before their parent. The first span containing a match
   // identifies its most specific field, including array elements.
@@ -66,7 +75,7 @@ function literalHits(text: string, lines: string[], query: string, limit: number
     }
   }
   const mode = searchMode(text);
-  if (mode === undefined) return hits;
+  if (mode === undefined) return { hits, skipped };
   const parsed = parseEs3(text, undefined, undefined, undefined, mode, undefined,
     (_, keyStart, _start, end, _value, path) => resolve(keyStart, end, path), resolve);
   if (parsed) {
@@ -74,21 +83,22 @@ function literalHits(text: string, lines: string[], query: string, limit: number
       if (path) hit.paths.push(path);
     }
   }
-  return hits;
+  return { hits, skipped };
 }
 
 export function searchText(text: string, params: SearchParams, limit: number) {
   const lines = text.split(/\r\n?|\n/);
+  const skip = params.offset ?? 0;
   if (params.query !== undefined) {
-    return { lines, hits: literalHits(text, lines, params.query, limit), complete: true };
+    return { lines, ...literalHits(text, lines, params.query, limit, skip), complete: true };
   }
 
   // Capture every property before ES3 materializes duplicate keys as a single entry.
   const hits: Hit[] = [];
-  const offsets: { offset: number; path: string }[] = [];
+  const offsets: { offset: number; path: string; section: string | number }[] = [];
   const expected = params.value;
   const mode = searchMode(text);
-  if (mode === undefined) return { lines, hits, complete: false };
+  if (mode === undefined) return { lines, hits, skipped: 0, complete: false };
   const parsed = parseEs3(text, undefined, undefined, undefined, mode, undefined, (key, offset, start, end, value, path) => {
     if (key !== params.field) return;
     if (expected !== undefined) {
@@ -104,25 +114,39 @@ export function searchText(text: string, params: SearchParams, limit: number) {
         if (!text.startsWith("null", start)) return;
       } else if (value !== expected || (typeof expected === "string" && !quoted)) return;
     }
-    offsets.push({ offset, path: formatPath(path) });
+    offsets.push({ offset, path: formatPath(path), section: path[0] });
   });
-  if (!parsed) return { lines, hits, complete: false };
+  if (!parsed) return { lines, hits, skipped: 0, complete: false };
+  const owners = params.locateOwner && params.field === "_ES3Ref" && typeof expected === "string" && offsets.length
+    ? sceneReferences(parsed).owners : undefined;
 
   // A nested property is parsed before its parent. Restore source order and
   // advance over line endings once, counting CRLF as one break.
   offsets.sort((a, b) => a.offset - b.offset);
   let line = 1;
   let start = 0;
-  for (const { offset, path } of offsets) {
+  let skipped = 0, lastSkipped = 0;
+  for (const { offset, path, section } of offsets) {
     while (offset >= start + lines[line - 1].length) {
       start += lines[line - 1].length;
       start += text.startsWith("\r\n", start) ? 2 : 1;
       line++;
     }
-    const last = hits.at(-1);
-    if (last?.line === line) last.paths.push(path);
-    else if (hits.length < limit) hits.push({ line, column: offset - start, paths: [path] });
-    else break;
+    if (line === lastSkipped) continue;
+    if (skipped < skip) {
+      lastSkipped = line;
+      skipped++;
+      continue;
+    }
+    let hit = hits.at(-1);
+    if (hit?.line !== line) {
+      if (hits.length >= limit) break;
+      hit = { line, column: offset - start, paths: [] };
+      hits.push(hit);
+    }
+    hit.paths.push(path);
+    const owner = owners?.get(section + ":" + expected);
+    if (owner && !hit.ownerPaths?.includes(owner.path)) (hit.ownerPaths ??= []).push(owner.path);
   }
-  return { lines, hits, complete: true };
+  return { lines, hits, skipped, complete: true };
 }

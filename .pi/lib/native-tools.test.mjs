@@ -559,10 +559,72 @@ test("Workshop tracks subscription and confirmed install independently", async (
   await assert.rejects(check("../100"), /INVALID_WORKSHOP_ITEM_ID:/);
 });
 
+test("a saved room in the bound mod is searchable past the read limit without a game", async t => {
+  const f = fixture(t, false);
+  const tool = await loadTool("inspect-game-data");
+  const modPath = "your_mods/Port", file = "GameModules/Port/Room/Dock.txt";
+  const name = "Project_Depersonal/Assets/Resources/Config/" + file;
+  const ctx = { cwd: f.cwd, sessionManager: { getEntries: () => [{ type: "custom", customType: "mod", data: { modPath } }] } };
+  const save = id => f.put(join(f.cwd, modPath, name), JSON.stringify({ Design: { value: {
+    padding: "x".repeat(60_000), link: { _ES3Ref: id }, components: [{ _ES3Ref: id, localScale: { x: 1 } }],
+  } } }, null, 2));
+  const value = "7052420821697660083";
+  save(value);
+  const args = { action: "search", source: "mod", file: name, field: "_ES3Ref", value, context: 0 };
+  const run = options => tool.execute("test", { ...args, ...options }, undefined, undefined, ctx);
+  const result = await run({});
+  assert.equal(result.details.shown, 2);
+  const out = result.content[0].text;
+  assert.ok(out.includes("File: " + file));
+  assert.match(out, /Path: \$\.Design\.value\.link\._ES3Ref/);
+  assert.deepEqual(JSON.parse(out.match(/Owner path: (.*)/)[1]), ["Design","value","components",0]);
+  assert.equal(out.match(/Owner path:/g).length, 1);
+  assert.ok(out.length < 1000);
+  save("2");
+  assert.match((await run({ file })).content[0].text, /^PASS: No matches/);
+  await assert.rejects(tool.execute("test", args, undefined, undefined, { cwd: f.cwd }), /MOD_DIRECTORY_REQUIRED/);
+  await assert.rejects(run({ file: "../outside.txt" }), /INVALID_ES3_PATH/);
+  assert.match((await run({ file: "Game/Item/missing.txt" })).content[0].text, /^FAIL:[\s\S]*NEXT:/);
+});
+
+test("source searches keep patches, originals and MDJX separate and resume across files", async t => {
+  const f = fixture(t);
+  f.put(f.stateFile, JSON.stringify({ gameDir: f.gameDir }));
+  const { statePath, configRoot } = hotfixFixture(t, f.assets);
+  f.put(statePath, JSON.stringify({ launcherContract: 2, platform: "pc", appVersion: "4.0.2", branch: "release", buildId: 611, codeAssetBuildId: 0 }));
+  const directory = "GameModules/Port/Room", file = directory + "/A.txt";
+  const dlc = "DLCUGCProject/MDJX/Project_Depersonal/Assets/Resources/Config/";
+  f.put(join(f.assets, file), '{"Key":"original"}');
+  f.put(join(configRoot, file), '{"Key":"patched"}');
+  f.put(join(configRoot, directory, "B.txt"), '{"Key":"new"}');
+  f.put(join(f.assets, dlc, file), '{"Key":"DLC"}');
+  const tool = await loadTool("inspect-game-data");
+  const run = (source, params) => tool.execute("test", { action: "search", source, field: "Key", ...params },
+    undefined, undefined, { cwd: f.cwd });
+  const page = await run("game", { directory, limit: 1 });
+  assert.match(page.content[0].text, /Source: hotfix[\s\S]*patched/);
+  assert.match(page.content[0].text, /next_offset: 1/);
+  const next = await run("game", { directory, limit: 1, offset: page.details.next_offset });
+  assert.match(next.content[0].text, /B\.txt[\s\S]*new/);
+  assert.doesNotMatch(next.content[0].text, /next_offset|original|patched/);
+  for (const [source, expected] of [["base","original"], ["hotfix","patched"], ["game","patched"], ["mdjx","DLC"]]) {
+    const result = await run(source, { file });
+    assert.equal(result.details.shown, 1);
+    assert.ok(result.content[0].text.includes(expected));
+  }
+  assert.match((await run("mdjx", { file: dlc + file })).content[0].text, /DLC/);
+  f.put(join(configRoot, directory, "bad.txt"), '{"Key":');
+  assert.match((await run("game", { directory })).content[0].text, /^PARTIAL:[\s\S]*bad.txt[\s\S]*NEXT:/);
+  for (const [source, scope] of [[undefined,{file}],["game",{file,directory}],["game",{table:"Item"}]]) {
+    await assert.rejects(run(source, scope), /INVALID_SEARCH_SCOPE/);
+  }
+  await assert.rejects(run("game", { file, offset: -1 }), /INVALID_DATA_PARAMETER: offset/);
+});
+
 test("data search describes table scope and nested field paths", async () => {
   const tool = await loadTool("inspect-game-data");
   const { table, id, limit, value } = tool.parameters.properties;
-  assert.equal(tool.description, "Search installed game tables including applicable configuration hotfixes, read records, list serialized resource keys, or locate ModuleForm.txt files in the base game, installed DLC projects, and local mods.");
+  assert.match(tool.description, /ES3 files.*bound mod.*MDJX.*source and file/);
   assert.ok(tool.promptGuidelines.includes("Use inspect_game_data action=samples to locate module and room examples. Its query filters ModuleForm.txt paths. Check each path to identify its source. Files under ExtraUGCProject can belong to local mods."));
   assert.match(table.description, /Required for ids, record and any id/);
   assert.match(id.description, /Requires table/);
@@ -631,8 +693,8 @@ test("data search registers typed filters and rejects invalid combinations befor
   assert.equal(p.field.type, "string");
   assert.deepEqual(p.value.anyOf.map(item => item.type).sort(), ["boolean", "null", "number", "string"]);
   assert.deepEqual([p.context.minimum, p.context.maximum, p.context.multipleOf], [0, 5, 1]);
-  assert.match(tool.description, /installed game tables including applicable configuration hotfixes/);
-  assert.ok(tool.promptGuidelines.some(s => /action=search.*table and id.*table alone.*neither/.test(s)));
+  assert.deepEqual(p.source.anyOf.map(item => item.const).sort(), ["base", "game", "hotfix", "mdjx", "mod"]);
+  assert.ok(tool.promptGuidelines.some(s => /action=search.*source=mod.*file.*table and id/.test(s)));
   const { cwd } = fixture(t, false);
   const run = args => tool.execute("test", { action: "search", ...args }, undefined, undefined, { cwd });
   for (const [args, error] of [
@@ -674,10 +736,10 @@ test("data search passes exact scalar types, scope and context through the regis
   }
   assert.match(await search({ query: "ui/item", context: 5 }), /UI\\\/Item/);
   assert.match(await search({ field: "key" }), /^PASS: No matches/);
-  assert.match(await search({ field: "Key", limit: 1 }), /NOTE: More matching lines/);
+  assert.match(await search({ field: "Key", limit: 1 }), /next_offset: /);
   assert.match(await search({ query: "x", id: "21" }), /^WARN:.*21/);
   f.put(file, JSON.stringify({ Data: Array.from({ length: 21 }, (_, Id) => ({ Id })) }, null, 2));
-  assert.match(await search({ field: "Id" }), /^PASS: Showing 20 matching lines in 1 file\.[\s\S]*NOTE: More matching lines/);
+  assert.match(await search({ field: "Id" }), /^PASS: Showing 20 matching lines in 1 file\.[\s\S]*next_offset: /);
   const last = await search({ field: "Id", value: 20 });
   assert.deepEqual([...last.matchAll(/^[> ]\s*(\d+) \|/gm)].map(m => Number(m[1])), [62, 63, 64, 65, 66]);
 });

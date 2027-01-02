@@ -15,7 +15,7 @@ description: 制作以按钮和文字推进的房间，或编辑文字房里的�
 
 ## 查同类写法
 
-**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"SHUOYUEHEIDA"})`，从《朔月黑塔》的 `ModuleForm.txt` 同级打开 `Room/CANGCHUOU.txt`，查 `TextRoomConfig`、`DefaultRoomCover`、`Localization_ButtonName` 和 `EnterRoomOption`。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/SHUOYUEHEIDA/Room/CANGCHUOU.txt","field":"DefaultRoomCover"})` 查《朔月黑塔》的默认背景。核对 `TextRoomConfig`、`Localization_ButtonName` 和 `EnterRoomOption`。
 
 ## 重点字段
 

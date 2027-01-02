@@ -13,7 +13,7 @@ description: 查看模块入口、阶段和结局，或修改模块标题、简�
 
 ## 查同类写法
 
-**查例示范。** 调用 `inspect_game_data({"action":"samples","query":"HUANGYANYUQIZHA"})`，读取返回的 `ModuleForm.txt` 中的 `Stages`、`IsBornRoom` 和 `EndingConfig`。对照同级 `Room/JIAOTANGDATING.txt` 的 `ModuleClearOption`。《旧裁缝铺》可对照旧式结局。
+**查例示范。** 用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/HUANGYANYUQIZHA/ModuleForm.txt","field":"Stages"})` 查阶段。核对 `IsBornRoom` 和 `EndingConfig`。对照同级 `Room/JIAOTANGDATING.txt` 的 `ModuleClearOption`。《旧裁缝铺》可对照旧式结局。
 
 ## 重点字段
 

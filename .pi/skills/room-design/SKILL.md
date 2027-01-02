@@ -81,7 +81,7 @@ edit_mod_room({"modDir":"your_mods/MuseumTrip","file":"GameModules/YUANHANGZHIGU
 
 ## 查同类写法
 
-**查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。例如调用 `inspect_game_data({"action":"samples","query":"JIAOCHENGMOZU"})`，从返回的 `ModuleForm.txt` 同级读取 `Room/JIAOSEHUDONG.txt`。在 `Design` 中找 `DialogOption` 和相邻的触发组件。
+**查例示范。** 先读[《旧裁缝铺》的三个原生示例](../../../reference/old_tailor_shop/room-interaction-examples.md)。用 `inspect_game_data({"action":"search","source":"game","file":"GameModules/JIAOCHENGMOZU/Room/JIAOSEHUDONG.txt","query":"DialogOption"})` 查 `Design` 中的对白和相邻的触发组件。
 
 给已有 NPC 增加对话选项时，先查 `BindNpc` 指向该人物的互动节点。参照旧裁缝铺 `TalkToOldLady` 的多项互动，在 `EventData.Tags.Tags` 追加一项。沿用当前房间的说话人和对白动作，保留原有选项。核对新选项的条件，不要照搬示例的任务条件。按动作类型查例，不要用玩家新写的台词搜索原版。
 

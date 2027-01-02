@@ -51,7 +51,7 @@ export default function (pi: ExtensionAPI) {
     name: "find_game_asset",
     label: "Find Game Asset",
     description:
-      "Use this tool first to locate rooms and maps in the bound mod. With no name, use kind room and source mod to list all rooms. With a name, use kind mod and keywords. Search game and DLC assets. Default keyword searches also include matching records in the bound mod. Use kind mod to search only that mod. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
+      "Find a room or map in the bound mod by name first. Use kind room and source mod to list rooms only when the name is unknown. For a known name, use kind mod and keywords. In codemode, filter candidates (search) or rooms (list) before printing a summary. Use the matching Room record's file to look up places on that map. Search game and DLC assets. Default keyword searches also include matching records in the bound mod. Use kind mod to search only that mod. Room previews require the game. Search for images, music, sound effects, animations and game records. Keyword searches return ranked text matches. Room details can include a preview.",
     promptGuidelines: [
       "Use find_game_asset to locate rooms and maps in the bound mod. Search by name with kind mod, or list all rooms with kind room and source mod. Select the Room record for the intended module and reuse its file.",
       "Use find_game_asset to discover assets by category. A registry match alone does not confirm a readable file or playable clip.",

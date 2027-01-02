@@ -9,13 +9,30 @@ description: 制作或修改《人格解体》模组时，先读本技能，再�
 
 **修改探索房事件。** 消息中已有房间文件和事件位置时，先读 [room-design](../room-design/SKILL.md) 的「修改事件」。用 `edit_mod_room` 读指定事件。只输出相关条件和步骤的摘要。目标明确时，在同一次 `codemode` 调用中读取、修改并回读一次。已有结果足以核对时，直接校验和交付。不要重复搜索房间或在交付时再读同一列表。
 
-**先定位当前模组的房间和地图。** 探索房、区域地图和传送地图都属于 `Room`。已知准确路径时直接使用。否则先用 `find_game_asset` 搜索。
+**先定位当前模组的房间和地图。** 探索房、区域地图和传送地图都属于 `Room`。已知准确路径时直接使用。已知房间名或地图名时，先用 `find_game_asset` 按名称搜索。只有不知道名称时才列出房间。在 `codemode` 中先处理完整数组，再输出摘要。截取返回文本的开头会漏掉后面的房间。
 
-- 玩家只说「去掉地图的灯光」，没有指定房间时，用 `find_game_asset({"kind":"room","source":"mod"})` 列出当前模组的所有房间。
-- 玩家说了房间名时，用 `find_game_asset({"kind":"mod","keywords":["博物馆"]})` 搜索。
-- 玩家要求修改「适用性地图」里的镇医院时，先用 `find_game_asset({"kind":"mod","keywords":["适用性地图"]})` 查找地图，再在地图中定位镇医院。
+**已知地图名和地点名。** 例如，修改「适用性地图」里的镇医院。先查「适用性地图」，从 `candidates` 中选出房间，核对所属模块。
 
-选择 `table` 为 `Room` 的记录，核对所属模块。只有一个房间时直接使用。有多个房间时，按对话确定目标。无法确定时再问玩家。把返回的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。
+`find_game_asset`
+
+```js
+const result = await tools.find_game_asset({"kind":"mod","keywords":["适用性地图"]})
+const maps = result.candidates.filter(r => r.table === "Room")
+console.log(maps.map(({ module, key, file, transferMap }) => ({ module, key, file, transferMap })))
+```
+
+用匹配记录的 `file` 调用 `edit_mod_room`，在指定分支中查找镇医院。需要查字段或引用时，给 `inspect_game_data` 传入 `source: "mod"` 和同一个 `file`。只知道地点名时，用 `inspect_game_data` 在当前模组的 `GameModules` 或已知模块的 `Room` 目录中查找地点，再核对所属地图和分支。
+
+**未指定房间。** 例如，玩家只说「去掉地图的灯光」。先从 `rooms` 列出模块和房间名，保留原记录中的路径。
+
+`find_game_asset`
+
+```js
+const result = await tools.find_game_asset({"kind":"room","source":"mod"})
+console.log(result.rooms.map(r => [r.module, r.key]))
+```
+
+只有一个房间时直接使用。有多个房间时，按对话确定目标。无法确定时再问玩家。把目标记录的 `file` 直接传给 `preview_mod_room` 或 `edit_mod_room`。玩家已说出房间名时，按名称搜索即可，例如 `find_game_asset({"kind":"mod","keywords":["博物馆"]})`。
 
 搜索结果中 `transferMap` 为 `true` 时，读取 [传送地图](../transfer-map-design/SKILL.md)。地图类型不明确时，核对 `Room.value.__type`。`MapRoomConfig` 按 [区域地图](../map-design/SKILL.md) 处理，`TransferMapConfig` 按 [传送地图](../transfer-map-design/SKILL.md) 处理。
 

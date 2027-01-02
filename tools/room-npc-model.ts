@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { modelKey, pointGroup } from "../.pi/lib/role-model.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 import { addressableLookup } from "./addressables.ts";
 import { openUnityArchive, unity } from "./unity-archive.ts";
 import type { RoomComponent, RoomNode } from "./room-layout.ts";
-import { readResourceContainer, sceneResourcePaths, sceneSprite, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
+import { readResourceContainer, sceneResourcePaths, sceneSprite, type PrefabPicture, type SceneSprite, type UnityPointer } from "./scene-sprite-references.ts";
 import { officialFile } from "../.pi/lib/game-config-files.ts";
 import { tableFiles } from "./shipped-configs.ts";
 
@@ -14,7 +14,13 @@ export const defaultShadow = Symbol("default pose shadow");
 
 type PrefabEnv = ReturnType<typeof openUnityArchive>["env"];
 type Reader = { fileName: string; pathId: bigint; type: number; read(): Record<string, any> };
-type Prefab = RoomNode & { components: RoomComponent[] };
+type Prefab = {
+  name: string;
+  active: boolean;
+  components: (RoomComponent & { picture?: PrefabPicture })[];
+  children: Prefab[];
+};
+export type NpcPrefabs = Map<string, { bundle: string; modified: number; tree: Prefab }>;
 type ModelConfig = {
   ModelName?: string;
   DefaultName?: string;
@@ -75,7 +81,7 @@ function openPrefabBundle(source: string) {
   return { env, prefabs };
 }
 
-function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefined, configuredModel: boolean, action?: string, source?: string) {
+function prefabTree(env: PrefabEnv, prefab: Reader, configuredModel: boolean, source?: string) {
   const child = (asset: Reader, ptr: UnityPointer) => {
     const hit = env.resolve(ptr, asset);
     return hit.status === "found" ? hit.object : undefined;
@@ -83,8 +89,6 @@ function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefi
   const root = prefab.read();
   const first = child(prefab, root.m_Component[0].component);
   if (!first || first.type !== unity.ClassID.Transform) return;
-  const frame = npcFirstFrame(config?.AnimationList, action);
-  const shadow = npcShadow(config, action);
   const visited = new Set<string>();
   function walk(asset: Reader): Prefab | undefined {
     const id = asset.fileName + "#" + asset.pathId;
@@ -93,31 +97,21 @@ function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefi
     const tr = asset.read(), go = child(asset, tr.m_GameObject);
     if (!go) return;
     const obj = go.read(), name = obj.m_Name;
-    const components: RoomComponent[] = [{ __type: "Transform", localPosition: tr.m_LocalPosition,
+    const components: Prefab["components"] = [{ __type: "Transform", localPosition: tr.m_LocalPosition,
       localRotation: tr.m_LocalRotation, localScale: tr.m_LocalScale }];
     for (const { component } of obj.m_Component) {
       const c = child(go, component);
       if (!c || c.type !== unity.ClassID.SpriteRenderer) continue;
       const r = rendererFields(c);
       const sprite = child(c, r.m_Sprite);
-      const reference: SceneSprite = name === "Sprite_Render" ? sceneSprite(frame?.AnimSprite, frame?.Sprite?._ES3Ref) : {};
+      const reference: SceneSprite = {};
       if (sprite && sprite.type === unity.ClassID.Sprite && !(configuredModel && name === "Sprite_Render")) {
-        if (source) reference.bundleSprite = { reader: sprite, env, source };
+        if (source) reference.bundleSprite = { reader: sprite, env, source,
+          picture: obj.m_IsActive && r.m_Enabled ? { preview: null } : undefined };
         else reference.unitySprite = { file: sprite.fileName, pathId: String(sprite.pathId) };
       }
-      if (configuredModel && name === "Sprite_Shadow" && shadow.size && shadow.pos) {
-        components[0].localPosition = { ...tr.m_LocalPosition, ...shadow.pos };
-        components[0].localScale = { ...tr.m_LocalScale, ...shadow.size };
-        const next = action && pointGroup(config, config?.DefaultName);
-        if (next && next.Shadow_Pos !== shadow.pos) {
-          components[0][defaultShadow] = {
-            localRotation: tr.m_LocalRotation,
-            localPosition: { ...tr.m_LocalPosition, ...next.Shadow_Pos },
-            localScale: { ...tr.m_LocalScale, ...next.Shadow_Size },
-          };
-        }
-      }
-      components.push({ __type: "UnityEngine.SpriteRenderer", [prefabSprite]: reference,
+      // Worker messages omit symbol keys. Carry only the resolved PNG path and geometry across previews.
+      components.push({ __type: "UnityEngine.SpriteRenderer", [prefabSprite]: reference, picture: reference.bundleSprite?.picture,
         enabled: r.m_Enabled, sortingLayerName: "Chara", sortingOrder: r.m_SortingOrder, color: r.m_Color,
         flipX: r.m_FlipX, flipY: r.m_FlipY, size: r.m_Size, drawMode: r.m_DrawMode, maskInteraction: r.m_MaskInteraction });
     }
@@ -131,6 +125,42 @@ function prefabTree(env: PrefabEnv, prefab: Reader, config: ModelConfig | undefi
     return { name, active: obj.m_IsActive, components, children };
   }
   return walk(first);
+}
+
+function picturesReady(node: Prefab): boolean {
+  return node.components.every(c => !c.picture || (c.picture.preview
+    ? existsSync(c.picture.preview.image)
+    : !!c[prefabSprite]?.bundleSprite)) &&
+    node.children.every(picturesReady);
+}
+
+// A branch can use the same prefab with a different character, frame and shadow.
+function pose(tree: Prefab, config: ModelConfig | undefined, configuredModel: boolean, action?: string) {
+  const frame = npcFirstFrame(config?.AnimationList, action);
+  const shadow = npcShadow(config, action);
+  function apply(node: Prefab): Prefab {
+    const [tr, ...renderers] = node.components;
+    const components: RoomComponent[] = [{ ...tr }];
+    for (const r of renderers) {
+      const reference = r.picture?.preview ? { prefabPicture: r.picture } : r[prefabSprite];
+      const sprite = node.name === "Sprite_Render" ? sceneSprite(frame?.AnimSprite, frame?.Sprite?._ES3Ref) : {};
+      components.push({ ...r, [prefabSprite]: { ...sprite, ...reference } });
+    }
+    if (configuredModel && node.name === "Sprite_Shadow" && shadow.size && shadow.pos) {
+      components[0].localPosition = { ...tr.localPosition!, ...shadow.pos };
+      components[0].localScale = { ...tr.localScale!, ...shadow.size };
+      const next = action && pointGroup(config, config?.DefaultName);
+      if (next && next.Shadow_Pos !== shadow.pos) {
+        components[0][defaultShadow] = {
+          localRotation: tr.localRotation,
+          localPosition: { ...tr.localPosition!, ...next.Shadow_Pos },
+          localScale: { ...tr.localScale!, ...next.Shadow_Size },
+        };
+      }
+    }
+    return { ...node, components, children: node.children.map(apply) };
+  }
+  return apply(tree);
 }
 
 // Use only the character renderer. Shadows and accessory sprites are separate.
@@ -153,7 +183,7 @@ export async function previewPrefab(assets: string, key: string) {
   } finally { resolver.close(); }
 }
 
-export function npcModelResolver(assets: string, roots: string[], registrations: Map<string, string>) {
+export function npcModelResolver(assets: string, roots: string[], registrations: Map<string, string>, npcPrefabs?: NpcPrefabs) {
   const archive = openUnityArchive(dirname(assets));
   const bundles = new Map<string, ReturnType<typeof openPrefabBundle>>();
   let lookup: ReturnType<typeof addressableLookup> | undefined;
@@ -181,7 +211,16 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     if (!path) return;
     lookup ??= addressableLookup(assets);
     const hit = lookup("hybrid-res/" + path + ".prefab", "UnityEngine.GameObject");
-    if (hit && existsSync(hit.bundle)) {
+    const info = hit && statSync(hit.bundle, { throwIfNoEntry: false });
+    if (hit && info) {
+      // Named characters share a template. Direct models can override the prefab's own sprite.
+      const frame = byName ? undefined : npcFirstFrame(config?.AnimationList, action);
+      const image = frame?.AnimSprite;
+      const hints = image?.Key && registrations.has(image.ReferenceType + ":" + image.Key) ? undefined : npcPrefabs;
+      const id = JSON.stringify([hit.internalId, byName, image?.ReferenceType, image?.Key, frame?.Sprite?._ES3Ref]);
+      const cached = hints?.get(id);
+      if (cached && cached.bundle === hit.bundle && cached.modified === info.mtimeMs && picturesReady(cached.tree))
+        return pose(cached.tree, config, byName, action);
       if (!bundles.has(hit.bundle)) {
         // Avoid decompressing a corrupt bundle again for every NPC in this room.
         bundles.set(hit.bundle, undefined);
@@ -190,7 +229,10 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
       const bundle = bundles.get(hit.bundle);
       if (!bundle) return;
       const prefab = bundle.prefabs.get(hit.internalId);
-      return prefab && prefabTree(bundle.env, prefab, config, byName, action, hit.bundle);
+      const tree = prefab && prefabTree(bundle.env, prefab, byName, hit.bundle);
+      if (!tree) return;
+      hints?.set(id, { bundle: hit.bundle, modified: info.mtimeMs, tree });
+      return pose(tree, config, byName, action);
     }
     if (!container) {
       const manager = [...archive.index(managers).byId.values()].find(o => o.classId === unity.ClassID.ResourceManager);
@@ -201,7 +243,10 @@ export function npcModelResolver(assets: string, roots: string[], registrations:
     }
     for (const ptr of container.get(path.toLowerCase()) ?? []) {
       const asset = archive.env.resolve(ptr, { fileName: managers }).object;
-      if (asset?.type === unity.ClassID.GameObject) return prefabTree(archive.env, asset, config, byName, action);
+      if (asset?.type === unity.ClassID.GameObject) {
+        const tree = prefabTree(archive.env, asset, byName);
+        return tree && pose(tree, config, byName, action);
+      }
     }
   }
   function model(key: string, byName: boolean, action?: string) {

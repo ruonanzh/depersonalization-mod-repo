@@ -1,9 +1,10 @@
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { textureOverride } from "../.pi/lib/editor-assets.ts";
+import { textureOverrides } from "../.pi/lib/editor-assets.ts";
 import type { SpriteGeometry } from "./game-sprites.ts";
 
 export type RoomPreviewReference = { type: number; key: string };
+export type FrameReference = RoomPreviewReference | { resourcePath: string };
 export type RoomTexture = { geometry?: SpriteGeometry; source: "project" | "bundled" | "game"; previewFile: string };
 
 async function registeredPng(config: string, path: string, extension: string) {
@@ -32,16 +33,30 @@ async function registeredPng(config: string, path: string, extension: string) {
 }
 
 export async function resolveRoomPreviewTexture(config: string, reference: RoomPreviewReference, assets?: string): Promise<RoomTexture | undefined> {
-  const row = await textureOverride(config, assets, reference.type, reference.key);
-  if (row) {
-    const previewFile = await registeredPng(row.root, row.path, row.extension);
-    if (previewFile) return { previewFile, source: row.root === config ? "project" : "bundled" };
-    return;
+  return (await resolveRoomPreviewTextures(config, [reference], assets))[0];
+}
+
+export async function resolveRoomPreviewTextures(config: string, refs: (FrameReference | undefined)[], assets?: string) {
+  const keys = refs.filter((r): r is RoomPreviewReference => !!r && "key" in r);
+  const rows = await textureOverrides(config, assets, keys);
+  const images = new Array<RoomTexture | undefined>(refs.length).fill(undefined);
+  const jobs = [];
+  for (const [i, ref] of refs.entries()) {
+    if (!ref) continue;
+    const row = "key" in ref && rows.get(ref);
+    if (row) {
+      const previewFile = await registeredPng(row.root, row.path, row.extension);
+      if (previewFile) images[i] = { previewFile, source: row.root === config ? "project" : "bundled" };
+      continue;
+    }
+    const request = "key" in ref ? ref : { ...ref, type: 1023, key: ref.resourcePath };
+    jobs.push({ ...request, i, source: "game" as const, previewFile: null as string | null, geometry: undefined as SpriteGeometry | undefined });
   }
-  if (assets) {
+  if (assets && jobs.length) {
     const { fillEditorTexturePreviews } = await import("./editor-texture-previews.ts");
-    const request = { ...reference, source: "game" as const, previewFile: null as string | null, geometry: undefined as SpriteGeometry | undefined };
-    await fillEditorTexturePreviews(assets, [request]);
-    if (request.previewFile) return { previewFile: request.previewFile, source: "game", geometry: request.geometry };
+    await fillEditorTexturePreviews(assets, jobs);
+    for (const { i, previewFile, geometry } of jobs)
+      if (previewFile) images[i] = { previewFile, source: "game", geometry };
   }
+  return images;
 }

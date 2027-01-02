@@ -181,7 +181,7 @@
       svg = q("svg"),
       time = q("#clipTime"),
       say = (t) => (q("#clipStatus").textContent = t);
-    const loading = buttons.map((b, i) => loadFrame(b.querySelector(".thumbnail"), frames[i]));
+    const loading = loadFrames(buttons.map(b => b.querySelector(".thumbnail")), frames);
     const ref = q("#clipRef");
     const reference = () => ref?.value ? Number(ref.value) : pos ? pos - 1 : n - 1;
     if (ref) {

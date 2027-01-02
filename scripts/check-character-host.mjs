@@ -3163,15 +3163,18 @@ try {
           "地点图标",
           "Room.value.ResTrigger.DefaultIcon.Key",
         );
+      } else if (relative.endsWith("R1.txt")) {
+        await f.getByRole("button", { name: "编辑地图底图", exact: true }).click();
+        await checkStatic(
+          page,
+          f,
+          "MapBgTrigger.DefaultMapBg.Key",
+          "地图背景",
+          "Room.value.MapBgTrigger.DefaultMapBg.Key",
+        );
+        await f.getByRole("button", { name: "返回地点编辑", exact: true }).click();
+        assert.equal(await f.locator('[data-art-toggle="Nodes[0].NodeReference.Key"]').count(), 0);
       } else {
-        if (relative.endsWith("R1.txt"))
-          await checkStatic(
-            page,
-            f,
-            "MapBgTrigger.DefaultMapBg.Key",
-            "地图背景",
-            "Room.value.MapBgTrigger.DefaultMapBg.Key",
-          );
         await checkStatic(
           page,
           f,
@@ -3193,7 +3196,7 @@ try {
         swap.old.Design.value.components[0].NodeReference.Key = swap.key;
         assert.deepEqual(swap.saved, swap.old);
         const maps = JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap.List;
-        assert.equal(maps[0].NodeList[0].NodeReference.Key, relative.endsWith("R2.txt") ? swap.key : "same");
+        assert.equal(maps[0].NodeList[0].NodeReference.Key, swap.key);
         assert.equal(maps[0].NodeList[0].Name.InputText, "码头");
       }
     }
@@ -3323,6 +3326,12 @@ try {
       assert.equal(load(file), saved + " ");
     }
     assert.ok(saved.includes(value) && saved.includes("不变"), relative);
+    if (relative.endsWith("R1.txt")) {
+      assert.deepEqual(JSON.parse(saved).Design.value.components[0].NodeReference, root.Design.value.components[0].NodeReference);
+      const maps = JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap.List;
+      assert.equal(maps[0].NodeList[0].NodeReference.Key, "same");
+      assert.equal(maps[0].NodeList[0].Name.InputText, "码头");
+    }
     if (relative.endsWith("R2.txt")) {
       const maps = JSON.parse(load(path.join(mapFolder, "../ModuleForm.txt"))).Module.value.TransferMap.List;
       const node = JSON.parse(saved).Design.value.components[0];

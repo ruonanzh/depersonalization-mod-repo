@@ -15,7 +15,7 @@ import { sceneLayouts } from "../lib/asset-registration";
 import { importFrames, importPicture } from "../lib/manage-mod-assets";
 import { forkScene } from "../lib/fork-scene";
 import { previewPicture } from "../lib/mod-asset-fit";
-import { previewImage, sceneAnimation } from "../lib/editor-image";
+import { previewFrames, previewImage, sceneAnimation } from "../lib/editor-image";
 import { join, relative } from "node:path";
 import { recordedGame } from "../lib/native-runtime";
 import { configDir, PROJECT_NAME } from "../lib/native-project";
@@ -28,7 +28,7 @@ type ScenePreview = Awaited<ReturnType<typeof editorScene>>;
 
 export default function (pi: ExtensionAPI) {
   // Keep one lookup per extension instance. Never accept a template path from the page.
-  let previous: { filePath: string; assets?: string } & Pick<NonNullable<ScenePreview>, "templateHint" | "spriteNames"> | undefined;
+  let previous: { filePath: string; assets?: string } & Pick<NonNullable<ScenePreview>, "templateHint" | "spriteNames" | "npcPrefabs"> | undefined;
   let jump: { filePath: string; focus: unknown } | undefined;
   pi.registerCommand("dp-apply-fields", {
     ...{
@@ -98,10 +98,11 @@ export default function (pi: ExtensionAPI) {
                 assets,
                 templateHint: same ? previous?.templateHint : undefined,
                 spriteNames: same ? previous?.spriteNames : undefined,
+                npcPrefabs: same ? previous?.npcPrefabs : undefined,
               });
               if (!result) return;
-              const { templateHint, spriteNames, ...scene } = result;
-              previous = { filePath, assets, templateHint, spriteNames };
+              const { templateHint, spriteNames, npcPrefabs, ...scene } = result;
+              previous = { filePath, assets, templateHint, spriteNames, npcPrefabs };
               return scene;
             }
             if (game.ok) {
@@ -250,28 +251,29 @@ export default function (pi: ExtensionAPI) {
             modRoot: string;
             params: unknown;
           }) {
-            if (typeof params !== "string" || !params || params.length > 1024)
-              return null;
-            const picture = await previewImage({
-              cwd,
-              modRoot,
-              reference: params,
-            });
-            const bytes = picture?.bytes;
-            if (
-              !bytes ||
-              bytes.length > 8 * 1024 * 1024 ||
-              !Buffer.from(bytes.subarray(0, 8)).equals(
-                Buffer.from("89504e470d0a1a0a", "hex"),
+            function png(picture: Awaited<ReturnType<typeof previewImage>>) {
+              const bytes = picture?.bytes;
+              if (
+                !bytes ||
+                bytes.length > 8 * 1024 * 1024 ||
+                !Buffer.from(bytes.subarray(0, 8)).equals(
+                  Buffer.from("89504e470d0a1a0a", "hex"),
+                )
               )
-            )
-              return null;
-            return {
-              encoding: "base64",
-              mime: "image/png",
-              data: Buffer.from(bytes).toString("base64"),
-              ...(picture?.geometry ? { geometry: picture.geometry } : {}),
-            };
+                return null;
+              return {
+                encoding: "base64",
+                mime: "image/png",
+                data: Buffer.from(bytes).toString("base64"),
+                ...(picture?.geometry ? { geometry: picture.geometry } : {}),
+              };
+            }
+            if (Array.isArray(params))
+              return params.length <= 32
+                ? (await previewFrames(cwd, modRoot, params)).map(png)
+                : null;
+            if (typeof params !== "string") return null;
+            return png(await previewImage({ cwd, modRoot, reference: params }));
           },
         },
         save_document: { mode: "write", run: saveDocument },

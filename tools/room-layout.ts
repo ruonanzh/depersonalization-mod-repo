@@ -292,7 +292,7 @@ export function roomLayers(assets: string, choice: RoomChoice, models?: ReturnTy
       const r = parts.find((c) => c.__type?.includes(mask ? "UnityEngine.SpriteMask" : "SpriteRenderer"));
       const cfg = parts.find((c) => c.Config?.SpriteTexture)?.Config;
       const reference = sceneSpriteFromParts(parts, r, cfg, mask);
-      const direct = reference.unitySprite || reference.bundleSprite;
+      const direct = reference.unitySprite || reference.bundleSprite || reference.prefabPicture;
       const key = animated ? n.name || "Custom_FrameAnim" :
         reference.resourceKey || reference.resourcePath?.split("/").at(-1) || ((reference.spriteRef || direct) && n.name);
       if ((!inactiveNode || animated) && r && key && r.enabled !== false && !r.forceRenderingOff) {

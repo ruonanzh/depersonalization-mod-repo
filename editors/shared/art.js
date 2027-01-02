@@ -480,10 +480,13 @@ const sheetArt = (() => {
       "</div></div>"
     );
   }
+  function previewCache() {
+    if (!cache.has(project)) cache.set(project, new Map());
+    return cache.get(project);
+  }
   async function show(el) {
     const { image: path, preview: reference } = el.dataset;
-    if (!cache.has(project)) cache.set(project, new Map());
-    const files = cache.get(project);
+    const files = previewCache();
     const key = path || reference;
     if (!files.has(key))
       files.set(
@@ -1165,6 +1168,7 @@ const sheetArt = (() => {
     updateManual,
     mountFields,
     preload,
+    previewCache,
     local,
     pictureWriter,
     pngPicker,

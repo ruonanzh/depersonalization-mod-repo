@@ -46,13 +46,24 @@ export function localRegistration(registry: Record<string, unknown> | undefined,
     return { path: entry.Path, extension: typeof entry.Ext === "string" ? entry.Ext : "" };
 }
 
-export async function resourceRegistration(roots: string[], type: number, key: string) {
+async function registrations(roots: string[], refs: { type: number; key: string }[]) {
+  const rows = new Map<typeof refs[number], { root: string; path: string; extension: string }>();
   for (const root of roots) {
+    if (rows.size === refs.length) break;
     const contents = await readAssetConfig(join(root, "InternalConfigure.txt"));
     const registry = object(object(contents?.ResourceReferenceConfigure)?.value);
-    const entry = localRegistration(registry, type, key);
-    if (entry) return { root, ...entry };
+    for (const ref of refs) {
+      if (rows.has(ref)) continue;
+      const entry = localRegistration(registry, ref.type, ref.key);
+      if (entry) rows.set(ref, { root, ...entry });
+    }
   }
+  return rows;
+}
+
+export async function resourceRegistration(roots: string[], type: number, key: string) {
+  const ref = { type, key };
+  return (await registrations(roots, [ref])).get(ref);
 }
 
 export async function registeredResource(roots: string[], type: number, key: string) {
@@ -92,9 +103,14 @@ export function editorResourceRoots(game?: string) {
 }
 
 // The game sprite loader reads the base registry. Only look for overrides here.
-export function textureOverride(config: string, game: string | undefined, type: number, key: string) {
+export function textureOverrides(config: string, game: string | undefined, refs: { type: number; key: string }[]) {
   const roots = [config, ...editorResourceRoots(game)].filter(root => root !== game);
-  return resourceRegistration(roots, type, key);
+  return registrations(roots, refs);
+}
+
+export async function textureOverride(config: string, game: string | undefined, type: number, key: string) {
+  const ref = { type, key };
+  return (await textureOverrides(config, game, [ref])).get(ref);
 }
 
 // Field references need a registration. Rendering and copying still require actual files.

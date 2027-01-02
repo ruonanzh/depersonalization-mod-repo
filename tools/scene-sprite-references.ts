@@ -4,8 +4,9 @@ import { join } from "node:path";
 import type { RoomNode } from "./room-layout.ts";
 import { parseCompatibleEs3 } from "../.pi/lib/es3.ts";
 
-export type BundleSprite = { reader: any; env: any; source: string };
-export type SceneSprite = { resourcePath?: string; resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string }; bundleSprite?: BundleSprite };
+export type PrefabPicture = { preview: import("./asset-previews.ts").Preview | null; geometry?: import("./game-sprites.ts").SpriteGeometry };
+export type BundleSprite = { reader: any; env: any; source: string; picture?: PrefabPicture };
+export type SceneSprite = { resourcePath?: string; resourceType?: number; resourceKey?: string; spriteRef?: string; unitySprite?: { file: string; pathId: string }; bundleSprite?: BundleSprite; prefabPicture?: PrefabPicture };
 export type UnityPointer = { m_FileID: number; m_PathID: bigint };
 
 export function sceneSprite(

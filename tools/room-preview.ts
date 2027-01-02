@@ -274,6 +274,10 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
     for (const l of layers) {
       const id = spriteIdentity(l);
       if (sprites.has(id)) continue;
+      if (l.sceneSprite.prefabPicture) {
+        sprites.set(id, l.sceneSprite.prefabPicture);
+        continue;
+      }
       const target: Sprite = { preview: null };
       sprites.set(id, target);
       const key = l.sceneSprite.resourceKey;
@@ -293,6 +297,12 @@ export async function roomSprites(assets: string | undefined, layerGroups: Sprit
       } else jobs.push({ key: l.key, scene:l.sceneSprite, target });
     }
   if (assets) await fillGamePreviews(assets, jobs, missing, true, undefined, spriteNames);
+  // Different prefabs can share a single decoded shadow.
+  for (const layers of layerGroups)
+    for (const l of layers) {
+      const picture = l.sceneSprite.bundleSprite?.picture;
+      if (picture) Object.assign(picture, sprites.get(spriteIdentity(l)));
+    }
   return sprites;
 }
 

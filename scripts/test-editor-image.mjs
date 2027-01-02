@@ -285,6 +285,59 @@ test("preview accepts image references only and stays optional without an instal
   assert.equal(await read(10002, "model"), undefined);
   assert.deepEqual(readdirSync(modRoot), []);
 });
+test("an animation queues its first frame, batches unseen game frames and reuses local and repeated images", async () => {
+  const calls = [], local = [];
+  const image = data => ({ mime: "image/png", encoding: "base64", data });
+  const context = {
+    sheetDefinition: { id: "role_model" }, project: {},
+    query: async (action, refs) => {
+      assert.equal(action, "get_image");
+      calls.push(refs);
+      const preview = r => image(JSON.parse(r).key);
+      return Array.isArray(refs) ? refs.map(preview) : preview(refs);
+    },
+    request: async (_, { path }) => { local.push(path); return image(path); },
+    Image: class { async decode() {} },
+  };
+  const load = runInNewContext(
+    ["art", "clip-frames"].map(n => readFileSync(join(root, "editors/shared", n + ".js"), "utf8")).join("\n") +
+      "\nloadFrames", context);
+  const keys = ["one", "two", "local.png", "three", "two"];
+  const ref = key => JSON.stringify({ type: 1018, key });
+  async function run() {
+    const thumbs = keys.map(key => ({
+      dataset: key.endsWith(".png") ? { image: key } : { preview: ref(key) },
+      isConnected: true, getAttribute() {}, replaceChildren(img) { this.img = img; },
+      querySelector() { return this.img; },
+    }));
+    const images = await Promise.all(load(thumbs, keys.map(() => ({}))));
+    assert.deepEqual(images.map(img => img.src.split(",")[1]), keys);
+  }
+  await run();
+  await run();
+  assert.deepEqual(structuredClone(calls), [ref("one"), [ref("two"), ref("three")]]);
+  assert.deepEqual(local, ["local.png"]);
+});
+
+test("frame previews preserve pixels, pivots and missing slots across keys and atlas names", {
+  skip: !process.env.DP_PREVIEW_GAME_DIR,
+}, async t => {
+  const { cwd, modRoot } = fixture(t);
+  writeFileSync(join(cwd, ".gamer-agent.local.json"), JSON.stringify({ gameDir: process.env.DP_PREVIEW_GAME_DIR }));
+  const animation = "Effect/FX/2D_PFX/FX/Electric/04/Sprites/04";
+  const refs = [
+    { type: 1018, key: "antiquecollector_Idle_1_300" },
+    { animation, sprite: "04 1" }, { animation, sprite: "missing" }, { animation, sprite: "04 0" },
+    { type: 1023, key: "ZHUIBULUSHANG_ZHUIBULUSHANG_追捕路上1" }, { animation: "../outside" },
+  ].map(r => JSON.stringify(r));
+  const get = params => readImage.run({ cwd, modRoot, params });
+  const expected = await Promise.all(refs.map(get));
+  assert.deepEqual(expected.map(Boolean), [true, true, false, true, true, false]);
+  assert.notEqual(expected[1].data, expected[3].data);
+  const actual = await get(refs);
+  assert.equal(actual?.length, refs.length);
+  assert.deepEqual(actual, expected);
+});
 test("scene animation reads one shipped configuration by effect name and stays optional offline", async t => {
   const { cwd, modRoot } = fixture(t);
   assert.equal(sceneAnimation?.mode, "read");

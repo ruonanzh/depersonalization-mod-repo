@@ -365,6 +365,29 @@ function frameThumbnail(f, role, book) {
   }
   return "";
 }
+// Show the first frame without waiting for the rest of the strip. Local PNGs
+// still use readFile. The normal thumbnail loader decodes each cached result.
+function loadFrames(thumbs, frames) {
+  if (thumbs.length < 3 || !thumbs.some(el => el?.dataset.preview))
+    return thumbs.map((el, i) => loadFrame(el, frames[i]));
+  const first = loadFrame(thumbs[0], frames[0]);
+  const files = sheetArt.previewCache();
+  const pending = new Set();
+  for (const el of thumbs.slice(1)) {
+    const ref = el?.dataset.preview;
+    if (ref && !files.has(ref)) pending.add(ref);
+  }
+  const refs = [...pending];
+  for (let i = 0; i < refs.length; i += 32) {
+    const batch = refs.slice(i, i + 32);
+    const result = query("get_image", batch).catch(() => null);
+    batch.forEach((ref, j) => files.set(ref, result.then(images => {
+      if (!images) files.delete(ref);
+      return images?.[j];
+    })));
+  }
+  return [first, ...thumbs.slice(1).map((el, i) => loadFrame(el, frames[i + 1]))];
+}
 async function loadFrame(el, frame) {
   if (!el) return;
   await sheetArt.preload(el);

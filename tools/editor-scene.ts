@@ -13,7 +13,7 @@ import { roomConfigRoots } from "./shipped-configs.ts";
 import { officialLogicalPath } from "../.pi/lib/game-config-files.ts";
 import { activatePreviewRoots, branchScene, designBranches, roomLayers } from "./room-layout.ts";
 import { roomStructure } from "./room-structure.ts";
-import { npcModelResolver } from "./room-npc-model.ts";
+import { npcModelResolver, type NpcPrefabs } from "./room-npc-model.ts";
 import {
   localRoomSprite,
   placement,
@@ -95,6 +95,7 @@ type Input = {
   source?: string;
   templateHint?: TemplateHint;
   spriteNames?: Map<string, Set<string>>;
+  npcPrefabs?: NpcPrefabs;
   drafts?: { key: string; width: number; height: number }[];
 };
 export async function editorScene({
@@ -105,6 +106,7 @@ export async function editorScene({
   source,
   templateHint,
   spriteNames = new Map<string, Set<string>>(),
+  npcPrefabs = new Map(),
   drafts = [],
 }: Input) {
   const read = (f: string) => parseCompatibleEs3(readFileSync(f, "utf8"));
@@ -174,7 +176,7 @@ export async function editorScene({
     template,
   };
   const models = assets
-    ? npcModelResolver(assets, roots, catalog.effective)
+    ? npcModelResolver(assets, roots, catalog.effective, npcPrefabs)
     : undefined;
   let layout;
   try {
@@ -366,6 +368,7 @@ export async function editorScene({
     scene,
     templateHint: match?.hint,
     spriteNames,
+    npcPrefabs,
     walkMask,
     lightImages: lightSprites.map(source => {
       const file = sprites.get(spriteIdentity(source))?.preview?.image;
